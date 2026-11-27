@@ -7,6 +7,11 @@ use tauri_app_lib::mcp::switch::entry::{
 use serde_json::json;
 
 fn server(name: &str, env_var: &str, headers: Vec<HeaderRef>) -> NewServer {
+    // Headers only fit a URL launch and env only a command one.
+    if !headers.is_empty() {
+        let launch = Launch::Url { url: "https://a.example/mcp".into(), transport: UrlTransport::StreamableHttp };
+        return NewServer { name: name.into(), launch, env: vec![], headers };
+    }
     NewServer {
         name: name.into(),
         launch: Launch::Command { command: "npx".into(), args: vec![] },
@@ -182,4 +187,16 @@ fn url_entries() {
 fn render_checks_first_and_refuses_other_hosts() {
     assert_eq!(render("cursor", &gh("K", "V")), Err(EntryError::UnsupportedHost));
     assert_eq!(render("claude-code", &gh("K", "1V")), Err(EntryError::VarRefused));
+}
+
+#[test]
+fn env_on_a_url_server_and_headers_on_a_command_server_are_refused() {
+    let mut url = url_server(UrlTransport::StreamableHttp, vec![]);
+    url.env = vec![EnvRef { key: "K".into(), var: "V".into() }];
+    assert_eq!(check(&url), Err(EntryError::LaunchMismatch));
+    assert_eq!(render("claude-code", &url), Err(EntryError::LaunchMismatch));
+    let mut cmd = gh("K", "V");
+    cmd.env.clear();
+    cmd.headers = vec![raw("X-Api-Key", "EXAMPLE_KEY")];
+    assert_eq!(check(&cmd), Err(EntryError::LaunchMismatch));
 }

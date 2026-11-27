@@ -62,6 +62,8 @@ pub enum EntryError {
     SecretInEntry,
     UrlHasCredentials,
     UnsupportedHost,
+    /// Env on a URL server, or headers on a command server: nothing to hand them to.
+    LaunchMismatch,
 }
 
 /// A name that must not become an argument. One that starts with `-` would
@@ -90,6 +92,13 @@ pub fn check(server: &NewServer) -> Result<(), EntryError> {
     });
     if bad_bearer {
         return Err(EntryError::BearerNotAuthorization);
+    }
+    let mismatch = match server.launch {
+        Launch::Url { .. } => !server.env.is_empty(),
+        Launch::Command { .. } => !server.headers.is_empty(),
+    };
+    if mismatch {
+        return Err(EntryError::LaunchMismatch);
     }
     Ok(())
 }
