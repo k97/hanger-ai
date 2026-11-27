@@ -9,6 +9,7 @@
 //! telemetry and touches nothing Tauri. Every string an engine sees is in
 //! `strings`, signed off in `docs/plans/2026-11-27-hanger-mcp-server-naming-brief.md`.
 
+pub mod approve;
 pub mod limit;
 pub mod places;
 pub mod proposals;

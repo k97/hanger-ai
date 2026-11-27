@@ -152,6 +152,7 @@ mod filing {
     use std::process::Command;
 
     use serde_json::{json, Value};
+    use tauri_app_lib::mcp_server::approve;
     use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at};
     use tauri_app_lib::mcp_server::proposals::{self, Ask, Proposal, Status};
     use tauri_app_lib::mcp_server::tools::public_name;
@@ -239,6 +240,8 @@ mod filing {
     #[test]
     #[ignore = "child helper: runs MCP_TEST_CALLS against server_places_at(HOME, MCP_TEST_SYSTEM)"]
     fn child_propose() {
+        use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli};
+        use tauri_app_lib::mcp_server::approve;
         use tauri_app_lib::mcp_server::proposals as pr;
         use tauri_app_lib::skill_switch::ops::{kept_for, set_enabled_for};
         let home = PathBuf::from(std::env::var("HOME").unwrap());
@@ -255,6 +258,14 @@ mod filing {
                 "get" => serde_json::to_value(pr::get_proposal(&p, &s(&c[1]), NOW)),
                 "skill_off" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), false).is_ok())),
                 "kept" => Ok(json!(kept_for(&p.skills).skills.iter().map(|k| k.key.clone()).collect::<Vec<_>>())),
+                "pending" => serde_json::to_value(approve::pending(&p, c.get(1).and_then(Value::as_i64).unwrap_or(NOW))),
+                "switch" => {
+                    let cli = ClaudeCli { program: None, path_env: String::new() };
+                    let (engine, key) = (s(&c[1]), s(&c[2]));
+                    let run = ops::set_enabled_for(&p.switch, &cli, &engine, &key, c[3].as_bool().unwrap(), |_| None);
+                    let reply = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(run);
+                    Ok(json!(reply.map(|r| r.receipt_id).map_err(|e| e.code())))
+                }
                 other => panic!("no call {other}"),
             }
             .unwrap())
@@ -437,6 +448,136 @@ mod filing {
         assert_eq!(replies, vec![err("not_scanned_yet"); 4]);
         assert!(!f.folder().exists());
     }
+
+    // ---- Task 4: previews ------------------------------------------------
+
+    fn save_waiting(f: &Fixture, n: u128, at_ms: i64, ask: Ask) -> String {
+        let id = uuid::Uuid::from_u128(n).to_string();
+        proposals::save(&f.folder(), &Proposal { id: id.clone(), at_ms, asked_by: Some("claude-code".into()), ask, status: Status::Waiting }).unwrap();
+        id
+    }
+
+    fn server_ask(f: &Fixture, engine: &str, file: &str, name: &str, enabled: bool) -> Ask {
+        Ask::Server { engine_id: engine.into(), key: format!("{}/{file}:{name}", f.home.display()), enabled }
+    }
+
+    fn only_preview(f: &Fixture) -> Value {
+        let r = f.one(json!(["pending"]));
+        assert_eq!(r["count"], 1, "{r}");
+        r["proposals"][0].clone()
+    }
+
+    fn lines_of(preview: &Value) -> Vec<String> {
+        assert_eq!(preview["change"]["type"], "lines", "{preview}");
+        preview["change"]["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn a_codex_off_previews_one_added_flag_line() {
+        let f = marked();
+        save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        let p = only_preview(&f);
+        assert_eq!(p["change"], json!({ "type": "lines", "lines": ["+ enabled = false"] }));
+        assert_eq!(p["to"], "off");
+        assert_eq!(p["undo"], false);
+        assert_eq!(p["name"], "github");
+        assert_eq!(p["asked_by"], "Claude Code");
+        assert_eq!(p["expires_at_ms"], NOW + proposals::EXPIRES_AFTER_MS);
+        assert_eq!(p["target"]["kind"], "server");
+        assert_eq!(p["target"]["engine_id"], "codex");
+        assert!(p["target"]["config_path"].as_str().unwrap().starts_with("~/"), "{p}");
+    }
+
+    #[test]
+    fn an_antigravity_off_previews_its_disabled_key() {
+        let f = marked();
+        write(f.home.join(".gemini/config/mcp_config.json"), "{\n  \"mcpServers\": {\n    \"docs\": {\n      \"command\": \"x\"\n    }\n  }\n}\n");
+        save_waiting(&f, 1, NOW, server_ask(&f, "antigravity", ".gemini/config/mcp_config.json", "docs", false));
+        let lines = lines_of(&only_preview(&f));
+        let added: Vec<_> = lines.iter().filter(|l| l.starts_with("+ ")).collect();
+        assert_eq!(added.len(), 1, "{lines:?}");
+        assert!(added[0].contains("\"disabled\": true"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_gemini_off_previews_its_state_file() {
+        let f = marked();
+        write(f.home.join(".gemini/settings.json"), "{\"mcpServers\":{\"docs\":{\"command\":\"x\"}}}");
+        assert!(!f.home.join(".gemini/mcp-server-enablement.json").exists());
+        save_waiting(&f, 1, NOW, server_ask(&f, "gemini", ".gemini/settings.json", "docs", false));
+        let lines = lines_of(&only_preview(&f));
+        assert!(!lines.is_empty());
+        for line in &lines {
+            assert!(line.starts_with("+ "), "{lines:?}");
+            assert!(!approve::is_withheld(&line[2..], "docs"), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_claude_code_preview_is_the_literal_argv_and_no_entry() {
+        let f = marked();
+        write(f.home.join(".claude.json"), "{\"mcpServers\":{\"github\":{\"command\":\"x\"}}}");
+        let stash_id = "33333333-3333-4333-8333-333333333333";
+        let kept = json!({
+            "id": stash_id, "name": "kept-one", "scope": "user", "at_ms": 5,
+            "entry": { "command": "MARKER_CMD", "args": ["MARKER_ARG"], "env": { "TOKEN": "MARKER_ENV" }, "cwd": "MARKER_CWD" }
+        });
+        write(data_dir_for(&f.home).join("switch/stash/claude-code").join(format!("{stash_id}.json")), &kept.to_string());
+        save_waiting(&f, 1, NOW, server_ask(&f, "claude-code", ".claude.json", "github", false));
+        save_waiting(&f, 2, NOW + 1, Ask::Server { engine_id: "claude-code".into(), key: format!("stash:{stash_id}"), enabled: true });
+        let r = f.one(json!(["pending"]));
+        assert_eq!(r["count"], 2, "{r}");
+        assert_eq!(r["proposals"][0]["change"], json!({ "type": "command", "argv": ["claude", "mcp", "remove", "github", "--scope", "user"] }));
+        assert_eq!(r["proposals"][1]["change"], json!({ "type": "command", "argv": ["claude", "mcp", "add-json", "kept-one", "-", "--scope", "user"] }));
+        assert_eq!(r["proposals"][1]["to"], "on");
+        let text = r.to_string();
+        for marker in ["MARKER_CMD", "MARKER_ARG", "MARKER_ENV", "MARKER_CWD"] {
+            assert!(!text.contains(marker), "{marker} in {text}");
+        }
+    }
+
+    #[test]
+    fn a_line_holding_more_than_the_flag_is_withheld() {
+        let f = marked();
+        write(f.home.join(".gemini/config/mcp_config.json"), "{\"mcpServers\":{\"docs\":{\"command\":\"x\",\"env\":{\"T\":\"MARKER_ONE_LINE\"}}}}\n");
+        save_waiting(&f, 1, NOW, server_ask(&f, "antigravity", ".gemini/config/mcp_config.json", "docs", false));
+        let r = f.one(json!(["pending"]));
+        assert_eq!(r["proposals"][0]["change"], json!({ "type": "withheld" }), "{r}");
+        assert!(!r.to_string().contains("MARKER_ONE_LINE"));
+    }
+
+    #[test]
+    fn an_undo_previews_the_reverse() {
+        let f = marked();
+        let key = format!("{}/.codex/config.toml:github", f.home.display());
+        let receipt = f.one(json!(["switch", "codex", key, false]));
+        let receipt = receipt["Ok"].as_str().unwrap_or_else(|| panic!("{receipt}")).to_string();
+        assert!(receipt.starts_with("file:"));
+        let of = uuid::Uuid::from_u128(1).to_string();
+        let applied = Status::Applied { receipt_id: Some(receipt), stopped_at: None };
+        proposals::save(&f.folder(), &Proposal { id: of.clone(), at_ms: NOW - 1, asked_by: None, ask: Ask::Server { engine_id: "codex".into(), key, enabled: false }, status: applied }).unwrap();
+        save_waiting(&f, 2, NOW, Ask::Undo { of });
+        let p = only_preview(&f);
+        assert_eq!(p["change"], json!({ "type": "lines", "lines": ["- enabled = false"] }));
+        assert_eq!(p["to"], "on");
+        assert_eq!(p["undo"], true);
+        assert_eq!(p["name"], "github");
+    }
+
+    #[test]
+    fn pending_counts_in_the_backend_and_drops_expired() {
+        let f = marked();
+        let skill = || Ask::Skill { key: "skill:demo".into(), enabled: false };
+        save_waiting(&f, 1, NOW - proposals::EXPIRES_AFTER_MS - 1, skill());
+        save_waiting(&f, 2, NOW, skill());
+        save_waiting(&f, 3, NOW, skill());
+        let r = f.one(json!(["pending"]));
+        assert_eq!(r["count"], 2, "{r}");
+        assert_eq!(r["proposals"].as_array().unwrap().len(), 2);
+        assert_eq!(r["proposals"][0]["change"], json!({ "type": "move_skill" }));
+        assert_eq!(r["proposals"][0]["target"], json!({ "kind": "skill" }));
+        assert_eq!(r["proposals"][0]["name"], "demo");
+    }
 }
 
 #[test]
@@ -444,4 +585,22 @@ fn engine_of_client_maps_only_measured_names() {
     assert_eq!(engine_of_client("claude-code"), Some("claude-code"));
     assert_eq!(engine_of_client("Claude Code"), None);
     assert_eq!(engine_of_client(""), None);
+}
+
+#[test]
+fn the_withheld_rule_is_an_allowlist() {
+    use tauri_app_lib::mcp_server::approve::is_withheld;
+    for line in [r#""t": "0123-4567""#, r#""t": "$%^&""#, r#""ключ": "x""#, r#""t": 12345"#] {
+        assert!(is_withheld(line, "github"), "{line}");
+    }
+    // The same with no letter left once the name is deleted: each line fails
+    // on its digits, punctuation or non-ASCII alone, not on a stray letter.
+    for line in [r#""github": "0123-4567""#, r#""github": "$%^&""#, r#""ключ": """#, r#""github": 12345"#] {
+        assert!(is_withheld(line, "github"), "{line}");
+    }
+    for line in ["enabled = false", r#""disabled": true,"#, "[mcp_servers.github]"] {
+        assert!(!is_withheld(line, "github"), "{line}");
+    }
+    // The name's lowercase form is deleted too: Gemini keys its state file by it.
+    assert!(!is_withheld(r#""github": {"#, "GitHub"));
 }
