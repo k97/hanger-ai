@@ -2279,6 +2279,7 @@ pub fn run() {
             // silent launch check and periodic re-check.
             menu::install(app)?;
             updates::spawn_background_checks(handle.clone());
+            engine_status::latest::spawn_daily(handle.clone());
             if let Ok(store) = get_store(handle) {
                 let crash = store.get_preference("consent_crash").ok().flatten().unwrap_or_default() == "true";
                 let usage = usage_consent_from_stored(store.get_preference("consent_usage").ok().flatten());

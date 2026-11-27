@@ -23,12 +23,14 @@
 //! `version` parses a version out of a CLI's output and compares two.
 //! `install` classifies how a CLI was installed and names its update command.
 //! `auth` reads sign-in from a status command's stdout. `settings` locates each
-//! CLI's settings file and checks that it opens, without reading it. Nothing
-//! calls these five yet.
+//! CLI's settings file and checks that it opens, without reading it. `latest`
+//! asks npm once a day for each CLI's newest version and caches the answer.
+//! Nothing calls the first five yet.
 
 pub mod auth;
 pub mod clis;
 pub mod install;
+pub mod latest;
 pub mod resolve;
 pub mod run;
 pub mod settings;
