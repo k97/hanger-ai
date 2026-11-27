@@ -329,3 +329,13 @@ Ruled by track S's controller under the standing order, 2026-11-28, after Task 9
 - **"Not reported" tooltip** is **{Engine} didn't say whether you're signed in.** for every engine. The signed alternative, "has no command…", is false for OpenCode, which has one, and the reply can't tell the two cases apart. The kept line is true for all three.
 - **"Hanger can't check for {Engine} updates."** is not drawn. The reply can't tell "no update source" from "not checked yet" (both leave `latest` and `checked_at_ms` empty), and saying it for the second would be false.
 - **New: a CLI that runs but reports no version.** The Version row reads **Not reported**, and the closed Status line reads **Version not reported**. True because `--version` failed or printed nothing Hanger could parse. It replaces a placeholder that shipped unsigned.
+
+## P7 addendum 2 (track S): the Needs review surfaces for the two engine findings
+
+Ruled by track S's controller under the standing order, 2026-11-28, after Task 10's review found the inspector, sidebar and legend needed words G1 hadn't signed. Each reuses G1's own state words, so "Signed out" never appears (G1 chose "Not signed in"). Each passed `/humanizer`.
+
+- Sidebar row, inspector eyebrow: **Not signed in**; **Can't open**. Legend and the meter's aria label: **not signed in**; **can't open** ("2 not signed in, 1 can't open").
+- Inspector state line, `signed_out`: **{Engine}'s own status command says it isn't signed in.** True because the verdict comes only from that command.
+- Inspector state line, `settings_unreadable`: **Something is at this path, but Hanger can't open it.** True for a file that refuses to open, a folder, and a broken link alike.
+- Inspector path label for an engine finding: **Settings file**. A `signed_out` finding has no path, so it shows no path row and no Copy or Reveal.
+Cost if wrong: strings only.
