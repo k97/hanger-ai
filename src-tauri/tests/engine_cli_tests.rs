@@ -1,5 +1,6 @@
 use tauri_app_lib::agents::AGENT_CONFIGS;
-use tauri_app_lib::engine_status::clis::{cli_for, LatestSource, ENGINE_CLIS};
+use tauri_app_lib::engine_status::auth::{parse_auth, AuthState};
+use tauri_app_lib::engine_status::clis::{cli_for, AuthProbe, LatestSource, ENGINE_CLIS};
 use tauri_app_lib::engine_status::install::{claude_channel, install_method, update_command, Channel, InstallMethod};
 use tauri_app_lib::engine_status::version::{is_newer, parse_version};
 
@@ -145,4 +146,73 @@ fn claude_channel_follows_the_setting_and_the_cask() {
     assert_eq!(claude_channel(&InstallMethod::Homebrew { name: "claude-code".into() }, None), Channel::Stable);
     assert_eq!(claude_channel(&InstallMethod::Homebrew { name: "claude-code@latest".into() }, None), Channel::Latest);
     assert_eq!(claude_channel(&InstallMethod::Npm, Some(r#"{"autoUpdatesChannel":"stable"}"#)), Channel::Latest);
+}
+
+fn signed_in(m: Option<&str>) -> AuthState {
+    AuthState::SignedIn { method: m.map(String::from) }
+}
+
+#[test]
+fn claude_signed_out_json_is_signed_out() {
+    let body = r#"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", "configDirectory": "/tmp/x/.claude"}"#;
+    assert_eq!(parse_auth(AuthProbe::ClaudeJson, Some(body)), AuthState::SignedOut);
+}
+
+#[test]
+fn claude_signed_in_keeps_only_the_method() {
+    let body = r#"{"loggedIn":true,"authMethod":"claude.ai","email":"someone@example.com","orgName":"Acme","configDirectory":"/Users/someone/.claude"}"#;
+    let s = parse_auth(AuthProbe::ClaudeJson, Some(body));
+    assert_eq!(s, signed_in(Some("claude.ai")));
+    let json = serde_json::to_string(&s).unwrap();
+    for leak in ["someone@example.com", "Acme", "/Users/someone"] {
+        assert!(!json.contains(leak), "{leak} leaked into {json}");
+    }
+}
+
+#[test]
+fn claude_auth_method_outside_the_token_shape_is_dropped() {
+    for m in ["someone@example.com", "none", "", "ABC", &"a".repeat(33)] {
+        let body = format!(r#"{{"loggedIn":true,"authMethod":"{m}"}}"#);
+        assert_eq!(parse_auth(AuthProbe::ClaudeJson, Some(&body)), signed_in(None), "{m}");
+    }
+    assert_eq!(parse_auth(AuthProbe::ClaudeJson, Some(r#"{"loggedIn":true}"#)), signed_in(None));
+    assert_eq!(parse_auth(AuthProbe::ClaudeJson, Some("not json")), AuthState::NotReported);
+    assert_eq!(parse_auth(AuthProbe::ClaudeJson, Some(r#"{"loggedIn":"yes"}"#)), AuthState::NotReported);
+}
+
+#[test]
+fn codex_lines() {
+    let p = AuthProbe::CodexText;
+    assert_eq!(parse_auth(p, Some("Not logged in\n")), AuthState::SignedOut);
+    assert_eq!(parse_auth(p, Some("Logged in using ChatGPT\n")), signed_in(Some("chatgpt")));
+    let key_line = "Logged in using an API key - ".to_string() + "sk-proj-" + "***ABCD";
+    let s = parse_auth(p, Some(&key_line));
+    assert_eq!(s, signed_in(Some("api_key")));
+    let json = serde_json::to_string(&s).unwrap();
+    assert!(!json.contains("sk-proj") && !json.contains("ABCD"), "{json}");
+    assert_eq!(parse_auth(p, Some("\n  Logged in using something else")), signed_in(None));
+    assert_eq!(parse_auth(p, Some("")), AuthState::NotReported);
+    assert_eq!(parse_auth(p, Some("error: unknown")), AuthState::NotReported);
+}
+
+#[test]
+fn opencode_arrays() {
+    let p = AuthProbe::OpenCodeJson;
+    assert_eq!(parse_auth(p, Some("[]")), AuthState::NotReported);
+    assert_eq!(parse_auth(p, Some("[{}]")), signed_in(None));
+    assert_eq!(parse_auth(p, Some("No authenticated integrations")), AuthState::NotReported);
+    assert_eq!(parse_auth(p, Some(r#"{"a":1}"#)), AuthState::NotReported);
+}
+
+#[test]
+fn signed_out_output_is_read_whatever_the_exit_status() {
+    // parse_auth takes stdout only: a failed exit still prints "Not logged in".
+    assert_eq!(parse_auth(AuthProbe::CodexText, Some("Not logged in")), AuthState::SignedOut);
+}
+
+#[test]
+fn no_output_is_not_reported() {
+    for p in [AuthProbe::ClaudeJson, AuthProbe::CodexText, AuthProbe::OpenCodeJson] {
+        assert_eq!(parse_auth(p, None), AuthState::NotReported);
+    }
 }
