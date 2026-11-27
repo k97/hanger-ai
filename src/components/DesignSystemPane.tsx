@@ -1465,7 +1465,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
 
           <Specimen name="ProposalBand" file="ProposalBand.tsx" note="the approval band, at the top of the item's own inspector or under the pill: each waiting change, oldest first and at most five, headed by the pill's line, then what Hanger would change (lines and commands verbatim, in mono) and Approve and Decline. Sample proposals; the buttons do nothing">
             <div className="max-w-[384px]">
-              <ProposalBand proposals={SAMPLE_PROPOSALS} onDecide={() => {}} approveLabel="Sample approve" declineLabel="Sample decline" />
+              <ProposalBand proposals={SAMPLE_PROPOSALS} onDecide={() => {}} isBusy={() => false} approveLabel="Sample approve" declineLabel="Sample decline" />
             </div>
           </Specimen>
         </Section>

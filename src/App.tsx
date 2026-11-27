@@ -104,7 +104,7 @@ import ProposalPill from "./components/ProposalPill";
 import ProposalBand from "./components/ProposalBand";
 import { APPROVE, DECLINE, REVIEW } from "./utils/proposalCopy";
 import type { Preview } from "./types/mcpProposals";
-import { useMcpSwitch } from "./hooks/useMcpSwitch";
+import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
@@ -1121,6 +1121,7 @@ export default function App() {
   const decideProposal = (p: Preview, approve: boolean) => {
     void mcpSwitch.decideProposal(p, approve).then(refreshProposals);
   };
+  const proposalBusy = (id: string) => mcpSwitch.busyKeys.has(busyKeyOf("proposals", id));
 
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
@@ -1530,7 +1531,19 @@ export default function App() {
    *  click would. A tool hit opens its server; the detail lists the tools. */
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
-    const target = hit.place === "global" ? "profile" : hit.place;
+    const target = landAsPick(hit.place);
+    if (hit.kind === "server" || hit.kind === "mcp_tool") {
+      handleSelectAsset({ id: hit.id, name: hit.server ?? hit.name, category: "Tools", path: hit.path }, target, "search");
+      return;
+    }
+    const category = hit.kind === "skill" ? "Skills" : hit.kind === "rule" ? "Rules" : "Subagents";
+    handleSelectAsset({ name: hit.name, category, path: hit.path }, target, "search");
+  };
+
+  /** Where a palette pick lands, and Review too: the screen a hit's place
+   *  names ("global" is Global), from any screen. Returns that screen. */
+  const landAsPick = (place: string): string => {
+    const target = place === "global" ? "profile" : place;
     if (target !== selectedSidebarItem) {
       handleSelectSidebarItem(target);
       invoke("set_preference", { key: "selected_sidebar_item", value: target }).catch(() => {});
@@ -1540,17 +1553,12 @@ export default function App() {
     // this same screen — the nonce ticks ahead of the selection so Flyout's
     // reset effect fires whether or not the picked asset itself changes.
     setLandingNonce((n) => n + 1);
-    if (hit.kind === "server" || hit.kind === "mcp_tool") {
-      handleSelectAsset({ id: hit.id, name: hit.server ?? hit.name, category: "Tools", path: hit.path }, target, "search");
-      return;
-    }
-    const category = hit.kind === "skill" ? "Skills" : hit.kind === "rule" ? "Rules" : "Subagents";
-    handleSelectAsset({ name: hit.name, category, path: hit.path }, target, "search");
+    return target;
   };
 
   /** Review on the waiting pill and in ⌘K (Gate G3): the oldest proposal's
-   *  item in its own inspector, opened as a row tap opens it, with the band at
-   *  the top; from a screen with no inspector subject, on Global. The band
+   *  item in its own inspector, by the palette's route (`landAsPick`, origin
+   *  "search"), with the band at the top. A kept item is on Global. The band
    *  goes under the pill instead when the inventory doesn't hold the item. */
   const reviewProposals = () => {
     const oldest = waitingProposals?.proposals[0];
@@ -1565,20 +1573,19 @@ export default function App() {
       setProposalBandAt({ at: "notice" });
       return;
     }
-    let screen = selectedSidebarItem;
-    if (["review", "discovery", "linkmap", "design"].includes(screen)) {
-      screen = "profile";
-      handleSelectSidebarItem(screen);
-      invoke("set_preference", { key: "selected_sidebar_item", value: screen }).catch(() => {});
-    }
     if (place.kind === "kept") {
+      landAsPick("global");
+      setSelectionOrigin("search");
       selectKept(place.key);
       setProposalBandAt({ at: "inspector", subject: place.key });
-    } else if (place.kind === "tool") {
-      handleSelectAsset({ id: place.key, name: place.name, category: "Tools", path: place.path }, screen);
+      return;
+    }
+    const target = landAsPick(place.place);
+    if (place.kind === "tool") {
+      handleSelectAsset({ id: place.key, name: place.name, category: "Tools", path: place.path }, target, "search");
       setProposalBandAt({ at: "inspector", subject: place.key });
     } else {
-      handleSelectAsset({ name: place.name, category: "Skills", path: place.path }, screen);
+      handleSelectAsset({ name: place.name, category: "Skills", path: place.path }, target, "search");
       setProposalBandAt({ at: "inspector", subject: place.path });
     }
   };
@@ -2526,6 +2533,7 @@ export default function App() {
                 <ProposalBand
                   proposals={waitingProposals.proposals}
                   onDecide={decideProposal}
+                  isBusy={proposalBusy}
                   approveLabel={APPROVE}
                   declineLabel={DECLINE}
                 />
@@ -2866,6 +2874,7 @@ export default function App() {
                 <ProposalBand
                   proposals={waitingProposals.proposals}
                   onDecide={decideProposal}
+                  isBusy={proposalBusy}
                   approveLabel={APPROVE}
                   declineLabel={DECLINE}
                 />

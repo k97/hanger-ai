@@ -31,13 +31,15 @@ function engineOf(p: Preview): string {
   return p.target.kind === "server" ? `for ${p.target.engine_name}` : "for every engine";
 }
 
-/**
- * The pill's line for one waiting proposal, and the band's head. `null` for a
- * change that is not on or off: no P1 verb files one, and Gate N has no line
- * for it.
- */
-export function askLine(p: Preview): string | null {
-  if (p.to === null) return null;
+/** A preview with no direction: `approve.rs` \`unknown()\`, for an Undo whose
+ *  earlier proposal can't be loaded (swept after a day, missing, corrupt).
+ *  Ruled in Task 6's fix round 1. */
+export const UNKNOWN_CHANGE_LINE =
+  "Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.";
+
+/** The pill's line for one waiting proposal, and the band's head. */
+export function askLine(p: Preview): string {
+  if (p.to === null) return UNKNOWN_CHANGE_LINE;
   if (!p.undo) return `${asker(p)} asks to switch ${p.name} ${p.to} ${engineOf(p)}`;
   return p.to === "on"
     ? `${asker(p)} asks to switch ${p.name} back on ${engineOf(p)}`
@@ -49,10 +51,11 @@ function countLine(count: number): string {
   return `${count} changes are waiting for you`;
 }
 
-/** The pill: the one proposal's line, or the count when more wait. */
+/** The pill: the one proposal's line, or the backend's count when two or
+ *  more wait. */
 export function pillLine(pending: PendingProposals): string {
-  const only = pending.count === 1 ? pending.proposals[0] : undefined;
-  return (only && askLine(only)) ?? countLine(pending.count);
+  const only = pending.count < 2 ? pending.proposals[0] : undefined;
+  return only ? askLine(only) : countLine(pending.count);
 }
 
 /** The switch's own line for a code, for this preview's item. */

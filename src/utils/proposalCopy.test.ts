@@ -47,6 +47,15 @@ describe("askLine", () => {
       "An engine asks to switch alpha off for Engine X"
     );
   });
+  it("says it can't tell for a change with no direction (an Undo whose proposal is gone)", () => {
+    // \`approve.rs\` \`unknown()\`: no name, no direction, an empty server target.
+    const lost = server(
+      { type: "unavailable", code: "not_undoable" },
+      { undo: true, name: "", to: null, target: { kind: "server", engine_id: "", engine_name: "", config_path: "" } }
+    );
+    expect(askLine(lost)).toBe("Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.");
+    expect(pillLine({ proposals: [lost], count: 1 })).toBe("Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.");
+  });
   it("uses switchedLine's back on and again forms for an Undo", () => {
     expect(askLine(server({ type: "nothing" }, { undo: true, to: "on" }))).toBe(
       "Engine A asks to switch alpha back on for Engine X"
@@ -64,8 +73,10 @@ describe("pillLine", () => {
   });
   it("is the backend's count when more wait", () => {
     const p = server({ type: "nothing" });
-    // The figure is `count`, not the list's length.
+    // Synthetic: the backend always sends `count == proposals.len()`. One
+    // preview under a count of 3 proves the figure is `count`, not a length.
     expect(pillLine({ proposals: [p], count: 3 })).toBe("3 changes are waiting for you");
+    expect(pillLine({ proposals: [p, p], count: 2 })).toBe("2 changes are waiting for you");
   });
 });
 

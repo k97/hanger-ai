@@ -15,14 +15,20 @@ import { askLine, changeCopy } from "../utils/proposalCopy";
  * The labels are props so the Design system page can pass sample ones (the
  * `SwitchNoticePill` split).
  */
+
+/** The outlined mini, dimmed while its decision runs (as `SwitchNoticePill`'s Undo). */
+const btnClass = `${miniBtnClass} disabled:opacity-50 disabled:cursor-default`;
 export default function ProposalBand({
   proposals,
   onDecide,
+  isBusy,
   approveLabel,
   declineLabel,
 }: {
   proposals: readonly Preview[];
   onDecide: (p: Preview, approve: boolean) => void;
+  /** A decision on that proposal is in flight: both its buttons are disabled. */
+  isBusy: (id: string) => boolean;
   approveLabel: string;
   declineLabel: string;
 }) {
@@ -31,13 +37,13 @@ export default function ProposalBand({
   return (
     <ul data-testid="proposal-band" className="flex flex-col gap-2 font-sans">
       {shown.map((p) => {
-        const head = askLine(p);
         const change = changeCopy(p);
+        const busy = isBusy(p.id);
         return (
           <li key={p.id}>
             <ListCard>
               <div className="flex flex-col gap-2 px-3 py-[9px]">
-                {head && <span className={`${sectionHeadClass} leading-body`}>{head}</span>}
+                <span className={`${sectionHeadClass} leading-body`}>{askLine(p)}</span>
                 <span className={captionClass}>{change.line}</span>
                 {change.code.length > 0 && (
                   <pre className="font-mono text-small text-ink-1 leading-code whitespace-pre-wrap break-all bg-plane rounded-inner px-2 py-1.5">
@@ -47,10 +53,10 @@ export default function ProposalBand({
                   </pre>
                 )}
                 <div className={miniSetClass}>
-                  <button type="button" className={miniBtnClass} onClick={() => onDecide(p, true)}>
+                  <button type="button" className={btnClass} disabled={busy} onClick={() => onDecide(p, true)}>
                     {approveLabel}
                   </button>
-                  <button type="button" className={miniBtnClass} onClick={() => onDecide(p, false)}>
+                  <button type="button" className={btnClass} disabled={busy} onClick={() => onDecide(p, false)}>
                     {declineLabel}
                   </button>
                 </div>

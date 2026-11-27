@@ -187,6 +187,7 @@ describe("proposalPlace", () => {
       key: "/w/.codex/config.toml:alpha",
       name: "alpha",
       path: "/w/.codex/config.toml",
+      place: "global",
     });
   });
 
@@ -204,11 +205,49 @@ describe("proposalPlace", () => {
       kind: "skill",
       name: "figma",
       path: "/u/.agents/skills/figma",
+      place: "global",
     });
     expect(proposalPlace(p({ name: "linear", to: "on", target: { kind: "skill" } }), where)).toEqual({
       kind: "kept",
       key: "kept-skill:00000000-0000-4000-8000-000000000007",
     });
+  });
+
+  it("finds a Gemini server, whose preview names the enablement file, by name in an engine that switches by name", () => {
+    const gemini = context(
+      "gemini",
+      [item({ key: "/u/.gemini/settings.json:gamma", name: "gamma", config_path: "~/.gemini/settings.json" })],
+      true
+    );
+    const geminiTools = [{ id: "/u/.gemini/settings.json:gamma", name: "gamma", config_path: "/u/.gemini/settings.json" }];
+    const off = p({
+      name: "gamma",
+      target: {
+        kind: "server",
+        engine_id: "gemini",
+        engine_name: "Gemini CLI",
+        config_path: "~/.gemini/mcp-server-enablement.json",
+      },
+    });
+    expect(proposalPlace(off, { ...where, contexts: [gemini], tools: geminiTools })).toEqual({
+      kind: "tool",
+      key: "/u/.gemini/settings.json:gamma",
+      name: "gamma",
+      path: "/u/.gemini/settings.json",
+      place: "global",
+    });
+  });
+
+  it("never lands a declared server going off on a kept one of the same name", () => {
+    const claude = context("claude-code", [
+      item({ key: "stash:00000000-0000-4000-8000-000000000009", name: "kappa", config_path: "", state: "off" }),
+    ]);
+    const off = p({
+      name: "kappa",
+      to: "off",
+      target: { kind: "server", engine_id: "claude-code", engine_name: "Claude Code", config_path: "~/.claude.json" },
+    });
+    expect(proposalPlace(off, { ...where, contexts: [claude] })).toBeNull();
   });
 
   it("is null for what the inventory does not hold", () => {

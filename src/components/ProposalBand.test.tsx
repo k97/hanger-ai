@@ -20,8 +20,16 @@ const preview = (change: Change, over: Partial<Preview> = {}): Preview => ({
   ...over,
 });
 
-const band = (proposals: Preview[], onDecide = vi.fn()) =>
-  render(<ProposalBand proposals={proposals} onDecide={onDecide} approveLabel="Approve" declineLabel="Decline" />);
+const band = (proposals: Preview[], onDecide = vi.fn(), isBusy: (id: string) => boolean = () => false) =>
+  render(
+    <ProposalBand
+      proposals={proposals}
+      onDecide={onDecide}
+      isBusy={isBusy}
+      approveLabel="Approve"
+      declineLabel="Decline"
+    />
+  );
 
 describe("ProposalBand", () => {
   it("renders nothing with no proposals", () => {
@@ -74,6 +82,26 @@ describe("ProposalBand", () => {
     expect(onDecide).toHaveBeenLastCalledWith(second, true);
     fireEvent.click(within(items[0]).getByRole("button", { name: "Decline" }));
     expect(onDecide).toHaveBeenLastCalledWith(first, false);
+  });
+
+  it("heads a change Hanger can't describe with G3's line", () => {
+    band([
+      preview(
+        { type: "unavailable", code: "not_undoable" },
+        { undo: true, name: "", to: null, target: { kind: "server", engine_id: "", engine_name: "", config_path: "" } }
+      ),
+    ]);
+    expect(screen.getByText("Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.")).toBeTruthy();
+  });
+
+  it("disables both buttons while that proposal's decision runs", () => {
+    const busy = preview({ type: "nothing" });
+    const idle = preview({ type: "nothing" }, { name: "beta" });
+    band([busy, idle], vi.fn(), (id) => id === busy.id);
+    const [first, second] = screen.getAllByRole("listitem");
+    expect((within(first).getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(first).getByRole("button", { name: "Decline" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(second).getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("lists at most five, oldest first", () => {

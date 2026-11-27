@@ -138,17 +138,21 @@ export function tileTarget(
 }
 
 /** Where a proposal's item opens in the inspector: a registration, a store
- *  skill, or a kept server or skill by its key. */
+ *  skill, or a kept server or skill by its key. `place` is a search hit's:
+ *  "global" or the project root. */
 export type ProposalPlace =
-  | { kind: "tool"; key: string; name: string; path: string }
-  | { kind: "skill"; name: string; path: string }
+  | { kind: "tool"; key: string; name: string; path: string; place: string }
+  | { kind: "skill"; name: string; path: string; place: string }
   | { kind: "kept"; key: string };
 
 /**
  * The item a waiting proposal would change, as the app's own data knows it,
- * for Review to open (Gate G3). A server: in its engine's context, the item of
- * that name declared in the file the change lands in, else the kept one of
- * that name coming back on; then the inventory's registration by that key. A
+ * for Review to open (Gate G3). A server: in its engine's context, the kept
+ * item of that name when it is coming back on, else the item of that name
+ * declared in the file the change lands in, else, in an engine that switches
+ * by name, any declared item of that name (Gemini's change lands in its
+ * enablement file, not the file that declares the server); then the
+ * inventory's registration by that key. A
  * skill going off: the global store's folder of that name, which the skill
  * switch keeps at `<home>/.agents/skills` (`skill_switch::ops`); coming back
  * on, the kept skill of that name. `null` when nothing holds it (not scanned
@@ -158,25 +162,33 @@ export function proposalPlace(
   p: Preview,
   where: {
     contexts: readonly EngineContext[];
-    tools: readonly { id: string; name: string; config_path: string }[];
+    tools: readonly { id: string; name: string; config_path: string; scope?: { Project?: { root: string } } }[];
     skills: readonly { name: string; path: string; scope?: { Global?: unknown } }[];
     keptSkills: readonly { key: string; name: string }[];
   }
 ): ProposalPlace | null {
   if (p.target.kind === "server") {
     const { engine_id, config_path } = p.target;
-    const named = where.contexts.find((c) => c.engine_id === engine_id)?.items.filter((i) => i.name === p.name) ?? [];
+    const ctx = where.contexts.find((c) => c.engine_id === engine_id);
+    const named = ctx?.items.filter((i) => i.name === p.name) ?? [];
+    const kept = named.find((i) => i.key.startsWith("stash:"));
+    const declared = named.filter((i) => !i.key.startsWith("stash:"));
+    // A kept server is off already, so only a change to on is about it.
     const item =
-      named.find((i) => i.config_path === config_path) ?? named.find((i) => i.key.startsWith("stash:")) ?? null;
+      (p.to === "on" ? kept : undefined) ??
+      declared.find((i) => i.config_path === config_path) ??
+      (ctx?.switches_by_name ? declared[0] : undefined);
     if (!item) return null;
     if (item.key.startsWith("stash:")) return { kind: "kept", key: item.key };
     const tool = where.tools.find((t) => registrationKey(t) === item.key);
-    return tool ? { kind: "tool", key: item.key, name: tool.name, path: tool.config_path } : null;
+    return tool
+      ? { kind: "tool", key: item.key, name: tool.name, path: tool.config_path, place: tool.scope?.Project?.root ?? "global" }
+      : null;
   }
   if (p.to === "on") {
     const kept = where.keptSkills.find((s) => s.name === p.name);
     return kept ? { kind: "kept", key: kept.key } : null;
   }
   const skill = where.skills.find((s) => s.scope?.Global && s.path.endsWith(`/.agents/skills/${p.name}`));
-  return skill ? { kind: "skill", name: skill.name, path: skill.path } : null;
+  return skill ? { kind: "skill", name: skill.name, path: skill.path, place: "global" } : null;
 }

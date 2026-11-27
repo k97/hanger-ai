@@ -40,7 +40,8 @@ describe("ProposalPill", () => {
   });
 
   it("shows the backend's count, not the list's length", () => {
-    // One preview on the wire and a count of 4: the figure is the count.
+    // Synthetic: the backend always sends `count == proposals.len()`. One
+    // preview under a count of 4 proves the figure is the count.
     render(<ProposalPill pending={{ proposals: [P], count: 4 }} onReview={() => {}} reviewLabel="Review" />);
     expect(screen.getByText("4 changes are waiting for you")).toBeTruthy();
   });

@@ -2404,17 +2404,22 @@ to switch context7 off for Claude Code"); more, the backend's figure ("4
 changes are waiting for you"), never the list's length. Every word is
 `proposalCopy`'s (Gate N, verbatim).
 
-**`ProposalBand`** (`ProposalBand.tsx`) — `proposals`, `onDecide`,
+**`ProposalBand`** (`ProposalBand.tsx`) — `proposals`, `onDecide`, `isBusy`,
 `approveLabel`, `declineLabel`: the waiting changes, oldest first and at most
 `MAX_WAITING` (5), as a list of `ListCard`s. Each is headed by the pill's line
 (`sectionHeadClass`), then what Hanger would change (`captionClass`), with a
 config's changed lines or the command's argv verbatim in a mono block
 (`font-mono text-small leading-code`, `bg-plane rounded-inner`), then
 **Approve** and **Decline** as the outlined mini pair (`miniBtnClass` in
-`miniSetClass`): equal weight, because neither is the default. Review on the
+`miniSetClass`): equal weight, because neither is the default. Both are
+disabled, at half opacity, while that proposal's decision runs (`isBusy`, the
+switch hook's `busyKeyOf("proposals", id)`). A preview with no direction (an
+Undo whose earlier proposal Hanger can no longer read) is headed "Hanger can't
+tell what this change was any more…", on the pill too. Review on the
 pill or in ⌘K ("Review waiting changes", the Switch group) opens the oldest
 proposal's item in its own inspector (`proposalPlace` in `switchTargets.ts`)
-and App puts the band at the top of the inspector column while that subject
+by the palette's own route (App's `landAsPick`: a global item moves to Global
+from any screen, and the inspector lands on its primary tab) and App puts the band at the top of the inspector column while that subject
 stays selected; when the inventory doesn't hold the item, the band opens
 under the pill instead, on `bg-page` with the overlay elevation. An approval
 goes down `useMcpSwitch.decideProposal`, so the same notice then carries Undo
