@@ -72,12 +72,8 @@ fn append_stub(text: &str, name: &str) -> Result<String, EditError> {
     entry.insert("enabled", toml_edit::value(false));
     parent.insert(name, Item::Table(entry));
     stub.insert("mcp_servers", Item::Table(parent));
-    let gap = match text {
-        "" => "",
-        t if t.ends_with('\n') => "\n",
-        // No blank line: `without_stub_table` reads a table that follows a bare line as the one that added the newline.
-        _ => "\n",
-    };
+    // No blank line after a bare last line: `without_stub_table` reads a table that follows it as the one that added the newline.
+    let gap = if text.is_empty() { "" } else { "\n" };
     let out = format!("{text}{gap}{stub}");
     // An inline `mcp_servers = {..}` cannot take a header table after it.
     parse_toml(&out).map_err(|_| EditError::UnsupportedDialect)?;
