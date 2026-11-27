@@ -1,5 +1,6 @@
 //! An engine's MCP servers as one linked repository sees them: the project
-//! context, and Claude Code's switch in one project.
+//! context, and the switch in one project for Claude Code, Codex and Gemini
+//! CLI.
 
 use std::fs;
 use std::path::{Path, PathBuf};

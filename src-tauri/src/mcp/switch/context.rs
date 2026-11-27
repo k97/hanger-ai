@@ -52,7 +52,6 @@
 //!   them) → `OffEverywhere`
 //! - `registry::PROJECT_SWITCHES` has no row for the host → `NoPerProjectSwitch`
 //! - the row does not cover the item's tier → the machine's own reason
-//! - the machine mechanism could not be read → `FileUnparseable`
 //! - the row covers the tier and the engine is Codex or Gemini CLI: the repo
 //!   is not trusted by its config (Gemini CLI then reads every item `Off`)
 //!   → `NeedsTrust`; git tracks the project file or could not be asked →
@@ -60,6 +59,7 @@
 //! - the row covers the tier and Claude Code has no list for this repo (no
 //!   `.claude.json`, or no entry for it) → `NotOpenedHereYet`; a
 //!   `.claude.json` that does not parse → `FileUnparseable`
+//! - the machine mechanism could not be read → `FileUnparseable`
 //!
 //! Whether the item is on is worked out apart from that, from the mechanism
 //! alone (`told`), so an item with no switch still says what the engine was
@@ -153,7 +153,8 @@ pub enum ReadOnlyReason {
     OffEverywhere,
     /// Claude Code has not opened this repository, so it has no list to edit.
     NotOpenedHereYet,
-    /// Codex reads the repo's file only for a project it trusts.
+    /// Codex and Gemini CLI read the repo's file only for a folder they
+    /// trust; Gemini CLI also turns every server off in one it doesn't.
     NeedsTrust,
     /// The repo's own file is tracked by git, so a switch would change the
     /// team's file. Also: Hanger cannot vouch for the file at all (git could

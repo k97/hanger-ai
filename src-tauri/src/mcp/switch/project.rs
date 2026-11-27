@@ -1,5 +1,6 @@
 //! A linked repository, as the project context knows it, and the two checks
-//! Codex's per-project file needs before Hanger writes into it: git's and trust.
+//! a per-project file of Codex or Gemini CLI needs before Hanger writes into
+//! it: git's and trust.
 
 use std::fs;
 use std::path::{Path, PathBuf};
