@@ -44,6 +44,8 @@ import GroupTicks, { groupHead, type TickGroup } from "./GroupTicks";
 import KeptSkillDetail from "./KeptSkillDetail";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
+import ProposalPill from "./ProposalPill";
+import ProposalBand from "./ProposalBand";
 import FavouriteHeart from "./FavouriteHeart";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
@@ -106,6 +108,8 @@ import {
   SAMPLE_SEARCH_HITS,
   SAMPLE_SEGMENTS,
   SAMPLE_SWITCH_NOTICES,
+  SAMPLE_PENDING,
+  SAMPLE_PROPOSALS,
   SAMPLE_ALL_ENGINES_HEADERS,
   SAMPLE_SKILL_HEADERS,
   SAMPLE_KEPT_SKILLS,
@@ -1448,6 +1452,20 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   dismissLabel="Sample dismiss"
                 />
               ))}
+            </div>
+          </Specimen>
+
+          <Specimen name="ProposalPill" file="ProposalPill.tsx" note="the switch notice's waiting variant: what an engine asks Hanger to change, or the backend's count when several wait, and Review. It has no dismiss and goes when nothing waits; the button here is a sample and does nothing">
+            <div className="flex flex-col items-start gap-3">
+              {SAMPLE_PENDING.map((pending) => (
+                <ProposalPill key={pending.count} pending={pending} onReview={() => {}} reviewLabel="Sample review" />
+              ))}
+            </div>
+          </Specimen>
+
+          <Specimen name="ProposalBand" file="ProposalBand.tsx" note="the approval band, at the top of the item's own inspector or under the pill: each waiting change, oldest first and at most five, headed by the pill's line, then what Hanger would change (lines and commands verbatim, in mono) and Approve and Decline. Sample proposals; the buttons do nothing">
+            <div className="max-w-[384px]">
+              <ProposalBand proposals={SAMPLE_PROPOSALS} onDecide={() => {}} isBusy={() => false} approveLabel="Sample approve" declineLabel="Sample decline" />
             </div>
           </Specimen>
         </Section>

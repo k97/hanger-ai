@@ -595,7 +595,7 @@ fn layout(dialect: Dialect) -> Option<(Format, &'static str)> {
 }
 
 /// Everything `context::engine_context` is handed, read once.
-struct Seen {
+pub(crate) struct Seen {
     discovered: DiscoveryResult,
     stashed: Vec<StashedServer>,
     gemini_state: StateFile,
@@ -633,7 +633,7 @@ impl StateFile {
     }
 }
 
-fn look(places: &SwitchPlaces) -> Seen {
+pub(crate) fn look(places: &SwitchPlaces) -> Seen {
     Seen {
         discovered: discover_machine_at(&places.home, &places.system),
         stashed: vendor::claude_stashed(&places.stash),
@@ -814,7 +814,7 @@ fn undo_file(places: &SwitchPlaces, engine_id: &str, id: &str) -> Result<String,
 /// receipt records them: each config file it declares a flag-switched server
 /// in, and Gemini CLI's state file for the engine switched through it.
 /// `.claude.json` is never one of them.
-fn written_for(places: &SwitchPlaces, seen: &Seen, engine_id: &str) -> Vec<PathBuf> {
+pub(crate) fn written_for(places: &SwitchPlaces, seen: &Seen, engine_id: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = declared(seen, engine_id)
         .filter(|reg| matches!(kind_of(reg), Some(SwitchKind::EnabledKey | SwitchKind::DisabledKey)))
         .map(|reg| real_path(Path::new(&reg.config_path)))

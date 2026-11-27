@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { ContextItem, EngineContext } from "../types/engineContext";
-import { declaredNamed, switchRequestFor, switchableNamed, tileTarget } from "./switchTargets";
+import { declaredNamed, proposalPlace, switchRequestFor, switchableNamed, tileTarget } from "./switchTargets";
+import type { Change, Preview } from "../types/mcpProposals";
 
 /** docs/ipc.md entry 15's item shape. */
 const item = (over: Partial<ContextItem> & Pick<ContextItem, "key" | "name">): ContextItem =>
@@ -146,5 +147,112 @@ describe("declaredNamed", () => {
     expect(declaredNamed(tools, "bet")).toBeNull();
     expect(declaredNamed(tools, "Beta")).toBeNull();
     expect(declaredNamed([], "beta")).toBeNull();
+  });
+});
+
+describe("proposalPlace", () => {
+  const ctx = context("codex", [
+    item({ key: "/u/.codex/config.toml:alpha", name: "alpha" }),
+    item({ key: "/w/.codex/config.toml:alpha", name: "alpha", config_path: "/w/.codex/config.toml" }),
+  ]);
+  const kept = context("claude-code", [
+    item({ key: "stash:00000000-0000-4000-8000-000000000009", name: "kappa", config_path: "", state: "off" }),
+  ]);
+  const tools = [
+    { id: "/u/.codex/config.toml:alpha", name: "alpha", config_path: "/u/.codex/config.toml" },
+    { id: "/w/.codex/config.toml:alpha", name: "alpha", config_path: "/w/.codex/config.toml" },
+  ];
+  const skills = [
+    { name: "figma", path: "/w/.agents/skills/figma", scope: { Project: { agent: "agents", root: "/w" } } },
+    { name: "figma", path: "/u/.agents/skills/figma", scope: { Global: { agent: "agents" } } },
+  ];
+  const keptSkills = [{ key: "kept-skill:00000000-0000-4000-8000-000000000007" as const, name: "linear" }];
+  const p = (over: Partial<Preview>, change: Change = { type: "nothing" }): Preview => ({
+    id: "00000000-0000-4000-8000-000000000001",
+    at_ms: 0,
+    expires_at_ms: 0,
+    asked_by: null,
+    undo: false,
+    name: "alpha",
+    to: "off",
+    target: { kind: "server", engine_id: "codex", engine_name: "Codex", config_path: "/w/.codex/config.toml" },
+    change,
+    ...over,
+  });
+  const where = { contexts: [ctx, kept], tools, skills, keptSkills };
+
+  it("finds a server's registration by engine, name and file", () => {
+    expect(proposalPlace(p({}), where)).toEqual({
+      kind: "tool",
+      key: "/w/.codex/config.toml:alpha",
+      name: "alpha",
+      path: "/w/.codex/config.toml",
+      place: "global",
+    });
+  });
+
+  it("finds a kept server coming back on by its stash key", () => {
+    const on = p({
+      name: "kappa",
+      to: "on",
+      target: { kind: "server", engine_id: "claude-code", engine_name: "Claude Code", config_path: "~/.claude.json" },
+    });
+    expect(proposalPlace(on, where)).toEqual({ kind: "kept", key: "stash:00000000-0000-4000-8000-000000000009" });
+  });
+
+  it("finds a store skill going off, and a kept skill coming back on", () => {
+    expect(proposalPlace(p({ name: "figma", target: { kind: "skill" } }), where)).toEqual({
+      kind: "skill",
+      name: "figma",
+      path: "/u/.agents/skills/figma",
+      place: "global",
+    });
+    expect(proposalPlace(p({ name: "linear", to: "on", target: { kind: "skill" } }), where)).toEqual({
+      kind: "kept",
+      key: "kept-skill:00000000-0000-4000-8000-000000000007",
+    });
+  });
+
+  it("finds a Gemini server, whose preview names the enablement file, by name in an engine that switches by name", () => {
+    const gemini = context(
+      "gemini",
+      [item({ key: "/u/.gemini/settings.json:gamma", name: "gamma", config_path: "~/.gemini/settings.json" })],
+      true
+    );
+    const geminiTools = [{ id: "/u/.gemini/settings.json:gamma", name: "gamma", config_path: "/u/.gemini/settings.json" }];
+    const off = p({
+      name: "gamma",
+      target: {
+        kind: "server",
+        engine_id: "gemini",
+        engine_name: "Gemini CLI",
+        config_path: "~/.gemini/mcp-server-enablement.json",
+      },
+    });
+    expect(proposalPlace(off, { ...where, contexts: [gemini], tools: geminiTools })).toEqual({
+      kind: "tool",
+      key: "/u/.gemini/settings.json:gamma",
+      name: "gamma",
+      path: "/u/.gemini/settings.json",
+      place: "global",
+    });
+  });
+
+  it("never lands a declared server going off on a kept one of the same name", () => {
+    const claude = context("claude-code", [
+      item({ key: "stash:00000000-0000-4000-8000-000000000009", name: "kappa", config_path: "", state: "off" }),
+    ]);
+    const off = p({
+      name: "kappa",
+      to: "off",
+      target: { kind: "server", engine_id: "claude-code", engine_name: "Claude Code", config_path: "~/.claude.json" },
+    });
+    expect(proposalPlace(off, { ...where, contexts: [claude] })).toBeNull();
+  });
+
+  it("is null for what the inventory does not hold", () => {
+    expect(proposalPlace(p({ name: "gone" }), where)).toBeNull();
+    expect(proposalPlace(p({ target: { kind: "server", engine_id: "nope", engine_name: "N", config_path: "" } }), where)).toBeNull();
+    expect(proposalPlace(p({ name: "nope", target: { kind: "skill" } }), where)).toBeNull();
   });
 });

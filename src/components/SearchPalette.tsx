@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MagnifyingGlassIcon } from "./icons";
 import { groupLabelClass, captionClass } from "./typeRoles";
+import { REVIEW_WAITING_ACTION } from "../utils/proposalCopy";
 
 export type SearchKind = "skill" | "rule" | "subagent" | "server" | "mcp_tool";
 
@@ -105,6 +106,10 @@ interface SearchPaletteProps {
    *  query. Not asked before the first scan: the engines they come from are
    *  listed by it. */
   actionsFor?: (query: string) => PaletteAction[];
+  /** Waiting proposals: the backend's `count`, and what Review does. While
+   *  `count` is above 0 the Switch group ends with "Review waiting changes",
+   *  for an empty query or one its words hold (Gate N). */
+  reviewWaiting?: { count: number; onRun: () => void };
 }
 
 const DEBOUNCE_MS = 80;
@@ -339,7 +344,7 @@ export function SearchPalettePanel({
  * backend and are grouped by kind under headings, in fixed group order,
  * each group keeping the backend's own rank order within it.
  */
-export default function SearchPalette({ open, scannedAt, onClose, onPick, actionsFor }: SearchPaletteProps) {
+export default function SearchPalette({ open, scannedAt, onClose, onPick, actionsFor, reviewWaiting }: SearchPaletteProps) {
   const [query, setQuery] = useState("");
   // null: nothing asked yet (or the query is empty); []: asked, nothing found.
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -393,7 +398,12 @@ export default function SearchPalette({ open, scannedAt, onClose, onPick, action
 
   // Asked on every render, so a new query and the replies the actions are
   // built from both show at once.
-  const actions = scannedAt !== null && actionsFor ? actionsFor(query.trim()) : undefined;
+  const q = query.trim();
+  const review: PaletteAction[] =
+    reviewWaiting && reviewWaiting.count > 0 && REVIEW_WAITING_ACTION.toLowerCase().includes(q.toLowerCase())
+      ? [{ id: "review-waiting", label: REVIEW_WAITING_ACTION, onRun: reviewWaiting.onRun }]
+      : [];
+  const actions = scannedAt !== null ? [...(actionsFor?.(q) ?? []), ...review] : undefined;
 
   return (
     <div

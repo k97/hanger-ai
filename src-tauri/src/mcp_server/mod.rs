@@ -1,15 +1,18 @@
 //! Hanger's own MCP server: a stdio server inside the Hanger binary that the
 //! user's engines launch as `<Hanger AI> mcp`, answering read-only questions
 //! about the harness from Hanger's store and the engines' config files. It
-//! never writes an engine's config. Plan: `docs/plans/2026-11-27-hanger-mcp-server.md`.
+//! writes only proposal files under `<data>/mcp/proposals`, which Hanger's
+//! window approves or declines; it never writes an engine's config. Plan: `docs/plans/2026-11-27-hanger-mcp-server.md`.
 //!
 //! Nothing in this module prints: stdout carries only `rmcp`'s messages
 //! (`mcp_server_tests.rs` → `the_server_module_never_prints`). It starts no
 //! telemetry and touches nothing Tauri. Every string an engine sees is in
 //! `strings`, signed off in `docs/plans/2026-11-27-hanger-mcp-server-naming-brief.md`.
 
+pub mod approve;
 pub mod limit;
 pub mod places;
+pub mod proposals;
 mod strings;
 pub mod tools;
 
@@ -42,7 +45,7 @@ pub fn run_from_args(args: &[String]) -> Option<ExitCode> {
     Some(runtime.block_on(serve_stdio()))
 }
 
-/// Serve the five read tools on stdin and stdout until stdin closes.
+/// Serve the nine tools on stdin and stdout until stdin closes.
 pub async fn serve_stdio() -> ExitCode {
     let server = HangerServer {
         places: Arc::new(places::server_places(&crate::scanner::get_home_dir())),
@@ -69,10 +72,13 @@ struct Spec {
     text: strings::ToolText,
     /// Required string arguments.
     required: &'static [&'static str],
+    /// String arguments limited to listed values: (argument, values).
+    choices: &'static [(&'static str, &'static [&'static str])],
     /// Whether it takes the optional integer `limit`, from 1 to `MAX_LIMIT`.
     limit: bool,
-    /// Runs on arguments that `fits` has passed.
-    run: fn(&ServerPlaces, &JsonObject) -> Result<Value, Refusal>,
+    /// Runs on arguments that `fits` has passed, with the engine the client
+    /// named itself as, if it is one Hanger has measured.
+    run: fn(&ServerPlaces, &JsonObject, Option<&'static str>) -> Result<Value, Refusal>,
 }
 
 const MAX_LIMIT: u64 = 50;
@@ -81,21 +87,23 @@ fn text_arg(args: &JsonObject, key: &str) -> String {
     args.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The five tools, in the order `tools/list` returns them.
-const TOOLS: [Spec; 5] = [
-    Spec { text: strings::LIST_ENGINES, required: &[], limit: false, run: |p, _| to_value(tools::list_engines(p)) },
+/// The nine tools, in the order `tools/list` returns them: five that read, four that propose.
+const TOOLS: [Spec; 9] = [
+    Spec { text: strings::LIST_ENGINES, required: &[], limit: false, choices: &[], run: |p, _, _| to_value(tools::list_engines(p)) },
     Spec {
         text: strings::ENGINE_CONTEXT,
         required: &["engine_id"],
         limit: false,
-        run: |p, a| to_value(tools::engine_context(p, &text_arg(a, "engine_id"))),
+        choices: &[],
+        run: |p, a, _| to_value(tools::engine_context(p, &text_arg(a, "engine_id"))),
     },
     Spec {
         text: strings::FIND_ASSETS,
         required: &["query"],
         limit: true,
+        choices: &[],
         // Omitted: the 50 the description promises at most.
-        run: |p, a| {
+        run: |p, a, _| {
             let limit = a.get("limit").and_then(Value::as_u64).unwrap_or(MAX_LIMIT) as usize;
             to_value(tools::find_assets(p, &text_arg(a, "query"), limit))
         },
@@ -104,10 +112,60 @@ const TOOLS: [Spec; 5] = [
         text: strings::REACH,
         required: &["asset_id"],
         limit: false,
-        run: |p, a| to_value(tools::reach(p, &text_arg(a, "asset_id"))),
+        choices: &[],
+        run: |p, a, _| to_value(tools::reach(p, &text_arg(a, "asset_id"))),
     },
-    Spec { text: strings::FINDINGS, required: &[], limit: false, run: |p, _| to_value(tools::findings(p)) },
+    Spec { text: strings::FINDINGS, required: &[], limit: false, choices: &[], run: |p, _, _| to_value(tools::findings(p)) },
+    Spec {
+        text: strings::PROPOSE_SERVER_SWITCH,
+        required: &["engine_id", "key", "state"],
+        limit: false,
+        choices: ON_OFF,
+        run: |p, a, by| {
+            let (engine_id, key) = (text_arg(a, "engine_id"), text_arg(a, "key"));
+            filed(proposals::propose_server(p, &engine_id, &key, is_on(a), by, now_ms()))
+        },
+    },
+    Spec {
+        text: strings::PROPOSE_SKILL_SWITCH,
+        required: &["asset_id", "state"],
+        limit: false,
+        choices: ON_OFF,
+        run: |p, a, by| filed(proposals::propose_skill(p, &text_arg(a, "asset_id"), is_on(a), by, now_ms())),
+    },
+    Spec {
+        text: strings::PROPOSE_UNDO,
+        required: &["proposal_id"],
+        limit: false,
+        choices: &[],
+        run: |p, a, by| filed(proposals::propose_undo(p, &text_arg(a, "proposal_id"), by, now_ms())),
+    },
+    Spec {
+        text: strings::GET_PROPOSAL,
+        required: &["proposal_id"],
+        limit: false,
+        choices: &[],
+        run: |p, a, _| to_value(proposals::get_proposal(p, &text_arg(a, "proposal_id"), now_ms())),
+    },
 ];
+
+const ON_OFF: &[(&str, &[&str])] = &[("state", &["on", "off"])];
+
+/// `fits` has already limited `state` to on or off.
+fn is_on(args: &JsonObject) -> bool {
+    text_arg(args, "state") == "on"
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// A propose reply: the filed proposal, with the note that says nothing has changed.
+fn filed(reply: Result<tools::Fresh<proposals::Filed>, Refusal>) -> Result<Value, Refusal> {
+    let mut value = to_value(reply)?;
+    value["result"]["note"] = json!(strings::PROPOSAL_FILED);
+    Ok(value)
+}
 
 impl Spec {
     /// The tool's input schema: its string arguments required, `limit`
@@ -115,7 +173,11 @@ impl Spec {
     fn schema(&self) -> JsonObject {
         let mut properties = serde_json::Map::new();
         for key in self.required {
-            properties.insert(key.to_string(), json!({ "type": "string" }));
+            let schema = match self.choices.iter().find(|(k, _)| k == key) {
+                Some((_, values)) => json!({ "type": "string", "enum": values }),
+                None => json!({ "type": "string" }),
+            };
+            properties.insert(key.to_string(), schema);
         }
         if self.limit {
             properties.insert("limit".into(), json!({ "type": "integer", "minimum": 1, "maximum": MAX_LIMIT }));
@@ -135,6 +197,7 @@ impl Spec {
         let known = |k: &str| self.required.contains(&k) || (self.limit && k == "limit");
         args.keys().all(|k| known(k))
             && self.required.iter().all(|k| args.get(*k).is_some_and(Value::is_string))
+            && self.choices.iter().all(|(k, values)| args.get(*k).and_then(Value::as_str).is_some_and(|v| values.contains(&v)))
             && args.get("limit").is_none_or(|v| v.as_u64().is_some_and(|n| (1..=MAX_LIMIT).contains(&n)))
     }
 }
@@ -168,7 +231,7 @@ impl ServerHandler for HangerServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let Some(spec) = TOOLS.iter().find(|t| t.text.0 == request.name) else {
             // The spec keeps an unknown tool a protocol error (round 34).
@@ -185,8 +248,13 @@ impl ServerHandler for HangerServer {
         if !allowed_now {
             return Ok(CallToolResponse::Complete(refused(strings::refusal(Refusal::SlowDown))));
         }
+        // A legacy client names itself once, at initialize; a modern one on
+        // every request, in `_meta`, which rmcp moves into `context.meta` before the handler runs. Either name is the client's own word,
+        // so only a measured one is kept (`engine_of_client`).
+        let client = context.peer.peer_info().map(|i| i.client_info.name.clone()).or_else(|| context.meta.client_info().map(|i| i.name));
+        let asked_by = client.as_deref().and_then(proposals::engine_of_client);
         let (places, run) = (self.places.clone(), spec.run);
-        let answer = tokio::task::spawn_blocking(move || run(&places, &args))
+        let answer = tokio::task::spawn_blocking(move || run(&places, &args, asked_by))
             .await
             .unwrap_or(Err(Refusal::Unreadable));
         Ok(CallToolResponse::Complete(match answer {

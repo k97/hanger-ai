@@ -2372,7 +2372,7 @@ than imported from a shared module (`:79-85`; the duplication itself, and
 why, is recorded under Repeated variants are hoisted, not computed, §6,
 below).
 
-**`SwitchNotice`** (`SwitchNotice.tsx`) — `notice`, `onUndo`, `onDismiss`:
+**`SwitchNotice`** (`SwitchNotice.tsx`) — `notice`, `onUndo`, `onDismiss`, `waiting?`:
 the line after an MCP server is switched off or on, fed by `useMcpSwitch`
 (`src/hooks/useMcpSwitch.ts`), which takes every word from `switchCopy`. It
 is Discovery's toast pill (`DiscoveryPane.tsx`, the `toast` block: `bg-fill
@@ -2386,10 +2386,46 @@ out, because it carries Undo; a new switch replaces it. The default export is
 a `fixed` band at the foot (`bottom-[22px]`, `z-[110]` as App's editor notice)
 carrying `role="status"` and `pointer-events-none`, always in the document and
 empty when there is nothing to say, so a screen reader hears each new line;
-only the pill takes clicks (`pointer-events-auto`). The pill alone is the
+only the pills take clicks (`pointer-events-auto`). The band is a centred
+column (`flex flex-col items-center gap-2`): `waiting`, when App passes it,
+stacks above the notice — the waiting variant `ProposalPill`, and under it
+the approval band when Review found no inspector for the item. The pill alone is the
 named export `SwitchNoticePill`, which takes its two labels as props, so the
 Design system page shows it under Composites with "Sample undo" and "Sample
 dismiss", never the app's own names (the `SearchPalettePanel` split).
+
+**`ProposalPill`** (`ProposalPill.tsx`) — `pending`, `onReview`,
+`reviewLabel`: the notice's waiting variant (P1 Gate G3, option A), on every
+screen while `list_mcp_proposals`' `count` is above 0, polled by
+`useMcpProposals` every 3 s while the window is visible. The same black pill
+with a **Review** text button in the fill's ink and no dismiss: it goes when
+nothing waits. One waiting, it reads that proposal's line ("Claude Code asks
+to switch context7 off for Claude Code"); more, the backend's figure ("4
+changes are waiting for you"), never the list's length. Every word is
+`proposalCopy`'s (Gate N, verbatim).
+
+**`ProposalBand`** (`ProposalBand.tsx`) — `proposals`, `onDecide`, `isBusy`,
+`approveLabel`, `declineLabel`: the waiting changes, oldest first and at most
+`MAX_WAITING` (5), as a list of `ListCard`s. Each is headed by the pill's line
+(`sectionHeadClass`), then what Hanger would change (`captionClass`), with a
+config's changed lines or the command's argv verbatim in a mono block
+(`font-mono text-small leading-code`, `bg-plane rounded-inner`), then
+**Approve** and **Decline** as the outlined mini pair (`miniBtnClass` in
+`miniSetClass`): equal weight, because neither is the default. Both are
+disabled, at half opacity, while that proposal's decision runs (`isBusy`, the
+switch hook's `busyKeyOf("proposals", id)`). A preview with no direction (an
+Undo whose earlier proposal Hanger can no longer read) is headed "Hanger can't
+tell what this change was any more…", on the pill too. Review on the
+pill or in ⌘K ("Review waiting changes", the Switch group) opens the oldest
+proposal's item in its own inspector (`proposalPlace` in `switchTargets.ts`)
+by the palette's own route (App's `landAsPick`: a global item moves to Global
+from any screen, and the inspector lands on its primary tab) and App puts the band at the top of the inspector column while that subject
+stays selected; when the inventory doesn't hold the item, the band opens
+under the pill instead, on `bg-page` with the overlay elevation. An approval
+goes down `useMcpSwitch.decideProposal`, so the same notice then carries Undo
+(`undo_mcp_proposal`). Both components take their button labels as props so
+the Design system page shows them under Composites with sample labels (the
+`SwitchNoticePill` split).
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;
