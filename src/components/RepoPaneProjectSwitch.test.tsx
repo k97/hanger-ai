@@ -12,7 +12,7 @@ import { projectSwitchedLine, readOnlyLine } from "../utils/switchCopy";
  * docs/plans/2026-11-28-slice2-per-project-plan.md). The card layout round
  * puts it on an MCP server's row, right-aligned beside the link state; the
  * repository's own list has no row for a machine-wide server, so those come
- * in a "Global MCP servers" group under the repository's own (ruling R-14).
+ * in a "Global MCP servers" group under the repository's own (the "P2 addendum" of docs/plans/2026-11-28-naming-round.md).
  */
 
 const invoke = vi.fn();
@@ -114,7 +114,8 @@ const rowsNamed = (name: string) =>
 
 const globalRow = async (name: string) => {
   await screen.findByRole("heading", { level: 3, name: "Global MCP servers" });
-  const group = document.getElementById("group-global-tools")!.closest('[role="listitem"]') as HTMLElement;
+  // The head and its rows share one parent, in the list or under an empty state.
+  const group = document.getElementById("group-global-tools")!.parentElement as HTMLElement;
   return within(group).getAllByTestId("list-row").find((r) => within(r).getByTestId("list-row-name").textContent === name)!;
 };
 
@@ -193,6 +194,34 @@ describe("Turn off here, on a repository's list", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_engine_contexts", { project: ROOT }));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByRole("heading", { level: 3, name: "Global MCP servers" })).toBeNull();
+  });
+
+  // Track W's ruling, 2026-11-28: the repository's own empty state stays, and is still true
+  // of its own files; the machine-wide servers draw below it.
+  it("draws_the_global_group_in_a_repository_with_nothing_of_its_own", async () => {
+    renderPane({ inventory: { ...inventory, tools: [] }, assetCounts: { total: 0, byCategory: {} } });
+    expect(screen.getByText("Nothing in project yet")).toBeTruthy();
+    const row = await globalRow("beta");
+    expect(within(row).getByRole("button", { name: "Turn off here" })).toBeTruthy();
+  });
+
+  it("draws_the_global_group_on_the_mcp_tab_when_the_repository_declares_none", async () => {
+    const skill = {
+      id: "s1",
+      name: "a-skill",
+      description: "",
+      version: "1",
+      path: `${ROOT}/.claude/skills/a-skill`,
+      scope: { Project: { agent: "Claude Code", root: ROOT } },
+    };
+    renderPane({
+      inventory: { ...inventory, tools: [], skills: [skill] },
+      assetCounts: { total: 1, byCategory: { skill: { total: 1, global: 0, project: 1 } } },
+      selectedCategory: "Tools",
+    });
+    expect(screen.getByText("No MCP servers in project")).toBeTruthy();
+    const row = await globalRow("beta");
+    expect(within(row).getByRole("button", { name: "Turn off here" })).toBeTruthy();
   });
 
   it("draws no Global group before the contexts arrive", () => {

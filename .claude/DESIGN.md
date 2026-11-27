@@ -909,7 +909,11 @@ text button in `text-small font-medium text-ink-1`, underlined on hover, so
 the row keeps its height. A repository row gets the same action when a
 switchable item has its registration key. The group hides under a
 link-state filter, off the MCP servers and All tabs, until the contexts
-arrive, and when they hold no machine-wide server. RepoPane runs its own
+arrive, and when they hold no machine-wide server. Otherwise it draws even
+when the repository lists nothing of its own: below the empty or pending
+plane, which stays true of the repository's own files (track W's ruling,
+2026-11-28).
+RepoPane runs its own
 `useMcpSwitch`, and its `SwitchNotice` is portalled to the body (Task 9 of
 `docs/plans/2026-11-28-slice2-per-project-plan.md`; pinned by
 `RepoPaneProjectSwitch.test.tsx`). The engine's brand mark the Engine column drew beside its name

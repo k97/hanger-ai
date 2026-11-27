@@ -559,6 +559,14 @@ export default function RepoPane({
   // currently zero.
   const isAllPending = isAllEmpty && loading;
 
+  // Whether the list itself draws: the last branch of the plane below.
+  const listDrawn = !(
+    isRepoPending ||
+    isRepoEmpty ||
+    (isCategoryEmpty && selectedCategory) ||
+    (selectedCategory === null && isAllEmpty && filterActive)
+  );
+
   // Visible rows post-filter for the foot line — a display subset, never the
   // asset total (which stays backend-owned).
   const visibleCount = sortedSkills.length + sortedTools.length + sortedRules.length + sortedSubagents.length;
@@ -574,7 +582,8 @@ export default function RepoPane({
   // The machine-wide servers that reach this repository, one row per engine
   // that has one (each switch is per engine), in the backend's order. They
   // are declared in no file of the repository, so its own list has no row
-  // for them (ruling R-14: the "Global MCP servers" group).
+  // for them: the "Global MCP servers" group (docs/plans/2026-11-28-naming-round.md,
+  // "P2 addendum").
   const projectTargets = (projectContexts ?? []).flatMap((ctx) => ctx.items.map((item) => ({ ctx, item })));
   const globalTargets = projectTargets.filter((t) => t.item.tier === "global" || t.item.tier === "user");
   const showGlobalTools = showTools && !filterActive && globalTargets.length > 0;
@@ -644,6 +653,27 @@ export default function RepoPane({
     const t = item.id ? projectTargets.find((x) => x.item.key === item.id && x.item.read_only === null) : undefined;
     return t ? hereAction(t.ctx, t.item) : undefined;
   };
+
+  // The Global MCP servers group's head and rows: in the list, or under the
+  // repository's own empty state when it has nothing of its own to list
+  // (track W's ruling, 2026-11-28), so a machine-wide server always has its row.
+  const globalGroup = (
+    <>
+      <GroupHead id="group-global-tools" label="Global MCP servers" figure={null} className="mt-2.5 first:mt-0" />
+      <div className="flex flex-col gap-px">
+        {globalTargets.map(({ ctx, item }) => (
+          <ListRow
+            key={`global-${ctx.engine_id}-${item.key}`}
+            kind="server"
+            name={item.name}
+            detail={ctx.engine_name}
+            action={hereAction(ctx, item)}
+            reach={null}
+          />
+        ))}
+      </div>
+    </>
+  );
 
   // One row of the list, drawn by Global's ListRow. A repository has no
   // backend annotation, so there are no engine marks; line 2 is the Engine
@@ -955,26 +985,7 @@ export default function RepoPane({
                 role="listitem"
                 className="mt-2.5 first:mt-0"
               >
-              <>
-                <GroupHead
-                  id="group-global-tools"
-                  label="Global MCP servers"
-                  figure={null}
-                  className="mt-2.5 first:mt-0"
-                />
-                <div className="flex flex-col gap-px">
-                  {globalTargets.map(({ ctx, item }) => (
-                    <ListRow
-                      key={`global-${ctx.engine_id}-${item.key}`}
-                      kind="server"
-                      name={item.name}
-                      detail={ctx.engine_name}
-                      action={hereAction(ctx, item)}
-                      reach={null}
-                    />
-                  ))}
-                </div>
-              </>
+              {globalGroup}
               </MessageScroller.Item>
             )}
 
@@ -1031,6 +1042,15 @@ export default function RepoPane({
           </MessageScroller.Provider>
 
         </>
+      )}
+
+      {/* Every branch above but the list is an empty or pending plane about
+          the repository's own files, still true while machine-wide servers
+          reach it; those draw here, below the plane (track W, 2026-11-28). */}
+      {showGlobalTools && !listDrawn && (
+        <div className={`px-[18px] pb-1.5 shrink-0 max-h-[45%] overflow-y-auto ${laneBoxClass(dockedCardShown)}`}>
+          <div className={laneClass(laneWide)}>{globalGroup}</div>
+        </div>
       )}
 
       {/* This pane's own switch notice, on the body as App's is outside
