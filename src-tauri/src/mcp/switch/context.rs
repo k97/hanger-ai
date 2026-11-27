@@ -344,10 +344,10 @@ where
             ProjectSwitchKind::ClaudeProjectList => None,
         });
         let body = own_file.as_deref().and_then(Path::to_str).and_then(&read_file);
-        let codex = ProjectFileSeen { file: own_file.as_deref(), body };
+        let seen_file = ProjectFileSeen { file: own_file.as_deref(), body };
         for reg in ordered {
             let (state, fault) = told(reg, gemini_state, &read_file);
-            let (state, reason) = in_project(reg, state, fault, &lists, project, &codex);
+            let (state, reason) = in_project(reg, state, fault, &lists, project, &seen_file);
             items.push(tally.item(reg, state, reason));
         }
         items.extend(kept_items(host_id, stashed, Some(ReadOnlyReason::OffEverywhere)));
@@ -370,7 +370,7 @@ fn in_project<R>(
     machine_fault: Option<ReadOnlyReason>,
     lists: &ClaudeLists<R>,
     project: &ProjectSeen,
-    codex: &ProjectFileSeen,
+    own_file: &ProjectFileSeen,
 ) -> (ItemState, Option<ReadOnlyReason>)
 where
     R: Fn(&str) -> Option<String>,
@@ -387,9 +387,9 @@ where
     let machine_state = if by_codex && reg.tier != ScopeTier::Global { ItemState::On } else { machine_state };
     // `Some(true)` is "on in this repo", `Some(false)` "off in this repo".
     let own_read = if by_codex {
-        Some(codex_project::override_of(codex.body.as_deref(), &reg.server.name))
+        Some(codex_project::override_of(own_file.body.as_deref(), &reg.server.name))
     } else if by_gemini {
-        Some(gemini_project::is_excluded(codex.body.as_deref(), &reg.server.name).map(|out| out.then_some(false)))
+        Some(gemini_project::is_excluded(own_file.body.as_deref(), &reg.server.name).map(|out| out.then_some(false)))
     } else {
         None
     };
@@ -407,7 +407,7 @@ where
         standing_reason(reg)
     } else if by_file && !project.trusted_by.contains(&reg.host_id) {
         Some(ReadOnlyReason::NeedsTrust)
-    } else if by_file && project.refused_files.iter().any(|file| Some(file.as_path()) == codex.file) {
+    } else if by_file && project.refused_files.iter().any(|file| Some(file.as_path()) == own_file.file) {
         Some(ReadOnlyReason::RepoFileTracked)
     } else {
         // `NotOpenedHereYet` comes from `lists`.
