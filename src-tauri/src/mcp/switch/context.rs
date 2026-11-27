@@ -53,9 +53,10 @@
 //! - `registry::PROJECT_SWITCHES` has no row for the host → `NoPerProjectSwitch`
 //! - the row does not cover the item's tier → the machine's own reason
 //! - the machine mechanism could not be read → `FileUnparseable`
-//! - the row covers the tier and the engine is Codex: the repo is not trusted
-//!   by its config → `NeedsTrust`; git tracks the project file or could not be
-//!   asked → `RepoFileTracked`
+//! - the row covers the tier and the engine is Codex or Gemini CLI: the repo
+//!   is not trusted by its config (Gemini CLI then reads every item `Off`)
+//!   → `NeedsTrust`; git tracks the project file or could not be asked →
+//!   `RepoFileTracked`
 //! - the row covers the tier and Claude Code has no list for this repo (no
 //!   `.claude.json`, or no entry for it) → `NotOpenedHereYet`; a
 //!   `.claude.json` that does not parse → `FileUnparseable`
@@ -107,8 +108,8 @@ use crate::mcp::registry::{
     PROJECT_SWITCHES, SOURCES, SWITCHES,
 };
 use crate::mcp::dialect::strip_jsonc;
-use crate::mcp::switch::edit::{self, codex_project, EditError};
-use crate::mcp::switch::project::codex_file;
+use crate::mcp::switch::edit::{self, codex_project, gemini_project, EditError};
+use crate::mcp::switch::project::{codex_file, gemini_file};
 use crate::mcp::switch::vendor::StashedServer;
 use crate::preferences::sanitise_path;
 
@@ -335,12 +336,14 @@ where
         ordered.extend(on_host(host_id, project.discovered));
         ordered.extend(machine_regs.iter().copied().filter(|reg| keyed_here(reg)));
         let lists = ClaudeLists::new(project.real_path, project.claude_json, &read_file);
-        let codex_file = codex_file(Path::new(project.real_path));
-        let codex_body = PROJECT_SWITCHES
-            .iter()
-            .any(|row| row.host_id == host_id && row.kind == ProjectSwitchKind::CodexProjectFile)
-            .then(|| codex_file.to_str().and_then(&read_file));
-        let codex = CodexSeen { file: &codex_file, body: codex_body.flatten() };
+        let real = Path::new(project.real_path);
+        let own_file = PROJECT_SWITCHES.iter().find(|row| row.host_id == host_id).and_then(|row| match row.kind {
+            ProjectSwitchKind::CodexProjectFile => Some(codex_file(real)),
+            ProjectSwitchKind::GeminiProjectExcluded => Some(gemini_file(real)),
+            ProjectSwitchKind::ClaudeProjectList => None,
+        });
+        let body = own_file.as_deref().and_then(Path::to_str).and_then(&read_file);
+        let codex = ProjectFileSeen { file: own_file.as_deref(), body };
         for reg in ordered {
             let (state, fault) = told(reg, gemini_state, &read_file);
             let (state, reason) = in_project(reg, state, fault, &lists, project, &codex);
@@ -351,9 +354,9 @@ where
     assemble(host_id, items, tally.tokens, None)
 }
 
-/// Codex's per-repo file as the fold sees it.
-struct CodexSeen<'a> {
-    file: &'a Path,
+/// The engine's per-repo file (Codex's or Gemini CLI's) as the fold sees it.
+struct ProjectFileSeen<'a> {
+    file: Option<&'a Path>,
     /// `None`: absent or unreadable, which `read_file` cannot tell apart.
     body: Option<String>,
 }
@@ -366,7 +369,7 @@ fn in_project<R>(
     machine_fault: Option<ReadOnlyReason>,
     lists: &ClaudeLists<R>,
     project: &ProjectSeen,
-    codex: &CodexSeen,
+    codex: &ProjectFileSeen,
 ) -> (ItemState, Option<ReadOnlyReason>)
 where
     R: Fn(&str) -> Option<String>,
@@ -375,10 +378,21 @@ where
         return (machine_state, Some(managed));
     }
     let row = project_switch_for(reg.host_id, reg.tier);
-    let by_file = row.is_some_and(|row| row.kind == ProjectSwitchKind::CodexProjectFile);
+    let kind = row.map(|row| row.kind);
+    let by_codex = kind == Some(ProjectSwitchKind::CodexProjectFile);
+    let by_gemini = kind == Some(ProjectSwitchKind::GeminiProjectExcluded);
+    let by_file = by_codex || by_gemini;
     // A repo-declared server's own flag is the project's value, not a machine setting.
-    let machine_state = if by_file && reg.tier != ScopeTier::Global { ItemState::On } else { machine_state };
-    let (own, own_fault) = match by_file.then(|| codex_project::override_of(codex.body.as_deref(), &reg.server.name)) {
+    let machine_state = if by_codex && reg.tier != ScopeTier::Global { ItemState::On } else { machine_state };
+    // `Some(true)` is "on in this repo", `Some(false)` "off in this repo".
+    let own_read = if by_codex {
+        Some(codex_project::override_of(codex.body.as_deref(), &reg.server.name))
+    } else if by_gemini {
+        Some(gemini_project::is_excluded(codex.body.as_deref(), &reg.server.name).map(|out| out.then_some(false)))
+    } else {
+        None
+    };
+    let (own, own_fault) = match own_read {
         Some(Ok(value)) => (value, None),
         Some(Err(_)) => (None, Some(ReadOnlyReason::FileUnparseable)),
         None => (None, None),
@@ -392,14 +406,18 @@ where
         standing_reason(reg)
     } else if by_file && !project.trusted_by.contains(&reg.host_id) {
         Some(ReadOnlyReason::NeedsTrust)
-    } else if by_file && project.refused_files.iter().any(|file| file == codex.file) {
+    } else if by_file && project.refused_files.iter().any(|file| Some(file.as_path()) == codex.file) {
         Some(ReadOnlyReason::RepoFileTracked)
     } else {
         // `NotOpenedHereYet` comes from `lists`.
         None
     };
     let (listed_state, listed) = lists.state_of(reg);
-    let state = if by_file { own.map_or(machine_state, |on| if on { ItemState::On } else { ItemState::Off }) } else { listed_state };
+    let mut state = if by_file { own.map_or(machine_state, |on| if on { ItemState::On } else { ItemState::Off }) } else { listed_state };
+    // Gemini shows every server Disabled in a folder it does not trust, user-level ones too.
+    if by_gemini && standing == Some(ReadOnlyReason::NeedsTrust) {
+        state = ItemState::Off;
+    }
     (state, standing.or(machine_fault).or(own_fault).or(listed))
 }
 

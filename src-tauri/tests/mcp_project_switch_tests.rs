@@ -781,6 +781,185 @@ async fn an_engine_with_no_project_row_is_refused_in_a_project() {
     assert_eq!(before, (tree(&s.places.home), tree(&s.places.backups)));
 }
 
+// --- Gemini CLI's per-project switch -----------------------------------------
+
+/// `alpha` and `beta` declared in the user's settings, and the repo trusted or not.
+fn gemini_stage(trusted: bool) -> Stage {
+    let s = stage();
+    write(
+        &s.places.home.join(".gemini/settings.json"),
+        r#"{"mcpServers": {"alpha": {"command": "echo"}, "beta": {"command": "echo"}}}"#,
+    );
+    if trusted {
+        write(
+            &s.places.home.join(".gemini/trustedFolders.json"),
+            &json!({ s.real.to_str().unwrap(): "TRUST_FOLDER" }).to_string(),
+        );
+    }
+    s
+}
+
+fn gemini_file(s: &Stage) -> PathBuf {
+    s.real.join(".gemini/settings.json")
+}
+
+async fn gemini_ctx(s: &Stage, p: &KnownProject) -> EngineContext {
+    ops::context_in(&s.places, "gemini", p, |_| None).await
+}
+
+async fn gemini_set(s: &Stage, p: &KnownProject, name: &str, enabled: bool) -> Result<ops::SwitchReply, SwitchFailure> {
+    let key = item(&gemini_ctx(s, p).await, name).key.clone();
+    ops::set_enabled_at(&s.places, &no_cli(), "gemini", Target::InProject { project: p, key: &key }, enabled, |_| None).await
+}
+
+async fn gemini_off(s: &Stage, p: &KnownProject, name: &str) -> Result<ops::SwitchReply, SwitchFailure> {
+    gemini_set(s, p, name, false).await
+}
+
+fn excluded_in(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn gemini_off_in_this_repo_excludes_the_name() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    let before = gemini_ctx(&s, &p).await;
+    assert_eq!((item(&before, "beta").read_only, item(&before, "beta").state), (None, ItemState::On));
+    let machine = tree(&s.places.home);
+    let reply = gemini_off(&s, &p, "beta").await.expect("switched");
+    assert_eq!(excluded_in(&gemini_file(&s)), json!({"mcp": {"excluded": ["beta"]}}));
+    assert_eq!(item(&reply.context, "beta").state, ItemState::Off);
+    assert_eq!(item(&reply.context, "beta").read_only, None);
+    assert_eq!(item(&reply.context, "alpha").state, ItemState::On);
+    assert_eq!(item(&ops::context_for(&s.places, "gemini", |_| None), "beta").state, ItemState::On);
+    assert_eq!(tree(&s.places.home), machine, "the machine's files, state file included, are untouched");
+    assert!(!s.places.home.join(".gemini/mcp-server-enablement.json").exists());
+    let receipt = reply.receipt_id.unwrap();
+    assert!(receipt.starts_with("file:"));
+    let whats: Vec<String> = tauri_app_lib::mcp::switch::apply::latest_receipts(&s.places.backups).into_iter().map(|r| r.what).collect();
+    assert_eq!(whats, ["gemini · beta · off · in project"]);
+    let blind = ops::undo_for(&s.places, &no_cli(), "gemini", &receipt, |_| None).await;
+    assert_eq!(blind.unwrap_err(), SwitchFailure::NotUndoable);
+    let undone = ops::undo_at(&s.places, &no_cli(), "gemini", Some(&p), &receipt, |_| None).await.expect("undone");
+    assert!(!gemini_file(&s).exists());
+    assert_eq!(item(&undone.context, "beta").state, ItemState::On);
+}
+
+#[test]
+fn gemini_trust_follows_its_prefix_rules() {
+    use tauri_app_lib::mcp::switch::project::gemini_trusts;
+    let real = Path::new("/w/repo");
+    let trusts = |folders: Value| gemini_trusts(Some(&folders.to_string()), real);
+    assert!(trusts(json!({"/w/repo": "TRUST_FOLDER"})));
+    assert!(trusts(json!({"/w": "TRUST_FOLDER"})), "a trusted folder covers what is below it");
+    assert!(trusts(json!({"/w/repo/sub": "TRUST_PARENT"})), "TRUST_PARENT trusts the entry's parent");
+    assert!(!trusts(json!({"/w/repo/sub": "TRUST_FOLDER"})), "a folder below does not cover this one");
+    assert!(!trusts(json!({"/w/repo": "DO_NOT_TRUST"})));
+    assert!(!trusts(json!({"/w": "TRUST_FOLDER", "/w/repo": "DO_NOT_TRUST"})), "the longer prefix wins");
+    assert!(trusts(json!({"/w": "DO_NOT_TRUST", "/w/repo": "TRUST_FOLDER"})), "the longer prefix wins, trust too");
+    assert!(!trusts(json!({"/w/rep": "TRUST_FOLDER", "/w/repo2": "TRUST_FOLDER"})), "components, not string prefixes");
+    assert!(!gemini_trusts(Some(&json!({"/w/re": "TRUST_FOLDER"}).to_string()), Path::new("/w/repo")));
+    assert!(!trusts(json!({"/w/repo": "TRUST_EVERYTHING"})));
+    assert!(!gemini_trusts(None, real), "no file is untrusted");
+    assert!(!gemini_trusts(Some("{\"/w/repo\": "), real), "an unreadable file is untrusted");
+    assert!(!gemini_trusts(Some("[]"), real));
+}
+
+#[tokio::test]
+async fn gemini_in_an_untrusted_folder_reads_needs_trust_not_on() {
+    let s = gemini_stage(false);
+    let p = project(&s, 0);
+    let ctx = gemini_ctx(&s, &p).await;
+    for name in ["alpha", "beta"] {
+        let it = item(&ctx, name);
+        assert_eq!((it.state, it.read_only), (ItemState::Off, Some(ReadOnlyReason::NeedsTrust)), "{name}");
+    }
+    assert_eq!(item(&ops::context_for(&s.places, "gemini", |_| None), "beta").state, ItemState::On);
+    let before = tree(&s.places.backups);
+    assert_eq!(gemini_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert!(!s.real.join(".gemini").exists());
+    assert_eq!(tree(&s.places.backups), before);
+}
+
+#[tokio::test]
+async fn gemini_off_by_state_file_is_off_everywhere() {
+    let s = gemini_stage(true);
+    write(&s.places.home.join(".gemini/mcp-server-enablement.json"), r#"{"beta": {"enabled": false}}"#);
+    let p = project(&s, 0);
+    let it = item(&gemini_ctx(&s, &p).await, "beta").clone();
+    assert_eq!((it.state, it.read_only), (ItemState::Off, Some(ReadOnlyReason::OffEverywhere)));
+}
+
+#[tokio::test]
+async fn gemini_tracked_settings_are_never_written() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    let binary = git_binary().await;
+    git(&binary, &s.real, &["init", "-q"]);
+    assert_eq!(item(&gemini_ctx(&s, &p).await, "beta").read_only, None, "a repo, and no file yet");
+    let original = "{\"mcp\": {\"excluded\": [\"gamma\"]}}";
+    write(&gemini_file(&s), original);
+    assert_eq!(item(&gemini_ctx(&s, &p).await, "beta").read_only, None, "the file is there and untracked");
+    git(&binary, &s.real, &["add", ".gemini/settings.json"]);
+    assert_eq!(item(&gemini_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    let before = tree(&s.places.backups);
+    assert_eq!(gemini_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read_to_string(gemini_file(&s)).unwrap(), original);
+    assert_eq!(tree(&s.places.backups), before);
+}
+
+#[tokio::test]
+async fn a_gemini_project_undo_of_a_file_git_now_tracks_is_refused() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    let binary = git_binary().await;
+    git(&binary, &s.real, &["init", "-q"]);
+    let receipt = gemini_off(&s, &p, "beta").await.expect("switched").receipt_id.unwrap();
+    git(&binary, &s.real, &["add", ".gemini/settings.json"]);
+    let written = fs::read(gemini_file(&s)).unwrap();
+    let out = ops::undo_at(&s.places, &no_cli(), "gemini", Some(&p), &receipt, |_| None).await;
+    assert_eq!(out.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read(gemini_file(&s)).unwrap(), written);
+}
+
+#[tokio::test]
+async fn a_symlinked_gemini_folder_is_never_written() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    let elsewhere = s.real.parent().unwrap().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, s.real.join(".gemini")).unwrap();
+    assert_eq!(item(&gemini_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    assert_eq!(gemini_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert!(tree(&elsewhere).is_empty(), "nothing lands behind the link");
+}
+
+#[tokio::test]
+async fn a_project_that_is_the_home_folder_never_writes_gemini_settings() {
+    let s = gemini_stage(false);
+    let home = fs::canonicalize(&s.places.home).unwrap();
+    let spelled = home.to_str().unwrap().to_string();
+    write(&home.join(".gemini/trustedFolders.json"), &json!({ spelled.clone(): "TRUST_FOLDER" }).to_string());
+    let machine = home.join(".gemini/settings.json");
+    let original = fs::read_to_string(&machine).unwrap();
+    let p = KnownProject::among(&spelled, &[spelled.clone()]).expect("a known root");
+    assert_eq!(item(&gemini_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    assert_eq!(gemini_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read_to_string(&machine).unwrap(), original);
+}
+
+#[tokio::test]
+async fn gemini_on_with_no_project_file_writes_nothing() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    let before = (tree(&s.places.home), tree(&s.places.backups));
+    let reply = gemini_set(&s, &p, "beta", true).await.expect("already so");
+    assert_eq!(reply.receipt_id, None);
+    assert!(!s.real.join(".gemini").exists(), "no folder, no file");
+    assert_eq!(before, (tree(&s.places.home), tree(&s.places.backups)));
+}
+
 mod editors {
     use tauri_app_lib::mcp::switch::edit::{codex_project, gemini_project, EditError};
 
@@ -875,6 +1054,20 @@ mod editors {
             gemini_project::set_excluded(Some(&one), "beta", false).unwrap(),
             "{\"mcp\": {\"excluded\": [\"a\"]}}"
         );
+    }
+
+    #[test]
+    fn gemini_excluded_handles_duplicates_and_multiline_lists() {
+        let multi = "{\n  \"mcp\": {\n    \"excluded\": [\n      \"a\"\n    ]\n  }\n}\n";
+        let off = gemini_project::set_excluded(Some(multi), "beta", true).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&off).unwrap();
+        assert_eq!(json["mcp"]["excluded"], serde_json::json!(["a", "beta"]));
+        assert!(off.contains("\n      \"beta\""), "the list keeps its one-per-line layout: {off}");
+        assert_eq!(gemini_project::set_excluded(Some(&off), "beta", false).unwrap(), multi);
+        let twice = "{\"mcp\": {\"excluded\": [\"beta\", \"a\", \"beta\"]}}";
+        let on = gemini_project::set_excluded(Some(twice), "beta", false).unwrap();
+        assert_eq!(gemini_project::is_excluded(Some(&on), "beta"), Ok(false), "{on}");
+        assert_eq!(gemini_project::is_excluded(Some(&on), "a"), Ok(true), "{on}");
     }
 
     #[test]

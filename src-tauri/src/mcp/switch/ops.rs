@@ -64,6 +64,12 @@
 //!   that nothing but the stub differs (`only_the_stub_differs`), then
 //!   `apply::safe_replace`. Git must not track the file and Codex must trust
 //!   the repo; the context says so first (`NeedsTrust`, `RepoFileTracked`).
+//! - Gemini CLI, in one project: `gemini_project::set_excluded` on the repo's
+//!   `.gemini/settings.json` (`mcp.excluded`; made, with its folder, only to
+//!   turn a server off), checked by `only_the_exclusion_differs`, then
+//!   `apply::safe_replace`. Same git, link and home-folder refusals as Codex;
+//!   the repo must be in `trustedFolders.json`, else every item reads
+//!   `NeedsTrust`.
 //!
 //! A switch that would change nothing writes nothing and has no receipt.
 //!
@@ -74,7 +80,7 @@
 //! - `file:<uuid>`: an `apply::Receipt`. Undo is `apply::undo`, allowed only
 //!   for a file this engine's own switch writes: a config file it declares a
 //!   flag-switched server in, Gemini CLI's state file, `~/.claude.json` for
-//!   Claude Code's per-project list, or Codex's project file when the Undo
+//!   Claude Code's per-project list, or Codex's or Gemini CLI's project file when the Undo
 //!   comes with the project it was written for (and git does not track that
 //!   file by then: `ReadOnly`, nothing written). The Undo has a receipt of
 //!   its own.
@@ -129,8 +135,8 @@ use crate::mcp::switch::apply::{self, ApplyError, Format, KeyEdit};
 use crate::mcp::switch::context::{
     self, is_askable, ContextItem, EngineContext, ItemState, Measured, ProjectSeen,
 };
-use crate::mcp::switch::project::{codex_file, codex_trusts, refused_files, KnownProject};
-use crate::mcp::switch::edit::{self, codex_project, EditError};
+use crate::mcp::switch::project::{codex_file, codex_trusts, gemini_file, gemini_trusts, refused_files, KnownProject};
+use crate::mcp::switch::edit::{self, codex_project, gemini_project, EditError};
 use crate::mcp::switch::vendor::{self, StashedServer, SwitchError};
 
 /// The folders a switch reads and writes.
@@ -356,6 +362,9 @@ const CLAUDE_CONFIG: &str = ".claude.json";
 /// Codex's folder under the home, and its config inside it.
 const CODEX_FOLDER: &str = ".codex";
 const CODEX_CONFIG: &str = "config.toml";
+/// Gemini CLI's settings and trust files, inside `GEMINI_FOLDER`.
+const GEMINI_SETTINGS: &str = "settings.json";
+const GEMINI_TRUSTED_FOLDERS: &str = "trustedFolders.json";
 
 /// One engine's context: its servers, which are on, and what the probe cache
 /// says the switched-on ones cost.
@@ -412,16 +421,32 @@ struct ProjectLook {
     refused: Vec<PathBuf>,
 }
 
-/// The Codex project file when Hanger cannot vouch for it: git tracks it or
-/// could not be asked, a link sends the write elsewhere, or it is the
-/// machine's own file (the project is the home folder).
-async fn codex_file_refused(places: &SwitchPlaces, real: &Path) -> Vec<PathBuf> {
-    let file = codex_file(real);
-    let machine = real_path(&engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG));
-    if real_path(&file) == machine {
+/// The engine's project file (Codex's or Gemini CLI's) when Hanger cannot
+/// vouch for it: git tracks it or could not be asked, a link sends the write
+/// elsewhere, or it is the machine's own file (the project is the home
+/// folder). Empty for an engine whose project switch is not a file.
+async fn project_file_refused(places: &SwitchPlaces, engine_id: &str, real: &Path) -> Vec<PathBuf> {
+    let (file, machine) = match project_file_kind(engine_id) {
+        Some(ProjectSwitchKind::CodexProjectFile) => {
+            (codex_file(real), engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG))
+        }
+        Some(ProjectSwitchKind::GeminiProjectExcluded) => {
+            (gemini_file(real), engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_SETTINGS))
+        }
+        _ => return Vec::new(),
+    };
+    if real_path(&file) == real_path(&machine) {
         return vec![file];
     }
     refused_files(real, &[file]).await
+}
+
+/// The kind of project switch that writes a file in the repo, if the engine has one.
+fn project_file_kind(engine_id: &str) -> Option<ProjectSwitchKind> {
+    PROJECT_SWITCHES
+        .iter()
+        .find(|row| row.host_id == engine_id && row.kind != ProjectSwitchKind::ClaudeProjectList)
+        .map(|row| row.kind)
 }
 
 /// `async` because the git check waits on a child process.
@@ -434,11 +459,23 @@ async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectL
     repo.registrations.extend(discover_repo_ancestors(real, &home).registrations);
     let mut trusted_by = Vec::new();
     let mut refused = Vec::new();
-    if PROJECT_SWITCHES.iter().any(|row| row.kind == ProjectSwitchKind::CodexProjectFile) {
-        refused = codex_file_refused(places, real).await;
-        let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
-        if codex_trusts(config.as_deref(), real, project.spelled()) {
-            trusted_by.push("codex");
+    for (host, kind) in [("codex", ProjectSwitchKind::CodexProjectFile), ("gemini", ProjectSwitchKind::GeminiProjectExcluded)] {
+        if !project_switch_in(host, kind) {
+            continue;
+        }
+        refused.extend(project_file_refused(places, host, real).await);
+        let trusted = match kind {
+            ProjectSwitchKind::CodexProjectFile => {
+                let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
+                codex_trusts(config.as_deref(), real, project.spelled())
+            }
+            _ => {
+                let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();
+                gemini_trusts(folders.as_deref(), real)
+            }
+        };
+        if trusted {
+            trusted_by.push(host);
         }
     }
     ProjectLook {
@@ -825,6 +862,28 @@ fn only_the_stub_differs(before: &str, after: &str, name: &str) -> bool {
     matches!((rest(before), rest(after)), (Some(before), Some(after)) if before == after)
 }
 
+/// Whether two texts of a Gemini project file differ at most in `name`'s place
+/// in `mcp.excluded`, and the list or `mcp` object that holds only it.
+/// Compared as parsed data, apart from `edit`'s own work.
+fn only_the_exclusion_differs(before: &str, after: &str, name: &str) -> bool {
+    let rest = |text: &str| -> Option<serde_json::Value> {
+        let mut file: serde_json::Value = serde_json::from_str(&strip_jsonc(text)).ok()?;
+        if let Some(mcp) = file.get_mut("mcp").and_then(|m| m.as_object_mut()) {
+            if let Some(list) = mcp.get_mut("excluded").and_then(|l| l.as_array_mut()) {
+                list.retain(|entry| entry.as_str() != Some(name));
+                if list.is_empty() {
+                    mcp.remove("excluded");
+                }
+            }
+            if mcp.is_empty() {
+                file.as_object_mut()?.remove("mcp");
+            }
+        }
+        Some(file)
+    };
+    matches!((rest(before), rest(after)), (Some(before), Some(after)) if before == after)
+}
+
 /// What a flag-switched dialect's file has to parse as, and the key its
 /// servers live under.
 ///
@@ -1035,7 +1094,7 @@ async fn switch(
             ProjectSwitchKind::CodexProjectFile => {
                 let path = codex_file(project.real_path());
                 // Defence in depth: the context said so already, a moment ago.
-                if !codex_file_refused(places, project.real_path()).await.is_empty() {
+                if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
                     return Err(SwitchFailure::ReadOnly);
                 }
                 let body = match fs::read_to_string(&path) {
@@ -1061,8 +1120,36 @@ async fn switch(
                 let receipt = apply::safe_replace(&path, body.as_deref(), &next, Format::Toml, &places.backups, &what)?;
                 Ok(Some(format!("{FILE}{}", receipt.id)))
             }
-            // Its writer lands with its row.
-            ProjectSwitchKind::GeminiProjectExcluded => Err(SwitchFailure::ReadOnly),
+            ProjectSwitchKind::GeminiProjectExcluded => {
+                let path = gemini_file(project.real_path());
+                if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
+                    return Err(SwitchFailure::ReadOnly);
+                }
+                let body = match fs::read_to_string(&path) {
+                    Ok(text) => Some(text),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(_) => return Err(SwitchFailure::Unparseable),
+                };
+                // The editor would make `{}` for an "on" with no file; on is already so, and Hanger creates a file only to turn a server off.
+                if body.is_none() && enabled {
+                    return Ok(None);
+                }
+                let next = gemini_project::set_excluded(body.as_deref(), name, !enabled)?;
+                if next == body.as_deref().unwrap_or("") {
+                    return Ok(None);
+                }
+                if !only_the_exclusion_differs(body.as_deref().unwrap_or("{}"), &next, name) {
+                    return Err(SwitchFailure::WriteFailed);
+                }
+                // shortcut: the folder is made here and never removed, so an Undo leaves an empty `.gemini/`.
+                let folder = path.parent().ok_or(SwitchFailure::WriteFailed)?;
+                if !folder.is_dir() {
+                    fs::create_dir(folder).map_err(|_| SwitchFailure::WriteFailed)?;
+                }
+                (seams.before_write)();
+                let receipt = apply::safe_replace(&path, body.as_deref(), &next, Format::Jsonc, &places.backups, &what)?;
+                Ok(Some(format!("{FILE}{}", receipt.id)))
+            }
         };
     }
     let kind = kind_of(reg).ok_or(SwitchFailure::ReadOnly)?;
@@ -1135,16 +1222,18 @@ async fn undo_file(
     let seen = look(places);
     let recorded = PathBuf::from(&receipt.path);
     // A project file is reached only with the project it was written for.
-    let project_file = project
-        .filter(|_| project_switch_in(engine_id, ProjectSwitchKind::CodexProjectFile))
-        .map(|project| (project, real_path(&codex_file(project.real_path()))));
+    let project_file = project.zip(project_file_kind(engine_id)).and_then(|(project, kind)| match kind {
+        ProjectSwitchKind::CodexProjectFile => Some((project, real_path(&codex_file(project.real_path())))),
+        ProjectSwitchKind::GeminiProjectExcluded => Some((project, real_path(&gemini_file(project.real_path())))),
+        ProjectSwitchKind::ClaudeProjectList => None,
+    });
     let is_project_file = project_file.as_ref().is_some_and(|(_, file)| *file == recorded);
     if !is_project_file && !written_for(places, &seen, engine_id).contains(&recorded) {
         return Err(SwitchFailure::NotUndoable);
     }
     // The user may have committed the file since Hanger wrote it; Hanger never rewrites or deletes that.
     if let Some((project, _)) = project_file.filter(|_| is_project_file) {
-        if !codex_file_refused(places, project.real_path()).await.is_empty() {
+        if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
             return Err(SwitchFailure::ReadOnly);
         }
     }

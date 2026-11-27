@@ -425,8 +425,7 @@ pub struct ProjectSwitchRow {
 /// Every engine with a per-project switch its own listing has confirmed.
 ///
 /// A row lands with the writer that uses it, so a row never claims a switch
-/// Hanger cannot yet make. Claude Code's and Codex's are here; Gemini CLI's
-/// follows.
+/// Hanger cannot yet make. Claude Code's, Codex's and Gemini CLI's are here.
 pub const PROJECT_SWITCHES: &[ProjectSwitchRow] = &[
     ProjectSwitchRow {
         host_id: "claude-code",
@@ -439,6 +438,12 @@ pub const PROJECT_SWITCHES: &[ProjectSwitchRow] = &[
         kind: ProjectSwitchKind::CodexProjectFile,
         tiers: &[ScopeTier::Global, ScopeTier::Project],
         confirmed: "codex-cli 0.172.0, 2026-11-28, throwaway HOME",
+    },
+    ProjectSwitchRow {
+        host_id: "gemini",
+        kind: ProjectSwitchKind::GeminiProjectExcluded,
+        tiers: &[ScopeTier::Global, ScopeTier::Project],
+        confirmed: "gemini 0.56.0, 2026-11-28, throwaway HOME",
     },
 ];
 
