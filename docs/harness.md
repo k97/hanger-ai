@@ -98,12 +98,15 @@ than right.
 ## Hanger writes engine configuration
 
 Until 2026-11-24 Hanger read each engine's MCP configuration and never wrote
-it. It now switches an MCP server off and on for one engine, and that is the
-whole of what it writes there. Everything that does it is in one module,
+it. It now switches an MCP server off and on for one engine, either for the
+whole machine or in one linked repository, and that is the whole of what it
+writes there. Everything that does it is in one module,
 `src-tauri/src/mcp/switch/`, behind five commands in `src-tauri/src/lib.rs`
 (`get_engine_context`, `get_engine_contexts`, `set_mcp_server_enabled`,
-`undo_mcp_switch`, `measure_engine_context`). No screen calls them yet. Which engines can be
-switched, and how, is `mcp/registry.rs` → `SWITCHES`; an engine with no row
+`undo_mcp_switch`, `measure_engine_context`); the first four take an optional
+`project`, a linked root. Which engines can be switched, and how, is
+`mcp/registry.rs` → `SWITCHES` (machine-wide) and `PROJECT_SWITCHES` (in one
+repository); an engine with no row
 there is shown and never written. The run that confirmed each row is in
 `docs/plans/2026-11-24-context-control-engine-matrix.md`.
 
@@ -122,12 +125,25 @@ there is shown and never written. The run that confirmed each row is in
   switched off and removed for one switched on, and the file is created if it
   is not there. It is Gemini's own file, keyed by server name alone, so one
   entry switches every Gemini server of that name.
+- *In one repository* (`mcp::switch::ops`, `Target::InProject`), only where
+  the engine trusts the folder and, for a file inside the repository, only
+  when git doesn't track it (`mcp::switch::project` → `refused_files`, which
+  refuses whatever it can't vouch for):
+  - Claude Code: the server's name in `projects[<real path>].disabledMcpServers`
+    in `~/.claude.json`, one key, through `apply` → `set_member`, and only in
+    an entry Claude Code already made;
+  - Codex: `[mcp_servers.<name>] enabled = false` in `<repo>/.codex/config.toml`;
+  - Gemini CLI: the name in `mcp.excluded` in `<repo>/.gemini/settings.json`.
+  Switching back on takes that override out again; it never writes "on here"
+  over a machine-wide off.
 - *Hanger's own files,* in two folders under the app's data directory:
   `switch/backups` (a copy of each file before it is replaced, with a receipt)
   and `switch/stash` (below). Folders are made 0700 and files 0600.
 
-**Through which path.** Both config writes go through one function,
-`mcp::switch::apply` → `safe_replace`: the new text has to parse; the file is
+**Through which path.** Every config write goes through `mcp::switch::apply`.
+The one key in `~/.claude.json` goes through `set_member`, which reads the file
+fresh, edits that list and nothing else, and then writes the way every other
+file is written, through `safe_replace`'s steps: the new text has to parse; the file is
 read again and the write refused if it is not byte for byte what Hanger read
 (`ChangedSinceRead`); the current bytes are copied to the backups folder with
 a receipt; the new text goes to a temp file and is renamed over the real file,
