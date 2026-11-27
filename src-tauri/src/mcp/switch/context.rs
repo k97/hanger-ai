@@ -155,7 +155,9 @@ pub enum ReadOnlyReason {
     /// Codex reads the repo's file only for a project it trusts.
     NeedsTrust,
     /// The repo's own file is tracked by git, so a switch would change the
-    /// team's file.
+    /// team's file. Also: Hanger cannot vouch for the file at all (git could
+    /// not be asked, a link sends the write elsewhere, or it is the machine's
+    /// own file because the project is the home folder).
     RepoFileTracked,
 }
 

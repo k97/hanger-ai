@@ -55,27 +55,65 @@ pub fn codex_file(real: &Path) -> PathBuf {
 /// Git runs only when `.git` (file or folder) exists at `real` or above it.
 /// With none, nothing is tracked and nothing is asked.
 pub async fn refused_files(real: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    if files.is_empty() || !real.ancestors().any(|dir| dir.join(".git").exists()) {
-        return Vec::new();
-    }
     let path = search_path().await;
-    let Some(git) = resolve_in("git", &path) else { return files.to_vec() };
-    let mut refused = Vec::new();
-    for file in files {
-        let relative = file.strip_prefix(real).unwrap_or(file);
-        let untracked = match (real.to_str(), relative.to_str()) {
-            (Some(root), Some(relative)) => {
-                let args = ["-C", root, "ls-files", "--", relative];
-                let asked = run_capture(&git, &args, None, &[("PATH", path.as_str())], Duration::from_secs(5)).await;
+    let git = resolve_in("git", &path);
+    refused_files_with(real, files, git.as_deref(), &path).await
+}
+
+/// `refused_files` with the `git` binary and search path supplied. `None` is
+/// "no git on this machine".
+#[doc(hidden)]
+pub async fn refused_files_with(real: &Path, files: &[PathBuf], git: Option<&Path>, path: &str) -> Vec<PathBuf> {
+    // A file reached through a link is written where the link points, which git's answer for this path does not cover.
+    let (mut refused, direct): (Vec<PathBuf>, Vec<PathBuf>) = files.iter().cloned().partition(|file| !resolves_to_itself(file));
+    // `symlink_metadata`: a dangling `.git` link is still a `.git`, and git must be asked.
+    let in_a_repo = real.ancestors().any(|dir| fs::symlink_metadata(dir.join(".git")).is_ok());
+    if direct.is_empty() || !in_a_repo {
+        return refused;
+    }
+    let git = git.and_then(Path::to_str);
+    for file in direct {
+        let relative = file.strip_prefix(real).unwrap_or(&file);
+        let untracked = match (git, real.to_str(), relative.to_str()) {
+            (Some(git), Some(root), Some(relative)) => {
+                // `env -u` because `run_capture` can only add variables, and an inherited one points git at another repo's index.
+                let mut args = vec![];
+                for var in INHERITED_GIT_STATE {
+                    args.extend(["-u", var]);
+                }
+                args.extend([git, "-C", root, "ls-files", "--", relative]);
+                let asked = run_capture(Path::new("/usr/bin/env"), &args, None, &[("PATH", path)], Duration::from_secs(5)).await;
                 asked.is_some_and(|out| out.ok && out.stdout.trim().is_empty())
             }
             _ => false,
         };
         if !untracked {
-            refused.push(file.clone());
+            refused.push(file);
         }
     }
     refused
+}
+
+/// Variables that make git read some other repository's state.
+const INHERITED_GIT_STATE: [&str; 4] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"];
+
+/// Whether a path is where it says: no link in it, folder links included. The
+/// part not there yet is judged by the nearest folder that is.
+pub fn resolves_to_itself(file: &Path) -> bool {
+    let mut missing = Vec::new();
+    let mut here = file;
+    loop {
+        if let Ok(real) = fs::canonicalize(here) {
+            return missing.iter().rev().fold(real, |p, name| p.join(name)) == file;
+        }
+        match (here.parent(), here.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                here = parent;
+            }
+            _ => return false,
+        }
+    }
 }
 
 /// Whether Codex's own config marks this repo trusted, under its real path or

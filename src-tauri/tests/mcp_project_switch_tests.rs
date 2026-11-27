@@ -541,14 +541,12 @@ async fn undo_here(s: &Stage, p: &KnownProject, receipt: &str) -> Result<ops::Sw
     ops::undo_at(&s.places, &no_cli(), "codex", Some(p), receipt, |_| None).await
 }
 
-/// `git`, found the way production finds it. `None` is "skip, and say why".
-async fn git_binary() -> Option<PathBuf> {
+/// `git`, found the way production finds it. A machine with none fails the
+/// test: a skipped one reads green and asserts nothing.
+async fn git_binary() -> PathBuf {
     let path = tauri_app_lib::engine_status::resolve::search_path().await;
-    let found = tauri_app_lib::engine_status::resolve::resolve_in("git", &path);
-    if found.is_none() {
-        eprintln!("skipped: no git on the search path");
-    }
-    found
+    tauri_app_lib::engine_status::resolve::resolve_in("git", &path)
+        .expect("these tests need git on the search path; install it rather than skip them")
 }
 
 fn git(binary: &Path, dir: &Path, args: &[&str]) {
@@ -604,7 +602,7 @@ async fn a_tracked_project_file_is_never_written() {
     let p = project(&s, 0);
     // No .git at all: the file is untracked and git is never asked.
     assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, None);
-    let Some(binary) = git_binary().await else { return };
+    let binary = git_binary().await;
     git(&binary, &s.real, &["init", "-q"]);
     assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, None, "a repo, and no file yet");
     let original = "[mcp_servers.gamma]\ncommand = \"echo\"\n";
@@ -637,10 +635,92 @@ async fn codex_project_declared_items_switch_in_their_project() {
 }
 
 #[tokio::test]
+async fn a_symlinked_codex_folder_is_never_written() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    let elsewhere = s.real.parent().unwrap().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, s.real.join(".codex")).unwrap();
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    assert_eq!(codex_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert!(tree(&elsewhere).is_empty(), "nothing lands behind the link");
+}
+
+#[tokio::test]
+async fn a_project_that_is_the_home_folder_never_writes_the_machine_file() {
+    let s = codex_stage(true);
+    let home = fs::canonicalize(&s.places.home).unwrap();
+    let spelled = home.to_str().unwrap().to_string();
+    let machine = home.join(".codex/config.toml");
+    let trusted = format!("{}\n[projects.\"{spelled}\"]\ntrust_level = \"trusted\"\n", fs::read_to_string(&machine).unwrap());
+    write(&machine, &trusted);
+    let p = KnownProject::among(&spelled, &[spelled.clone()]).expect("a known root");
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    assert_eq!(codex_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read_to_string(&machine).unwrap(), trusted);
+}
+
+#[tokio::test]
+async fn a_git_that_cannot_answer_refuses_the_file() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    write(&s.real.join(".git"), "gitdir: /nonexistent/hanger-test\n");
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    assert_eq!(codex_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert!(!codex_file(&s).exists());
+}
+
+#[tokio::test]
+async fn a_dangling_git_link_is_not_no_git() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    std::os::unix::fs::symlink("/nonexistent/hanger-test", s.real.join(".git")).unwrap();
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+}
+
+#[tokio::test]
+async fn no_git_binary_refuses_every_file() {
+    let s = codex_stage(true);
+    std::fs::create_dir(s.real.join(".git")).unwrap();
+    let files = vec![codex_file(&s)];
+    let refused = tauri_app_lib::mcp::switch::project::refused_files_with(&s.real, &files, None, "").await;
+    assert_eq!(refused, files);
+}
+
+#[tokio::test]
+async fn a_git_that_does_not_answer_in_time_refuses_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = codex_stage(true);
+    std::fs::create_dir(s.real.join(".git")).unwrap();
+    let slow = s.real.parent().unwrap().join("slow-git");
+    write(&slow, "#!/bin/sh\nexec sleep 30\n");
+    fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+    let files = vec![codex_file(&s)];
+    let path = tauri_app_lib::engine_status::resolve::search_path().await;
+    let refused = tauri_app_lib::mcp::switch::project::refused_files_with(&s.real, &files, Some(&slow), &path).await;
+    assert_eq!(refused, files);
+}
+
+#[tokio::test]
+async fn an_inherited_git_index_does_not_hide_a_tracked_file() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    let binary = git_binary().await;
+    git(&binary, &s.real, &["init", "-q"]);
+    write(&codex_file(&s), "[mcp_servers.gamma]\ncommand = \"echo\"\n");
+    git(&binary, &s.real, &["add", ".codex/config.toml"]);
+    let empty = s.real.parent().unwrap().join("empty-index");
+    std::env::set_var("GIT_INDEX_FILE", &empty);
+    let seen = item(&codex_ctx(&s, &p).await, "beta").read_only;
+    std::env::remove_var("GIT_INDEX_FILE");
+    assert_eq!(seen, Some(ReadOnlyReason::RepoFileTracked));
+}
+
+#[tokio::test]
 async fn a_project_undo_of_a_file_git_now_tracks_is_refused() {
     let s = codex_stage(true);
     let p = project(&s, 0);
-    let Some(binary) = git_binary().await else { return };
+    let binary = git_binary().await;
     git(&binary, &s.real, &["init", "-q"]);
     let receipt = codex_off(&s, &p, "beta").await.expect("switched").receipt_id.unwrap();
     git(&binary, &s.real, &["add", ".codex/config.toml"]);

@@ -412,6 +412,18 @@ struct ProjectLook {
     refused: Vec<PathBuf>,
 }
 
+/// The Codex project file when Hanger cannot vouch for it: git tracks it or
+/// could not be asked, a link sends the write elsewhere, or it is the
+/// machine's own file (the project is the home folder).
+async fn codex_file_refused(places: &SwitchPlaces, real: &Path) -> Vec<PathBuf> {
+    let file = codex_file(real);
+    let machine = real_path(&engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG));
+    if real_path(&file) == machine {
+        return vec![file];
+    }
+    refused_files(real, &[file]).await
+}
+
 /// `async` because the git check waits on a child process.
 async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
     let real = project.real_path();
@@ -421,9 +433,9 @@ async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectL
     let mut repo = discover_repo(real);
     repo.registrations.extend(discover_repo_ancestors(real, &home).registrations);
     let mut trusted_by = Vec::new();
-    let mut files = Vec::new();
+    let mut refused = Vec::new();
     if PROJECT_SWITCHES.iter().any(|row| row.kind == ProjectSwitchKind::CodexProjectFile) {
-        files.push(codex_file(real));
+        refused = codex_file_refused(places, real).await;
         let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
         if codex_trusts(config.as_deref(), real, project.spelled()) {
             trusted_by.push("codex");
@@ -435,7 +447,7 @@ async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectL
         real_path: real.to_string_lossy().into_owned(),
         claude_json: engine_base(&places.home, CLAUDE_CONFIG).to_string_lossy().into_owned(),
         trusted_by,
-        refused: refused_files(real, &files).await,
+        refused,
     }
 }
 
@@ -1022,6 +1034,10 @@ async fn switch(
             }
             ProjectSwitchKind::CodexProjectFile => {
                 let path = codex_file(project.real_path());
+                // Defence in depth: the context said so already, a moment ago.
+                if !codex_file_refused(places, project.real_path()).await.is_empty() {
+                    return Err(SwitchFailure::ReadOnly);
+                }
                 let body = match fs::read_to_string(&path) {
                     Ok(text) => Some(text),
                     Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -1128,7 +1144,7 @@ async fn undo_file(
     }
     // The user may have committed the file since Hanger wrote it; Hanger never rewrites or deletes that.
     if let Some((project, _)) = project_file.filter(|_| is_project_file) {
-        if !refused_files(project.real_path(), &[recorded]).await.is_empty() {
+        if !codex_file_refused(places, project.real_path()).await.is_empty() {
             return Err(SwitchFailure::ReadOnly);
         }
     }
