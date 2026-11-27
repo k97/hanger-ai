@@ -560,6 +560,13 @@ pub fn loads_dir(data_dir: &Path) -> PathBuf;
 
 ### Task 8: Profile UI (the option picked at Gate L2)
 
+> **Gate L2, decided 2026-11-28 by track R's controller under Karthik's standing order.**
+> - **The control's position** is the card-layout round's item 6 (`2026-11-28-card-layout-round.md`, track S): a small menu button, right-aligned in the overview card's engine-section footer, shown on the Global card only (not the repository card). Its menu holds three items: **Save preset…**, **Load preset…** and **Recent changes**. The third opens Task 5's sheet.
+> - **The preview's surface** is the card round's "P4b's own surface". It is a sheet of its own, **Presets**, with the same mechanism as Task 5's Recent changes sheet: one new `selectedSidebarItem` value, its crumb ("My machine › Presets"), both sheet corners, no source list, no rail item, and a "Go to" palette item. The sheet lists the saved presets (Load, Delete) and holds the save field. Load opens the preview inline at lane width: changes, already so, skipped with reasons, and the "Turn everything else off" checkbox. "Save preset…" opens the sheet with the field focused, and "Load preset…" opens it on the list.
+> - **Why:** Gate L1's options page measured the same constraint. At the default 1,024px width with the source list open, the card is itself a popover, so a preview popover would be a popover on a popover at 264px. The preview's three groups and checkbox need lane width.
+> - **The notice after a load** is the existing switch notice (`useMcpSwitch`), shown wherever the load was made.
+> - **Cost if wrong:** the sheet's view branch, crumb and guard entry. `ProfilePreview` and `ProfileControl` stay host-agnostic.
+
 **Files:**
 - Create: `src/components/ProfileControl.tsx`, `src/components/ProfilePreview.tsx`, their `.test.tsx`
 - Modify: `src/hooks/useMcpSwitch.ts`, `src/hooks/useMcpSwitch.test.ts`, the card host Gate L2 names, `src/components/DesignSystemPane.tsx`, `src/data/designSystemFixtures.ts`, `.claude/DESIGN.md`
