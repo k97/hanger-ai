@@ -64,7 +64,6 @@ pub fn safe_arg(value: &str) -> bool {
 
 /// Held by every call that changes something, so two writes never overlap.
 /// Reads do not take it.
-#[allow(dead_code)] // the write calls land with install and update
 pub(crate) static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Run the program once and return its stdout.

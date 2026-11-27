@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri_app_lib::skill_switch::ops::SkillPlaces;
-use tauri_app_lib::vendor_cli::gh_skill::{list, preview, search, search_with, status, status_with, valid_repo, GhStatus};
+use tauri_app_lib::vendor_cli::gh_skill::{install, list, preview, update, search, search_with, status, status_with, valid_repo, GhStatus};
 use tauri_app_lib::vendor_cli::{Cli, VendorFailure};
 
 fn fixture(name: &str) -> PathBuf {
@@ -183,4 +183,127 @@ async fn a_status_check_that_times_out_is_not_run_not_a_wrong_state() {
     let gh = Cli { program: Some(program), path_env: "/usr/bin:/bin".into() };
     let got = status_with(&gh, Duration::from_secs(1)).await;
     assert_eq!(got, Err(VendorFailure::NotRun));
+}
+
+/// A fake `gh` that writes: `skill install <repo> <name>` creates `<store>/<name>`
+/// from `installed-SKILL.md` (unless `writes` is false), `skill update` appends
+/// `update_edit` to its SKILL.md, and `skill list` prints `list_json`.
+fn fake_writer(dir: &Path, list_json: &str, writes: bool, update_edit: &str) -> (Cli, SkillPlaces) {
+    let places = places(dir);
+    std::fs::create_dir_all(&places.store).unwrap();
+    let list_file = dir.join("list-out.json");
+    std::fs::write(&list_file, list_json).unwrap();
+    let install_step = if writes {
+        format!("mkdir -p \"{s}/$4\"; cp \"{md}\" \"{s}/$4/SKILL.md\"", s = places.store.display(), md = fixture("installed-SKILL.md").display())
+    } else {
+        ":".to_string()
+    };
+    let body = format!(
+        "#!/bin/sh\necho \"$*\" >> \"{log}\"\ncase \"$1 $2\" in\n\
+         \"skill --help\") exit 0;;\n\"auth status\") exit 0;;\n\
+         \"skill list\") cat \"{list}\";;\n\
+         \"skill install\") {install_step};;\n\
+         \"skill update\") printf '%s' '{edit}' >> \"{s}/$3/SKILL.md\";;\nesac\n",
+        log = dir.join("args.log").display(),
+        list = list_file.display(),
+        s = places.store.display(),
+        edit = update_edit,
+    );
+    let program = dir.join("gh");
+    std::fs::write(&program, body).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (Cli { program: Some(program), path_env: "/usr/bin:/bin".into() }, places)
+}
+
+fn user_row(places: &SkillPlaces, pinned: bool, source: Option<&str>) -> String {
+    let source = source.map_or("null".to_string(), |s| format!("\"{s}\""));
+    format!(
+        r#"[{{"skillName":"pdf","sourceURL":{source},"scope":"user","version":"v1","pinned":{pinned},"path":"{}/pdf"}}]"#,
+        places.store.display()
+    )
+}
+
+fn seed_pdf(places: &SkillPlaces) {
+    std::fs::create_dir_all(places.store.join("pdf")).unwrap();
+    std::fs::write(places.store.join("pdf/SKILL.md"), "one").unwrap();
+}
+
+#[tokio::test]
+async fn install_runs_the_exact_argv() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    install(&gh, &places, "owner/repo", "pdf").await.unwrap();
+    let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
+    assert!(log.lines().any(|l| l == "skill install owner/repo pdf --agent universal --scope user"), "{log}");
+}
+
+#[tokio::test]
+async fn install_lands_switchable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let got = install(&gh, &places, "owner/repo", "pdf").await.unwrap();
+    assert_eq!(got.read_only, None);
+    assert_eq!(PathBuf::from(&got.path), places.store.join("pdf"));
+    assert_eq!(got.name, "pdf");
+}
+
+#[tokio::test]
+async fn install_refuses_a_taken_name_without_spawning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    seed_pdf(&places);
+    assert_eq!(install(&gh, &places, "owner/repo", "pdf").await.unwrap_err(), VendorFailure::AlreadyThere);
+    assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn install_refuses_a_dash_skill_without_spawning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    assert_eq!(install(&gh, &places, "owner/repo", "--all").await.unwrap_err(), VendorFailure::RefusedValue);
+    assert_eq!(install(&gh, &places, "o/r;x", "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
+    assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn install_that_writes_nothing_is_unparseable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", false, "");
+    assert_eq!(install(&gh, &places, "owner/repo", "pdf").await.unwrap_err(), VendorFailure::Unparseable);
+}
+
+#[tokio::test]
+async fn update_reports_changed_when_the_tree_moves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    seed_pdf(&places);
+    std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
+    let got = update(&gh, &places, "pdf").await.unwrap();
+    assert!(got.changed);
+    assert_eq!(got.previous_version.as_deref(), Some("v1"));
+    let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
+    let want = format!("skill update pdf --dir {}", places.store.display());
+    assert!(log.lines().any(|l| l == want), "{log}");
+}
+
+#[tokio::test]
+async fn update_reports_unchanged_when_it_does_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    seed_pdf(&places);
+    std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
+    assert!(!update(&gh, &places, "pdf").await.unwrap().changed);
+}
+
+#[tokio::test]
+async fn update_refuses_a_pinned_unlisted_or_sourceless_skill() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "x");
+    seed_pdf(&places);
+    for json in [user_row(&places, true, Some("https://github.com/o/r")), user_row(&places, false, None), "[]".to_string()] {
+        std::fs::write(tmp.path().join("list-out.json"), json).unwrap();
+        assert_eq!(update(&gh, &places, "pdf").await.unwrap_err(), VendorFailure::NotUndoable);
+    }
+    let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
+    assert!(!log.contains("skill update"), "{log}");
 }

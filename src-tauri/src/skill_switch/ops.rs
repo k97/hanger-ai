@@ -760,8 +760,7 @@ pub fn undo_for(
 /// `NameRefused` when the name is not a direct child name or starts with `-`,
 /// and with `AlreadyThere` when anything is at that path or Hanger's keep
 /// holds a skill of that name (a kept skill would collide on switching on).
-/// Reads only. Nothing calls this yet; `vendor_cli::gh_skill::install` lands
-/// in the slice 5 plan's Task 3.
+/// Reads only. `vendor_cli::gh_skill::install` calls this before it spawns `gh`.
 pub fn install_slot(places: &SkillPlaces, name: &str) -> Result<PathBuf, SkillSwitchFailure> {
     if !is_store_name(name) || name.starts_with('-') {
         return Err(SkillSwitchFailure::NameRefused);

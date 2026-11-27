@@ -1,4 +1,5 @@
-//! `gh skill`, the read side: status, list, search and preview.
+//! `gh skill`: status, list, search and preview, then install and update into
+//! the global store.
 //!
 //! Argv only, codes only, and no logging of arguments or output. `gh auth
 //! status` is read for its exit status and nothing it prints.
@@ -7,10 +8,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{run, safe_arg, Cli, VendorFailure};
-use crate::skill_switch::ops::{switch_info_for, SkillPlaces, SkillSwitchInfo};
+use super::{run, safe_arg, Cli, VendorFailure, WRITES};
+use crate::skill_switch::ops::{install_slot, switch_info_for, SkillPlaces, SkillReadOnly, SkillSwitchFailure, SkillSwitchInfo};
+use crate::skill_switch::tree::fingerprint;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -167,4 +170,59 @@ pub fn valid_repo(s: &str) -> bool {
             && !p.starts_with('-')
             && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GhInstalled {
+    pub name: String,
+    pub path: String,
+    pub read_only: Option<SkillReadOnly>,
+    pub receipt_id: Option<String>,
+}
+
+/// Install `skill` from `repo` into the store (`--agent universal --scope
+/// user`). Refuses a name that is taken, or kept, before spawning anything.
+pub async fn install(gh: &Cli, places: &SkillPlaces, repo: &str, skill: &str) -> Result<GhInstalled, VendorFailure> {
+    if !valid_repo(repo) || !safe_arg(skill) {
+        return Err(VendorFailure::RefusedValue);
+    }
+    let _write = WRITES.lock().await;
+    let slot = install_slot(places, skill).map_err(|f| match f {
+        SkillSwitchFailure::AlreadyThere => VendorFailure::AlreadyThere,
+        _ => VendorFailure::RefusedValue,
+    })?;
+    run(gh, &["skill", "install", repo, skill, "--agent", "universal", "--scope", "user"], WRITE_TIMEOUT).await?;
+    if std::fs::symlink_metadata(&slot).is_err() {
+        return Err(VendorFailure::Unparseable);
+    }
+    let read_only = switch_info_for(places, &slot).and_then(|info| info.read_only);
+    Ok(GhInstalled { name: skill.to_string(), path: slot.to_string_lossy().into_owned(), read_only, receipt_id: None })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GhUpdated {
+    pub name: String,
+    pub changed: bool,
+    pub previous_version: Option<String>,
+    pub receipt_id: Option<String>,
+}
+
+/// Update one store skill. `--dir` limits `gh` to the store: a bare name would
+/// scan every engine's skills folder and could rewrite a same-named skill there.
+pub async fn update(gh: &Cli, places: &SkillPlaces, name: &str) -> Result<GhUpdated, VendorFailure> {
+    let store = places.store.to_str().filter(|s| safe_arg(s)).ok_or(VendorFailure::RefusedValue)?;
+    if !safe_arg(name) {
+        return Err(VendorFailure::RefusedValue);
+    }
+    let _write = WRITES.lock().await;
+    let listed = list(gh, places).await?;
+    let row = listed.skills.iter().find(|s| s.name == name).ok_or(VendorFailure::NotUndoable)?;
+    if row.pinned || row.source_url.is_none() {
+        return Err(VendorFailure::NotUndoable);
+    }
+    let folder = places.store.join(name);
+    let before = fingerprint(&folder).map_err(|_| VendorFailure::NotUndoable)?;
+    run(gh, &["skill", "update", name, "--dir", store], WRITE_TIMEOUT).await?;
+    let after = fingerprint(&folder).map_err(|_| VendorFailure::Unparseable)?;
+    Ok(GhUpdated { name: name.to_string(), changed: before != after, previous_version: row.version.clone(), receipt_id: None })
 }
