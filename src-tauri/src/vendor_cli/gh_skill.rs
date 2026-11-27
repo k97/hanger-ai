@@ -4,11 +4,13 @@
 //! Argv only, codes only, and no logging of arguments or output. `gh auth
 //! status` is read for its exit status and nothing it prints.
 
+use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{run, safe_arg, Cli, VendorFailure, WRITES};
+use super::{record, run, safe_arg, Cli, VendorFailure, WRITES};
+use crate::mcp::switch::apply::ReverseProgram;
 use crate::skill_switch::ops::{install_slot, is_store_name, switch_info_for, SkillPlaces, SkillReadOnly, SkillSwitchFailure, SkillSwitchInfo};
 use crate::skill_switch::tree::fingerprint;
 
@@ -182,7 +184,7 @@ pub struct GhInstalled {
 
 /// Install `skill` from `repo` into the store (`--agent universal --scope
 /// user`). Refuses a name that is taken, or kept, before spawning anything.
-pub async fn install(gh: &Cli, places: &SkillPlaces, repo: &str, skill: &str) -> Result<GhInstalled, VendorFailure> {
+pub async fn install(gh: &Cli, places: &SkillPlaces, receipts: &Path, repo: &str, skill: &str) -> Result<GhInstalled, VendorFailure> {
     if !valid_repo(repo) || !safe_arg(skill) {
         return Err(VendorFailure::RefusedValue);
     }
@@ -196,7 +198,10 @@ pub async fn install(gh: &Cli, places: &SkillPlaces, repo: &str, skill: &str) ->
         return Err(VendorFailure::Unparseable);
     }
     let read_only = switch_info_for(places, &slot).and_then(|info| info.read_only);
-    Ok(GhInstalled { name: skill.to_string(), path: slot.to_string_lossy().into_owned(), read_only, receipt_id: None })
+    // A read-only skill cannot be switched off, so its install has no Undo.
+    let reverse = if read_only.is_none() { vec![format!("skill:{skill}")] } else { Vec::new() };
+    let receipt_id = record(receipts, format!("gh skill · install · {skill}"), ReverseProgram::SkillSwitch, reverse);
+    Ok(GhInstalled { name: skill.to_string(), path: slot.to_string_lossy().into_owned(), read_only, receipt_id })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -209,7 +214,7 @@ pub struct GhUpdated {
 
 /// Update one store skill. `--dir` limits `gh` to the store: a bare name would
 /// scan every engine's skills folder and could rewrite a same-named skill there.
-pub async fn update(gh: &Cli, places: &SkillPlaces, name: &str) -> Result<GhUpdated, VendorFailure> {
+pub async fn update(gh: &Cli, places: &SkillPlaces, receipts: &Path, name: &str) -> Result<GhUpdated, VendorFailure> {
     let store = places.store.to_str().filter(|s| safe_arg(s)).ok_or(VendorFailure::RefusedValue)?;
     if !safe_arg(name) || !is_store_name(name) {
         return Err(VendorFailure::RefusedValue);
@@ -229,5 +234,27 @@ pub async fn update(gh: &Cli, places: &SkillPlaces, name: &str) -> Result<GhUpda
     let before = fingerprint(&folder).map_err(|_| VendorFailure::NotUndoable)?;
     run(gh, &["skill", "update", name, "--dir", store], WRITE_TIMEOUT).await?;
     let after = fingerprint(&folder).map_err(|_| VendorFailure::Unparseable)?;
-    Ok(GhUpdated { name: name.to_string(), changed: before != after, previous_version: row.version.clone(), receipt_id: None })
+    let changed = before != after;
+    let previous_version = row.version.clone();
+    let receipt_id = changed.then(|| {
+        let repo = row.source_url.as_deref().and_then(github_repo);
+        let reverse = match (repo, &previous_version) {
+            (Some(repo), Some(v)) => ["skill", "install", &repo, &format!("{name}@{v}"), "--agent", "universal", "--scope", "user", "--force"]
+                .map(String::from)
+                .to_vec(),
+            _ => Vec::new(),
+        };
+        record(receipts, format!("gh skill · update · {name}"), ReverseProgram::Gh, reverse)
+    });
+    Ok(GhUpdated { name: name.to_string(), changed, previous_version, receipt_id: receipt_id.flatten() })
+}
+
+/// `owner/repo` from `https://github.com/<owner>/<repo>` (then nothing, `/...`
+/// or `.git`); `None` for anything else, a local path included.
+fn github_repo(url: &str) -> Option<String> {
+    let mut parts = url.strip_prefix("https://github.com/")?.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let joined = format!("{owner}/{repo}");
+    valid_repo(&joined).then_some(joined)
 }
