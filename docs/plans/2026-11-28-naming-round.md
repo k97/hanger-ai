@@ -143,3 +143,11 @@ The engine row's update mark: aria-label and tooltip **Update available**.
 ### Answers (Gate G1)
 
 Ruled by track S's controller under the standing order, 2026-11-28: every recommended string above, as written. Why: each is literally true of the plan's code (checked against `engine_status::{clis, install, auth, settings, latest}` as specified), uses the app's existing nouns and labels where one exists, and keeps the card's quiet voice for absences that are not findings. Cost if wrong: string edits in `src/utils/overviewCopy.ts` and `src/utils/reviewIssues.ts` only; no wire code, preference key or IPC field moves. Karthik may overrule any line; the code takes his answer verbatim.
+
+## P1 addendum (track Q): a proposal that couldn't be saved
+
+Added 2026-11-28 at the orchestrator's request, after Task 2's review: a failed write of the proposal file used to answer with `unreadable` ("Hanger couldn't read its store."), which isn't true of a write. New refusal code `not_saved`, model-facing, `/humanizer` pass applied:
+
+- `not_saved`: Hanger couldn't save the proposal, so nothing was filed. Try again in a moment.
+
+Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string and one code in `strings.rs`/`tools.rs`.
