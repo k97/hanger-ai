@@ -98,7 +98,12 @@ import type { McpServerRow } from "./utils/serverRows";
 import type { EngineContext, KeptOff } from "./types/engineContext";
 import type { KeptSkills } from "./types/skillSwitch";
 import { paletteActionLabel } from "./utils/switchCopy";
-import { declaredNamed, switchRequestFor, switchableNamed } from "./utils/switchTargets";
+import { declaredNamed, proposalPlace, switchRequestFor, switchableNamed } from "./utils/switchTargets";
+import { useMcpProposals } from "./hooks/useMcpProposals";
+import ProposalPill from "./components/ProposalPill";
+import ProposalBand from "./components/ProposalBand";
+import { APPROVE, DECLINE, REVIEW } from "./utils/proposalCopy";
+import type { Preview } from "./types/mcpProposals";
 import { useMcpSwitch } from "./hooks/useMcpSwitch";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
@@ -1108,6 +1113,15 @@ export default function App() {
     onContext: recordContext,
   });
 
+  // What engines have asked Hanger to change through its MCP server and
+  // nobody has decided (P1 Task 6), polled while the window is visible. A
+  // decision goes through the one switch state, then asks again at once so
+  // the decided proposal leaves the band without waiting for the next poll.
+  const { pending: waitingProposals, refresh: refreshProposals } = useMcpProposals();
+  const decideProposal = (p: Preview, approve: boolean) => {
+    void mcpSwitch.decideProposal(p, approve).then(refreshProposals);
+  };
+
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
   // declares an MCP server, then one whose servers Hanger is keeping off and
@@ -1182,6 +1196,19 @@ export default function App() {
   const selectedKeptSkill = selectedKeptKey
     ? keptSkills?.skills.find((s) => s.key === selectedKeptKey) ?? null
     : null;
+  // Where Review put the approval band (Gate G3): at the top of the
+  // inspector while it still shows the subject Review opened (a kept key, a
+  // registration key, or a skill's path), or under the waiting pill when the
+  // inventory didn't hold the item. Forgotten once nothing waits.
+  const [proposalBandAt, setProposalBandAt] = useState<{ at: "notice" } | { at: "inspector"; subject: string } | null>(null);
+  const waitingCount = waitingProposals?.count ?? 0;
+  useEffect(() => {
+    if (waitingCount === 0) setProposalBandAt(null);
+  }, [waitingCount]);
+  const inspectorSubject = selectedKeptKey ?? (selectedAsset ? selectedAsset.id ?? selectedAsset.path : null);
+  const bandInInspector =
+    waitingCount > 0 && proposalBandAt?.at === "inspector" && proposalBandAt.subject === inspectorSubject;
+  const bandInNotice = waitingCount > 0 && proposalBandAt?.at === "notice";
   // What AssetDetail actually read, reported back once its body loads — a
   // skill's own path is the folder holding it, so the cap's Open in
   // editor / Copy path / Reveal act on this when it is known, and on the
@@ -1519,6 +1546,41 @@ export default function App() {
     }
     const category = hit.kind === "skill" ? "Skills" : hit.kind === "rule" ? "Rules" : "Subagents";
     handleSelectAsset({ name: hit.name, category, path: hit.path }, target, "search");
+  };
+
+  /** Review on the waiting pill and in ⌘K (Gate G3): the oldest proposal's
+   *  item in its own inspector, opened as a row tap opens it, with the band at
+   *  the top; from a screen with no inspector subject, on Global. The band
+   *  goes under the pill instead when the inventory doesn't hold the item. */
+  const reviewProposals = () => {
+    const oldest = waitingProposals?.proposals[0];
+    if (!oldest) return;
+    const place = proposalPlace(oldest, {
+      contexts: listedContexts,
+      tools: inventory?.tools ?? [],
+      skills: inventory?.skills ?? [],
+      keptSkills: keptSkills?.skills ?? [],
+    });
+    if (!place) {
+      setProposalBandAt({ at: "notice" });
+      return;
+    }
+    let screen = selectedSidebarItem;
+    if (["review", "discovery", "linkmap", "design"].includes(screen)) {
+      screen = "profile";
+      handleSelectSidebarItem(screen);
+      invoke("set_preference", { key: "selected_sidebar_item", value: screen }).catch(() => {});
+    }
+    if (place.kind === "kept") {
+      selectKept(place.key);
+      setProposalBandAt({ at: "inspector", subject: place.key });
+    } else if (place.kind === "tool") {
+      handleSelectAsset({ id: place.key, name: place.name, category: "Tools", path: place.path }, screen);
+      setProposalBandAt({ at: "inspector", subject: place.key });
+    } else {
+      handleSelectAsset({ name: place.name, category: "Skills", path: place.path }, screen);
+      setProposalBandAt({ at: "inspector", subject: place.path });
+    }
   };
 
   /** Home, by ruling (Karthik, 2026-08-15): the hanger mark, the rail's
@@ -2459,6 +2521,16 @@ export default function App() {
             />
           </div>
           <div className="flex-1 min-h-0 flex flex-col">
+            {bandInInspector && waitingProposals && (
+              <div className="shrink-0 max-h-[50%] overflow-y-auto scroll-thin mx-[12px] mt-3.5">
+                <ProposalBand
+                  proposals={waitingProposals.proposals}
+                  onDecide={decideProposal}
+                  approveLabel={APPROVE}
+                  declineLabel={DECLINE}
+                />
+              </div>
+            )}
             {selectedSidebarItem === "review" ? (
               <ReviewInspector
                 issue={selectedIssue}
@@ -2530,6 +2602,13 @@ export default function App() {
         onClose={() => setSearchOpen(false)}
         onPick={openSearchHit}
         actionsFor={paletteActions}
+        reviewWaiting={{
+          count: waitingCount,
+          onRun: () => {
+            setSearchOpen(false);
+            reviewProposals();
+          },
+        }}
       />
 
       {pickerFor && (
@@ -2779,6 +2858,21 @@ export default function App() {
           void mcpSwitch.undo().then(recordContext);
         }}
         onDismiss={mcpSwitch.dismiss}
+        waiting={
+          <>
+            <ProposalPill pending={waitingProposals} onReview={reviewProposals} reviewLabel={REVIEW} />
+            {bandInNotice && waitingProposals && (
+              <div className="pointer-events-auto w-full max-w-xl max-h-[50vh] overflow-y-auto scroll-thin p-2 bg-page border border-line rounded-plane shadow-overlay">
+                <ProposalBand
+                  proposals={waitingProposals.proposals}
+                  onDecide={decideProposal}
+                  approveLabel={APPROVE}
+                  declineLabel={DECLINE}
+                />
+              </div>
+            )}
+          </>
+        }
       />
     </div>
     </SelectionOriginContext.Provider>

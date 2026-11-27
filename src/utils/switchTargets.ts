@@ -10,6 +10,8 @@
 
 import type { ContextItem, EngineContext } from "../types/engineContext";
 import type { SwitchRequest } from "../hooks/useMcpSwitch";
+import type { Preview } from "../types/mcpProposals";
+import { registrationKey } from "./mcpRegistration";
 
 /** One engine's item for a server, with the context it came from. */
 export interface SwitchTarget {
@@ -133,4 +135,48 @@ export function tileTarget(
   if (!second) return { ctx, item: first };
   if (!ctx.switches_by_name) return null;
   return { ctx, item: matches.find((i) => i.read_only === null) ?? first };
+}
+
+/** Where a proposal's item opens in the inspector: a registration, a store
+ *  skill, or a kept server or skill by its key. */
+export type ProposalPlace =
+  | { kind: "tool"; key: string; name: string; path: string }
+  | { kind: "skill"; name: string; path: string }
+  | { kind: "kept"; key: string };
+
+/**
+ * The item a waiting proposal would change, as the app's own data knows it,
+ * for Review to open (Gate G3). A server: in its engine's context, the item of
+ * that name declared in the file the change lands in, else the kept one of
+ * that name coming back on; then the inventory's registration by that key. A
+ * skill going off: the global store's folder of that name, which the skill
+ * switch keeps at `<home>/.agents/skills` (`skill_switch::ops`); coming back
+ * on, the kept skill of that name. `null` when nothing holds it (not scanned
+ * yet, or gone), and the band then opens under the pill instead.
+ */
+export function proposalPlace(
+  p: Preview,
+  where: {
+    contexts: readonly EngineContext[];
+    tools: readonly { id: string; name: string; config_path: string }[];
+    skills: readonly { name: string; path: string; scope?: { Global?: unknown } }[];
+    keptSkills: readonly { key: string; name: string }[];
+  }
+): ProposalPlace | null {
+  if (p.target.kind === "server") {
+    const { engine_id, config_path } = p.target;
+    const named = where.contexts.find((c) => c.engine_id === engine_id)?.items.filter((i) => i.name === p.name) ?? [];
+    const item =
+      named.find((i) => i.config_path === config_path) ?? named.find((i) => i.key.startsWith("stash:")) ?? null;
+    if (!item) return null;
+    if (item.key.startsWith("stash:")) return { kind: "kept", key: item.key };
+    const tool = where.tools.find((t) => registrationKey(t) === item.key);
+    return tool ? { kind: "tool", key: item.key, name: tool.name, path: tool.config_path } : null;
+  }
+  if (p.to === "on") {
+    const kept = where.keptSkills.find((s) => s.name === p.name);
+    return kept ? { kind: "kept", key: kept.key } : null;
+  }
+  const skill = where.skills.find((s) => s.scope?.Global && s.path.endsWith(`/.agents/skills/${p.name}`));
+  return skill ? { kind: "skill", name: skill.name, path: skill.path } : null;
 }

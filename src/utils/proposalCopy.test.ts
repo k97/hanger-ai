@@ -1,0 +1,149 @@
+import { describe, it, expect } from "vitest";
+import {
+  askLine,
+  changeCopy,
+  decideFailureLine,
+  pillLine,
+  approvedLine,
+  proposalUndoneLine,
+  NOT_SAVED_LINE,
+} from "./proposalCopy";
+import type { Change, Preview } from "../types/mcpProposals";
+
+// Every expected string is Gate N's ("N: The approval surface") in
+// docs/plans/2026-11-28-mcp-phase2-plan.md, or Gate G3's not_saved line,
+// with the placeholders filled from these previews.
+
+const server = (change: Change, over: Partial<Preview> = {}): Preview => ({
+  id: "00000000-0000-4000-8000-000000000001",
+  at_ms: 1795566217263,
+  expires_at_ms: 1795566817263,
+  asked_by: "Engine A",
+  undo: false,
+  name: "alpha",
+  to: "off",
+  target: { kind: "server", engine_id: "x", engine_name: "Engine X", config_path: "~/.x/config.toml" },
+  change,
+  ...over,
+});
+
+const skill = (change: Change, over: Partial<Preview> = {}): Preview => ({
+  ...server(change),
+  name: "figma",
+  target: { kind: "skill" },
+  ...over,
+});
+
+describe("askLine", () => {
+  it("names the asker, the item, the direction and the engine", () => {
+    expect(askLine(server({ type: "nothing" }))).toBe("Engine A asks to switch alpha off for Engine X");
+    expect(askLine(server({ type: "nothing" }, { to: "on" }))).toBe("Engine A asks to switch alpha on for Engine X");
+  });
+  it("says every engine for a skill", () => {
+    expect(askLine(skill({ type: "move_skill" }))).toBe("Engine A asks to switch figma off for every engine");
+  });
+  it("names an unknown client as an engine", () => {
+    expect(askLine(server({ type: "nothing" }, { asked_by: null }))).toBe(
+      "An engine asks to switch alpha off for Engine X"
+    );
+  });
+  it("uses switchedLine's back on and again forms for an Undo", () => {
+    expect(askLine(server({ type: "nothing" }, { undo: true, to: "on" }))).toBe(
+      "Engine A asks to switch alpha back on for Engine X"
+    );
+    expect(askLine(server({ type: "nothing" }, { undo: true, to: "off" }))).toBe(
+      "Engine A asks to switch alpha off for Engine X again"
+    );
+  });
+});
+
+describe("pillLine", () => {
+  it("is the one proposal's line when one waits", () => {
+    const p = server({ type: "nothing" });
+    expect(pillLine({ proposals: [p], count: 1 })).toBe("Engine A asks to switch alpha off for Engine X");
+  });
+  it("is the backend's count when more wait", () => {
+    const p = server({ type: "nothing" });
+    // The figure is `count`, not the list's length.
+    expect(pillLine({ proposals: [p], count: 3 })).toBe("3 changes are waiting for you");
+  });
+});
+
+describe("changeCopy", () => {
+  it("lines: names the file, then the lines verbatim", () => {
+    const lines = ["- enabled = true", "+ enabled = false"];
+    expect(changeCopy(server({ type: "lines", lines }))).toEqual({
+      line: "Hanger will change ~/.x/config.toml:",
+      code: lines,
+    });
+  });
+  it("withheld", () => {
+    expect(changeCopy(server({ type: "withheld" }))).toEqual({
+      line: "Hanger will change ~/.x/config.toml. The lines hold more than the switch, so they aren't shown.",
+      code: [],
+    });
+  });
+  it("command: the argv joined by spaces", () => {
+    expect(changeCopy(server({ type: "command", argv: ["claude", "mcp", "remove", "alpha", "-s", "user"] }))).toEqual({
+      line: "Hanger will run:",
+      code: ["claude mcp remove alpha -s user"],
+    });
+  });
+  it("move_skill, off and on", () => {
+    expect(changeCopy(skill({ type: "move_skill" })).line).toBe(
+      "Hanger will move figma out of the global store into its keep."
+    );
+    expect(changeCopy(skill({ type: "move_skill" }, { to: "on" })).line).toBe(
+      "Hanger will put figma back in the global store."
+    );
+  });
+  it("nothing", () => {
+    expect(changeCopy(server({ type: "nothing" })).line).toBe("It's already that way. Approving changes nothing.");
+  });
+  it("unavailable: then the switch's own failure line", () => {
+    expect(changeCopy(server({ type: "unavailable", code: "unparseable" })).line).toBe(
+      "Hanger can't make this change now. Hanger can't read ~/.x/config.toml. Fix it in an editor and try again."
+    );
+    expect(changeCopy(skill({ type: "unavailable", code: "already_there" }, { to: "on" })).line).toBe(
+      "Hanger can't make this change now. There's a skill named figma in the global store again. Hanger changed nothing and kept its copy."
+    );
+  });
+});
+
+describe("decideFailureLine", () => {
+  const p = server({ type: "nothing" });
+  it("has Gate N's words for the decision's own codes", () => {
+    expect(decideFailureLine("not_waiting", p)).toBe("This change was already approved or declined.");
+    expect(decideFailureLine("expired", p)).toBe("This change expired. Ask the engine again.");
+    expect(decideFailureLine("not_found", p)).toBe("Hanger can't find that change any more.");
+  });
+  it("is the switch's line for a switch code", () => {
+    expect(decideFailureLine("not_undoable", p)).toBe("This can't be undone now. The file has changed since.");
+    expect(decideFailureLine("cli_not_found", p)).toBe("Hanger couldn't find the Engine X command on this machine.");
+    expect(decideFailureLine("not_undoable", skill({ type: "move_skill" }))).toBe(
+      "This can't be undone now. The skill has moved since."
+    );
+  });
+  it("quotes nothing for a code it does not know", () => {
+    expect(decideFailureLine("toString", p)).toBe("Hanger couldn't make that change. Nothing was changed.");
+  });
+  it("has G3's not_saved line", () => {
+    expect(NOT_SAVED_LINE).toBe(
+      "Hanger made the change but couldn't record it, so there's no Undo here. Switch it back from its own row."
+    );
+  });
+});
+
+describe("approvedLine and proposalUndoneLine", () => {
+  it("say what happened in switchedLine's words", () => {
+    const p = server({ type: "lines", lines: [] });
+    expect(approvedLine(p)).toBe("alpha is off for Engine X.");
+    expect(proposalUndoneLine(p)).toBe("alpha is back on for Engine X.");
+    expect(approvedLine(server({ type: "nothing" }, { undo: true, to: "on" }))).toBe("alpha is back on for Engine X.");
+  });
+  it("in skillSwitchedLine's words for a skill", () => {
+    const p = skill({ type: "move_skill" });
+    expect(approvedLine(p)).toBe("figma is off for every engine.");
+    expect(proposalUndoneLine(p)).toBe("figma is back on for every engine.");
+  });
+});

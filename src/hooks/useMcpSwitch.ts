@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import posthog, { isPostHogConfigured } from "../posthog";
 import type { EngineContext, SwitchReply } from "../types/engineContext";
 import type { SkillSwitchReply } from "../types/skillSwitch";
+import type { Preview, Proposal } from "../types/mcpProposals";
 import {
   failureLine,
   groupSwitchedLine,
@@ -12,13 +13,16 @@ import {
   stillOnLine,
   switchedLine,
 } from "../utils/switchCopy";
+import { approvedLine, decideFailureLine, NOT_SAVED_LINE, proposalUndoneLine } from "../utils/proposalCopy";
 
 /**
  * The one place a server or a skill is switched off or on, and switched back.
  *
  * Every switch on screen calls this hook and nothing else calls
- * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled` or
- * `undo_skill_switch`, so there is one notice, one receipt to undo, and one
+ * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled`,
+ * `undo_skill_switch`, `decide_mcp_proposal` or `undo_mcp_proposal` (an
+ * engine's proposal, approved in Hanger's window, is a switch too), so there
+ * is one notice, one receipt to undo, and one
  * place that asks for the rescan that keeps the lists, their counts and ⌘K's
  * search index true: a rescan rebuilds the index from what it finds, so a
  * skill switched off stops turning up in search
@@ -60,6 +64,13 @@ export interface SkillSwitchRequest {
 
 /** Skills have no engine; their busy keys and receipts sit under this one. */
 const SKILLS = "skills";
+/** A decision's busy key, by proposal id. */
+const PROPOSALS = "proposals";
+
+/** The engine a proposal's receipt belongs to. */
+function receiptEngineOf(p: Preview): string {
+  return p.target.kind === "server" ? p.target.engine_id : SKILLS;
+}
 
 /**
  * One click of the switch in a server's inspector header, which covers every
@@ -83,6 +94,10 @@ export interface McpSwitch {
   switchSkill(a: SkillSwitchRequest): Promise<SkillSwitchReply | null>;
   /** Sends a group's requests one at a time and sets one notice for them. */
   switchAll(a: GroupSwitchRequest): Promise<void>;
+  /** Approves or declines a waiting proposal (`decide_mcp_proposal`). An
+   *  approval sets a switch's notice, whose Undo is `undo_mcp_proposal`. Its
+   *  busy key is `busyKeyOf("proposals", id)`. */
+  decideProposal(p: Preview, approve: boolean): Promise<void>;
   /** Undoes the last switch, or every receipt of the last group, last first.
    *  A group's replies go to `onContext`, so it returns null for one. */
   undo(): Promise<EngineContext | null>;
@@ -107,6 +122,12 @@ type LastSwitch =
       busyKey: string;
       /** The state the last change left the skill in. */
       lastEnabled: boolean;
+    }
+  | {
+      /** An approved proposal: its Undo is the proposal's own. */
+      kind: "proposal";
+      preview: Preview;
+      busyKey: string;
     };
 
 /** One receipt of a group, with what its Undo line and failure line name. */
@@ -355,6 +376,40 @@ export function useMcpSwitch({
     [holdAll, releaseAll, show]
   );
 
+  const decideProposal = useCallback(
+    async (p: Preview, approve: boolean): Promise<void> => {
+      const busyKey = busyKeyOf(PROPOSALS, p.id);
+      if (!hold(busyKey)) return;
+      const done = (line: string, receiptId: string | null) => {
+        groupRef.current = null;
+        lastRef.current = { kind: "proposal", preview: p, busyKey };
+        show({
+          kind: "done",
+          line,
+          receiptEngineId: receiptEngineOf(p),
+          receiptId,
+          // An approved Undo is not itself undone from here (docs/ipc.md 27).
+          undoable: receiptId !== null && !p.undo,
+          pending: false,
+        });
+        onChangedRef.current();
+      };
+      try {
+        const decided = await invoke<Proposal>("decide_mcp_proposal", { id: p.id, approve });
+        if (!approve) return;
+        done(approvedLine(p), decided.status.state === "applied" ? decided.status.receipt_id : null);
+      } catch (err) {
+        const code = codeOf(err);
+        // The switch ran and the proposal could not be told: done, no Undo.
+        if (approve && code === "not_saved") done(NOT_SAVED_LINE, null);
+        else show({ kind: "failed", line: decideFailureLine(code, p) });
+      } finally {
+        release(busyKey);
+      }
+    },
+    [hold, release, show]
+  );
+
   const undoGroup = useCallback(
     async (current: Extract<SwitchNoticeState, { kind: "done" }>, group: LastGroup): Promise<null> => {
       const keys = group.receipts.map((r) => r.busyKey);
@@ -423,6 +478,24 @@ export function useMcpSwitch({
     if (current.receiptId === null || !last) return null;
     if (!hold(last.busyKey)) return null;
     show({ ...current, pending: true });
+    if (last.kind === "proposal") {
+      const p = last.preview;
+      const back = (line: string) => {
+        show({ kind: "done", line, receiptEngineId: current.receiptEngineId, receiptId: null, undoable: false, pending: false });
+        onChangedRef.current();
+      };
+      try {
+        await invoke<Proposal>("undo_mcp_proposal", { id: p.id });
+        back(proposalUndoneLine(p));
+      } catch (err) {
+        const code = codeOf(err);
+        if (code === "not_saved") back(NOT_SAVED_LINE);
+        else show({ kind: "failed", line: decideFailureLine(code, p) });
+      } finally {
+        release(last.busyKey);
+      }
+      return null;
+    }
     if (last.kind === "skill") {
       try {
         const reply = await invoke<SkillSwitchReply>("undo_skill_switch", { receiptId: current.receiptId });
@@ -472,5 +545,5 @@ export function useMcpSwitch({
 
   const dismiss = useCallback(() => show(null), [show]);
 
-  return { notice, busyKeys, switchServer, switchSkill, switchAll, undo, dismiss };
+  return { notice, busyKeys, switchServer, switchSkill, switchAll, decideProposal, undo, dismiss };
 }
