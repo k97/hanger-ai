@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri_app_lib::mcp::switch::apply::{self, ApplyError, KeyEdit};
+use tauri_app_lib::mcp::switch::apply::{self, ApplyError, Format, KeyEdit};
 
 const CLAUDE_JSON: &str = r#"{
   "numStartups": 3,
@@ -183,4 +183,52 @@ fn a_key_write_refuses_a_file_that_changed_after_it_was_read() {
     assert_eq!(got, Err(ApplyError::ChangedSinceRead));
     assert_eq!(fs::read_to_string(&path).unwrap(), OTHER);
     assert!(apply::latest_receipts(&b.backups).is_empty());
+}
+
+#[test]
+fn a_key_write_is_a_text_edit_not_a_reserialisation() {
+    let b = bench();
+    let path = file(&b, CLAUDE_JSON);
+    apply::set_member(&path, &edit("github", true), &b.backups, WHAT).unwrap().unwrap();
+    let want = CLAUDE_JSON.replace("\"disabledMcpServers\": []", "\"disabledMcpServers\": [\"github\"]");
+    assert_eq!(fs::read_to_string(&path).unwrap(), want);
+}
+
+#[test]
+fn removing_the_only_name_leaves_an_empty_list() {
+    let b = bench();
+    let text = CLAUDE_JSON.replace("\"disabledMcpServers\": []", "\"disabledMcpServers\": [\"github\"]");
+    let path = file(&b, &text);
+    apply::set_member(&path, &edit("github", false), &b.backups, WHAT).unwrap().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), CLAUDE_JSON);
+}
+
+#[test]
+fn a_relative_path_is_refused_even_when_the_edit_would_change_nothing() {
+    let b = bench();
+    let real = file(&b, CLAUDE_JSON);
+    // The same file, named relative to the working directory.
+    let up = "../".repeat(std::env::current_dir().unwrap().components().count());
+    let relative = PathBuf::from(format!("{up}{}", real.strip_prefix("/").unwrap().display()));
+    assert!(relative.is_relative() && relative.exists());
+    let got = apply::set_member(&relative, &edit("github", false), &b.backups, WHAT);
+    assert!(matches!(got, Err(ApplyError::Write(_))), "{got:?}");
+}
+
+#[test]
+fn a_strict_json_file_is_checked_as_strict_and_a_commented_one_as_jsonc() {
+    assert_eq!(apply::format_of(CLAUDE_JSON), Format::StrictJson);
+    assert_eq!(apply::format_of("{\"a\": [], // note\n}"), Format::Jsonc);
+}
+
+#[test]
+fn a_key_undo_refuses_a_file_that_changed_after_it_was_read() {
+    let b = bench();
+    let path = file(&b, CLAUDE_JSON);
+    let r = apply::set_member(&path, &edit("github", true), &b.backups, WHAT).unwrap().unwrap();
+    let receipts = apply::latest_receipts(&b.backups);
+    let got = apply::undo_key_with(&r.receipt.id, &b.backups, &|| fs::write(&path, OTHER).unwrap());
+    assert_eq!(got, Err(ApplyError::ChangedSinceRead));
+    assert_eq!(fs::read_to_string(&path).unwrap(), OTHER);
+    assert_eq!(apply::latest_receipts(&b.backups), receipts);
 }

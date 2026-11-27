@@ -1,8 +1,8 @@
 //! Replace a config file's text safely, keep a copy of what was there, and
 //! put it back on request.
 //!
-//! `ops` calls it, for whole files (`safe_replace`) and for one name in a JSON
-//! list (`set_member`). `edit` produces the text; this module is the one
+//! `ops` calls `safe_replace`; `set_member` is for key-level writes, which the
+//! per-project switch will call (not wired yet). `edit` produces the text; this module is the one
 //! place that puts text on disk. It never logs, and it takes the backups
 //! folder as a parameter: the caller passes a folder under the app's data
 //! directory, so nothing here depends on the working directory. A path that
@@ -114,9 +114,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstObjectProp, CstRootNode};
-use jsonc_parser::ParseOptions;
 
 use crate::mcp::dialect::strip_jsonc;
+use super::edit::JSONC;
 
 /// Why a write or an Undo did not happen.
 ///
@@ -167,20 +167,6 @@ pub struct Receipt {
     /// Supplied by the caller: ids such as `codex · beta · off`.
     pub what: String,
 }
-
-/// What `strip_jsonc` lets through to serde_json, and no more (as in `edit`).
-const JSONC: ParseOptions = ParseOptions {
-    allow_comments: true,
-    allow_loose_object_property_names: false,
-    allow_trailing_commas: true,
-    allow_missing_commas: false,
-    allow_single_quoted_strings: false,
-    allow_hexadecimal_numbers: false,
-    allow_unary_plus_numbers: false,
-    allow_bare_decimal_point_numbers: false,
-    allow_non_finite_numbers: false,
-    allow_extended_string_escapes: false,
-};
 
 /// One string in a JSON list, at a path of object keys from the root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,7 +366,8 @@ pub fn undo(receipt_id: &str, backups: &Path) -> Result<Receipt, ApplyError> {
         .ok_or_else(|| ApplyError::NotUndoable(NO_SUCH_RECEIPT.to_string()))?;
     if key.is_some() {
         // Before the whole-file hash: the engine rewrites its own file.
-        return undo_key(receipt_id, backups).map(|undone| undone.receipt);
+        let key = key.expect("checked above");
+        return undo_key_for(&receipt, key, backups, &|| {}).map(|undone| undone.receipt);
     }
     let path = Path::new(&receipt.path);
 
@@ -436,28 +423,56 @@ pub fn set_member_with(
     what: &str,
     before_write: &dyn Fn(),
 ) -> Result<Option<KeyReceipt>, ApplyError> {
+    if !path.is_absolute() {
+        return Err(ApplyError::Write(PATH_NOT_ABSOLUTE.to_string()));
+    }
     let bytes = fs::read(path).map_err(|error| ApplyError::Write(note(UNREADABLE, &error)))?;
     let text = String::from_utf8(bytes).map_err(|_| ApplyError::Write(UNREADABLE.to_string()))?;
     let Some(next) = member_text(&text, &edit.key_path, &edit.member, edit.present)? else {
         return Ok(None);
     };
     before_write();
-    let seams = Seams { at_ms: now_ms(), verify: &|text| parses(text, Format::Jsonc) };
-    let receipt =
-        replace(path, Some(&text), &next, Format::Jsonc, backups, what, seams, Some(edit))?;
+    let format = format_of(&text);
+    let seams = Seams { at_ms: now_ms(), verify: &|text| parses(text, format) };
+    let receipt = replace(path, Some(&text), &next, format, backups, what, seams, Some(edit))?;
     Ok(Some(KeyReceipt { receipt, key: edit.clone() }))
+}
+
+/// The format a key-level write checks its text and its read-back as: Claude
+/// Code reads `~/.claude.json` with strict `JSON.parse`, so a file that is
+/// strict JSON stays checked as strict, and anything looser as JSONC.
+#[doc(hidden)]
+pub fn format_of(text: &str) -> Format {
+    if parses(text, Format::StrictJson) { Format::StrictJson } else { Format::Jsonc }
 }
 
 /// Take back one key write: re-read the file, require the list to hold what
 /// the write left (`key.present`), and write the opposite. The reply is the
 /// Undo's own `KeyReceipt` (`what` = "undo · <what>"), undoable in turn.
 pub fn undo_key(receipt_id: &str, backups: &Path) -> Result<KeyReceipt, ApplyError> {
+    undo_key_with(receipt_id, backups, &|| {})
+}
+
+/// `undo_key`, with a hook run after the read and before the write.
+#[doc(hidden)]
+pub fn undo_key_with(
+    receipt_id: &str,
+    backups: &Path,
+    before_write: &dyn Fn(),
+) -> Result<KeyReceipt, ApplyError> {
+    match stored(backups, receipt_id) {
+        Some((receipt, Some(key))) => undo_key_for(&receipt, key, backups, before_write),
+        _ => Err(ApplyError::NotUndoable(NO_SUCH_RECEIPT.to_string())),
+    }
+}
+
+fn undo_key_for(
+    receipt: &Receipt,
+    key: KeyEdit,
+    backups: &Path,
+    before_write: &dyn Fn(),
+) -> Result<KeyReceipt, ApplyError> {
     let not_undoable = |sentence: &str| ApplyError::NotUndoable(sentence.to_string());
-    let (receipt, Some(key)) =
-        stored(backups, receipt_id).ok_or_else(|| not_undoable(NO_SUCH_RECEIPT))?
-    else {
-        return Err(not_undoable(NO_SUCH_RECEIPT));
-    };
     let path = Path::new(&receipt.path);
     let current = fs::read_to_string(path)
         .map_err(|error| ApplyError::NotUndoable(note(UNREADABLE, &error)))?;
@@ -467,7 +482,8 @@ pub fn undo_key(receipt_id: &str, backups: &Path) -> Result<KeyReceipt, ApplyErr
     }
     let opposite = KeyEdit { present: !key.present, ..key };
     let what = format!("undo · {}", receipt.what);
-    set_member(path, &opposite, backups, &what)?.ok_or_else(|| not_undoable(MOVED_ON))
+    set_member_with(path, &opposite, backups, &what, before_write)?
+        .ok_or_else(|| not_undoable(MOVED_ON))
 }
 
 /// Pure: `text` with `member` in or out of the list at `key_path`.
@@ -484,12 +500,10 @@ pub fn member_text(
     let Some((last, parents)) = key_path.split_last() else {
         return Err(ApplyError::Write(NO_PARENT.to_string()));
     };
-    let parent = parents
-        .iter()
-        .try_fold(root.object_value(), |object, key| {
-            Some(object.and_then(|o| last_prop(&o, key)).and_then(|p| p.object_value()))
-        })
-        .flatten();
+    let mut parent = root.object_value();
+    for key in parents {
+        parent = parent.and_then(|o| last_prop(&o, key)).and_then(|p| p.object_value());
+    }
     let Some(parent) = parent else {
         return if present { Err(ApplyError::Write(NO_PARENT.to_string())) } else { Ok(None) };
     };
