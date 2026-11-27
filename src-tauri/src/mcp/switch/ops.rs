@@ -32,10 +32,11 @@
 //! | is an item Hanger shows with a reason and no switch | `ReadOnly` |
 //! | is a kept server (`stash:<id>`), asked to be off | `ReadOnly` |
 //!
-//! A server pinned to one project (Claude Code's local scope) is no item, so
-//! no key reaches it. Neither does a project's own config file: a project
-//! registration is not in the machine pass, and switching one is not built
-//! here.
+//! In the machine context a server pinned to one project (Claude Code's
+//! local scope) is no item, so no key reaches it, and a project's own config
+//! file is not in the machine pass either. In a project context both are
+//! items: a local-scope item shares its User twin's key, and a repo-declared
+//! server is switched through its engine's project row.
 //!
 //! # A project is not a path either
 //!
@@ -58,6 +59,11 @@
 //!   server. A declared server asked to be on is on already.
 //! - Claude Code, in one project: `apply::set_member` puts the server's name
 //!   in, or takes it out of, `projects[<real path>].disabledMcpServers`.
+//! - Codex, in one project: `codex_project::set_override` on the repo's
+//!   `.codex/config.toml` (made, with its folder, when absent), a second check
+//!   that nothing but the stub differs (`only_the_stub_differs`), then
+//!   `apply::safe_replace`. Git must not track the file and Codex must trust
+//!   the repo; the context says so first (`NeedsTrust`, `RepoFileTracked`).
 //!
 //! A switch that would change nothing writes nothing and has no receipt.
 //!
@@ -67,8 +73,11 @@
 //!
 //! - `file:<uuid>`: an `apply::Receipt`. Undo is `apply::undo`, allowed only
 //!   for a file this engine's own switch writes: a config file it declares a
-//!   flag-switched server in, Gemini CLI's state file, or `~/.claude.json` for
-//!   Claude Code's per-project list. The Undo has a receipt of its own.
+//!   flag-switched server in, Gemini CLI's state file, `~/.claude.json` for
+//!   Claude Code's per-project list, or Codex's project file when the Undo
+//!   comes with the project it was written for (and git does not track that
+//!   file by then: `ReadOnly`, nothing written). The Undo has a receipt of
+//!   its own.
 //! - `kept:<uuid>`: a server `vendor` is keeping. Undo switches it back on.
 //! - `restored:<name>`: a kept server that was switched back on. Undo
 //!   switches the user-scope server of that name off again, by the same path
@@ -120,8 +129,8 @@ use crate::mcp::switch::apply::{self, ApplyError, Format, KeyEdit};
 use crate::mcp::switch::context::{
     self, is_askable, ContextItem, EngineContext, ItemState, Measured, ProjectSeen,
 };
-use crate::mcp::switch::project::KnownProject;
-use crate::mcp::switch::edit::{self, EditError};
+use crate::mcp::switch::project::{codex_file, codex_trusts, refused_files, KnownProject};
+use crate::mcp::switch::edit::{self, codex_project, EditError};
 use crate::mcp::switch::vendor::{self, StashedServer, SwitchError};
 
 /// The folders a switch reads and writes.
@@ -344,6 +353,9 @@ const GEMINI_FOLDER: &str = ".gemini";
 const GEMINI_STATE_FILE: &str = "mcp-server-enablement.json";
 /// The file Claude Code keeps its user-scope servers in.
 const CLAUDE_CONFIG: &str = ".claude.json";
+/// Codex's folder under the home, and its config inside it.
+const CODEX_FOLDER: &str = ".codex";
+const CODEX_CONFIG: &str = "config.toml";
 
 /// One engine's context: its servers, which are on, and what the probe cache
 /// says the switched-on ones cost.
@@ -394,17 +406,36 @@ struct ProjectLook {
     repo: DiscoveryResult,
     real_path: String,
     claude_json: String,
+    /// Hosts whose own config says they read this repo's files.
+    trusted_by: Vec<&'static str>,
+    /// The project files git tracks, or git could not be asked about.
+    refused: Vec<PathBuf>,
 }
 
-fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
+/// `async` because the git check waits on a child process.
+async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
     let real = project.real_path();
     // The ancestor walk compares path prefixes, so the home must be spelled
     // as the real path is: through a symlink it would walk nothing.
     let home = fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone());
     let mut repo = discover_repo(real);
     repo.registrations.extend(discover_repo_ancestors(real, &home).registrations);
-    ProjectLook { seen: look(places), repo, real_path: real.to_string_lossy().into_owned(),
+    let mut trusted_by = Vec::new();
+    let mut files = Vec::new();
+    if PROJECT_SWITCHES.iter().any(|row| row.kind == ProjectSwitchKind::CodexProjectFile) {
+        files.push(codex_file(real));
+        let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
+        if codex_trusts(config.as_deref(), real, project.spelled()) {
+            trusted_by.push("codex");
+        }
+    }
+    ProjectLook {
+        seen: look(places),
+        repo,
+        real_path: real.to_string_lossy().into_owned(),
         claude_json: engine_base(&places.home, CLAUDE_CONFIG).to_string_lossy().into_owned(),
+        trusted_by,
+        refused: refused_files(real, &files).await,
     }
 }
 
@@ -416,8 +447,8 @@ where
         real_path: &view.real_path,
         discovered: &view.repo,
         claude_json: &view.claude_json,
-        trusted_by: &[],
-        refused_files: &[],
+        trusted_by: &view.trusted_by,
+        refused_files: &view.refused,
     };
     context::engine_context_in(
         engine_id,
@@ -430,8 +461,8 @@ where
     )
 }
 
-/// One engine's context in one linked repository. `async` so a later check
-/// that asks git can wait without changing the signature.
+/// One engine's context in one linked repository. `async` because the check
+/// that asks git waits on it.
 pub async fn context_in<P>(
     places: &SwitchPlaces,
     engine_id: &str,
@@ -441,7 +472,7 @@ pub async fn context_in<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    project_context_of(&project_look(places, project), engine_id, probe_of)
+    project_context_of(&project_look(places, project).await, engine_id, probe_of)
 }
 
 /// Every engine's context in one linked repository: the engines with an item
@@ -450,7 +481,7 @@ pub async fn contexts_in<P>(places: &SwitchPlaces, project: &KnownProject, mut p
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    let view = project_look(places, project);
+    let view = project_look(places, project).await;
     let mut engines: Vec<&str> = Vec::new();
     let in_project = |reg: &&Registration| {
         reg.tier != ScopeTier::Local || reg.server.project_root.as_deref() == Some(view.real_path.as_str())
@@ -659,7 +690,7 @@ where
     };
 
     let next = if let Some(id) = receipt_id.strip_prefix(FILE) {
-        undo_file(places, engine_id, id)?
+        undo_file(places, engine_id, project, id).await?
     } else if let Some(stash_id) = receipt_id.strip_prefix(KEPT) {
         if !uses_claude_cli(engine_id) {
             return Err(SwitchFailure::NotUndoable);
@@ -758,6 +789,28 @@ pub fn only_the_flag_differs(before: &str, after: &str, dialect: Dialect, name: 
             matches!((rest(before), rest(after)), (Some(before), Some(after)) if before == after)
         }
     }
+}
+
+/// Whether two texts of a Codex project file differ at most in the stub:
+/// `mcp_servers.<name>.enabled`, and the table or parent that holds only it.
+/// Compared as parsed data, apart from `edit`'s own work.
+fn only_the_stub_differs(before: &str, after: &str, name: &str) -> bool {
+    let rest = |text: &str| -> Option<toml::Table> {
+        let mut file: toml::Table = toml::from_str(text).ok()?;
+        if let Some(servers) = file.get_mut("mcp_servers").and_then(|s| s.as_table_mut()) {
+            if let Some(entry) = servers.get_mut(name).and_then(|e| e.as_table_mut()) {
+                entry.remove("enabled");
+                if entry.is_empty() {
+                    servers.remove(name);
+                }
+            }
+            if servers.is_empty() {
+                file.remove("mcp_servers");
+            }
+        }
+        Some(file)
+    };
+    matches!((rest(before), rest(after)), (Some(before), Some(after)) if before == after)
 }
 
 /// What a flag-switched dialect's file has to parse as, and the key its
@@ -895,16 +948,16 @@ async fn switch(
     let key = target.key();
     // The trust boundary: the key has to be one the context of the target's
     // own place holds for this engine.
-    let (seen, context) = match target {
+    let (seen, context, repo) = match target {
         Target::Machine { .. } => {
             let seen = look(places);
             let context = context_of(&seen, engine_id, |_| None);
-            (seen, context)
+            (seen, context, Vec::new())
         }
         Target::InProject { project, .. } => {
-            let view = project_look(places, project);
+            let view = project_look(places, project).await;
             let context = project_context_of(&view, engine_id, |_| None);
-            (view.seen, context)
+            (view.seen, context, view.repo.registrations)
         }
     };
     let items: Vec<&ContextItem> = context.items.iter().filter(|item| item.key == key).collect();
@@ -938,7 +991,9 @@ async fn switch(
     }
 
     // The registration behind the item. Its path is discovery's own.
-    let reg = declared(&seen, engine_id).find(|reg| key_of(reg) == key).ok_or(SwitchFailure::NotFound)?;
+    // In a project, the repo's own files are registrations too.
+    let in_repo = repo.iter().filter(|reg| reg.host_id == engine_id);
+    let reg = declared(&seen, engine_id).chain(in_repo).find(|reg| key_of(reg) == key).ok_or(SwitchFailure::NotFound)?;
     let name = reg.server.name.as_str();
     // For the receipt: ids, never anything from the file, the project's path
     // included.
@@ -965,8 +1020,33 @@ async fn switch(
                     apply::set_member_with(Path::new(&reg.config_path), &edit, &places.backups, &what, seams.before_write)?;
                 Ok(written.map(|written| format!("{FILE}{}", written.receipt.id)))
             }
-            // Their writers land with their rows.
-            ProjectSwitchKind::CodexProjectFile | ProjectSwitchKind::GeminiProjectExcluded => Err(SwitchFailure::ReadOnly),
+            ProjectSwitchKind::CodexProjectFile => {
+                let path = codex_file(project.real_path());
+                let body = match fs::read_to_string(&path) {
+                    Ok(text) => Some(text),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(_) => return Err(SwitchFailure::Unparseable),
+                };
+                // An editor refusal (inline servers, unparseable text) writes nothing.
+                let next = codex_project::set_override(body.as_deref(), name, !enabled)?;
+                if next == body.as_deref().unwrap_or("") {
+                    return Ok(None);
+                }
+                if !only_the_stub_differs(body.as_deref().unwrap_or(""), &next, name) {
+                    return Err(SwitchFailure::WriteFailed);
+                }
+                // shortcut: the folder is made here and never removed, so an Undo leaves an empty `.codex/`.
+                // Remove it on Undo if that proves to bother anyone.
+                let folder = path.parent().ok_or(SwitchFailure::WriteFailed)?;
+                if !folder.is_dir() {
+                    fs::create_dir(folder).map_err(|_| SwitchFailure::WriteFailed)?;
+                }
+                (seams.before_write)();
+                let receipt = apply::safe_replace(&path, body.as_deref(), &next, Format::Toml, &places.backups, &what)?;
+                Ok(Some(format!("{FILE}{}", receipt.id)))
+            }
+            // Its writer lands with its row.
+            ProjectSwitchKind::GeminiProjectExcluded => Err(SwitchFailure::ReadOnly),
         };
     }
     let kind = kind_of(reg).ok_or(SwitchFailure::ReadOnly)?;
@@ -1026,14 +1106,31 @@ async fn switch(
 
 /// Undo one `apply` receipt, if the file it names is one this engine's
 /// switch writes.
-fn undo_file(places: &SwitchPlaces, engine_id: &str, id: &str) -> Result<String, SwitchFailure> {
+async fn undo_file(
+    places: &SwitchPlaces,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    id: &str,
+) -> Result<String, SwitchFailure> {
     let receipt = apply::latest_receipts(&places.backups)
         .into_iter()
         .find(|receipt| receipt.id == id)
         .ok_or(SwitchFailure::NotUndoable)?;
     let seen = look(places);
-    if !written_for(places, &seen, engine_id).contains(&PathBuf::from(&receipt.path)) {
+    let recorded = PathBuf::from(&receipt.path);
+    // A project file is reached only with the project it was written for.
+    let project_file = project
+        .filter(|_| project_switch_in(engine_id, ProjectSwitchKind::CodexProjectFile))
+        .map(|project| (project, real_path(&codex_file(project.real_path()))));
+    let is_project_file = project_file.as_ref().is_some_and(|(_, file)| *file == recorded);
+    if !is_project_file && !written_for(places, &seen, engine_id).contains(&recorded) {
         return Err(SwitchFailure::NotUndoable);
+    }
+    // The user may have committed the file since Hanger wrote it; Hanger never rewrites or deletes that.
+    if let Some((project, _)) = project_file.filter(|_| is_project_file) {
+        if !refused_files(project.real_path(), &[recorded]).await.is_empty() {
+            return Err(SwitchFailure::ReadOnly);
+        }
     }
     let undone = apply::undo(id, &places.backups)?;
     Ok(format!("{FILE}{}", undone.id))

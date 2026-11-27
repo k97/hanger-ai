@@ -513,6 +513,194 @@ async fn a_user_and_a_local_server_of_one_name_switch_through_the_user_one() {
 
 // --- The two pure editors: Codex and Gemini project overrides --------------
 
+// --- Codex's per-project switch ----------------------------------------------
+
+/// `alpha` and `beta` on the machine, and the repo trusted or not.
+fn codex_stage(trusted: bool) -> Stage {
+    let s = stage();
+    let trust = if trusted { format!("\n[projects.\"{}\"]\ntrust_level = \"trusted\"\n", s.real.display()) } else { String::new() };
+    let machine = format!("[mcp_servers.alpha]\ncommand = \"echo\"\n\n[mcp_servers.beta]\ncommand = \"echo\"\n{trust}");
+    write(&s.places.home.join(".codex/config.toml"), &machine);
+    s
+}
+
+fn codex_file(s: &Stage) -> PathBuf {
+    s.real.join(".codex/config.toml")
+}
+
+async fn codex_ctx(s: &Stage, p: &KnownProject) -> EngineContext {
+    ops::context_in(&s.places, "codex", p, |_| None).await
+}
+
+async fn codex_off(s: &Stage, p: &KnownProject, name: &str) -> Result<ops::SwitchReply, SwitchFailure> {
+    let key = item(&codex_ctx(s, p).await, name).key.clone();
+    ops::set_enabled_at(&s.places, &no_cli(), "codex", Target::InProject { project: p, key: &key }, false, |_| None).await
+}
+
+async fn undo_here(s: &Stage, p: &KnownProject, receipt: &str) -> Result<ops::SwitchReply, SwitchFailure> {
+    ops::undo_at(&s.places, &no_cli(), "codex", Some(p), receipt, |_| None).await
+}
+
+/// `git`, found the way production finds it. `None` is "skip, and say why".
+async fn git_binary() -> Option<PathBuf> {
+    let path = tauri_app_lib::engine_status::resolve::search_path().await;
+    let found = tauri_app_lib::engine_status::resolve::resolve_in("git", &path);
+    if found.is_none() {
+        eprintln!("skipped: no git on the search path");
+    }
+    found
+}
+
+fn git(binary: &Path, dir: &Path, args: &[&str]) {
+    let ok = std::process::Command::new(binary)
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .status()
+        .expect("git ran")
+        .success();
+    assert!(ok, "git {args:?} failed");
+}
+
+#[tokio::test]
+async fn codex_off_in_this_repo_writes_a_stub() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    let before = codex_ctx(&s, &p).await;
+    assert_eq!((item(&before, "beta").read_only, item(&before, "beta").state), (None, ItemState::On));
+    let reply = codex_off(&s, &p, "beta").await.expect("switched");
+    assert_eq!(fs::read_to_string(codex_file(&s)).unwrap(), "[mcp_servers.beta]\nenabled = false\n");
+    assert_eq!(item(&reply.context, "beta").state, ItemState::Off);
+    assert_eq!(item(&reply.context, "alpha").state, ItemState::On);
+    assert_eq!(item(&ops::context_for(&s.places, "codex", |_| None), "beta").state, ItemState::On);
+    let receipt = reply.receipt_id.unwrap();
+    assert!(receipt.starts_with("file:"));
+    let whats: Vec<String> = tauri_app_lib::mcp::switch::apply::latest_receipts(&s.places.backups).into_iter().map(|r| r.what).collect();
+    assert_eq!(whats, ["codex · beta · off · in project"]);
+    // Without its project, the receipt is not reachable.
+    let blind = ops::undo_for(&s.places, &no_cli(), "codex", &receipt, |_| None).await;
+    assert_eq!(blind.unwrap_err(), SwitchFailure::NotUndoable);
+    let undone = undo_here(&s, &p, &receipt).await.expect("undone");
+    assert!(!codex_file(&s).exists());
+    assert!(s.real.join(".codex").is_dir(), "the folder is left");
+    assert_eq!(item(&undone.context, "beta").state, ItemState::On);
+}
+
+#[tokio::test]
+async fn codex_untrusted_needs_trust() {
+    let s = codex_stage(false);
+    let p = project(&s, 0);
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::NeedsTrust));
+    assert_eq!(codex_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert!(!s.real.join(".codex").exists());
+}
+
+#[tokio::test]
+async fn a_tracked_project_file_is_never_written() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    // No .git at all: the file is untracked and git is never asked.
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, None);
+    let Some(binary) = git_binary().await else { return };
+    git(&binary, &s.real, &["init", "-q"]);
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, None, "a repo, and no file yet");
+    let original = "[mcp_servers.gamma]\ncommand = \"echo\"\n";
+    write(&codex_file(&s), original);
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, None, "the file is there and untracked");
+    git(&binary, &s.real, &["add", ".codex/config.toml"]);
+    assert_eq!(item(&codex_ctx(&s, &p).await, "beta").read_only, Some(ReadOnlyReason::RepoFileTracked));
+    let before = tree(&s.places.backups);
+    assert_eq!(codex_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read_to_string(codex_file(&s)).unwrap(), original);
+    assert_eq!(tree(&s.places.backups), before);
+}
+
+#[tokio::test]
+async fn codex_project_declared_items_switch_in_their_project() {
+    let s = codex_stage(true);
+    let original = "[mcp_servers.gamma]\ncommand = \"echo\"\n";
+    write(&codex_file(&s), original);
+    let p = project(&s, 0);
+    let gamma = item(&codex_ctx(&s, &p).await, "gamma").clone();
+    assert_eq!((gamma.tier.as_str(), gamma.read_only, gamma.state), ("project", None, ItemState::On));
+    let reply = codex_off(&s, &p, "gamma").await.expect("switched");
+    let doc: toml::Value = fs::read_to_string(codex_file(&s)).unwrap().parse().unwrap();
+    assert_eq!(doc["mcp_servers"]["gamma"]["command"].as_str(), Some("echo"));
+    assert_eq!(doc["mcp_servers"]["gamma"]["enabled"].as_bool(), Some(false));
+    assert_eq!(item(&reply.context, "gamma").state, ItemState::Off);
+    assert_eq!(item(&reply.context, "gamma").read_only, None, "off by the repo's own flag is not off everywhere");
+    undo_here(&s, &p, &reply.receipt_id.unwrap()).await.expect("undone");
+    assert_eq!(fs::read_to_string(codex_file(&s)).unwrap(), original);
+}
+
+#[tokio::test]
+async fn a_project_undo_of_a_file_git_now_tracks_is_refused() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    let Some(binary) = git_binary().await else { return };
+    git(&binary, &s.real, &["init", "-q"]);
+    let receipt = codex_off(&s, &p, "beta").await.expect("switched").receipt_id.unwrap();
+    git(&binary, &s.real, &["add", ".codex/config.toml"]);
+    let written = fs::read(codex_file(&s)).unwrap();
+    assert_eq!(undo_here(&s, &p, &receipt).await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read(codex_file(&s)).unwrap(), written);
+}
+
+#[tokio::test]
+async fn a_project_value_wins_over_a_machine_off() {
+    let s = codex_stage(true);
+    let machine = fs::read_to_string(s.places.home.join(".codex/config.toml")).unwrap();
+    write(&s.places.home.join(".codex/config.toml"), &machine.replacen("[mcp_servers.beta]\n", "[mcp_servers.beta]\nenabled = false\n", 1));
+    let p = project(&s, 0);
+    // The machine says off, and with no project value that is final.
+    let alone = item(&codex_ctx(&s, &p).await, "beta").clone();
+    assert_eq!((alone.state, alone.read_only), (ItemState::Off, Some(ReadOnlyReason::OffEverywhere)));
+    write(&codex_file(&s), "[mcp_servers.beta]\nenabled = true\n");
+    let here = item(&codex_ctx(&s, &p).await, "beta").clone();
+    assert_eq!((here.state, here.read_only), (ItemState::On, None));
+    codex_off(&s, &p, "beta").await.expect("off in this repo");
+    assert_eq!(fs::read_to_string(codex_file(&s)).unwrap(), "[mcp_servers.beta]\nenabled = false\n");
+}
+
+#[tokio::test]
+async fn a_codex_project_undo_refuses_a_file_that_moved() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    let receipt = codex_off(&s, &p, "beta").await.unwrap().receipt_id.unwrap();
+    let mut moved = fs::read_to_string(codex_file(&s)).unwrap();
+    moved.push_str("model = \"x\"\n");
+    write(&codex_file(&s), &moved);
+    assert_eq!(undo_here(&s, &p, &receipt).await.unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(fs::read_to_string(codex_file(&s)).unwrap(), moved);
+}
+
+#[tokio::test]
+async fn a_codex_project_file_with_inline_servers_is_refused_untouched() {
+    let s = codex_stage(true);
+    let original = "mcp_servers = { zeta = { command = \"echo\" } }\n";
+    write(&codex_file(&s), original);
+    let p = project(&s, 0);
+    let before = tree(&s.places.backups);
+    assert_eq!(codex_off(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read_to_string(codex_file(&s)).unwrap(), original);
+    assert_eq!(tree(&s.places.backups), before);
+}
+
+#[tokio::test]
+async fn an_engine_with_no_project_row_is_refused_in_a_project() {
+    let s = stage();
+    write(&s.places.home.join(".cursor/mcp.json"), r#"{"mcpServers": {"c": {"command": "echo"}}}"#);
+    let p = project(&s, 0);
+    let key = item(&ops::context_in(&s.places, "cursor", &p, |_| None).await, "c").key.clone();
+    let before = (tree(&s.places.home), tree(&s.places.backups));
+    let out = ops::set_enabled_at(&s.places, &no_cli(), "cursor", Target::InProject { project: &p, key: &key }, false, |_| None).await;
+    assert_eq!(out.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(before, (tree(&s.places.home), tree(&s.places.backups)));
+}
+
 mod editors {
     use tauri_app_lib::mcp::switch::edit::{codex_project, gemini_project, EditError};
 
@@ -528,6 +716,19 @@ mod editors {
         let created = codex_project::set_override(None, "beta", true).unwrap();
         assert_eq!(created, "[mcp_servers.beta]\nenabled = false\n");
         assert_eq!(codex_project::set_override(Some(&created), "beta", false).unwrap(), "");
+    }
+
+    #[test]
+    fn codex_stub_round_trips_without_a_trailing_newline() {
+        let off = codex_project::set_override(Some("x = 1"), "beta", true).unwrap();
+        assert_eq!(codex_project::set_override(Some(&off), "beta", false).unwrap(), "x = 1");
+    }
+
+    #[test]
+    fn codex_inline_mcp_servers_is_unsupported() {
+        for body in ["mcp_servers = { zeta = { command = \"echo\" } }\n", "mcp_servers = { beta = { command = \"echo\" } }\n"] {
+            assert_eq!(codex_project::set_override(Some(body), "beta", true), Err(EditError::UnsupportedDialect), "{body}");
+        }
     }
 
     #[test]

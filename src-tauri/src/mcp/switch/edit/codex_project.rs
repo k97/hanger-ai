@@ -33,6 +33,10 @@ pub fn set_override(body: Option<&str>, name: &str, off: bool) -> Result<String,
     if !text.is_empty() && toml_text(&doc, text) != text {
         return Err(EditError::Unparseable(WOULD_NOT_COME_BACK.to_string()));
     }
+    // An inline `mcp_servers = {..}` is a shape the stub cannot join; refuse it whole.
+    if matches!(doc.get("mcp_servers"), Some(Item::Value(toml_edit::Value::InlineTable(_)))) {
+        return Err(EditError::UnsupportedDialect);
+    }
     let current = override_of(Some(text), name)?;
     if (off && current == Some(false)) || (!off && current.is_none()) {
         return Ok(text.to_string());
@@ -71,7 +75,8 @@ fn append_stub(text: &str, name: &str) -> Result<String, EditError> {
     let gap = match text {
         "" => "",
         t if t.ends_with('\n') => "\n",
-        _ => "\n\n",
+        // No blank line: `without_stub_table` reads a table that follows a bare line as the one that added the newline.
+        _ => "\n",
     };
     let out = format!("{text}{gap}{stub}");
     // An inline `mcp_servers = {..}` cannot take a header table after it.
@@ -93,7 +98,12 @@ fn without_stub_table(text: &str, name: &str) -> Option<String> {
     let end = text[value_end..].find('\n').map_or(text.len(), |i| value_end + i + 1);
     let head = &text[..start];
     // Take back the blank line `append_stub` put above the table.
-    let head = head.strip_suffix("\n\n").map_or(head, |h| &text[..h.len() + 1]);
+    let head = match head.strip_suffix("\n\n") {
+        Some(h) => &text[..h.len() + 1],
+        // At the end of the file with no blank line above: the newline was ours too.
+        None if end == text.len() && head.len() > 1 => head.strip_suffix('\n').unwrap_or(head),
+        None => head,
+    };
     let out = format!("{head}{}", &text[end..]);
     parse_toml(&out).ok().map(|_| out)
 }

@@ -425,14 +425,22 @@ pub struct ProjectSwitchRow {
 /// Every engine with a per-project switch its own listing has confirmed.
 ///
 /// A row lands with the writer that uses it, so a row never claims a switch
-/// Hanger cannot yet make. Claude Code's is here; Codex's and Gemini CLI's
-/// follow.
-pub const PROJECT_SWITCHES: &[ProjectSwitchRow] = &[ProjectSwitchRow {
-    host_id: "claude-code",
-    kind: ProjectSwitchKind::ClaudeProjectList,
-    tiers: &[ScopeTier::User],
-    confirmed: "claude 2.1.332, 2026-11-28, throwaway HOME; /mcp disable read from its source and a live write, mcp get and Undo checked, 2026-11-28",
-}];
+/// Hanger cannot yet make. Claude Code's and Codex's are here; Gemini CLI's
+/// follows.
+pub const PROJECT_SWITCHES: &[ProjectSwitchRow] = &[
+    ProjectSwitchRow {
+        host_id: "claude-code",
+        kind: ProjectSwitchKind::ClaudeProjectList,
+        tiers: &[ScopeTier::User],
+        confirmed: "claude 2.1.332, 2026-11-28, throwaway HOME; /mcp disable read from its source and a live write, mcp get and Undo checked, 2026-11-28",
+    },
+    ProjectSwitchRow {
+        host_id: "codex",
+        kind: ProjectSwitchKind::CodexProjectFile,
+        tiers: &[ScopeTier::Global, ScopeTier::Project],
+        confirmed: "codex-cli 0.172.0, 2026-11-28, throwaway HOME",
+    },
+];
 
 /// The row that switches `host_id`'s servers at `tier` for one project.
 pub fn project_switch_for(host_id: &str, tier: ScopeTier) -> Option<&'static ProjectSwitchRow> {
