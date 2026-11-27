@@ -78,7 +78,7 @@ describe("readOnlyLine", () => {
 describe("per-project reasons and row-action strings", () => {
   it("has the ruled line for each new reason", () => {
     expect(readOnlyLine("no_per_project_switch", n)).toBe(
-      "Hanger has no confirmed way to switch a Engine X server off for one repository."
+      "Hanger has no confirmed way to switch Engine X's servers off for one repository."
     );
     expect(readOnlyLine("off_everywhere", n)).toBe(
       "github is off for Engine X everywhere, so there's nothing to turn off here."

@@ -57,7 +57,7 @@ const READ_ONLY_LINES: Record<ReadOnlyReason, (n: Names) => string> = {
   file_unparseable: (n) => `Hanger can't read ${file(n)}, so it can't switch this server.`,
   // Per-project reasons: docs/plans/2026-11-28-naming-round.md, "P2".
   no_per_project_switch: (n) =>
-    `Hanger has no confirmed way to switch a ${n.engine} server off for one repository.`,
+    `Hanger has no confirmed way to switch ${n.engine}'s servers off for one repository.`,
   off_everywhere: (n) => `${n.server} is off for ${n.engine} everywhere, so there's nothing to turn off here.`,
   not_opened_here_yet: (n) =>
     `${n.engine} hasn't been opened in this repository yet. Open ${n.engine} here once, then try again.`,
