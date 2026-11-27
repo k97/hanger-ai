@@ -102,8 +102,9 @@ pub struct UndoReply {
 
 /// Take a receipt's write back. A `SkillSwitch` failure maps `AlreadyThere` to
 /// `AlreadyThere` and every other one (`NotFound` included) to `NotUndoable`;
-/// its reply's `kept:<uuid>` is this Undo's receipt. A `Gh` or `Claude` reverse
-/// records a receipt whose own reverse is the original write.
+/// its reply's `kept:<uuid>` is this Undo's receipt. A `Gh` reverse records a
+/// receipt whose own reverse is the original write. Every `Claude` receipt is
+/// `NotUndoable` until 5c.
 pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoReply, VendorFailure> {
     let args = &receipt.reverse_args;
     if args.is_empty() {
