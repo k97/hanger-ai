@@ -986,6 +986,28 @@ async fn gemini_on_with_no_project_file_writes_nothing() {
     assert_eq!(before, (tree(&s.places.home), tree(&s.places.backups)));
 }
 
+#[tokio::test]
+async fn a_repeat_codex_off_in_a_project_writes_nothing() {
+    let s = codex_stage(true);
+    let p = project(&s, 0);
+    codex_off(&s, &p, "beta").await.expect("off");
+    let before = (fs::read(codex_file(&s)).unwrap(), tree(&s.places.backups));
+    let reply = codex_off(&s, &p, "beta").await.expect("already so");
+    assert_eq!(reply.receipt_id, None);
+    assert_eq!(before, (fs::read(codex_file(&s)).unwrap(), tree(&s.places.backups)));
+}
+
+#[tokio::test]
+async fn a_gemini_on_where_nothing_is_excluded_writes_nothing() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    write(&gemini_file(&s), "{\"mcp\": {\"excluded\": [\"gamma\"]}}");
+    let before = (fs::read(gemini_file(&s)).unwrap(), tree(&s.places.backups));
+    let reply = gemini_set(&s, &p, "beta", true).await.expect("already so");
+    assert_eq!(reply.receipt_id, None);
+    assert_eq!(before, (fs::read(gemini_file(&s)).unwrap(), tree(&s.places.backups)));
+}
+
 mod editors {
     use tauri_app_lib::mcp::switch::edit::{codex_project, gemini_project, EditError};
 
