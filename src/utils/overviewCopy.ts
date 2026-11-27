@@ -8,6 +8,7 @@
  */
 
 import type { EngineContext } from "../types/engineContext";
+import type { AuthState, EngineStatus, SettingsFile } from "../types/engineStatus";
 import { measuredBudget, NOT_MEASURED_FIGURE } from "./switchCopy";
 
 /** The first section's head and its caption. Every figure under it is an
@@ -71,3 +72,97 @@ export function rankEngines(engines: EngineContext[]): EngineContext[] {
     return a.engine_name.localeCompare(b.engine_name);
   });
 }
+
+/* The Status rows (T19, docs/plans/2026-11-28-naming-round.md, "P7"). The
+   engine's name is `EngineStatus.engine_name` from the backend, never typed
+   here. */
+
+export const STATUS_VERSION = "Version";
+export const STATUS_SIGN_IN = "Sign-in";
+export const STATUS_SETTINGS = "Settings";
+export const UPDATE_MARK = "Update available";
+export const COPY_COMMAND = "Copy this command";
+export const OPEN_IN_EDITOR = "Open in editor";
+export const SETTINGS_MISSING = "No file yet";
+export const SETTINGS_UNREADABLE = "Can't open";
+export const UPDATE_CHECKS_OFF = "Update checks are off";
+export const NOT_FOUND = "Not found";
+/** The version of an installed CLI that printed none. Not ruled in the
+ *  naming round; a plain word until it is. */
+export const VERSION_UNKNOWN = "Installed";
+
+/** `chatgpt`, `api_key` and `claude.ai` are the tokens the CLIs print; any
+ *  other value is never shown raw. */
+export function signInLine(auth: AuthState): string {
+  if (auth.state === "signed_out") return "Not signed in";
+  if (auth.state === "not_reported") return "Not reported";
+  switch (auth.method) {
+    case "chatgpt":
+      return "Signed in with ChatGPT";
+    case "api_key":
+      return "Signed in with an API key";
+    case "claude.ai":
+      return "Signed in with a Claude account";
+    default:
+      return "Signed in";
+  }
+}
+
+/** The reply cannot tell "no auth command" from "ran and said nothing"
+ *  (OpenCode), so the first tooltip serves both. */
+export function notReportedTooltip(engineName: string): string {
+  return `${engineName} has no command that says whether you're signed in.`;
+}
+
+/** The ruled tooltip names the binary; the reply does not carry it. */
+export const NOT_FOUND_TOOLTIP = "Hanger looked where your terminal looks and didn't find it.";
+
+export function versionValue(s: EngineStatus): string {
+  if (!s.installed) return NOT_FOUND;
+  return s.version ?? VERSION_UNKNOWN;
+}
+
+const STABLE = " on the stable channel";
+
+/** What the update check says beside the version; `null` draws nothing. */
+export function updateState(s: EngineStatus, checksOn: boolean): string | null {
+  if (!s.installed) return null;
+  if (!checksOn) return UPDATE_CHECKS_OFF;
+  if (s.latest === null) return null;
+  const stable = s.channel === "stable" ? STABLE : "";
+  return s.update_available ? `${s.latest} is available${stable}` : `Up to date${stable}`;
+}
+
+/** The closed Status line. */
+export function statusLine(s: EngineStatus, checksOn: boolean): string {
+  const state = updateState(s, checksOn);
+  return state === null ? versionValue(s) : `${versionValue(s)} · ${state}`;
+}
+
+/** The open Version row's update line when there is no command to show. */
+export function updateNoCommand(latest: string): string {
+  return `${latest} is available. Update it the way you installed it.`;
+}
+
+export function checkedTooltip(ms: number): string {
+  return `Checked ${new Date(ms).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`;
+}
+
+export function changedTooltip(f: SettingsFile): string | undefined {
+  return f.modified_ms === null
+    ? undefined
+    : `Changed ${new Date(f.modified_ms).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`;
+}
+
+export const REFRESH = "Refresh";
+export const REFRESHING = "Refreshing…";
+export function refreshTooltip(checksOn: boolean): string {
+  return checksOn
+    ? "Reads each CLI's version and sign-in again, and asks npm for the newest versions."
+    : "Reads each CLI's version and sign-in again. Update checks are off, so Hanger asks npm nothing.";
+}
+
+/** Settings' "Update checks" row. */
+export const UPDATE_CHECKS_LABEL = "Update checks";
+export const UPDATE_CHECKS_DESCRIPTION =
+  "Once a day, Hanger asks the npm registry for the newest version of each engine CLI it can check. The request carries nothing about your Mac; the registry sees your IP address, as any website does. Off means Hanger sends no request at all, even when you press Refresh.";
