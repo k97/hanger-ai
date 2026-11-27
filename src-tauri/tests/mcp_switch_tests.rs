@@ -1755,15 +1755,20 @@ fn the_twenty_first_backup_evicts_the_oldest() {
     let bench = bench();
     let path = bench.home.join("settings.json");
     fs::write(&path, numbered(0)).unwrap();
+    // Dated in 1970: the 30-day floor keeps anything younger than that.
+    let accept = |_: &str| true;
+    let put = |path: &Path, before: &str, next: &str, at_ms: i64| {
+        apply::safe_replace_with(path, Some(before), next, Format::StrictJson, &bench.backups, WHAT, Seams { at_ms, verify: &accept }).unwrap()
+    };
 
     let mut receipts = Vec::new();
     for n in 1..=20 {
-        receipts.push(replace(&bench, &path, &numbered(n - 1), &numbered(n), Format::StrictJson));
+        receipts.push(put(&path, &numbered(n - 1), &numbered(n), 1_000 + n as i64));
     }
     assert_eq!(backups_in(&bench.backups).len(), 20, "twenty writes keep twenty backups");
     assert!(backup_of(&bench, &receipts[0]).exists());
 
-    receipts.push(replace(&bench, &path, &numbered(20), &numbered(21), Format::StrictJson));
+    receipts.push(put(&path, &numbered(20), &numbered(21), 1_021));
 
     assert_eq!(backups_in(&bench.backups).len(), 20);
     assert_eq!(receipt_files_in(&bench.backups).len(), 20);
@@ -1791,13 +1796,18 @@ fn eviction_removes_the_receipt_with_its_backup_and_leaves_other_files_alone() {
     let (quiet, busy) = (quiet_dir.join("settings.json"), busy_dir.join("settings.json"));
     fs::write(&quiet, numbered(0)).unwrap();
     fs::write(&busy, numbered(0)).unwrap();
+    // Dated in 1970: the 30-day floor keeps anything younger than that.
+    let accept = |_: &str| true;
+    let put = |path: &Path, before: &str, next: &str, at_ms: i64| {
+        apply::safe_replace_with(path, Some(before), next, Format::StrictJson, &bench.backups, WHAT, Seams { at_ms, verify: &accept }).unwrap()
+    };
 
-    let quiet_first = replace(&bench, &quiet, &numbered(0), &numbered(1), Format::StrictJson);
+    let quiet_first = put(&quiet, &numbered(0), &numbered(1), 1_000);
     let mut busy_receipts = Vec::new();
     for n in 1..=22 {
-        busy_receipts.push(replace(&bench, &busy, &numbered(n - 1), &numbered(n), Format::StrictJson));
+        busy_receipts.push(put(&busy, &numbered(n - 1), &numbered(n), 1_000 + n as i64));
     }
-    let quiet_second = replace(&bench, &quiet, &numbered(1), &numbered(2), Format::StrictJson);
+    let quiet_second = put(&quiet, &numbered(1), &numbered(2), 2_000);
 
     // The busy file is down to twenty; both of the quiet file's are still
     // there, though the first is older than everything that was evicted.
