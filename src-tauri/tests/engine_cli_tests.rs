@@ -348,12 +348,32 @@ async fn a_fake_codex_reports_version_signed_out_and_its_update() {
     assert!(e.update_available);
     assert_eq!(e.update_command.as_deref(), Some("npm install -g @openai/codex@latest"));
     assert_eq!(e.auth, AuthState::SignedOut);
-    // The fixture the webview's types are checked against is this reply, printed.
-    println!("{}", serde_json::to_string_pretty(&tauri_app_lib::engine_status::status::EngineStatusReply {
-        engines: all.clone(),
-        checks_on: true,
+    // The webview's types will be checked against this reply, printed (Task 9
+    // imports it). The temp home becomes a fixed stand-in so the fixture holds
+    // no path from the machine that captured it.
+    let reply = tauri_app_lib::engine_status::status::EngineStatusReply { engines: all.clone(), checks_on: true };
+    let json = serde_json::to_string_pretty(&reply).unwrap();
+    println!("{}", json.replace(home.path().to_str().unwrap(), "/Users/someone"));
+}
+
+#[tokio::test]
+async fn a_homebrew_gemini_is_on_the_latest_channel() {
+    // Only Claude Code has a channel; a formula name without `@latest` must not read as Stable.
+    let home = tempfile::tempdir().unwrap();
+    let brew = home.path().join("opt/homebrew");
+    let real = brew.join("Cellar/gemini-cli/0.56.0/libexec/lib/node_modules/@google/gemini-cli/dist/index.js");
+    script(&real, "echo 'gemini 0.56.0'");
+    std::fs::create_dir_all(brew.join("bin")).unwrap();
+    symlink(&real, brew.join("Cellar/gemini-cli/0.56.0/bin-gemini")).unwrap();
+    symlink("../Cellar/gemini-cli/0.56.0/bin-gemini", brew.join("bin/gemini")).unwrap();
+    let all = gather(home.path(), &path_with(&brew.join("bin")), Duration::from_secs(2), |id| {
+        (id == "gemini").then(|| cache("0.57.0", Some("0.50.0")))
     })
-    .unwrap());
+    .await;
+    let e = all.iter().find(|e| e.engine_id == "gemini").unwrap();
+    assert_eq!(e.install_method, Some(InstallMethod::Homebrew { name: "gemini-cli".into() }));
+    assert_eq!(e.channel, Channel::Latest);
+    assert_eq!(e.latest.as_deref(), Some("0.57.0"));
 }
 
 #[tokio::test]
@@ -413,4 +433,15 @@ fn check_targets_lists_installed_rows_with_a_package() {
         script(&t.path().join(name), "true");
     }
     assert_eq!(check_targets(&path_with(t.path())), [("gemini", "@google/gemini-cli")]);
+}
+
+#[tokio::test]
+async fn a_version_command_that_fails_reports_no_version() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    script(&bin.join("codex"), "echo 'codex-cli 0.171.0'; exit 1");
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(2), |_| None).await;
+    let e = all.iter().find(|e| e.engine_id == "codex").unwrap();
+    assert!(e.installed);
+    assert_eq!(e.version, None);
 }

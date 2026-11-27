@@ -16,7 +16,7 @@
       },
       "settings": [
         {
-          "path": "/var/folders/rm/hmcr4mjn0z5fs1pkt87v6j400000gn/T/.tmpFEBxZ1/.claude/settings.json",
+          "path": "/Users/someone/.claude/settings.json",
           "health": "missing",
           "modified_ms": null
         }
@@ -40,7 +40,7 @@
       },
       "settings": [
         {
-          "path": "/var/folders/rm/hmcr4mjn0z5fs1pkt87v6j400000gn/T/.tmpFEBxZ1/.codex/config.toml",
+          "path": "/Users/someone/.codex/config.toml",
           "health": "missing",
           "modified_ms": null
         }
@@ -62,7 +62,7 @@
       },
       "settings": [
         {
-          "path": "/var/folders/rm/hmcr4mjn0z5fs1pkt87v6j400000gn/T/.tmpFEBxZ1/.gemini/settings.json",
+          "path": "/Users/someone/.gemini/settings.json",
           "health": "missing",
           "modified_ms": null
         }
@@ -100,7 +100,7 @@
       },
       "settings": [
         {
-          "path": "/var/folders/rm/hmcr4mjn0z5fs1pkt87v6j400000gn/T/.tmpFEBxZ1/.config/opencode/opencode.json",
+          "path": "/Users/someone/.config/opencode/opencode.json",
           "health": "missing",
           "modified_ms": null
         }

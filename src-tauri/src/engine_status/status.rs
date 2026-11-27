@@ -65,15 +65,45 @@ pub async fn gather<F: Fn(&str) -> Option<LatestCache>>(
         set.spawn(async move { (i, row(cli, &home, &path_env, timeout, cached).await) });
     }
     let mut rows = Vec::new();
-    while let Some(Ok(r)) = set.join_next().await {
-        rows.push(r);
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(r) => rows.push(r),
+            Err(_) => log::warn!("an engine status probe stopped before it answered"),
+        }
     }
-    rows.sort_by_key(|(i, _)| *i);
-    rows.into_iter().map(|(_, r)| r).collect()
+    // One entry per row, in table order: a probe that died reads as not installed.
+    ENGINE_CLIS
+        .iter()
+        .enumerate()
+        .map(|(i, cli)| match rows.iter().position(|(j, _)| *j == i) {
+            Some(at) => rows.swap_remove(at).1,
+            None => unanswered(cli, home),
+        })
+        .collect()
+}
+
+fn unanswered(cli: &EngineCli, home: &Path) -> EngineStatus {
+    EngineStatus {
+        engine_id: cli.engine_id.to_string(),
+        engine_name: name_of(cli).to_string(),
+        installed: false,
+        version: None,
+        install_method: None,
+        channel: Channel::Latest,
+        latest: None,
+        checked_at_ms: None,
+        update_available: false,
+        update_command: None,
+        auth: AuthState::NotReported,
+        settings: settings_for(cli, home),
+    }
+}
+
+fn name_of(cli: &EngineCli) -> &'static str {
+    AGENT_CONFIGS.iter().find(|a| a.id == cli.engine_id).map_or(cli.engine_id, |a| a.name)
 }
 
 async fn row(cli: &'static EngineCli, home: &Path, path_env: &str, timeout: Duration, cached: Option<LatestCache>) -> EngineStatus {
-    let engine_name = AGENT_CONFIGS.iter().find(|a| a.id == cli.engine_id).map_or(cli.engine_id, |a| a.name);
     let resolved = resolve_in(cli.bin, path_env);
     let envs = [("PATH", path_env)];
     let (version, auth) = match &resolved {
@@ -100,7 +130,7 @@ async fn row(cli: &'static EngineCli, home: &Path, path_env: &str, timeout: Dura
     };
     EngineStatus {
         engine_id: cli.engine_id.to_string(),
-        engine_name: engine_name.to_string(),
+        engine_name: name_of(cli).to_string(),
         installed: resolved.is_some(),
         version,
         install_method: method,

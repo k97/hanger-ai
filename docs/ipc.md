@@ -598,9 +598,9 @@ Returns the skills Hanger is keeping while they are switched off. A kept skill i
 
 ## 25. get_engine_status
 
-Returns one status per engine CLI (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode): whether it is installed, its version, how it was installed, whether it is signed in, the newest published version and whether it is behind, and whether its settings file opens. Runs each installed CLI's `--version` and sign-in command, at most 5 seconds each, all at once. Starts nothing else and reads no credential file.
+Returns one status per engine CLI (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode): whether it is installed, its version, how it was installed, whether it is signed in, the newest published version and whether it is behind, and whether its settings file opens. Runs each installed CLI's `--version`, and its sign-in command where it has one (Gemini CLI and Antigravity have none), at most 5 seconds each, all at once. Starts nothing else and reads no credential file.
 
-The newest version comes from one GET per installed CLI to `registry.npmjs.org` (the package's dist-tags), made by a background check at launch and every six hours but never more than once a day per CLI. With `force_check` it asks now. Setting the `engine_update_checks` preference to `"off"` stops every such request; the reply then carries whatever was cached and `checks_on: false`.
+The newest version comes from one GET per installed CLI that has an npm package (Antigravity has none, so it is never asked) to `registry.npmjs.org` (the package's dist-tags), made by a background check at launch and every six hours but never more than once a day per CLI. With `force_check` it asks now. Setting the `engine_update_checks` preference to `"off"` stops every such request; the reply then carries whatever was cached and `checks_on: false`.
 
 - **Command Name:** `get_engine_status`
 - **Arguments:**
