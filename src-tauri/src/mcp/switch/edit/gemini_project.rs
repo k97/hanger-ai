@@ -30,16 +30,11 @@ pub fn is_excluded(body: Option<&str>, name: &str) -> Result<bool, EditError> {
 
 /// `name` added to or removed from `mcp.excluded`; the rest of the file keeps
 /// its bytes. Removing the last name takes `excluded` with it, and `mcp` too
-/// when that leaves it empty. A file Hanger created from nothing comes back
-/// as `""`: it is told by being the exact text creation produces.
+/// when that leaves it empty. The root object stays, so the text is never
+/// empty: a pure editor cannot tell a file Hanger created from a user's `{}`.
 pub fn set_excluded(body: Option<&str>, name: &str, excluded: bool) -> Result<String, EditError> {
     let text = body.unwrap_or("{}");
-    let out = edit(text, name, excluded)?;
-    let gone = !excluded && parse_json(&out, &JSONC).ok().and_then(|r| r.object_value()).is_some_and(|o| o.properties().is_empty());
-    if gone && edit("{}", name, true).as_deref() == Ok(text) {
-        return Ok(String::new());
-    }
-    Ok(out)
+    edit(text, name, excluded)
 }
 
 fn edit(text: &str, name: &str, excluded: bool) -> Result<String, EditError> {

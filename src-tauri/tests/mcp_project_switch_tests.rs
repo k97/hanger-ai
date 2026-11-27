@@ -376,16 +376,22 @@ mod editors {
     }
 
     #[test]
-    fn gemini_creates_the_file_and_gives_nothing_back() {
+    fn gemini_creates_the_file_and_leaves_an_empty_object_back() {
         let created = gemini_project::set_excluded(None, "beta", true).unwrap();
         let json: serde_json::Value = serde_json::from_str(&created).unwrap();
         assert_eq!(json, serde_json::json!({"mcp": {"excluded": ["beta"]}}));
-        assert_eq!(gemini_project::set_excluded(Some(&created), "beta", false).unwrap(), "");
+        assert_eq!(gemini_project::set_excluded(Some(&created), "beta", false).unwrap(), "{}");
         assert_eq!(gemini_project::is_excluded(None, "beta"), Ok(false));
         assert!(matches!(
             gemini_project::is_excluded(Some("{\"mcp\": "), "beta"),
             Err(EditError::Unparseable(_))
         ));
+    }
+
+    #[test]
+    fn gemini_a_users_empty_object_round_trips() {
+        let off = gemini_project::set_excluded(Some("{}"), "beta", true).unwrap();
+        assert_eq!(gemini_project::set_excluded(Some(&off), "beta", false).unwrap(), "{}");
     }
 
     #[test]
