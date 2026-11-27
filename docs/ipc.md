@@ -593,3 +593,121 @@ Returns the skills Hanger is keeping while they are switched off. A kept skill i
   "count": 1
 }
 ```
+
+---
+
+## 25. list_mcp_proposals
+
+Returns the changes engines have proposed through Hanger's MCP server and nobody has decided yet, each as Hanger states it, oldest first. A proposal waits ten minutes; after that it reads `expired` and is left out. This read also deletes every proposal file older than a day, whatever it says, so it writes. Starts no server and runs no command.
+
+- **Command Name:** `list_mcp_proposals`
+- **Arguments:** None
+- **Response:** `PendingProposals`. With nothing waiting, or no proposals folder, the list is empty and the count is `0`. This command does not fail.
+
+A preview is built the first time a proposal is listed, then kept until a decision, an Undo or a switch made in the app. A file edited outside Hanger in between can make it stale; an approval runs the switch's own checks again whatever the preview said.
+
+### PendingProposals Schema
+- `proposals`: `Preview[]` (oldest first)
+- `count`: `number` (the number of previews)
+
+### Preview Schema
+- `id`: `string` (a lowercase hyphenated UUID: what `decide_mcp_proposal` takes)
+- `at_ms`: `number` (when it was proposed)
+- `expires_at_ms`: `number`
+- `asked_by`: `string | null` (the engine's display name, from a fixed table of client names; `null` for any other client)
+- `undo`: `boolean` (the proposal takes back an earlier, approved one)
+- `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
+- `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
+- `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) or `{ "kind": "skill" }`
+- `change`: one of
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `lines` | `lines: string[]` | The changed lines, each `"- "` or `"+ "` and the line. |
+| `withheld` | | A changed line holds more than the flag and the server's name, so none is shown. |
+| `command` | `argv: string[]` | The command Hanger would run, in full. A kept entry it would hand on stdin is never shown. |
+| `move_skill` | | The skill's folder moves into or out of Hanger's keep. |
+| `nothing` | | Already as asked: approving changes nothing. |
+| `unavailable` | `code: string` | Hanger can't make this change now; `code` is the switch's failure code. |
+
+No line of a config file is shown unless every changed line holds only the flag and the server's name.
+
+### Response Example
+```json
+{
+  "proposals": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "at_ms": 1795566217263,
+      "expires_at_ms": 1795566817263,
+      "asked_by": "Claude Code",
+      "undo": false,
+      "name": "alpha",
+      "to": "off",
+      "target": { "kind": "server", "engine_id": "codex", "engine_name": "Codex", "config_path": "~/.codex/config.toml" },
+      "change": { "type": "lines", "lines": ["+ enabled = false"] }
+    }
+  ],
+  "count": 1
+}
+```
+
+---
+
+## 26. decide_mcp_proposal
+
+Approves or declines one waiting proposal. An approval runs, in the app, the same switch `set_mcp_server_enabled` or `set_skill_enabled` runs, with all its checks; an approved Undo takes back the earlier proposal's change, as `undo_mcp_switch` or `undo_skill_switch` would, and that proposal then reads `undone`. A decline changes nothing but the proposal. Two decisions on one proposal run one after the other: the second gets `not_waiting` and writes nothing.
+
+- **Command Name:** `decide_mcp_proposal`
+- **Arguments:**
+  - `id`: `string` (a `Preview.id`)
+  - `approve`: `boolean`
+- **Response:** `Proposal` or `string` (a failure code, below)
+
+### Proposal Schema
+- `id`: `string`
+- `at_ms`: `number`
+- `asked_by`: `string | null` (an engine id, never the client's own text)
+- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (the key's path with the home shown as `~`), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), or `{ "verb": "undo", "of": string }` (a proposal id)
+- `status`: `{ "state": "applied", "receipt_id": string | null }` (`null`: it was already as asked, and nothing changed), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
+
+### Failure Codes
+The error is one of these strings and nothing else. It carries no path, no text from a file and nothing a command printed. A switch's own code is also saved on the proposal, which then reads `failed`.
+
+| Code | Meaning |
+|---|---|
+| `not_found` | Hanger can't find that change any more. Also the switch's `not_found`: the server or skill is gone. |
+| `expired` | This change expired. Ask the engine again. |
+| `not_waiting` | This change was already approved or declined. |
+| `not_undoable` | This can't be undone now. (An Undo whose earlier proposal has no change left to take back.) |
+| `not_saved` | The decision was made and could not be recorded on the proposal. |
+
+Any other code is the switch's: for a server `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `not_verified`, `would_not_come_back`, `cli_not_found`, `cli_failed`, `already_there` or `name_refused` (the table under `set_mcp_server_enabled`); for a skill `read_only`, `name_refused`, `changed_since_read`, `already_there`, `link_place_taken`, `changed_since_kept`, `other_volume`, `write_failed` or `not_verified` (the table under `set_skill_enabled`).
+
+### Request Example
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "approve": true
+}
+```
+
+---
+
+## 27. undo_mcp_proposal
+
+Takes back the change an approved proposal made, from the app's own Undo. The proposal then reads `undone`, so an engine's later proposal to undo it is refused rather than previewing a state that no longer exists.
+
+- **Command Name:** `undo_mcp_proposal`
+- **Arguments:**
+  - `id`: `string` (the id of an approved proposal)
+- **Response:** `Proposal` (its `status` is `undone`, with the Undo's own receipt) or `string` (a failure code)
+
+Anything but an approved proposal that changed something, and is not itself an Undo, is `not_undoable` ("This can't be undone now."), including an id Hanger has no proposal for. A switch's failure is its own code, from the tables under `set_mcp_server_enabled` and `set_skill_enabled`, and the proposal stays `applied`. `not_saved` means the Undo was made and could not be recorded.
+
+### Request Example
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000001"
+}
+```

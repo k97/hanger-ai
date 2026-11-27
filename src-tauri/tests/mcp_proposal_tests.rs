@@ -249,6 +249,12 @@ mod filing {
         let p = server_places_at(&home, &system);
         let calls: Vec<Vec<Value>> = serde_json::from_str(&std::env::var("MCP_TEST_CALLS").unwrap()).unwrap();
         let s = |v: &Value| v.as_str().unwrap().to_string();
+        // The fixture's fake `claude`, when it wrote one (`fake_claude`).
+        let fake = home.parent().unwrap().join("bin").join("claude");
+        let cli = ClaudeCli { program: fake.exists().then_some(fake), path_env: "/usr/bin:/bin".into() };
+        let block_on = |run: std::pin::Pin<Box<dyn std::future::Future<Output = Value> + '_>>| {
+            tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(run)
+        };
         let replies: Vec<Value> = calls
             .iter()
             .map(|c| match s(&c[0]).as_str() {
@@ -269,6 +275,25 @@ mod filing {
                     let reply = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(run);
                     Ok(json!(reply.map(|r| r.receipt_id).map_err(|e| e.code())))
                 }
+                "decide" => {
+                    let now = c.get(3).and_then(Value::as_i64).unwrap_or(NOW);
+                    let (id, yes) = (s(&c[1]), c[2].as_bool().unwrap());
+                    Ok(block_on(Box::pin(async { json!(approve::decide(&p, &cli, &[], &id, yes, now).await) })))
+                }
+                // Two approvals of one proposal, at once.
+                "decide_twice" => {
+                    let id = s(&c[1]);
+                    Ok(block_on(Box::pin(async {
+                        let (a, b) = tokio::join!(approve::decide(&p, &cli, &[], &id, true, NOW), approve::decide(&p, &cli, &[], &id, true, NOW));
+                        json!([a, b])
+                    })))
+                }
+                "undo_approved" => {
+                    let id = s(&c[1]);
+                    Ok(block_on(Box::pin(async { json!(approve::undo_approved(&p, &cli, &[], &id, NOW).await) })))
+                }
+                "engine_of" => Ok(json!(approve::engine_of(&p, &s(&c[1]), NOW))),
+                "receipts" => Ok(json!(tauri_app_lib::mcp::switch::apply::latest_receipts(&p.switch.backups).len())),
                 other => panic!("no call {other}"),
             }
             .unwrap())
@@ -684,6 +709,252 @@ mod filing {
         assert_eq!(r["proposals"][0]["change"], json!({ "type": "move_skill" }));
         assert_eq!(r["proposals"][0]["target"], json!({ "kind": "skill" }));
         assert_eq!(r["proposals"][0]["name"], "demo");
+    }
+
+    // ---- Task 5: decide and Undo ----------------------------------------
+
+    fn saved(f: &Fixture, id: &str) -> Proposal {
+        serde_json::from_slice(&fs::read(f.folder().join(format!("{id}.json"))).unwrap()).unwrap()
+    }
+
+    /// The `- `/`+ ` lines from `before` to `after`, as a preview writes them.
+    fn diff(before: &str, after: &str) -> Vec<String> {
+        use similar::{ChangeTag, TextDiff};
+        TextDiff::from_lines(before, after)
+            .iter_all_changes()
+            .filter_map(|c| {
+                let sign = match c.tag() {
+                    ChangeTag::Equal => return None,
+                    ChangeTag::Delete => "- ",
+                    ChangeTag::Insert => "+ ",
+                };
+                Some(format!("{sign}{}", c.value().trim_end_matches(['\n', '\r'])))
+            })
+            .collect()
+    }
+
+    fn receipt_of(reply: &Value) -> String {
+        reply["Ok"]["status"]["receipt_id"].as_str().unwrap_or_else(|| panic!("no receipt: {reply}")).to_string()
+    }
+
+    /// A stand-in for `claude` beside the fixture home, built as
+    /// `ipc_boundary_tests.rs`'s bench builds it: the trial hands back the
+    /// entry it is given, and a real run removes the server from
+    /// `.claude.json`. Each real run's argv is appended to `argv.log`, one
+    /// argument per line.
+    fn fake_claude(f: &Fixture) -> PathBuf {
+        let root = f.home.parent().unwrap().to_path_buf();
+        let quoted = |path: &std::path::Path| format!("'{}'", path.to_str().unwrap());
+        let script = format!(
+            "#!/bin/sh
+case \"$CLAUDE_CONFIG_DIR\" in
+  */.preflight-*)
+    {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > \"$CLAUDE_CONFIG_DIR/.claude.json\"
+    exit 0 ;;
+esac
+for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done >> {log}
+printf '{{\"mcpServers\": {{}}}}' > {config}
+",
+            log = quoted(&root.join("argv.log")),
+            config = quoted(&f.home.join(".claude.json")),
+        );
+        let program = root.join("bin").join("claude");
+        write(program.clone(), &script);
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        root.join("argv.log")
+    }
+
+    #[test]
+    fn approving_a_codex_proposal_switches_it_and_records_the_receipt() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let before = fs::read_to_string(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        let r = f.one(json!(["decide", id, true]));
+        let receipt = receipt_of(&r);
+        assert!(receipt.starts_with("file:"), "{r}");
+        assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: Some(receipt), stopped_at: None });
+        assert_eq!(diff(&before, &fs::read_to_string(&config).unwrap()), ["+ enabled = false"]);
+    }
+
+    #[test]
+    fn approving_previews_match_the_write() {
+        let f = marked();
+        write(f.home.join(".gemini/config/mcp_config.json"), "{\n  \"mcpServers\": {\n    \"docs\": {\n      \"command\": \"x\"\n    }\n  }\n}\n");
+        write(f.home.join(".gemini/settings.json"), "{\"mcpServers\":{\"docs\":{\"command\":\"x\"}}}");
+        let ids = [
+            save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false)),
+            save_waiting(&f, 2, NOW + 1, server_ask(&f, "antigravity", ".gemini/config/mcp_config.json", "docs", false)),
+            save_waiting(&f, 3, NOW + 2, server_ask(&f, "gemini", ".gemini/settings.json", "docs", false)),
+        ];
+        let pending = f.one(json!(["pending"]));
+        assert_eq!(pending["count"], 3, "{pending}");
+        let backups = data_dir_for(&f.home).join("switch").join("backups");
+        for (i, id) in ids.iter().enumerate() {
+            let previewed = lines_of(&pending["proposals"][i]);
+            let receipt = receipt_of(&f.one(json!(["decide", id, true])));
+            let receipt = tauri_app_lib::mcp::switch::apply::latest_receipts(&backups)
+                .into_iter()
+                .find(|r| Some(r.id.as_str()) == receipt.strip_prefix("file:"))
+                .unwrap_or_else(|| panic!("no receipt {receipt}"));
+            let before = receipt.backup_file.map(|file| fs::read_to_string(backups.join(file)).unwrap()).unwrap_or_default();
+            assert_eq!(previewed, diff(&before, &fs::read_to_string(&receipt.path).unwrap()), "proposal {i}");
+        }
+    }
+
+    #[test]
+    fn declining_writes_nothing() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let before = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        let r = f.one(json!(["decide", id, false]));
+        assert_eq!(r["Ok"]["status"], json!({ "state": "declined" }), "{r}");
+        assert_eq!(fs::read(&config).unwrap(), before);
+        assert_eq!(saved(&f, &id).status, Status::Declined);
+    }
+
+    #[test]
+    fn an_expired_proposal_cannot_be_approved() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let before = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        let later = NOW + proposals::EXPIRES_AFTER_MS + 1;
+        assert_eq!(f.one(json!(["decide", id, true, later])), err("expired"));
+        assert_eq!(fs::read(&config).unwrap(), before);
+        assert_eq!(f.one(json!(["decide", UUID_A, true])), err("not_found"));
+    }
+
+    #[test]
+    fn a_proposal_whose_server_changed_since_is_failed_not_applied() {
+        let f = marked();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        write(f.home.join(".codex/config.toml"), "[mcp_servers.idle]\ncommand = \"x\"\nenabled = false\n");
+        assert_eq!(f.one(json!(["decide", id, true])), err("not_found"));
+        assert_eq!(saved(&f, &id).status, Status::Failed { code: "not_found".into() });
+    }
+
+    #[test]
+    fn a_proposal_already_satisfied_applies_with_no_receipt() {
+        let f = marked();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        write(f.home.join(".codex/config.toml"), "[mcp_servers.github]\ncommand = \"x\"\nenabled = false\n");
+        let r = f.one(json!(["decide", id, true]));
+        assert_eq!(r["Ok"]["status"], json!({ "state": "applied", "receipt_id": null }), "{r}");
+        assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: None, stopped_at: None });
+    }
+
+    /// Codex writes without yielding, so on one thread the two calls would
+    /// run one after the other even with no lock; Claude Code's command is a
+    /// child process, which yields, so its half fails without the lock.
+    #[test]
+    fn a_second_decide_is_not_waiting_and_writes_nothing() {
+        let one_ok = |r: &Value| {
+            let oks = r.as_array().unwrap().iter().filter(|x| x["Ok"].is_object()).count();
+            let not_waiting = r.as_array().unwrap().iter().filter(|x| **x == err("not_waiting")).count();
+            assert_eq!((oks, not_waiting), (1, 1), "{r}");
+        };
+        let f = marked();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        let r = f.run(json!([["receipts"], ["decide_twice", id], ["receipts"]]));
+        one_ok(&r[1]);
+        assert_eq!(r[2].as_u64().unwrap() - r[0].as_u64().unwrap(), 1, "{r:?}");
+
+        let f = marked();
+        write(f.home.join(".claude.json"), "{\"mcpServers\":{\"github\":{\"command\":\"x\"}}}");
+        let argv_log = fake_claude(&f);
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "claude-code", ".claude.json", "github", false));
+        one_ok(&f.one(json!(["decide_twice", id])));
+        assert_eq!(fs::read_to_string(argv_log).unwrap().lines().filter(|l| *l == "remove").count(), 1, "claude ran once");
+    }
+
+    #[test]
+    fn an_undo_proposal_takes_back_the_receipt() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        receipt_of(&f.one(json!(["decide", id, true])));
+        let filed = f.one(json!(["undo", id]));
+        let undo_id = filed["Ok"]["result"]["id"].as_str().unwrap_or_else(|| panic!("{filed}")).to_string();
+        assert_eq!(f.one(json!(["engine_of", undo_id])), "codex");
+        let r = f.one(json!(["decide", undo_id, true]));
+        let undo_receipt = receipt_of(&r);
+        assert_eq!(fs::read(&config).unwrap(), original);
+        assert_eq!(saved(&f, &id).status, Status::Undone { receipt_id: Some(undo_receipt) });
+    }
+
+    #[test]
+    fn the_in_app_undo_leaves_the_proposal_undone() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        receipt_of(&f.one(json!(["decide", id, true])));
+        let r = f.one(json!(["undo_approved", id]));
+        assert_eq!(r["Ok"]["status"]["state"], "undone", "{r}");
+        let Status::Undone { receipt_id: Some(_) } = saved(&f, &id).status else { panic!("not undone: {r}") };
+        assert_eq!(fs::read(&config).unwrap(), original);
+        assert_eq!(f.one(json!(["get", id]))["Ok"]["result"]["undoable"], false);
+        assert_eq!(f.one(json!(["undo", id])), err("not_undoable"));
+        assert_eq!(f.one(json!(["undo_approved", id])), err("not_undoable"));
+    }
+
+    #[test]
+    fn a_skill_proposal_moves_it_to_the_keep_and_undo_brings_it_back() {
+        let f = marked();
+        let skill = f.home.join(".agents/skills/demo");
+        let id = save_waiting(&f, 1, NOW, Ask::Skill { key: "skill:demo".into(), enabled: false });
+        assert_eq!(f.one(json!(["engine_of", id])), Value::Null);
+        let receipt = receipt_of(&f.one(json!(["decide", id, true])));
+        assert!(receipt.starts_with("kept:"), "{receipt}");
+        assert!(!skill.exists());
+        assert_eq!(f.one(json!(["kept"])).as_array().unwrap().len(), 1);
+        let r = f.one(json!(["undo_approved", id]));
+        assert_eq!(r["Ok"]["status"]["state"], "undone", "{r}");
+        assert!(skill.join("SKILL.md").exists());
+        assert_eq!(f.one(json!(["kept"])), json!([]));
+    }
+
+    #[test]
+    fn a_skill_asked_back_on_comes_out_of_the_keep() {
+        let f = marked();
+        assert_eq!(f.run(json!([["skill_off", "skill:demo"]])), vec![json!(true)]);
+        let kept = f.one(json!(["kept"]))[0].as_str().unwrap().to_string();
+        let id = save_waiting(&f, 1, NOW, Ask::Skill { key: kept, enabled: true });
+        let r = f.one(json!(["decide", id, true]));
+        receipt_of(&r);
+        assert!(f.home.join(".agents/skills/demo").exists());
+        let Status::Applied { receipt_id: Some(_), .. } = saved(&f, &id).status else { panic!("not applied: {r}") };
+    }
+
+    #[test]
+    fn a_claude_code_approval_runs_the_previewed_argv() {
+        let f = marked();
+        write(f.home.join(".claude.json"), "{\"mcpServers\":{\"github\":{\"command\":\"x\"}}}");
+        let argv_log = fake_claude(&f);
+        let id = save_waiting(&f, 1, NOW, server_ask(&f, "claude-code", ".claude.json", "github", false));
+        assert_eq!(f.one(json!(["engine_of", id])), "claude-code");
+        let previewed = only_preview(&f)["change"]["argv"].clone();
+        receipt_of(&f.one(json!(["decide", id, true])));
+        let mut ran = vec!["claude".to_string()];
+        ran.extend(fs::read_to_string(argv_log).unwrap().lines().map(str::to_string));
+        assert_eq!(json!(ran), previewed);
+    }
+
+    #[test]
+    fn a_decision_invalidates_the_previews() {
+        let f = marked();
+        let skill = || Ask::Skill { key: "skill:demo".into(), enabled: false };
+        let a = save_waiting(&f, 1, NOW, skill());
+        save_waiting(&f, 2, NOW, skill());
+        let r = f.run(json!([["pending"], ["builds"], ["pending"], ["builds"], ["decide", a, false], ["pending"], ["builds"]]));
+        let builds: Vec<u64> = [1, 3, 6].iter().map(|&i| r[i].as_u64().unwrap()).collect();
+        assert_eq!(builds[1] - builds[0], 0, "an unchanged queue builds nothing");
+        assert_eq!(r[5]["count"], 1);
+        assert_eq!(builds[2] - builds[1], 1, "the one left is built again after a decision");
     }
 }
 

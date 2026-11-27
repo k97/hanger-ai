@@ -1,7 +1,8 @@
 //! Previews: Hanger's own statement of each waiting proposal, built fresh
-//! from its reading of the files on every call and never stored. Only the app
+//! from its reading of the files on every call and never stored; and the
+//! decision on one, applied through the app's own switch code. Only the app
 //! calls this; the server never does. Nothing here prints or touches Tauri:
-//! the places and the clock are parameters.
+//! the places, the `claude` command and the clock are parameters.
 //!
 //! A change is shown as the lines Hanger would write, the command it would
 //! run, or a word for it. A changed line that holds anything but the flag and
@@ -24,13 +25,13 @@ use crate::mcp::registry::{switch_for, ScopeTier, SwitchKind};
 use crate::mcp::switch::apply::{latest_receipts, sha256_hex};
 use crate::mcp::switch::context::{dialect_of, ItemState, STASH_KEY};
 use crate::mcp::switch::edit;
-use crate::mcp::switch::ops::{context_for, look, only_the_flag_differs, written_for, SwitchFailure};
+use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_flag_differs, written_for, ClaudeCli, SwitchFailure};
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
-use crate::mcp_server::proposals::{load, sweep, waiting, Ask, Proposal, Status, EXPIRES_AFTER_MS};
-use crate::mcp_server::tools::public_name;
+use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, Status, EXPIRES_AFTER_MS};
+use crate::mcp_server::tools::{public_key, public_name};
 use crate::preferences::sanitise_path;
-use crate::skill_switch::ops::{is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
+use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
 
 /// One waiting proposal, as Hanger states it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -424,4 +425,155 @@ fn server_undo(p: &ServerPlaces, engine_id: &str, name: &str, receipt: &str) -> 
         return Some(add_json(&kept.name));
     }
     receipt.strip_prefix("restored:").map(remove)
+}
+
+/// Held from a decision's first read of a proposal to its last save, so two
+/// decisions on one proposal run one after the other: the second reads it
+/// decided, and writes nothing.
+static DECIDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The engine a proposal switches a server for, following one `Undo { of }`.
+/// `None` for a skill, and for a proposal that is not there.
+pub fn engine_of(p: &ServerPlaces, id: &str, now_ms: i64) -> Option<String> {
+    let mut ask = load(&p.proposals, id, now_ms)?.ask;
+    if let Ask::Undo { of } = ask {
+        ask = load(&p.proposals, &of, now_ms)?.ask;
+    }
+    match ask {
+        Ask::Server { engine_id, .. } => Some(engine_id),
+        _ => None,
+    }
+}
+
+/// Approve or decline a waiting proposal. An approval runs the same switch
+/// the app's own buttons run, with its own checks; an `Undo { of }` takes
+/// back `of`'s receipt, and `of` then reads `Undone`.
+///
+/// `Err` is a code and nothing else: `not_found`, `expired`, `not_waiting`,
+/// `not_undoable`, `not_saved` (the decision was made and could not be
+/// recorded), or the switch's own code, which is also saved as `Failed`.
+/// The proposal handed back carries a server key with the home as `~`.
+pub async fn decide(
+    p: &ServerPlaces,
+    cli: &ClaudeCli,
+    projects: &[PathBuf],
+    id: &str,
+    approve: bool,
+    now_ms: i64,
+) -> Result<Proposal, String> {
+    let _deciding = DECIDING.lock().await;
+    let mut found = load(&p.proposals, id, now_ms).ok_or("not_found")?;
+    match found.status {
+        Status::Waiting => {}
+        Status::Expired => return Err("expired".into()),
+        _ => return Err("not_waiting".into()),
+    }
+    let ran = match &found.ask {
+        _ if !approve => Ok(None),
+        Ask::Undo { of } => undo_proposal(p, cli, projects, of, now_ms).await,
+        ask => switch(p, cli, projects, ask).await,
+    };
+    found.status = match &ran {
+        _ if !approve => Status::Declined,
+        Ok(receipt_id) => Status::Applied { receipt_id: receipt_id.clone(), stopped_at: None },
+        Err(code) => Status::Failed { code: code.clone() },
+    };
+    let settled = settle(p, &found);
+    ran?;
+    settled?;
+    Ok(fit_to_leave(found))
+}
+
+/// The app's own Undo of an approved proposal, which then reads `Undone`,
+/// so a model's later `propose_undo` of it is refused.
+///
+/// Anything but an applied, non-Undo proposal with a receipt is
+/// `not_undoable`. A failure is the switch's code, and the proposal stays
+/// `Applied`.
+pub async fn undo_approved(
+    p: &ServerPlaces,
+    cli: &ClaudeCli,
+    projects: &[PathBuf],
+    id: &str,
+    now_ms: i64,
+) -> Result<Proposal, String> {
+    let _deciding = DECIDING.lock().await;
+    let mut found = load(&p.proposals, id, now_ms).ok_or(NOT_UNDOABLE)?;
+    let receipt = receipt_of(&found).ok_or(NOT_UNDOABLE)?.to_string();
+    let ran = take_back(p, cli, projects, &found.ask, &receipt).await;
+    // A failed Undo may still have written.
+    invalidate_previews();
+    found.status = Status::Undone { receipt_id: ran? };
+    settle(p, &found)?;
+    Ok(fit_to_leave(found))
+}
+
+const NOT_UNDOABLE: &str = "not_undoable";
+
+/// The receipt of an applied proposal that is not itself an Undo.
+fn receipt_of(found: &Proposal) -> Option<&str> {
+    match (&found.ask, &found.status) {
+        (Ask::Undo { .. }, _) => None,
+        (_, Status::Applied { receipt_id: Some(receipt), .. }) => Some(receipt),
+        _ => None,
+    }
+}
+
+/// Save the proposal, then forget every preview: whatever was decided may
+/// have changed what one says.
+fn settle(p: &ServerPlaces, proposal: &Proposal) -> Result<(), String> {
+    let saved = save(&p.proposals, proposal);
+    invalidate_previews();
+    saved.map_err(|_| "not_saved".to_string())
+}
+
+/// The record as the webview may see it: a server key with the home as `~`.
+fn fit_to_leave(mut proposal: Proposal) -> Proposal {
+    if let Ask::Server { key, .. } = &mut proposal.ask {
+        *key = public_key(key);
+    }
+    proposal
+}
+
+/// The switch a forward ask names, as `lib.rs`'s commands run it. Its receipt.
+async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &Ask) -> Result<Option<String>, String> {
+    match ask {
+        Ask::Server { engine_id, key, enabled } => {
+            switch_ops::set_enabled_for(&p.switch, cli, engine_id, key, *enabled, |k| switch_ops::cached_measure(&p.db_path, k))
+                .await
+                .map(|reply| reply.receipt_id)
+                .map_err(|failure| failure.code().to_string())
+        }
+        Ask::Skill { key, enabled } => skill_ops::set_enabled_for(&p.skills, projects, key, *enabled)
+            .map(|reply| reply.receipt_id)
+            .map_err(|failure| failure.code().to_string()),
+        Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
+    }
+}
+
+/// The Undo of `ask`'s switch, by its receipt. The Undo's own receipt.
+async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &Ask, receipt: &str) -> Result<Option<String>, String> {
+    match ask {
+        Ask::Server { engine_id, .. } => {
+            switch_ops::undo_for(&p.switch, cli, engine_id, receipt, |k| switch_ops::cached_measure(&p.db_path, k))
+                .await
+                .map(|reply| reply.receipt_id)
+                .map_err(|failure| failure.code().to_string())
+        }
+        Ask::Skill { .. } => skill_ops::undo_for(&p.skills, projects, receipt)
+            .map(|reply| reply.receipt_id)
+            .map_err(|failure| failure.code().to_string()),
+        Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
+    }
+}
+
+/// An approved `Undo { of }`: take back `of`'s receipt, and save `of` as
+/// `Undone`. The Undo's receipt.
+async fn undo_proposal(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], of: &str, now_ms: i64) -> Result<Option<String>, String> {
+    let mut undone = load(&p.proposals, of, now_ms).ok_or(NOT_UNDOABLE)?;
+    let receipt = receipt_of(&undone).ok_or(NOT_UNDOABLE)?.to_string();
+    let receipt_id = take_back(p, cli, projects, &undone.ask, &receipt).await?;
+    undone.status = Status::Undone { receipt_id: receipt_id.clone() };
+    settle(p, &undone)?;
+    Ok(receipt_id)
 }

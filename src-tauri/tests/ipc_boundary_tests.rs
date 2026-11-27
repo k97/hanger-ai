@@ -375,3 +375,79 @@ fn skill_switch_replies_carry_no_content_and_no_raw_home() {
         }
     }
 }
+
+// Proposals: what `list_mcp_proposals` and `decide_mcp_proposal` hand the
+// webview. `pending` and `decide` run discovery, so they run in a child of
+// this binary with `env_clear()` and `HOME` set to one canonical fixture
+// home (`mcp_proposal_tests.rs` → `child_propose`).
+
+const FIFTH_MARKER: &str = "PROPOSAL_ONE_LINE_MARKER";
+
+#[test]
+#[ignore = "child helper: files and decides proposals under HOME"]
+fn child_proposal_replies() {
+    use tauri_app_lib::mcp_server::approve;
+    use tauri_app_lib::mcp_server::places::server_places_at;
+    use tauri_app_lib::mcp_server::proposals::{save, Ask, Proposal, Status};
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    let p = server_places_at(&home, &home.join("system"));
+    let no_cli = ClaudeCli { program: None, path_env: String::new() };
+    let asks = [
+        (".codex/config.toml", "codex", "alpha"),
+        (".gemini/config/mcp_config.json", "antigravity", "docs"),
+    ];
+    let mut said = Vec::new();
+    for (n, (file, engine_id, name)) in asks.iter().enumerate() {
+        let id = uuid::Uuid::from_u128(n as u128 + 1).to_string();
+        let ask = Ask::Server { engine_id: engine_id.to_string(), key: format!("{}:{name}", home.join(file).display()), enabled: false };
+        save(&p.proposals, &Proposal { id, at_ms: 1_000 + n as i64, asked_by: None, ask, status: Status::Waiting }).unwrap();
+    }
+    said.push(serde_json::to_string(&approve::pending(&p, 2_000)).unwrap());
+    let run = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    for n in 1..=asks.len() {
+        let id = uuid::Uuid::from_u128(n as u128).to_string();
+        said.push(serde_json::to_string(&run.block_on(approve::decide(&p, &no_cli, &[], &id, true, 2_000))).unwrap());
+    }
+    println!("<<<{}>>>", serde_json::to_string(&said).unwrap());
+}
+
+#[test]
+fn proposal_previews_never_carry_a_config_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap().join("home");
+    // The four markers beside the line the flag goes on, and a fifth in a
+    // one-line entry, where the flag would share its line.
+    let codex = home.join(".codex/config.toml");
+    fs::create_dir_all(codex.parent().unwrap()).unwrap();
+    fs::write(&codex, MARKED_CODEX).unwrap();
+    let antigravity = home.join(".gemini/config/mcp_config.json");
+    fs::create_dir_all(antigravity.parent().unwrap()).unwrap();
+    fs::write(&antigravity, format!("{{\"mcpServers\":{{\"docs\":{{\"command\":\"x\",\"env\":{{\"T\":\"{FIFTH_MARKER}\"}}}}}}}}\n")).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_proposal_replies", "--ignored", "--nocapture", "--test-threads=1"])
+        .env_clear()
+        .env("HOME", &home)
+        .env("HANGER_TEST_HOME", &home)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "child failed:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+    let start = stdout.find("<<<").unwrap_or_else(|| panic!("no reply:\n{stdout}")) + 3;
+    let said: Vec<String> = serde_json::from_str(&stdout[start..stdout[start..].find(">>>").unwrap() + start]).unwrap();
+
+    // The files hold the values; the switches happened; Rust read them.
+    assert!(fs::read_to_string(&codex).unwrap().contains("enabled = false"), "the Codex approval did not switch");
+    assert!(fs::read_to_string(&antigravity).unwrap().contains(FIFTH_MARKER));
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].contains("\"count\":2") && said[0].contains("\"type\":\"withheld\""), "{}", said[0]);
+    let raw_homes = [home.to_str().unwrap().to_string(), dir.path().join("home").to_str().unwrap().to_string()];
+    for text in &said {
+        assert!(text.contains("\"Ok\"") || text.contains("\"proposals\""), "{text}");
+        for marker in SWITCH_MARKERS.iter().chain([&FIFTH_MARKER]) {
+            assert!(!text.contains(marker), "{marker} reached the webview: {text}");
+        }
+        for raw in &raw_homes {
+            assert!(!text.contains(raw.as_str()), "the raw home reached the webview: {text}");
+        }
+    }
+}

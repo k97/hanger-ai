@@ -784,11 +784,12 @@ async fn set_mcp_server_enabled(
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
     let cli = claude_cli_for(&engine_id).await;
-    mcp::switch::ops::set_enabled_for(&switch_places(&app), &cli, &engine_id, &key, enabled, |launch| {
+    let reply = mcp::switch::ops::set_enabled_for(&switch_places(&app), &cli, &engine_id, &key, enabled, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
-    .await
-    .map_err(|failure| failure.code().to_string())
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// Take back one switch, by the `receipt_id` its reply carried. The reply to
@@ -803,11 +804,12 @@ async fn undo_mcp_switch(
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
     let cli = claude_cli_for(&engine_id).await;
-    mcp::switch::ops::undo_for(&switch_places(&app), &cli, &engine_id, &receipt_id, |launch| {
+    let reply = mcp::switch::ops::undo_for(&switch_places(&app), &cli, &engine_id, &receipt_id, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
-    .await
-    .map_err(|failure| failure.code().to_string())
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// Ask each of one engine's switched-on servers what it provides, one at a
@@ -884,8 +886,9 @@ fn set_skill_enabled(
     key: String,
     enabled: bool,
 ) -> Result<skill_switch::ops::SkillSwitchReply, String> {
-    skill_switch::ops::set_enabled_for(&skill_places(&app), &skill_switch_projects(&app), &key, enabled)
-        .map_err(|failure| failure.code().to_string())
+    let reply = skill_switch::ops::set_enabled_for(&skill_places(&app), &skill_switch_projects(&app), &key, enabled);
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// Take back one skill switch, by the `receipt_id` its reply carried. The
@@ -896,8 +899,9 @@ fn undo_skill_switch(
     app: AppHandle,
     receipt_id: String,
 ) -> Result<skill_switch::ops::SkillSwitchReply, String> {
-    skill_switch::ops::undo_for(&skill_places(&app), &skill_switch_projects(&app), &receipt_id)
-        .map_err(|failure| failure.code().to_string())
+    let reply = skill_switch::ops::undo_for(&skill_places(&app), &skill_switch_projects(&app), &receipt_id);
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// The skills Hanger is keeping while they are switched off, with the count
@@ -905,6 +909,45 @@ fn undo_skill_switch(
 #[tauri::command(async)]
 fn get_kept_skills(app: AppHandle) -> Result<skill_switch::ops::KeptSkills, String> {
     Ok(skill_switch::ops::kept_for(&skill_places(&app)))
+}
+
+/// Where proposals, switches and the skill keep live, found as
+/// [`switch_places`] finds them, with the same fallback.
+fn server_places(app: &AppHandle) -> mcp_server::places::ServerPlaces {
+    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    mcp_server::places::server_places_in(&scanner::get_home_dir(), Path::new("/"), &data_dir)
+}
+
+/// The changes engines have asked for and nobody has decided, each as Hanger
+/// states it, oldest first, with their count.
+///
+/// Also deletes proposal files older than a day, whatever they say, so this
+/// read writes. Starts nothing. `(async)` for the reason `get_mcp_servers`
+/// gives.
+#[tauri::command(async)]
+fn list_mcp_proposals(app: AppHandle) -> Result<mcp_server::approve::PendingProposals, String> {
+    Ok(mcp_server::approve::pending(&server_places(&app), now_ms()))
+}
+
+/// Approve or decline one waiting proposal. An approval runs the same switch
+/// `set_mcp_server_enabled` or `set_skill_enabled` runs. `Err` is a code and
+/// nothing else (`docs/ipc.md`).
+#[tauri::command]
+async fn decide_mcp_proposal(app: AppHandle, id: String, approve: bool) -> Result<mcp_server::proposals::Proposal, String> {
+    let places = server_places(&app);
+    let now = now_ms();
+    let cli = claude_cli_for(&mcp_server::approve::engine_of(&places, &id, now).unwrap_or_default()).await;
+    mcp_server::approve::decide(&places, &cli, &skill_switch_projects(&app), &id, approve, now).await
+}
+
+/// Take back an approved proposal's change, which then reads `undone`. `Err`
+/// is a code and nothing else (`docs/ipc.md`).
+#[tauri::command]
+async fn undo_mcp_proposal(app: AppHandle, id: String) -> Result<mcp_server::proposals::Proposal, String> {
+    let places = server_places(&app);
+    let now = now_ms();
+    let cli = claude_cli_for(&mcp_server::approve::engine_of(&places, &id, now).unwrap_or_default()).await;
+    mcp_server::approve::undo_approved(&places, &cli, &skill_switch_projects(&app), &id, now).await
 }
 
 /// One MCP registration's launch: `(registration_key, command, args)`, the
@@ -2317,6 +2360,9 @@ pub fn run() {
             set_skill_enabled,
             undo_skill_switch,
             get_kept_skills,
+            list_mcp_proposals,
+            decide_mcp_proposal,
+            undo_mcp_proposal,
             get_linked_directories,
             run_scan,
             get_inventory,
