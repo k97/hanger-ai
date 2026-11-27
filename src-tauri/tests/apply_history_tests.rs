@@ -293,3 +293,162 @@ fn copies_past_twenty_go_only_once_they_are_thirty_days_old() {
     assert_eq!(listed.len(), 21);
     assert_eq!(listed, expected);
 }
+
+fn three_writes(b: &Bench) -> (PathBuf, Vec<apply::Receipt>) {
+    let path = b.home.join("settings.json");
+    fs::write(&path, numbered(0)).unwrap();
+    let receipts = (1..=3)
+        .map(|n| {
+            apply::safe_replace(&path, Some(&numbered(n - 1)), &numbered(n), Format::StrictJson, &b.backups, WHAT)
+                .expect("write")
+        })
+        .collect();
+    (path, receipts)
+}
+
+#[test]
+fn restore_puts_back_an_older_copy_and_is_itself_undoable() {
+    let b = bench();
+    let (path, r) = three_writes(&b);
+    let restored = apply::restore_backup(&r[0].id, &b.backups).expect("restore");
+    assert_eq!(fs::read_to_string(&path).unwrap(), numbered(0));
+    assert_eq!(restored.what, format!("restore · {WHAT}"));
+    apply::undo(&restored.id, &b.backups).expect("undo the restore");
+    assert_eq!(fs::read_to_string(&path).unwrap(), numbered(3));
+}
+
+#[test]
+fn restore_brings_back_a_file_deleted_since() {
+    let b = bench();
+    let (path, r) = three_writes(&b);
+    fs::remove_file(&path).unwrap();
+    apply::restore_backup(&r[0].id, &b.backups).expect("restore");
+    assert_eq!(fs::read_to_string(&path).unwrap(), numbered(0));
+}
+
+#[test]
+fn restore_refuses_a_key_receipt_and_a_created_file() {
+    let b = bench();
+    let claude = file(&b, CLAUDE_JSON);
+    let key = apply::set_member(&claude, &edit("github", true), &b.backups, WHAT).unwrap().expect("written");
+    let after_key = fs::read(&claude).unwrap();
+    let got = apply::restore_backup(&key.receipt.id, &b.backups);
+    assert!(matches!(got, Err(ApplyError::NotUndoable(_))), "{got:?}");
+    assert_eq!(fs::read(&claude).unwrap(), after_key);
+
+    let fresh = b.home.join("fresh.json");
+    let made = apply::safe_replace(&fresh, None, &numbered(1), Format::StrictJson, &b.backups, WHAT).unwrap();
+    let got = apply::restore_backup(&made.id, &b.backups);
+    assert!(matches!(got, Err(ApplyError::NotUndoable(_))), "{got:?}");
+    assert_eq!(fs::read_to_string(&fresh).unwrap(), numbered(1));
+}
+
+#[test]
+fn restore_refuses_a_missing_or_altered_copy() {
+    for alter in [false, true] {
+        let b = bench();
+        let (path, r) = three_writes(&b);
+        let copy = b.backups.join(r[0].backup_file.as_ref().unwrap());
+        if alter { fs::write(&copy, "x").unwrap() } else { fs::remove_file(&copy).unwrap() }
+        let got = apply::restore_backup(&r[0].id, &b.backups);
+        assert!(matches!(got, Err(ApplyError::NotUndoable(_))), "{got:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), numbered(3));
+    }
+}
+
+#[test]
+fn restore_refuses_a_file_that_already_holds_the_copy() {
+    let b = bench();
+    let (path, r) = three_writes(&b);
+    fs::write(&path, numbered(0)).unwrap();
+    let got = apply::restore_backup(&r[0].id, &b.backups);
+    assert!(matches!(got, Err(ApplyError::NotUndoable(_))), "{got:?}");
+}
+
+#[test]
+fn history_says_what_each_receipt_can_do() {
+    let b = bench();
+    let (_, r) = three_writes(&b);
+    let got = apply::history(&b.backups);
+    assert_eq!(got.iter().map(|h| h.receipt.id.clone()).collect::<Vec<_>>(), [r[2].id.clone(), r[1].id.clone(), r[0].id.clone()]);
+    assert_eq!(got.iter().map(|h| h.undoable).collect::<Vec<_>>(), [true, false, false]);
+    assert_eq!(got.iter().map(|h| h.restorable).collect::<Vec<_>>(), [true, true, true]);
+
+    let claude = file(&b, CLAUDE_JSON);
+    let key = apply::set_member(&claude, &edit("github", true), &b.backups, WHAT).unwrap().expect("written");
+    apply::safe_replace(&claude, Some(&fs::read_to_string(&claude).unwrap()), CLAUDE_JSON, Format::StrictJson, &b.backups, WHAT)
+        .expect("overwrite");
+    let entry = apply::history(&b.backups).into_iter().find(|h| h.receipt.id == key.receipt.id).expect("listed");
+    assert!(entry.key.is_some());
+    assert!(!entry.undoable && !entry.restorable);
+}
+
+// A strict-JSON file whose kept copy only parses as JSONC: a hand-commented
+// file that a program then rewrote as plain JSON. Putting the copy back would
+// hand a strict parser (Gemini CLI, `~/.claude.json`) a comment.
+fn strict_file_with_a_commented_copy(b: &Bench) -> (PathBuf, apply::Receipt) {
+    let path = b.home.join("settings.json");
+    let commented = format!("// note\n{}", numbered(0));
+    fs::write(&path, &commented).unwrap();
+    let r = apply::safe_replace_with(
+        &path, Some(&commented), &numbered(1), Format::Jsonc, &b.backups, WHAT,
+        Seams { at_ms: now_ms(), verify: &|_| true },
+    )
+    .expect("write");
+    (path, r)
+}
+
+#[test]
+fn undo_checks_a_strict_json_file_as_strict() {
+    let b = bench();
+    let (path, r) = strict_file_with_a_commented_copy(&b);
+    let got = apply::undo(&r.id, &b.backups);
+    assert!(matches!(got, Err(ApplyError::Verify(_))), "{got:?}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), numbered(1));
+}
+
+#[test]
+fn restore_checks_a_strict_json_file_as_strict() {
+    let b = bench();
+    let (path, r) = strict_file_with_a_commented_copy(&b);
+    let got = apply::restore_backup(&r.id, &b.backups);
+    assert!(matches!(got, Err(ApplyError::Verify(_))), "{got:?}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), numbered(1));
+}
+
+#[test]
+fn a_future_dated_receipt_is_never_evicted() {
+    let b = bench();
+    let path = b.home.join("settings.json");
+    fs::write(&path, numbered(0)).unwrap();
+    let (day, now) = (86_400_000_i64, now_ms());
+    let accept = |_: &str| true;
+    // The first is 40 days ahead and ends 22nd newest; an absolute age reads it as 40 days old.
+    for n in 1..=22_i64 {
+        let at_ms = if n == 1 { now + 40 * day } else { now + 41 * day + n };
+        apply::safe_replace_with(
+            &path, Some(&numbered(n as usize - 1)), &numbered(n as usize), Format::StrictJson, &b.backups, WHAT,
+            Seams { at_ms, verify: &accept },
+        )
+        .expect("write");
+    }
+    assert_eq!(apply::latest_receipts(&b.backups).len(), 22);
+}
+
+#[test]
+fn a_created_file_receipt_does_not_count_toward_the_twenty() {
+    let b = bench();
+    let path = b.home.join("settings.json");
+    fs::write(&path, numbered(0)).unwrap();
+    let accept = |_: &str| true;
+    let at = |at_ms| Seams { at_ms, verify: &accept };
+    // All in 1970: only the count of twenty can keep them.
+    for n in 1..=19_i64 {
+        apply::safe_replace_with(&path, Some(&numbered(n as usize - 1)), &numbered(n as usize), Format::StrictJson, &b.backups, WHAT, at(n)).expect("write");
+    }
+    fs::remove_file(&path).unwrap();
+    apply::safe_replace_with(&path, None, &numbered(19), Format::StrictJson, &b.backups, WHAT, at(20)).expect("created");
+    apply::safe_replace_with(&path, Some(&numbered(19)), &numbered(20), Format::StrictJson, &b.backups, WHAT, at(21)).expect("write");
+    // 20 copies and one created-file receipt: all 21 stay.
+    assert_eq!(apply::latest_receipts(&b.backups).len(), 21);
+}
