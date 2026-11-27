@@ -301,3 +301,13 @@ Task 7 of `docs/plans/2026-11-28-slice2-per-project-plan.md`, decided by track W
 ### Answers (Gate N, decided by track W under the standing order, 2026-11-28)
 
 Decided as drafted above. Cost if wrong: strings in `src/utils/switchCopy.ts` only; the backend codes don't change.
+
+### P2 addendum (track W, Task 9): the group that carries the row action
+
+Found building Task 9: the repository view's MCP list shows only servers declared in the repository's own files, so a machine-wide server (Claude Code user scope, Codex or Gemini CLI global), the very thing "Turn off here" is for, has no row there. The card layout round puts the action on a row in that list, so Task 9 adds the rows. `/humanizer` pass applied.
+
+- Group head, below the repository's own MCP servers: **Global MCP servers**. "Global" is the app's ruled word for the machine-wide pane. No figure beside it: the backend gives no total for this group, and the webview doesn't count.
+- Each row: the server's name, and `{engine}` as its detail, one row per engine that reaches the repository with it, because each switch is per engine.
+- A read-only row shows its reason line (above) as the tooltip on its state, and no button.
+
+Answer: decided by track W's controller under the standing order, 2026-11-28. Cost if wrong: one label and one list group; the switch underneath doesn't change.
