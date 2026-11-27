@@ -87,14 +87,6 @@ pub(crate) fn record(dir: &Path, what: String, program: ReverseProgram, reverse_
     record_command(dir, &receipt).ok().map(|()| receipt.id)
 }
 
-/// Flags and fixed values a reverse may carry beyond `safe_arg` values, by
-/// program and verb. A receipt is a file, so Undo cannot know what Hanger wrote.
-const ALLOWED_FLAGS: &[(ReverseProgram, &str, &[&str])] = &[
-    (ReverseProgram::Gh, "install", &["--agent", "--scope", "--force", "universal", "user"]),
-    (ReverseProgram::Gh, "update", &["--dir"]),
-    (ReverseProgram::Claude, "plugin", &["--scope", "--keep-data", "--json", "user"]),
-];
-
 pub struct UndoContext {
     pub gh: Cli,
     pub claude: Cli,
@@ -118,7 +110,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
         return Err(VendorFailure::NotUndoable);
     }
     let _write = WRITES.lock().await;
-    let (cli, verb) = match receipt.program {
+    let name = match receipt.program {
         ReverseProgram::SkillSwitch => {
             let key = match args.as_slice() {
                 [key] if key.strip_prefix("skill:").is_some_and(is_store_name) => key,
@@ -130,29 +122,43 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
                 Err(_) => Err(VendorFailure::NotUndoable),
             };
         }
-        // P3 adds the `mcp` arm.
-        ReverseProgram::Claude if args[0] == "mcp" => return Err(VendorFailure::NotUndoable),
-        ReverseProgram::Claude => (&ctx.claude, args[0].as_str()),
-        ReverseProgram::Gh if args[0] == "skill" => (&ctx.gh, args.get(1).map_or("", String::as_str)),
-        ReverseProgram::Gh => return Err(VendorFailure::RefusedValue),
-    };
-    let allowed = ALLOWED_FLAGS
-        .iter()
-        .find(|(p, v, _)| *p == receipt.program && *v == verb)
-        .map(|(_, _, flags)| *flags)
-        .ok_or(VendorFailure::RefusedValue)?;
-    if !args.iter().skip(if receipt.program == ReverseProgram::Gh { 2 } else { 1 }).all(|a| allowed.contains(&a.as_str()) || safe_arg(a)) {
-        return Err(VendorFailure::RefusedValue);
-    }
-    // The reverse of a reinstall is the update that undid it; shortcut: no reverse is kept for a Claude reverse or a bare `gh` update, upgrade with 5c.
-    let name = args.get(3).and_then(|a| a.split('@').next()).filter(|n| is_store_name(n));
-    let store = ctx.places.store.to_str().filter(|s| safe_arg(s));
-    let reverse_of_reverse = match (receipt.program, verb, name, store) {
-        (ReverseProgram::Gh, "install", Some(n), Some(s)) => ["skill", "update", n, "--dir", s].map(String::from).to_vec(),
-        _ => Vec::new(),
+        // Intent: the task that writes Claude receipts adds its own exact shapes here.
+        ReverseProgram::Claude => return Err(VendorFailure::NotUndoable),
+        ReverseProgram::Gh => gh_reverse_name(args, &ctx.places.store).ok_or(VendorFailure::RefusedValue)?,
     };
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-    run(cli, &argv, Duration::from_secs(180)).await?;
-    let what = format!("{} · undo", receipt.what);
-    Ok(UndoReply { receipt_id: record(&ctx.receipts, what, receipt.program, reverse_of_reverse) })
+    run(&ctx.gh, &argv, Duration::from_secs(180)).await?;
+    // The reverse of a reinstall is the update that undid it; an update's reverse is never kept.
+    let reverse = match (args[1].as_str(), ctx.places.store.to_str()) {
+        ("install", Some(store)) => ["skill", "update", name, "--dir", store].map(String::from).to_vec(),
+        _ => Vec::new(),
+    };
+    Ok(UndoReply { receipt_id: record(&ctx.receipts, format!("{} · undo", receipt.what), receipt.program, reverse) })
+}
+
+/// The skill name, when `args` is exactly one of the two `gh` argvs Hanger writes:
+/// `skill install <repo> <name>@<version> --agent universal --scope user --force`
+/// or `skill update <name> --dir <store>`.
+fn gh_reverse_name<'a>(args: &'a [String], store: &Path) -> Option<&'a str> {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["skill", "install", repo, target, "--agent", "universal", "--scope", "user", "--force"] => {
+            let (name, version) = target.split_once('@')?;
+            (gh_skill::valid_repo(repo) && is_store_name(name) && safe_arg(name) && safe_arg(version)).then_some(name)
+        }
+        ["skill", "update", name, "--dir", dir] => {
+            (is_store_name(name) && safe_arg(name) && Path::new(dir) == store).then_some(name)
+        }
+        _ => None,
+    }
+}
+
+/// Create `dir` (0700) before a write, so a receipt can follow it. A relative
+/// path is refused: `record_command` would refuse it after the write.
+pub(crate) fn prepare_receipts(dir: &Path) -> Result<(), VendorFailure> {
+    use std::os::unix::fs::DirBuilderExt;
+    if !dir.is_absolute() {
+        return Err(VendorFailure::RefusedValue);
+    }
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|_| VendorFailure::NotRun)
 }

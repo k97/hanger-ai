@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{record, run, safe_arg, Cli, VendorFailure, WRITES};
+use super::{prepare_receipts, record, run, safe_arg, Cli, VendorFailure, WRITES};
 use crate::mcp::switch::apply::ReverseProgram;
 use crate::skill_switch::ops::{install_slot, is_store_name, switch_info_for, SkillPlaces, SkillReadOnly, SkillSwitchFailure, SkillSwitchInfo};
 use crate::skill_switch::tree::fingerprint;
@@ -188,6 +188,7 @@ pub async fn install(gh: &Cli, places: &SkillPlaces, receipts: &Path, repo: &str
     if !valid_repo(repo) || !safe_arg(skill) {
         return Err(VendorFailure::RefusedValue);
     }
+    prepare_receipts(receipts)?;
     let _write = WRITES.lock().await;
     let slot = install_slot(places, skill).map_err(|f| match f {
         SkillSwitchFailure::AlreadyThere => VendorFailure::AlreadyThere,
@@ -219,6 +220,7 @@ pub async fn update(gh: &Cli, places: &SkillPlaces, receipts: &Path, name: &str)
     if !safe_arg(name) || !is_store_name(name) {
         return Err(VendorFailure::RefusedValue);
     }
+    prepare_receipts(receipts)?;
     let _write = WRITES.lock().await;
     let listed = list(gh, places).await?;
     let folder = places.store.join(name);
