@@ -430,3 +430,85 @@ Every step is verified by its artefact, never by an answer (design §7, "round 3
 - **A key-level receipt never reaches a preview.** After P4 Task 1, `apply::undo` routes a key receipt to `undo_key`. Only P2's per-project Claude switch writes one, and no P1 tool can propose a project item, so no `Undo` preview diffs one. If a later plan lets a model propose a project switch, its Undo preview needs a key-level arm.
 - **`useMcpSwitch.ts` has no owner in design §5.** P1, P2 and P4 all modify it; merge order follows the waves (P1 → P2 → P4).
 - **The proposals folder is not a trust boundary.** Anything that can write under the user's data directory can plant a file there. It still needs a person's approval, and every field is checked again by the switch code at approval.
+
+## Answers (Gate N)
+
+Ruled 2026-11-28 by track Q's controller under Karthik's standing order; the same text is P1's section of `docs/plans/2026-11-28-naming-round.md`. `strings.rs`, `docs/mcp-server.md` and the surface take these verbatim.
+
+
+Gate N of `docs/plans/2026-11-28-mcp-phase2-plan.md`. Run by track Q's controller under Karthik's standing order of 2026-11-28 (decide at the gate, record the call, keep going). Every string below had a `/humanizer` pass. The app's nouns were checked first (`ui-copy.md`, `src/utils/prose.ts`, `src/utils/switchCopy.ts`): "engine", "MCP servers", "the global store", Hanger's "keep", "switch … on/off", "change", and the existing failure voice ("Hanger can't …", "Nothing was changed."). Model-facing text follows the five signed-off tools of 2026-11-27 (`strings.rs`): third person, one sentence per fact, ids named by the tool that returns them.
+
+### N: Brief
+
+- **The noun a model sees is "proposal"** (tool names `propose_*`, argument `proposal_id`). It is already the interface name in every sibling plan (`cross-plan-interfaces.md`), and it says the right thing: a model proposes, a person decides.
+- **The noun a person sees is "change"**, never "proposal" or "request". The app already says "Hanger couldn't make that change", and the band shows a change to a file. Engines' own approval prompts (Claude Code's "Do you want to make this edit?", Codex's approval mode) also frame it as the action, not the paperwork.
+- **The verbs are Approve and Decline.** "Allow/Deny" is macOS's permission vocabulary for granting access to a resource for good; this grants one change, once. "Approve" is the word Karthik's own rulings use (round 43, Q3; research §4).
+- **Who asks:** "Claude Code asks…" when `clientInfo.name` maps through the fixed table, "An engine asks…" when it doesn't. The client's name is never shown raw.
+- **State words a model reads back** are the wire codes themselves: `waiting`, `applied`, `undone`, `declined`, `expired`, `failed`. Plain English already, and a model matches on them.
+
+### N: The four tools (name, title, description, argument line)
+
+The working names stand: they follow the existing verb_noun shape (`list_engines`, `find_assets`) and three sibling plans already extend them.
+
+- `propose_server_switch`
+  - Title: Ask to switch a server on or off
+  - Description: Asks Hanger to switch one MCP server on or off for one engine. Nothing changes yet. Hanger shows the change in its window, and the person using this Mac approves or declines it there. Takes engine_id from list_engines, key as engine_context returns it, and state, on or off. Returns a proposal_id for get_proposal.
+  - Argument line: Those arguments don't fit propose_server_switch. It takes engine_id, an id from list_engines; key, as engine_context returns it; and state, on or off.
+- `propose_skill_switch`
+  - Title: Ask to switch a skill on or off
+  - Description: Asks Hanger to switch one skill in the global store on or off for every engine. Off moves the skill into Hanger's keep, and on puts it back. Nothing changes until the person using this Mac approves it in Hanger's window. Takes asset_id as find_assets returns it, and state, on or off. Returns a proposal_id for get_proposal.
+  - Argument line: Those arguments don't fit propose_skill_switch. It takes asset_id, an id as find_assets returns it, and state, on or off.
+- `propose_undo`
+  - Title: Ask to undo an approved change
+  - Description: Asks Hanger to take back a change it made for an earlier proposal. Nothing changes until the person using this Mac approves it in Hanger's window. Takes the proposal_id of a proposal that get_proposal says is applied and undoable. Returns a proposal_id for get_proposal.
+  - Argument line: Those arguments don't fit propose_undo. It takes proposal_id, an id a propose tool returned.
+- `get_proposal`
+  - Title: Where a proposal stands
+  - Description: Says where a proposal stands: waiting, applied, undone, declined, expired or failed. A failed one carries Hanger's failure code. Also says whether the change can be undone. Takes a proposal_id from a propose tool.
+  - Argument line: Those arguments don't fit get_proposal. It takes proposal_id, an id a propose tool returned.
+
+### N: The filing note (every `propose_*` reply)
+
+> Nothing has changed yet. The change is waiting in Hanger's window for the person using this Mac to approve or decline. If Hanger isn't open, ask them to open it. The proposal expires in 10 minutes.
+
+### N: Refusals
+
+- `ambiguous`: That id matches more than one item, so Hanger won't guess. Ask the person to make this change in Hanger.
+- `read_only`: Hanger can't switch that one. The person can see why in Hanger.
+- `already_so`: It's already that way. There's nothing to propose.
+- `queue_full`: Five proposals are already waiting. Ask the person to approve or decline them in Hanger, then try again.
+- `not_undoable`: That proposal can't be undone. Only an applied proposal that changed something can, and only once.
+- `not_found` (reworded, shared by all nine tools): Hanger has nothing under that id or path. list_engines, engine_context and find_assets give the ones it knows. A proposal_id is kept for a day.
+
+### N: `strings::INSTRUCTIONS`, rewritten
+
+> Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. The propose tools change nothing themselves. Each one files a proposal that the person using this Mac approves or declines in Hanger's window, and only then does Hanger make the change. Nothing here writes an engine's config.
+
+### N: `docs/mcp-server.md`, what changes
+
+- "Five tools" becomes "Nine tools: five that read and four that propose." The list gains the four descriptions above, verbatim.
+- Every "never changes a file" becomes: "The server writes one kind of file: a proposal, under Hanger's data folder in `mcp/proposals`, readable only by you. It never writes an engine's config or moves a skill. Hanger's window does that, after you approve."
+- A new short section, "Approving a change": the proposal waits in Hanger's window for 10 minutes, at most five wait at once, Approve applies it through the same switch the app uses (with a backup and an Undo), Decline writes nothing, and a proposal file is deleted a day after it was filed.
+
+### N: The approval surface (strings only; the layout is Gate G3's)
+
+- Pill, one waiting: `{Asker} asks to switch {name} {off|on} for {engine}` · **Review**. Skill: `{Asker} asks to switch {name} {off|on} for every engine` · **Review**. Undo: `{Asker} asks to switch {name} back on for {engine}` (or `off for {engine} again`), the same "back on" / "again" forms as `switchedLine`.
+- Pill, more than one waiting (the backend's `count`): `{count} changes are waiting for you` · **Review**.
+- Band head: the pill's line, then the buttons **Approve** and **Decline**.
+- Change lines, one per `Change` kind:
+  - `lines`: `Hanger will change {config_path}:` then the lines verbatim.
+  - `withheld`: `Hanger will change {config_path}. The lines hold more than the switch, so they aren't shown.`
+  - `command`: `Hanger will run:` then the argv joined by spaces.
+  - `move_skill`: off reads `Hanger will move {name} out of the global store into its keep.`; on reads `Hanger will put {name} back in the global store.`
+  - `nothing`: `It's already that way. Approving changes nothing.`
+  - `unavailable`: `Hanger can't make this change now.` then `failureLine` / `skillFailureLine` for the code.
+- ⌘K action, in the Switch group, only while `count > 0`: **Review waiting changes**.
+- Decide failures, as words:
+  - `not_waiting`: This change was already approved or declined.
+  - `expired`: This change expired. Ask the engine again.
+  - `not_undoable`: the existing "This can't be undone now." lines.
+  - `not_found`: Hanger can't find that change any more.
+
+### N: Answers (Gate N)
+
+Ruled by track Q's controller under the standing order, 2026-11-28: every string above, as written. Why: each is literally true of the plan's code, uses the app's nouns, and keeps the signed-off 2026-11-27 voice. Cost if wrong: string edits in `strings.rs`, `docs/mcp-server.md` and the surface's copy module; no interface, wire code or tool name moves except by Karthik's word, since sibling plans extend the tool names. Karthik may overrule any line; the plan's code takes his answer verbatim.
