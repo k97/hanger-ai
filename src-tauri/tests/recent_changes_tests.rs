@@ -247,6 +247,17 @@ async fn nested_undo_and_restore_receipts_read_by_their_outermost_step_and_parit
     // undo · restore · ...: still Undo, still Unknown.
     let ur = recent::undo(&b.places, &b.skills, &r.receipt_id).expect("undo of the restore");
     assert_eq!(shape(&ur.changes.changes[0]), beta(Direction::Unknown, Via::Undo));
+
+    // The same parity for a receipt that says "on": a fresh home, off, on, then undo twice.
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let file = codex_beta_off(&b).await;
+    let key = format!("{}:beta", file.display());
+    ops::set_enabled_for(&b.places, &no_cli(), "codex", &key, true, |_| None).await.expect("on");
+    assert_eq!(shape(&newest(&b)), beta(Direction::On, Via::Switch));
+    let u1 = recent::undo(&b.places, &b.skills, &newest(&b).id).expect("undo of the on");
+    assert_eq!(shape(&u1.changes.changes[0]), beta(Direction::Off, Via::Undo));
+    let u2 = recent::undo(&b.places, &b.skills, &u1.receipt_id).expect("undo of the undo");
+    assert_eq!(shape(&u2.changes.changes[0]), beta(Direction::On, Via::Undo));
 }
 
 #[test]
