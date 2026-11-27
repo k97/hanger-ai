@@ -339,3 +339,4 @@ Ruled by track S's controller under the standing order, 2026-11-28, after Task 1
 - Inspector state line, `settings_unreadable`: **Something is at this path, but Hanger can't open it.** True for a file that refuses to open, a folder, and a broken link alike.
 - Inspector path label for an engine finding: **Settings file**. A `signed_out` finding has no path, so it shows no path row and no Copy or Reveal.
 Cost if wrong: strings only.
+- **A load whose record couldn't be saved** (`load_id` is `None` and `landed` is not empty): **Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.** Shown in place of the load notice's Undo. The switches did happen, and each has its own receipt in Recent changes. Ruled by the coordinator under the standing order, 2026-11-28. Cost if wrong: one line.
