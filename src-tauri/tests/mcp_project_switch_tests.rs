@@ -319,3 +319,107 @@ async fn an_unknown_project_receipt_is_not_undoable() {
     let out = ops::undo_at(&s.places, &no_cli(), "claude-code", Some(&p), "file:nope", |_| None).await;
     assert_eq!(out.unwrap_err(), SwitchFailure::NotUndoable);
 }
+
+// --- The two pure editors: Codex and Gemini project overrides --------------
+
+mod editors {
+    use tauri_app_lib::mcp::switch::edit::{codex_project, gemini_project, EditError};
+
+    /// Names that need quoting as a TOML key and as a JSON string.
+    const AWKWARD: [&str; 3] = ["a.b", "x \"y\"", "café"];
+
+    #[test]
+    fn codex_stub_off_then_on_gives_the_bytes_back() {
+        let off = codex_project::set_override(Some("# mine\n"), "beta", true).unwrap();
+        assert_eq!(off, "# mine\n\n[mcp_servers.beta]\nenabled = false\n");
+        assert_eq!(codex_project::set_override(Some(&off), "beta", false).unwrap(), "# mine\n");
+
+        let created = codex_project::set_override(None, "beta", true).unwrap();
+        assert_eq!(created, "[mcp_servers.beta]\nenabled = false\n");
+        assert_eq!(codex_project::set_override(Some(&created), "beta", false).unwrap(), "");
+    }
+
+    #[test]
+    fn codex_override_on_a_declared_table_sets_its_flag() {
+        let input = "[mcp_servers.beta]\ncommand = \"echo\"\n";
+        let off = codex_project::set_override(Some(input), "beta", true).unwrap();
+        let doc: toml::Value = off.parse().unwrap();
+        assert_eq!(doc["mcp_servers"]["beta"]["command"].as_str(), Some("echo"));
+        assert_eq!(doc["mcp_servers"]["beta"]["enabled"].as_bool(), Some(false));
+        assert_eq!(codex_project::override_of(Some(&off), "beta"), Ok(Some(false)));
+        // On removes only the flag, so the declaration comes back whole.
+        assert_eq!(codex_project::set_override(Some(&off), "beta", false).unwrap(), input);
+    }
+
+    #[test]
+    fn codex_readers_say_absent_or_refuse() {
+        assert_eq!(codex_project::override_of(None, "beta"), Ok(None));
+        assert_eq!(codex_project::override_of(Some("# x\n"), "beta"), Ok(None));
+        assert!(matches!(
+            codex_project::override_of(Some("[mcp_servers.beta\n"), "beta"),
+            Err(EditError::Unparseable(_))
+        ));
+    }
+
+    #[test]
+    fn gemini_excluded_keeps_other_settings() {
+        let input = "{\"ui\": {\"theme\": \"x\"}, // c\n \"mcp\": {\"allowed\": [\"a\"]}}";
+        let off = gemini_project::set_excluded(Some(input), "beta", true).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&strip_comment(&off)).unwrap();
+        assert_eq!(json["mcp"]["excluded"], serde_json::json!(["beta"]));
+        assert_eq!(json["mcp"]["allowed"], serde_json::json!(["a"]));
+        assert_eq!(json["ui"]["theme"], "x");
+        assert!(off.contains("// c\n"), "the comment survives: {off}");
+        assert_eq!(gemini_project::is_excluded(Some(&off), "beta"), Ok(true));
+        assert_eq!(gemini_project::is_excluded(Some(&off), "alpha"), Ok(false));
+        assert_eq!(gemini_project::set_excluded(Some(&off), "beta", false).unwrap(), input);
+    }
+
+    #[test]
+    fn gemini_creates_the_file_and_gives_nothing_back() {
+        let created = gemini_project::set_excluded(None, "beta", true).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&created).unwrap();
+        assert_eq!(json, serde_json::json!({"mcp": {"excluded": ["beta"]}}));
+        assert_eq!(gemini_project::set_excluded(Some(&created), "beta", false).unwrap(), "");
+        assert_eq!(gemini_project::is_excluded(None, "beta"), Ok(false));
+        assert!(matches!(
+            gemini_project::is_excluded(Some("{\"mcp\": "), "beta"),
+            Err(EditError::Unparseable(_))
+        ));
+    }
+
+    #[test]
+    fn gemini_second_name_joins_the_list_and_leaves_with_it() {
+        let one = gemini_project::set_excluded(Some("{\"mcp\": {\"excluded\": [\"a\"]}}"), "beta", true).unwrap();
+        assert_eq!(gemini_project::is_excluded(Some(&one), "a"), Ok(true));
+        assert_eq!(gemini_project::is_excluded(Some(&one), "beta"), Ok(true));
+        assert_eq!(
+            gemini_project::set_excluded(Some(&one), "beta", false).unwrap(),
+            "{\"mcp\": {\"excluded\": [\"a\"]}}"
+        );
+    }
+
+    #[test]
+    fn names_that_need_quoting_round_trip() {
+        for name in AWKWARD {
+            let toml_in = "# mine\n";
+            let off = codex_project::set_override(Some(toml_in), name, true).unwrap();
+            let doc: toml::Value = off.parse().unwrap();
+            assert_eq!(doc["mcp_servers"][name]["enabled"].as_bool(), Some(false), "{name}: {off}");
+            assert_eq!(codex_project::override_of(Some(&off), name), Ok(Some(false)), "{name}");
+            assert_eq!(codex_project::set_override(Some(&off), name, false).unwrap(), toml_in, "{name}");
+
+            let json_in = "{\"ui\": {}}";
+            let off = gemini_project::set_excluded(Some(json_in), name, true).unwrap();
+            let json: serde_json::Value = serde_json::from_str(&off).unwrap();
+            assert_eq!(json["mcp"]["excluded"], serde_json::json!([name]), "{name}: {off}");
+            assert_eq!(gemini_project::is_excluded(Some(&off), name), Ok(true), "{name}");
+            assert_eq!(gemini_project::set_excluded(Some(&off), name, false).unwrap(), json_in, "{name}");
+        }
+    }
+
+    /// A `// ...` line comment cut out, for serde_json. The inputs here carry no `//` in a string.
+    fn strip_comment(text: &str) -> String {
+        text.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n")
+    }
+}
