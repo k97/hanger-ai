@@ -52,10 +52,15 @@ pub fn refusal(r: Refusal) -> &'static str {
         Refusal::OtherVersion => "Hanger's store was written by a different version of Hanger. Open Hanger once, then ask again.",
         Refusal::Busy => "Hanger's store is busy, probably mid-scan. Try again in a few seconds.",
         Refusal::Unreadable => "Hanger couldn't read its store.",
-        Refusal::NotFound => "Hanger has nothing under that engine id or path. list_engines and find_assets give ones it knows.",
+        Refusal::NotFound => "Hanger has nothing under that id or path. list_engines, engine_context and find_assets give the ones it knows. A proposal_id is kept for a day.",
         // Only find_assets' limit can be out of range, and the server checks
         // it with the other arguments, so this reads as that check does.
         Refusal::BadArgument => FIND_ASSETS.3,
+        Refusal::Ambiguous => "That id matches more than one item, so Hanger won't guess. Ask the person to make this change in Hanger.",
+        Refusal::ReadOnly => "Hanger can't switch that one. The person can see why in Hanger.",
+        Refusal::AlreadySo => "It's already that way. There's nothing to propose.",
+        Refusal::QueueFull => "Five proposals are already waiting. Ask the person to approve or decline them in Hanger, then try again.",
+        Refusal::NotUndoable => "That proposal can't be undone. Only an applied proposal that changed something can, and only once.",
         Refusal::SlowDown => "More than 30 calls in 10 seconds. Wait a few seconds, then try again.",
     }
 }

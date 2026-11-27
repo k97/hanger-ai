@@ -5,9 +5,15 @@
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
+
+use crate::mcp::switch::context::ItemState;
+use crate::mcp::switch::ops::context_for;
+use crate::mcp_server::places::ServerPlaces;
+use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
+use crate::skill_switch::ops::{kept_for, switch_info_for};
 
 use crate::skill_switch::keep::is_id;
 
@@ -123,4 +129,118 @@ pub fn sweep(dir: &Path, now_ms: i64) {
             let _ = fs::remove_file(dir.join(file_name(&id)));
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Filed {
+    pub id: String,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProposalState {
+    pub id: String,
+    /// `Status`'s tag.
+    pub state: String,
+    pub failure_code: Option<String>,
+    pub undoable: bool,
+}
+
+/// Saves `ask` as a new waiting proposal, unless five already wait.
+fn file(p: &ServerPlaces, ask: Ask, asked_by: Option<&str>, as_of_ms: i64, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    if waiting(&p.proposals, now_ms).len() >= MAX_WAITING {
+        return Err(Refusal::QueueFull);
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let proposal = Proposal { id: id.clone(), at_ms: now_ms, asked_by: asked_by.map(str::to_string), ask, status: Status::Waiting };
+    save(&p.proposals, &proposal).map_err(|_| Refusal::Unreadable)?;
+    Ok(Fresh { as_of_ms, result: Filed { id, expires_at_ms: now_ms + EXPIRES_AFTER_MS } })
+}
+
+pub fn propose_server(
+    p: &ServerPlaces,
+    engine_id: &str,
+    key: &str,
+    enabled: bool,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (conn, as_of_ms) = scanned(p)?;
+    let mut matches: Vec<_> =
+        context_for(&p.switch, engine_id, measure(&conn)).items.into_iter().filter(|i| public_key(&i.key) == key).collect();
+    let item = match matches.len() {
+        0 => return Err(Refusal::NotFound),
+        1 => matches.remove(0),
+        _ => return Err(Refusal::Ambiguous),
+    };
+    if item.read_only.is_some() {
+        return Err(Refusal::ReadOnly);
+    }
+    if (item.state == ItemState::On) == enabled {
+        return Err(Refusal::AlreadySo);
+    }
+    file(p, Ask::Server { engine_id: engine_id.to_string(), key: item.key, enabled }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn propose_skill(
+    p: &ServerPlaces,
+    asset_id: &str,
+    enabled: bool,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let rest = asset_id.strip_prefix("~/").ok_or(Refusal::NotFound)?;
+    if Path::new(rest).components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(Refusal::NotFound);
+    }
+    let found = switch_info_for(&p.skills, &p.home.join(rest));
+    let key = if !enabled {
+        let info = found.ok_or(Refusal::NotFound)?;
+        if info.read_only.is_some() {
+            return Err(Refusal::ReadOnly);
+        }
+        info.key
+    } else {
+        if found.is_some() {
+            return Err(Refusal::AlreadySo);
+        }
+        // The store's own spelling: the id `find_assets` gave before the skill went off.
+        let store = p.skills.store.strip_prefix(&p.home).map_err(|_| Refusal::NotFound)?;
+        let name = Path::new(rest).strip_prefix(store).ok().and_then(Path::to_str).ok_or(Refusal::NotFound)?;
+        let kept = kept_for(&p.skills);
+        let mut matches = kept.skills.iter().filter(|k| k.name == name && !k.interrupted && !k.back_in_store);
+        match (matches.next(), matches.next()) {
+            (None, _) => return Err(Refusal::NotFound),
+            (Some(k), None) => k.key.clone(),
+            _ => return Err(Refusal::Ambiguous),
+        }
+    };
+    file(p, Ask::Skill { key, enabled }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn propose_undo(p: &ServerPlaces, proposal_id: &str, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let target = load(&p.proposals, proposal_id, now_ms).ok_or(Refusal::NotFound)?;
+    match (&target.ask, &target.status) {
+        (Ask::Undo { .. }, _) => return Err(Refusal::NotUndoable),
+        (_, Status::Applied { receipt_id: Some(_), .. }) => {}
+        _ => return Err(Refusal::NotUndoable),
+    }
+    file(p, Ask::Undo { of: target.id }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn get_proposal(p: &ServerPlaces, proposal_id: &str, now_ms: i64) -> Result<Fresh<ProposalState>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let found = load(&p.proposals, proposal_id, now_ms).ok_or(Refusal::NotFound)?;
+    let undoable = !matches!(found.ask, Ask::Undo { .. }) && matches!(found.status, Status::Applied { receipt_id: Some(_), .. });
+    let (state, failure_code) = match &found.status {
+        Status::Waiting => ("waiting", None),
+        Status::Applied { .. } => ("applied", None),
+        Status::Undone { .. } => ("undone", None),
+        Status::Declined => ("declined", None),
+        Status::Expired => ("expired", None),
+        Status::Failed { code } => ("failed", Some(code.clone())),
+    };
+    Ok(Fresh { as_of_ms, result: ProposalState { id: found.id, state: state.to_string(), failure_code, undoable } })
 }

@@ -34,6 +34,11 @@ pub enum Refusal {
     NotFound,
     BadArgument,
     SlowDown,
+    Ambiguous,
+    ReadOnly,
+    AlreadySo,
+    QueueFull,
+    NotUndoable,
 }
 
 impl Refusal {
@@ -46,6 +51,11 @@ impl Refusal {
             Self::NotFound => "not_found",
             Self::BadArgument => "bad_argument",
             Self::SlowDown => "slow_down",
+            Self::Ambiguous => "ambiguous",
+            Self::ReadOnly => "read_only",
+            Self::AlreadySo => "already_so",
+            Self::QueueFull => "queue_full",
+            Self::NotUndoable => "not_undoable",
         }
     }
 }
@@ -97,7 +107,7 @@ fn public_path(value: &str) -> String {
 /// fit to leave: the path through `public_path`, the server name after the
 /// first `:` (the split `annotations.rs` makes) through `public_name`.
 // shortcut: two names in one config sharing their first 127 characters share one id, and `reach` answers for the first; disambiguate if a real config ever does that.
-fn public_key(value: &str) -> String {
+pub(crate) fn public_key(value: &str) -> String {
     match value.split_once(':') {
         Some((path, name)) if path.starts_with('/') => {
             RegistrationKey::new(&public_path(path), &public_name(name)).as_str().to_string()
@@ -107,7 +117,7 @@ fn public_key(value: &str) -> String {
 }
 
 /// The store, open read-only, and when its last scan finished.
-fn scanned(p: &ServerPlaces) -> Result<(Connection, i64), Refusal> {
+pub(crate) fn scanned(p: &ServerPlaces) -> Result<(Connection, i64), Refusal> {
     let conn = open_read_only(&p.db_path)?;
     let as_of_ms = with_read_deadline(&conn, READ_DEADLINE, last_scan_ms)?.ok_or(Refusal::NotScannedYet)?;
     Ok((conn, as_of_ms))
@@ -119,7 +129,7 @@ fn read<T, E>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T, E>) ->
 }
 
 /// The probe cache, one launch at a time, each lookup under the deadline.
-fn measure(conn: &Connection) -> impl FnMut(&str) -> Option<Measured> + '_ {
+pub(crate) fn measure(conn: &Connection) -> impl FnMut(&str) -> Option<Measured> + '_ {
     move |key| read(conn, |c| Ok::<_, ()>(cached_measure_on(c, key))).ok().flatten()
 }
 
