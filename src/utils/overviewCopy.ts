@@ -87,9 +87,9 @@ export const SETTINGS_MISSING = "No file yet";
 export const SETTINGS_UNREADABLE = "Can't open";
 export const UPDATE_CHECKS_OFF = "Update checks are off";
 export const NOT_FOUND = "Not found";
-/** The version of an installed CLI that printed none. Not ruled in the
- *  naming round; a plain word until it is. */
-export const VERSION_UNKNOWN = "Installed";
+export const VERSION_NOT_REPORTED = "Not reported";
+/** The closed line, where a bare "Not reported" would not say of what. */
+export const VERSION_NOT_REPORTED_LINE = "Version not reported";
 
 /** `chatgpt`, `api_key` and `claude.ai` are the tokens the CLIs print; any
  *  other value is never shown raw. */
@@ -108,10 +108,10 @@ export function signInLine(auth: AuthState): string {
   }
 }
 
-/** The reply cannot tell "no auth command" from "ran and said nothing"
- *  (OpenCode), so the first tooltip serves both. */
+/** The signed alternative: true whether the engine has no command or ran one
+ *  and said nothing, which the reply cannot tell apart. */
 export function notReportedTooltip(engineName: string): string {
-  return `${engineName} has no command that says whether you're signed in.`;
+  return `${engineName} didn't say whether you're signed in.`;
 }
 
 /** The ruled tooltip names the binary; the reply does not carry it. */
@@ -119,10 +119,17 @@ export const NOT_FOUND_TOOLTIP = "Hanger looked where your terminal looks and di
 
 export function versionValue(s: EngineStatus): string {
   if (!s.installed) return NOT_FOUND;
-  return s.version ?? VERSION_UNKNOWN;
+  return s.version ?? VERSION_NOT_REPORTED;
 }
 
 const STABLE = " on the stable channel";
+
+/** The webview's call, not the backend's: the backend reads the cached latest
+ *  whatever `checks_on` says, so a user who turned checks off still gets
+ *  `update_available: true`. */
+export function showsUpdate(s: EngineStatus, checksOn: boolean): boolean {
+  return checksOn && s.update_available;
+}
 
 /** What the update check says beside the version; `null` draws nothing. */
 export function updateState(s: EngineStatus, checksOn: boolean): string | null {
@@ -136,7 +143,8 @@ export function updateState(s: EngineStatus, checksOn: boolean): string | null {
 /** The closed Status line. */
 export function statusLine(s: EngineStatus, checksOn: boolean): string {
   const state = updateState(s, checksOn);
-  return state === null ? versionValue(s) : `${versionValue(s)} · ${state}`;
+  const version = s.installed && s.version === null ? VERSION_NOT_REPORTED_LINE : versionValue(s);
+  return state === null ? version : `${version} · ${state}`;
 }
 
 /** The open Version row's update line when there is no command to show. */

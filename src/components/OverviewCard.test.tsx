@@ -478,17 +478,48 @@ describe("OverviewCard · Status", () => {
 
   it("marks the engine row that has an update, and no other", () => {
     renderStatus("codex", reply());
-    const marks = screen.getAllByLabelText("Update available");
+    const marks = screen.getAllByLabelText("Update available", { selector: "[data-engine-name] *" });
     expect(marks).toHaveLength(1);
     expect(marks[0].closest("[data-engine-name]")?.getAttribute("data-engine-name")).toBe("Codex");
   });
 
-  it("shows Not found for a CLI that is not installed, with no warning styling", () => {
+  it("shows Not found for a CLI that is not installed, with no finding styling anywhere in the block", () => {
     renderStatus("claude-code", reply());
     expect(statusToggle().textContent).toBe("Not found");
-    expect(statusToggle().className).not.toMatch(/danger|warning/);
     openStatus();
     expect(screen.getByText("Not reported")).toBeTruthy();
+    const block = screen.getByTestId("engine-status");
+    expect(block.querySelectorAll("[class*='danger'], [class*='warning']")).toHaveLength(0);
+  });
+
+  it("reads a missing version as Not reported, in the row and on the closed line", () => {
+    const missing = reply((r) => { r.engines[1].version = null; r.engines[1].update_available = false; });
+    renderStatus("codex", missing);
+    expect(statusToggle().textContent).toMatch(/^Version not reported/);
+    openStatus();
+    expect(within(screen.getByText("Version").parentElement as HTMLElement).getByText("Not reported")).toBeTruthy();
+  });
+
+  it("says the engine didn't report sign-in, for every engine", () => {
+    renderStatus("claude-code", reply());
+    openStatus();
+    expect(screen.getByTitle("Claude Code didn't say whether you're signed in.")).toBeTruthy();
+  });
+
+  it("draws the update mark on the closed line when checks are on", () => {
+    renderStatus("codex", reply());
+    expect(within(statusToggle()).getByLabelText("Update available")).toBeTruthy();
+  });
+
+  it("draws no mark on the closed line when checks are off", () => {
+    renderStatus("codex", reply((r) => { r.checks_on = false; }));
+    expect(within(statusToggle()).queryByLabelText("Update available")).toBeNull();
+  });
+
+  it("keeps the engine row's mark outside the truncated name", () => {
+    renderStatus("codex", reply());
+    const mark = screen.getByLabelText("Update available", { selector: "[data-engine-name] *" });
+    expect(mark.closest("[data-cell='name']")).toBeNull();
   });
 
   it("opens a settings file that exists in the editor", () => {
@@ -505,8 +536,8 @@ describe("OverviewCard · Status", () => {
     expect(screen.getByText("Can't open")).toBeTruthy();
   });
 
-  it("with checks off, says so and draws no latest figure or mark", () => {
-    renderStatus("codex", reply((r) => { r.checks_on = false; r.engines[1].update_available = false; }));
+  it("with checks off, says so and draws no latest figure or mark, whatever the backend cached", () => {
+    renderStatus("codex", reply((r) => { r.checks_on = false; }));
     expect(statusToggle().textContent).toBe("0.171.0 · Update checks are off");
     expect(screen.queryByText(/0\.172\.0/)).toBeNull();
     expect(screen.queryByLabelText("Update available")).toBeNull();

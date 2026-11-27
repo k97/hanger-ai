@@ -1760,8 +1760,11 @@ size at normal weight.
   with `onRefreshStatus`, disabled while `statusRefreshing`. An update shows
   its command as code with a copy button; a settings file offers
   `onOpenSettings(path)`. The rows are local functions, not components. An
-  engine row with `update_available` carries a `bg-fill` dot after its name,
-  labelled "Update available". A repository draws none of it.
+  engine row with an update carries a `bg-fill` dot after its name, outside
+  the truncated name, and the closed Status line carries the same dot beside
+  its text, both labelled "Update available" and drawn only when update
+  checks are on (`showsUpdate`: the backend still reports a cached
+  `update_available` with checks off). A repository draws none of it.
 - **A repository's figures** (Task 5 of
   `docs/plans/2026-11-27-repo-view-parity.md`, layout A). Given
   `engineCounts`, the first section is headed "By engine" with no caption

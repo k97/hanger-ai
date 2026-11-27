@@ -1091,10 +1091,14 @@ export default function App() {
   // the registry check. A read that fails keeps what was there.
   const [engineStatus, setEngineStatus] = useState<EngineStatusReply | null>(null);
   const [engineStatusRefreshing, setEngineStatusRefreshing] = useState(false);
+  // Only the latest call's reply lands, so a slow plain read cannot overwrite
+  // a Refresh that began after it.
+  const statusRequest = useRef(0);
   const refreshEngineStatus = async (forceCheck = false) => {
+    const mine = ++statusRequest.current;
     try {
       const reply = await invoke<EngineStatusReply>("get_engine_status", { forceCheck });
-      if (reply && Array.isArray(reply.engines)) setEngineStatus(reply);
+      if (mine === statusRequest.current && reply && Array.isArray(reply.engines)) setEngineStatus(reply);
     } catch {
       // The status stays as it was.
     }

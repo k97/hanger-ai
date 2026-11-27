@@ -39,6 +39,7 @@ import {
   updateState,
   versionValue,
   rankEngines,
+  showsUpdate,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
 
@@ -278,7 +279,7 @@ export default function OverviewCard({
               const selected = ctx.engine_id === selectedEngineId;
               const value = engineRowValue(ctx);
               const measured = measuredBudget(ctx) !== null;
-              const hasUpdate = statuses?.some((st) => st.engine_id === ctx.engine_id && st.update_available) ?? false;
+              const hasUpdate = statuses?.some((st) => st.engine_id === ctx.engine_id && showsUpdate(st, checksOn)) ?? false;
               return (
                 <button
                   key={ctx.engine_id}
@@ -289,11 +290,11 @@ export default function OverviewCard({
                   className={`${ROW} ${ENGINE_GRID} ${rowTone(selected)}`}
                 >
                   <MarkCell engineKey={ctx.engine_id} engineName={ctx.engine_name} />
-                  <span data-cell="name" className={`truncate text-ink-1 ${selected ? "font-medium" : ""}`}>
-                    {ctx.engine_name}
-                    {hasUpdate && (
-                      <span role="img" aria-label={UPDATE_MARK} title={UPDATE_MARK} className="ml-1.5 inline-block size-1.5 align-middle rounded-pill bg-fill" />
-                    )}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span data-cell="name" className={`truncate text-ink-1 ${selected ? "font-medium" : ""}`}>
+                      {ctx.engine_name}
+                    </span>
+                    {hasUpdate && <UpdateMark />}
                   </span>
                   <span data-cell="value" className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}>
                     {value}
@@ -462,6 +463,11 @@ function EngineSection({
   );
 }
 
+/** The update dot, after a name or the chevron; the caller gates it. */
+function UpdateMark() {
+  return <span role="img" aria-label={UPDATE_MARK} title={UPDATE_MARK} className="size-1.5 shrink-0 rounded-pill bg-fill" />;
+}
+
 /** One key and value row of the open Status block. */
 function StatusRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -476,8 +482,8 @@ function StatusRow({ label, children }: { label: string; children: ReactNode }) 
  *  of the picked engine's section): closed by default, one row reading the
  *  version and its update state. Opened it shows Version, Sign-in and
  *  Settings, and Refresh at the foot. Open or closed is this component's
- *  own state, closed on mount; App keys it by engine, so a new pick closes
- *  it again. */
+ *  own state, closed on mount; `EngineSection` keys it by engine, so a new
+ *  pick closes it again. */
 function StatusBlock({
   status,
   checksOn,
@@ -506,6 +512,7 @@ function StatusBlock({
       >
         <Chevron size={12} aria-hidden="true" className="text-ink-3 shrink-0" />
         <span className="truncate text-ink-2">{statusLine(status, checksOn)}</span>
+        {showsUpdate(status, checksOn) && <UpdateMark />}
       </button>
       {open && (
         <div>

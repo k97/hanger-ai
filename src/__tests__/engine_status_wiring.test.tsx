@@ -23,6 +23,13 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(), revealItemInDir:
 let mockPreferences: Record<string, string> = {};
 let eventListeners: Record<string, Function> = {};
 let releaseRefresh: (() => void) | null = null;
+let holdPlain = false;
+let releasePlain: (() => void) | null = null;
+const staleReply = () => {
+  const r = structuredClone(fixture);
+  r.engines[1].version = "9.9.9";
+  return r;
+};
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn((event: string, callback: any) => {
@@ -56,6 +63,11 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "get_engine_contexts") return [codex];
     if (cmd === "get_engine_status") {
       if (args?.forceCheck) await new Promise<void>((resolve) => (releaseRefresh = resolve));
+      if (holdPlain) {
+        holdPlain = false;
+        await new Promise<void>((resolve) => (releasePlain = resolve));
+        return staleReply();
+      }
       return fixture;
     }
     if (cmd === "search_assets") return { hits: [], total: 0 };
@@ -83,6 +95,8 @@ beforeEach(() => {
   cleanup();
   eventListeners = {};
   releaseRefresh = null;
+  releasePlain = null;
+  holdPlain = false;
   vi.mocked(invoke).mockClear();
   mockPreferences = {
     onboarding_complete: "true",
@@ -115,6 +129,29 @@ describe("App reads engine status beside the engine contexts", () => {
     expect(busy.disabled).toBe(true);
     await act(async () => releaseRefresh?.());
     await waitFor(() => expect((within(card).getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+});
+
+describe("a slow plain read never overwrites a Refresh", () => {
+  it("drops the older reply when it lands after the forced one", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show overview/ }));
+    const card = await screen.findByTestId("overview-card");
+    fireEvent.click(await within(card).findByRole("button", { name: /0\.171\.0/ }));
+    holdPlain = true;
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      void eventListeners["scan://complete"]({
+        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
+      });
+    });
+    await waitFor(() => expect(releasePlain).not.toBeNull());
+    fireEvent.click(within(card).getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(releaseRefresh).not.toBeNull());
+    await act(async () => releaseRefresh?.());
+    await act(async () => releasePlain?.());
+    expect(within(card).queryByRole("button", { name: /9\.9\.9/ })).toBeNull();
+    expect(within(card).getByRole("button", { name: /0\.171\.0/ })).toBeTruthy();
   });
 });
 
