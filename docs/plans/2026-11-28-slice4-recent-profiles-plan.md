@@ -650,3 +650,4 @@ Tasks 1 to 4, 6 and 7 are backend-only. No screenshot is evidence for them; thei
 - **Recent changes doesn't cover deploys** (`transactional::write_transactional`'s `.hanger/backups`) or a Claude Code server switched back on, which leaves no entry. Gate N's copy says so.
 - **Each plan adds IPC commands**, so the README `ipc` total depends on merge order. Every docs step here regenerates and expects +3 over the tip, never an absolute figure.
 - **A key-level write keeps a whole copy of `~/.claude.json`** for at least 30 days (Task 2's floor). It is never restored (Q9); it exists for Undo safety and `history`.
+- **A load that brings a kept Claude Code server back on needs `claude` on the path.** Without it that change stops the load with `cli_not_found` (Task 7); that stop has no live run until Gate V2.

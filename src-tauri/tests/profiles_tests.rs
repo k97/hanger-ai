@@ -424,3 +424,23 @@ async fn a_load_id_that_is_not_one_touches_no_file() {
     assert_eq!(bytes(&bench, ".codex/config.toml"), codex);
     assert_eq!(on_disk(&bench.loads).len(), 1);
 }
+
+#[tokio::test]
+async fn a_load_whose_record_cannot_be_written_still_reports_what_landed() {
+    let bench = bench();
+    write_profile(&bench, "Mixed", mixed_profile());
+    // A loads folder whose parent is a file: the switches can land, the record cannot be written.
+    let blocker = bench.places.home.parent().unwrap().join("not-a-folder");
+    fs::write(&blocker, "").unwrap();
+    let loads = blocker.join("profile-loads");
+
+    let load = profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &loads, "Mixed", false, |_| None).await.unwrap();
+    assert_eq!(load.load_id, None);
+    let engines: Vec<&str> = load.landed.iter().map(|l| l.engine_id.as_str()).collect();
+    assert_eq!(engines, ["codex", "gemini", "antigravity"]);
+    assert_eq!(load.failed, None);
+    assert_eq!(
+        (state_of(&bench.places, "codex", "alpha"), state_of(&bench.places, "gemini", "gamma"), state_of(&bench.places, "antigravity", "delta")),
+        (Some(ItemState::Off), Some(ItemState::On), Some(ItemState::Off))
+    );
+}
