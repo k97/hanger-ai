@@ -516,3 +516,16 @@ Ruled by track Q's controller under the standing order, 2026-11-28: every string
 ### N: Addendum, a proposal that couldn't be saved (2026-11-28)
 
 New refusal `Refusal::NotSaved`, code `not_saved`, for a failed write of the proposal file (it was `unreadable`, untrue of a write): "Hanger couldn't save the proposal, so nothing was filed. Try again in a moment." Also P1's section addendum in `docs/plans/2026-11-28-naming-round.md`.
+
+## Answers (Gate G3)
+
+Ruled 2026-11-28 by track Q's controller under Karthik's standing order; the orchestrator named option A. No options were rendered: the controller may not start the app, and the standing order covers the layout choice. Cost if wrong: Task 6's components are restyled or moved; the IPC, the hook and the copy module stay.
+
+- **Pick: option A, research's.** A pill variant in the `SwitchNotice` band, in every view, reading Gate N's pill line with **Review**. Review opens the item's own inspector (`McpServerDetail` for a server, `AssetDetail` for a skill going off, `KeptSkillDetail` for a kept skill coming back on) with the band at the top: the head line, the change, **Approve** and **Decline**. ⌘K gains **Review waiting changes** in `SearchPalette`'s Switch group while `count > 0`. Approving goes down the existing switch path, so the same pill then carries Undo (`undo_mcp_proposal`).
+- **Why A:** the person decides with the item's per-engine switches and costs in view (research §4, pick 1); a proposal is a request, not a finding, so it stays out of Needs review; no blocking dialog (`invariants.md`).
+- **Fallback, ruled here:** when Review can't find the item in the current inventory (not scanned yet, or gone), the band opens in the notice region under the pill instead, with the same content. A change is never unreviewable.
+- **More than one waiting:** the pill shows Gate N's count line and Review opens the oldest; the band lists the rest below it, each with its own Approve and Decline, oldest first, at most five (`MAX_WAITING`).
+- **Component files this implies:** `src/components/ProposalPill.tsx` (the pill variant), `src/components/ProposalBand.tsx` (the band), `src/utils/proposalCopy.ts` (Gate N's surface strings, keyed by `Change` type and failure code, exhaustive `Record`s like `switchCopy.ts`), each with a test, and a Design system specimen for each component.
+- **T23 does not apply:** nothing in `Preview` is model-written. Names come from config and frontmatter through `public_name`, and `asked_by` from a fixed table.
+- **Reconciliation reported:** the Claude Code preview shows the literal `claude mcp …` argv and never the kept entry (Task 4's markers test).
+- **One more string, added under the same order:** a decision that returns `not_saved` (the switch ran but Hanger couldn't record it) reads: "Hanger made the change but couldn't record it, so there's no Undo here. Switch it back from its own row." It shows as a done notice without Undo, not as a failure.
