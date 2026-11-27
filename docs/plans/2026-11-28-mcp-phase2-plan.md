@@ -512,3 +512,7 @@ The working names stand: they follow the existing verb_noun shape (`list_engines
 ### N: Answers (Gate N)
 
 Ruled by track Q's controller under the standing order, 2026-11-28: every string above, as written. Why: each is literally true of the plan's code, uses the app's nouns, and keeps the signed-off 2026-11-27 voice. Cost if wrong: string edits in `strings.rs`, `docs/mcp-server.md` and the surface's copy module; no interface, wire code or tool name moves except by Karthik's word, since sibling plans extend the tool names. Karthik may overrule any line; the plan's code takes his answer verbatim.
+
+### N: Addendum, a proposal that couldn't be saved (2026-11-28)
+
+New refusal `Refusal::NotSaved`, code `not_saved`, for a failed write of the proposal file (it was `unreadable`, untrue of a write): "Hanger couldn't save the proposal, so nothing was filed. Try again in a moment." Also P1's section addendum in `docs/plans/2026-11-28-naming-round.md`.
