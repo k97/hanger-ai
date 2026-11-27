@@ -1757,7 +1757,7 @@ export default function App() {
 
   // One derivation feeds the rail badge, the review filter list and the pane,
   // so the three can never disagree about what needs a decision.
-  const review = deriveReviewIssues(inventory);
+  const review = deriveReviewIssues(inventory, engineStatus?.engines);
   /* The repository RepoPane is showing, bound once: it keys both the pane's
      own root and the issues filtered to it (`placeKey`, reviewIssues.ts). */
   const repoPaneRoot = selectedSidebarItem.split(":")[0];

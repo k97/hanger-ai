@@ -41,6 +41,8 @@ const LEGEND: { kind: IssueKind; of: keyof ReviewCounts; word: string; dot: stri
   { kind: "drifted", of: "drifted", word: "drifted", dot: "bg-state-warning" },
   { kind: "duplicate", of: "duplicate", word: "duplicated", dot: "border-2 border-line-2" },
   { kind: "parse", of: "parse", word: "won't parse", dot: "border-2 border-line-2 opacity-60" },
+  { kind: "signed_out", of: "signed_out", word: "signed out", dot: "bg-state-warning" },
+  { kind: "settings_unreadable", of: "settings_unreadable", word: "settings unreadable", dot: "bg-state-danger" },
 ];
 
 const PROBLEM_INK: Record<IssueKind, string> = {
@@ -48,6 +50,8 @@ const PROBLEM_INK: Record<IssueKind, string> = {
   drifted: "text-state-warning",
   duplicate: "text-ink-2",
   parse: "text-ink-2",
+  signed_out: "text-state-warning",
+  settings_unreadable: "text-state-danger",
 };
 
 function basename(path: string): string {
@@ -114,7 +118,7 @@ export default function NeedsReviewPane({
              had — problems in state colours, the neutral kinds as glass in
              two depths. */
           <GelMeter
-            label={`${counts.broken} broken, ${counts.drifted} drifted, ${counts.duplicate} duplicated, ${counts.parse} won't parse`}
+            label={`${counts.broken} broken, ${counts.drifted} drifted, ${counts.duplicate} duplicated, ${counts.parse} won't parse, ${counts.signed_out} signed out, ${counts.settings_unreadable} settings unreadable`}
             segments={LEGEND.map((entry) => ({
               key: entry.kind,
               value: counts[entry.of],
@@ -125,6 +129,10 @@ export default function NeedsReviewPane({
                   ? "bg-state-warning"
                   : entry.kind === "duplicate"
                   ? "bg-line-2"
+                  : entry.kind === "signed_out"
+                  ? "bg-state-warning"
+                  : entry.kind === "settings_unreadable"
+                  ? "bg-state-danger"
                   : "bg-line",
             }))}
           />

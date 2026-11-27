@@ -5,6 +5,8 @@ import NeedsReviewPane from "../components/NeedsReviewPane";
 import ReviewInspector from "../components/ReviewInspector";
 import { deriveReviewIssues } from "../utils/reviewIssues";
 import type { Inventory } from "../App";
+import type { EngineStatusReply } from "../types/engineStatus";
+import engineStatusReply from "./fixtures/engineStatusReply.json";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
   revealItemInDir: vi.fn(async () => {}),
@@ -123,7 +125,7 @@ describe("Needs review — repo-level and cross-repo in one list", () => {
     expect(screen.queryByText("agent-browser")).toBeNull();
   });
 
-  const clean = { broken: 0, drifted: 0, duplicate: 0, parse: 0, crossRepo: 0, total: 0 };
+  const clean = { broken: 0, drifted: 0, duplicate: 0, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 0 };
 
   it("says plainly when the machine is clean — after a scan has actually looked", () => {
     renderPane({ issues: [], counts: clean, scannedAt: new Date() });
@@ -280,5 +282,17 @@ describe("Review inspector — provenance", () => {
     expect(
       h2.compareDocumentPosition(kindLine) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+  });
+});
+
+describe("Needs review — engine findings", () => {
+  beforeEach(cleanup);
+
+  it("draws a signed-out engine under Global with its own legend entry", () => {
+    const { engines } = structuredClone(engineStatusReply) as EngineStatusReply;
+    const d = deriveReviewIssues(inventory, engines);
+    renderPane({ issues: d.issues, counts: d.counts });
+    expect(screen.getByText("Codex isn't signed in.")).toBeTruthy();
+    expect(screen.getByText("signed out")).toBeTruthy();
   });
 });

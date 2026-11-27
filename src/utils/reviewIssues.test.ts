@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import type { Inventory } from "../App";
 import type { IssueKind, ReviewDerivation, ReviewIssue } from "./reviewIssues";
+import type { EngineStatusReply } from "../types/engineStatus";
+import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
 import { deriveReviewIssues, issueSeverity, matchesIssueFilter, issuesForAsset } from "./reviewIssues";
 
 const EMPTY: Inventory = {
@@ -502,7 +504,7 @@ const findingsDerivation: ReviewDerivation = {
       copies: ["/repo-a/.mcp.json", "/repo-b/.mcp.json"],
     },
   ],
-  counts: { broken: 2, drifted: 1, duplicate: 1, parse: 0, crossRepo: 1, total: 4 },
+  counts: { broken: 2, drifted: 1, duplicate: 1, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 1, total: 4 },
   places: [],
 };
 
@@ -600,7 +602,7 @@ const serverFindingsDerivation: ReviewDerivation = {
       copies: ["~/.claude.json", "/repo-y/.mcp.json"],
     },
   ],
-  counts: { broken: 1, drifted: 0, duplicate: 2, parse: 0, crossRepo: 2, total: 3 },
+  counts: { broken: 1, drifted: 0, duplicate: 2, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 2, total: 3 },
   places: [],
 };
 
@@ -664,7 +666,7 @@ const suffixDerivation: ReviewDerivation = {
       crossRepo: false,
     },
   ],
-  counts: { broken: 1, drifted: 0, duplicate: 0, parse: 0, crossRepo: 0, total: 1 },
+  counts: { broken: 1, drifted: 0, duplicate: 0, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 1 },
   places: [],
 };
 
@@ -717,5 +719,71 @@ describe("issueSeverity — one rule, all four kinds", () => {
     expect(issueSeverity(of("parse"))).toBe("danger");
     expect(issueSeverity(of("drifted"))).toBe("warning");
     expect(issueSeverity(of("duplicate"))).toBe("warning");
+  });
+});
+
+describe("deriveReviewIssues — engine status", () => {
+  const reply = () => structuredClone(engineStatusReply) as EngineStatusReply;
+  const codex = (r: EngineStatusReply) => r.engines.find((e) => e.engine_id === "codex")!;
+
+  it("makes one signed_out finding of an installed engine the CLI says is signed out", () => {
+    const r = reply();
+    const { issues, counts } = deriveReviewIssues(EMPTY, r.engines);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      id: "Engines:signed_out:codex",
+      name: "Codex",
+      category: "Engines",
+      kind: "signed_out",
+      problem: "Codex isn't signed in.",
+      whereLabel: "Global",
+      whereKeys: ["global"],
+      crossRepo: false,
+    });
+    expect(counts.signed_out).toBe(1);
+    expect(counts.total).toBe(1);
+  });
+
+  it("makes one settings_unreadable finding of each unreadable settings file", () => {
+    const r = reply();
+    codex(r).auth = { state: "signed_in", method: null };
+    codex(r).settings = [
+      { path: "/Users/someone/.codex/config.toml", health: "unreadable", modified_ms: null },
+      { path: "/Users/someone/.codex/other.toml", health: "unreadable", modified_ms: null },
+    ];
+    const { issues, counts } = deriveReviewIssues(EMPTY, r.engines);
+    expect(issues.map((i) => i.id).sort()).toEqual([
+      "Engines:settings_unreadable:/Users/someone/.codex/config.toml",
+      "Engines:settings_unreadable:/Users/someone/.codex/other.toml",
+    ]);
+    expect(issues[0]).toMatchObject({
+      kind: "settings_unreadable",
+      problem: "Hanger can't open this settings file.",
+      path: expect.stringContaining("/.codex/"),
+    });
+    expect(counts.settings_unreadable).toBe(2);
+    expect(counts.total).toBe(2);
+  });
+
+  it("makes nothing of an update, an unreported sign-in, a missing file or a CLI that is not installed", () => {
+    const r = reply();
+    codex(r).auth = { state: "not_reported" }; // update_available stays true
+    for (const e of r.engines) {
+      if (e.engine_id !== "codex") e.auth = { state: "signed_out" }; // not installed
+    }
+    expect(codex(r).update_available).toBe(true);
+    expect(codex(r).settings[0].health).toBe("missing");
+    expect(deriveReviewIssues(EMPTY, r.engines).issues).toEqual([]);
+  });
+
+  it("counts engine findings in the total beside the inventory's", () => {
+    const inv = { ...EMPTY, skills: [skill({ path: "/p/x", link_state: "broken" } as never)] };
+    const base = deriveReviewIssues(inv).counts.total;
+    expect(deriveReviewIssues(inv, reply().engines).counts.total).toBe(base + 1);
+  });
+
+  it("answers as it did without engines when none are passed", () => {
+    expect(deriveReviewIssues(EMPTY, null)).toEqual(deriveReviewIssues(EMPTY));
+    expect(deriveReviewIssues(EMPTY, undefined)).toEqual(deriveReviewIssues(EMPTY));
   });
 });

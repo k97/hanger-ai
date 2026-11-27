@@ -1,6 +1,7 @@
 import { scopeRoot, type Scope } from "./scopeAccess";
 import { registrationKey } from "./mcpRegistration";
 import type { Inventory } from "../App";
+import type { EngineStatus } from "../types/engineStatus";
 
 /**
  * Needs review — every unresolved decision on the machine.
@@ -21,9 +22,12 @@ import type { Inventory } from "../App";
  * derived groupings of flagged assets, not totals.
  */
 
-export type IssueKind = "broken" | "drifted" | "duplicate" | "parse";
+export type IssueKind =
+  | "broken" | "drifted" | "duplicate" | "parse"
+  // Engine status (T19): an engine, not an asset, has the problem.
+  | "signed_out" | "settings_unreadable";
 
-export type IssueCategory = "Skills" | "Tools" | "Rules" | "Subagents";
+export type IssueCategory = "Skills" | "Tools" | "Rules" | "Subagents" | "Engines";
 
 export interface ReviewIssue {
   /** Stable across renders: category, kind and the path (or name) it concerns. */
@@ -55,6 +59,8 @@ export interface ReviewCounts {
   drifted: number;
   duplicate: number;
   parse: number;
+  signed_out: number;
+  settings_unreadable: number;
   crossRepo: number;
   total: number;
 }
@@ -102,6 +108,8 @@ const SEVERITY: Record<IssueKind, number> = {
   drifted: 1,
   parse: 2,
   duplicate: 3,
+  signed_out: 4,
+  settings_unreadable: 5,
 };
 
 function basename(path: string): string {
@@ -185,7 +193,7 @@ function candidates(inventory: Inventory): Candidate[] {
 }
 
 /** A fault belongs to one asset. Duplication is a relationship, never a fault. */
-type Fault = Exclude<IssueKind, "duplicate">;
+type Fault = Exclude<IssueKind, "duplicate" | "signed_out" | "settings_unreadable">;
 
 /** The single-asset problem, if this asset has one. */
 function faultOf(candidate: Candidate): Fault | null {
@@ -223,13 +231,17 @@ function spanLabel(keys: string[]): string {
  * touches. Places come from the issues themselves — a repository with nothing
  * wrong in it does not appear, because there is nothing there to review.
  */
-export function deriveReviewIssues(inventory: Inventory | null): ReviewDerivation {
+export function deriveReviewIssues(
+  inventory: Inventory | null,
+  engines?: EngineStatus[] | null
+): ReviewDerivation {
   const counts: ReviewCounts = {
-    broken: 0, drifted: 0, duplicate: 0, parse: 0, crossRepo: 0, total: 0,
+    broken: 0, drifted: 0, duplicate: 0, parse: 0,
+    signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 0,
   };
-  if (!inventory) return { issues: [], counts, places: [] };
+  if (!inventory && !engines) return { issues: [], counts, places: [] };
 
-  const all = candidates(inventory);
+  const all = inventory ? candidates(inventory) : [];
 
   // Every link that shares a source, so a broken one can name what else it
   // affects. This is the fan-out the user asked to see.
@@ -332,6 +344,34 @@ export function deriveReviewIssues(inventory: Inventory | null): ReviewDerivatio
     });
   }
 
+  // Only an installed engine has a CLI to be signed out of or a file Hanger
+  // was asked to open. Machine-level, so Global, never a repository.
+  for (const engine of engines ?? []) {
+    if (!engine.installed) continue;
+    const base = { category: "Engines" as const, whereLabel: "Global", whereKeys: ["global"], crossRepo: false };
+    if (engine.auth.state === "signed_out") {
+      issues.push({
+        ...base,
+        id: `Engines:signed_out:${engine.engine_id}`,
+        name: engine.engine_name,
+        kind: "signed_out",
+        problem: `${engine.engine_name} isn't signed in.`,
+        path: engine.settings[0]?.path ?? "",
+      });
+    }
+    for (const file of engine.settings) {
+      if (file.health !== "unreadable") continue;
+      issues.push({
+        ...base,
+        id: `Engines:settings_unreadable:${file.path}`,
+        name: engine.engine_name,
+        kind: "settings_unreadable",
+        problem: "Hanger can't open this settings file.",
+        path: file.path,
+      });
+    }
+  }
+
   issues.sort((a, b) => {
     const bySeverity = SEVERITY[a.kind] - SEVERITY[b.kind];
     return bySeverity !== 0 ? bySeverity : a.name.localeCompare(b.name);
@@ -411,7 +451,7 @@ export type AssetIdentity =
  *  dot for a single issue reads it from here, so two surfaces cannot paint
  *  the same issue two colours (final review, 2026-08-28, Important 1). */
 export function issueSeverity(issue: ReviewIssue): "warning" | "danger" {
-  return issue.kind === "broken" || issue.kind === "parse" ? "danger" : "warning";
+  return issue.kind === "broken" || issue.kind === "parse" || issue.kind === "settings_unreadable" ? "danger" : "warning";
 }
 
 export function issuesForAsset(

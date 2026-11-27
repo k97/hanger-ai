@@ -18,6 +18,8 @@ const EYEBROW: Record<IssueKind, string> = {
   drifted: "Drifted copy",
   duplicate: "Duplicate",
   parse: "Won't parse",
+  signed_out: "Signed out",
+  settings_unreadable: "Settings unreadable",
 };
 
 const STATE_LINE: Record<IssueKind, string> = {
@@ -25,6 +27,8 @@ const STATE_LINE: Record<IssueKind, string> = {
   drifted: "The copy no longer matches the source it came from",
   duplicate: "The same asset exists in more than one place",
   parse: "The front matter could not be read",
+  signed_out: "The engine's CLI reports no signed-in account",
+  settings_unreadable: "The settings file exists but could not be opened",
 };
 
 const STATE_INK: Record<IssueKind, string> = {
@@ -32,6 +36,8 @@ const STATE_INK: Record<IssueKind, string> = {
   drifted: "text-state-warning",
   duplicate: "text-ink-2",
   parse: "text-ink-2",
+  signed_out: "text-state-warning",
+  settings_unreadable: "text-state-danger",
 };
 
 const btnClass =
