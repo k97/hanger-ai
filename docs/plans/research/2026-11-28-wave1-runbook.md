@@ -1,0 +1,91 @@
+# Wave 1 runbook: pacing, and recovering from a usage limit, sleep or restart
+
+This runbook is for the session that orchestrates wave 1. A fresh session,
+after a restart or a context compaction, reads this first and then each
+track's ledger. It is not a plan: the eight plans and the wave 1 track brief
+(`2026-11-28-wave1-track-brief.md`) are.
+
+## The tracks
+
+| Track | Plan | Worktree | Branch |
+|---|---|---|---|
+| Q | P1 MCP phase 2 | `~/.config/superpowers/worktrees/hanger-ai/w1-mcp-phase2` | `feat/w1-mcp-phase2` |
+| W | P2 per-project (head of the shared switch-code chain) | `…/w1-slice2` | `feat/w1-slice2` |
+| S | P7 engine status | `…/w1-t19` | `feat/w1-t19` |
+| K | P5a and P5b (`gh skill`, skill budget) | `…/w1-slice5` | `feat/w1-slice5` |
+| R | P4 Recent changes and profiles | `…/w1-slice4` | `feat/w1-slice4` |
+| F | P3 Part A (Registry client, detectors) | `…/w1-slice3a` | `feat/w1-slice3a` |
+
+Every worktree has a `node_modules` symlink to the main checkout. The ledger
+for each track is at `<worktree>/.superpowers/sdd/<plan>/progress.md`. The
+ledger and `git log` are the truth, never the orchestrator's memory.
+
+## Pacing, to stay clear of the usage limit
+
+- **Start three tracks, not six:** W, Q and S. They hold the most other work
+  behind them. Then start K, R and F as the first three reach a gate or
+  finish. Never more than four run at once.
+- **Model tiers, per the skill:** a cheap or mid model for implementers whose
+  task text carries the full code; a mid model for most reviews; the top
+  model only for the final whole-branch review and fix-loop escalation.
+- **A controller returns a checkpoint every two completed tasks.** That's
+  the orchestrator's moment to look at pace and either resume it or hold it.
+- **Nothing launches when a limit warning is near.** That covers any
+  `rate_limit` or 429 notice, or Karthik saying usage is high.
+
+## When the usage limit hits
+
+What it looks like: agents end with `failed: … hit your … limit · resets
+<time>`, usually several at once.
+
+1. **Stop dispatching.** Don't resend anything to a failed agent until the
+   reset.
+2. **Record the reset time** in this file's log, below.
+3. **Schedule the resume:** a background `sleep` until five minutes after the
+   reset, at most 7,000 seconds per command and chained if it's longer. Its
+   completion wakes the orchestrator.
+4. **At the resume, for each stopped track:**
+   1. `git -C <worktree> status --short` and `git -C <worktree> log --oneline -3`;
+   2. read the ledger's last line;
+   3. if a task was mid-flight with uncommitted edits, tell the controller
+      when resuming it to read the ledger and `git diff`, then finish that
+      task, or redo it by **inverse edit**;
+   4. **never `git checkout --` or `reset`**;
+   5. resume through `SendMessage`, because transcripts survive.
+5. **Restart in the pacing order above,** not all at once.
+
+## When the Mac sleeps, or Orca restarts
+
+What it looks like: on wake, agents report network errors (`ENOTFOUND`) or
+"stopped: didn't finish before the previous session ended". A background
+`sleep` pauses during system sleep, so the timer runs late; it doesn't fire
+early.
+
+1. **Check that the Mac is awake and online:** `pmset -g assertions` and a
+   `git fetch -q origin`.
+2. **For each track,** do step 4 of the usage-limit procedure.
+3. **Check whether anyone is still waiting:** a background sleep stops on a
+   restart, so re-create any pending wait.
+4. **Check that no peer moved `main` underneath:** `git log --oneline -5`. A
+   worktree branch picks up `main` only at merge time, so nothing to do
+   until then.
+
+## Merging (the orchestrator only)
+
+- One merge at a time, from the main checkout, with `git -C
+  /Users/karthik/Work/Labs/hanger-ai merge` and no fast-forward forcing.
+- **Message the peer session (`ListAgents`) before each merge lands.**
+- Run the four gates on the merged tree, each in its own call.
+- `stage-gate --dev` runs before the merge, and `--release` after a wave.
+- **No push, tag or release without Karthik's word.**
+
+## Gate calls (standing order, 2026-11-28)
+
+Make the call from the vision and the rulings. Record it in the ledger and in
+`2026-11-28-naming-round.md` or a decisions file. A destructive or
+irreversible step still stops for Karthik.
+
+## Log
+
+- 2026-11-28 02:37: runbook written. Karthik reported usage at 96%, with the reset about 3 hours
+  away; the timer was reset to start wave 1 at 04:23.

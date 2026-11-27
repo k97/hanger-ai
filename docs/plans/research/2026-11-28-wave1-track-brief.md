@@ -65,6 +65,13 @@ and resumes you with his answer.
   commit and after your last.
 - **Don't push. Don't merge into `main`.** The orchestrator merges.
 
+## Pacing and interruptions
+
+- **Return a checkpoint after every two completed tasks**, even with no gate reached. The orchestrator resumes you or holds you, to pace usage.
+- **If a subagent fails with a usage limit or a network error,** stop dispatching. Write the reset time and the state of the task in flight into the ledger, then return.
+- **On resume, trust the ledger and `git log`.** Read `git diff` for a task left mid-flight, and finish it or redo it by inverse edit. Never `git checkout --` or `reset`.
+- The recovery runbook is `docs/plans/research/2026-11-28-wave1-runbook.md`.
+
 ## Return contract
 
 Return a short checkpoint, under 300 words:
