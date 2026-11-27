@@ -1058,3 +1058,22 @@ is covered only by tests. To close it:
 
 **Done when:** the run's artefacts are under `docs/evidence/` and the P2
 plan's pending step is ticked.
+
+## T29 — Repository view: two rows that look the same, and tooltips that cover a row
+
+Found by P2's Task 9 capture on 2026-11-28 (evidence under
+`docs/evidence/2026-11-28-slice2/task9-capture.md`, local).
+
+- **Duplicate-looking rows.** `spades-audio · Claude Code` shows twice in the
+  Global MCP servers group. One row comes from `~/.claude.json`, which Hanger
+  can switch; the other comes from `~/.claude/mcp.json`, which is read-only.
+  Nothing on either row says which file it is.
+- **Tooltips cover the next row.** The long reason tooltips are wider than
+  the list, clamp to the window's right edge, and hide the next row's state
+  word while they're open.
+- **Unconfirmed: the Global group's tick.** On the MCP servers tab, where it
+  is the only group, it draws no tick. That's probably intended, but nobody
+  has checked it against `GroupTicks`' rule.
+
+**Done when:** each duplicate row names where it comes from, the tooltips
+fit or sit clear of the next row, and both are confirmed in a running build.
