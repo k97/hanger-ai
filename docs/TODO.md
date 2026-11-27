@@ -1042,3 +1042,19 @@ Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.
 clicking during a re-render, and the inspector stays open. A new pill
 replaces the old notice or sits clear of it. Both are confirmed in a running
 build.
+
+## T28 — Gemini CLI's per-project write, seen working live
+
+P2 shipped with this gap accepted in writing (decisions round 46, 2026-11-28).
+Hanger's refusal in an untrusted folder was seen live, and the write itself
+is covered only by tests. To close it:
+
+1. Trust one folder in Gemini CLI yourself, since Hanger never writes trust:
+   `cd ~/Documents/Codex/2026-08-05/ih && gemini`, choose "Trust folder",
+   then quit.
+2. In Hanger, switch a Gemini server off in that repository.
+3. Check that `gemini mcp list` there reads it as blocked.
+4. Undo, and check the file is back byte for byte.
+
+**Done when:** the run's artefacts are under `docs/evidence/` and the P2
+plan's pending step is ticked.
