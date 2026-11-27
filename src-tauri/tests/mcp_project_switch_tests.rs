@@ -950,6 +950,31 @@ async fn a_project_that_is_the_home_folder_never_writes_gemini_settings() {
 }
 
 #[tokio::test]
+async fn gemini_back_on_removes_only_hanger_s_name() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    write(&gemini_file(&s), "{\"ui\": {\"theme\": \"x\"}, \"mcp\": {\"excluded\": [\"gamma\"]}}");
+    gemini_off(&s, &p, "beta").await.expect("off");
+    assert_eq!(excluded_in(&gemini_file(&s))["mcp"]["excluded"], json!(["gamma", "beta"]));
+    let reply = gemini_set(&s, &p, "beta", true).await.expect("back on");
+    let after = excluded_in(&gemini_file(&s));
+    assert_eq!(after, json!({"ui": {"theme": "x"}, "mcp": {"excluded": ["gamma"]}}));
+    assert_eq!(item(&reply.context, "beta").state, ItemState::On);
+    assert!(reply.receipt_id.is_some());
+}
+
+#[tokio::test]
+async fn gemini_back_on_in_a_file_hanger_created_leaves_an_empty_object() {
+    let s = gemini_stage(true);
+    let p = project(&s, 0);
+    gemini_off(&s, &p, "beta").await.expect("off");
+    let reply = gemini_set(&s, &p, "beta", true).await.expect("back on");
+    // A pure editor cannot tell Hanger's file from the user's `{}`, so the file stays.
+    assert_eq!(fs::read_to_string(gemini_file(&s)).unwrap(), "{}");
+    assert_eq!(item(&reply.context, "beta").state, ItemState::On);
+}
+
+#[tokio::test]
 async fn gemini_on_with_no_project_file_writes_nothing() {
     let s = gemini_stage(true);
     let p = project(&s, 0);
