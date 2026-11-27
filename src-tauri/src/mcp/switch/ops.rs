@@ -41,8 +41,9 @@
 //!
 //! A project context is built only for a `project::KnownProject`, which exists
 //! only for a root Hanger already holds. The folder discovery reads is that
-//! root's real path, and nothing the webview sends names a file. It is read
-//! only: no switch takes a project yet.
+//! root's real path, and nothing the webview sends names a file. A switch in a
+//! project is one engine's `registry::PROJECT_SWITCHES` row; Claude Code's
+//! edits one list in `~/.claude.json`.
 //!
 //! # What a switch does
 //!
@@ -55,6 +56,8 @@
 //!   `apply::safe_replace`. The file is made if it is not there.
 //! - Claude Code: `vendor::claude_off`, or `vendor::claude_on` for a kept
 //!   server. A declared server asked to be on is on already.
+//! - Claude Code, in one project: `apply::set_member` puts the server's name
+//!   in, or takes it out of, `projects[<real path>].disabledMcpServers`.
 //!
 //! A switch that would change nothing writes nothing and has no receipt.
 //!
@@ -64,8 +67,8 @@
 //!
 //! - `file:<uuid>`: an `apply::Receipt`. Undo is `apply::undo`, allowed only
 //!   for a file this engine's own switch writes: a config file it declares a
-//!   flag-switched server in, or Gemini CLI's state file. The Undo has a
-//!   receipt of its own.
+//!   flag-switched server in, Gemini CLI's state file, or `~/.claude.json` for
+//!   Claude Code's per-project list. The Undo has a receipt of its own.
 //! - `kept:<uuid>`: a server `vendor` is keeping. Undo switches it back on.
 //! - `restored:<name>`: a kept server that was switched back on. Undo
 //!   switches the user-scope server of that name off again, by the same path
@@ -109,8 +112,11 @@ use crate::mcp::dialect::strip_jsonc;
 use crate::mcp::discover::{
     discover_machine_at, discover_repo, discover_repo_ancestors, engine_display_name, DiscoveryResult, Registration,
 };
-use crate::mcp::registry::{host_by_id, switch_for, Dialect, ScopeTier, SwitchKind, SWITCHES};
-use crate::mcp::switch::apply::{self, ApplyError, Format};
+use crate::mcp::registry::{
+    host_by_id, project_switch_for, switch_for, Dialect, ProjectSwitchKind, ScopeTier, SwitchKind, PROJECT_SWITCHES,
+    SWITCHES,
+};
+use crate::mcp::switch::apply::{self, ApplyError, Format, KeyEdit};
 use crate::mcp::switch::context::{
     self, is_askable, ContextItem, EngineContext, ItemState, Measured, ProjectSeen,
 };
@@ -633,9 +639,7 @@ where
     undo_at(places, cli, engine_id, None, receipt_id, probe_of).await
 }
 
-/// `undo_for`, with the reply's context the project's when there is one. The
-/// files a project's switch writes join `written_for`'s set when an engine
-/// gets a project-switch row; none does yet, so it adds nothing today.
+/// `undo_for`, with the reply's context the project's when there is one.
 pub async fn undo_at<P>(
     places: &SwitchPlaces,
     cli: &ClaudeCli,
@@ -911,13 +915,13 @@ async fn switch(
             SwitchFailure::NotFound
         });
     }
-    if items.iter().any(|item| item.read_only.is_some()) {
-        return Err(SwitchFailure::ReadOnly);
+    // A User and a Local server of one name share a key, and the list is by
+    // name, so the User item is the one to judge and to switch.
+    let mut judged: Vec<&&ContextItem> = items.iter().filter(|item| item.tier != "local").collect();
+    if judged.is_empty() {
+        judged = items.iter().collect();
     }
-    // No engine has a project-switch row yet (`registry::PROJECT_SWITCHES`),
-    // so an item that passed the checks above still has no writer: each
-    // engine's writer arm lands with its row.
-    if matches!(target, Target::InProject { .. }) {
+    if judged.iter().any(|item| item.read_only.is_some()) {
         return Err(SwitchFailure::ReadOnly);
     }
 
@@ -935,10 +939,37 @@ async fn switch(
 
     // The registration behind the item. Its path is discovery's own.
     let reg = declared(&seen, engine_id).find(|reg| key_of(reg) == key).ok_or(SwitchFailure::NotFound)?;
-    let kind = kind_of(reg).ok_or(SwitchFailure::ReadOnly)?;
     let name = reg.server.name.as_str();
-    // For the receipt: ids, never anything from the file.
-    let what = format!("{engine_id} · {name} · {}", if enabled { "on" } else { "off" });
+    // For the receipt: ids, never anything from the file, the project's path
+    // included.
+    let what = format!(
+        "{engine_id} · {name} · {}{}",
+        if enabled { "on" } else { "off" },
+        if matches!(target, Target::InProject { .. }) { " · in project" } else { "" }
+    );
+
+    if let Target::InProject { project, .. } = target {
+        let row = project_switch_for(reg.host_id, reg.tier).ok_or(SwitchFailure::ReadOnly)?;
+        return match row.kind {
+            ProjectSwitchKind::ClaudeProjectList => {
+                let edit = KeyEdit {
+                    key_path: vec![
+                        "projects".to_string(),
+                        project.real_path().to_string_lossy().into_owned(),
+                        "disabledMcpServers".to_string(),
+                    ],
+                    member: name.to_string(),
+                    present: !enabled,
+                };
+                let written =
+                    apply::set_member_with(Path::new(&reg.config_path), &edit, &places.backups, &what, seams.before_write)?;
+                Ok(written.map(|written| format!("{FILE}{}", written.receipt.id)))
+            }
+            // Their writers land with their rows.
+            ProjectSwitchKind::CodexProjectFile | ProjectSwitchKind::GeminiProjectExcluded => Err(SwitchFailure::ReadOnly),
+        };
+    }
+    let kind = kind_of(reg).ok_or(SwitchFailure::ReadOnly)?;
 
     match kind {
         SwitchKind::EnabledKey | SwitchKind::DisabledKey => {
@@ -1010,8 +1041,8 @@ fn undo_file(places: &SwitchPlaces, engine_id: &str, id: &str) -> Result<String,
 
 /// The files a switch of this engine's writes, with links resolved as a
 /// receipt records them: each config file it declares a flag-switched server
-/// in, and Gemini CLI's state file for the engine switched through it.
-/// `.claude.json` is never one of them.
+/// in, Gemini CLI's state file for the engine switched through it, and
+/// `.claude.json` for Claude Code, whose per-project list is edited there.
 fn written_for(places: &SwitchPlaces, seen: &Seen, engine_id: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = declared(seen, engine_id)
         .filter(|reg| matches!(kind_of(reg), Some(SwitchKind::EnabledKey | SwitchKind::DisabledKey)))
@@ -1020,7 +1051,14 @@ fn written_for(places: &SwitchPlaces, seen: &Seen, engine_id: &str) -> Vec<PathB
     if context::is_switched_by(engine_id, SwitchKind::GeminiEnablementFile) {
         files.push(real_path(&gemini_state_file(&places.home)));
     }
+    if project_switch_in(engine_id, ProjectSwitchKind::ClaudeProjectList) {
+        files.push(real_path(&engine_base(&places.home, CLAUDE_CONFIG)));
+    }
     files
+}
+
+fn project_switch_in(engine_id: &str, kind: ProjectSwitchKind) -> bool {
+    PROJECT_SWITCHES.iter().any(|row| row.host_id == engine_id && row.kind == kind)
 }
 
 /// A path with its links resolved. A file that is not there (a state file an

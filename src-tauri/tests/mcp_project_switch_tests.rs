@@ -1,5 +1,5 @@
 //! An engine's MCP servers as one linked repository sees them: the project
-//! context. Read-only; nothing here writes a config file.
+//! context, and Claude Code's switch in one project.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -115,8 +115,8 @@ async fn engines_with_no_project_switch_say_so() {
     let claude = ops::context_in(&s.places, "claude-code", &p, |_| None).await;
     assert_eq!(item(&cursor, "c").read_only, Some(ReadOnlyReason::NoPerProjectSwitch));
     assert_eq!(item(&agy, "g").read_only, Some(ReadOnlyReason::NoPerProjectSwitch));
-    // No PROJECT_SWITCHES row yet, so Claude Code's own items say the same.
-    assert_eq!(item(&claude, "alpha").read_only, Some(ReadOnlyReason::NoPerProjectSwitch));
+    // Claude Code has a row, and the fixture's project has an entry to edit.
+    assert_eq!(item(&claude, "alpha").read_only, None);
 }
 
 #[tokio::test]
@@ -150,9 +150,9 @@ async fn a_rejected_mcp_json_server_reads_off_in_its_project() {
     let here = ops::context_in(&s.places, "claude-code", &project(&s, 0), |_| None).await;
     assert_eq!(item(&here, "m1").state, ItemState::On);
     assert_eq!(item(&here, "m2").state, ItemState::Off);
-    // Task 4's Claude row turns both into `PerProjectComesNext`.
+    // The Claude row covers the user tier only, so the machine's own reason stands.
     for name in ["m1", "m2"] {
-        assert_eq!(item(&here, name).read_only, Some(ReadOnlyReason::NoPerProjectSwitch));
+        assert_eq!(item(&here, name).read_only, Some(ReadOnlyReason::PerProjectComesNext));
     }
 }
 
@@ -256,8 +256,9 @@ async fn an_in_project_key_must_be_an_item_of_that_project_context() {
 
 #[tokio::test]
 async fn an_item_with_a_project_reason_is_refused_and_nothing_changes() {
+    // Repo 2 was never opened by Claude Code: `beta` carries `NotOpenedHereYet` there.
     let s = stage();
-    let p = project(&s, 0);
+    let p = project(&s, 1);
     let key = item(&ops::context_in(&s.places, "claude-code", &p, |_| None).await, "beta").key.clone();
     let before = (tree(&s.places.home), tree(&s.places.backups));
     let out = ops::set_enabled_at(&s.places, &no_cli(), "claude-code", Target::InProject { project: &p, key: &key }, false, |_| None).await;
@@ -318,6 +319,171 @@ async fn an_unknown_project_receipt_is_not_undoable() {
     let p = project(&s, 0);
     let out = ops::undo_at(&s.places, &no_cli(), "claude-code", Some(&p), "file:nope", |_| None).await;
     assert_eq!(out.unwrap_err(), SwitchFailure::NotUndoable);
+}
+
+// --- Claude Code's per-project switch ---------------------------------------
+
+/// A project entry that exists, with a list of another name and a counter Claude rewrites.
+fn opened() -> Stage {
+    stage_with(|real, _| json!({ real: {"numStartups": 3, "disabledMcpServers": ["gamma"]} }))
+}
+
+fn claude_json(s: &Stage) -> Value {
+    serde_json::from_str(&fs::read_to_string(s.places.home.join(".claude.json")).unwrap()).unwrap()
+}
+
+fn put_claude_json(s: &Stage, value: &Value) {
+    write(&s.places.home.join(".claude.json"), &value.to_string());
+}
+
+fn list_of(s: &Stage, value: &Value) -> Vec<String> {
+    value["projects"][s.real.to_str().unwrap()]["disabledMcpServers"]
+        .as_array()
+        .map(|a| a.iter().map(|n| n.as_str().unwrap().to_string()).collect())
+        .unwrap_or_default()
+}
+
+async fn key_in(s: &Stage, p: &KnownProject, name: &str) -> String {
+    item(&ops::context_in(&s.places, "claude-code", p, |_| None).await, name).key.clone()
+}
+
+async fn off_here(s: &Stage, p: &KnownProject, name: &str) -> Result<ops::SwitchReply, SwitchFailure> {
+    let key = key_in(s, p, name).await;
+    ops::set_enabled_at(&s.places, &no_cli(), "claude-code", Target::InProject { project: p, key: &key }, false, |_| None).await
+}
+
+#[tokio::test]
+async fn claude_off_in_this_repo_writes_one_list() {
+    let s = opened();
+    let p = project(&s, 0);
+    let before = claude_json(&s);
+    assert_eq!(item(&ops::context_in(&s.places, "claude-code", &p, |_| None).await, "beta").read_only, None);
+    let reply = off_here(&s, &p, "beta").await.expect("switched");
+    assert!(reply.receipt_id.as_deref().unwrap().starts_with("file:"));
+    assert!(reply.undoable);
+    assert_eq!(item(&reply.context, "beta").state, ItemState::Off);
+    let mut expected = before;
+    expected["projects"][s.real.to_str().unwrap()]["disabledMcpServers"] = json!(["gamma", "beta"]);
+    assert_eq!(claude_json(&s), expected);
+    assert_eq!(item(&ops::context_for(&s.places, "claude-code", |_| None), "beta").state, ItemState::On);
+    let whats: Vec<String> = tauri_app_lib::mcp::switch::apply::latest_receipts(&s.places.backups).into_iter().map(|r| r.what).collect();
+    assert_eq!(whats, ["claude-code · beta · off · in project"]);
+    // Already so: no receipt.
+    let again = off_here(&s, &p, "beta").await.expect("already off");
+    assert_eq!((again.receipt_id, again.undoable), (None, false));
+}
+
+#[tokio::test]
+async fn claude_never_opened_here_is_refused() {
+    let s = opened();
+    let p = project(&s, 1);
+    let ctx = ops::context_in(&s.places, "claude-code", &p, |_| None).await;
+    assert_eq!(item(&ctx, "beta").read_only, Some(ReadOnlyReason::NotOpenedHereYet));
+    let before = fs::read(s.places.home.join(".claude.json")).unwrap();
+    assert_eq!(off_here(&s, &p, "beta").await.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(fs::read(s.places.home.join(".claude.json")).unwrap(), before);
+}
+
+#[tokio::test]
+async fn claude_undo_survives_claudes_own_rewrites() {
+    let s = opened();
+    let p = project(&s, 0);
+    let receipt = off_here(&s, &p, "beta").await.unwrap().receipt_id.unwrap();
+    let mut now = claude_json(&s);
+    now["numStartups"] = json!(8);
+    now["projects"]["/elsewhere"] = json!({"allowedTools": []});
+    now["projects"][s.real.to_str().unwrap()]["numStartups"] = json!(9);
+    put_claude_json(&s, &now);
+    let undone = ops::undo_at(&s.places, &no_cli(), "claude-code", Some(&p), &receipt, |_| None).await.expect("undone");
+    let after = claude_json(&s);
+    assert_eq!(list_of(&s, &after), ["gamma"]);
+    assert_eq!((&after["numStartups"], &after["projects"]["/elsewhere"]), (&json!(8), &json!({"allowedTools": []})));
+    assert_eq!(after["projects"][s.real.to_str().unwrap()]["numStartups"], json!(9));
+    assert_eq!(item(&undone.context, "beta").state, ItemState::On);
+    let redo = ops::undo_at(&s.places, &no_cli(), "claude-code", Some(&p), &undone.receipt_id.unwrap(), |_| None).await.expect("redone");
+    assert_eq!(list_of(&s, &claude_json(&s)), ["gamma", "beta"]);
+    assert_eq!(item(&redo.context, "beta").state, ItemState::Off);
+}
+
+#[tokio::test]
+async fn a_claude_write_raced_by_claude_writes_nothing() {
+    let s = opened();
+    let p = project(&s, 0);
+    let key = key_in(&s, &p, "beta").await;
+    let racer = {
+        let mut v = claude_json(&s);
+        v["numStartups"] = json!(99);
+        v.to_string()
+    };
+    let path = s.places.home.join(".claude.json");
+    let hook = || fs::write(&path, &racer).unwrap();
+    let out = ops::set_enabled_at_with(
+        &s.places, &no_cli(), "claude-code", Target::InProject { project: &p, key: &key }, false, |_| None,
+        ops::Seams { before_write: &hook },
+    )
+    .await;
+    assert_eq!(out.unwrap_err(), SwitchFailure::ChangedSinceRead);
+    assert_eq!(fs::read_to_string(&path).unwrap(), racer);
+    assert!(tauri_app_lib::mcp::switch::apply::latest_receipts(&s.places.backups).is_empty());
+}
+
+#[tokio::test]
+async fn a_claude_key_receipt_undoes_with_no_project() {
+    let s = opened();
+    let p = project(&s, 0);
+    let receipt = off_here(&s, &p, "beta").await.unwrap().receipt_id.unwrap();
+    ops::undo_for(&s.places, &no_cli(), "claude-code", &receipt, |_| None).await.expect("undone");
+    assert_eq!(list_of(&s, &claude_json(&s)), ["gamma"]);
+}
+
+#[test]
+fn claude_with_no_claude_json_is_not_opened_here_yet() {
+    // A user-scope item is read from `.claude.json`, so none can exist without
+    // it: discover with the file, then read the lists from a path that is gone.
+    use tauri_app_lib::mcp::discover::discover_machine_at;
+    use tauri_app_lib::mcp::switch::context::{engine_context_in, ProjectSeen};
+    let s = opened();
+    let machine = discover_machine_at(&s.places.home, &s.places.system);
+    let none = tauri_app_lib::mcp::discover::DiscoveryResult::default();
+    let real = s.real.to_str().unwrap();
+    let read = |path: &str| fs::read_to_string(path).ok();
+    let context_of = |claude_json: &str| {
+        let project = ProjectSeen { real_path: real, discovered: &none, claude_json, trusted_by: &[], refused_files: &[] };
+        engine_context_in("claude-code", &machine, &project, &[], None, read, |_| None)
+    };
+    let gone = s._dir.path().join("gone.json");
+    let ctx = context_of(gone.to_str().unwrap());
+    assert_eq!(item(&ctx, "beta").read_only, Some(ReadOnlyReason::NotOpenedHereYet));
+    // A file that is there and does not parse is another finding.
+    let broken = s._dir.path().join("broken.json");
+    fs::write(&broken, "{not json").unwrap();
+    assert_eq!(item(&context_of(broken.to_str().unwrap()), "beta").read_only, Some(ReadOnlyReason::FileUnparseable));
+}
+
+#[tokio::test]
+async fn a_local_server_named_in_the_list_reads_off() {
+    let s = stage_with(|real, _| {
+        json!({ real: {"mcpServers": {"loc": {"command": "echo"}}, "disabledMcpServers": ["loc"]} })
+    });
+    let p = project(&s, 0);
+    let here = ops::context_in(&s.places, "claude-code", &p, |_| None).await;
+    let loc = item(&here, "loc");
+    assert_eq!((loc.tier.as_str(), loc.state), ("local", ItemState::Off));
+    assert_eq!(loc.read_only, Some(ReadOnlyReason::PerProjectComesNext));
+}
+
+#[tokio::test]
+async fn a_user_and_a_local_server_of_one_name_switch_through_the_user_one() {
+    let s = opened();
+    let real = s.real.to_str().unwrap().to_string();
+    let mut body = claude_json(&s);
+    body["mcpServers"]["loc"] = json!({"command": "echo"});
+    body["projects"][&real]["mcpServers"] = json!({"loc": {"command": "echo"}});
+    put_claude_json(&s, &body);
+    let p = project(&s, 0);
+    let reply = off_here(&s, &p, "loc").await.expect("the user item switches");
+    assert!(reply.receipt_id.is_some());
+    assert_eq!(list_of(&s, &claude_json(&s)), ["gamma", "loc"]);
 }
 
 // --- The two pure editors: Codex and Gemini project overrides --------------

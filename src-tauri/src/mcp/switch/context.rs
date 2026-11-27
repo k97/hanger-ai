@@ -51,6 +51,9 @@
 //! - `registry::PROJECT_SWITCHES` has no row for the host → `NoPerProjectSwitch`
 //! - the row does not cover the item's tier → the machine's own reason
 //! - the machine mechanism could not be read → `FileUnparseable`
+//! - the row covers the tier and Claude Code has no list for this repo (no
+//!   `.claude.json`, or no entry for it) → `NotOpenedHereYet`; a
+//!   `.claude.json` that does not parse → `FileUnparseable`
 //!
 //! Whether the item is on is worked out apart from that, from the mechanism
 //! alone (`told`), so an item with no switch still says what the engine was
@@ -85,6 +88,7 @@
 //!   each showing the cost, and one cost in the budget. If one of the two is
 //!   off, the budget still counts the launch once, for the one that is on.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -322,7 +326,7 @@ where
             machine_regs.iter().copied().filter(|reg| reg.tier != ScopeTier::Local).collect();
         ordered.extend(on_host(host_id, project.discovered));
         ordered.extend(machine_regs.iter().copied().filter(|reg| keyed_here(reg)));
-        let lists = ClaudeLists { real_path: project.real_path, path: project.claude_json, read_file: &read_file };
+        let lists = ClaudeLists::new(project.real_path, project.claude_json, &read_file);
         for reg in ordered {
             let (state, fault) = told(reg, gemini_state, &read_file);
             let (state, reason) = in_project(reg, state, fault, &lists);
@@ -355,45 +359,77 @@ where
     } else if project_switch_for(reg.host_id, reg.tier).is_none() {
         standing_reason(reg)
     } else {
-        // Each row's own checks (`NotOpenedHereYet`, `NeedsTrust`,
-        // `RepoFileTracked`) arrive with the row that needs them.
+        // `NotOpenedHereYet` comes from `lists`; `NeedsTrust` and
+        // `RepoFileTracked` arrive with the rows that need them.
         None
     };
     let (state, listed) = lists.state_of(reg);
     (state, standing.or(machine_fault).or(listed))
 }
 
-/// Claude Code's per-project lists in `~/.claude.json`, for one project.
+/// What `~/.claude.json` says about one project.
+enum Opened {
+    /// No file to read.
+    NoFile,
+    /// A file that does not parse.
+    Unparseable,
+    /// `None`: no entry for the project, so Claude Code has not opened it.
+    Entry(Option<Lists>),
+}
+
+/// The two lists of one project's entry that Hanger reads.
+struct Lists {
+    /// `disabledMcpServers`: by name, for user and local scope.
+    disabled: Vec<String>,
+    /// `disabledMcpjsonServers`: the `.mcp.json` servers the user rejected.
+    rejected: Vec<String>,
+}
+
+/// Claude Code's per-project lists in `~/.claude.json`, for one project. The
+/// file is read and parsed once, the first time an item needs it.
 struct ClaudeLists<'a, R> {
     real_path: &'a str,
     path: &'a str,
     read_file: &'a R,
+    opened: OnceCell<Opened>,
 }
 
-impl<R: Fn(&str) -> Option<String>> ClaudeLists<'_, R> {
-    /// A Claude Code server's state in this project, and `FileUnparseable`
-    /// where the file that holds the list cannot be read. Other engines, and
-    /// Claude Code's local-scope servers, are on here.
+impl<'a, R: Fn(&str) -> Option<String>> ClaudeLists<'a, R> {
+    fn new(real_path: &'a str, path: &'a str, read_file: &'a R) -> Self {
+        ClaudeLists { real_path, path, read_file, opened: OnceCell::new() }
+    }
+
+    fn open(&self) -> Opened {
+        // An unreadable file reads as absent: `read_file` cannot tell them apart.
+        let Some(body) = (self.read_file)(self.path) else { return Opened::NoFile };
+        let Ok(root) = serde_json::from_str::<serde_json::Value>(&strip_jsonc(&body)) else {
+            return Opened::Unparseable;
+        };
+        let names = |entry: &serde_json::Value, list: &str| -> Vec<String> {
+            let items = entry.get(list).and_then(|l| l.as_array());
+            items.into_iter().flatten().filter_map(|n| n.as_str().map(str::to_string)).collect()
+        };
+        let entry = root.pointer(&format!("/projects/{}", escape_pointer(self.real_path)));
+        Opened::Entry(entry.map(|e| Lists { disabled: names(e, "disabledMcpServers"), rejected: names(e, "disabledMcpjsonServers") }))
+    }
+
+    /// A Claude Code server's state in this project, and why the file that
+    /// holds the list gives no answer where it does not. Other engines are on
+    /// here. `disabledMcpServers` covers user and local scope alike; a
+    /// project's `.mcp.json` server is judged by its own rejected list.
     fn state_of(&self, reg: &Registration) -> (ItemState, Option<ReadOnlyReason>) {
-        let list = match reg.tier {
-            ScopeTier::User if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) => "disabledMcpServers",
-            ScopeTier::Project
-                if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) && reg.config_path.ends_with(".mcp.json") =>
-            {
-                "disabledMcpjsonServers"
-            }
+        let claude = is_switched_by(reg.host_id, SwitchKind::ClaudeCli);
+        let rejected = match reg.tier {
+            ScopeTier::User | ScopeTier::Local if claude => false,
+            ScopeTier::Project if claude && reg.config_path.ends_with(".mcp.json") => true,
             _ => return (ItemState::On, None),
         };
-        let entry = (self.read_file)(self.path)
-            .and_then(|body| serde_json::from_str::<serde_json::Value>(&strip_jsonc(&body)).ok())
-            .map(|root| root.pointer(&format!("/projects/{}", escape_pointer(self.real_path))).cloned());
-        match entry {
-            None => (ItemState::On, Some(ReadOnlyReason::FileUnparseable)),
-            Some(entry) => {
-                let off = entry
-                    .and_then(|e| e.get(list).and_then(|l| l.as_array()).cloned())
-                    .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(reg.server.name.as_str())));
-                (if off { ItemState::Off } else { ItemState::On }, None)
+        match self.opened.get_or_init(|| self.open()) {
+            Opened::NoFile | Opened::Entry(None) => (ItemState::On, Some(ReadOnlyReason::NotOpenedHereYet)),
+            Opened::Unparseable => (ItemState::On, Some(ReadOnlyReason::FileUnparseable)),
+            Opened::Entry(Some(lists)) => {
+                let names = if rejected { &lists.rejected } else { &lists.disabled };
+                (if names.contains(&reg.server.name) { ItemState::Off } else { ItemState::On }, None)
             }
         }
     }
