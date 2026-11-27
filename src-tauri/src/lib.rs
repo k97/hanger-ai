@@ -16,6 +16,7 @@ pub mod store_read;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
+pub mod vendor_cli;
 mod transactional;
 pub mod preferences;
 pub mod watcher;
