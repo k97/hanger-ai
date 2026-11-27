@@ -337,4 +337,6 @@ Every live check is verified by its artefact (the `jq` line, `mcp list` output, 
 - **A `.mcp.json` server Claude hasn't been asked about** (in neither approval list) reads `On`. Whether Claude loads it before approval is unmeasured.
 - **Per-project timing is not observed.** A project context's `applies` stays `None` until a run times the three per-project writes (P6 runs only the machine mechanisms).
 - **A key-level write keeps a whole copy of `~/.claude.json`** in the backups folder (P4's choice, for Undo safety). That file holds user-scope servers' `env` values and account data; the copies are never restored (Q9) and age out under P4's 30-day floor.
+- **Undo leaves an empty list behind.** Taking Hanger's name back out of `projects[<realpath>].disabledMcpServers` leaves `[]` where there was no key before (Task 4's live check, 2026-11-28). Claude Code treats `[]` as nothing disabled, and its own `/mcp` toggle writes the list the same way.
+- **The running-session check was headless.** Task 4's live check ran one `claude -p` session in the folder between the switch and the Undo, and the key survived; an interactive session that stays open across the switch was not tried.
 - **Codex and Gemini trust are read, never written** (rule 4), and Gemini's enforcement depends on its own folder-trust setting being on.
