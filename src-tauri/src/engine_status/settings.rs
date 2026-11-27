@@ -27,9 +27,15 @@ pub struct SettingsFile {
     pub modified_ms: Option<i64>,
 }
 
+/// Nothing at the path is `Missing`; a dangling symlink there is `Unreadable`
+/// (orchestrator ruling R-E, 2026-11-28: a broken link is a fault the user can fix).
 pub fn inspect(path: &Path) -> SettingsFile {
     let (health, modified_ms) = match std::fs::metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (SettingsHealth::Missing, None),
+        // `metadata` follows links, so a broken link also reads NotFound; a link
+        // is something the user put there, and fixing it is theirs to do.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(path).is_err() => {
+            (SettingsHealth::Missing, None)
+        }
         Err(_) => (SettingsHealth::Unreadable, None),
         Ok(m) if m.is_dir() || File::open(path).is_err() => (SettingsHealth::Unreadable, None),
         Ok(m) => {

@@ -270,3 +270,14 @@ fn antigravity_has_no_settings_file_until_one_is_cited() {
     let t = tempfile::tempdir().unwrap();
     assert!(settings_for(cli_for("antigravity").unwrap(), t.path()).is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_symlink_is_unreadable() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("settings.json");
+    std::os::unix::fs::symlink(t.path().join("gone.json"), &p).unwrap();
+    let s = inspect(&p);
+    assert_eq!(s.health, SettingsHealth::Unreadable);
+    assert_eq!(s.modified_ms, None);
+}
