@@ -307,3 +307,43 @@ async fn update_refuses_a_pinned_unlisted_or_sourceless_skill() {
     let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
     assert!(!log.contains("skill update"), "{log}");
 }
+
+fn row(path: &Path, pinned: bool) -> String {
+    format!(
+        r#"{{"skillName":"pdf","sourceURL":"https://github.com/o/r","scope":"user","version":"v1","pinned":{pinned},"path":"{}"}}"#,
+        path.display()
+    )
+}
+
+#[tokio::test]
+async fn update_reads_the_stores_own_row_not_another_engines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    seed_pdf(&places);
+    let other = tmp.path().join("home/.claude/skills/pdf");
+    let store_row = places.store.join("pdf");
+
+    // Only the other engine's copy is pinned: the store's is updated.
+    std::fs::write(tmp.path().join("list-out.json"), format!("[{},{}]", row(&other, true), row(&store_row, false))).unwrap();
+    assert!(update(&gh, &places, "pdf").await.unwrap().changed);
+
+    // The store's copy is pinned and the other is not: refused, nothing spawned.
+    std::fs::remove_file(tmp.path().join("args.log")).unwrap();
+    std::fs::write(tmp.path().join("list-out.json"), format!("[{},{}]", row(&other, false), row(&store_row, true))).unwrap();
+    assert_eq!(update(&gh, &places, "pdf").await.unwrap_err(), VendorFailure::NotUndoable);
+    assert!(!std::fs::read_to_string(tmp.path().join("args.log")).unwrap().contains("skill update"));
+
+    // Only another engine lists it: NotUndoable.
+    std::fs::write(tmp.path().join("list-out.json"), format!("[{}]", row(&other, false))).unwrap();
+    assert_eq!(update(&gh, &places, "pdf").await.unwrap_err(), VendorFailure::NotUndoable);
+}
+
+#[tokio::test]
+async fn update_refuses_a_name_that_is_not_a_store_name_without_spawning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    for name in ["../x", "a/b", ".hidden", ".."] {
+        assert_eq!(update(&gh, &places, name).await.unwrap_err(), VendorFailure::RefusedValue, "{name}");
+    }
+    assert!(!tmp.path().join("args.log").exists());
+}

@@ -342,7 +342,7 @@ pub fn switch_on(places: &SkillPlaces, id: &str) -> Result<Switched, SkillSwitch
 }
 
 /// Whether a name can only name a direct child of the store.
-fn is_store_name(name: &str) -> bool {
+pub(crate) fn is_store_name(name: &str) -> bool {
     !name.is_empty()
         && !name.contains('/')
         && !name.contains('\0')

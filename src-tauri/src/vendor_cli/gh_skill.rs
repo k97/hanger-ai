@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::{run, safe_arg, Cli, VendorFailure, WRITES};
-use crate::skill_switch::ops::{install_slot, switch_info_for, SkillPlaces, SkillReadOnly, SkillSwitchFailure, SkillSwitchInfo};
+use crate::skill_switch::ops::{install_slot, is_store_name, switch_info_for, SkillPlaces, SkillReadOnly, SkillSwitchFailure, SkillSwitchInfo};
 use crate::skill_switch::tree::fingerprint;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -211,16 +211,21 @@ pub struct GhUpdated {
 /// scan every engine's skills folder and could rewrite a same-named skill there.
 pub async fn update(gh: &Cli, places: &SkillPlaces, name: &str) -> Result<GhUpdated, VendorFailure> {
     let store = places.store.to_str().filter(|s| safe_arg(s)).ok_or(VendorFailure::RefusedValue)?;
-    if !safe_arg(name) {
+    if !safe_arg(name) || !is_store_name(name) {
         return Err(VendorFailure::RefusedValue);
     }
     let _write = WRITES.lock().await;
     let listed = list(gh, places).await?;
-    let row = listed.skills.iter().find(|s| s.name == name).ok_or(VendorFailure::NotUndoable)?;
+    let folder = places.store.join(name);
+    // gh may spell a path as /private/var where we have /var, so compare real paths.
+    let same = |p: &str| {
+        let p = std::path::Path::new(p);
+        p == folder || matches!((std::fs::canonicalize(p), std::fs::canonicalize(&folder)), (Ok(a), Ok(b)) if a == b)
+    };
+    let row = listed.skills.iter().find(|s| s.name == name && same(&s.path)).ok_or(VendorFailure::NotUndoable)?;
     if row.pinned || row.source_url.is_none() {
         return Err(VendorFailure::NotUndoable);
     }
-    let folder = places.store.join(name);
     let before = fingerprint(&folder).map_err(|_| VendorFailure::NotUndoable)?;
     run(gh, &["skill", "update", name, "--dir", store], WRITE_TIMEOUT).await?;
     let after = fingerprint(&folder).map_err(|_| VendorFailure::Unparseable)?;
