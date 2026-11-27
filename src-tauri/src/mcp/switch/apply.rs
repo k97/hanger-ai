@@ -364,9 +364,8 @@ fn replace(
 pub fn undo(receipt_id: &str, backups: &Path) -> Result<Receipt, ApplyError> {
     let (receipt, key) = stored(backups, receipt_id)
         .ok_or_else(|| ApplyError::NotUndoable(NO_SUCH_RECEIPT.to_string()))?;
-    if key.is_some() {
+    if let Some(key) = key {
         // Before the whole-file hash: the engine rewrites its own file.
-        let key = key.expect("checked above");
         return undo_key_for(&receipt, key, backups, &|| {}).map(|undone| undone.receipt);
     }
     let path = Path::new(&receipt.path);
@@ -423,6 +422,20 @@ pub fn set_member_with(
     what: &str,
     before_write: &dyn Fn(),
 ) -> Result<Option<KeyReceipt>, ApplyError> {
+    set_member_rewritten(path, edit, backups, what, before_write, &|text| text)
+}
+
+/// `set_member_with`'s body, with a hook that rewrites the edited text before
+/// it is checked and written: a test's way to see which format is enforced.
+#[doc(hidden)]
+pub fn set_member_rewritten(
+    path: &Path,
+    edit: &KeyEdit,
+    backups: &Path,
+    what: &str,
+    before_write: &dyn Fn(),
+    rewrite: &dyn Fn(String) -> String,
+) -> Result<Option<KeyReceipt>, ApplyError> {
     if !path.is_absolute() {
         return Err(ApplyError::Write(PATH_NOT_ABSOLUTE.to_string()));
     }
@@ -431,6 +444,7 @@ pub fn set_member_with(
     let Some(next) = member_text(&text, &edit.key_path, &edit.member, edit.present)? else {
         return Ok(None);
     };
+    let next = rewrite(next);
     before_write();
     let format = format_of(&text);
     let seams = Seams { at_ms: now_ms(), verify: &|text| parses(text, format) };

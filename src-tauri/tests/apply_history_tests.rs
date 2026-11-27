@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri_app_lib::mcp::switch::apply::{self, ApplyError, Format, KeyEdit};
+use tauri_app_lib::mcp::switch::apply::{self, ApplyError, KeyEdit};
 
 const CLAUDE_JSON: &str = r#"{
   "numStartups": 3,
@@ -215,10 +215,26 @@ fn a_relative_path_is_refused_even_when_the_edit_would_change_nothing() {
     assert!(matches!(got, Err(ApplyError::Write(_))), "{got:?}");
 }
 
+fn with_a_comment(text: String) -> String {
+    format!("// note\n{text}")
+}
+
 #[test]
-fn a_strict_json_file_is_checked_as_strict_and_a_commented_one_as_jsonc() {
-    assert_eq!(apply::format_of(CLAUDE_JSON), Format::StrictJson);
-    assert_eq!(apply::format_of("{\"a\": [], // note\n}"), Format::Jsonc);
+fn a_strict_json_file_is_written_and_read_back_as_strict() {
+    let b = bench();
+    let path = file(&b, CLAUDE_JSON);
+    let got = apply::set_member_rewritten(&path, &edit("github", true), &b.backups, WHAT, &|| {}, &with_a_comment);
+    assert!(matches!(got, Err(ApplyError::Verify(_))), "{got:?}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), CLAUDE_JSON);
+    assert!(apply::latest_receipts(&b.backups).is_empty());
+}
+
+#[test]
+fn a_file_that_only_parses_as_jsonc_is_checked_as_jsonc() {
+    let b = bench();
+    let path = file(&b, &with_a_comment(CLAUDE_JSON.to_string()));
+    let got = apply::set_member_rewritten(&path, &edit("github", true), &b.backups, WHAT, &|| {}, &with_a_comment);
+    assert!(matches!(got, Ok(Some(_))), "{got:?}");
 }
 
 #[test]
