@@ -534,7 +534,7 @@ fn last_prop(object: &CstObject, name: &str) -> Option<CstObjectProp> {
 /// A name that must not become an argument. One that starts with `-` would
 /// be read as an option.
 pub(crate) fn is_refused(name: &str) -> bool {
-    name.is_empty() || name.starts_with('-') || name.chars().any(char::is_control)
+    super::entry::name_is_refused(name)
 }
 
 fn file_name(id: &str) -> String {
