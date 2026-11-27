@@ -50,6 +50,7 @@ import {
 } from "./components/icons";
 import IconRail from "./components/IconRail";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./components/SearchPalette";
+import RecentChangesSheet from "./components/RecentChanges";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -97,7 +98,7 @@ import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
 import type { EngineContext, KeptOff } from "./types/engineContext";
 import type { KeptSkills } from "./types/skillSwitch";
-import { paletteActionLabel } from "./utils/switchCopy";
+import { RECENT_CHANGES_HEADING, paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, switchRequestFor, switchableNamed } from "./utils/switchTargets";
 import { useMcpSwitch } from "./hooks/useMcpSwitch";
 import SwitchNotice from "./components/SwitchNotice";
@@ -387,6 +388,7 @@ export default function App() {
     inspectorOpen &&
     selectedSidebarItem !== "discovery" &&
     selectedSidebarItem !== "linkmap" &&
+    selectedSidebarItem !== "recent" &&
     selectedSidebarItem !== "design" &&
     (selectedSidebarItem === "review" || inventory !== null);
   // Expanded puts <main> at display:none, and the Collapse control lives in
@@ -1099,14 +1101,12 @@ export default function App() {
   // A group (the inspector header's switch for every engine) hands each
   // reply's context to `onContext` as it lands, so the rows follow one by
   // one; `onChanged` runs once, after the group.
-  const mcpSwitch = useMcpSwitch({
-    onChanged: () => {
-      triggerScan();
-      void refreshKeptOff();
-      void refreshKeptSkills();
-    },
-    onContext: recordContext,
-  });
+  const onSwitchChanged = () => {
+    triggerScan();
+    void refreshKeptOff();
+    void refreshKeptSkills();
+  };
+  const mcpSwitch = useMcpSwitch({ onChanged: onSwitchChanged, onContext: recordContext });
 
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
@@ -1139,7 +1139,27 @@ export default function App() {
    *  request (`switchRequestFor`), after closing the palette. One whose name
    *  is the query, in any case, is `exact`, and the palette then lists the
    *  group first (D7 of docs/plans/2026-11-25-ia-engines-into-global.md). */
-  const paletteActions = (query: string): PaletteAction[] => {
+  const paletteActions = (query: string): PaletteAction[] => [
+    ...switchActions(query),
+    // Recent changes has no rail item: ⌘K is its way in (Gate L1, Option C,
+    // of docs/plans/2026-11-28-slice4-recent-profiles-plan.md), on a query
+    // that begins one of its words.
+    ...(query !== "" && RECENT_CHANGES_HEADING.toLowerCase().split(" ").some((word) => word.startsWith(query.toLowerCase()))
+      ? [
+          {
+            id: "goto:recent",
+            label: RECENT_CHANGES_HEADING,
+            group: "Go to",
+            onRun: () => {
+              setSearchOpen(false);
+              handleSelectSidebarItem("recent");
+              invoke("set_preference", { key: "selected_sidebar_item", value: "recent" }).catch(() => {});
+            },
+          },
+        ]
+      : []),
+  ];
+  const switchActions = (query: string): PaletteAction[] => {
     return switchableNamed(listedContexts, query)
       .map((target) => ({
         id: `${target.ctx.engine_id}\u0000${target.item.key}`,
@@ -1836,6 +1856,8 @@ export default function App() {
       ? ["Discovery"]
       : selectedSidebarItem === "linkmap"
       ? ["My machine", "Link map"]
+      : selectedSidebarItem === "recent"
+      ? ["My machine", "Recent changes"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -1853,7 +1875,10 @@ export default function App() {
      has none — <main> leads and draws them, and when <main> is `hidden`
      behind an expanded inspector, the inspector does. One column, never
      two, and never none. */
-  const mainLeads = selectedSidebarItem === "linkmap" || sidebarCollapsed;
+  /* The screens with no source list: the link map, and Recent changes (Gate
+     L1, Option C, of docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
+  const noSourceList = selectedSidebarItem === "linkmap" || selectedSidebarItem === "recent";
+  const mainLeads = noSourceList || sidebarCollapsed;
   const asideLeads = inspectorExpanded && sidebarCollapsed;
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
@@ -1911,7 +1936,7 @@ export default function App() {
         style={{
           width:
             56 +
-            (selectedSidebarItem !== "linkmap" && !sidebarCollapsed
+            (!noSourceList && !sidebarCollapsed
               ? sidebarWidth
               : 0),
         }}
@@ -1923,7 +1948,7 @@ export default function App() {
             56px rail when collapsed. */}
         <div onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className="relative z-40 h-9 shrink-0 flex items-center select-none">
           <div className="w-[76px] shrink-0" aria-hidden="true" />
-          {selectedSidebarItem !== "linkmap" && (
+          {!noSourceList && (
             <Tooltip label="Toggle sidebar  ⌘⌥S" placement="bottom">
               <button onClick={toggleSidebar} aria-label="Toggle sidebar" className={tbBtnPlaneClass}>
                 <PanelLeftIcon size={16} aria-hidden="true" />
@@ -1954,7 +1979,7 @@ export default function App() {
           {!inspectorExpanded && (
             <div
               className={`flex items-center gap-[7px] font-flex text-small text-ink-3 whitespace-nowrap shrink-0 ${
-                selectedSidebarItem === "linkmap" ? "pl-2" : ""
+                noSourceList ? "pl-2" : ""
               }`}
             >
               {crumbSegments.map((segment, idx) =>
@@ -2031,7 +2056,7 @@ export default function App() {
           onOpenSettings={() => setShowSettingsModal(true)}
         />
 
-        {selectedSidebarItem === "linkmap" ? null : selectedSidebarItem === "design" ? (
+        {noSourceList ? null : selectedSidebarItem === "design" ? (
           DesignSystemSidebar && (
             <Suspense fallback={null}>
               <DesignSystemSidebar
@@ -2133,7 +2158,7 @@ export default function App() {
                   </button>
                 </Tooltip>
               </>
-            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && !inspectorOpen && (
+            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && selectedSidebarItem !== "recent" && !inspectorOpen && (
               // Open, this same control moves into the inspector column's own
               // cap — one toggle, always at the window's trailing edge,
               // rather than a second button appearing beside it.
@@ -2298,6 +2323,8 @@ export default function App() {
               }}
             />
           )}
+
+          {selectedSidebarItem === "recent" && <RecentChangesSheet onChanged={onSwitchChanged} />}
 
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane

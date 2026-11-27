@@ -17,6 +17,7 @@
 
 import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext } from "../types/engineContext";
 import type { SkillReadOnly, SkillSwitchFailure } from "../types/skillSwitch";
+import type { RecentChange } from "../types/recentChanges";
 import type { AllEnginesState } from "./switchTargets";
 import { joinNames } from "./prose";
 
@@ -382,3 +383,53 @@ export function backInStoreLine(skill: string): string {
 
 /** A kept skill whose switch-off did not finish (`interrupted`). */
 export const INTERRUPTED_LINE = "Hanger stopped partway through switching this off. Switch it on to put it back.";
+
+// ---------------------------------------------------------------------------
+// Recent changes (docs/plans/2026-11-28-naming-round.md, "P4, Recent changes
+// and profiles", ruled at Gate N on 2026-11-28). Rows reuse the switch's own
+// lines. A row is not a sentence, so its switch line drops the full stop:
+// the project, when there is one, follows it.
+// ---------------------------------------------------------------------------
+
+export const RECENT_CHANGES_HEADING = "Recent changes";
+
+/** Only once the list has arrived. */
+export const NO_RECENT_CHANGES = "No changes on record.";
+
+/** Under the list, once it has arrived. It names one engine on purpose:
+ *  Claude Code's switch-on is the only write that leaves no receipt (its
+ *  kept server goes back through the engine's own command). */
+export const RECENT_COVERAGE_LINE =
+  "Deploys aren't listed here. They keep their own backups. Switching a Claude Code server back on leaves no entry either.";
+
+/** The one generic Undo tooltip: `RecentChange` carries no reason. */
+export const CANNOT_UNDO_NOW = "This can't be undone now.";
+
+export const NO_COPY_TO_RESTORE = "Hanger has no unchanged copy to put back, or the file already holds it.";
+
+/** A key write's Restore tooltip. Only Claude Code's ~/.claude.json is
+ *  written by key, so the engine is named from the row. */
+export function keyRestoreLine(engine: string): string {
+  return `${engine} rewrites this file itself, so Hanger undoes this change by key and doesn't restore old copies.`;
+}
+
+export function restoreWarningLine(path: string): string {
+  return `Restoring puts back the copy Hanger kept before this change. Later edits to ${path} are overwritten. You can undo the restore until the file changes again.`;
+}
+
+/** A refused restore. `not_undoable` here is a missing copy as often as a
+ *  moved file, so it gets a line of its own. */
+export function restoreFailureLine(code: string, n: Names): string {
+  return code === "not_undoable" ? "Hanger can't restore that copy now." : failureLine(code, n);
+}
+
+/** The row's line, without its project. */
+export function recentChangeLine(c: RecentChange): string {
+  const n = { engine: c.engine_name ?? "", server: c.name ?? "" };
+  if (c.source === "kept_server") return `${switchedLine("off", n)} Hanger keeps its configuration.`;
+  if (c.source === "kept_skill") return `${skillSwitchedLine("off", n.server, 0)} Hanger keeps the skill.`;
+  if (c.via === "restore") return `Restored an earlier copy of ${c.path}`;
+  if (c.name === null || c.engine_name === null || c.direction === "unknown") return `Changed ${c.path}`;
+  const kind = c.via === "undo" ? (c.direction === "on" ? "undo_on" : "undo_off") : c.direction;
+  return switchedLine(kind, n).replace(/\.$/, "");
+}

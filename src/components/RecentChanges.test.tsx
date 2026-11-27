@@ -1,0 +1,226 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import RecentChangesSheet from "./RecentChanges";
+import type { RecentChange, RecentChanges } from "../types/recentChanges";
+
+/**
+ * The Recent changes sheet (Task 5 of
+ * docs/plans/2026-11-28-slice4-recent-profiles-plan.md). Each source's Undo
+ * goes to the command that holds its receipt, Restore writes only from the
+ * warning's own button, and the figures and states are the backend's.
+ *
+ * The rows are the shapes `recent::list` sends, field for field, as
+ * src-tauri/tests/recent_changes_tests.rs pins them: a Codex file write, a
+ * Claude Code key write under a project (never restorable), a kept server
+ * and a kept skill (`via: switch`, `direction: off`, `path: ""`).
+ */
+
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => invoke(cmd, args) }));
+
+const FILE_ROW: RecentChange = {
+  id: "file:00000000-0000-4000-8000-000000000002",
+  source: "file",
+  at_ms: 1795566217263,
+  engine_id: "codex",
+  engine_name: "Codex",
+  name: "beta",
+  direction: "off",
+  via: "switch",
+  path: "~/.codex/config.toml",
+  project: null,
+  undoable: true,
+  restorable: true,
+};
+const KEY_ROW: RecentChange = {
+  id: "file:00000000-0000-4000-8000-000000000003",
+  source: "key",
+  at_ms: 1795566210000,
+  engine_id: "claude-code",
+  engine_name: "Claude Code",
+  name: "github",
+  direction: "off",
+  via: "switch",
+  path: "~/.claude.json",
+  project: "~/Projects/storefront",
+  undoable: true,
+  restorable: false,
+};
+const KEPT_SERVER_ROW: RecentChange = {
+  id: "kept:00000000-0000-4000-8000-000000000004",
+  source: "kept_server",
+  at_ms: 1795566200000,
+  engine_id: "claude-code",
+  engine_name: "Claude Code",
+  name: "alpha",
+  direction: "off",
+  via: "switch",
+  path: "",
+  project: null,
+  undoable: true,
+  restorable: false,
+};
+const KEPT_SKILL_ROW: RecentChange = {
+  id: "kept:00000000-0000-4000-8000-000000000005",
+  source: "kept_skill",
+  at_ms: 1795566190000,
+  engine_id: null,
+  engine_name: null,
+  name: "demo",
+  direction: "off",
+  via: "switch",
+  path: "",
+  project: null,
+  undoable: true,
+  restorable: false,
+};
+const ALL: RecentChanges = { changes: [FILE_ROW, KEY_ROW, KEPT_SERVER_ROW, KEPT_SKILL_ROW], count: 4 };
+
+let list: RecentChanges = ALL;
+const calls = (cmd: string) => invoke.mock.calls.filter(([c]) => c === cmd).map(([, args]) => args);
+const rowOf = (line: string) => screen.getByText(line).closest("li") as HTMLElement;
+
+beforeEach(() => {
+  list = ALL;
+  invoke.mockReset();
+  invoke.mockImplementation(async (cmd: string) => {
+    if (cmd === "get_recent_changes") return list;
+    if (cmd === "undo_recent_change" || cmd === "restore_backup")
+      return { receipt_id: "file:00000000-0000-4000-8000-000000000009", changes: list };
+    return null;
+  });
+});
+afterEach(cleanup);
+
+describe("Recent changes", () => {
+  it("each_source_undoes_through_its_own_command", async () => {
+    const onChanged = vi.fn();
+    render(<RecentChangesSheet onChanged={onChanged} />);
+    await screen.findByText("beta is off for Codex");
+
+    fireEvent.click(within(rowOf("beta is off for Codex")).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls("undo_recent_change")).toEqual([{ receiptId: FILE_ROW.id }]));
+
+    fireEvent.click(within(rowOf("github is off for Claude Code")).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(calls("undo_recent_change")).toEqual([{ receiptId: FILE_ROW.id }, { receiptId: KEY_ROW.id }])
+    );
+
+    fireEvent.click(
+      within(rowOf("alpha is off for Claude Code. Hanger keeps its configuration.")).getByRole("button", { name: "Undo" })
+    );
+    await waitFor(() =>
+      expect(calls("undo_mcp_switch")).toEqual([{ engineId: "claude-code", receiptId: KEPT_SERVER_ROW.id }])
+    );
+
+    fireEvent.click(
+      within(rowOf("demo is off for every engine. Hanger keeps the skill.")).getByRole("button", { name: "Undo" })
+    );
+    await waitFor(() => expect(calls("undo_skill_switch")).toEqual([{ receiptId: KEPT_SKILL_ROW.id }]));
+
+    // Nothing crossed to the wrong command, nothing was restored, and every
+    // write asked for the rescan.
+    expect(calls("undo_recent_change")).toHaveLength(2);
+    expect(calls("restore_backup")).toEqual([]);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(4));
+    // The key row names its project, and kept rows offer no Restore.
+    expect(within(rowOf("github is off for Claude Code")).getByText("in ~/Projects/storefront")).toBeTruthy();
+    expect(
+      within(rowOf("alpha is off for Claude Code. Hanger keeps its configuration.")).queryByRole("button", { name: "Restore" })
+    ).toBeNull();
+  });
+
+  it("restore_waits_for_the_warning_to_be_confirmed", async () => {
+    render(<RecentChangesSheet />);
+    await screen.findByText("beta is off for Codex");
+    const row = rowOf("beta is off for Codex");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Restore" }));
+    expect(
+      within(row).getByText(
+        "Restoring puts back the copy Hanger kept before this change. Later edits to ~/.codex/config.toml are overwritten. You can undo the restore until the file changes again."
+      )
+    ).toBeTruthy();
+    expect(calls("restore_backup")).toEqual([]);
+
+    // Cancel closes it and writes nothing.
+    fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+    expect(within(row).queryByRole("button", { name: "Restore this copy" })).toBeNull();
+    expect(calls("restore_backup")).toEqual([]);
+
+    fireEvent.click(within(row).getByRole("button", { name: "Restore" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Restore this copy" }));
+    await waitFor(() => expect(calls("restore_backup")).toEqual([{ receiptId: FILE_ROW.id }]));
+    expect(calls("undo_recent_change")).toEqual([]);
+  });
+
+  it("a_row_that_cannot_be_undone_offers_no_undo", async () => {
+    list = { changes: [{ ...FILE_ROW, undoable: false, restorable: false }], count: 1 };
+    render(<RecentChangesSheet />);
+    await screen.findByText("beta is off for Codex");
+    const row = rowOf("beta is off for Codex");
+
+    const undo = within(row).getByRole("button", { name: "Undo" });
+    const restore = within(row).getByRole("button", { name: "Restore" });
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
+    expect(restore.getAttribute("aria-disabled")).toBe("true");
+    // The reasons, as descriptions.
+    expect(undo.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(undo.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "This can't be undone now."
+    );
+    expect(document.getElementById(restore.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Hanger has no unchanged copy to put back, or the file already holds it."
+    );
+
+    fireEvent.click(undo);
+    fireEvent.click(restore);
+    expect(within(row).queryByRole("button", { name: "Restore this copy" })).toBeNull();
+    expect(calls("undo_recent_change")).toEqual([]);
+    expect(calls("restore_backup")).toEqual([]);
+  });
+
+  it("the_heading_figure_is_the_backends_count", async () => {
+    list = { changes: [FILE_ROW, KEY_ROW], count: 7 };
+    render(<RecentChangesSheet />);
+    const heading = await screen.findByRole("heading", { name: /Recent changes/ });
+    await waitFor(() => expect(heading.textContent).toBe("Recent changes7"));
+  });
+
+  it("nothing_is_said_before_the_list_arrives", async () => {
+    invoke.mockImplementation(() => new Promise(() => {}));
+    render(<RecentChangesSheet />);
+    const heading = await screen.findByRole("heading", { name: /Recent changes/ });
+    expect(heading.textContent).toBe("Recent changes");
+    expect(screen.queryByText("No changes on record.")).toBeNull();
+    expect(screen.queryByText(/Deploys aren't listed here/)).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("an empty list is a finding, with the line on what it doesn't cover", async () => {
+    list = { changes: [], count: 0 };
+    render(<RecentChangesSheet />);
+    expect(await screen.findByText("No changes on record.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Deploys aren't listed here. They keep their own backups. Switching a Claude Code server back on leaves no entry either."
+      )
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Recent changes/ }).textContent).toBe("Recent changes0");
+  });
+
+  it("a refused restore says so on its row", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "restore_backup") throw "not_undoable";
+      return null;
+    });
+    render(<RecentChangesSheet />);
+    await screen.findByText("beta is off for Codex");
+    const row = rowOf("beta is off for Codex");
+    fireEvent.click(within(row).getByRole("button", { name: "Restore" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Restore this copy" }));
+    expect(await within(row).findByText("Hanger can't restore that copy now.")).toBeTruthy();
+  });
+});

@@ -22,7 +22,9 @@ import {
  * place that asks for the rescan that keeps the lists, their counts and ⌘K's
  * search index true: a rescan rebuilds the index from what it finds, so a
  * skill switched off stops turning up in search
- * (docs/plans/2026-11-26-skill-switch.md, Task 7).
+ * (docs/plans/2026-11-26-skill-switch.md, Task 7). The one exception is
+ * Recent changes: `useRecentChanges` undoes a kept server or skill by its row's
+ * receipt, with no notice, and calls the same `onChanged` App passes here.
  */
 
 /** What the notice under the main column says. */

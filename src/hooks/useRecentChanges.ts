@@ -1,0 +1,58 @@
+import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { RecentChange, RecentChanges, RecentReply } from "../types/recentChanges";
+
+/**
+ * The Recent changes list and its two writes (docs/ipc.md entries 25 to 27).
+ *
+ * Undo goes to whichever command holds the row's receipt: a file or key
+ * write's `file:` id to `undo_recent_change`, a kept server's to
+ * `undo_mcp_switch`, a kept skill's to `undo_skill_switch`. Restore is
+ * `restore_backup`, for a file write only. A write rejects with the
+ * backend's failure code, after the list is read again; a write that lands
+ * calls `onChanged`, the callback `useMcpSwitch` takes, so the contexts and
+ * the scan follow.
+ */
+export function useRecentChanges({ onChanged }: { onChanged?: () => void } = {}) {
+  /** null until the first read lands. */
+  const [changes, setChanges] = useState<RecentChanges | null>(null);
+
+  const refresh = useCallback(async () => {
+    setChanges(await invoke<RecentChanges>("get_recent_changes"));
+  }, []);
+
+  useEffect(() => {
+    // The command does not fail; if the call itself does, nothing is drawn.
+    refresh().catch(() => {});
+  }, [refresh]);
+
+  const write = async (run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (err) {
+      refresh().catch(() => {});
+      throw err;
+    }
+    onChanged?.();
+  };
+
+  const undo = (c: RecentChange) =>
+    write(async () => {
+      if (c.source === "kept_server") {
+        await invoke("undo_mcp_switch", { engineId: c.engine_id, receiptId: c.id });
+        await refresh();
+      } else if (c.source === "kept_skill") {
+        await invoke("undo_skill_switch", { receiptId: c.id });
+        await refresh();
+      } else {
+        setChanges((await invoke<RecentReply>("undo_recent_change", { receiptId: c.id })).changes);
+      }
+    });
+
+  const restore = (c: RecentChange) =>
+    write(async () => {
+      setChanges((await invoke<RecentReply>("restore_backup", { receiptId: c.id })).changes);
+    });
+
+  return { changes, undo, restore, refresh };
+}

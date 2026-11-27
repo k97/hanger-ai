@@ -380,4 +380,22 @@ describe("⌘K's Switch actions", () => {
     expect(switchGroup()).toBeNull();
     expect(calls("get_engine_context")).toEqual([]);
   });
+
+  // Recent changes has no rail item; ⌘K is its way in (Gate L1, Option C, of
+  // docs/plans/2026-11-28-slice4-recent-profiles-plan.md).
+  it("a query that begins a word of Recent changes offers it under Go to, and picking it opens the sheet", async () => {
+    render(<App />);
+    await completeScan();
+    openPalette();
+    await type("alph");
+    await waitFor(() => expect(switchGroup()).not.toBeNull());
+    expect(document.querySelector('[cmdk-group][aria-label="Go to"]')).toBeNull();
+
+    await type("chan");
+    fireEvent.click(await screen.findByRole("option", { name: "Recent changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    expect(await screen.findByText("Recent changes", { selector: "b" })).toBeTruthy();
+    expect(mockPreferences.selected_sidebar_item).toBe("recent");
+    expect(switchCalls).toEqual([]);
+  });
 });

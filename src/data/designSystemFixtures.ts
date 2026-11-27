@@ -30,6 +30,7 @@ import type { EngineCountRow, EngineStripFigures } from "../components/OverviewC
 import { TAB_LABELS } from "../components/CategoryFilterCards";
 import type { NotLoadedRow } from "../components/NotLoadedGroup";
 import { missTitle } from "../components/ReachCard";
+import type { RecentChanges } from "../types/recentChanges";
 
 /** The TOC's layers, in reading order (Karthik's ruling, 2026-08-28, after
  *  the atomic-design read). Material's three words: Foundations are the
@@ -383,3 +384,20 @@ export const SAMPLE_SEARCH_HITS: SearchHit[] = [
     rank: -1,
   },
 ];
+
+/** Recent changes, one row per shape `recent::list` sends: a file write that
+ *  can be restored, a key write under a project (never restorable), a kept
+ *  server, a kept skill, a row that can't be undone and a restore. Sample
+ *  servers and paths; the count is a literal, as the backend's would be. */
+const SAMPLE_RECENT_AT = Date.now();
+export const SAMPLE_RECENT_CHANGES: RecentChanges = {
+  changes: [
+    { id: "file:sample-1", source: "key", at_ms: SAMPLE_RECENT_AT - 20_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-server", direction: "off", via: "switch", path: "~/.claude.json", project: "~/Projects/sample-repo", undoable: true, restorable: false },
+    { id: "kept:sample-2", source: "kept_server", at_ms: SAMPLE_RECENT_AT - 4 * 60_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-kept-server", direction: "off", via: "switch", path: "", project: null, undoable: true, restorable: false },
+    { id: "file:sample-3", source: "file", at_ms: SAMPLE_RECENT_AT - 12 * 60_000, engine_id: "gemini", engine_name: "Gemini CLI", name: "sample-other", direction: "off", via: "switch", path: "~/.gemini/settings.json", project: null, undoable: true, restorable: true },
+    { id: "kept:sample-4", source: "kept_skill", at_ms: SAMPLE_RECENT_AT - 2 * 3_600_000, engine_id: null, engine_name: null, name: "sample-kept-skill", direction: "off", via: "switch", path: "", project: null, undoable: true, restorable: false },
+    { id: "file:sample-5", source: "file", at_ms: SAMPLE_RECENT_AT - 3 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "off", via: "switch", path: "~/.codex/config.toml", project: null, undoable: false, restorable: true },
+    { id: "file:sample-6", source: "file", at_ms: SAMPLE_RECENT_AT - 5 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "unknown", via: "restore", path: "~/.codex/config.toml", project: null, undoable: true, restorable: true },
+  ],
+  count: 6,
+};

@@ -39,6 +39,8 @@ export interface PaletteAction {
    *  away, ahead of the asset groups (D7 of
    *  docs/plans/2026-11-25-ia-engines-into-global.md, amended by F2). */
   exact?: boolean;
+  /** The heading it is listed under; "Switch" when absent. */
+  group?: string;
   onRun: () => void;
 }
 
@@ -240,15 +242,20 @@ export function SearchPalettePanel({
     </Command.Group>
   );
 
-  const switchGroup = hasActions ? (
-    <Command.Group aria-label="Switch">
+  // Actions under their headings, each heading where its first action is.
+  const actionGroups = [...new Set(shownActions.map((action) => action.group ?? "Switch"))].map((heading) => ({
+    heading,
+    rows: shownActions.filter((action) => (action.group ?? "Switch") === heading),
+  }));
+  const switchGroup = actionGroups.map(({ heading, rows }, i) => (
+    <Command.Group key={`actions:${heading}`} aria-label={heading}>
       <div
-        className={`flex items-center px-3 pb-[5px] ${groupLabelClass} ${!actionsLead && groups.length === 0 ? "pt-1" : "pt-[11px]"}`}
+        className={`flex items-center px-3 pb-[5px] ${groupLabelClass} ${i === 0 && !actionsLead && groups.length === 0 ? "pt-1" : "pt-[11px]"}`}
         aria-hidden="true"
       >
-        Switch
+        {heading}
       </div>
-      {shownActions.map((action) => (
+      {rows.map((action) => (
         <Command.Item
           key={actionValue(action)}
           value={actionValue(action)}
@@ -267,7 +274,7 @@ export function SearchPalettePanel({
         </Command.Item>
       ))}
     </Command.Group>
-  ) : null;
+  ));
 
   return (
     <div

@@ -44,6 +44,7 @@ import GroupTicks, { groupHead, type TickGroup } from "./GroupTicks";
 import KeptSkillDetail from "./KeptSkillDetail";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
+import { RecentChanges } from "./RecentChanges";
 import FavouriteHeart from "./FavouriteHeart";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
@@ -111,6 +112,7 @@ import {
   SAMPLE_KEPT_SKILLS,
   SAMPLE_KEPT_SKILLS_SELECTED,
   SAMPLE_KEPT_SKILL_DETAILS,
+  SAMPLE_RECENT_CHANGES,
   SAMPLE_TABS,
 } from "../data/designSystemFixtures";
 
@@ -1448,6 +1450,12 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   dismissLabel="Sample dismiss"
                 />
               ))}
+            </div>
+          </Specimen>
+
+          <Specimen name="RecentChanges" file="RecentChanges.tsx" note="the Recent changes sheet's list, reached from ⌘K: the backend's count in the heading, one row per write Hanger made with the server or skill it kept off, newest first. Undo on every row; Restore on file writes only, and it writes only from the warning it opens. What is unavailable says why on hover. Sample rows; the buttons do nothing">
+            <div className="border border-line rounded-plane">
+              <RecentChanges changes={SAMPLE_RECENT_CHANGES} onUndo={async () => {}} onRestore={async () => {}} />
             </div>
           </Specimen>
         </Section>

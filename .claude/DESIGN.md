@@ -1095,6 +1095,29 @@ from static data in `src/data/directories.ts`; the kind facet is owned by
 **`DesignSystemPane`** (`DesignSystemPane.tsx`) — `section` only. The page
 described in §9.
 
+**`RecentChanges`** (`RecentChanges.tsx`, props at `interface
+RecentChangesProps`) — `changes`, `onUndo`, `onRestore`. Every write Hanger
+made to an engine's configuration, with the servers and skills it keeps off,
+newest first (`get_recent_changes`, docs/ipc.md entry 25). Its sheet,
+`RecentChangesSheet`, reads and writes through `useRecentChanges` and is the
+`selectedSidebarItem` value `recent`: no source list and no rail item, the
+link map's precedent, so `<main>` leads with both sheet corners (App's
+`noSourceList`), the crumb reads "My machine › Recent changes", and ⌘K's
+"Go to" group is the way in (Gate L1, Option C, of
+`docs/plans/2026-11-28-slice4-recent-profiles-plan.md`). The heading carries
+the backend's `count`; before the list arrives it carries no figure and
+nothing else is drawn, and an empty list says "No changes on record." Once
+the list has arrived, `RECENT_COVERAGE_LINE` sits under it. A row is a
+two-column grid: its line (`recentChangeLine` in `utils/switchCopy.ts`, the
+switch's own lines with the full stop dropped, the project after it in ink-2)
+over a caption of `timeAgo` and the path, and a `miniSetClass` set of Undo
+and, for file and key writes, Restore. Restore opens an inline warning on a
+`bg-plane` ground (`restoreWarningLine`, "Restore this copy" filled, "Cancel"
+outlined) and writes only from its own button, never a dialog. An
+unavailable button is `aria-disabled`, not `disabled`, so its tooltip and its
+description can say why; a refused write puts its failure line under the row
+in `text-state-danger`. Pinned by `RecentChanges.test.tsx`.
+
 **`LinkMapPane`** (`LinkMapPane.tsx`, props at `interface LinkMapPaneProps`)
 — `graph`, `loading`, `showProjects`, `onToggleProjects`, `onOpenProject`.
 Selection is the pane's own state, not a prop. The map: SVG columns at a
