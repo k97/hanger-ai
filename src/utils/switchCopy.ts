@@ -429,6 +429,9 @@ export function recentChangeLine(c: RecentChange): string {
   if (c.source === "kept_server") return `${switchedLine("off", n)} Hanger keeps its configuration.`;
   if (c.source === "kept_skill") return `${skillSwitchedLine("off", n.server, 0)} Hanger keeps the skill.`;
   if (c.via === "restore") return `Restored an earlier copy of ${c.path}`;
+  // An Undo of a restore: `undo` outermost, a name parsed from the inner
+  // write, and no direction (P4 addendum, 2026-11-28).
+  if (c.via === "undo" && c.direction === "unknown" && c.name !== null) return `Took back the restore of ${c.path}`;
   if (c.name === null || c.engine_name === null || c.direction === "unknown") return `Changed ${c.path}`;
   const kind = c.via === "undo" ? (c.direction === "on" ? "undo_on" : "undo_off") : c.direction;
   return switchedLine(kind, n).replace(/\.$/, "");

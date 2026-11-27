@@ -398,4 +398,56 @@ describe("⌘K's Switch actions", () => {
     expect(mockPreferences.selected_sidebar_item).toBe("recent");
     expect(switchCalls).toEqual([]);
   });
+
+  it("the whole label, or a prefix of each of its words, still finds Recent changes", async () => {
+    render(<App />);
+    await completeScan();
+    const goTo = () => document.querySelector('[cmdk-group][aria-label="Go to"]');
+    openPalette();
+    for (const q of ["recent changes", "recent c", "Recent Changes", "rec ch", "changes recent"]) {
+      await type(q);
+      await waitFor(() => expect(goTo(), q).not.toBeNull());
+    }
+    for (const q of ["recent x", "recentchanges"]) {
+      await type(q);
+      await waitFor(() => expect(goTo(), q).toBeNull());
+    }
+  });
+
+  it("Recent changes is offered before the first scan: it reads Hanger's own receipts, not the scan", async () => {
+    render(<App />);
+    await screen.findByTestId("icon-rail");
+    openPalette();
+    await type("recent");
+    expect(await screen.findByRole("option", { name: "Recent changes" })).toBeTruthy();
+    // The switches still wait for the scan.
+    await type("alpha");
+    expect(switchGroup()).toBeNull();
+  });
+
+  it("a ⌘K switch made while Recent changes is open reads its list again", async () => {
+    // A switch that writes: a receipt comes back, so the change is real.
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: any) =>
+      cmd === "set_mcp_server_enabled"
+        ? { context: contexts[args.engineId], receipt_id: "file:00000000-0000-4000-8000-000000000001", undoable: true }
+        : base(cmd, args)
+    );
+    try {
+      render(<App />);
+      await completeScan();
+      openPalette();
+      await type("recent");
+      fireEvent.click(await screen.findByRole("option", { name: "Recent changes" }));
+      await waitFor(() => expect(calls("get_recent_changes")).toHaveLength(1));
+
+      openPalette();
+      await type("alpha");
+      fireEvent.click(await screen.findByRole("option", { name: /^Switch alpha off for Engine C/ }));
+      await waitFor(() => expect(switchCalls).toHaveLength(1));
+      await waitFor(() => expect(calls("get_recent_changes")).toHaveLength(2));
+    } finally {
+      vi.mocked(invoke).mockImplementation(base);
+    }
+  });
 });

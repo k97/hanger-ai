@@ -107,6 +107,10 @@ interface SearchPaletteProps {
    *  query. Not asked before the first scan: the engines they come from are
    *  listed by it. */
   actionsFor?: (query: string) => PaletteAction[];
+  /** Actions that need no scan, asked on every change from the first open:
+   *  today, Recent changes, which reads Hanger's own receipts. Listed after
+   *  `actionsFor`'s. */
+  scanFreeActionsFor?: (query: string) => PaletteAction[];
 }
 
 const DEBOUNCE_MS = 80;
@@ -150,8 +154,9 @@ export function SearchPalettePanel({
   autoFocus,
 }: SearchPalettePanelProps) {
   const q = query.trim();
-  // Before the first scan there is nothing to act on either.
-  const shownActions = hasScanned ? actions ?? [] : [];
+  // What to act on is the caller's call: the palette asks for switches only
+  // after the first scan, and for scan-free actions from the start.
+  const shownActions = actions ?? [];
   const hasActions = shownActions.length > 0;
   // On an exact name, the server the search returned under that name leads,
   // and Switch follows it. Both are drawn there, so the arrow keys, which
@@ -346,7 +351,14 @@ export function SearchPalettePanel({
  * backend and are grouped by kind under headings, in fixed group order,
  * each group keeping the backend's own rank order within it.
  */
-export default function SearchPalette({ open, scannedAt, onClose, onPick, actionsFor }: SearchPaletteProps) {
+export default function SearchPalette({
+  open,
+  scannedAt,
+  onClose,
+  onPick,
+  actionsFor,
+  scanFreeActionsFor,
+}: SearchPaletteProps) {
   const [query, setQuery] = useState("");
   // null: nothing asked yet (or the query is empty); []: asked, nothing found.
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -400,7 +412,10 @@ export default function SearchPalette({ open, scannedAt, onClose, onPick, action
 
   // Asked on every render, so a new query and the replies the actions are
   // built from both show at once.
-  const actions = scannedAt !== null && actionsFor ? actionsFor(query.trim()) : undefined;
+  const actions = [
+    ...(scannedAt !== null && actionsFor ? actionsFor(query.trim()) : []),
+    ...(scanFreeActionsFor ? scanFreeActionsFor(query.trim()) : []),
+  ];
 
   return (
     <div

@@ -1101,7 +1101,11 @@ export default function App() {
   // A group (the inspector header's switch for every engine) hands each
   // reply's context to `onContext` as it lands, so the rows follow one by
   // one; `onChanged` runs once, after the group.
+  // Moves on every change a switch or Recent changes made, so the open Recent
+  // changes sheet reads its list again.
+  const [changedTick, setChangedTick] = useState(0);
   const onSwitchChanged = () => {
+    setChangedTick((n) => n + 1);
     triggerScan();
     void refreshKeptOff();
     void refreshKeptSkills();
@@ -1139,27 +1143,7 @@ export default function App() {
    *  request (`switchRequestFor`), after closing the palette. One whose name
    *  is the query, in any case, is `exact`, and the palette then lists the
    *  group first (D7 of docs/plans/2026-11-25-ia-engines-into-global.md). */
-  const paletteActions = (query: string): PaletteAction[] => [
-    ...switchActions(query),
-    // Recent changes has no rail item: ⌘K is its way in (Gate L1, Option C,
-    // of docs/plans/2026-11-28-slice4-recent-profiles-plan.md), on a query
-    // that begins one of its words.
-    ...(query !== "" && RECENT_CHANGES_HEADING.toLowerCase().split(" ").some((word) => word.startsWith(query.toLowerCase()))
-      ? [
-          {
-            id: "goto:recent",
-            label: RECENT_CHANGES_HEADING,
-            group: "Go to",
-            onRun: () => {
-              setSearchOpen(false);
-              handleSelectSidebarItem("recent");
-              invoke("set_preference", { key: "selected_sidebar_item", value: "recent" }).catch(() => {});
-            },
-          },
-        ]
-      : []),
-  ];
-  const switchActions = (query: string): PaletteAction[] => {
+  const paletteActions = (query: string): PaletteAction[] => {
     return switchableNamed(listedContexts, query)
       .map((target) => ({
         id: `${target.ctx.engine_id}\u0000${target.item.key}`,
@@ -1175,6 +1159,32 @@ export default function App() {
         },
       }))
       .slice(0, 8);
+  };
+
+  // Recent changes has no rail item: ⌘K is its way in (Gate L1, Option C,
+  // of docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the
+  // first scan too, since it reads Hanger's own receipts. Found when the
+  // label begins with the query or each query word begins a label word.
+  const goToActions = (query: string): PaletteAction[] => {
+    const q = query.toLowerCase();
+    const label = RECENT_CHANGES_HEADING.toLowerCase();
+    const words = label.split(" ");
+    const found =
+      q !== "" && (label.startsWith(q) || q.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))));
+    return found
+      ? [
+          {
+            id: "goto:recent",
+            label: RECENT_CHANGES_HEADING,
+            group: "Go to",
+            onRun: () => {
+              setSearchOpen(false);
+              handleSelectSidebarItem("recent");
+              invoke("set_preference", { key: "selected_sidebar_item", value: "recent" }).catch(() => {});
+            },
+          },
+        ]
+      : [];
   };
 
   /* The category ProfilePane is actually showing. It comes from the sidebar
@@ -2324,7 +2334,7 @@ export default function App() {
             />
           )}
 
-          {selectedSidebarItem === "recent" && <RecentChangesSheet onChanged={onSwitchChanged} />}
+          {selectedSidebarItem === "recent" && <RecentChangesSheet onChanged={onSwitchChanged} refreshKey={changedTick} />}
 
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane
@@ -2557,6 +2567,7 @@ export default function App() {
         onClose={() => setSearchOpen(false)}
         onPick={openSearchHit}
         actionsFor={paletteActions}
+        scanFreeActionsFor={goToActions}
       />
 
       {pickerFor && (

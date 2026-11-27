@@ -1103,17 +1103,22 @@ newest first (`get_recent_changes`, docs/ipc.md entry 25). Its sheet,
 `selectedSidebarItem` value `recent`: no source list and no rail item, the
 link map's precedent, so `<main>` leads with both sheet corners (App's
 `noSourceList`), the crumb reads "My machine › Recent changes", and ⌘K's
-"Go to" group is the way in (Gate L1, Option C, of
-`docs/plans/2026-11-28-slice4-recent-profiles-plan.md`). The heading carries
+"Go to" group is the way in, before the first scan too (Gate L1, Option C,
+of `docs/plans/2026-11-28-slice4-recent-profiles-plan.md`; `goToActions`,
+through the palette's `scanFreeActionsFor`). The sheet reads the list again
+whenever App's `changedTick` moves, so a switch made elsewhere shows up. The heading carries
 the backend's `count`; before the list arrives it carries no figure and
 nothing else is drawn, and an empty list says "No changes on record." Once
 the list has arrived, `RECENT_COVERAGE_LINE` sits under it. A row is a
 two-column grid: its line (`recentChangeLine` in `utils/switchCopy.ts`, the
 switch's own lines with the full stop dropped, the project after it in ink-2)
 over a caption of `timeAgo` and the path, and a `miniSetClass` set of Undo
-and, for file and key writes, Restore. Restore opens an inline warning on a
-`bg-plane` ground (`restoreWarningLine`, "Restore this copy" filled, "Cancel"
-outlined) and writes only from its own button, never a dialog. An
+and, for file and key writes, Restore (a key write's is unavailable and its
+tooltip says why). Restore opens an inline warning on a `bg-plane` ground
+(`restoreWarningLine`, "Restore this copy" filled, "Cancel" outlined) and
+writes only from its own button, never a dialog. That tinted box is a
+confirmation control, part of the row's Restore: it is not a notice, and
+not a precedent for a banner beside `DisclosureBanner`. An
 unavailable button is `aria-disabled`, not `disabled`, so its tooltip and its
 description can say why; a refused write puts its failure line under the row
 in `text-state-danger`. Pinned by `RecentChanges.test.tsx`.

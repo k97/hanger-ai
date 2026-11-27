@@ -3,6 +3,7 @@ import { ExclamationTriangleIcon } from "./icons";
 import Tooltip from "./Tooltip";
 import { captionClass, rowValueClass, sectionHeadClass } from "./typeRoles";
 import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
+import { cn } from "../lib/utils";
 import { useRecentChanges } from "../hooks/useRecentChanges";
 import type { RecentChange, RecentChanges as RecentChangesList } from "../types/recentChanges";
 import { timeAgo } from "../utils/timeAgo";
@@ -150,7 +151,7 @@ function Row({
         <div className="col-span-2 mt-2 flex gap-2 px-3 py-2.5 bg-plane rounded-soft">
           <ExclamationTriangleIcon size={14} className="shrink-0 mt-px text-state-warning" aria-hidden="true" />
           <div className="flex flex-col gap-2 min-w-0">
-            <p className="font-sans text-small leading-caption text-ink-2">{restoreWarningLine(change.path)}</p>
+            <p className={cn(captionClass, "text-ink-2")}>{restoreWarningLine(change.path)}</p>
             <div className={miniSetClass}>
               <button type="button" onClick={restore} className={miniBtnFillClass}>
                 Restore this copy
@@ -163,7 +164,7 @@ function Row({
         </div>
       )}
       {failure && (
-        <p role="alert" className="col-span-2 mt-1 font-sans text-small leading-caption text-state-danger">
+        <p role="alert" className={cn(captionClass, "col-span-2 mt-1 text-state-danger")}>
           {failure}
         </p>
       )}
@@ -208,9 +209,10 @@ export function RecentChanges({ changes, onUndo, onRestore }: RecentChangesProps
   );
 }
 
-/** The sheet: the list read and written through `useRecentChanges`. */
-export default function RecentChangesSheet({ onChanged }: { onChanged?: () => void }) {
-  const { changes, undo, restore } = useRecentChanges({ onChanged });
+/** The sheet: the list read and written through `useRecentChanges`, and read
+ *  again whenever `refreshKey` moves. */
+export default function RecentChangesSheet({ onChanged, refreshKey }: { onChanged?: () => void; refreshKey?: number }) {
+  const { changes, undo, restore } = useRecentChanges({ onChanged, refreshKey });
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
       <RecentChanges changes={changes} onUndo={undo} onRestore={restore} />

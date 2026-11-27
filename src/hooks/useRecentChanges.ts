@@ -13,7 +13,15 @@ import type { RecentChange, RecentChanges, RecentReply } from "../types/recentCh
  * calls `onChanged`, the callback `useMcpSwitch` takes, so the contexts and
  * the scan follow.
  */
-export function useRecentChanges({ onChanged }: { onChanged?: () => void } = {}) {
+export function useRecentChanges({
+  onChanged,
+  refreshKey,
+}: {
+  onChanged?: () => void;
+  /** The host's changed tick: the list is read again whenever it moves, so a
+   *  switch made elsewhere while the list is open shows up. */
+  refreshKey?: number;
+} = {}) {
   /** null until the first read lands. */
   const [changes, setChanges] = useState<RecentChanges | null>(null);
 
@@ -24,7 +32,7 @@ export function useRecentChanges({ onChanged }: { onChanged?: () => void } = {})
   useEffect(() => {
     // The command does not fail; if the call itself does, nothing is drawn.
     refresh().catch(() => {});
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   const write = async (run: () => Promise<void>) => {
     try {

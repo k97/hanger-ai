@@ -223,4 +223,71 @@ describe("Recent changes", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Restore this copy" }));
     expect(await within(row).findByText("Hanger can't restore that copy now.")).toBeTruthy();
   });
+
+  it("a key write's Restore is unavailable and says Claude Code rewrites the file itself", async () => {
+    render(<RecentChangesSheet />);
+    await screen.findByText("github is off for Claude Code");
+    const restore = within(rowOf("github is off for Claude Code")).getByRole("button", { name: "Restore" });
+    expect(restore.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(restore.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Claude Code rewrites this file itself, so Hanger undoes this change by key and doesn't restore old copies."
+    );
+    fireEvent.click(restore);
+    expect(screen.queryByRole("button", { name: "Restore this copy" })).toBeNull();
+  });
+
+  it("an Undo reads back on or off again, a restore names its file, and an Undo of a restore says it took it back", async () => {
+    // Shapes from nested_undo_and_restore_receipts_read_by_their_outermost_step_and_parity.
+    list = {
+      changes: [
+        { ...FILE_ROW, id: "file:a", via: "undo", direction: "on" },
+        { ...FILE_ROW, id: "file:b", via: "undo", direction: "off" },
+        { ...FILE_ROW, id: "file:c", via: "restore", direction: "unknown" },
+        { ...FILE_ROW, id: "file:d", via: "undo", direction: "unknown" },
+        // Unparsed: no engine, no name (an_engine_hanger_does_not_know_lists_with_no_engine_or_name).
+        { ...FILE_ROW, id: "file:e", engine_id: null, engine_name: null, name: null, direction: "unknown", path: "~/.other/config.json" },
+      ],
+      count: 5,
+    };
+    render(<RecentChangesSheet />);
+    await screen.findByText("Changed ~/.other/config.json");
+    // Row by row, in the backend's order: each line belongs to its own row.
+    const lines = Array.from(document.querySelectorAll("li")).map((li) => li.firstElementChild?.firstElementChild?.textContent);
+    expect(lines).toEqual([
+      "beta is back on for Codex",
+      "beta is off for Codex again",
+      "Restored an earlier copy of ~/.codex/config.toml",
+      "Took back the restore of ~/.codex/config.toml",
+      "Changed ~/.other/config.json",
+    ]);
+  });
+
+  it("a refused Undo says why on its row and asks for no rescan", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "undo_recent_change") throw "changed_since_read";
+      return null;
+    });
+    const onChanged = vi.fn();
+    render(<RecentChangesSheet onChanged={onChanged} />);
+    await screen.findByText("beta is off for Codex");
+    const row = rowOf("beta is off for Codex");
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(
+      await within(row).findByText("~/.codex/config.toml changed while Hanger was working. Nothing was written. Try again.")
+    ).toBeTruthy();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("reads the list again when the host's changed tick moves, so a switch made elsewhere shows up", async () => {
+    list = { changes: [KEY_ROW], count: 1 };
+    const { rerender } = render(<RecentChangesSheet refreshKey={0} />);
+    await screen.findByText("github is off for Claude Code");
+    expect(screen.queryByText("beta is off for Codex")).toBeNull();
+
+    list = { changes: [FILE_ROW, KEY_ROW], count: 2 };
+    rerender(<RecentChangesSheet refreshKey={1} />);
+    expect(await screen.findByText("beta is off for Codex")).toBeTruthy();
+    expect(calls("get_recent_changes")).toHaveLength(2);
+  });
 });
