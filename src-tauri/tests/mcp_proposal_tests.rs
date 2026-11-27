@@ -903,6 +903,23 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
     }
 
     #[test]
+    fn an_undo_proposal_of_one_already_undone_in_the_app_is_refused() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let x = save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        receipt_of(&f.one(json!(["decide", x, true])));
+        let filed = f.one(json!(["undo", x]));
+        let u = filed["Ok"]["result"]["id"].as_str().unwrap_or_else(|| panic!("{filed}")).to_string();
+        assert_eq!(f.one(json!(["undo_approved", x]))["Ok"]["status"]["state"], "undone");
+        let x_undone = saved(&f, &x).status;
+        let bytes = fs::read(&config).unwrap();
+        assert_eq!(f.one(json!(["decide", u, true])), err("not_undoable"));
+        assert_eq!(saved(&f, &u).status, Status::Failed { code: "not_undoable".into() });
+        assert_eq!(saved(&f, &x).status, x_undone);
+        assert_eq!(fs::read(&config).unwrap(), bytes);
+    }
+
+    #[test]
     fn a_skill_proposal_moves_it_to_the_keep_and_undo_brings_it_back() {
         let f = marked();
         let skill = f.home.join(".agents/skills/demo");
@@ -981,4 +998,18 @@ fn the_withheld_rule_is_an_allowlist() {
     }
     // The name's lowercase form is deleted too: Gemini keys its state file by it.
     assert!(!is_withheld(r#""github": {"#, "GitHub"));
+}
+
+/// The app's own switch commands forget the cached previews, or a preview of
+/// a waiting proposal goes on describing a file the switch has changed.
+/// Pinned as source text, as `mcp_cached_probe_tests.rs` pins lib.rs.
+#[test]
+fn the_apps_switch_commands_invalidate_the_previews() {
+    const LIB_SRC: &str = include_str!("../src/lib.rs");
+    for command in ["set_mcp_server_enabled", "undo_mcp_switch", "set_skill_enabled", "undo_skill_switch"] {
+        let start = LIB_SRC.find(&format!("fn {command}(")).unwrap_or_else(|| panic!("lib.rs has no fn {command}"));
+        let body = &LIB_SRC[start..];
+        let body = &body[..body.find("\n}\n").expect("the fn ends")];
+        assert!(body.contains("approve::invalidate_previews();"), "{command} does not call invalidate_previews():\n{body}");
+    }
 }

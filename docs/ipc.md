@@ -668,7 +668,7 @@ Approves or declines one waiting proposal. An approval runs, in the app, the sam
 - `id`: `string`
 - `at_ms`: `number`
 - `asked_by`: `string | null` (an engine id, never the client's own text)
-- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (the key's path with the home shown as `~`), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), or `{ "verb": "undo", "of": string }` (a proposal id)
+- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), or `{ "verb": "undo", "of": string }` (a proposal id)
 - `status`: `{ "state": "applied", "receipt_id": string | null }` (`null`: it was already as asked, and nothing changed), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
 
 ### Failure Codes
@@ -679,10 +679,10 @@ The error is one of these strings and nothing else. It carries no path, no text 
 | `not_found` | Hanger can't find that change any more. Also the switch's `not_found`: the server or skill is gone. |
 | `expired` | This change expired. Ask the engine again. |
 | `not_waiting` | This change was already approved or declined. |
-| `not_undoable` | This can't be undone now. (An Undo whose earlier proposal has no change left to take back.) |
+| `not_undoable` | This can't be undone now. (An Undo whose earlier proposal has no change left to take back, or the switch's own `not_undoable`: what its receipt records can no longer be taken back.) |
 | `not_saved` | The decision was made and could not be recorded on the proposal. |
 
-Any other code is the switch's: for a server `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `not_verified`, `would_not_come_back`, `cli_not_found`, `cli_failed`, `already_there` or `name_refused` (the table under `set_mcp_server_enabled`); for a skill `read_only`, `name_refused`, `changed_since_read`, `already_there`, `link_place_taken`, `changed_since_kept`, `other_volume`, `write_failed` or `not_verified` (the table under `set_skill_enabled`).
+Any other code is the switch's: for a server `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `not_verified`, `would_not_come_back`, `cli_not_found`, `cli_failed`, `already_there`, `name_refused` or, for an approved Undo, `not_undoable` (the table under `set_mcp_server_enabled`); for a skill `read_only`, `name_refused`, `changed_since_read`, `already_there`, `link_place_taken`, `changed_since_kept`, `other_volume`, `write_failed`, `not_verified` or, for an approved Undo, `not_undoable` (the table under `set_skill_enabled`).
 
 ### Request Example
 ```json
