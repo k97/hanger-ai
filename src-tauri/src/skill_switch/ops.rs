@@ -756,6 +756,23 @@ pub fn undo_for(
     Err(SkillSwitchFailure::NotUndoable)
 }
 
+/// Where an install named `name` may land: `<store>/<name>`. Refused with
+/// `NameRefused` when the name is not a direct child name or starts with `-`,
+/// and with `AlreadyThere` when anything is at that path or Hanger's keep
+/// holds a skill of that name (a kept skill would collide on switching on).
+/// Reads only. Nothing calls this yet; `vendor_cli::gh_skill::install` lands
+/// in the slice 5 plan's Task 3.
+pub fn install_slot(places: &SkillPlaces, name: &str) -> Result<PathBuf, SkillSwitchFailure> {
+    if !is_store_name(name) || name.starts_with('-') {
+        return Err(SkillSwitchFailure::NameRefused);
+    }
+    let slot = places.store.join(name);
+    if fs::symlink_metadata(&slot).is_ok() || keep::list(&places.keep).iter().any(|receipt| receipt.name == name) {
+        return Err(SkillSwitchFailure::AlreadyThere);
+    }
+    Ok(slot)
+}
+
 fn reply(places: &SkillPlaces, switched: Switched, receipt_id: String) -> SkillSwitchReply {
     SkillSwitchReply {
         name: switched.name,
