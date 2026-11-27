@@ -93,7 +93,8 @@ pub async fn list_with(gh: &Cli, places: &SkillPlaces, timeout: Duration) -> GhS
             name: row.name,
             path: row.path,
             source_url: row.source_url,
-            version: row.version,
+            // gh prints "" for a local install.
+            version: row.version.filter(|v| !v.is_empty()),
             pinned: row.pinned,
         })
         .collect();

@@ -18,12 +18,13 @@ fn fixture(name: &str) -> PathBuf {
 fn fake(dir: &Path, help_exit: i32, auth_exit: i32, list_fixture: &Path) -> Cli {
     let body = format!(
         "#!/bin/sh\necho \"$*\" >> \"{log}\"\ncase \"$1 $2\" in\n\
-         \"skill --help\") exit {help_exit};;\n\
+         \"skill --help\") cat \"{help}\"; exit {help_exit};;\n\
          \"auth status\") exit {auth_exit};;\n\
          \"skill list\") cat \"{list}\";;\n\
          \"skill search\") cat \"{search}\";;\n\
          \"skill preview\") echo previewed;;\nesac\n",
         log = dir.join("args.log").display(),
+        help = fixture("help.txt").display(),
         list = list_fixture.display(),
         search = fixture("search.json").display(),
     );
@@ -78,19 +79,23 @@ async fn list_parses_the_captured_fixture() {
     assert_eq!(got.skills[0].name, user[0]["skillName"]);
     assert_eq!(got.skills[0].path, user[0]["path"]);
     assert_eq!(got.skills[0].pinned, user[0]["pinned"].as_bool().unwrap());
+    assert_eq!(got.skills[0].version, None); // the fixture's "" for a local install
+    assert_eq!(got.skills[0].source_url.as_deref(), user[0]["sourceURL"].as_str());
 }
 
 #[tokio::test]
 async fn list_drops_project_scope_rows() {
     let tmp = tempfile::tempdir().unwrap();
+    // The captured fixture holds one project and one user row for the same skill.
+    let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
+    let got = list(&gh, &places(tmp.path())).await;
+    assert_eq!(got.count, 1);
+    assert!(!got.skills[0].path.starts_with("/private/"));
+
     let only_project = tmp.path().join("p.json");
     std::fs::write(&only_project, r#"[{"skillName":"x","scope":"project","pinned":false,"path":"/p/x"}]"#).unwrap();
     let gh = fake(tmp.path(), 0, 0, &only_project);
-
-    let got = list(&gh, &places(tmp.path())).await;
-
-    assert_eq!(got.count, 0);
-    assert!(got.skills.is_empty());
+    assert_eq!(list(&gh, &places(tmp.path())).await.count, 0);
 }
 
 #[tokio::test]
