@@ -1,7 +1,8 @@
 //! Replace a config file's text safely, keep a copy of what was there, and
 //! put it back on request.
 //!
-//! `ops` is its only caller. `edit` produces the text; this module is the one
+//! `ops` calls `safe_replace`; `set_member` is for key-level writes, which the
+//! per-project switch will call (not wired yet). `edit` produces the text; this module is the one
 //! place that puts text on disk. It never logs, and it takes the backups
 //! folder as a parameter: the caller passes a folder under the app's data
 //! directory, so nothing here depends on the working directory. A path that
@@ -70,6 +71,31 @@
 //! hash check. The removal keeps a copy and a receipt too, so undoing it
 //! brings the file back.
 //!
+//! # Key-level writes
+//!
+//! `set_member` puts one string in, or takes it out of, a JSON list at a path
+//! of object keys (Claude Code's `projects.<dir>.disabledMcpServers` in
+//! `~/.claude.json`). It reads the file fresh, edits the text through the CST
+//! (never re-serialised, so the engine's other keys, comments and order stay),
+//! and writes through `safe_replace`'s own path. The receipt file carries one
+//! more field, `key`; `latest_receipts` still lists it as a plain `Receipt`.
+//!
+//! `undo` hands a receipt that carries `key` to `undo_key` before it looks at
+//! the file's hash: the engine rewrites `~/.claude.json` all the time, so the
+//! whole-file check would refuse nearly every Undo. `undo_key` asks only
+//! whether the list still holds what the write left, and writes the opposite.
+//! A project with no entry in the file is refused on an add, not created.
+//!
+//! # Command receipts
+//!
+//! A write made through a vendor's own CLI (Q6) is recorded as a
+//! `CommandReceipt`: what was done, and the argv that takes it back. It holds
+//! ids and argv only, never a config value. Where the reverse needs the entry
+//! that was removed (Claude Code's `add-json`), the receipt names a stash
+//! record; the entry stays in the stash and is never in a receipt. This module
+//! runs no command. Receipts live as `<uuid>.json` in `<data>/commands`, and a
+//! file counts only when its name and its own `id` agree.
+//!
 //! # Known limits
 //!
 //! - Two Hanger writes to one file at the same moment are not serialised.
@@ -97,7 +123,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstObjectProp, CstRootNode};
+
 use crate::mcp::dialect::strip_jsonc;
+use super::edit::JSONC;
 
 /// Why a write or an Undo did not happen.
 ///
@@ -149,6 +178,65 @@ pub struct Receipt {
     pub what: String,
 }
 
+/// Which program runs a receipt's reverse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReverseProgram {
+    Gh,
+    Claude,
+    SkillSwitch,
+}
+
+/// A write made through a vendor's own CLI (Q6): what was done, and the
+/// command that takes it back. Ids and argv only, never a config value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandReceipt {
+    /// "cmd:<uuid>".
+    pub id: String,
+    pub at_ms: i64,
+    /// "<engine_id or tool> · <verb> · <name>", ids only, e.g.
+    /// "claude-code · remove · github", "gh skill · install · pdf".
+    pub what: String,
+    pub program: ReverseProgram,
+    /// argv after the program. Empty: this write has no Undo.
+    pub reverse_args: Vec<String>,
+    /// A stash record whose kept entry goes on the reverse's stdin (a Claude
+    /// Code remove's `add-json`). The entry itself stays in the stash, one of
+    /// the anti-goal's two named places, and is never in a receipt.
+    pub reverse_stdin_stash: Option<String>,
+}
+
+/// One string in a JSON list, at a path of object keys from the root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEdit {
+    /// e.g. ["projects", "/Users/k/Work/app", "disabledMcpServers"]. The last
+    /// key names the list; every key before it names an object.
+    pub key_path: Vec<String>,
+    /// The string the write puts in or takes out.
+    pub member: String,
+    /// true: the write leaves `member` in the list. false: it leaves it out.
+    pub present: bool,
+}
+
+/// A receipt for a key-level write: `Receipt`, unchanged, plus the key. On
+/// disk it is the same `<backup>.receipt.json` with one more field, `key`,
+/// so `latest_receipts` lists it as a plain `Receipt`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyReceipt {
+    #[serde(flatten)]
+    pub receipt: Receipt,
+    pub key: KeyEdit,
+}
+
+/// A receipt file as stored: `key` is there only for a key-level write.
+#[derive(Deserialize)]
+struct Stored {
+    #[serde(flatten)]
+    receipt: Receipt,
+    #[serde(default)]
+    key: Option<KeyEdit>,
+}
+
 /// The two things a test replaces: the clock, and the check made after the
 /// rename. `safe_replace` passes the real ones.
 #[doc(hidden)]
@@ -184,6 +272,9 @@ const NOT_READ_BACK: &str =
     "the file did not read back as written, and the original was put back";
 const NOT_PUT_BACK: &str =
     "the file did not read back as written, and the original could not be put back; a copy of it is in the backups folder";
+const NO_PARENT: &str = "the object the list belongs in is not in the file";
+const NOT_A_LIST: &str = "the key does not hold a list of names";
+const NO_COMMAND_RECEIPT: &str = "the command receipt could not be written";
 const NO_SUCH_RECEIPT: &str = "no receipt has that id";
 const MOVED_ON: &str = "the file no longer holds what that write left";
 const BACKUP_GONE: &str = "the backup for that write is no longer there";
@@ -219,6 +310,21 @@ pub fn safe_replace_with(
     backups: &Path,
     what: &str,
     seams: Seams<'_>,
+) -> Result<Receipt, ApplyError> {
+    replace(path, expected_before, next, format, backups, what, seams, None)
+}
+
+/// `safe_replace_with`, and the key a key-level write records in its receipt.
+#[allow(clippy::too_many_arguments)]
+fn replace(
+    path: &Path,
+    expected_before: Option<&str>,
+    next: &str,
+    format: Format,
+    backups: &Path,
+    what: &str,
+    seams: Seams<'_>,
+    key: Option<&KeyEdit>,
 ) -> Result<Receipt, ApplyError> {
     if !parses(next, format) {
         return Err(ApplyError::Verify(DOES_NOT_PARSE.to_string()));
@@ -257,7 +363,7 @@ pub fn safe_replace_with(
     let real_text = real.to_str().ok_or_else(|| ApplyError::Write(PATH_NOT_UTF8.to_string()))?;
 
     let before = original.as_ref().map(|original| original.bytes.as_slice());
-    let kept = keep(backups, real_text, before, sha256_hex(next.as_bytes()), seams.at_ms, what)?;
+    let kept = keep(backups, real_text, before, sha256_hex(next.as_bytes()), seams.at_ms, what, key)?;
 
     let mode = original.as_ref().map_or(PRIVATE_FILE, |original| original.mode);
     if let Err(error) = write_atomic(&real, next.as_bytes(), mode) {
@@ -295,10 +401,12 @@ pub fn safe_replace_with(
 /// write left, and the backup is still there and still what was backed up.
 /// The returned receipt is the Undo's own, and can be undone in turn.
 pub fn undo(receipt_id: &str, backups: &Path) -> Result<Receipt, ApplyError> {
-    let receipt = latest_receipts(backups)
-        .into_iter()
-        .find(|receipt| receipt.id == receipt_id)
+    let (receipt, key) = stored(backups, receipt_id)
         .ok_or_else(|| ApplyError::NotUndoable(NO_SUCH_RECEIPT.to_string()))?;
+    if let Some(key) = key {
+        // Before the whole-file hash: the engine rewrites its own file.
+        return undo_key_for(&receipt, key, backups, &|| {}).map(|undone| undone.receipt);
+    }
     let path = Path::new(&receipt.path);
 
     let current = match fs::read(path) {
@@ -333,6 +441,167 @@ pub fn undo(receipt_id: &str, backups: &Path) -> Result<Receipt, ApplyError> {
     safe_replace(path, current.as_deref(), &backup, format, backups, &what)
 }
 
+/// Put `edit.member` in, or take it out of, the list at `edit.key_path` in
+/// the file at `path`, read fresh. `Ok(None)`: already so, nothing written.
+pub fn set_member(
+    path: &Path,
+    edit: &KeyEdit,
+    backups: &Path,
+    what: &str,
+) -> Result<Option<KeyReceipt>, ApplyError> {
+    set_member_with(path, edit, backups, what, &|| {})
+}
+
+/// `set_member`, with a hook run after the read and before the write.
+#[doc(hidden)]
+pub fn set_member_with(
+    path: &Path,
+    edit: &KeyEdit,
+    backups: &Path,
+    what: &str,
+    before_write: &dyn Fn(),
+) -> Result<Option<KeyReceipt>, ApplyError> {
+    set_member_rewritten(path, edit, backups, what, before_write, &|text| text)
+}
+
+/// `set_member_with`'s body, with a hook that rewrites the edited text before
+/// it is checked and written: a test's way to see which format is enforced.
+#[doc(hidden)]
+pub fn set_member_rewritten(
+    path: &Path,
+    edit: &KeyEdit,
+    backups: &Path,
+    what: &str,
+    before_write: &dyn Fn(),
+    rewrite: &dyn Fn(String) -> String,
+) -> Result<Option<KeyReceipt>, ApplyError> {
+    if !path.is_absolute() {
+        return Err(ApplyError::Write(PATH_NOT_ABSOLUTE.to_string()));
+    }
+    let bytes = fs::read(path).map_err(|error| ApplyError::Write(note(UNREADABLE, &error)))?;
+    let text = String::from_utf8(bytes).map_err(|_| ApplyError::Write(UNREADABLE.to_string()))?;
+    let Some(next) = member_text(&text, &edit.key_path, &edit.member, edit.present)? else {
+        return Ok(None);
+    };
+    let next = rewrite(next);
+    before_write();
+    let format = format_of(&text);
+    let seams = Seams { at_ms: now_ms(), verify: &|text| parses(text, format) };
+    let receipt = replace(path, Some(&text), &next, format, backups, what, seams, Some(edit))?;
+    Ok(Some(KeyReceipt { receipt, key: edit.clone() }))
+}
+
+/// The format a key-level write checks its text and its read-back as: Claude
+/// Code reads `~/.claude.json` with strict `JSON.parse`, so a file that is
+/// strict JSON stays checked as strict, and anything looser as JSONC.
+#[doc(hidden)]
+pub fn format_of(text: &str) -> Format {
+    if parses(text, Format::StrictJson) { Format::StrictJson } else { Format::Jsonc }
+}
+
+/// Take back one key write: re-read the file, require the list to hold what
+/// the write left (`key.present`), and write the opposite. The reply is the
+/// Undo's own `KeyReceipt` (`what` = "undo · <what>"), undoable in turn.
+pub fn undo_key(receipt_id: &str, backups: &Path) -> Result<KeyReceipt, ApplyError> {
+    undo_key_with(receipt_id, backups, &|| {})
+}
+
+/// `undo_key`, with a hook run after the read and before the write.
+#[doc(hidden)]
+pub fn undo_key_with(
+    receipt_id: &str,
+    backups: &Path,
+    before_write: &dyn Fn(),
+) -> Result<KeyReceipt, ApplyError> {
+    match stored(backups, receipt_id) {
+        Some((receipt, Some(key))) => undo_key_for(&receipt, key, backups, before_write),
+        _ => Err(ApplyError::NotUndoable(NO_SUCH_RECEIPT.to_string())),
+    }
+}
+
+fn undo_key_for(
+    receipt: &Receipt,
+    key: KeyEdit,
+    backups: &Path,
+    before_write: &dyn Fn(),
+) -> Result<KeyReceipt, ApplyError> {
+    let not_undoable = |sentence: &str| ApplyError::NotUndoable(sentence.to_string());
+    let path = Path::new(&receipt.path);
+    let current = fs::read_to_string(path)
+        .map_err(|error| ApplyError::NotUndoable(note(UNREADABLE, &error)))?;
+    // Still holding what the write left means the same edit changes nothing.
+    if !matches!(member_text(&current, &key.key_path, &key.member, key.present), Ok(None)) {
+        return Err(not_undoable(MOVED_ON));
+    }
+    let opposite = KeyEdit { present: !key.present, ..key };
+    let what = format!("undo · {}", receipt.what);
+    set_member_with(path, &opposite, backups, &what, before_write)?
+        .ok_or_else(|| not_undoable(MOVED_ON))
+}
+
+/// Pure: `text` with `member` in or out of the list at `key_path`.
+/// `Ok(None)` when it already is.
+pub fn member_text(
+    text: &str,
+    key_path: &[String],
+    member: &str,
+    present: bool,
+) -> Result<Option<String>, ApplyError> {
+    let not_a_list = || ApplyError::Write(NOT_A_LIST.to_string());
+    let root = CstRootNode::parse(text, &JSONC)
+        .map_err(|_| ApplyError::Verify(DOES_NOT_PARSE.to_string()))?;
+    let Some((last, parents)) = key_path.split_last() else {
+        return Err(ApplyError::Write(NO_PARENT.to_string()));
+    };
+    let mut parent = root.object_value();
+    for key in parents {
+        parent = parent.and_then(|o| last_prop(&o, key)).and_then(|p| p.object_value());
+    }
+    let Some(parent) = parent else {
+        return if present { Err(ApplyError::Write(NO_PARENT.to_string())) } else { Ok(None) };
+    };
+    let Some(prop) = last_prop(&parent, last) else {
+        if !present {
+            return Ok(None);
+        }
+        parent.append(last, CstInputValue::Array(vec![CstInputValue::String(member.to_string())]));
+        return Ok(Some(root.to_string()));
+    };
+    let array = prop.array_value().ok_or_else(not_a_list)?;
+    let mut matching: Vec<CstNode> = Vec::new();
+    for element in array.elements() {
+        let name = element.as_string_lit().and_then(|s| s.decoded_value().ok());
+        match name {
+            Some(name) if name == member => matching.push(element),
+            Some(_) => {}
+            None => return Err(not_a_list()),
+        }
+    }
+    if present == !matching.is_empty() {
+        return Ok(None);
+    }
+    if present {
+        array.append(CstInputValue::String(member.to_string()));
+    } else {
+        matching.into_iter().for_each(CstNode::remove);
+    }
+    Ok(Some(root.to_string()))
+}
+
+/// The last property of that name: serde_json and the engines read a key
+/// written twice as its last value.
+fn last_prop(object: &CstObject, name: &str) -> Option<CstObjectProp> {
+    object.properties().into_iter().rev().find(|prop| prop.decoded_name().as_deref() == Some(name))
+}
+
+/// The receipt with that id, and its key where it has one.
+fn stored(backups: &Path, receipt_id: &str) -> Option<(Receipt, Option<KeyEdit>)> {
+    listed_with_keys(backups)
+        .into_iter()
+        .find(|(receipt, _, _)| receipt.id == receipt_id)
+        .map(|(receipt, key, _)| (receipt, key))
+}
+
 /// Every receipt in the backups folder, newest first.
 ///
 /// A folder that is not there has none. A receipt file that cannot be read,
@@ -346,6 +615,68 @@ struct Original {
     bytes: Vec<u8>,
     /// Its permission bits.
     mode: u32,
+}
+
+/// `<data>/commands`.
+pub fn command_receipts_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("commands")
+}
+
+// shortcut: command receipts are never swept; add KEPT_AT_LEAST_MS's rule when <data>/commands grows past a few hundred files.
+
+/// The uuid in a `cmd:<uuid>` id, or `None`. The uuid names a file, so this is
+/// the trust boundary: it is canonical text or nothing.
+fn command_uuid(id: &str) -> Option<String> {
+    let uuid = uuid::Uuid::parse_str(id.strip_prefix("cmd:")?).ok()?;
+    let canonical = uuid.hyphenated().to_string();
+    (id == format!("cmd:{canonical}")).then_some(canonical)
+}
+
+/// Writes `<dir>/<uuid>.json`, 0600 in a 0700 folder, temp file and rename.
+/// Callers record before they reply. A relative `dir`, or an id that is not
+/// `cmd:<uuid>`, is refused and nothing is written. The 0700 mode is for a
+/// folder this call creates; one that already exists keeps its own.
+pub fn record_command(dir: &Path, receipt: &CommandReceipt) -> Result<(), ApplyError> {
+    if !dir.is_absolute() {
+        return Err(ApplyError::Write(PATH_NOT_ABSOLUTE.to_string()));
+    }
+    let Some(uuid) = command_uuid(&receipt.id) else {
+        return Err(ApplyError::Write(NO_COMMAND_RECEIPT.to_string()));
+    };
+    let bytes = serde_json::to_vec_pretty(receipt)
+        .map_err(|_| ApplyError::Write(NO_COMMAND_RECEIPT.to_string()))?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(PRIVATE_FOLDER)
+        .create(dir)
+        .map_err(|error| ApplyError::Backup(note(NO_COMMAND_RECEIPT, &error)))?;
+    write_atomic(&dir.join(format!("{uuid}.json")), &bytes, PRIVATE_FILE)
+        .map_err(|error| ApplyError::Write(note(NO_COMMAND_RECEIPT, &error)))
+}
+
+/// `None` unless `id` is `cmd:<uuid>` with a uuid that parses, checked before
+/// any filesystem call, and the file's own `id` is that id.
+pub fn load_command(dir: &Path, id: &str) -> Option<CommandReceipt> {
+    let uuid = command_uuid(id)?;
+    let receipt: CommandReceipt =
+        serde_json::from_slice(&fs::read(dir.join(format!("{uuid}.json"))).ok()?).ok()?;
+    (receipt.id == id).then_some(receipt)
+}
+
+/// Every receipt, newest first, equal times by id. Skips files that don't
+/// parse, names that aren't `<uuid>.json`, and files whose `id` isn't their name.
+pub fn command_receipts(dir: &Path) -> Vec<CommandReceipt> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut found: Vec<CommandReceipt> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let uuid = name.strip_suffix(".json")?;
+            load_command(dir, &format!("cmd:{uuid}"))
+        })
+        .collect();
+    found.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| a.id.cmp(&b.id)));
+    found
 }
 
 /// Read the real file, and refuse unless it holds exactly `expected`.
@@ -389,6 +720,7 @@ fn keep(
     after_sha256: String,
     at_ms: i64,
     what: &str,
+    key: Option<&KeyEdit>,
 ) -> Result<Kept, ApplyError> {
     DirBuilder::new()
         .recursive(true)
@@ -424,8 +756,13 @@ fn keep(
             what: what.to_string(),
         };
         let kept = Kept { receipt, receipt_file, backup_file };
-        let json = serde_json::to_vec_pretty(&kept.receipt)
-            .map_err(|_| ApplyError::Backup(NO_RECEIPT.to_string()));
+        let json = match key {
+            Some(key) => {
+                serde_json::to_vec_pretty(&KeyReceipt { receipt: kept.receipt.clone(), key: key.clone() })
+            }
+            None => serde_json::to_vec_pretty(&kept.receipt),
+        }
+        .map_err(|_| ApplyError::Backup(NO_RECEIPT.to_string()));
         match json.map(|json| write_new(&kept.receipt_file, &json)) {
             Ok(Ok(())) => return Ok(kept),
             Ok(Err(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -474,23 +811,28 @@ fn kept_name(real: &str, at_ms: i64, has_backup: bool) -> String {
 /// Every receipt file that reads as a receipt and is named for its contents,
 /// newest first, with its file name.
 fn listed(backups: &Path) -> Vec<(Receipt, String)> {
+    listed_with_keys(backups).into_iter().map(|(receipt, _, name)| (receipt, name)).collect()
+}
+
+/// `listed`, with the key a key-level write recorded.
+fn listed_with_keys(backups: &Path) -> Vec<(Receipt, Option<KeyEdit>, String)> {
     let Ok(entries) = fs::read_dir(backups) else { return Vec::new() };
-    let mut found: Vec<(Receipt, String)> = entries
+    let mut found: Vec<(Receipt, Option<KeyEdit>, String)> = entries
         .flatten()
         .filter_map(|entry| {
             let file_name = entry.file_name().to_str()?.to_string();
             let stem = file_name.strip_suffix(RECEIPT_SUFFIX)?;
             let text = fs::read_to_string(entry.path()).ok()?;
-            let receipt: Receipt = serde_json::from_str(&text).ok()?;
+            let Stored { receipt, key } = serde_json::from_str(&text).ok()?;
             let has_backup = receipt.backup_file.is_some();
             let named_for_its_contents = stem == kept_name(&receipt.path, receipt.at_ms, has_backup);
             let beside_its_backup = receipt.backup_file.as_deref().map_or(true, |name| name == stem);
-            (named_for_its_contents && beside_its_backup).then_some((receipt, file_name))
+            (named_for_its_contents && beside_its_backup).then_some((receipt, key, file_name))
         })
         .collect();
     // Two files written in one millisecond tie; the name settles it the same
     // way every time.
-    found.sort_by(|a, b| b.0.at_ms.cmp(&a.0.at_ms).then_with(|| b.1.cmp(&a.1)));
+    found.sort_by(|a, b| b.0.at_ms.cmp(&a.0.at_ms).then_with(|| b.2.cmp(&a.2)));
     found
 }
 
@@ -529,7 +871,7 @@ fn remove_keeping_a_copy(
         .map_err(|error| ApplyError::Write(note(PATH_UNRESOLVED, &error)))?;
     let real_text = real.to_str().ok_or_else(|| ApplyError::Write(PATH_NOT_UTF8.to_string()))?;
     let original = read_for_replacing(&real, expected)?;
-    let kept = keep(backups, real_text, Some(&original.bytes), String::new(), now_ms(), what)?;
+    let kept = keep(backups, real_text, Some(&original.bytes), String::new(), now_ms(), what, None)?;
     if let Err(error) = fs::remove_file(&real) {
         kept.discard();
         return Err(ApplyError::Write(note(NOT_REMOVED, &error)));
