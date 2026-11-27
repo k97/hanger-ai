@@ -460,6 +460,31 @@ fn claude_with_no_claude_json_is_not_opened_here_yet() {
     assert_eq!(item(&context_of(broken.to_str().unwrap()), "beta").read_only, Some(ReadOnlyReason::FileUnparseable));
 }
 
+#[test]
+fn claude_json_is_read_once_per_context() {
+    use std::cell::Cell;
+    use tauri_app_lib::mcp::discover::{discover_machine_at, DiscoveryResult};
+    use tauri_app_lib::mcp::switch::context::{engine_context_in, ProjectSeen};
+    // Two user items and one local item all need the file's lists.
+    let s = stage_with(|real, _| json!({ real: {"mcpServers": {"loc": {"command": "echo"}}} }));
+    let machine = discover_machine_at(&s.places.home, &s.places.system);
+    let none = DiscoveryResult::default();
+    let path = s.places.home.join(".claude.json").to_string_lossy().into_owned();
+    let reads = Cell::new(0);
+    let read = |p: &str| {
+        if p == path {
+            reads.set(reads.get() + 1);
+        }
+        fs::read_to_string(p).ok()
+    };
+    let project = ProjectSeen {
+        real_path: s.real.to_str().unwrap(), discovered: &none, claude_json: &path, trusted_by: &[], refused_files: &[],
+    };
+    let ctx = engine_context_in("claude-code", &machine, &project, &[], None, read, |_| None);
+    assert!(ctx.items.len() >= 3, "the fixture must carry several Claude items");
+    assert_eq!(reads.get(), 1);
+}
+
 #[tokio::test]
 async fn a_local_server_named_in_the_list_reads_off() {
     let s = stage_with(|real, _| {
