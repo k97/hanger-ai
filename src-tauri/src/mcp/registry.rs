@@ -431,7 +431,7 @@ pub const PROJECT_SWITCHES: &[ProjectSwitchRow] = &[ProjectSwitchRow {
     host_id: "claude-code",
     kind: ProjectSwitchKind::ClaudeProjectList,
     tiers: &[ScopeTier::User],
-    confirmed: "claude 2.1.332, 2026-11-28, throwaway HOME; /mcp disable checked <G1 date>",
+    confirmed: "claude 2.1.332, 2026-11-28, throwaway HOME; /mcp disable read from its source and a live write, mcp get and Undo checked, 2026-11-28",
 }];
 
 /// The row that switches `host_id`'s servers at `tier` for one project.
