@@ -5,8 +5,10 @@
 //! The argument lines (the fourth field of each tool) are Karthik's round 34
 //! answer (`docs/plans/2026-11-27-decisions-round-34.md`); `reach`'s
 //! description and argument line are amended by round 39
-//! (`docs/plans/2026-11-27-decisions-round-39.md`). `docs/mcp-server.md`
-//! repeats the five descriptions.
+//! (`docs/plans/2026-11-27-decisions-round-39.md`). The four proposal tools'
+//! texts, the filing note and `INSTRUCTIONS` come from P1's Gate N answers
+//! (`docs/plans/2026-11-28-mcp-phase2-plan.md` -> "Answers (Gate N)").
+//! `docs/mcp-server.md` repeats the nine descriptions.
 
 use super::tools::Refusal;
 
@@ -44,7 +46,35 @@ pub const FINDINGS: ToolText = (
     "Those arguments don't fit findings. It takes none.",
 );
 
-pub const INSTRUCTIONS: &str = "Read-only answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. Nothing here changes a file.";
+pub const PROPOSE_SERVER_SWITCH: ToolText = (
+    "propose_server_switch",
+    "Ask to switch a server on or off",
+    "Asks Hanger to switch one MCP server on or off for one engine. Nothing changes yet. Hanger shows the change in its window, and the person using this Mac approves or declines it there. Takes engine_id from list_engines, key as engine_context returns it, and state, on or off. Returns a proposal_id for get_proposal.",
+    "Those arguments don't fit propose_server_switch. It takes engine_id, an id from list_engines; key, as engine_context returns it; and state, on or off.",
+);
+pub const PROPOSE_SKILL_SWITCH: ToolText = (
+    "propose_skill_switch",
+    "Ask to switch a skill on or off",
+    "Asks Hanger to switch one skill in the global store on or off for every engine. Off moves the skill into Hanger's keep, and on puts it back. Nothing changes until the person using this Mac approves it in Hanger's window. Takes asset_id as find_assets returns it, and state, on or off. Returns a proposal_id for get_proposal.",
+    "Those arguments don't fit propose_skill_switch. It takes asset_id, an id as find_assets returns it, and state, on or off.",
+);
+pub const PROPOSE_UNDO: ToolText = (
+    "propose_undo",
+    "Ask to undo an approved change",
+    "Asks Hanger to take back a change it made for an earlier proposal. Nothing changes until the person using this Mac approves it in Hanger's window. Takes the proposal_id of a proposal that get_proposal says is applied and undoable. Returns a proposal_id for get_proposal.",
+    "Those arguments don't fit propose_undo. It takes proposal_id, an id a propose tool returned.",
+);
+pub const GET_PROPOSAL: ToolText = (
+    "get_proposal",
+    "Where a proposal stands",
+    "Says where a proposal stands: waiting, applied, undone, declined, expired or failed. A failed one carries Hanger's failure code. Also says whether the change can be undone. Takes a proposal_id from a propose tool.",
+    "Those arguments don't fit get_proposal. It takes proposal_id, an id a propose tool returned.",
+);
+
+/// Added to every `propose_*` reply.
+pub const PROPOSAL_FILED: &str = "Nothing has changed yet. The change is waiting in Hanger's window for the person using this Mac to approve or decline. If Hanger isn't open, ask them to open it. The proposal expires in 10 minutes.";
+
+pub const INSTRUCTIONS: &str = "Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. The propose tools change nothing themselves. Each one files a proposal that the person using this Mac approves or declines in Hanger's window, and only then does Hanger make the change. Nothing here writes an engine's config.";
 
 pub fn refusal(r: Refusal) -> &'static str {
     match r {

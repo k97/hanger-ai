@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 use tauri_app_lib::mcp_server::proposals::{
-    load, save, sweep, waiting, Ask, Proposal, Status, FORGET_AFTER_MS,
+    engine_of_client, load, save, sweep, waiting, Ask, Proposal, Status, FORGET_AFTER_MS,
 };
 
 fn id(n: u128) -> String {
@@ -437,4 +437,11 @@ mod filing {
         assert_eq!(replies, vec![err("not_scanned_yet"); 4]);
         assert!(!f.folder().exists());
     }
+}
+
+#[test]
+fn engine_of_client_maps_only_measured_names() {
+    assert_eq!(engine_of_client("claude-code"), Some("claude-code"));
+    assert_eq!(engine_of_client("Claude Code"), None);
+    assert_eq!(engine_of_client(""), None);
 }

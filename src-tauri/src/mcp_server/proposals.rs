@@ -131,6 +131,14 @@ pub fn sweep(dir: &Path, now_ms: i64) {
     }
 }
 
+/// The engine id for a client's self-reported name, from a table of names
+/// that have been measured (research section 3: Claude Code 2.1.332). Any
+/// other name is `None`: the name is the client's own word, so it is never
+/// recorded as given.
+pub fn engine_of_client(name: &str) -> Option<&'static str> {
+    [("claude-code", "claude-code")].iter().find(|(n, _)| *n == name).map(|(_, id)| *id)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Filed {
     pub id: String,
