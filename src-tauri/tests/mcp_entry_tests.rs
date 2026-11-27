@@ -200,3 +200,99 @@ fn env_on_a_url_server_and_headers_on_a_command_server_are_refused() {
     cmd.headers = vec![raw("X-Api-Key", "EXAMPLE_KEY")];
     assert_eq!(check(&cmd), Err(EntryError::LaunchMismatch));
 }
+
+// --- add and remove an entry in a file's text -------------------------------
+
+use tauri_app_lib::mcp::dialect;
+use tauri_app_lib::mcp::registry::{Dialect, ScopeTier};
+use tauri_app_lib::mcp::switch::edit::entries::{add_server, entry_of, remove_server, EntryEditError};
+
+fn names(body: &str, d: Dialect) -> Vec<String> {
+    let mut v: Vec<String> =
+        dialect::parse(body, d, ScopeTier::Global).unwrap().into_iter().map(|s| s.name).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn json_add_then_remove_gives_the_bytes_back() {
+    let start = "{\n  // mine\n  \"mcpServers\": {\n    \"a\": { \"command\": \"x\" }\n  }\n}\n";
+    let added = add_server(Some(start), Dialect::McpServers, "b", &json!({"command":"y"})).unwrap();
+    assert_eq!(names(&added, Dialect::McpServers), vec!["a", "b"]);
+    assert!(added.contains("  // mine\n"));
+    assert!(added.contains("    \"a\": { \"command\": \"x\" }"));
+    assert_eq!(remove_server(&added, Dialect::McpServers, "b").unwrap(), start);
+}
+
+#[test]
+fn toml_add_then_remove_gives_the_bytes_back() {
+    let start = "# keep\n[mcp_servers.a]\ncommand = \"x\"\n";
+    let entry = json!({"command":"y","env_vars":["T"],"env_http_headers":{"X-K":"V"}});
+    let added = add_server(Some(start), Dialect::CodexToml, "b", &entry).unwrap();
+    assert!(added.contains("[mcp_servers.b]"));
+    assert!(added.contains("env_vars = [\"T\"]"));
+    assert_eq!(names(&added, Dialect::CodexToml), vec!["a", "b"]);
+    assert_eq!(entry_of(&added, Dialect::CodexToml, "b").unwrap()["env_http_headers"]["X-K"], "V");
+    assert_eq!(remove_server(&added, Dialect::CodexToml, "b").unwrap(), start);
+}
+
+#[test]
+fn adding_to_no_file_creates_it() {
+    let made = add_server(None, Dialect::McpServers, "b", &json!({"command":"y"})).unwrap();
+    assert_eq!(names(&made, Dialect::McpServers), vec!["b"]);
+    let toml = add_server(None, Dialect::CodexToml, "b", &json!({"command":"x"})).unwrap();
+    assert_eq!(toml, "[mcp_servers.b]\ncommand = \"x\"\n");
+}
+
+#[test]
+fn adding_a_declared_name_is_refused_in_either_spelling() {
+    let e = json!({"command":"y"});
+    let legacy = "[tools.a]\ncommand = \"x\"\n";
+    assert_eq!(add_server(Some(legacy), Dialect::CodexToml, "a", &e), Err(EntryEditError::AlreadyThere));
+    let j = "{\"mcpServers\":{\"a\":{\"command\":\"x\"}}}";
+    assert_eq!(add_server(Some(j), Dialect::McpServers, "a", &e), Err(EntryEditError::AlreadyThere));
+}
+
+#[test]
+fn remove_takes_out_every_declaration_of_the_name() {
+    let toml = "[mcp_servers.a]\ncommand = \"x\"\n\n[tools.a]\ncommand = \"z\"\n\n[mcp_servers.k]\ncommand = \"q\"\n";
+    let got = remove_server(toml, Dialect::CodexToml, "a").unwrap();
+    assert_eq!(names(&got, Dialect::CodexToml), vec!["k"]);
+    let j = "{\"mcpServers\":{\"a\":{\"command\":\"x\"},\"k\":{\"command\":\"q\"},\"a\":{\"command\":\"z\"}}}";
+    let got = remove_server(j, Dialect::McpServers, "a").unwrap();
+    assert_eq!(names(&got, Dialect::McpServers), vec!["k"]);
+}
+
+#[test]
+fn remove_of_an_absent_name_is_not_found() {
+    let j = "{\"mcpServers\":{\"a\":{\"command\":\"x\"}}}";
+    assert_eq!(remove_server(j, Dialect::McpServers, "z"), Err(EntryEditError::NotFound));
+    assert_eq!(remove_server("{}", Dialect::McpServers, "z"), Err(EntryEditError::NotFound));
+    assert_eq!(remove_server("[mcp_servers.a]\n", Dialect::CodexToml, "z"), Err(EntryEditError::NotFound));
+}
+
+#[test]
+fn claude_json_is_unsupported() {
+    let e = json!({"command":"y"});
+    for d in [Dialect::ClaudeJson, Dialect::ClaudeAiConnectors, Dialect::Unsupported] {
+        assert_eq!(add_server(Some("{}"), d, "b", &e), Err(EntryEditError::UnsupportedDialect));
+        assert_eq!(remove_server("{}", d, "b"), Err(EntryEditError::UnsupportedDialect));
+        assert_eq!(entry_of("{}", d, "b"), Err(EntryEditError::UnsupportedDialect));
+    }
+}
+
+#[test]
+fn entry_of_returns_the_parsed_entry() {
+    let j = "{\"mcpServers\":{\"a\":{\"command\":\"x\",\"args\":[\"1\"]}}}";
+    assert_eq!(entry_of(j, Dialect::McpServers, "a").unwrap(), json!({"command":"x","args":["1"]}));
+    assert_eq!(entry_of(j, Dialect::McpServers, "q"), Err(EntryEditError::NotFound));
+    let t = "[mcp_servers.a]\ncommand = \"x\"\n";
+    assert_eq!(entry_of(t, Dialect::CodexToml, "a").unwrap(), json!({"command":"x"}));
+}
+
+#[test]
+fn a_map_key_that_is_missing_is_created() {
+    let got = add_server(Some("{\"other\": 1}\n"), Dialect::McpServers, "b", &json!({"command":"y"})).unwrap();
+    assert_eq!(names(&got, Dialect::McpServers), vec!["b"]);
+    assert!(got.contains("\"other\": 1"));
+}
