@@ -334,9 +334,11 @@ mod filing {
         assert!(r["Ok"].is_object(), "{r}");
         assert_eq!(f.only_proposal().ask, Ask::Skill { key: "skill:demo".into(), enabled: false });
         assert_eq!(f.one(json!(["skill", "~/.agents/skills/demo", true])), err("already_so"));
-        for bad in ["~/.agents/skills/../x", "/etc/x", "~/.agents/skills/nope"] {
+        write(f.home.join(".agents/skills/.hidden/SKILL.md"), "x");
+        for bad in ["~/.agents/skills/../x", "/etc/x", "~/.agents/skills/nope", "~/.agents/skills/demo/SKILL.md", "~/.agents/skills/.hidden"] {
             assert_eq!(f.one(json!(["skill", bad, false])), err("not_found"), "{bad}");
         }
+        assert_eq!(f.files().len(), 1, "only the first, good ask was filed");
     }
 
     #[test]
@@ -396,7 +398,20 @@ mod filing {
         proposals::save(&dir, &failed).unwrap();
         let r = f.one(json!(["get", UUID_A]));
         assert_eq!(r["Ok"]["result"], json!({ "id": UUID_A, "state": "failed", "failure_code": "busy", "undoable": false }));
+        let undone = Proposal { status: Status::Undone { receipt_id: Some("file:2".into()) }, ..waiting_proposal(UUID_A, NOW) };
+        proposals::save(&dir, &undone).unwrap();
+        assert_eq!(f.one(json!(["get", UUID_A]))["Ok"]["result"]["undoable"], false);
+        let undo_ask = Proposal { ask: Ask::Undo { of: UUID_A.into() }, status: Status::Applied { receipt_id: Some("file:3".into()), stopped_at: None }, ..waiting_proposal(UUID_A, NOW) };
+        proposals::save(&dir, &undo_ask).unwrap();
+        assert_eq!(f.one(json!(["get", UUID_A]))["Ok"]["result"]["undoable"], false);
         assert_eq!(f.one(json!(["get", "22222222-2222-4222-8222-222222222222"])), err("not_found"));
+    }
+
+    #[test]
+    fn a_failed_save_says_so() {
+        let f = marked();
+        write(f.folder(), "not a folder");
+        assert_eq!(f.one(json!(["server", "codex", "~/.codex/config.toml:github", false])), err("not_saved"));
     }
 
     #[test]

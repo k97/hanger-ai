@@ -13,7 +13,7 @@ use crate::mcp::switch::context::ItemState;
 use crate::mcp::switch::ops::context_for;
 use crate::mcp_server::places::ServerPlaces;
 use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
-use crate::skill_switch::ops::{kept_for, switch_info_for};
+use crate::skill_switch::ops::{is_store_name, kept_for, switch_info_for};
 
 use crate::skill_switch::keep::is_id;
 
@@ -153,7 +153,7 @@ fn file(p: &ServerPlaces, ask: Ask, asked_by: Option<&str>, as_of_ms: i64, now_m
     }
     let id = uuid::Uuid::new_v4().to_string();
     let proposal = Proposal { id: id.clone(), at_ms: now_ms, asked_by: asked_by.map(str::to_string), ask, status: Status::Waiting };
-    save(&p.proposals, &proposal).map_err(|_| Refusal::Unreadable)?;
+    save(&p.proposals, &proposal).map_err(|_| Refusal::NotSaved)?;
     Ok(Fresh { as_of_ms, result: Filed { id, expires_at_ms: now_ms + EXPIRES_AFTER_MS } })
 }
 
@@ -194,6 +194,9 @@ pub fn propose_skill(
     if Path::new(rest).components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err(Refusal::NotFound);
     }
+    // The store's own spelling, one folder deep: the id `find_assets` gave.
+    let store = p.skills.store.strip_prefix(&p.home).map_err(|_| Refusal::NotFound)?;
+    let name = Path::new(rest).strip_prefix(store).ok().and_then(Path::to_str).filter(|n| is_store_name(n)).ok_or(Refusal::NotFound)?;
     let found = switch_info_for(&p.skills, &p.home.join(rest));
     let key = if !enabled {
         let info = found.ok_or(Refusal::NotFound)?;
@@ -205,9 +208,6 @@ pub fn propose_skill(
         if found.is_some() {
             return Err(Refusal::AlreadySo);
         }
-        // The store's own spelling: the id `find_assets` gave before the skill went off.
-        let store = p.skills.store.strip_prefix(&p.home).map_err(|_| Refusal::NotFound)?;
-        let name = Path::new(rest).strip_prefix(store).ok().and_then(Path::to_str).ok_or(Refusal::NotFound)?;
         let kept = kept_for(&p.skills);
         let mut matches = kept.skills.iter().filter(|k| k.name == name && !k.interrupted && !k.back_in_store);
         match (matches.next(), matches.next()) {
@@ -234,13 +234,7 @@ pub fn get_proposal(p: &ServerPlaces, proposal_id: &str, now_ms: i64) -> Result<
     let (_conn, as_of_ms) = scanned(p)?;
     let found = load(&p.proposals, proposal_id, now_ms).ok_or(Refusal::NotFound)?;
     let undoable = !matches!(found.ask, Ask::Undo { .. }) && matches!(found.status, Status::Applied { receipt_id: Some(_), .. });
-    let (state, failure_code) = match &found.status {
-        Status::Waiting => ("waiting", None),
-        Status::Applied { .. } => ("applied", None),
-        Status::Undone { .. } => ("undone", None),
-        Status::Declined => ("declined", None),
-        Status::Expired => ("expired", None),
-        Status::Failed { code } => ("failed", Some(code.clone())),
-    };
-    Ok(Fresh { as_of_ms, result: ProposalState { id: found.id, state: state.to_string(), failure_code, undoable } })
+    let failure_code = if let Status::Failed { code } = &found.status { Some(code.clone()) } else { None };
+    let state = serde_json::to_value(&found.status).ok().and_then(|v| v["state"].as_str().map(str::to_string)).unwrap_or_default();
+    Ok(Fresh { as_of_ms, result: ProposalState { id: found.id, state, failure_code, undoable } })
 }

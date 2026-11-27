@@ -61,6 +61,7 @@ pub fn refusal(r: Refusal) -> &'static str {
         Refusal::AlreadySo => "It's already that way. There's nothing to propose.",
         Refusal::QueueFull => "Five proposals are already waiting. Ask the person to approve or decline them in Hanger, then try again.",
         Refusal::NotUndoable => "That proposal can't be undone. Only an applied proposal that changed something can, and only once.",
+        Refusal::NotSaved => "Hanger couldn't save the proposal, so nothing was filed. Try again in a moment.",
         Refusal::SlowDown => "More than 30 calls in 10 seconds. Wait a few seconds, then try again.",
     }
 }

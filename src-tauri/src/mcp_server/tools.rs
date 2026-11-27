@@ -39,6 +39,7 @@ pub enum Refusal {
     AlreadySo,
     QueueFull,
     NotUndoable,
+    NotSaved,
 }
 
 impl Refusal {
@@ -56,6 +57,7 @@ impl Refusal {
             Self::AlreadySo => "already_so",
             Self::QueueFull => "queue_full",
             Self::NotUndoable => "not_undoable",
+            Self::NotSaved => "not_saved",
         }
     }
 }
