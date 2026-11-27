@@ -1025,3 +1025,20 @@ points. Karthik, 2026-11-28: record them, fix later.
 **Done when:** double-click zoom is smooth in a running build (Karthik's
 call), an upward drag near the top of the screen stops below the menu bar,
 and the capability line is gone with the gates green.
+
+## T27 — Approval band: a Decline that didn't register, and notices that stack
+
+Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.md`).
+
+- **A Decline that didn't register.** In the light-theme pass, the first click
+  on Decline left the proposal `waiting`, and the inspector closed at the same
+  moment (`inspector_open` went to false). Review, then Decline again, worked
+  at once. The cause wasn't found. It may be the click landing while the band
+  re-rendered, or the inspector toggle catching the press.
+- **Notices stack.** An Undo's "… is back on" notice stayed on screen under
+  the next proposal pill.
+
+**Done when:** Decline registers on the first click, which a test can show by
+clicking during a re-render, and the inspector stays open. A new pill
+replaces the old notice or sits clear of it. Both are confirmed in a running
+build.
