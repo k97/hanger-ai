@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri_app_lib::skill_switch::ops::SkillPlaces;
-use tauri_app_lib::vendor_cli::gh_skill::{list, preview, search, search_with, status, valid_repo, GhStatus};
+use tauri_app_lib::vendor_cli::gh_skill::{list, preview, search, search_with, status, status_with, valid_repo, GhStatus};
 use tauri_app_lib::vendor_cli::{Cli, VendorFailure};
 
 fn fixture(name: &str) -> PathBuf {
@@ -41,28 +41,28 @@ fn places(dir: &Path) -> SkillPlaces {
 #[tokio::test]
 async fn gh_status_is_not_installed_without_a_program() {
     let gh = Cli { program: None, path_env: String::new() };
-    assert_eq!(status(&gh).await, GhStatus::NotInstalled);
+    assert_eq!(status(&gh).await, Ok(GhStatus::NotInstalled));
 }
 
 #[tokio::test]
 async fn gh_status_is_no_skill_command_when_help_refuses() {
     let tmp = tempfile::tempdir().unwrap();
     let gh = fake(tmp.path(), 1, 0, &fixture("list.json"));
-    assert_eq!(status(&gh).await, GhStatus::NoSkillCommand);
+    assert_eq!(status(&gh).await, Ok(GhStatus::NoSkillCommand));
 }
 
 #[tokio::test]
 async fn gh_status_is_not_signed_in_when_auth_status_refuses() {
     let tmp = tempfile::tempdir().unwrap();
     let gh = fake(tmp.path(), 0, 1, &fixture("list.json"));
-    assert_eq!(status(&gh).await, GhStatus::NotSignedIn);
+    assert_eq!(status(&gh).await, Ok(GhStatus::NotSignedIn));
 }
 
 #[tokio::test]
 async fn gh_status_is_ready() {
     let tmp = tempfile::tempdir().unwrap();
     let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
-    assert_eq!(status(&gh).await, GhStatus::Ready);
+    assert_eq!(status(&gh).await, Ok(GhStatus::Ready));
 }
 
 #[tokio::test]
@@ -72,7 +72,7 @@ async fn list_parses_the_captured_fixture() {
     let rows: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(fixture("list.json")).unwrap()).unwrap();
     let user: Vec<_> = rows.iter().filter(|r| r["scope"] == "user").collect();
 
-    let got = list(&gh, &places(tmp.path())).await;
+    let got = list(&gh, &places(tmp.path())).await.unwrap();
 
     assert_eq!(got.status, GhStatus::Ready);
     assert_eq!(got.count, user.len());
@@ -88,21 +88,21 @@ async fn list_drops_project_scope_rows() {
     let tmp = tempfile::tempdir().unwrap();
     // The captured fixture holds one project and one user row for the same skill.
     let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
-    let got = list(&gh, &places(tmp.path())).await;
+    let got = list(&gh, &places(tmp.path())).await.unwrap();
     assert_eq!(got.count, 1);
     assert!(!got.skills[0].path.starts_with("/private/"));
 
     let only_project = tmp.path().join("p.json");
     std::fs::write(&only_project, r#"[{"skillName":"x","scope":"project","pinned":false,"path":"/p/x"}]"#).unwrap();
     let gh = fake(tmp.path(), 0, 0, &only_project);
-    assert_eq!(list(&gh, &places(tmp.path())).await.count, 0);
+    assert_eq!(list(&gh, &places(tmp.path())).await.unwrap().count, 0);
 }
 
 #[tokio::test]
 async fn list_of_a_program_that_fails_is_empty_with_its_status() {
     let tmp = tempfile::tempdir().unwrap();
     let gh = fake(tmp.path(), 1, 0, &fixture("list.json"));
-    let got = list(&gh, &places(tmp.path())).await;
+    let got = list(&gh, &places(tmp.path())).await.unwrap();
     assert_eq!((got.status, got.count), (GhStatus::NoSkillCommand, 0));
 }
 
@@ -129,11 +129,20 @@ async fn search_refuses_a_leading_dash_without_spawning() {
 }
 
 #[tokio::test]
-async fn preview_returns_stdout_and_refuses_a_bad_repo() {
+async fn preview_returns_stdout() {
     let tmp = tempfile::tempdir().unwrap();
     let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
     assert_eq!(preview(&gh, "o/r", "pdf").await.unwrap().trim(), "previewed");
-    assert_eq!(preview(&gh, "o/r;x", "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
+}
+
+#[tokio::test]
+async fn preview_refuses_bad_values_without_spawning() {
+    for (repo, skill) in [("o/r;x", "pdf"), ("o/r", "-x")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
+        assert_eq!(preview(&gh, repo, skill).await.unwrap_err(), VendorFailure::RefusedValue);
+        assert!(!tmp.path().join("args.log").exists(), "{repo} {skill}");
+    }
 }
 
 #[test]
@@ -154,4 +163,24 @@ async fn a_program_that_hangs_is_not_run() {
 
     let got = search_with(&gh, "pdf", Duration::from_secs(1)).await;
     assert_eq!(got.unwrap_err(), VendorFailure::NotRun);
+}
+
+#[tokio::test]
+async fn list_of_garbage_is_unparseable_not_empty() {
+    let tmp = tempfile::tempdir().unwrap();
+    let garbage = tmp.path().join("g.json");
+    std::fs::write(&garbage, "not json").unwrap();
+    let gh = fake(tmp.path(), 0, 0, &garbage);
+    assert_eq!(list(&gh, &places(tmp.path())).await.unwrap_err(), VendorFailure::Unparseable);
+}
+
+#[tokio::test]
+async fn a_status_check_that_times_out_is_not_run_not_a_wrong_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let program = tmp.path().join("gh");
+    std::fs::write(&program, "#!/bin/sh\n[ \"$1\" = auth ] && sleep 60\nexit 0\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let gh = Cli { program: Some(program), path_env: "/usr/bin:/bin".into() };
+    let got = status_with(&gh, Duration::from_secs(1)).await;
+    assert_eq!(got, Err(VendorFailure::NotRun));
 }

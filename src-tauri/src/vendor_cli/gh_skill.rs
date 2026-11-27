@@ -21,20 +21,24 @@ pub enum GhStatus {
     NotSignedIn,
 }
 
-pub async fn status(gh: &Cli) -> GhStatus {
+/// `Err` when `gh` could not answer (timeout, spawn failure): that is not a
+/// state of `gh`, and must not be shown as one.
+pub async fn status(gh: &Cli) -> Result<GhStatus, VendorFailure> {
     status_with(gh, TIMEOUT).await
 }
 
 #[doc(hidden)]
-pub async fn status_with(gh: &Cli, timeout: Duration) -> GhStatus {
+pub async fn status_with(gh: &Cli, timeout: Duration) -> Result<GhStatus, VendorFailure> {
     match run(gh, &["skill", "--help"], timeout).await {
-        Err(VendorFailure::NotInstalled) => return GhStatus::NotInstalled,
-        Err(_) => return GhStatus::NoSkillCommand,
+        Err(VendorFailure::NotInstalled) => return Ok(GhStatus::NotInstalled),
+        Err(VendorFailure::CliRefused) => return Ok(GhStatus::NoSkillCommand),
+        Err(other) => return Err(other),
         Ok(_) => {}
     }
     match run(gh, &["auth", "status"], timeout).await {
-        Ok(_) => GhStatus::Ready,
-        Err(_) => GhStatus::NotSignedIn,
+        Ok(_) => Ok(GhStatus::Ready),
+        Err(VendorFailure::CliRefused) => Ok(GhStatus::NotSignedIn),
+        Err(other) => Err(other),
     }
 }
 
@@ -69,22 +73,22 @@ struct ListRow {
     path: String,
 }
 
-/// The skills `gh` installed at user scope. A program that is missing, does
-/// not run or answers something unreadable gives the status and no skills.
-pub async fn list(gh: &Cli, places: &SkillPlaces) -> GhSkills {
+/// The skills `gh` installed at user scope. A missing program or one without
+/// `skill` is `Ok` with its status and no skills; a `gh` that fails, hangs or
+/// answers something unreadable is `Err`, never an empty list.
+pub async fn list(gh: &Cli, places: &SkillPlaces) -> Result<GhSkills, VendorFailure> {
     list_with(gh, places, TIMEOUT).await
 }
 
 #[doc(hidden)]
-pub async fn list_with(gh: &Cli, places: &SkillPlaces, timeout: Duration) -> GhSkills {
-    let status = status_with(gh, timeout).await;
-    let none = |status| GhSkills { status, skills: Vec::new(), count: 0 };
+pub async fn list_with(gh: &Cli, places: &SkillPlaces, timeout: Duration) -> Result<GhSkills, VendorFailure> {
+    let status = status_with(gh, timeout).await?;
     if matches!(status, GhStatus::NotInstalled | GhStatus::NoSkillCommand) {
-        return none(status);
+        return Ok(GhSkills { status, skills: Vec::new(), count: 0 });
     }
     let args = ["skill", "list", "--json", "skillName,sourceURL,scope,version,pinned,path,agentHosts"];
-    let Ok(out) = run(gh, &args, timeout).await else { return none(status) };
-    let Ok(rows) = serde_json::from_str::<Vec<ListRow>>(&out) else { return none(status) };
+    let out = run(gh, &args, timeout).await?;
+    let rows: Vec<ListRow> = serde_json::from_str(&out).map_err(|_| VendorFailure::Unparseable)?;
     let skills: Vec<GhSkill> = rows
         .into_iter()
         .filter(|row| row.scope == "user")
@@ -98,7 +102,7 @@ pub async fn list_with(gh: &Cli, places: &SkillPlaces, timeout: Duration) -> GhS
             pinned: row.pinned,
         })
         .collect();
-    GhSkills { status, count: skills.len(), skills }
+    Ok(GhSkills { status, count: skills.len(), skills })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
