@@ -516,6 +516,10 @@ fn servers_from_toml_table(table: &toml::value::Table, out: &mut Vec<McpServer>)
             .unwrap_or("")
             .to_string();
         let url = entry.get("url").and_then(|v| v.as_str());
+        // No launch at all: an override of a server declared elsewhere (Hanger's per-project stub).
+        if command.is_empty() && url.is_none() {
+            continue;
+        }
         let env_keys = entry
             .get("env")
             .and_then(|v| v.as_table())
