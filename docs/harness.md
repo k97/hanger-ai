@@ -226,6 +226,15 @@ the skill's name, counts and booleans, a link that was not put back is shown
 with the home as `~`, and a refusal is one code
 (`skill_switch::ops` → `SkillSwitchFailure`).
 
+## Engines are managed, not a fifth kind
+
+The four kinds stand. An engine's own command-line program is not a fifth
+kind of asset: it is a managed object with a version, an update path, a
+sign-in state and settings files. Those facts are tabled once, in
+`engine_status::clis` → `ENGINE_CLIS`, one row per engine that ships a CLI,
+each naming an `AGENT_CONFIGS` id. `engine_status::version` reads a version
+out of a CLI's output and compares two.
+
 ## What the model does not cover yet
 
 - **`~/.config/agents/skills/`** — Amp's user-level skills path. Amp's other

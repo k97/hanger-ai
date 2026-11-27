@@ -15,10 +15,15 @@
 //! share:
 //! Task 5 of `docs/plans/2026-11-24-context-control.md`, whose Task 6 is meant
 //! to switch a Claude Code server through `claude mcp`, and
-//! `docs/plans/2026-11-24-tool-manager-phase-a.md`, of which this is the
-//! resolver from Task 2 and the runner from Task 3. The engine table, install
-//! methods, update commands and version parsing belong to that second plan
-//! and are not built.
+//! `docs/plans/2026-11-28-t19-engine-status-plan.md`.
+//!
+//! Two more modules hold the data those callers read: `clis` tables the five
+//! engine CLIs (`clis::ENGINE_CLIS`: binary, where the latest version is
+//! published, sign-in probe, own update command, settings files), and
+//! `version` parses a version out of a CLI's output and compares two. Nothing
+//! calls either yet; install methods and update commands are not built.
 
+pub mod clis;
 pub mod resolve;
 pub mod run;
+pub mod version;
