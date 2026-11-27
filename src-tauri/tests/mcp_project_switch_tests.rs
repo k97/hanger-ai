@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tauri_app_lib::mcp::switch::context::{ContextItem, EngineContext, ItemState, ReadOnlyReason};
-use tauri_app_lib::mcp::switch::ops::{self, SwitchPlaces};
+use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces, Target};
 use tauri_app_lib::mcp::switch::project::KnownProject;
 
 struct Stage {
@@ -213,4 +213,109 @@ async fn rejected_mcp_json_servers_read_off_with_no_claude_servers_anywhere() {
     let here = ops::context_in(&s.places, "claude-code", &project(&s, 0), |_| None).await;
     assert_eq!(item(&here, "m1").state, ItemState::On);
     assert_eq!(item(&here, "m2").state, ItemState::Off);
+}
+
+fn no_cli() -> ClaudeCli {
+    ClaudeCli { program: None, path_env: String::new() }
+}
+
+/// Every file under `dir`, by path relative to it, with its bytes.
+fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        let Ok(entries) = fs::read_dir(&d) else { continue };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                out.push((p.strip_prefix(dir).unwrap().to_string_lossy().into_owned(), fs::read(&p).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn an_in_project_key_must_be_an_item_of_that_project_context() {
+    let s = stage();
+    write(&s.places.home.join(".cursor/mcp.json"), r#"{"mcpServers": {"c": {"command": "echo"}}}"#);
+    let p = project(&s, 0);
+    let at = |engine: &'static str, key: String| {
+        let (s, p) = (&s, &p);
+        async move {
+            ops::set_enabled_at(&s.places, &no_cli(), engine, Target::InProject { project: p, key: &key }, false, |_| None).await
+        }
+    };
+    assert_eq!(at("claude-code", "/nowhere/.claude.json:beta".into()).await.unwrap_err(), SwitchFailure::NotFound);
+    let cursor_key = item(&ops::context_in(&s.places, "cursor", &p, |_| None).await, "c").key.clone();
+    assert_eq!(at("claude-code", cursor_key).await.unwrap_err(), SwitchFailure::WrongEngine);
+}
+
+#[tokio::test]
+async fn an_item_with_a_project_reason_is_refused_and_nothing_changes() {
+    let s = stage();
+    let p = project(&s, 0);
+    let key = item(&ops::context_in(&s.places, "claude-code", &p, |_| None).await, "beta").key.clone();
+    let before = (tree(&s.places.home), tree(&s.places.backups));
+    let out = ops::set_enabled_at(&s.places, &no_cli(), "claude-code", Target::InProject { project: &p, key: &key }, false, |_| None).await;
+    assert_eq!(out.unwrap_err(), SwitchFailure::ReadOnly);
+    assert_eq!(before, (tree(&s.places.home), tree(&s.places.backups)));
+}
+
+/// A reply with its tempdir spelled out and its receipt id taken off.
+fn plain(s: &Stage, reply: Result<ops::SwitchReply, SwitchFailure>) -> (Result<String, SwitchFailure>, Option<bool>) {
+    let root = s._dir.path().to_string_lossy().into_owned();
+    match reply {
+        Ok(mut r) => {
+            let had = r.receipt_id.take().map(|_| true);
+            (Ok(serde_json::to_string(&r).unwrap().replace(&root, "")), had)
+        }
+        Err(e) => (Err(e), None),
+    }
+}
+
+#[tokio::test]
+async fn the_machine_entry_points_are_the_machine_target() {
+    let rich = || {
+        let s = stage();
+        write(&s.places.home.join(".cursor/mcp.json"), r#"{"mcpServers": {"c": {"command": "echo"}}}"#);
+        write(&s.places.home.join(".codex/config.toml"), "[mcp_servers.k]\ncommand = \"echo\"\n");
+        write(&s.places.home.join(".gemini/config/mcp_config.json"), r#"{"mcpServers": {"g": {"command": "echo"}}}"#);
+        s
+    };
+    let probe = rich();
+    let mut cases = Vec::new();
+    for context in ops::contexts_for(&probe.places, |_| None) {
+        for index in 0..context.items.len() {
+            cases.push((context.engine_id.clone(), index));
+        }
+    }
+    assert!(cases.len() >= 5, "the fixture must carry several engines");
+    for (engine, index) in cases {
+        for enabled in [false, true] {
+            let (a, b) = (rich(), rich());
+            let key_a = ops::context_for(&a.places, &engine, |_| None).items[index].key.clone();
+            let key_b = ops::context_for(&b.places, &engine, |_| None).items[index].key.clone();
+            let old = ops::set_enabled_for(&a.places, &no_cli(), &engine, &key_a, enabled, |_| None).await;
+            let new = ops::set_enabled_at(&b.places, &no_cli(), &engine, Target::Machine { key: &key_b }, enabled, |_| None).await;
+            assert_eq!(plain(&a, old), plain(&b, new), "{engine} #{index} enabled={enabled}");
+            // The fixture's own path sits in `.claude.json`: spell it out.
+            let spelled = |s: &Stage| -> Vec<(String, String)> {
+                let root = s._dir.path().to_string_lossy().into_owned();
+                tree(&s.places.home).into_iter().map(|(n, b)| (n, String::from_utf8(b).unwrap().replace(&root, ""))).collect()
+            };
+            assert_eq!(spelled(&a), spelled(&b), "{engine} #{index} enabled={enabled}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_project_receipt_is_not_undoable() {
+    let s = stage();
+    let p = project(&s, 0);
+    let out = ops::undo_at(&s.places, &no_cli(), "claude-code", Some(&p), "file:nope", |_| None).await;
+    assert_eq!(out.unwrap_err(), SwitchFailure::NotUndoable);
 }

@@ -264,7 +264,8 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - **Command Name:** `get_engine_context`
 - **Arguments:**
   - `engineId`: `string` (a host id from `mcp/registry.rs` → `HOSTS`, such as `"codex"`)
-- **Response:** `EngineContext`. An id that is no host's gives a context with no items. This command does not fail.
+  - `project`: `string | null` (optional; a linked repository's path exactly as `get_linked_directories` gives it. The context is then that repository's, and its items have the same shape)
+- **Response:** `EngineContext`. An id that is no host's gives a context with no items. With a `project` that is not a linked repository the error is `"not_found"`; otherwise this command does not fail.
 
 ### EngineContext Schema
 - `engine_id`: `string`
@@ -284,7 +285,7 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - `tier`: `"global"` | `"user"` | `"project"`
 - `config_path`: `string` (sanitised; empty for a kept server, which is declared in no file)
 - `state`: `"on"` | `"off"`
-- `read_only`: `null` (Hanger can switch it) or one of `"engine_not_confirmed"`, `"per_project_comes_next"`, `"switches_by_name_everywhere"`, `"managed_by_plugin"`, `"managed_by_policy"`, `"runs_on_vendor_servers"`, `"file_unparseable"`
+- `read_only`: `null` (Hanger can switch it) or one of `"engine_not_confirmed"`, `"per_project_comes_next"`, `"switches_by_name_everywhere"`, `"managed_by_plugin"`, `"managed_by_policy"`, `"runs_on_vendor_servers"`, `"file_unparseable"`, or, in a project's context, one of `"no_per_project_switch"`, `"off_everywhere"`, `"not_opened_here_yet"`, `"needs_trust"`, `"repo_file_tracked"`
 - `estimated_tokens`: `number | null`
 - `tool_count`: `number | null` (`null` exactly when `estimated_tokens` is)
 
@@ -338,9 +339,10 @@ Switches one MCP server off or on for one engine, where it is declared. How depe
   - `engineId`: `string`
   - `key`: `string` (a `ContextItem.key` from that engine's context)
   - `enabled`: `boolean`
+  - `project`: `string | null` (optional; a linked repository's path. The switch is then for that repository, `key` must be an item of its context, and the reply's `context` is that repository's. A path that is not a linked repository is `"not_found"`. Every item in a project's context is refused as `read_only` until its engine has a per-project switch)
 - **Response:** `SwitchReply` or `string` (a failure code, below)
 
-The key is not a path and is not trusted. It is accepted only if it is still the key of an item in that engine's context, and that item has `read_only: null`. No path from the webview is opened.
+The key is not a path and is not trusted. It is accepted only if it is still the key of an item in that engine's context (that project's, when `project` is given), and that item has `read_only: null`. No path from the webview is opened.
 
 ### SwitchReply Schema
 - `context`: `EngineContext` (built after the switch)
@@ -385,6 +387,7 @@ Takes back one switch. The reply carries a receipt id of its own, which undoes t
 - **Arguments:**
   - `engineId`: `string` (the engine the switch was made for)
   - `receiptId`: `string` (the `receipt_id` of a `SwitchReply`)
+  - `project`: `string | null` (optional; the repository the switch was made in, as for `set_mcp_server_enabled`. The reply's `context` is then that repository's)
 - **Response:** `SwitchReply` or `string` (a failure code from the table under `set_mcp_server_enabled`)
 
 A receipt is honoured only under the engine it was made for, and a file is put back only while it still holds exactly what the switch left. Anything else is `not_undoable`.
@@ -462,8 +465,9 @@ A kept server holds no command, argument, env variable or header.
 Returns every engine's context from one pass over the machine's config files: for each engine, exactly what `get_engine_context` returns for it. The webview primes the overview from the cache on mount, then re-reads this once per scan; it keeps the one copy every surface reads. Reads config files and the probe cache, and starts no server.
 
 - **Command Name:** `get_engine_contexts`
-- **Arguments:** None
-- **Response:** `EngineContext[]` (the schema under `get_engine_context`). This command does not fail.
+- **Arguments:**
+  - `project`: `string | null` (optional; a linked repository's path. The list is then the engines with an item in that repository, from its context)
+- **Response:** `EngineContext[]` (the schema under `get_engine_context`). With a `project` that is not a linked repository the error is `"not_found"`; otherwise this command does not fail.
 
 The list holds each engine that has an item: every engine the config files declare a server for, outside one project's local scope, in the order they were found; then Claude Code, if Hanger is keeping a server for it and it declares none. Any other engine's context has no items and is left out.
 

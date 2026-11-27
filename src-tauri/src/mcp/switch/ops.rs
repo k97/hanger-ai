@@ -303,6 +303,23 @@ impl From<SwitchError> for SwitchFailure {
     }
 }
 
+/// Which item a switch means: one of the engine's machine-wide servers, or
+/// one in a linked repository's context. A key is checked against the
+/// context of the target it comes with, never the other.
+#[derive(Debug, Clone, Copy)]
+pub enum Target<'a> {
+    Machine { key: &'a str },
+    InProject { project: &'a KnownProject, key: &'a str },
+}
+
+impl Target<'_> {
+    fn key(&self) -> &str {
+        match self {
+            Target::Machine { key } | Target::InProject { key, .. } => key,
+        }
+    }
+}
+
 /// The one thing a test replaces: what happens between Hanger working out a
 /// file's new text and writing it. `set_enabled_for` passes a hook that does
 /// nothing.
@@ -525,7 +542,7 @@ pub async fn set_enabled_for<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    set_enabled_with(places, cli, engine_id, key, enabled, probe_of, Seams { before_write: &|| {} }).await
+    set_enabled_at(places, cli, engine_id, Target::Machine { key }, enabled, probe_of).await
 }
 
 /// `set_enabled_for`, with the moment before the write supplied.
@@ -542,12 +559,62 @@ pub async fn set_enabled_with<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    let receipt_id = switch(places, cli, engine_id, key, enabled, seams).await?;
+    set_enabled_at_with(places, cli, engine_id, Target::Machine { key }, enabled, probe_of, seams).await
+}
+
+/// Switch one server, for the machine or in one project. For a project the
+/// reply's context is that project's.
+pub async fn set_enabled_at<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    target: Target<'_>,
+    enabled: bool,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    set_enabled_at_with(places, cli, engine_id, target, enabled, probe_of, Seams { before_write: &|| {} }).await
+}
+
+/// `set_enabled_at`, with the moment before the write supplied.
+#[doc(hidden)]
+pub async fn set_enabled_at_with<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    target: Target<'_>,
+    enabled: bool,
+    probe_of: P,
+    seams: Seams<'_>,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let receipt_id = switch(places, cli, engine_id, target, enabled, seams).await?;
     Ok(SwitchReply {
-        context: context_for(places, engine_id, probe_of),
+        context: reply_context(places, engine_id, target_project(&target), probe_of).await,
         undoable: receipt_id.is_some(),
         receipt_id,
     })
+}
+
+fn target_project<'a>(target: &Target<'a>) -> Option<&'a KnownProject> {
+    match target {
+        Target::Machine { .. } => None,
+        Target::InProject { project, .. } => Some(project),
+    }
+}
+
+async fn reply_context<P>(places: &SwitchPlaces, engine_id: &str, project: Option<&KnownProject>, probe_of: P) -> EngineContext
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    match project {
+        Some(project) => context_in(places, engine_id, project, probe_of).await,
+        None => context_for(places, engine_id, probe_of),
+    }
 }
 
 /// Take back one switch, by the receipt id its reply carried.
@@ -557,6 +624,23 @@ pub async fn undo_for<P>(
     places: &SwitchPlaces,
     cli: &ClaudeCli,
     engine_id: &str,
+    receipt_id: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    undo_at(places, cli, engine_id, None, receipt_id, probe_of).await
+}
+
+/// `undo_for`, with the reply's context the project's when there is one. The
+/// files a project's switch writes join `written_for`'s set when an engine
+/// gets a project-switch row; none does yet, so it adds nothing today.
+pub async fn undo_at<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
     receipt_id: &str,
     probe_of: P,
 ) -> Result<SwitchReply, SwitchFailure>
@@ -592,7 +676,7 @@ where
                 .map(key_of);
             found.ok_or(SwitchFailure::NotUndoable)?
         };
-        switch(places, cli, engine_id, &key, false, Seams { before_write: &|| {} })
+        switch(places, cli, engine_id, Target::Machine { key: &key }, false, Seams { before_write: &|| {} })
             .await
             .map_err(not_found_is_not_undoable)?
             .ok_or(SwitchFailure::NotUndoable)?
@@ -601,7 +685,7 @@ where
     };
 
     Ok(SwitchReply {
-        context: context_for(places, engine_id, probe_of),
+        context: reply_context(places, engine_id, project, probe_of).await,
         receipt_id: Some(next),
         undoable: true,
     })
@@ -800,13 +884,25 @@ async fn switch(
     places: &SwitchPlaces,
     cli: &ClaudeCli,
     engine_id: &str,
-    key: &str,
+    target: Target<'_>,
     enabled: bool,
     seams: Seams<'_>,
 ) -> Result<Option<String>, SwitchFailure> {
-    // The trust boundary: the key has to be one this engine's context holds.
-    let seen = look(places);
-    let context = context_of(&seen, engine_id, |_| None);
+    let key = target.key();
+    // The trust boundary: the key has to be one the context of the target's
+    // own place holds for this engine.
+    let (seen, context) = match target {
+        Target::Machine { .. } => {
+            let seen = look(places);
+            let context = context_of(&seen, engine_id, |_| None);
+            (seen, context)
+        }
+        Target::InProject { project, .. } => {
+            let view = project_look(places, project);
+            let context = project_context_of(&view, engine_id, |_| None);
+            (view.seen, context)
+        }
+    };
     let items: Vec<&ContextItem> = context.items.iter().filter(|item| item.key == key).collect();
     if items.is_empty() {
         return Err(if is_another_engines(&seen, engine_id, key) {
@@ -816,6 +912,12 @@ async fn switch(
         });
     }
     if items.iter().any(|item| item.read_only.is_some()) {
+        return Err(SwitchFailure::ReadOnly);
+    }
+    // No engine has a project-switch row yet (`registry::PROJECT_SWITCHES`),
+    // so an item that passed the checks above still has no writer: each
+    // engine's writer arm lands with its row.
+    if matches!(target, Target::InProject { .. }) {
         return Err(SwitchFailure::ReadOnly);
     }
 
