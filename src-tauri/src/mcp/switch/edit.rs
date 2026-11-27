@@ -114,7 +114,7 @@ const STATE_ROOT_IS_NOT_AN_OBJECT: &str = "the state file is not a JSON object";
 /// What `dialect::strip_jsonc` lets through to serde_json, and no more:
 /// comments and trailing commas. The editor accepts the files the reader
 /// accepts.
-const JSONC: ParseOptions = ParseOptions {
+pub(super) const JSONC: ParseOptions = ParseOptions {
     allow_comments: true,
     allow_loose_object_property_names: false,
     allow_trailing_commas: true,
