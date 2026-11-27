@@ -69,7 +69,7 @@ pub async fn check_all(store: &PreferencesStore, base: &str, targets: &[(&str, &
         return;
     };
     for (id, package) in targets {
-        let fresh = read_cache(store, id).is_some_and(|c| now_ms - c.checked_at_ms < MAX_AGE.as_millis() as i64);
+        let fresh = read_cache(store, id).is_some_and(|c| (0..MAX_AGE.as_millis() as i64).contains(&(now_ms - c.checked_at_ms)));
         if fresh && !force {
             continue;
         }

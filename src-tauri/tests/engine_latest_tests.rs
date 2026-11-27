@@ -127,3 +127,12 @@ async fn only_the_targets_given_are_asked() {
         assert_eq!(read_cache(&s, id), None, "{id}");
     }
 }
+
+#[tokio::test]
+async fn a_future_dated_cache_is_rechecked() {
+    let (_t, s) = store();
+    let (base, hits) = stub(200, BODY).await;
+    seed(&s, "claude", -HOUR_MS);
+    check_all(&s, &base, &[("claude", "@anthropic-ai/claude-code")], NOW, false).await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
