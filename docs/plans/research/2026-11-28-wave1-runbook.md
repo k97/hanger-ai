@@ -90,3 +90,4 @@ irreversible step still stops for Karthik.
 - 2026-11-28 02:37: runbook written. Karthik reported usage at 96%, with the reset about 3 hours
   away; the timer was reset to start wave 1 at 04:23.
 - 2026-11-28 04:24: a restart killed the second wait. Wave 1 started at the reset time with tracks W (P2), Q (P1) and S (P7), each in its own worktree from 803491b. K, R and F start as these reach gates. R (P4) first, because W's Task 4 waits on it.
+- 2026-11-28 05:20: track R landed the key-level Undo (2e881f0) and CommandReceipt (2ed72ae) on feat/w1-slice4. When K (P5) and F (P3) start, tell them CommandReceipt is at 2ed72ae and that they merge it from feat/w1-slice4. Track W merges 2e881f0 at its Task 4.

@@ -151,3 +151,93 @@ Added 2026-11-28 at the orchestrator's request, after Task 2's review: a failed 
 - `not_saved`: Hanger couldn't save the proposal, so nothing was filed. Try again in a moment.
 
 Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string and one code in `strings.rs`/`tools.rs`.
+
+
+## P4, Recent changes and profiles (track R)
+
+Gate N of `docs/plans/2026-11-28-slice4-recent-profiles-plan.md`, run by track R's controller under Karthik's standing order of 2026-11-28 (decide at the gate, record the call, keep going). It names what Tasks 5 and 8 render. Every string below had a `/humanizer` pass (no em dashes, no filler, plain verbs, sentence case). The app's nouns came first: "engine", "server", "skill", "the global store", "switch … on/off", "change", Hanger's "keep", and the failure voice in `src/utils/switchCopy.ts`, which this section reuses wherever a code already has a line. `{engine}`, `{name}`, `{path}` and `{project}` come from `RecentChange`; no engine name is typed. Figures are the backend's (`count`, `server_count`, `change_count`, `already_count`, `not_attempted_count`), never counted in the webview.
+
+### Brief
+
+- **The profile noun is "Preset".** Every MCP toggler found calls this a profile: mcpick ("Profiles are portable MCP server snapshots", `mcpick profile save`, https://raw.githubusercontent.com/spences10/mcpick/main/README.md), `claude-code-profiles` (https://pypi.org/project/claude-code-profiles/), Docker's MCP Toolkit (https://docs.docker.com/ai/mcp-catalog-and-toolkit/profiles/). Codex's `--profile` is a config overlay file loaded on top of `config.toml` (https://learn.chatgpt.com/docs/config-file/config-advanced), which is a different thing from "these servers on, those off". Claude Code and Gemini CLI have no saved-set feature that I found (a Claude Code request for one is open: https://github.com/anthropics/claude-code/issues/10447). "Preset" says a stored state you apply, which is what a file of on/off booleans is, and it dodges both the retired "Profile" pane name and Codex's meaning. The macOS precedents are from memory, not fetched: the Presets pop-up in the Print dialog saves and recalls a set of settings; Apple's Focus page uses neither "preset" nor "profile" (https://support.apple.com/guide/mac-help/set-up-a-focus-on-mac-mchl613dc43f/mac). "Setup" reads as engine installation, and "Loadout" is a game word. Cost if wrong: UI strings only. IPC names, the `profiles` folder and `ProfilePane.tsx` stay.
+- **"Recent changes"** is the surface's name. "History" suggests an unbounded log (copies keep for 30 days at least, 20 per file), and "Activity" suggests the engines' work. "Change" is already the app's word for what a switch does.
+- **Undo and Restore are different verbs on purpose.** Undo takes back the one change. Restore puts an older kept copy of the whole file back. macOS Time Machine uses "Restore" for putting a backed-up item back ("Restored items return to their original location", https://support.apple.com/guide/mac-help/restore-items-backed-up-time-machine-mh11422/mac); that page carries no overwrite warning, so the warning below is Hanger's own. Versions' "Revert to" and VS Code's Local History "Restore" are from memory; the VS Code page I tried returned 404.
+- **The restore warning** names what is lost (later edits to this file) and says the restore can itself be undone, with its true limit: Undo refuses once the file has changed again.
+
+### Recent changes
+
+- Heading: **Recent changes**, with the backend `count` beside it.
+- Empty (only once the list has arrived): **No changes on record.** Before it arrives, nothing.
+- Row lines, from `source`, `via` and `direction`:
+  - Switch, on: **{name} is on for {engine}**. Off: **{name} is off for {engine}**.
+  - Undo, on: **{name} is back on for {engine}**. Off: **{name} is off for {engine} again**. (The `undo_on` and `undo_off` forms of `switchedLine`.)
+  - Restore (direction is always Unknown): **Restored an earlier copy of {path}**.
+  - Key row under a project: the line above, then **in {project}**.
+  - Unparsed row (`name` is null): **Changed {path}**.
+  - KeptServer: **{name} is off for {engine}. Hanger keeps its configuration.**
+  - KeptSkill: **{name} is off for every engine. Hanger keeps the skill.**
+  - Time: the existing `timeAgo` words.
+- Buttons: **Undo**; **Restore**. Kept rows have no Restore.
+- Restore warning, inline, shown by the first click:
+  **Restoring puts back the copy Hanger kept before this change. Later edits to {path} are overwritten. You can undo the restore until the file changes again.**
+  Buttons: **Restore this copy** and **Cancel**.
+- Tooltips on what is unavailable:
+  - Undo, `undoable` false: **This can't be undone now.**
+  - Restore, key row: **Claude Code rewrites this file itself, so Hanger undoes this change by key and doesn't restore old copies.**
+  - Restore, `restorable` false on any other file row: **Hanger has no unchanged copy to put back, or the file already holds it.**
+
+### Profiles
+
+- Save field: label **Save as preset**, placeholder **Preset name**, button **Save**.
+- Save hint: **Saves which servers are on or off for every engine Hanger can switch. Servers declared in a project, skills, rules and subagents aren't saved.**
+- After saving: **Saved {name}: {server_count} servers.** ("server" when the figure is 1, through `prose.ts`; the same for every `{…_count}` noun below.)
+- List row: **{name} · {server_count} servers · saved {ago}**, with **Load** and **Delete**. Delete tooltip: **Deletes the preset's file. No server changes.**
+- Preview head: **Load {name}**. Pending: nothing drawn.
+- Preview groups:
+  - Changes: **{change_count} will change**, one line each, **{name} on for {engine}** or **{name} off for {engine}**.
+  - Already so: **{already_count} already set that way**.
+  - Skipped: **{skipped_count} Hanger will leave alone**, one line each. `not_declared`: **{engine} doesn't declare {name}.** `read_only`: `readOnlyLine(reason, …)`, unchanged.
+- Checkbox: **Turn everything else off**. Description: **Servers this preset doesn't name that are on now get switched off.**
+- Nothing to change (`change_count` 0): **Nothing to change.** and Load is disabled.
+- Buttons: **Load** and **Cancel**.
+- Notice after a load, one line plus **Undo**:
+  - Complete: **{preset} is loaded.**
+  - Partial: **{preset} loaded in part. Hanger stopped at {name} for {engine}.** then `failureLine(code, …)`, then, only when `not_attempted_count` is above 0, **{not_attempted_count} later changes weren't made.** then **Undo takes back the ones that were.**
+  - Failed first, nothing landed (no `load_id`, no Undo): **Nothing was changed. Hanger stopped at {name} for {engine}.** then `failureLine`.
+  - Nothing landed, no failure: **{preset} already matches. Nothing was changed.**
+- Notice after its Undo: **{preset} is undone.** with **Undo** (reapplies). A partial Undo reads **{preset} is partly undone. Hanger stopped at {name} for {engine}.** then `failureLine`.
+
+### What it doesn't cover
+
+A line under the list, always shown once it has arrived:
+**Deploys aren't listed here. They keep their own backups. Switching a Claude Code server back on leaves no entry either.**
+
+### Failure lines
+
+SwitchFailure codes reuse `failureLine` word for word: `changed_since_read`, `unparseable`, `write_failed`, `cli_not_found`, `cli_failed`, `not_verified`, `would_not_come_back`, `already_there`, `read_only`, `not_found`, `not_undoable` ("This can't be undone now. The file has changed since."). New:
+
+- Restore refused (`not_undoable` from `restore_backup`): **Hanger can't restore that copy now.** (The existing line's "The file has changed since" is false for a missing copy.)
+- `ProfileError` `name_refused`: **Use up to 64 letters, numbers, spaces, dots, dashes or underscores, starting with a letter or number.**
+- `already_there`: **A preset with that name already exists.** with **Replace** and **Cancel**, inline, no dialog.
+- `not_found`: **Hanger can't find that preset any more.** (A load id that isn't found: **Hanger can't find that load any more.**)
+- `unreadable`: **Hanger can't read that preset's file.**
+- `write_failed`: **Hanger couldn't write that preset's file. Nothing was changed.**
+
+### Calls made
+
+- **Preset over Profile, Setup, Loadout.** Why: above. Cost if wrong: UI strings; code names stay.
+- **One generic Undo tooltip.** `RecentChange` carries `undoable` as a boolean, so Hanger cannot say why. A per-reason line would assert a cause the code doesn't hold. Cost: less help. Fix, if wanted: a reason field in Task 4.
+- **KeptServer lines say "off".** I assumed `direction: Off` for kept entries (a kept server exists only because it was switched off); Task 4 doesn't state it. If a kept row can carry Unknown, the line needs the `Changed {path}`-style fallback.
+- **The warning promises Undo "until the file changes again".** True of `undo`, which refuses once the file moved on; a flat "can be undone" would not be.
+- **No counts typed in the notice.** The complete notice names no figure, so none is derived from `landed.length`.
+- **Delete has no confirm and no Undo.** The plan gives it neither; the tooltip says what it does. Cost: one click loses a preset's file. Raise at Gate L2 if wanted.
+
+### Answers (Gate N, decided by track R under the standing order, 2026-11-28)
+
+Karthik's standing order of 2026-11-28 puts this gate's call with the track. Decided as drafted above, with these rulings:
+
+- **The noun is Preset.** Code names (`profiles` module, `<data>/profiles/`, IPC `*_profile`) stay; only the strings say "preset". Cost if wrong: strings only.
+- **A kept entry renders as a switch off.** Task 4's `recent::list` gives `KeptServer` and `KeptSkill` rows `via: Switch` and `direction: Off`, so the KeptServer and KeptSkill lines above are literally true. Cost if wrong: one enum value per row.
+- **One generic Undo tooltip**, since `RecentChange` carries no reason. Revisit if a reason field is added.
+- **Delete stays one click with no Undo**, as the plan specifies; Gate L2 may add a confirm in the layout.
+- **Corrections to the draft before it landed:** the Undo notice reads "{preset} is undone." (was "taken back"); every count noun goes through `prose.ts` for its singular.
