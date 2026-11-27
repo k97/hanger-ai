@@ -6,8 +6,10 @@
 //! user's config file sits in one place. Five parts are in it. The first four
 //! are called by the fifth, `ops` (`apply` is also called by `crate::recent`),
 //! and `ops` by commands in `lib.rs`, by `crate::profiles` (a profile's load
-//! and its Undo) and by `crate::recent` (`ops::kept_off_for`). No screen calls
-//! those commands yet:
+//! and its Undo), by `crate::recent` (`ops::kept_off_for`) and by
+//! `crate::mcp_server` (contexts, for Hanger's own MCP server). The webview
+//! calls those commands: `useMcpSwitch.ts` switches and undoes, and `App.tsx`
+//! reads the contexts:
 //!
 //! - `edit`: pure functions that take a config file's text and return it
 //!   with one server's flag set, plus the same pair for Gemini CLI's state

@@ -760,12 +760,14 @@ Loads a saved profile. It plans again at load time (the preview is not trusted),
 - `not_attempted_count`: `number` (changes after the failed one, not tried)
 - `skipped`: `Skipped[]` (as `preview_profile`)
 - `contexts`: `EngineContext[]` (as `get_engine_contexts`, after the load)
+- `landed_count`: `number` (`landed`'s length, counted in the backend)
+- `skipped_count`: `number` (`skipped`'s length, counted in the backend)
 
 ### Landed Schema
 - `engine_id`: `string`
 - `engine_name`: `string`
 - `name`: `string`
-- `receipt_id`: `string` (as `set_mcp_server_enabled` returned it: `file:…` or `kept:…`)
+- `receipt_id`: `string` (as `set_mcp_server_enabled` or `undo_mcp_switch` returned it: `file:…`, `kept:…`, or `restored:…` for a kept Claude Code server turned back on; an Undo's record can hold any of the three)
 
 ### LoadFailure Schema
 - `engine_id`: `string`
@@ -782,4 +784,4 @@ Takes back a load, or the Undo of one: each landed switch through the same Undo 
 - **Command Name:** `undo_profile_load`
 - **Arguments:**
   - `load_id`: `string` (a `ProfileLoad.load_id`)
-- **Response:** `ProfileLoad` (`skipped` is empty), or `string` (a `ProfileError` code: `not_found`)
+- **Response:** `ProfileLoad` (`skipped` is empty and `skipped_count` is 0; `landed_count` and `not_attempted_count` count the Undo's own steps), or `string` (a `ProfileError` code: `not_found`)

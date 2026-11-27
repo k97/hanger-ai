@@ -294,6 +294,9 @@ fn a_preview_sorts_changes_and_skips_by_reason() {
 #[test]
 fn everything_else_off_adds_the_unnamed_on_servers() {
     let bench = bench();
+    // OpenCode's omega is on and read-only, so only the switchable filter keeps it out.
+    let omega = ops::contexts_for(&bench.places, |_| None).into_iter().find(|c| c.engine_id == "opencode").and_then(|c| c.items.into_iter().find(|i| i.name == "omega"));
+    assert_eq!(omega.map(|i| (i.state, i.read_only)), Some((ItemState::On, Some(ReadOnlyReason::EngineNotConfirmed))), "the fixture no longer makes an on, read-only item");
     write_profile(&bench, "Gamma", vec![server("gemini", "gamma", true)]);
     let all = profiles::preview(&bench.places, &bench.dir, "Gamma", true).unwrap();
     assert_eq!(changes_of(&all.changes), vec![change("codex", "alpha", false), change("gemini", "gamma", true), change("antigravity", "delta", false)]);
@@ -315,7 +318,7 @@ async fn a_load_applies_in_order_and_one_undo_puts_every_file_back() {
     assert_eq!(engines, ["codex", "gemini", "antigravity"]);
     assert!(load.landed.iter().all(|l| l.receipt_id.starts_with("file:")), "{:?}", load.landed);
     assert_eq!(load.failed, None);
-    assert_eq!(load.not_attempted_count, 0);
+    assert_eq!((load.landed_count, load.skipped_count, load.not_attempted_count), (3, 2, 0));
     assert_eq!(load.skipped.len(), 2);
     assert!(!load.contexts.is_empty());
     let profile_states = |places: &SwitchPlaces| {
@@ -334,6 +337,7 @@ async fn a_load_applies_in_order_and_one_undo_puts_every_file_back() {
 
     let undo = profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, &load_id, |_| None).await.unwrap();
     assert_eq!(undo.failed, None);
+    assert_eq!((undo.landed_count, undo.skipped_count, undo.not_attempted_count), (3, 0, 0));
     let undone: Vec<&str> = undo.landed.iter().map(|l| l.engine_id.as_str()).collect();
     assert_eq!(undone, ["antigravity", "gemini", "codex"], "an Undo walks the load last-first");
     assert_eq!(bytes(&bench, ".codex/config.toml"), codex);
@@ -374,7 +378,7 @@ async fn a_load_stops_at_the_first_failure() {
         load.failed,
         Some(LoadFailure { engine_id: "gemini".into(), engine_name: load.failed.as_ref().unwrap().engine_name.clone(), name: "gamma".into(), code: "write_failed".into() })
     );
-    assert_eq!(load.not_attempted_count, 1);
+    assert_eq!((load.landed_count, load.skipped_count, load.not_attempted_count), (1, 2, 1));
     assert_eq!(bytes(&bench, ".gemini/config/mcp_config.json"), antigravity);
 
     let undo = profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, load.load_id.as_deref().unwrap(), |_| None).await.unwrap();
@@ -395,6 +399,7 @@ async fn a_load_with_nothing_to_change_writes_nothing() {
     assert_eq!(second.load_id, None);
     assert!(second.landed.is_empty());
     assert_eq!(second.failed, None);
+    assert_eq!((second.landed_count, second.skipped_count, second.not_attempted_count), (0, 2, 0));
     assert_eq!(files_under(&bench.places.backups), backups);
     assert_eq!(on_disk(&bench.loads).len(), 1);
     assert_eq!(
@@ -443,4 +448,31 @@ async fn a_load_whose_record_cannot_be_written_still_reports_what_landed() {
         (state_of(&bench.places, "codex", "alpha"), state_of(&bench.places, "gemini", "gamma"), state_of(&bench.places, "antigravity", "delta")),
         (Some(ItemState::Off), Some(ItemState::On), Some(ItemState::Off))
     );
+}
+
+fn profile_of(servers: Vec<ProfileServer>) -> Profile {
+    Profile { version: 1, name: "P".into(), saved_at_ms: 1, servers }
+}
+
+// `contexts_for` returns no project-tier item today, so `plan` is tested on contexts built here.
+#[test]
+fn a_plan_ignores_project_servers() {
+    let contexts = vec![context("codex", vec![item("alpha", "global", ItemState::On, None), item("local", "project", ItemState::On, None)])];
+    let named = profiles::plan(&profile_of(vec![server("codex", "local", false)]), &contexts, false);
+    assert_eq!(changes_of(&named.changes), vec![]);
+    assert_eq!(named.skipped.iter().map(|s| (s.name.as_str(), s.reason)).collect::<Vec<_>>(), vec![("local", SkipReason::NotDeclared)]);
+    let rest = profiles::plan(&profile_of(vec![]), &contexts, true);
+    assert_eq!(changes_of(&rest.changes), vec![change("codex", "alpha", false)]);
+}
+
+#[test]
+fn a_repeated_profile_entry_counts_once_and_the_first_wins() {
+    let contexts = vec![context("codex", vec![item("alpha", "global", ItemState::On, None)])];
+    let plan = profiles::plan(
+        &profile_of(vec![server("codex", "alpha", false), server("codex", "alpha", true), server("codex", "ghost", true), server("codex", "ghost", false)]),
+        &contexts,
+        false,
+    );
+    assert_eq!(changes_of(&plan.changes), vec![change("codex", "alpha", false)]);
+    assert_eq!((plan.change_count, plan.already_count, plan.skipped_count), (1, 0, 1));
 }

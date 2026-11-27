@@ -251,6 +251,10 @@ pub struct ProfileLoad {
     pub not_attempted_count: usize,
     pub skipped: Vec<Skipped>,
     pub contexts: Vec<EngineContext>,
+    /// `landed.len()`.
+    pub landed_count: usize,
+    /// `skipped.len()`.
+    pub skipped_count: usize,
 }
 
 /// `<data>/profile-loads/<uuid>.json`: what one load, or one Undo of a load, changed.
@@ -271,7 +275,8 @@ pub fn loads_dir(data_dir: &Path) -> PathBuf {
 
 /// What loading `profile` over `contexts` would change. Pure.
 ///
-/// Project-tier items are ignored. Each entry reaches every item of its
+/// Project-tier items are ignored. An entry repeated by `(engine_id, name)`
+/// counts once, the first. Each entry reaches every item of its
 /// engine with its name: a read-only one is skipped with its reason, one
 /// already in the saved state is counted in `already_count`, any other is a
 /// change. An entry no item matches is `NotDeclared`. With
@@ -283,7 +288,10 @@ pub fn plan(profile: &Profile, contexts: &[EngineContext], everything_else_off: 
     let mut already_count = 0;
     let named = |engine_id: &str, name: &str| profile.servers.iter().any(|s| s.engine_id == engine_id && s.name == name);
 
-    for entry in &profile.servers {
+    for (index, entry) in profile.servers.iter().enumerate() {
+        if profile.servers[..index].iter().any(|s| s.engine_id == entry.engine_id && s.name == entry.name) {
+            continue;
+        }
         let mut declared = false;
         for context in contexts.iter().filter(|c| c.engine_id == entry.engine_id) {
             for item in context.items.iter().filter(|i| i.tier != "project" && i.name == entry.name) {
@@ -400,7 +408,7 @@ async fn run<P: FnMut(&str) -> Option<Measured>>(
         }
     }
     let load_id = if landed.is_empty() { None } else { write_load(loads, profile, &landed) };
-    ProfileLoad { load_id, landed, failed, not_attempted_count, skipped, contexts: ops::contexts_for(places, probe_of) }
+    ProfileLoad { load_id, landed_count: landed.len(), skipped_count: skipped.len(), landed, failed, not_attempted_count, skipped, contexts: ops::contexts_for(places, probe_of) }
 }
 
 fn write_load(loads: &Path, profile: &str, landed: &[Landed]) -> Option<String> {
