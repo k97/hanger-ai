@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type KeyboardEvent } from "react";
+import { useContext, useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import EngineReachTiles, { type EngineReachInfo, type TileSwitch } from "./EngineReachTiles";
 import { CpuChipIcon, ExclamationCircleIcon } from "./icons";
 import { KIND_ICON } from "./InspectorCap";
@@ -41,6 +41,9 @@ export interface ListRowProps {
   /** Line 2, right: where else the asset is, or a server's figure. */
   figure?: string;
   figureTone?: "danger" | "warning";
+  /** Line 2, after the figure, right-aligned: a row action (a repository's
+   *  "Turn off here"). Its controls stop their own clicks from selecting. */
+  action?: ReactNode;
   /** The engine marks, line 1 right. `null`: the backend gave no verdict. */
   reach: EngineReachInfo[] | null;
   /** Given on MCP servers rows only: each tile's switch (EngineReachTiles). */
@@ -78,6 +81,7 @@ export default function ListRow({
   detail,
   figure,
   figureTone,
+  action,
   reach,
   switchFor,
   leadEngine,
@@ -141,7 +145,7 @@ export default function ListRow({
             {reach && <EngineReachTiles reach={reach} switchFor={switchFor} leadEngine={leadEngine} />}
           </span>
         </div>
-        {(detail || figure) && (
+        {(detail || figure || action) && (
           <div className="flex items-center gap-1.5 mt-px min-w-0">
             {detail && (
               <span data-testid="list-row-detail" className="min-w-0 truncate text-small text-ink-3">
@@ -154,6 +158,14 @@ export default function ListRow({
                 className={`ml-auto shrink-0 whitespace-nowrap tabular text-small ${figureTone ? toneClass[figureTone] : "text-ink-3"}`}
               >
                 {figure}
+              </span>
+            )}
+            {action && (
+              <span
+                data-testid="list-row-action"
+                className={`${figure ? "" : "ml-auto "}shrink-0 flex items-center gap-1.5 whitespace-nowrap`}
+              >
+                {action}
               </span>
             )}
           </div>
