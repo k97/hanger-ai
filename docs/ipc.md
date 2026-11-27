@@ -670,3 +670,41 @@ Puts back the copy a file write kept, as a write of its own, so it has a receipt
 - **Arguments:**
   - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
 - **Response:** `RecentReply` (as `undo_recent_change`), or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`)
+
+---
+
+## 28. list_profiles
+
+Every saved profile (a named file of which switchable MCP servers are on or off), by name. Files that do not parse are left out.
+
+- **Command Name:** `list_profiles`
+- **Arguments:** none
+- **Response:** `ProfileSummary[]`
+
+### ProfileSummary Schema
+- `name`: `string`
+- `saved_at_ms`: `number`
+- `server_count`: `number`
+
+---
+
+## 29. save_profile
+
+Saves the on or off state of every switchable server, per engine, under `name`. The file holds names and booleans, never a launch or a config value. A name that differs from a saved one only in case counts as the same name.
+
+- **Command Name:** `save_profile`
+- **Arguments:**
+  - `name`: `string` (`A-Z a-z 0-9`, then up to 63 of those plus space, `.`, `_`, `-`)
+  - `replace`: `boolean`
+- **Response:** `ProfileSummary`, or `string` (a `ProfileError` code: `name_refused`, `already_there`, `write_failed`)
+
+---
+
+## 30. delete_profile
+
+Deletes one saved profile.
+
+- **Command Name:** `delete_profile`
+- **Arguments:**
+  - `name`: `string`
+- **Response:** `null`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `write_failed`)

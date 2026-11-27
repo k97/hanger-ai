@@ -19,6 +19,7 @@ pub mod telemetry;
 pub mod updates;
 mod transactional;
 pub mod preferences;
+pub mod profiles;
 pub mod watcher;
 pub mod scan;
 pub mod window_drag;
@@ -925,6 +926,29 @@ fn undo_recent_change(app: AppHandle, receipt_id: String) -> Result<recent::Rece
 #[tauri::command(async)]
 fn restore_backup(app: AppHandle, receipt_id: String) -> Result<recent::RecentReply, String> {
     recent::restore(&switch_places(&app), &skill_places(&app), &receipt_id).map_err(|failure| failure.code().to_string())
+}
+
+/// Every saved profile, by name.
+#[tauri::command(async)]
+fn list_profiles(app: AppHandle) -> Vec<profiles::ProfileSummary> {
+    profiles::list(&profiles::profiles_dir(&app_data_dir(&app)))
+}
+
+/// Save the machine's switchable servers under `name`. `Err` is a `ProfileError` code.
+#[tauri::command(async)]
+fn save_profile(app: AppHandle, name: String, replace: bool) -> Result<profiles::ProfileSummary, String> {
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    profiles::save(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, replace, now_ms).map_err(|e| e.code().to_string())
+}
+
+/// Delete one saved profile. `Err` is a `ProfileError` code.
+#[tauri::command(async)]
+fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
+    profiles::delete(&profiles::profiles_dir(&app_data_dir(&app)), &name).map_err(|e| e.code().to_string())
+}
+
+fn app_data_dir(app: &AppHandle) -> std::path::PathBuf {
+    app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
 }
 
 /// One MCP registration's launch: `(registration_key, command, args)`, the
@@ -2340,6 +2364,9 @@ pub fn run() {
             get_recent_changes,
             undo_recent_change,
             restore_backup,
+            list_profiles,
+            save_profile,
+            delete_profile,
             get_linked_directories,
             run_scan,
             get_inventory,
