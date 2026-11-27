@@ -10,6 +10,7 @@
 
 pub mod limit;
 pub mod places;
+pub mod proposals;
 mod strings;
 pub mod tools;
 

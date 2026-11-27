@@ -24,18 +24,30 @@ pub struct ServerPlaces {
     pub db_path: PathBuf,
     pub switch: SwitchPlaces,
     pub skills: SkillPlaces,
+    /// Where change proposals wait for the user (`proposals.rs`).
+    pub proposals: PathBuf,
+}
+
+/// `<data_dir>/mcp/proposals`.
+pub fn proposals_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("mcp").join("proposals")
 }
 
 /// The places under `home`, reading system-wide config under `system`. A
 /// parameter so that tests never read the real `/Library`.
 pub fn server_places_at(home: &Path, system: &Path) -> ServerPlaces {
-    let data_dir = data_dir_for(home);
-    let skills = SkillPlaces::under(home.to_path_buf(), &data_dir);
+    server_places_in(home, system, &data_dir_for(home))
+}
+
+/// As `server_places_at`, with the data directory given rather than spelled.
+pub fn server_places_in(home: &Path, system: &Path, data_dir: &Path) -> ServerPlaces {
+    let skills = SkillPlaces::under(home.to_path_buf(), data_dir);
     ServerPlaces {
         home: home.to_path_buf(),
         db_path: skills.db_path.clone(),
-        switch: SwitchPlaces::under(home.to_path_buf(), system.to_path_buf(), &data_dir),
+        switch: SwitchPlaces::under(home.to_path_buf(), system.to_path_buf(), data_dir),
         skills,
+        proposals: proposals_dir(data_dir),
     }
 }
 
