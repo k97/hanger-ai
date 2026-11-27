@@ -10,7 +10,9 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use similar::{ChangeTag, TextDiff};
@@ -19,10 +21,10 @@ use crate::agents::engine_base;
 use crate::domain::RegistrationKey;
 use crate::mcp::discover::{discover_machine_at, engine_display_name};
 use crate::mcp::registry::{switch_for, ScopeTier, SwitchKind};
-use crate::mcp::switch::apply::latest_receipts;
+use crate::mcp::switch::apply::{latest_receipts, sha256_hex};
 use crate::mcp::switch::context::{dialect_of, ItemState, STASH_KEY};
 use crate::mcp::switch::edit;
-use crate::mcp::switch::ops::{context_for, only_the_flag_differs, SwitchFailure};
+use crate::mcp::switch::ops::{context_for, look, only_the_flag_differs, written_for, SwitchFailure};
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
 use crate::mcp_server::proposals::{load, sweep, waiting, Ask, Proposal, Status, EXPIRES_AFTER_MS};
@@ -75,12 +77,59 @@ pub struct PendingProposals {
     pub count: usize,
 }
 
+/// Each waiting proposal's preview, kept against the proposal it was built
+/// for: a proposal whose file changed in any field is built again. Holds only
+/// what the last `pending` found waiting, so at most `MAX_WAITING`.
+static PREVIEWS: Mutex<Vec<(Proposal, Preview)>> = Mutex::new(Vec::new());
+/// Moved by `invalidate_previews`, so a build that started before it is not cached.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+static BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+fn previews() -> MutexGuard<'static, Vec<(Proposal, Preview)>> {
+    PREVIEWS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Forgets day-old proposals, then previews every waiting one, oldest first.
 /// Never fails: a preview that cannot be built says why in its `change`.
+///
+/// The poll reads only the proposal files. A preview is built once per
+/// proposal and then served from a cache, so after an edit made outside
+/// Hanger it can be stale until the next `invalidate_previews`. Approval does
+/// not rely on it: it re-runs the switch, with the switch's own checks.
 pub fn pending(p: &ServerPlaces, now_ms: i64) -> PendingProposals {
     sweep(&p.proposals, now_ms);
-    let proposals: Vec<Preview> = waiting(&p.proposals, now_ms).into_iter().map(|w| preview(p, w, now_ms)).collect();
+    let found = waiting(&p.proposals, now_ms);
+    let generation = GENERATION.load(Ordering::SeqCst);
+    let cached = previews().clone();
+    let proposals: Vec<Preview> = found
+        .iter()
+        .map(|w| match cached.iter().find(|(seen, _)| seen == w) {
+            Some((_, built)) => built.clone(),
+            None => {
+                BUILDS.fetch_add(1, Ordering::SeqCst);
+                preview(p, w.clone(), now_ms)
+            }
+        })
+        .collect();
+    let mut cache = previews();
+    if GENERATION.load(Ordering::SeqCst) == generation {
+        *cache = found.into_iter().zip(proposals.iter().cloned()).collect();
+    }
     PendingProposals { count: proposals.len(), proposals }
+}
+
+/// Forget every cached preview. Called after anything that may change what
+/// a preview says: a decision, an Undo, or a switch made in the app.
+pub fn invalidate_previews() {
+    let mut cache = previews();
+    cache.clear();
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
+/// How many previews have been built in this process.
+#[doc(hidden)]
+pub fn preview_builds() -> usize {
+    BUILDS.load(Ordering::SeqCst)
 }
 
 /// Whether a changed line (without its `- `/`+ `) holds more than the flag.
@@ -331,7 +380,7 @@ fn undo_of(p: &ServerPlaces, of: &str, now_ms: i64) -> Said {
         }
     }
     let change = match &undone.ask {
-        Ask::Server { .. } => server_undo(p, &name, receipt).unwrap_or_else(not_undoable),
+        Ask::Server { engine_id, .. } => server_undo(p, engine_id, &name, receipt).unwrap_or_else(not_undoable),
         Ask::Skill { .. } if receipt.starts_with("kept:") || receipt.starts_with("restored:") => Change::MoveSkill,
         _ => not_undoable(),
     };
@@ -339,20 +388,36 @@ fn undo_of(p: &ServerPlaces, of: &str, now_ms: i64) -> Said {
 }
 
 /// The reverse of a server switch's receipt, as `ops::undo_for` takes it.
-fn server_undo(p: &ServerPlaces, name: &str, receipt: &str) -> Option<Change> {
+/// `None` where `undo_for` would refuse it (`not_undoable`).
+fn server_undo(p: &ServerPlaces, engine_id: &str, name: &str, receipt: &str) -> Option<Change> {
     if let Some(id) = receipt.strip_prefix("file:") {
         let receipt = latest_receipts(&p.switch.backups).into_iter().find(|r| r.id == id)?;
-        let current = match fs::read_to_string(&receipt.path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        // `ops::undo_file`'s check: a file this engine's own switch writes.
+        if !written_for(&p.switch, &look(&p.switch), engine_id).contains(&PathBuf::from(&receipt.path)) {
+            return None;
+        }
+        // `apply::undo`'s checks: the file still holds exactly what the write
+        // left (an absent file hashes to ""), and the backup is what was backed up.
+        let current = match fs::read(&receipt.path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(_) => return None,
         };
+        if current.as_deref().map(sha256_hex).unwrap_or_default() != receipt.after_sha256 {
+            return None;
+        }
         // No backup: the write created the file, and its Undo removes it.
         let before = match &receipt.backup_file {
-            Some(file) => fs::read_to_string(p.switch.backups.join(file)).ok()?,
+            Some(file) => {
+                let backup = fs::read(p.switch.backups.join(file)).ok()?;
+                if sha256_hex(&backup) != receipt.before_sha256 {
+                    return None;
+                }
+                String::from_utf8(backup).ok()?
+            }
             None => String::new(),
         };
-        return Some(lines(&current, &before, name));
+        return Some(lines(&String::from_utf8(current.unwrap_or_default()).ok()?, &before, name));
     }
     if let Some(stash_id) = receipt.strip_prefix("kept:") {
         let kept = claude_stashed(&p.switch.stash).into_iter().find(|kept| kept.id == stash_id)?;

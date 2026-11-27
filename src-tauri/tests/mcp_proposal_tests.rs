@@ -260,6 +260,8 @@ mod filing {
                 "skill_on" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), true).ok().and_then(|r| r.receipt_id))),
                 "kept" => Ok(json!(kept_for(&p.skills).skills.iter().map(|k| k.key.clone()).collect::<Vec<_>>())),
                 "pending" => serde_json::to_value(approve::pending(&p, c.get(1).and_then(Value::as_i64).unwrap_or(NOW))),
+                "builds" => Ok(json!(approve::preview_builds())),
+                "invalidate" => Ok(json!(approve::invalidate_previews())),
                 "switch" => {
                     let cli = ClaudeCli { program: None, path_env: String::new() };
                     let (engine, key) = (s(&c[1]), s(&c[2]));
@@ -617,6 +619,56 @@ mod filing {
             assert_eq!(p["name"], "", "{p}");
         }
         assert!(!r.to_string().contains("stash:") && !r.to_string().contains("kept-skill:"), "{r}");
+    }
+
+    #[test]
+    fn the_poll_builds_no_preview_for_an_unchanged_queue() {
+        let f = marked();
+        let skill = || Ask::Skill { key: "skill:demo".into(), enabled: false };
+        for n in 1..=3 {
+            save_waiting(&f, n, NOW, skill());
+        }
+        // One child process, so the cache and the counter live across the calls.
+        let r = f.run(json!([
+            ["pending"], ["builds"],
+            ["pending"], ["builds"],
+            ["skill", "~/.agents/skills/demo", false],
+            ["pending"], ["builds"],
+            ["invalidate"],
+            ["pending"], ["builds"]
+        ]));
+        let builds: Vec<u64> = [1, 3, 6, 9].iter().map(|&i| r[i].as_u64().unwrap()).collect();
+        assert_eq!(r[0]["count"], 3);
+        assert_eq!(builds[0], 3, "first poll");
+        assert_eq!(builds[1] - builds[0], 0, "unchanged queue");
+        assert_eq!(r[5]["count"], 4);
+        assert_eq!(builds[2] - builds[1], 1, "one new proposal");
+        assert_eq!(builds[3] - builds[2], 4, "after invalidate_previews");
+        // What the file says stays right from the cache.
+        assert_eq!(r[2], r[0], "a cached poll answers as the first did");
+        assert_eq!(r[5]["proposals"][3]["expires_at_ms"], NOW + proposals::EXPIRES_AFTER_MS);
+    }
+
+    #[test]
+    fn an_undo_preview_refuses_what_approval_would() {
+        let f = marked();
+        let key = format!("{}/.codex/config.toml:github", f.home.display());
+        let receipt = f.one(json!(["switch", "codex", key, false]));
+        let receipt = receipt["Ok"].as_str().unwrap_or_else(|| panic!("{receipt}")).to_string();
+        // Applied under another engine: its switch never writes this file.
+        let elsewhere = save_applied(&f, 1, Ask::Server { engine_id: "antigravity".into(), key: key.clone(), enabled: false }, &receipt);
+        let codex = save_applied(&f, 2, Ask::Server { engine_id: "codex".into(), key, enabled: false }, &receipt);
+        save_waiting(&f, 3, NOW, Ask::Undo { of: elsewhere });
+        save_waiting(&f, 4, NOW + 1, Ask::Undo { of: codex });
+        let unavailable = json!({ "type": "unavailable", "code": "not_undoable" });
+        let r = f.one(json!(["pending"]));
+        assert_eq!(r["proposals"][0]["change"], unavailable, "{r}");
+        assert_eq!(r["proposals"][1]["change"]["type"], "lines", "{r}");
+        // The file moved on after the switch: apply::undo would refuse.
+        let config = f.home.join(".codex/config.toml");
+        write(config.clone(), &format!("{}\n", fs::read_to_string(&config).unwrap()));
+        let r = f.one(json!(["pending"]));
+        assert_eq!(r["proposals"][1]["change"], unavailable, "{r}");
     }
 
     #[test]
