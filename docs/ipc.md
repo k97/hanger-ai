@@ -593,3 +593,80 @@ Returns the skills Hanger is keeping while they are switched off. A kept skill i
   "count": 1
 }
 ```
+
+---
+
+## 25. get_recent_changes
+
+Returns every write Hanger made to an engine's configuration, with the servers and skills it keeps switched off, newest first. Reads the backups folder, the stash and the keep. Writes nothing. A receipt's description never crosses: engine, name and direction are parsed from it here.
+
+- **Command Name:** `get_recent_changes`
+- **Arguments:** None
+- **Response:** `RecentChanges`. With nothing recorded the list is empty and the count is `0`. This command does not fail.
+
+### RecentChanges Schema
+- `changes`: `RecentChange[]` (newest first by `at_ms`)
+- `count`: `number` (`changes.length`, computed in Rust)
+
+### RecentChange Schema
+- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes)
+- `source`: `"file" | "key" | "kept_server" | "kept_skill"`
+- `at_ms`: `number`
+- `engine_id`: `string | null`
+- `engine_name`: `string | null` (the registry's display name)
+- `name`: `string | null` (the server's or skill's name)
+- `direction`: `"on" | "off" | "unknown"` (a restore is `unknown`)
+- `via`: `"switch" | "undo" | "restore"`
+- `path`: `string` (the sanitised config file; `""` for a kept entry)
+- `project`: `string | null` (a key write under `projects`: the sanitised project path)
+- `undoable`: `boolean`
+- `restorable`: `boolean` (`false` for a key write and for a kept entry)
+
+### Response Example
+```json
+{
+  "changes": [
+    {
+      "id": "file:00000000-0000-4000-8000-000000000002",
+      "source": "file",
+      "at_ms": 1795566217263,
+      "engine_id": "codex",
+      "engine_name": "Codex",
+      "name": "beta",
+      "direction": "off",
+      "via": "switch",
+      "path": "~/.codex/config.toml",
+      "project": null,
+      "undoable": true,
+      "restorable": true
+    }
+  ],
+  "count": 1
+}
+```
+
+---
+
+## 26. undo_recent_change
+
+Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only a receipt in Hanger's own backups folder named for its contents; any other id is refused. Kept entries are undone through `undo_mcp_switch` and `undo_skill_switch`.
+
+- **Command Name:** `undo_recent_change`
+- **Arguments:**
+  - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
+- **Response:** `RecentReply`, or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`, `unparseable`)
+
+### RecentReply Schema
+- `receipt_id`: `string` (the new entry's `"file:<uuid>"`, which undoes the Undo)
+- `changes`: `RecentChanges` (the list after the write)
+
+---
+
+## 27. restore_backup
+
+Puts back the copy a file write kept, as a write of its own, so it has a receipt and can be undone. Later edits to that file are overwritten. A key write has no restore. Only a `file:<uuid>` id is accepted.
+
+- **Command Name:** `restore_backup`
+- **Arguments:**
+  - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
+- **Response:** `RecentReply` (as `undo_recent_change`), or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`, `unparseable`)

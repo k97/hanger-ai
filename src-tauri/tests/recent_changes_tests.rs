@@ -1,0 +1,222 @@
+//! `recent`: every write Hanger made, newest first, with Undo and restore.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use tauri_app_lib::mcp::switch::apply::{self, KeyEdit};
+use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces};
+use tauri_app_lib::preferences::sanitise_path;
+use tauri_app_lib::recent::{self, ChangeSource, Direction, Via};
+use tauri_app_lib::skill_switch::ops::{self as skill_ops, SkillPlaces};
+
+const SWITCH_COMMAND: &str = "switch-marker-command";
+const SWITCH_ARG: &str = "switch-marker-arg";
+const SWITCH_ENV_NAME: &str = "SWITCH_MARKER_SETTING";
+const SWITCH_ENV_VALUE: &str = "switch-marker-env-value";
+const SWITCH_MARKERS: [&str; 4] = [SWITCH_COMMAND, SWITCH_ARG, SWITCH_ENV_NAME, SWITCH_ENV_VALUE];
+
+const MARKED_CODEX: &str = "# kept\n[mcp_servers.alpha]\ncommand = \"switch-marker-command\"\nargs = [\"switch-marker-arg\"]\n\n[mcp_servers.alpha.env]\nSWITCH_MARKER_SETTING = \"switch-marker-env-value\"\n\n[mcp_servers.beta]\ncommand = \"beta-server\"\n";
+const MARKED_CLAUDE: &str = r#"{
+  "mcpServers": {
+    "alpha": {
+      "command": "switch-marker-command",
+      "args": ["switch-marker-arg"],
+      "env": { "SWITCH_MARKER_SETTING": "switch-marker-env-value" }
+    }
+  }
+}
+"#;
+
+struct Bench {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    places: SwitchPlaces,
+    skills: SkillPlaces,
+}
+
+fn bench(home_file: &str, body: &str) -> Bench {
+    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    std::env::remove_var("CODEX_HOME");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = fs::canonicalize(dir.path()).expect("real temp dir");
+    let file = root.join("home").join(home_file);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, body).unwrap();
+    let switch = root.join("data").join("switch");
+    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash") };
+    let skills = SkillPlaces::under(root.join("home"), &root.join("data"));
+    Bench { _dir: dir, root, places, skills }
+}
+
+impl Bench {
+    fn file(&self, home_file: &str) -> PathBuf {
+        self.places.home.join(home_file)
+    }
+
+    /// A stand-in for `claude` that removes and adds a user-scope server the
+    /// way the real one does, and prints the fixture's values while it does.
+    fn fake_claude(&self) -> ClaudeCli {
+        let quoted = |path: &Path| {
+            let text = path.to_str().expect("a UTF-8 temp path");
+            assert!(!text.contains('\''), "the temp path cannot be quoted: {text}");
+            format!("'{text}'")
+        };
+        let config = quoted(&self.file(".claude.json"));
+        let script = format!(
+            "#!/bin/sh
+printf 'Handling %s: {SWITCH_COMMAND} {SWITCH_ARG} {SWITCH_ENV_NAME}={SWITCH_ENV_VALUE}\\n' \"$3\"
+case \"$CLAUDE_CONFIG_DIR\" in
+  */.preflight-*)
+    {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > \"$CLAUDE_CONFIG_DIR/.claude.json\"
+    exit 0 ;;
+esac
+if [ \"$2\" = remove ]; then
+  printf '{{\"mcpServers\": {{}}}}' > {config}
+else
+  {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > {config}
+fi
+"
+        );
+        let program = self.root.join("bin").join("claude");
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        ClaudeCli { program: Some(program), path_env: "/usr/bin:/bin".to_string() }
+    }
+}
+
+fn no_cli() -> ClaudeCli {
+    ClaudeCli { program: None, path_env: String::new() }
+}
+
+/// A Codex home with beta switched off: one receipt.
+async fn codex_beta_off(b: &Bench) -> PathBuf {
+    let file = b.file(".codex/config.toml");
+    let key = format!("{}:beta", file.display());
+    ops::set_enabled_for(&b.places, &no_cli(), "codex", &key, false, |_| None).await.expect("off");
+    file
+}
+
+#[tokio::test]
+async fn a_codex_switch_is_a_change_with_its_engine_and_server() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    codex_beta_off(&b).await;
+    let list = recent::list(&b.places, &b.skills);
+    assert_eq!(list.count, 1);
+    let c = &list.changes[0];
+    assert_eq!(c.source, ChangeSource::File);
+    assert_eq!(c.engine_id.as_deref(), Some("codex"));
+    assert_eq!(c.engine_name.as_deref(), Some("Codex"));
+    assert_eq!(c.name.as_deref(), Some("beta"));
+    assert_eq!(c.direction, Direction::Off);
+    assert_eq!(c.via, Via::Switch);
+    assert!(c.undoable && c.restorable);
+    assert_eq!(c.path, "<sanitised>/config.toml");
+    assert!(c.id.starts_with("file:"), "{}", c.id);
+}
+
+#[tokio::test]
+async fn undo_from_recent_changes_takes_the_switch_back() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let file = codex_beta_off(&b).await;
+    let first = recent::list(&b.places, &b.skills);
+    let reply = recent::undo(&b.places, &b.skills, &first.changes[0].id).expect("undo");
+    assert_eq!(fs::read_to_string(&file).unwrap(), MARKED_CODEX);
+    assert_eq!(reply.changes.count, 2);
+    assert!(reply.receipt_id.starts_with("file:"));
+    let newest = &reply.changes.changes[0];
+    assert_eq!(newest.id, reply.receipt_id);
+    assert_eq!((newest.via, newest.direction, newest.undoable), (Via::Undo, Direction::On, true));
+}
+
+#[tokio::test]
+async fn restore_from_recent_changes_puts_back_an_older_copy() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let file = codex_beta_off(&b).await;
+    let key = format!("{}:beta", file.display());
+    ops::set_enabled_for(&b.places, &no_cli(), "codex", &key, true, |_| None).await.expect("on");
+    let list = recent::list(&b.places, &b.skills);
+    assert_eq!(list.count, 2);
+    let older = list.changes[1].id.clone();
+    assert!(list.changes[1].restorable);
+    let reply = recent::restore(&b.places, &b.skills, &older).expect("restore");
+    assert_eq!(fs::read_to_string(&file).unwrap(), MARKED_CODEX);
+    let newest = &reply.changes.changes[0];
+    assert_eq!((newest.via, newest.direction), (Via::Restore, Direction::Unknown));
+}
+
+#[test]
+fn a_key_write_shows_its_project() {
+    let b = bench(".claude.json", "{}");
+    let project = b.root.join("app");
+    let project = project.to_str().unwrap().to_string();
+    let body = format!("{{\"projects\": {{\"{project}\": {{\"disabledMcpServers\": []}}}}}}\n");
+    let path = b.file(".claude.json");
+    fs::write(&path, body).unwrap();
+    let edit = KeyEdit { key_path: vec!["projects".into(), project.clone(), "disabledMcpServers".into()], member: "github".into(), present: true };
+    apply::set_member(&path, &edit, &b.places.backups, "claude-code · github · off").unwrap().expect("a write");
+    let list = recent::list(&b.places, &b.skills);
+    assert_eq!(list.count, 1);
+    let c = &list.changes[0];
+    assert_eq!(c.source, ChangeSource::Key);
+    assert_eq!(c.name.as_deref(), Some("github"));
+    assert_eq!(c.project.as_deref(), Some(sanitise_path(&project).as_str()));
+    assert!(!c.restorable);
+}
+
+#[tokio::test]
+async fn kept_skills_and_kept_servers_are_listed() {
+    let b = bench(".claude.json", MARKED_CLAUDE);
+    let skill = b.places.home.join(".agents/skills/demo");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), "---\nname: demo\ndescription: d\n---\nbody\n").unwrap();
+    skill_ops::set_enabled_for(&b.skills, &[], "skill:demo", false).expect("skill off");
+    let claude = b.fake_claude();
+    let key = format!("{}:alpha", b.file(".claude.json").display());
+    ops::set_enabled_for(&b.places, &claude, "claude-code", &key, false, |_| None).await.expect("server off");
+
+    let list = recent::list(&b.places, &b.skills);
+    let kept_skill = list.changes.iter().find(|c| c.source == ChangeSource::KeptSkill).expect("a kept skill");
+    let uuid = &skill_ops::kept_for(&b.skills).skills[0].key["kept-skill:".len()..];
+    assert_eq!(kept_skill.name.as_deref(), Some("demo"));
+    assert_eq!(kept_skill.id, format!("kept:{uuid}"));
+    assert!(kept_skill.undoable);
+    let kept_server = list.changes.iter().find(|c| c.source == ChangeSource::KeptServer).expect("a kept server");
+    let stash = ops::kept_off_for(&b.places).servers[0].key["stash:".len()..].to_string();
+    assert_eq!(kept_server.engine_id.as_deref(), Some("claude-code"));
+    assert_eq!(kept_server.id, format!("kept:{stash}"));
+    assert_eq!(kept_server.name.as_deref(), Some("alpha"));
+    assert!(kept_server.undoable && !kept_server.restorable);
+    for c in [kept_skill, kept_server] {
+        assert_eq!((c.via, c.direction), (Via::Switch, Direction::Off));
+        assert_eq!(c.path, "");
+    }
+}
+
+#[tokio::test]
+async fn only_receipt_ids_are_undone_or_restored_here() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let file = codex_beta_off(&b).await;
+    let before = fs::read_to_string(&file).unwrap();
+    assert_eq!(recent::undo(&b.places, &b.skills, "kept:x").unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(recent::restore(&b.places, &b.skills, "file:nope").unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(recent::undo(&b.places, &b.skills, "../../etc").unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+}
+
+#[tokio::test]
+async fn nothing_from_a_config_file_reaches_recent_changes() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let file = codex_beta_off(&b).await;
+    let key = format!("{}:alpha", file.display());
+    ops::set_enabled_for(&b.places, &no_cli(), "codex", &key, false, |_| None).await.expect("alpha off");
+    let first = recent::list(&b.places, &b.skills);
+    let reply = recent::undo(&b.places, &b.skills, &first.changes[0].id).expect("undo");
+    for text in [serde_json::to_string(&first).unwrap(), serde_json::to_string(&reply).unwrap()] {
+        for marker in SWITCH_MARKERS {
+            assert!(!text.contains(marker), "{marker} reached Recent changes: {text}");
+        }
+        assert!(!text.contains(" · "), "a receipt's `what` crossed raw: {text}");
+    }
+}

@@ -10,6 +10,7 @@ pub mod mcp;
 pub mod mcp_server;
 pub mod menu;
 pub mod provenance;
+pub mod recent;
 pub mod scanner;
 pub mod search;
 pub mod store_read;
@@ -905,6 +906,25 @@ fn undo_skill_switch(
 #[tauri::command(async)]
 fn get_kept_skills(app: AppHandle) -> Result<skill_switch::ops::KeptSkills, String> {
     Ok(skill_switch::ops::kept_for(&skill_places(&app)))
+}
+
+/// Every write Hanger made to an engine's configuration, and the servers and
+/// skills it keeps switched off, newest first. Reads; writes nothing.
+#[tauri::command(async)]
+fn get_recent_changes(app: AppHandle) -> Result<recent::RecentChanges, String> {
+    Ok(recent::list(&switch_places(&app), &skill_places(&app)))
+}
+
+/// Take back one `file:<uuid>` change. `Err` is a `SwitchFailure` code.
+#[tauri::command(async)]
+fn undo_recent_change(app: AppHandle, receipt_id: String) -> Result<recent::RecentReply, String> {
+    recent::undo(&switch_places(&app), &skill_places(&app), &receipt_id).map_err(|failure| failure.code().to_string())
+}
+
+/// Put back the copy a `file:<uuid>` change kept. `Err` is a `SwitchFailure` code.
+#[tauri::command(async)]
+fn restore_backup(app: AppHandle, receipt_id: String) -> Result<recent::RecentReply, String> {
+    recent::restore(&switch_places(&app), &skill_places(&app), &receipt_id).map_err(|failure| failure.code().to_string())
 }
 
 /// One MCP registration's launch: `(registration_key, command, args)`, the
@@ -2317,6 +2337,9 @@ pub fn run() {
             set_skill_enabled,
             undo_skill_switch,
             get_kept_skills,
+            get_recent_changes,
+            undo_recent_change,
+            restore_backup,
             get_linked_directories,
             run_scan,
             get_inventory,
