@@ -66,7 +66,8 @@
 //! the receipt's `after_sha256`. The backup must still be there and must
 //! still hash to `before_sha256`. The restore is a `safe_replace` of its own,
 //! so it is backed up and receipted and can itself be undone. It is checked
-//! as TOML where the backup's name ends in `.toml`, and as JSONC otherwise.
+//! as TOML where the backup's name ends in `.toml`, and otherwise in the
+//! copy's own format (strict JSON where it parses as strict, else JSONC).
 //!
 //! Undo of a write that created the file removes the file, under the same
 //! hash check. The removal keeps a copy and a receipt too, so undoing it
@@ -456,7 +457,7 @@ fn undo_step(receipt: &Receipt, backups: &Path) -> Result<UndoStep, ApplyError> 
     };
     let copy = read_copy(receipt, backup_name, backups)?;
     let current = current.map(String::from_utf8).transpose().map_err(|_| moved_on())?;
-    let format = whole_file_format(backup_name, current.as_deref(), &copy);
+    let format = whole_file_format(backup_name, &copy);
     Ok(UndoStep::Put { current, copy, format })
 }
 
@@ -480,10 +481,12 @@ fn read_copy(receipt: &Receipt, backup_name: &str, backups: &Path) -> Result<Str
 }
 
 /// The format a whole-file write-back is checked as, for `undo` and
-/// `restore_backup` alike: TOML by the copy's name, else what the file holds
-/// now (strict stays strict), else what the copy is when the file is gone.
-fn whole_file_format(backup_name: &str, current: Option<&str>, copy: &str) -> Format {
-    if backup_name.ends_with(".toml") { Format::Toml } else { format_of(current.unwrap_or(copy)) }
+/// `restore_backup` alike: TOML by the copy's name, else the copy's own. The
+/// copy is this file at an earlier moment, text the engine already accepted,
+/// so the file's current format adds no safety and would refuse a legitimate
+/// Undo of the write that removed its only comment.
+fn whole_file_format(backup_name: &str, copy: &str) -> Format {
+    if backup_name.ends_with(".toml") { Format::Toml } else { format_of(copy) }
 }
 
 /// Put back the copy a receipt kept: the file as it was before that write.
@@ -515,7 +518,7 @@ fn restore_step(
         return Err(refuse(SAME_AS_NOW));
     }
     let current = current.map(String::from_utf8).transpose().map_err(|_| refuse(UNREADABLE))?;
-    let format = whole_file_format(backup_name, current.as_deref(), &copy);
+    let format = whole_file_format(backup_name, &copy);
     Ok((current, copy, format))
 }
 
