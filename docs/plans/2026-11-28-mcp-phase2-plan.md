@@ -429,6 +429,7 @@ Every step is verified by its artefact, never by an answer (design §7, "round 3
 - **Proposal files are deleted a day after filing.** A model's Undo of an older proposal reads `not_found`. P4a's Recent changes is the long-lived Undo.
 - **A key-level receipt never reaches a preview.** After P4 Task 1, `apply::undo` routes a key receipt to `undo_key`. Only P2's per-project Claude switch writes one, and no P1 tool can propose a project item, so no `Undo` preview diffs one. If a later plan lets a model propose a project switch, its Undo preview needs a key-level arm.
 - **`useMcpSwitch.ts` has no owner in design §5.** P1, P2 and P4 all modify it; merge order follows the waves (P1 → P2 → P4).
+- **A decision Hanger couldn't record leaves the model wrong.** If Approve applies the switch and the proposal file then can't be written (`not_saved`), the person is told the change was made (Gate N addendum 2), but the file still reads `waiting`, so the model's `get_proposal` reads `waiting` and later `expired`. Accepted as a known limit by the orchestrator, 2026-11-28: it needs a write failure in the same folder right after a successful write.
 - **The proposals folder is not a trust boundary.** Anything that can write under the user's data directory can plant a file there. It still needs a person's approval, and every field is checked again by the switch code at approval.
 
 ## Answers (Gate N)
