@@ -2,6 +2,7 @@ use tauri_app_lib::agents::AGENT_CONFIGS;
 use tauri_app_lib::engine_status::auth::{parse_auth, AuthState};
 use tauri_app_lib::engine_status::clis::{cli_for, AuthProbe, LatestSource, ENGINE_CLIS};
 use tauri_app_lib::engine_status::install::{claude_channel, install_method, update_command, Channel, InstallMethod};
+use tauri_app_lib::engine_status::settings::{inspect, settings_for, SettingsHealth};
 use tauri_app_lib::engine_status::version::{is_newer, parse_version};
 
 #[test]
@@ -215,4 +216,57 @@ fn no_output_is_not_reported() {
     for p in [AuthProbe::ClaudeJson, AuthProbe::CodexText, AuthProbe::OpenCodeJson] {
         assert_eq!(parse_auth(p, None), AuthState::NotReported);
     }
+}
+
+#[test]
+fn absent_is_missing() {
+    let t = tempfile::tempdir().unwrap();
+    let s = inspect(&t.path().join("nope.json"));
+    assert_eq!(s.health, SettingsHealth::Missing);
+    assert_eq!(s.modified_ms, None);
+}
+
+#[test]
+fn a_file_with_comments_is_ok() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("opencode.json");
+    std::fs::write(&p, "// note\n{\"a\":1,}").unwrap();
+    let s = inspect(&p);
+    assert_eq!(s.health, SettingsHealth::Ok);
+    assert!(s.modified_ms.is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unopenable_file_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("locked.json");
+    std::fs::write(&p, "{}").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Root opens a mode-0 file anyway; skip the assertion then.
+    if std::fs::File::open(&p).is_err() {
+        assert_eq!(inspect(&p).health, SettingsHealth::Unreadable);
+    }
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn a_directory_is_unreadable() {
+    let t = tempfile::tempdir().unwrap();
+    assert_eq!(inspect(t.path()).health, SettingsHealth::Unreadable);
+}
+
+#[test]
+fn settings_for_lists_the_rows_file_under_home() {
+    let t = tempfile::tempdir().unwrap();
+    let v = settings_for(cli_for("opencode").unwrap(), t.path());
+    assert_eq!(v.len(), 1);
+    assert!(v[0].path.ends_with(".config/opencode/opencode.json"), "{}", v[0].path);
+}
+
+#[test]
+fn antigravity_has_no_settings_file_until_one_is_cited() {
+    let t = tempfile::tempdir().unwrap();
+    assert!(settings_for(cli_for("antigravity").unwrap(), t.path()).is_empty());
 }

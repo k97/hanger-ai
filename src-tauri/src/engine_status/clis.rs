@@ -64,7 +64,8 @@ pub const ENGINE_CLIS: &[EngineCli] = &[
         latest: LatestSource::None,
         auth: None,
         own_update: None,
-        settings_files: &[".gemini/config/config.json"],
+        // No documented settings file; add one when a source is cited.
+        settings_files: &[],
     },
     EngineCli {
         engine_id: "opencode",

@@ -22,11 +22,14 @@
 //! published, sign-in probe, own update command, settings files), and
 //! `version` parses a version out of a CLI's output and compares two.
 //! `install` classifies how a CLI was installed and names its update command.
-//! `auth` reads sign-in from a status command's stdout. Nothing calls these four yet.
+//! `auth` reads sign-in from a status command's stdout. `settings` locates each
+//! CLI's settings file and checks that it opens, without reading it. Nothing
+//! calls these five yet.
 
 pub mod auth;
 pub mod clis;
 pub mod install;
 pub mod resolve;
 pub mod run;
+pub mod settings;
 pub mod version;
