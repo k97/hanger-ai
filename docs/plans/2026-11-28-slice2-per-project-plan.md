@@ -330,6 +330,12 @@ Claude's list is edited by P4's `apply::member_text` (ruling R1), so this plan w
 | Screenshot of the row action, accepted by Karthik | Task 9 Step 6 |
 | `stage-gate --dev` before push | Task 10 Step 3 |
 
+**Pending human step (Gemini CLI write half, deferred to Karthik 2026-11-28).** Gemini trust needs his hand: Hanger never writes it (rule 4) and `gemini` 0.56.0 has no command for it. Steps:
+1. `cd ~/Documents/Codex/2026-08-05/ih && gemini`, accept "Trust folder" when asked, then quit.
+2. Check `~/.gemini/trustedFolders.json` now lists that folder, and `gemini mcp list` there shows the user-level servers no longer "Disabled".
+3. Then a session runs the write half the way Tasks 4 and 5 did (Hanger's own `set_enabled_at`/`undo_at`, real HOME): switch `tauri` off in that folder, then Undo.
+**Pass:** after the switch, `<folder>/.gemini/settings.json` holds exactly `{"mcp": {"excluded": ["tauri"]}}`, `gemini mcp list` there shows `tauri` "Blocked" and every other server as before, the same server from another trusted folder is unaffected, `~/.gemini/mcp-server-enablement.json` is byte-identical, `git status --porcelain` shows only `.gemini/`, a `file:` receipt is in `<data>/switch/backups`; after Undo the file is gone and `tauri` is back to its earlier state; per-kind counts unchanged. Evidence goes to `docs/evidence/2026-11-28-slice2/g6-gemini.txt` (parts 1 and 2, the refusal in an untrusted folder, are already there).
+
 Every live check is verified by its artefact (the `jq` line, `mcp list` output, the project file, `git status`, the receipt name, per-kind counts), never by an answer. T23 doesn't apply: nothing here renders model output.
 
 ## Known limits
