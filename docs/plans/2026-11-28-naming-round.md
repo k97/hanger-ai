@@ -241,3 +241,11 @@ Karthik's standing order of 2026-11-28 puts this gate's call with the track. Dec
 - **One generic Undo tooltip**, since `RecentChange` carries no reason. Revisit if a reason field is added.
 - **Delete stays one click with no Undo**, as the plan specifies; Gate L2 may add a confirm in the layout.
 - **Corrections to the draft before it landed:** the Undo notice reads "{preset} is undone." (was "taken back"); every count noun goes through `prose.ts` for its singular.
+
+## P1 addendum 2 (track Q): a decision Hanger couldn't record
+
+Added 2026-11-28 after Task 5's review: approving can apply the switch and then fail to write the proposal file (`not_saved`). The person must not be told nothing happened. `/humanizer` pass applied.
+
+- `not_saved` after Approve: Hanger made the change but couldn't record it, so there's no Undo here. Switch it back from its own row.
+
+Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string in `proposalCopy.ts`.
