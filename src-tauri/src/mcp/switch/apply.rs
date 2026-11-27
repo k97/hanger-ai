@@ -98,7 +98,6 @@
 //!
 //! # Known limits
 //!
-//!
 //! - Two Hanger writes to one file at the same moment are not serialised.
 //!   There is no lock.
 //! - Between the comparison in step 3 and the rename in step 5 there is a
@@ -618,7 +617,6 @@ struct Original {
     mode: u32,
 }
 
-/// Read the real file, and refuse unless it holds exactly `expected`.
 /// `<data>/commands`.
 pub fn command_receipts_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("commands")
@@ -636,7 +634,8 @@ fn command_uuid(id: &str) -> Option<String> {
 
 /// Writes `<dir>/<uuid>.json`, 0600 in a 0700 folder, temp file and rename.
 /// Callers record before they reply. A relative `dir`, or an id that is not
-/// `cmd:<uuid>`, is refused and nothing is written.
+/// `cmd:<uuid>`, is refused and nothing is written. The 0700 mode is for a
+/// folder this call creates; one that already exists keeps its own.
 pub fn record_command(dir: &Path, receipt: &CommandReceipt) -> Result<(), ApplyError> {
     if !dir.is_absolute() {
         return Err(ApplyError::Write(PATH_NOT_ABSOLUTE.to_string()));
@@ -680,6 +679,7 @@ pub fn command_receipts(dir: &Path) -> Vec<CommandReceipt> {
     found
 }
 
+/// Read the real file, and refuse unless it holds exactly `expected`.
 fn read_for_replacing(real: &Path, expected: &[u8]) -> Result<Original, ApplyError> {
     let unreadable = |error: io::Error| match error.kind() {
         // Gone between the look and the read.

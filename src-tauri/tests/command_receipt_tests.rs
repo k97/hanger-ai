@@ -68,11 +68,44 @@ fn an_id_that_is_not_one_touches_no_file() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("commands");
     fs::create_dir(&dir).unwrap();
-    fs::write(root.path().join("secret.json"), "{}").unwrap();
     let uuid = uuid::Uuid::new_v4();
+    // Valid receipts sitting where each bad id would reach if it were not
+    // checked, each carrying the very id asked for: only the id gate says None.
+    let plant = |path: std::path::PathBuf, id: &str| {
+        let r = CommandReceipt { id: id.into(), ..receipt(1) };
+        fs::write(path, serde_json::to_vec(&r).unwrap()).unwrap();
+    };
+    plant(root.path().join("secret.json"), "cmd:../secret");
+    plant(dir.join(format!("file:{uuid}.json")), &format!("file:{uuid}"));
+    plant(dir.join("x.json"), "x");
     assert_eq!(load_command(&dir, "cmd:../secret"), None);
     assert_eq!(load_command(&dir, &format!("file:{uuid}")), None);
     assert_eq!(load_command(&dir, "x"), None);
+}
+
+#[test]
+fn a_parseable_id_that_is_not_canonical_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("commands");
+    let u = uuid::Uuid::new_v4();
+    let forms = [
+        format!("cmd:{}", u.hyphenated().to_string().to_uppercase()),
+        format!("cmd:{{{u}}}"),
+        format!("cmd:urn:uuid:{u}"),
+        format!("cmd:{}", u.simple()),
+    ];
+    for id in forms {
+        let r = CommandReceipt { id: id.clone(), ..receipt(1) };
+        assert!(matches!(record_command(&dir, &r), Err(ApplyError::Write(_))), "{id}");
+        assert_eq!(load_command(&dir, &id), None, "{id}");
+    }
+    assert!(!dir.exists());
+}
+
+#[test]
+fn a_folder_that_is_not_there_lists_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    assert_eq!(command_receipts(&root.path().join("nope")), vec![]);
 }
 
 #[test]
@@ -105,13 +138,18 @@ fn receipts_list_newest_first_and_skip_junk() {
 fn equal_times_list_in_id_order() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("commands");
-    let mut rs = [receipt(7), receipt(7), receipt(7)];
-    for r in &rs {
-        record_command(&dir, r).unwrap();
+    // Written in reverse so a missing tie-break cannot pass on write order,
+    // and read_dir order is not id order either.
+    let ids = [
+        "cmd:00000000-0000-4000-8000-00000000000c",
+        "cmd:00000000-0000-4000-8000-00000000000b",
+        "cmd:00000000-0000-4000-8000-00000000000a",
+    ];
+    for id in ids {
+        record_command(&dir, &CommandReceipt { id: id.into(), ..receipt(7) }).unwrap();
     }
-    rs.sort_by(|a, b| a.id.cmp(&b.id));
-    let ids: Vec<_> = command_receipts(&dir).into_iter().map(|r| r.id).collect();
-    assert_eq!(ids, rs.iter().map(|r| r.id.clone()).collect::<Vec<_>>());
+    let listed: Vec<_> = command_receipts(&dir).into_iter().map(|r| r.id).collect();
+    assert_eq!(listed, vec![ids[2], ids[1], ids[0]]);
 }
 
 #[test]
