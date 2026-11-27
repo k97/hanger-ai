@@ -44,14 +44,14 @@ impl KnownProject {
 }
 
 /// Codex's per-repository file, relative to the repo.
-pub const CODEX_PROJECT_FILE: &str = ".codex/config.toml";
+const CODEX_PROJECT_FILE: &str = ".codex/config.toml";
 
 pub fn codex_file(real: &Path) -> PathBuf {
     real.join(CODEX_PROJECT_FILE)
 }
 
 /// Gemini CLI's per-repository settings, relative to the repo.
-pub const GEMINI_PROJECT_FILE: &str = ".gemini/settings.json";
+const GEMINI_PROJECT_FILE: &str = ".gemini/settings.json";
 
 pub fn gemini_file(real: &Path) -> PathBuf {
     real.join(GEMINI_PROJECT_FILE)
@@ -108,7 +108,7 @@ const INHERITED_GIT_STATE: [&str; 4] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_F
 
 /// Whether a path is where it says: no link in it, folder links included. The
 /// part not there yet is judged by the nearest folder that is.
-pub fn resolves_to_itself(file: &Path) -> bool {
+fn resolves_to_itself(file: &Path) -> bool {
     let mut missing = Vec::new();
     let mut here = file;
     loop {
