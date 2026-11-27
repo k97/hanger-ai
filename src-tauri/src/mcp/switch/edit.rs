@@ -75,6 +75,11 @@
 //! `struct.InlineTable.html`, `struct.Decor.html`, `fn.value.html`,
 //! `struct.TomlError.html`.
 
+/// The per-repository overrides Hanger writes: Codex's `enabled = false` stub and
+/// Gemini CLI's `mcp.excluded` list. Both reuse this module's private helpers.
+pub mod codex_project;
+pub mod gemini_project;
+
 use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use jsonc_parser::ParseOptions;
 use toml_edit::{DocumentMut, InlineTable, Item, TableLike, Value};
@@ -109,7 +114,7 @@ const STATE_ROOT_IS_NOT_AN_OBJECT: &str = "the state file is not a JSON object";
 /// What `dialect::strip_jsonc` lets through to serde_json, and no more:
 /// comments and trailing commas. The editor accepts the files the reader
 /// accepts.
-const JSONC: ParseOptions = ParseOptions {
+pub(super) const JSONC: ParseOptions = ParseOptions {
     allow_comments: true,
     allow_loose_object_property_names: false,
     allow_trailing_commas: true,

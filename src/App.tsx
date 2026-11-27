@@ -1092,7 +1092,8 @@ export default function App() {
     );
   };
 
-  // The one switch state. A switch or an Undo that changed a file rescans,
+  // App's switch state; the repository view runs its own for "Turn off
+  // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
   // as unlink and deploy do, so the MCP servers list and its counts stay
   // true. A skill switch rescans the same way, and that rescan rebuilds ⌘K's
   // search index from what it finds, so a skill switched off stops turning

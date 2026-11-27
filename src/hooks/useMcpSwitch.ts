@@ -10,6 +10,7 @@ import {
   linksNotRestoredLine,
   skillFailureLine,
   skillSwitchedLine,
+  projectSwitchedLine,
   stillOnLine,
   switchedLine,
 } from "../utils/switchCopy";
@@ -21,12 +22,19 @@ import { approvedLine, decideFailureLine, NOT_SAVED_LINE, proposalUndoneLine } f
  * Every switch on screen calls this hook and nothing else calls
  * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled`,
  * `undo_skill_switch`, `decide_mcp_proposal` or `undo_mcp_proposal` (an
- * engine's proposal, approved in Hanger's window, is a switch too), so there
- * is one notice, one receipt to undo, and one
- * place that asks for the rescan that keeps the lists, their counts and ⌘K's
- * search index true: a rescan rebuilds the index from what it finds, so a
+ * engine's proposal, approved in Hanger's window, is a switch too). Each
+ * instance has one notice, one receipt to undo, and one place that asks for
+ * the rescan that keeps the lists, their counts and ⌘K's search index true:
+ * a rescan rebuilds the index from what it finds, so a
  * skill switched off stops turning up in search
  * (docs/plans/2026-11-26-skill-switch.md, Task 7).
+ *
+ * There are two instances. App holds one for every surface but the
+ * repository view, which runs its own for "Turn off here" (Task 9 of
+ * docs/plans/2026-11-28-slice2-per-project-plan.md). So two notices can be up
+ * at once, at the same spot, the repository's over App's, and each Undo takes
+ * back only its own instance's receipt. A known limit: one state needs App to
+ * hand RepoPane its switch.
  */
 
 /** What the notice under the main column says. */
@@ -52,6 +60,8 @@ export interface SwitchRequest {
   /** The file it is declared in, for the lines that name one. */
   file?: string;
   enabled: boolean;
+  /** A linked root, byte for byte: switches this one repository only. */
+  project?: string;
 }
 
 /** A skill switch: `skill:<name>` off, or `kept-skill:<uuid>` back on
@@ -115,6 +125,8 @@ type LastSwitch =
       busyKey: string;
       /** The state the last change left the server in. */
       lastEnabled: boolean;
+      /** Set for a per-project switch; its Undo sends it too. */
+      project?: string;
     }
   | {
       kind: "skill";
@@ -224,6 +236,7 @@ export function useMcpSwitch({
           engineId: a.engineId,
           key: a.key,
           enabled: a.enabled,
+          ...(a.project !== undefined && { project: a.project }),
         });
         // Already as asked: nothing changed, so there is nothing to say,
         // undo or rescan.
@@ -236,10 +249,11 @@ export function useMcpSwitch({
           file: a.file,
           busyKey,
           lastEnabled: a.enabled,
+          project: a.project,
         };
         show({
           kind: "done",
-          line: switchedLine(a.enabled ? "on" : "off", names),
+          line: (a.project !== undefined ? projectSwitchedLine : switchedLine)(a.enabled ? "on" : "off", names),
           receiptEngineId: a.engineId,
           receiptId: reply.receipt_id,
           undoable: reply.undoable,
@@ -522,12 +536,13 @@ export function useMcpSwitch({
       const reply = await invoke<SwitchReply>("undo_mcp_switch", {
         engineId: current.receiptEngineId,
         receiptId: current.receiptId,
+        ...(last.project !== undefined && { project: last.project }),
       });
       const nowEnabled = !last.lastEnabled;
       lastRef.current = { ...last, lastEnabled: nowEnabled };
       show({
         kind: "done",
-        line: switchedLine(nowEnabled ? "undo_on" : "undo_off", names),
+        line: (last.project !== undefined ? projectSwitchedLine : switchedLine)(nowEnabled ? "undo_on" : "undo_off", names),
         receiptEngineId: current.receiptEngineId,
         receiptId: reply.receipt_id,
         undoable: reply.undoable,

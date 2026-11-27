@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  TURN_OFF_HERE,
+  TURN_ON_HERE,
+  OFF_HERE,
+  turnOffHereTooltip,
+  turnOnHereTooltip,
+  projectSwitchedLine,
   stateLabel,
   readOnlyLine,
   failureLine,
@@ -66,6 +72,45 @@ describe("readOnlyLine", () => {
     expect(readOnlyLine("file_unparseable", { ...noFile, file: "" })).toBe(
       "Hanger can't read Engine X's config, so it can't switch this server."
     );
+  });
+});
+
+describe("per-project reasons and row-action strings", () => {
+  it("has the ruled line for each new reason", () => {
+    expect(readOnlyLine("no_per_project_switch", n)).toBe(
+      "Hanger has no confirmed way to switch Engine X's servers off for one repository."
+    );
+    expect(readOnlyLine("off_everywhere", n)).toBe(
+      "github is off for Engine X everywhere, so there's nothing to turn off here."
+    );
+    expect(readOnlyLine("not_opened_here_yet", n)).toBe(
+      "Engine X hasn't been opened in this repository yet. Open Engine X here once, then try again."
+    );
+    expect(readOnlyLine("needs_trust", n)).toBe(
+      "Engine X doesn't trust this repository yet, so Hanger can't switch its servers here. Trust the folder in Engine X first."
+    );
+    expect(readOnlyLine("repo_file_tracked", n)).toBe(
+      "Hanger won't change this repository's settings file. Git tracks it, or Hanger couldn't confirm the file is safe to change."
+    );
+  });
+
+  it("has the row action's labels and tooltips", () => {
+    expect(TURN_OFF_HERE).toBe("Turn off here");
+    expect(TURN_ON_HERE).toBe("Turn on here");
+    expect(OFF_HERE).toBe("Off here");
+    expect(turnOffHereTooltip(n)).toBe(
+      "Switches github off for Engine X in this repository only. Other repositories aren't affected."
+    );
+    expect(turnOnHereTooltip(n)).toBe(
+      "Switches github back on for Engine X in this repository."
+    );
+  });
+
+  it("has the four per-project notices", () => {
+    expect(projectSwitchedLine("off", n)).toBe("github is off for Engine X in this repository.");
+    expect(projectSwitchedLine("on", n)).toBe("github is on for Engine X in this repository.");
+    expect(projectSwitchedLine("undo_on", n)).toBe("github is back on for Engine X in this repository.");
+    expect(projectSwitchedLine("undo_off", n)).toBe("github is off for Engine X in this repository again.");
   });
 });
 
