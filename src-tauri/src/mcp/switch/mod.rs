@@ -40,10 +40,12 @@
 //!   `vendor` is keeping. So the file `apply` writes is always one discovery
 //!   produced, or Gemini CLI's state file, and never a path the webview
 //!   sent. It also turns every error of the other four into a code with no
-//!   payload. A project's own config file is not in the machine pass, so
-//!   `ops` does not switch a project-scope server yet. It also builds the
-//!   project context (`context_in`): the machine pass plus one linked
-//!   repository's own files, read and never written.
+//!   payload. It also builds the project context (`context_in`): the machine
+//!   pass plus one linked repository's own files. A switch in one repository
+//!   (`Target::InProject`) writes only what `registry::PROJECT_SWITCHES`
+//!   names: one key of `~/.claude.json` for Claude Code, or a settings file
+//!   inside the repository for Codex and Gemini CLI, and only one git doesn't
+//!   track.
 //! - `project`: `KnownProject`, a linked repository by its real path, made
 //!   only from a root Hanger already holds.
 //!

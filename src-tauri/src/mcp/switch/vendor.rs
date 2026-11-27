@@ -17,9 +17,12 @@
 //! argument, where any user of the machine can read it in the process table.
 //! An entry's `env` can hold a credential, so here it goes on stdin.
 //!
-//! **Hanger never writes `.claude.json`.** This module reads that file, to
-//! find the entry and to see what a command did to it; only the `claude` CLI
-//! changes it. User scope only: the root `mcpServers` map, never a project's.
+//! **This module never writes `.claude.json`.** It reads that file, to find
+//! the entry and to see what a command did to it; only the `claude` CLI
+//! changes it here. User scope only: the root `mcpServers` map, never a
+//! project's. The one other write to that file is `ops`' per-project switch,
+//! which changes one key, `projects[<path>].disabledMcpServers`, through
+//! `apply::set_member`.
 //!
 //! # The kept entry is the only copy
 //!
