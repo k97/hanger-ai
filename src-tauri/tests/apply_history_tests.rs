@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri_app_lib::mcp::switch::apply::{self, ApplyError, KeyEdit};
+use tauri_app_lib::mcp::switch::apply::{self, ApplyError, Format, KeyEdit, Seams};
 
 const CLAUDE_JSON: &str = r#"{
   "numStartups": 3,
@@ -247,4 +247,49 @@ fn a_key_undo_refuses_a_file_that_changed_after_it_was_read() {
     assert_eq!(got, Err(ApplyError::ChangedSinceRead));
     assert_eq!(fs::read_to_string(&path).unwrap(), OTHER);
     assert_eq!(apply::latest_receipts(&b.backups), receipts);
+}
+
+fn numbered(n: usize) -> String {
+    format!("{{\"n\": {n}}}")
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+#[test]
+fn twenty_five_writes_this_month_keep_twenty_five_copies() {
+    let b = bench();
+    let path = b.home.join("settings.json");
+    fs::write(&path, numbered(0)).unwrap();
+    for n in 1..=25 {
+        apply::safe_replace(&path, Some(&numbered(n - 1)), &numbered(n), Format::StrictJson, &b.backups, WHAT).expect("write");
+    }
+    let backups = names_in(&b.backups).into_iter().filter(|n| !n.ends_with(".receipt.json")).count();
+    assert_eq!(backups, 25);
+    assert_eq!(apply::latest_receipts(&b.backups).len(), 25);
+}
+
+#[test]
+fn copies_past_twenty_go_only_once_they_are_thirty_days_old() {
+    let b = bench();
+    let path = b.home.join("settings.json");
+    fs::write(&path, numbered(0)).unwrap();
+    let (day, now) = (86_400_000_i64, now_ms());
+    let accept = |_: &str| true;
+    let mut ids = Vec::new();
+    for n in 1..=24_i64 {
+        let at_ms = if n <= 3 { now - 31 * day + n } else { now - day + n };
+        let r = apply::safe_replace_with(
+            &path, Some(&numbered(n as usize - 1)), &numbered(n as usize), Format::StrictJson, &b.backups, WHAT,
+            Seams { at_ms, verify: &accept },
+        )
+        .expect("write");
+        ids.push(r.id);
+    }
+    // 4 is the 21st newest and kept because it is young; 1 to 3 are old and past twenty.
+    let expected: Vec<String> = ids[3..].iter().rev().cloned().collect();
+    let listed: Vec<String> = apply::latest_receipts(&b.backups).into_iter().map(|r| r.id).collect();
+    assert_eq!(listed.len(), 21);
+    assert_eq!(listed, expected);
 }

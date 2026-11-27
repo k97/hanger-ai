@@ -31,8 +31,9 @@
 //!    does not parse, the original bytes are put back (a file this write
 //!    created is removed), the backup and receipt are deleted, and the answer
 //!    is `Verify`.
-//! 7. † The newest 20 backups of that file are kept, and anything older is
-//!    deleted together with its receipt. A count cap, not an age cap.
+//! 7. † The newest 20 backups of that file are kept, and so is anything
+//!    younger than 30 days; what is past both is deleted together with its
+//!    receipt. Age is read from the real clock.
 //!
 //! mcpick's dry-run session is not ported: `edit` is pure, so the text a
 //! write would put down can be had without calling this module. mcpick makes
@@ -246,8 +247,11 @@ pub struct Seams<'a> {
     pub verify: &'a dyn Fn(&str) -> bool,
 }
 
-/// How many backups of one file are kept (ruling 21 in the plan).
+/// How many backups of one file are kept (ruling 21 in the plan). Q9, round
+/// 43: past this count a copy still stays until `KEPT_AT_LEAST_MS` old.
 const KEPT_PER_FILE: usize = 20;
+/// No backup or receipt is deleted before it is this old: 30 days.
+const KEPT_AT_LEAST_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const RECEIPT_SUFFIX: &str = ".receipt.json";
 /// The mode of a file this module creates where there was none.
 const PRIVATE_FILE: u32 = 0o600;
@@ -836,18 +840,21 @@ fn listed_with_keys(backups: &Path) -> Vec<(Receipt, Option<KeyEdit>, String)> {
     found
 }
 
-/// Keep the newest `KEPT_PER_FILE` backups of one file. Everything of that
-/// file's older than the last one kept goes, each backup with its receipt.
-/// Best effort: a file that cannot be deleted is tried again after the next
+/// Keep the newest `KEPT_PER_FILE` backups of one file, and every copy
+/// younger than `KEPT_AT_LEAST_MS`. Everything else of that file's goes, each
+/// backup with its receipt; a future-dated receipt is never old. Best effort: a file that cannot be deleted is tried again after the next
 /// write.
 fn evict(backups: &Path, real: &str) {
-    let mut held = 0;
+    let (mut held, now) = (0, now_ms());
     for (receipt, receipt_file) in listed(backups) {
         if receipt.path != real {
             continue;
         }
         if held < KEPT_PER_FILE {
             held += usize::from(receipt.backup_file.is_some());
+            continue;
+        }
+        if now - receipt.at_ms <= KEPT_AT_LEAST_MS {
             continue;
         }
         // The backup first: a receipt left without one says so when asked,
