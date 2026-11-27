@@ -453,15 +453,19 @@ pub fn engine_of(p: &ServerPlaces, id: &str, now_ms: i64) -> Option<String> {
 /// `not_undoable`, `not_saved` (the decision was made and could not be
 /// recorded), or the switch's own code, which is also saved as `Failed`.
 /// The proposal handed back carries a server key with the home as `~`.
+///
+/// `now` is read once, after the lock is taken, so a proposal that expires
+/// while it waits behind another decision is refused.
 pub async fn decide(
     p: &ServerPlaces,
     cli: &ClaudeCli,
     projects: &[PathBuf],
     id: &str,
     approve: bool,
-    now_ms: i64,
+    now: &(dyn Fn() -> i64 + Sync),
 ) -> Result<Proposal, String> {
     let _deciding = DECIDING.lock().await;
+    let now_ms = now();
     let mut found = load(&p.proposals, id, now_ms).ok_or("not_found")?;
     match found.status {
         Status::Waiting => {}

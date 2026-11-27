@@ -406,7 +406,7 @@ fn child_proposal_replies() {
     let run = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     for n in 1..=asks.len() {
         let id = uuid::Uuid::from_u128(n as u128).to_string();
-        said.push(serde_json::to_string(&run.block_on(approve::decide(&p, &no_cli, &[], &id, true, 2_000))).unwrap());
+        said.push(serde_json::to_string(&run.block_on(approve::decide(&p, &no_cli, &[], &id, true, &|| 2_000))).unwrap());
     }
     println!("<<<{}>>>", serde_json::to_string(&said).unwrap());
 }

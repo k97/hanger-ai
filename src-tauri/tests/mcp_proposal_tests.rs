@@ -278,14 +278,31 @@ mod filing {
                 "decide" => {
                     let now = c.get(3).and_then(Value::as_i64).unwrap_or(NOW);
                     let (id, yes) = (s(&c[1]), c[2].as_bool().unwrap());
-                    Ok(block_on(Box::pin(async { json!(approve::decide(&p, &cli, &[], &id, yes, now).await) })))
+                    Ok(block_on(Box::pin(async { json!(approve::decide(&p, &cli, &[], &id, yes, &|| now).await) })))
                 }
                 // Two approvals of one proposal, at once.
                 "decide_twice" => {
                     let id = s(&c[1]);
                     Ok(block_on(Box::pin(async {
-                        let (a, b) = tokio::join!(approve::decide(&p, &cli, &[], &id, true, NOW), approve::decide(&p, &cli, &[], &id, true, NOW));
+                        let (a, b) = tokio::join!(approve::decide(&p, &cli, &[], &id, true, &|| NOW), approve::decide(&p, &cli, &[], &id, true, &|| NOW));
                         json!([a, b])
+                    })))
+                }
+                // A (yielding, through the fake `claude`) holds the lock; B
+                // queues behind it; the clock passes B's expiry meanwhile.
+                // `join!` polls in order: A takes the lock, B starts
+                // waiting, then the clock moves.
+                "expiry_race" => {
+                    let (a, b, late) = (s(&c[1]), s(&c[2]), c[3].as_i64().unwrap());
+                    let clock = std::sync::atomic::AtomicI64::new(NOW);
+                    let now = || clock.load(std::sync::atomic::Ordering::SeqCst);
+                    Ok(block_on(Box::pin(async {
+                        let (ra, rb, ()) = tokio::join!(
+                            approve::decide(&p, &cli, &[], &a, true, &now),
+                            approve::decide(&p, &cli, &[], &b, true, &now),
+                            async { clock.store(late, std::sync::atomic::Ordering::SeqCst) }
+                        );
+                        json!([ra, rb])
                     })))
                 }
                 "undo_approved" => {
@@ -868,6 +885,21 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         let id = save_waiting(&f, 1, NOW, server_ask(&f, "claude-code", ".claude.json", "github", false));
         one_ok(&f.one(json!(["decide_twice", id])));
         assert_eq!(fs::read_to_string(argv_log).unwrap().lines().filter(|l| *l == "remove").count(), 1, "claude ran once");
+    }
+
+    #[test]
+    fn a_proposal_that_expires_while_waiting_behind_another_approval_is_refused() {
+        let f = marked();
+        write(f.home.join(".claude.json"), "{\"mcpServers\":{\"github\":{\"command\":\"x\"}}}");
+        fake_claude(&f);
+        let codex = f.home.join(".codex/config.toml");
+        let before = fs::read(&codex).unwrap();
+        let a = save_waiting(&f, 1, NOW, server_ask(&f, "claude-code", ".claude.json", "github", false));
+        let b = save_waiting(&f, 2, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));
+        let r = f.one(json!(["expiry_race", a, b, NOW + proposals::EXPIRES_AFTER_MS + 1]));
+        assert!(r[0]["Ok"].is_object(), "A holds the lock and applies: {r}");
+        assert_eq!(r[1], err("expired"), "{r}");
+        assert_eq!(fs::read(&codex).unwrap(), before);
     }
 
     #[test]

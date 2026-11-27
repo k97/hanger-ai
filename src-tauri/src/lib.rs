@@ -936,9 +936,7 @@ fn list_mcp_proposals(app: AppHandle) -> Result<mcp_server::approve::PendingProp
 async fn decide_mcp_proposal(app: AppHandle, id: String, approve: bool) -> Result<mcp_server::proposals::Proposal, String> {
     let places = server_places(&app);
     let cli = claude_cli_for(&mcp_server::approve::engine_of(&places, &id, now_ms()).unwrap_or_default()).await;
-    let projects = skill_switch_projects(&app);
-    // shortcut: the clock is read before `decide` waits on another decision, so a proposal can be approved up to that wait (seconds) past its expiry; read it under the lock if that ever matters.
-    mcp_server::approve::decide(&places, &cli, &projects, &id, approve, now_ms()).await
+    mcp_server::approve::decide(&places, &cli, &skill_switch_projects(&app), &id, approve, &now_ms).await
 }
 
 /// Take back an approved proposal's change, which then reads `undone`. `Err`
