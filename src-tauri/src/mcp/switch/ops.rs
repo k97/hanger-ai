@@ -1006,6 +1006,47 @@ fn is_another_engines(seen: &Seen, engine_id: &str, key: &str) -> bool {
     declared_elsewhere || kept_for_another
 }
 
+/// Switch one server in the engine's own per-project settings file (Codex's or
+/// Gemini CLI's). `edit` gives the next text, or `None` when the server is
+/// already so; `check` says the edit touched only the one server.
+#[allow(clippy::too_many_arguments)]
+async fn write_project_file(
+    places: &SwitchPlaces,
+    engine_id: &str,
+    real: &Path,
+    path: &Path,
+    format: Format,
+    what: &str,
+    seams: Seams<'_>,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, SwitchFailure>,
+    check: impl FnOnce(Option<&str>, &str) -> bool,
+) -> Result<Option<String>, SwitchFailure> {
+    // Defence in depth: the context said so already, a moment ago.
+    if !project_file_refused(places, engine_id, real).await.is_empty() {
+        return Err(SwitchFailure::ReadOnly);
+    }
+    let body = match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return Err(SwitchFailure::Unparseable),
+    };
+    // An editor refusal (inline servers, unparseable text) writes nothing.
+    let Some(next) = edit(body.as_deref())? else { return Ok(None) };
+    if next == body.as_deref().unwrap_or("") {
+        return Ok(None);
+    }
+    if !check(body.as_deref(), &next) {
+        return Err(SwitchFailure::WriteFailed);
+    }
+    let folder = path.parent().ok_or(SwitchFailure::WriteFailed)?;
+    if !folder.is_dir() {
+        fs::create_dir(folder).map_err(|_| SwitchFailure::WriteFailed)?;
+    }
+    (seams.before_write)();
+    let receipt = apply::safe_replace(path, body.as_deref(), &next, format, &places.backups, what)?;
+    Ok(Some(format!("{FILE}{}", receipt.id)))
+}
+
 /// The switch itself. `Some` is the receipt id of what was changed; `None`
 /// means the server was already as asked, and nothing was written or run.
 async fn switch(
@@ -1093,62 +1134,24 @@ async fn switch(
             }
             ProjectSwitchKind::CodexProjectFile => {
                 let path = codex_file(project.real_path());
-                // Defence in depth: the context said so already, a moment ago.
-                if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
-                    return Err(SwitchFailure::ReadOnly);
-                }
-                let body = match fs::read_to_string(&path) {
-                    Ok(text) => Some(text),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                    Err(_) => return Err(SwitchFailure::Unparseable),
-                };
-                // An editor refusal (inline servers, unparseable text) writes nothing.
-                let next = codex_project::set_override(body.as_deref(), name, !enabled)?;
-                if next == body.as_deref().unwrap_or("") {
-                    return Ok(None);
-                }
-                if !only_the_stub_differs(body.as_deref().unwrap_or(""), &next, name) {
-                    return Err(SwitchFailure::WriteFailed);
-                }
+                let edit = |body: Option<&str>| Ok(Some(codex_project::set_override(body, name, !enabled)?));
+                let check = |body: Option<&str>, next: &str| only_the_stub_differs(body.unwrap_or(""), next, name);
                 // shortcut: the folder is made here and never removed, so an Undo leaves an empty `.codex/`.
                 // Remove it on Undo if that proves to bother anyone.
-                let folder = path.parent().ok_or(SwitchFailure::WriteFailed)?;
-                if !folder.is_dir() {
-                    fs::create_dir(folder).map_err(|_| SwitchFailure::WriteFailed)?;
-                }
-                (seams.before_write)();
-                let receipt = apply::safe_replace(&path, body.as_deref(), &next, Format::Toml, &places.backups, &what)?;
-                Ok(Some(format!("{FILE}{}", receipt.id)))
+                write_project_file(places, engine_id, project.real_path(), &path, Format::Toml, &what, seams, edit, check).await
             }
             ProjectSwitchKind::GeminiProjectExcluded => {
                 let path = gemini_file(project.real_path());
-                if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
-                    return Err(SwitchFailure::ReadOnly);
-                }
-                let body = match fs::read_to_string(&path) {
-                    Ok(text) => Some(text),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                    Err(_) => return Err(SwitchFailure::Unparseable),
+                let edit = |body: Option<&str>| {
+                    // The editor would make `{}` for an "on" with no file; on is already so, and Hanger creates a file only to turn a server off.
+                    if body.is_none() && enabled {
+                        return Ok(None);
+                    }
+                    Ok(Some(gemini_project::set_excluded(body, name, !enabled)?))
                 };
-                // The editor would make `{}` for an "on" with no file; on is already so, and Hanger creates a file only to turn a server off.
-                if body.is_none() && enabled {
-                    return Ok(None);
-                }
-                let next = gemini_project::set_excluded(body.as_deref(), name, !enabled)?;
-                if next == body.as_deref().unwrap_or("") {
-                    return Ok(None);
-                }
-                if !only_the_exclusion_differs(body.as_deref().unwrap_or("{}"), &next, name) {
-                    return Err(SwitchFailure::WriteFailed);
-                }
+                let check = |body: Option<&str>, next: &str| only_the_exclusion_differs(body.unwrap_or("{}"), next, name);
                 // shortcut: the folder is made here and never removed, so an Undo leaves an empty `.gemini/`.
-                let folder = path.parent().ok_or(SwitchFailure::WriteFailed)?;
-                if !folder.is_dir() {
-                    fs::create_dir(folder).map_err(|_| SwitchFailure::WriteFailed)?;
-                }
-                (seams.before_write)();
-                let receipt = apply::safe_replace(&path, body.as_deref(), &next, Format::Jsonc, &places.backups, &what)?;
-                Ok(Some(format!("{FILE}{}", receipt.id)))
+                write_project_file(places, engine_id, project.real_path(), &path, Format::Jsonc, &what, seams, edit, check).await
             }
         };
     }
