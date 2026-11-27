@@ -155,11 +155,13 @@ fn a_key_write_shows_its_project() {
     let path = b.file(".claude.json");
     fs::write(&path, body).unwrap();
     let edit = KeyEdit { key_path: vec!["projects".into(), project.clone(), "disabledMcpServers".into()], member: "github".into(), present: true };
-    apply::set_member(&path, &edit, &b.places.backups, "claude-code · github · off").unwrap().expect("a write");
+    apply::set_member(&path, &edit, &b.places.backups, "claude-code · github · off · in project").unwrap().expect("a write");
     let list = recent::list(&b.places, &b.skills);
     assert_eq!(list.count, 1);
     let c = &list.changes[0];
     assert_eq!(c.source, ChangeSource::Key);
+    assert_eq!(c.engine_id.as_deref(), Some("claude-code"));
+    assert_eq!(c.direction, Direction::Off);
     assert_eq!(c.name.as_deref(), Some("github"));
     assert_eq!(c.project.as_deref(), Some(sanitise_path(&project).as_str()));
     assert!(!c.restorable);
@@ -202,6 +204,7 @@ async fn only_receipt_ids_are_undone_or_restored_here() {
     assert_eq!(recent::undo(&b.places, &b.skills, "kept:x").unwrap_err(), SwitchFailure::NotUndoable);
     assert_eq!(recent::restore(&b.places, &b.skills, "file:nope").unwrap_err(), SwitchFailure::NotUndoable);
     assert_eq!(recent::undo(&b.places, &b.skills, "../../etc").unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(recent::undo(&b.places, &b.skills, "file:../../etc").unwrap_err(), SwitchFailure::NotUndoable);
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
 }
 
@@ -219,4 +222,41 @@ async fn nothing_from_a_config_file_reaches_recent_changes() {
         }
         assert!(!text.contains(" · "), "a receipt's `what` crossed raw: {text}");
     }
+}
+
+/// The newest entry of the list.
+fn newest(b: &Bench) -> tauri_app_lib::recent::RecentChange {
+    recent::list(&b.places, &b.skills).changes.remove(0)
+}
+
+#[tokio::test]
+async fn nested_undo_and_restore_receipts_read_by_their_outermost_step_and_parity() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    codex_beta_off(&b).await;
+    let shape = |c: &tauri_app_lib::recent::RecentChange| (c.engine_id.clone(), c.name.clone(), c.direction, c.via);
+    let beta = |d, v| (Some("codex".to_string()), Some("beta".to_string()), d, v);
+
+    let u1 = recent::undo(&b.places, &b.skills, &newest(&b).id).expect("undo");
+    assert_eq!(shape(&u1.changes.changes[0]), beta(Direction::On, Via::Undo));
+    // undo · undo · codex · beta · off: two flips keep the direction.
+    let u2 = recent::undo(&b.places, &b.skills, &u1.receipt_id).expect("undo of the undo");
+    assert_eq!(shape(&u2.changes.changes[0]), beta(Direction::Off, Via::Undo));
+    // restore · undo · undo · ...: a restore says nothing of direction.
+    let r = recent::restore(&b.places, &b.skills, &u2.receipt_id).expect("restore of an undo");
+    assert_eq!(shape(&r.changes.changes[0]), beta(Direction::Unknown, Via::Restore));
+    // undo · restore · ...: still Undo, still Unknown.
+    let ur = recent::undo(&b.places, &b.skills, &r.receipt_id).expect("undo of the restore");
+    assert_eq!(shape(&ur.changes.changes[0]), beta(Direction::Unknown, Via::Undo));
+}
+
+#[test]
+fn an_engine_hanger_does_not_know_lists_with_no_engine_or_name() {
+    let b = bench(".claude.json", "{}");
+    let path = b.file(".claude.json");
+    fs::write(&path, "{\"projects\": {\"/p\": {\"disabledMcpServers\": []}}}\n").unwrap();
+    let edit = KeyEdit { key_path: vec!["projects".into(), "/p".into(), "disabledMcpServers".into()], member: "x".into(), present: true };
+    apply::set_member(&path, &edit, &b.places.backups, "nobody-engine · x · off").unwrap().expect("a write");
+    let c = newest(&b);
+    assert_eq!((c.engine_id, c.engine_name, c.name, c.direction), (None, None, None, Direction::Unknown));
+    assert_eq!(c.via, Via::Switch);
 }

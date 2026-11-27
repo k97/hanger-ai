@@ -15,15 +15,14 @@ use serde::Serialize;
 
 use crate::mcp::discover::engine_display_name;
 use crate::mcp::registry::host_by_id;
+use crate::mcp::switch::context::STASH_KEY;
 use crate::mcp::switch::apply::{self, HistoryEntry};
 use crate::mcp::switch::ops::{self, SwitchFailure, SwitchPlaces};
 use crate::preferences::sanitise_path;
-use crate::skill_switch::ops::{self as skill_ops, SkillPlaces};
+use crate::skill_switch::ops::{self as skill_ops, SkillPlaces, KEPT_SKILL_KEY};
 
 const FILE: &str = "file:";
 const KEPT: &str = "kept:";
-const STASH: &str = "stash:";
-const KEPT_SKILL: &str = "kept-skill:";
 const SEP: &str = " · ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -84,7 +83,8 @@ pub struct RecentReply {
     pub changes: RecentChanges,
 }
 
-/// What a receipt's `what` says: `(engine_id, name, direction, via)`.
+/// What a receipt's `what` says (segments after the third, such as
+/// `in project`, are ignored): `(engine_id, name, direction, via)`.
 fn parse_what(what: &str) -> (Option<&'static str>, Option<String>, Direction, Via) {
     let (mut rest, mut undos, mut restored, mut via) = (what, 0, false, Via::Switch);
     loop {
@@ -104,7 +104,7 @@ fn parse_what(what: &str) -> (Option<&'static str>, Option<String>, Direction, V
     }
     let parts: Vec<&str> = rest.split(SEP).collect();
     let engine = parts.first().and_then(|id| host_by_id(id)).map(|host| host.id);
-    let Some(engine) = engine.filter(|_| parts.len() == 3) else {
+    let Some(engine) = engine.filter(|_| parts.len() >= 3) else {
         return (None, None, Direction::Unknown, via);
     };
     let direction = match (parts[2], restored) {
@@ -144,7 +144,7 @@ fn from_receipt(entry: HistoryEntry) -> RecentChange {
 pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
     let mut changes: Vec<RecentChange> = apply::history(&switch.backups).into_iter().map(from_receipt).collect();
     for server in ops::kept_off_for(switch).servers {
-        let id = server.key.strip_prefix(STASH).unwrap_or(&server.key);
+        let id = server.key.strip_prefix(STASH_KEY).unwrap_or(&server.key);
         changes.push(RecentChange {
             id: format!("{KEPT}{id}"),
             source: ChangeSource::KeptServer,
@@ -161,7 +161,7 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
         });
     }
     for skill in skill_ops::kept_for(skills).skills {
-        let id = skill.key.strip_prefix(KEPT_SKILL).unwrap_or(&skill.key);
+        let id = skill.key.strip_prefix(KEPT_SKILL_KEY).unwrap_or(&skill.key);
         changes.push(RecentChange {
             id: format!("{KEPT}{id}"),
             source: ChangeSource::KeptSkill,

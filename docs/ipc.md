@@ -654,7 +654,7 @@ Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only 
 - **Command Name:** `undo_recent_change`
 - **Arguments:**
   - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
-- **Response:** `RecentReply`, or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`, `unparseable`)
+- **Response:** `RecentReply`, or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`)
 
 ### RecentReply Schema
 - `receipt_id`: `string` (the new entry's `"file:<uuid>"`, which undoes the Undo)
@@ -669,4 +669,4 @@ Puts back the copy a file write kept, as a write of its own, so it has a receipt
 - **Command Name:** `restore_backup`
 - **Arguments:**
   - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
-- **Response:** `RecentReply` (as `undo_recent_change`), or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`, `unparseable`)
+- **Response:** `RecentReply` (as `undo_recent_change`), or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`)

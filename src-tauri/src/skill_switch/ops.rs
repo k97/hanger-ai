@@ -649,7 +649,7 @@ pub struct SkillSwitchReply {
 }
 
 const SKILL_KEY: &str = "skill:";
-const KEPT_SKILL_KEY: &str = "kept-skill:";
+pub(crate) const KEPT_SKILL_KEY: &str = "kept-skill:";
 const KEPT: &str = "kept:";
 const RESTORED: &str = "restored:";
 
