@@ -898,28 +898,7 @@ unchanged: the Engine word as the detail (`repoRowDetail`,
 word as the figure (`repoRowFigure`, from `getRowState`: "Symlinked",
 "Tracked copy", "Linked", "Local only", and in their tones "Won't parse"
 and "Target missing" (danger), "Drifted · review" and "Foreign"
-(warning)). Under the repository's own MCP servers, a **Global MCP servers**
-group (no figure: the backend gives no total) lists the machine-wide
-servers that reach the repository, one row per engine, from
-`useProjectContexts` (`get_engine_contexts` with the root as `project`):
-the server's name, the engine's name as the detail, and as `action` either
-"Turn off here", "Off here" with "Turn on here", or the state word with the
-read-only reason as its tooltip and `aria-description`. The action is a
-text button in `text-small font-medium text-ink-1`, underlined on hover, so
-the row keeps its height. A repository row gets the same action when a
-switchable item has its registration key. The group hides under a
-link-state filter, off the MCP servers and All tabs, until the contexts
-arrive, and when they hold no machine-wide server. Otherwise it draws even
-when the repository lists nothing of its own: below the empty or pending
-plane, which stays true of the repository's own files (track W's ruling,
-2026-11-28).
-RepoPane runs its own
-`useMcpSwitch`, and its `SwitchNotice` is portalled to the body, at the same
-spot as App's, so the two can be up at once with the repository's over App's,
-each Undo taking back only its own receipt: a known limit until App hands the
-pane its switch (Task 9 of
-`docs/plans/2026-11-28-slice2-per-project-plan.md`; pinned by
-`RepoPaneProjectSwitch.test.tsx`). The engine's brand mark the Engine column drew beside its name
+(warning)). The engine's brand mark the Engine column drew beside its name
 did not move: a detail is a string. The words come from `listRowCopy.ts`: `listRowDetail` is a
 skill's or subagent's description, or a server's status sentence;
 `listRowFigure` is a server's token figure once an engine is picked or its
@@ -928,6 +907,26 @@ beyond-the-store words the table's column printed, with "Global only" where
 it printed "—" (round 18 q2). Pinned by `ListRow.test.tsx`,
 `listRowCopy.test.ts`, `ProfilePaneList.test.tsx` and
 `RepoPaneList.test.tsx`.
+
+Under the repository's own MCP servers, a **Global MCP servers** group (no
+figure: the backend gives no total) lists the machine-wide servers that reach
+the repository, one row per engine, from `useProjectContexts`
+(`get_engine_contexts` with the root as `project`): the server's name, the
+engine's name as the detail, and as `action` either "Turn off here", "Off
+here" with "Turn on here", or the state word with the read-only reason as its
+tooltip and `aria-description`. The action is a text button in `text-small
+font-medium text-ink-1`, underlined on hover, so the row keeps its height. A
+repository row gets the same action when a switchable item has its
+registration key. The group hides under a link-state filter, off the MCP
+servers and All tabs, until the contexts arrive, and when they hold no
+machine-wide server. Otherwise it draws even when the repository lists nothing
+of its own: below the empty or pending plane, which stays true of the
+repository's own files (track W's ruling, 2026-11-28). RepoPane runs its own
+`useMcpSwitch`, and its `SwitchNotice` is portalled to the body, at the same
+spot as App's, so the two can be up at once with the repository's over App's,
+each Undo taking back only its own receipt: a known limit until App hands the
+pane its switch (Task 9 of `docs/plans/2026-11-28-slice2-per-project-plan.md`;
+pinned by `RepoPaneProjectSwitch.test.tsx`).
 
 **The lane and group heads, on Global and on a repository**
 (`utils/listLane.ts` → `laneClass`, `LANE_MIN_WIDTH`, `laneIsWide`;
