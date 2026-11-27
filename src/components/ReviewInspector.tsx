@@ -18,17 +18,17 @@ const EYEBROW: Record<IssueKind, string> = {
   drifted: "Drifted copy",
   duplicate: "Duplicate",
   parse: "Won't parse",
-  signed_out: "Signed out",
-  settings_unreadable: "Settings unreadable",
+  signed_out: "Not signed in",
+  settings_unreadable: "Can't open",
 };
 
-const STATE_LINE: Record<IssueKind, string> = {
-  broken: "Symlink points at a file that no longer exists",
-  drifted: "The copy no longer matches the source it came from",
-  duplicate: "The same asset exists in more than one place",
-  parse: "The front matter could not be read",
-  signed_out: "The engine's CLI reports no signed-in account",
-  settings_unreadable: "The settings file exists but could not be opened",
+const STATE_LINE: Record<IssueKind, (issue: ReviewIssue) => string> = {
+  broken: () => "Symlink points at a file that no longer exists",
+  drifted: () => "The copy no longer matches the source it came from",
+  duplicate: () => "The same asset exists in more than one place",
+  parse: () => "The front matter could not be read",
+  signed_out: (issue) => `${issue.name}'s own status command says it isn't signed in.`,
+  settings_unreadable: () => "Something is at this path, but Hanger can't open it.",
 };
 
 const STATE_INK: Record<IssueKind, string> = {
@@ -83,7 +83,12 @@ export default function ReviewInspector({
       pairs.push({ key: "Shared source", value: issue.sourcePath });
     }
   } else {
-    pairs.push({ key: "Link lives at", value: issue.path });
+    if (issue.path) {
+      pairs.push({
+        key: issue.kind === "settings_unreadable" ? "Settings file" : "Link lives at",
+        value: issue.path,
+      });
+    }
     if (issue.sourcePath) {
       pairs.push({
         key: issue.kind === "broken" ? "Points at" : "Copied from",
@@ -114,18 +119,19 @@ export default function ReviewInspector({
         <div className="flex items-center gap-[7px] mb-3">
           <i
             className={`w-2 h-2 rounded-pill shrink-0 ${
-              issue.kind === "broken"
+              issue.kind === "broken" || issue.kind === "settings_unreadable"
                 ? "bg-state-danger"
-                : issue.kind === "drifted"
+                : issue.kind === "drifted" || issue.kind === "signed_out"
                 ? "bg-state-warning"
                 : "border-2 border-line-2"
             }`}
           />
           <span className={`font-flex text-small ${STATE_INK[issue.kind]}`}>
-            {STATE_LINE[issue.kind]}
+            {STATE_LINE[issue.kind](issue)}
           </span>
         </div>
 
+        {issue.path && (
         <div className="flex items-center gap-2 bg-plane rounded-inner pl-2.5 pr-1.5 py-2 font-mono text-small text-ink-1">
           <span className="flex-1 min-w-0 truncate">{issue.path}</span>
           <Tooltip label="Copy path" placement="bottom">
@@ -147,6 +153,7 @@ export default function ReviewInspector({
             </button>
           </Tooltip>
         </div>
+        )}
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto scroll-gutter-stable scroll-thin">
@@ -185,12 +192,16 @@ export default function ReviewInspector({
           <dd className={rowValueClass}>
             {issue.crossRepo ? "More than one repository" : "This place only"}
           </dd>
-          <dt className={rowLabelClass}>Reversible</dt>
-          <dd className={rowValueClass}>
-            {issue.kind === "duplicate" || issue.kind === "parse"
-              ? "Depends on what you choose"
-              : "Yes — no file is written"}
-          </dd>
+          {issue.category !== "Engines" && (
+            <>
+              <dt className={rowLabelClass}>Reversible</dt>
+              <dd className={rowValueClass}>
+                {issue.kind === "duplicate" || issue.kind === "parse"
+                  ? "Depends on what you choose"
+                  : "Yes — no file is written"}
+              </dd>
+            </>
+          )}
         </dl>
       </div>
 

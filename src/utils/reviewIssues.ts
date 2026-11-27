@@ -107,9 +107,9 @@ const SEVERITY: Record<IssueKind, number> = {
   broken: 0,
   drifted: 1,
   parse: 2,
-  duplicate: 3,
-  signed_out: 4,
-  settings_unreadable: 5,
+  settings_unreadable: 3,
+  duplicate: 4,
+  signed_out: 5,
 };
 
 function basename(path: string): string {
@@ -356,7 +356,7 @@ export function deriveReviewIssues(
         name: engine.engine_name,
         kind: "signed_out",
         problem: `${engine.engine_name} isn't signed in.`,
-        path: engine.settings[0]?.path ?? "",
+        path: "",
       });
     }
     for (const file of engine.settings) {

@@ -23,8 +23,8 @@ const ISSUE_ROWS: { kind: IssueKind | null; label: string; of: keyof ReviewCount
   { kind: "drifted", label: "Drifted copies", of: "drifted" },
   { kind: "duplicate", label: "Duplicates", of: "duplicate" },
   { kind: "parse", label: "Won't parse", of: "parse" },
-  { kind: "signed_out", label: "Signed out", of: "signed_out" },
-  { kind: "settings_unreadable", label: "Settings unreadable", of: "settings_unreadable" },
+  { kind: "signed_out", label: "Not signed in", of: "signed_out" },
+  { kind: "settings_unreadable", label: "Can't open", of: "settings_unreadable" },
 ];
 
 /**

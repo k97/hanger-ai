@@ -293,6 +293,6 @@ describe("Needs review — engine findings", () => {
     const d = deriveReviewIssues(inventory, engines);
     renderPane({ issues: d.issues, counts: d.counts });
     expect(screen.getByText("Codex isn't signed in.")).toBeTruthy();
-    expect(screen.getByText("signed out")).toBeTruthy();
+    expect(screen.getByText("not signed in")).toBeTruthy();
   });
 });
