@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mcp::registry::SWITCHES;
-use crate::mcp::switch::context::ItemState;
+use crate::mcp::switch::context::{EngineContext, ItemState};
 use crate::mcp::switch::ops::{self, SwitchPlaces};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +79,23 @@ fn engine_rank(engine_id: &str) -> usize {
     SWITCHES.iter().position(|row| row.host_id == engine_id).unwrap_or(SWITCHES.len())
 }
 
+/// The servers a profile holds: every item of `contexts` that is not
+/// project-tier and that Hanger can switch (kept servers included, as off),
+/// one per `(engine_id, name)`, the first in context order. Engines come by
+/// their index in `SWITCHES`, any other after them by id, then names by byte.
+pub fn servers_of(contexts: &[EngineContext]) -> Vec<ProfileServer> {
+    let mut servers: Vec<ProfileServer> = Vec::new();
+    for context in contexts {
+        for item in context.items.iter().filter(|item| item.tier != "project" && item.read_only.is_none()) {
+            if !servers.iter().any(|s| s.engine_id == context.engine_id && s.name == item.name) {
+                servers.push(ProfileServer { engine_id: context.engine_id.clone(), name: item.name.clone(), on: item.state == ItemState::On });
+            }
+        }
+    }
+    servers.sort_by(|a, b| (engine_rank(&a.engine_id), &a.engine_id, &a.name).cmp(&(engine_rank(&b.engine_id), &b.engine_id, &b.name)));
+    servers
+}
+
 /// Save the machine's switchable servers as `<dir>/<name>.json`.
 ///
 /// A name that differs from a saved one only in case is the same profile
@@ -97,15 +114,7 @@ pub fn save(places: &SwitchPlaces, dir: &Path, name: &str, replace: bool, now_ms
         None => name.to_string(),
     };
 
-    let mut servers: Vec<ProfileServer> = Vec::new();
-    for context in ops::contexts_for(places, |_| None) {
-        for item in context.items.iter().filter(|item| item.tier != "project" && item.read_only.is_none()) {
-            if !servers.iter().any(|s| s.engine_id == context.engine_id && s.name == item.name) {
-                servers.push(ProfileServer { engine_id: context.engine_id.clone(), name: item.name.clone(), on: item.state == ItemState::On });
-            }
-        }
-    }
-    servers.sort_by(|a, b| (engine_rank(&a.engine_id), &a.engine_id, &a.name).cmp(&(engine_rank(&b.engine_id), &b.engine_id, &b.name)));
+    let servers = servers_of(&ops::contexts_for(places, |_| None));
 
     let summary = ProfileSummary { name: name.clone(), saved_at_ms: now_ms, server_count: servers.len() };
     let profile = Profile { version: 1, name: name.clone(), saved_at_ms: now_ms, servers };
@@ -135,6 +144,9 @@ fn write_private(dir: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()>
 /// Every saved profile that parses, by name. A file that does not parse, or
 /// is not `<valid name>.json`, is skipped.
 pub fn list(dir: &Path) -> Vec<ProfileSummary> {
+    if !dir.is_absolute() {
+        return Vec::new();
+    }
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<ProfileSummary> = entries
         .flatten()
@@ -157,12 +169,15 @@ pub fn read(dir: &Path, name: &str) -> Result<Profile, ProfileError> {
         std::io::ErrorKind::NotFound => ProfileError::NotFound,
         _ => ProfileError::Unreadable,
     })?;
-    serde_json::from_str(&text).map_err(|_| ProfileError::Unreadable)
+    serde_json::from_str(&text).ok().filter(|profile: &Profile| profile.version == 1).ok_or(ProfileError::Unreadable)
 }
 
 pub fn delete(dir: &Path, name: &str) -> Result<(), ProfileError> {
     if !name_ok(name) {
         return Err(ProfileError::NameRefused);
+    }
+    if !dir.is_absolute() {
+        return Err(ProfileError::WriteFailed);
     }
     fs::remove_file(file_of(dir, name)).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => ProfileError::NotFound,
