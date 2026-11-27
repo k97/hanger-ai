@@ -6,8 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use tauri_app_lib::mcp::switch::context::{ContextItem, EngineContext, ItemState, ReadOnlyReason};
-use tauri_app_lib::mcp::switch::ops::{self, SwitchPlaces};
-use tauri_app_lib::profiles::{self, Profile, ProfileError, ProfileServer, ProfileSummary};
+use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchPlaces};
+use tauri_app_lib::profiles::{self, LoadFailure, PlannedSwitch, Profile, ProfileError, ProfileServer, ProfileSummary, SkipReason};
 
 const SWITCH_COMMAND: &str = "switch-marker-command";
 const SWITCH_ARG: &str = "switch-marker-arg";
@@ -19,11 +19,14 @@ const CODEX: &str = "[mcp_servers.alpha]\ncommand = \"switch-marker-command\"\na
 const GEMINI: &str = r#"{ "mcpServers": { "gamma": { "command": "switch-marker-command", "args": ["switch-marker-arg"], "env": { "SWITCH_MARKER_SETTING": "switch-marker-env-value" } } } }"#;
 const GEMINI_STATE: &str = r#"{ "gamma": { "enabled": false } }"#;
 const ANTIGRAVITY: &str = r#"{ "mcpServers": { "delta": { "command": "switch-marker-command", "env": { "SWITCH_MARKER_SETTING": "switch-marker-env-value" } } } }"#;
+// OpenCode declares a server and has no confirmed switch for it.
+const OPENCODE: &str = r#"{ "mcp": { "omega": { "type": "local", "command": ["omega-server"] } } }"#;
 
 struct Bench {
     _dir: tempfile::TempDir,
     places: SwitchPlaces,
     dir: PathBuf,
+    loads: PathBuf,
 }
 
 fn bench() -> Bench {
@@ -37,6 +40,7 @@ fn bench() -> Bench {
         (".gemini/settings.json", GEMINI),
         (".gemini/mcp-server-enablement.json", GEMINI_STATE),
         (".gemini/config/mcp_config.json", ANTIGRAVITY),
+        (".config/opencode/opencode.json", OPENCODE),
     ] {
         let path = home.join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -44,7 +48,7 @@ fn bench() -> Bench {
     }
     let data = root.join("data");
     let places = SwitchPlaces::under(home, root.join("system"), &data);
-    Bench { _dir: temp, places, dir: profiles::profiles_dir(&data) }
+    Bench { _dir: temp, places, dir: profiles::profiles_dir(&data), loads: profiles::loads_dir(&data) }
 }
 
 fn server(engine: &str, name: &str, on: bool) -> ProfileServer {
@@ -224,4 +228,199 @@ fn a_profile_of_another_version_is_unreadable() {
     fs::write(bench.dir.join("Future.json"), r#"{ "version": 2, "name": "Future", "saved_at_ms": 1, "servers": [] }"#).unwrap();
     assert_eq!(profiles::read(&bench.dir, "Future"), Err(ProfileError::Unreadable));
     assert!(profiles::list(&bench.dir).is_empty());
+}
+
+// ---- preview, load and Undo of a load ----
+
+const NO_CLAUDE: ClaudeCli = ClaudeCli { program: None, path_env: String::new() };
+
+fn write_profile(bench: &Bench, name: &str, servers: Vec<ProfileServer>) {
+    let profile = Profile { version: 1, name: name.into(), saved_at_ms: 1, servers };
+    fs::create_dir_all(&bench.dir).unwrap();
+    fs::write(bench.dir.join(format!("{name}.json")), serde_json::to_vec(&profile).unwrap()).unwrap();
+}
+
+/// The first test's profile: three changes, one already so, one not declared, one read-only.
+fn mixed_profile() -> Vec<ProfileServer> {
+    vec![
+        server("antigravity", "delta", false),
+        server("codex", "alpha", false),
+        server("gemini", "gamma", true),
+        server("codex", "ghost", false),
+        server("codex", "beta", false),
+        server("opencode", "omega", false),
+    ]
+}
+
+fn change(engine: &str, name: &str, enabled: bool) -> (String, String, bool) {
+    (engine.into(), name.into(), enabled)
+}
+
+fn changes_of(changes: &[PlannedSwitch]) -> Vec<(String, String, bool)> {
+    changes.iter().map(|c| (c.engine_id.clone(), c.name.clone(), c.enabled)).collect()
+}
+
+fn state_of(places: &SwitchPlaces, engine: &str, name: &str) -> Option<ItemState> {
+    ops::contexts_for(places, |_| None).into_iter().find(|c| c.engine_id == engine)?.items.into_iter().find(|i| i.name == name).map(|i| i.state)
+}
+
+fn bytes(bench: &Bench, file: &str) -> Vec<u8> {
+    fs::read(bench.places.home.join(file)).unwrap()
+}
+
+fn files_under(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries.flatten().map(|e| if e.path().is_dir() { files_under(&e.path()) } else { 1 }).sum()
+}
+
+#[test]
+fn a_preview_sorts_changes_and_skips_by_reason() {
+    let bench = bench();
+    write_profile(&bench, "Mixed", mixed_profile());
+    let plan = profiles::preview(&bench.places, &bench.dir, "Mixed", false).unwrap();
+    assert_eq!(changes_of(&plan.changes), vec![change("codex", "alpha", false), change("gemini", "gamma", true), change("antigravity", "delta", false)]);
+    let skipped: Vec<(String, String, SkipReason)> = plan.skipped.iter().map(|s| (s.engine_id.clone(), s.name.clone(), s.reason)).collect();
+    assert_eq!(
+        skipped,
+        vec![
+            ("codex".to_string(), "ghost".to_string(), SkipReason::NotDeclared),
+            ("opencode".to_string(), "omega".to_string(), SkipReason::ReadOnly { reason: ReadOnlyReason::EngineNotConfirmed }),
+        ]
+    );
+    assert_eq!((plan.change_count, plan.already_count, plan.skipped_count), (3, 1, 2));
+    assert_eq!(profiles::preview(&bench.places, &bench.dir, "Nope", false), Err(ProfileError::NotFound));
+}
+
+#[test]
+fn everything_else_off_adds_the_unnamed_on_servers() {
+    let bench = bench();
+    write_profile(&bench, "Gamma", vec![server("gemini", "gamma", true)]);
+    let all = profiles::preview(&bench.places, &bench.dir, "Gamma", true).unwrap();
+    assert_eq!(changes_of(&all.changes), vec![change("codex", "alpha", false), change("gemini", "gamma", true), change("antigravity", "delta", false)]);
+    assert_eq!(all.change_count, 3);
+    let named = profiles::preview(&bench.places, &bench.dir, "Gamma", false).unwrap();
+    assert_eq!(changes_of(&named.changes), vec![change("gemini", "gamma", true)]);
+}
+
+#[tokio::test]
+async fn a_load_applies_in_order_and_one_undo_puts_every_file_back() {
+    let bench = bench();
+    write_profile(&bench, "Mixed", mixed_profile());
+    let codex = bytes(&bench, ".codex/config.toml");
+    let gemini_state = bytes(&bench, ".gemini/mcp-server-enablement.json");
+    let antigravity = bytes(&bench, ".gemini/config/mcp_config.json");
+
+    let load = profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &bench.loads, "Mixed", false, |_| None).await.unwrap();
+    let engines: Vec<&str> = load.landed.iter().map(|l| l.engine_id.as_str()).collect();
+    assert_eq!(engines, ["codex", "gemini", "antigravity"]);
+    assert!(load.landed.iter().all(|l| l.receipt_id.starts_with("file:")), "{:?}", load.landed);
+    assert_eq!(load.failed, None);
+    assert_eq!(load.not_attempted_count, 0);
+    assert_eq!(load.skipped.len(), 2);
+    assert!(!load.contexts.is_empty());
+    let profile_states = |places: &SwitchPlaces| {
+        (state_of(places, "codex", "alpha"), state_of(places, "gemini", "gamma"), state_of(places, "antigravity", "delta"))
+    };
+    assert_eq!(profile_states(&bench.places), (Some(ItemState::Off), Some(ItemState::On), Some(ItemState::Off)));
+
+    let load_id = load.load_id.expect("a load that landed has an id");
+    assert!(load_id.starts_with("profile-load:"));
+    let file = bench.loads.join(format!("{}.json", load_id.trim_start_matches("profile-load:")));
+    assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(fs::metadata(&bench.loads).unwrap().permissions().mode() & 0o777, 0o700);
+    for marker in SWITCH_MARKERS {
+        assert!(!fs::read_to_string(&file).unwrap().contains(marker), "the load record holds {marker}");
+    }
+
+    let undo = profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, &load_id, |_| None).await.unwrap();
+    assert_eq!(undo.failed, None);
+    let undone: Vec<&str> = undo.landed.iter().map(|l| l.engine_id.as_str()).collect();
+    assert_eq!(undone, ["antigravity", "gemini", "codex"], "an Undo walks the load last-first");
+    assert_eq!(bytes(&bench, ".codex/config.toml"), codex);
+    assert_eq!(bytes(&bench, ".gemini/config/mcp_config.json"), antigravity);
+    assert_eq!(bytes(&bench, ".gemini/mcp-server-enablement.json"), gemini_state);
+
+    let undo_id = undo.load_id.expect("an Undo that landed has an id of its own");
+    assert_ne!(undo_id, load_id);
+    let again = profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, &undo_id, |_| None).await.unwrap();
+    assert_eq!(again.failed, None);
+    assert_eq!(profile_states(&bench.places), (Some(ItemState::Off), Some(ItemState::On), Some(ItemState::Off)));
+}
+
+/// Puts a folder's mode back when the test ends, failed assertion or not, so the temp dir can be removed.
+struct ModeBack(PathBuf, u32);
+
+impl Drop for ModeBack {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
+    }
+}
+
+#[tokio::test]
+async fn a_load_stops_at_the_first_failure() {
+    let bench = bench();
+    write_profile(&bench, "Mixed", mixed_profile());
+    let codex = bytes(&bench, ".codex/config.toml");
+    let antigravity = bytes(&bench, ".gemini/config/mcp_config.json");
+    let gemini = bench.places.home.join(".gemini");
+    let _mode_back = ModeBack(gemini.clone(), 0o755);
+    // The state file's temp file cannot be made beside it.
+    fs::set_permissions(&gemini, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let load = profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &bench.loads, "Mixed", false, |_| None).await.unwrap();
+    let landed: Vec<(&str, &str)> = load.landed.iter().map(|l| (l.engine_id.as_str(), l.name.as_str())).collect();
+    assert_eq!(landed, [("codex", "alpha")]);
+    assert_eq!(
+        load.failed,
+        Some(LoadFailure { engine_id: "gemini".into(), engine_name: load.failed.as_ref().unwrap().engine_name.clone(), name: "gamma".into(), code: "write_failed".into() })
+    );
+    assert_eq!(load.not_attempted_count, 1);
+    assert_eq!(bytes(&bench, ".gemini/config/mcp_config.json"), antigravity);
+
+    let undo = profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, load.load_id.as_deref().unwrap(), |_| None).await.unwrap();
+    assert_eq!(undo.failed, None);
+    assert_eq!(bytes(&bench, ".codex/config.toml"), codex);
+}
+
+#[tokio::test]
+async fn a_load_with_nothing_to_change_writes_nothing() {
+    let bench = bench();
+    write_profile(&bench, "Mixed", mixed_profile());
+    let first = profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &bench.loads, "Mixed", false, |_| None).await.unwrap();
+    assert!(first.load_id.is_some());
+    let backups = files_under(&bench.places.backups);
+    assert!(backups > 0, "the first load kept no copy");
+
+    let second = profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &bench.loads, "Mixed", false, |_| None).await.unwrap();
+    assert_eq!(second.load_id, None);
+    assert!(second.landed.is_empty());
+    assert_eq!(second.failed, None);
+    assert_eq!(files_under(&bench.places.backups), backups);
+    assert_eq!(on_disk(&bench.loads).len(), 1);
+    assert_eq!(
+        profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &bench.loads, "Nope", false, |_| None).await,
+        Err(ProfileError::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn a_load_id_that_is_not_one_touches_no_file() {
+    let bench = bench();
+    for id in ["profile-load:../x", "file:abc"] {
+        assert_eq!(profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, id, |_| None).await, Err(ProfileError::NotFound), "{id}");
+    }
+    assert!(!bench.loads.exists(), "a refused id touched the disk");
+
+    // A real record's id in any spelling but the canonical one is refused too:
+    // a case-insensitive volume would otherwise open the record.
+    write_profile(&bench, "Mixed", mixed_profile());
+    let load = profiles::load(&bench.places, &NO_CLAUDE, &bench.dir, &bench.loads, "Mixed", false, |_| None).await.unwrap();
+    let id = load.load_id.unwrap();
+    let uuid = id.trim_start_matches("profile-load:");
+    let codex = bytes(&bench, ".codex/config.toml");
+    for other in [format!("profile-load:{}", uuid.to_uppercase()), format!("profile-load:{}", uuid.replace('-', ""))] {
+        assert_eq!(profiles::undo_load(&bench.places, &NO_CLAUDE, &bench.loads, &other, |_| None).await, Err(ProfileError::NotFound), "{other}");
+    }
+    assert_eq!(bytes(&bench, ".codex/config.toml"), codex);
+    assert_eq!(on_disk(&bench.loads).len(), 1);
 }

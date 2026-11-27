@@ -947,6 +947,40 @@ fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
     profiles::delete(&profiles::profiles_dir(&app_data_dir(&app)), &name).map_err(|e| e.code().to_string())
 }
 
+/// What loading the saved profile `name` would change now. Writes nothing. `Err` is a `ProfileError` code.
+#[tauri::command(async)]
+fn preview_profile(app: AppHandle, name: String, everything_else_off: bool) -> Result<profiles::ProfilePlan, String> {
+    profiles::preview(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, everything_else_off).map_err(|e| e.code().to_string())
+}
+
+/// Load the saved profile `name`, one switch at a time, stopping at the first
+/// that fails. `Err` is a `ProfileError` code; a failed switch is in the reply.
+#[tauri::command]
+async fn load_profile(app: AppHandle, name: String, everything_else_off: bool) -> Result<profiles::ProfileLoad, String> {
+    let db_path = get_db_path(&app);
+    let data_dir = app_data_dir(&app);
+    // A kept Claude Code server comes back through `claude`, so every load resolves it.
+    let cli = claude_cli_for("claude-code").await;
+    profiles::load(&switch_places(&app), &cli, &profiles::profiles_dir(&data_dir), &profiles::loads_dir(&data_dir), &name, everything_else_off, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await
+    .map_err(|e| e.code().to_string())
+}
+
+/// Take back a load, or the Undo of one, by its `load_id`. The reply carries a
+/// `load_id` of its own, which undoes the Undo. `Err` is a `ProfileError` code.
+#[tauri::command]
+async fn undo_profile_load(app: AppHandle, load_id: String) -> Result<profiles::ProfileLoad, String> {
+    let db_path = get_db_path(&app);
+    let cli = claude_cli_for("claude-code").await;
+    profiles::undo_load(&switch_places(&app), &cli, &profiles::loads_dir(&app_data_dir(&app)), &load_id, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await
+    .map_err(|e| e.code().to_string())
+}
+
 fn app_data_dir(app: &AppHandle) -> std::path::PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
 }
@@ -2367,6 +2401,9 @@ pub fn run() {
             list_profiles,
             save_profile,
             delete_profile,
+            preview_profile,
+            load_profile,
+            undo_profile_load,
             get_linked_directories,
             run_scan,
             get_inventory,

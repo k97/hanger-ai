@@ -708,3 +708,78 @@ Deletes one saved profile.
 - **Arguments:**
   - `name`: `string`
 - **Response:** `null`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `write_failed`)
+
+---
+
+## 31. preview_profile
+
+What loading a saved profile would change now, worked out against the machine's config files at the moment of asking. Writes nothing. Project-scope servers are ignored, and a profile never adds a server.
+
+- **Command Name:** `preview_profile`
+- **Arguments:**
+  - `name`: `string`
+  - `everything_else_off`: `boolean` (also switch off every other switchable server that is on)
+- **Response:** `ProfilePlan`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `unreadable`)
+
+### ProfilePlan Schema
+- `changes`: `PlannedSwitch[]` (engines in `SWITCHES` order, any other after them by id, then names by byte order)
+- `skipped`: `Skipped[]` (same order)
+- `change_count`: `number`
+- `already_count`: `number` (servers already in the saved state)
+- `skipped_count`: `number`
+
+### PlannedSwitch Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `key`: `string` (a `ContextItem.key`)
+- `name`: `string`
+- `enabled`: `boolean`
+
+### Skipped Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `name`: `string`
+- `reason`: `{ "kind": "not_declared" }` or `{ "kind": "read_only", "reason": ReadOnlyReason }`
+
+---
+
+## 32. load_profile
+
+Loads a saved profile. It plans again at load time (the preview is not trusted), then runs each change through the same switch as `set_mcp_server_enabled`, one at a time, and stops at the first that fails. What landed is recorded, so one `undo_profile_load` takes it all back. A failed switch is reported in the reply, not as `Err`.
+
+- **Command Name:** `load_profile`
+- **Arguments:**
+  - `name`: `string`
+  - `everything_else_off`: `boolean`
+- **Response:** `ProfileLoad`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `unreadable`)
+
+### ProfileLoad Schema
+- `load_id`: `string | null` (`"profile-load:<uuid>"`; `null` when nothing landed, or when the record could not be written)
+- `landed`: `Landed[]` (in the order they were made)
+- `failed`: `LoadFailure | null`
+- `not_attempted_count`: `number` (changes after the failed one, not tried)
+- `skipped`: `Skipped[]` (as `preview_profile`)
+- `contexts`: `EngineContext[]` (as `get_engine_contexts`, after the load)
+
+### Landed Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `name`: `string`
+- `receipt_id`: `string` (as `set_mcp_server_enabled` returned it: `file:…` or `kept:…`)
+
+### LoadFailure Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `name`: `string`
+- `code`: `string` (a `SwitchFailure` code, such as `write_failed` or `cli_not_found`)
+
+---
+
+## 33. undo_profile_load
+
+Takes back a load, or the Undo of one: each landed switch through the same Undo as `undo_mcp_switch`, last first, stopping at the first that fails. The reply's own `load_id` undoes the Undo, which loads the profile's changes again. Only `profile-load:<uuid>` with the uuid in canonical lowercase form, naming a record Hanger wrote, is accepted; anything else touches no file.
+
+- **Command Name:** `undo_profile_load`
+- **Arguments:**
+  - `load_id`: `string` (a `ProfileLoad.load_id`)
+- **Response:** `ProfileLoad` (`skipped` is empty), or `string` (a `ProfileError` code: `not_found`)
