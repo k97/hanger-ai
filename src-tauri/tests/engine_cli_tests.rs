@@ -1,5 +1,6 @@
 use tauri_app_lib::agents::AGENT_CONFIGS;
 use tauri_app_lib::engine_status::clis::{cli_for, LatestSource, ENGINE_CLIS};
+use tauri_app_lib::engine_status::install::{claude_channel, install_method, update_command, Channel, InstallMethod};
 use tauri_app_lib::engine_status::version::{is_newer, parse_version};
 
 #[test]
@@ -59,4 +60,89 @@ fn is_newer_compares_numerically() {
     assert_eq!(is_newer("2.1.326", "2.1.332"), Some(false));
     assert_eq!(is_newer("1.10.0", "1.9.9"), Some(true));
     assert_eq!(is_newer("nightly", "1.0.0"), None);
+}
+
+fn put(path: &std::path::Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "x").unwrap();
+}
+
+fn link(target: &str, at: &std::path::Path) {
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target, at).unwrap();
+}
+
+#[test]
+fn install_method_classifies_each_measured_layout() {
+    let t = tempfile::tempdir().unwrap();
+    let h = t.path();
+    put(&h.join(".local/share/claude/versions/2.1.332"));
+    link(h.join(".local/share/claude/versions/2.1.332").to_str().unwrap(), &h.join(".local/bin/claude"));
+    assert_eq!(install_method(&h.join(".local/bin/claude"), h), InstallMethod::Native);
+
+    put(&h.join(".npm-global/lib/node_modules/@openai/codex/bin/codex.js"));
+    link(h.join(".npm-global/lib/node_modules/@openai/codex/bin/codex.js").to_str().unwrap(), &h.join(".npm-global/bin/codex"));
+    assert_eq!(install_method(&h.join(".npm-global/bin/codex"), h), InstallMethod::Npm);
+
+    put(&h.join(".bun/install/global/node_modules/@google/gemini-cli/bundle/gemini.js"));
+    link(h.join(".bun/install/global/node_modules/@google/gemini-cli/bundle/gemini.js").to_str().unwrap(), &h.join(".bun/bin/gemini"));
+    assert_eq!(install_method(&h.join(".bun/bin/gemini"), h), InstallMethod::Bun);
+
+    put(&h.join(".bun/install/global/node_modules/@opencode/cli/bin/opencode.exe"));
+    link("../install/global/node_modules/@opencode/cli/bin/opencode.exe", &h.join(".bun/bin/opencode"));
+    assert_eq!(install_method(&h.join(".bun/bin/opencode"), h), InstallMethod::Bun);
+
+    put(&h.join(".opencode/bin/opencode"));
+    put(&h.join(".local/bin/agy"));
+    assert_eq!(install_method(&h.join(".opencode/bin/opencode"), h), InstallMethod::Other);
+    assert_eq!(install_method(&h.join(".local/bin/agy"), h), InstallMethod::Other);
+}
+
+#[test]
+fn homebrew_layouts_name_their_formula() {
+    let t = tempfile::tempdir().unwrap();
+    let h = t.path();
+    let brew = h.join("opt/homebrew");
+    put(&brew.join("Caskroom/claude-code@latest/2.1.332/claude"));
+    assert_eq!(
+        install_method(&brew.join("Caskroom/claude-code@latest/2.1.332/claude"), h),
+        InstallMethod::Homebrew { name: "claude-code@latest".into() }
+    );
+    put(&brew.join("Cellar/gemini-cli/0.56.0/libexec/lib/node_modules/@google/gemini-cli/dist/index.js"));
+    link("../libexec/lib/node_modules/@google/gemini-cli/dist/index.js", &brew.join("Cellar/gemini-cli/0.56.0/bin/gemini"));
+    link("../Cellar/gemini-cli/0.56.0/bin/gemini", &brew.join("bin/gemini"));
+    assert_eq!(
+        install_method(&brew.join("bin/gemini"), h),
+        InstallMethod::Homebrew { name: "gemini-cli".into() }
+    );
+}
+
+#[test]
+fn update_command_per_method() {
+    let cmd = |id, m: &InstallMethod| update_command(cli_for(id).unwrap(), m);
+    assert_eq!(cmd("codex", &InstallMethod::Npm).as_deref(), Some("npm install -g @openai/codex@latest"));
+    assert_eq!(cmd("gemini", &InstallMethod::Bun).as_deref(), Some("bun add -g @google/gemini-cli@latest"));
+    assert_eq!(cmd("claude-code", &InstallMethod::Native).as_deref(), Some("claude update"));
+    assert_eq!(
+        cmd("claude-code", &InstallMethod::Homebrew { name: "claude-code".into() }).as_deref(),
+        Some("brew upgrade claude-code")
+    );
+    assert_eq!(cmd("opencode", &InstallMethod::Bun).as_deref(), Some("opencode upgrade"));
+    assert_eq!(cmd("opencode", &InstallMethod::Other).as_deref(), Some("opencode upgrade"));
+    assert_eq!(cmd("codex", &InstallMethod::Other), None);
+    assert_eq!(cmd("antigravity", &InstallMethod::Other), None);
+    assert_eq!(cmd("gemini", &InstallMethod::Native), None);
+}
+
+#[test]
+fn claude_channel_follows_the_setting_and_the_cask() {
+    let n = InstallMethod::Native;
+    assert_eq!(claude_channel(&n, Some(r#"{"autoUpdatesChannel":"stable"}"#)), Channel::Stable);
+    assert_eq!(claude_channel(&n, Some(r#"{"autoUpdatesChannel":"latest"}"#)), Channel::Latest);
+    assert_eq!(claude_channel(&n, None), Channel::Latest);
+    assert_eq!(claude_channel(&n, Some(r#"{"broken":"#)), Channel::Latest);
+    assert_eq!(claude_channel(&n, Some(r#"{"env":{"autoUpdatesChannel":"stable"}}"#)), Channel::Latest);
+    assert_eq!(claude_channel(&InstallMethod::Homebrew { name: "claude-code".into() }, None), Channel::Stable);
+    assert_eq!(claude_channel(&InstallMethod::Homebrew { name: "claude-code@latest".into() }, None), Channel::Latest);
+    assert_eq!(claude_channel(&InstallMethod::Npm, Some(r#"{"autoUpdatesChannel":"stable"}"#)), Channel::Latest);
 }
