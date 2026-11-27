@@ -275,7 +275,7 @@ Task 7 of `docs/plans/2026-11-28-slice2-per-project-plan.md`, decided by track W
 
 - Button, on a server Hanger can switch here and that is on: **Turn off here**. Tooltip: **Switches {server} off for {engine} in this repository only. Other repositories aren't affected.**
 - State, on a server off in this repository: **Off here**.
-- Button, on a server Hanger turned off here: **Turn on here**. Tooltip: **Removes Hanger's change, so {server} is on for {engine} in this repository again.**
+- Button, on a server Hanger turned off here: **Turn on here**. Tooltip: **Switches {server} back on for {engine} in this repository.** (Corrected in Task 9's review: the first draft, "Removes Hanger's change…", claimed an authorship the backend doesn't record. The override may be one the user or the engine wrote, such as Claude Code's own `/mcp` disable, and this button takes it out either way.)
 - Notices (the per-project forms of `switchedLine`):
   - off: **{server} is off for {engine} in this repository.**
   - on: **{server} is on for {engine} in this repository.**
@@ -311,3 +311,21 @@ Found building Task 9: the repository view's MCP list shows only servers declare
 - A read-only row shows its reason line (above) as the tooltip on its state, and no button.
 
 Answer: decided by track W's controller under the standing order, 2026-11-28. Cost if wrong: one label and one list group; the switch underneath doesn't change.
+
+## P4 addendum (track R): the palette heading and the Undo of a restore
+
+Found while building Task 5 (Recent changes as its own sheet, reached from ⌘K, Gate L1). Decided by track R's controller under Karthik's standing order of 2026-11-28. Humanizer pass applied.
+
+- **Palette group heading "Go to"**: the group that holds "Recent changes", beside the existing "Switch" group. It is verb-led like "Switch". The precedents are VS Code's "Go to File…/Go to Symbol…" and Finder's "Go" menu, which both name navigation by the verb. Cost if wrong: one heading string.
+- **Undo of a restore** (`via: undo`, `direction: unknown`, and a name parsed from the inner write): **Took back the restore of {path}**. "Take back" is already this section's verb for Undo ("Undo takes back the ones that were."). Before this ruling such a row fell through to "Changed {path}", which was true but said less. Cost if wrong: one row line.
+- **The palette item shows before the first scan.** `get_recent_changes` reads Hanger's own receipts and needs no scan, so gating the item on one hid the only way in for no reason.
+
+
+## P7 addendum (track S): four strings amended while building the card
+
+Ruled by track S's controller under the standing order, 2026-11-28, after Task 9's review found the signed strings could not all be drawn true from `get_engine_status`'s reply. Each passed `/humanizer`.
+
+- **"Not found" tooltip** becomes **Hanger looked where your terminal looks and didn't find it.** The reply carries no program name, so `{bin}` can't be filled. Cost if wrong: add `bin` to `EngineStatus` and restore the signed line.
+- **"Not reported" tooltip** is **{Engine} didn't say whether you're signed in.** for every engine. The signed alternative, "has no command…", is false for OpenCode, which has one, and the reply can't tell the two cases apart. The kept line is true for all three.
+- **"Hanger can't check for {Engine} updates."** is not drawn. The reply can't tell "no update source" from "not checked yet" (both leave `latest` and `checked_at_ms` empty), and saying it for the second would be false.
+- **New: a CLI that runs but reports no version.** The Version row reads **Not reported**, and the closed Status line reads **Version not reported**. True because `--version` failed or printed nothing Hanger could parse. It replaces a placeholder that shipped unsigned.
