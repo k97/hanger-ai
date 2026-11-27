@@ -279,6 +279,8 @@ pub struct ProjectSeen<'a> {
     pub real_path: &'a str,
     /// The repo's own files and the `.mcp.json` of the folders above it.
     pub discovered: &'a DiscoveryResult,
+    /// Claude Code's own `.claude.json`, where its per-project lists live.
+    pub claude_json: &'a str,
     /// Hosts that trust this repo's config. Nothing reads it yet.
     pub trusted_by: &'a [&'static str],
     /// Repo files git tracks, which a switch must not edit. Nothing reads it
@@ -291,9 +293,8 @@ pub struct ProjectSeen<'a> {
 /// with what this project says about it. See "Why an item has no switch".
 ///
 /// `machine` and the other arguments are as `engine_context` takes them.
-/// Claude Code's per-project lists are read from `~/.claude.json` through
-/// `read_file`, at the path the item itself came from, or at the one Claude
-/// Code's own registrations were read from for a repo's `.mcp.json` item.
+/// Claude Code's per-project lists are read from `project.claude_json`
+/// through `read_file`, whether or not any registration came from that file.
 pub fn engine_context_in<R, P>(
     host_id: &str,
     machine: &DiscoveryResult,
@@ -314,10 +315,6 @@ where
             found.registrations.iter().filter(|reg| reg.host_id == host_id).collect()
         }
         let machine_regs = on_host(host_id, machine);
-        let claude_json = machine_regs
-            .iter()
-            .find(|reg| matches!(reg.tier, ScopeTier::User | ScopeTier::Local))
-            .map(|reg| reg.config_path.as_str());
         let keyed_here = |reg: &Registration| {
             reg.tier == ScopeTier::Local && reg.server.project_root.as_deref() == Some(project.real_path)
         };
@@ -325,10 +322,10 @@ where
             machine_regs.iter().copied().filter(|reg| reg.tier != ScopeTier::Local).collect();
         ordered.extend(on_host(host_id, project.discovered));
         ordered.extend(machine_regs.iter().copied().filter(|reg| keyed_here(reg)));
-        let lists = ClaudeLists { real_path: project.real_path, read_file: &read_file };
+        let lists = ClaudeLists { real_path: project.real_path, path: project.claude_json, read_file: &read_file };
         for reg in ordered {
             let (state, fault) = told(reg, gemini_state, &read_file);
-            let (state, reason) = in_project(reg, state, fault, &lists, claude_json);
+            let (state, reason) = in_project(reg, state, fault, &lists);
             items.push(tally.item(reg, state, reason));
         }
         items.extend(kept_items(host_id, stashed, Some(ReadOnlyReason::OffEverywhere)));
@@ -343,7 +340,6 @@ fn in_project<R>(
     machine_state: ItemState,
     machine_fault: Option<ReadOnlyReason>,
     lists: &ClaudeLists<R>,
-    claude_json: Option<&str>,
 ) -> (ItemState, Option<ReadOnlyReason>)
 where
     R: Fn(&str) -> Option<String>,
@@ -363,13 +359,14 @@ where
         // `RepoFileTracked`) arrive with the row that needs them.
         None
     };
-    let (state, listed) = lists.state_of(reg, claude_json);
+    let (state, listed) = lists.state_of(reg);
     (state, standing.or(machine_fault).or(listed))
 }
 
 /// Claude Code's per-project lists in `~/.claude.json`, for one project.
 struct ClaudeLists<'a, R> {
     real_path: &'a str,
+    path: &'a str,
     read_file: &'a R,
 }
 
@@ -377,22 +374,17 @@ impl<R: Fn(&str) -> Option<String>> ClaudeLists<'_, R> {
     /// A Claude Code server's state in this project, and `FileUnparseable`
     /// where the file that holds the list cannot be read. Other engines, and
     /// Claude Code's local-scope servers, are on here.
-    fn state_of(&self, reg: &Registration, claude_json: Option<&str>) -> (ItemState, Option<ReadOnlyReason>) {
-        let (list, path) = match reg.tier {
-            ScopeTier::User if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) => {
-                ("disabledMcpServers", Some(reg.config_path.as_str()))
-            }
+    fn state_of(&self, reg: &Registration) -> (ItemState, Option<ReadOnlyReason>) {
+        let list = match reg.tier {
+            ScopeTier::User if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) => "disabledMcpServers",
             ScopeTier::Project
                 if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) && reg.config_path.ends_with(".mcp.json") =>
             {
-                ("disabledMcpjsonServers", claude_json)
+                "disabledMcpjsonServers"
             }
             _ => return (ItemState::On, None),
         };
-        let Some(path) = path else {
-            return (ItemState::On, None);
-        };
-        let entry = (self.read_file)(path)
+        let entry = (self.read_file)(self.path)
             .and_then(|body| serde_json::from_str::<serde_json::Value>(&strip_jsonc(&body)).ok())
             .map(|root| root.pointer(&format!("/projects/{}", escape_pointer(self.real_path))).cloned());
         match entry {

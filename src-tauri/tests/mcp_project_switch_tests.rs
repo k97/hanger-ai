@@ -202,3 +202,15 @@ async fn a_project_context_says_nothing_about_when_a_change_applies() {
     assert!(!all.is_empty());
     assert!(all.iter().all(|c| c.applies.is_none()));
 }
+
+#[tokio::test]
+async fn rejected_mcp_json_servers_read_off_with_no_claude_servers_anywhere() {
+    let s = stage_with(|_, _| json!({}));
+    // Claude's file holds only the project's list: no server is declared in it.
+    let body = json!({"projects": {s.real.to_str().unwrap(): {"disabledMcpjsonServers": ["m2"]}}});
+    write(&s.places.home.join(".claude.json"), &body.to_string());
+    write(&s.real.join(".mcp.json"), r#"{"mcpServers": {"m1": {"command": "echo"}, "m2": {"command": "echo"}}}"#);
+    let here = ops::context_in(&s.places, "claude-code", &project(&s, 0), |_| None).await;
+    assert_eq!(item(&here, "m1").state, ItemState::On);
+    assert_eq!(item(&here, "m2").state, ItemState::Off);
+}

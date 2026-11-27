@@ -370,6 +370,7 @@ struct ProjectLook {
     /// and the home.
     repo: DiscoveryResult,
     real_path: String,
+    claude_json: String,
 }
 
 fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
@@ -379,7 +380,9 @@ fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
     let home = fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone());
     let mut repo = discover_repo(real);
     repo.registrations.extend(discover_repo_ancestors(real, &home).registrations);
-    ProjectLook { seen: look(places), repo, real_path: real.to_string_lossy().into_owned() }
+    ProjectLook { seen: look(places), repo, real_path: real.to_string_lossy().into_owned(),
+        claude_json: engine_base(&places.home, CLAUDE_CONFIG).to_string_lossy().into_owned(),
+    }
 }
 
 fn project_context_of<P>(view: &ProjectLook, engine_id: &str, probe_of: P) -> EngineContext
@@ -389,6 +392,7 @@ where
     let project = ProjectSeen {
         real_path: &view.real_path,
         discovered: &view.repo,
+        claude_json: &view.claude_json,
         trusted_by: &[],
         refused_files: &[],
     };
