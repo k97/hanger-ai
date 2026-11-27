@@ -257,6 +257,7 @@ mod filing {
                 "undo" => serde_json::to_value(pr::propose_undo(&p, &s(&c[1]), None, NOW)),
                 "get" => serde_json::to_value(pr::get_proposal(&p, &s(&c[1]), NOW)),
                 "skill_off" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), false).is_ok())),
+                "skill_on" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), true).ok().and_then(|r| r.receipt_id))),
                 "kept" => Ok(json!(kept_for(&p.skills).skills.iter().map(|k| k.key.clone()).collect::<Vec<_>>())),
                 "pending" => serde_json::to_value(approve::pending(&p, c.get(1).and_then(Value::as_i64).unwrap_or(NOW))),
                 "switch" => {
@@ -562,6 +563,60 @@ mod filing {
         assert_eq!(p["to"], "on");
         assert_eq!(p["undo"], true);
         assert_eq!(p["name"], "github");
+    }
+
+    fn save_applied(f: &Fixture, n: u128, ask: Ask, receipt: &str) -> String {
+        let id = uuid::Uuid::from_u128(n).to_string();
+        let status = Status::Applied { receipt_id: Some(receipt.to_string()), stopped_at: None };
+        proposals::save(&f.folder(), &Proposal { id: id.clone(), at_ms: NOW - 1, asked_by: None, ask, status }).unwrap();
+        id
+    }
+
+    #[test]
+    fn an_undo_of_a_claude_restore_names_the_server_it_removes() {
+        let f = marked();
+        // After a verified restore: the server is declared again and its stash file is gone.
+        write(f.home.join(".claude.json"), "{\"mcpServers\":{\"kept-one\":{\"command\":\"x\"}}}");
+        let stash_key = "stash:33333333-3333-4333-8333-333333333333";
+        let of = save_applied(&f, 1, Ask::Server { engine_id: "claude-code".into(), key: stash_key.into(), enabled: true }, "restored:kept-one");
+        save_waiting(&f, 2, NOW, Ask::Undo { of });
+        let p = only_preview(&f);
+        assert_eq!(p["change"], json!({ "type": "command", "argv": ["claude", "mcp", "remove", "kept-one", "--scope", "user"] }));
+        assert_eq!(p["name"], p["change"]["argv"][3], "{p}");
+        assert_eq!(p["target"]["config_path"], "~/.claude.json");
+        assert_eq!(p["to"], "off");
+        assert!(!p.to_string().contains(stash_key));
+    }
+
+    #[test]
+    fn an_undo_of_a_skill_restore_names_the_skill() {
+        let f = marked();
+        assert_eq!(f.run(json!([["skill_off", "skill:demo"]])), vec![json!(true)]);
+        let kept = f.one(json!(["kept"]))[0].as_str().unwrap().to_string();
+        let receipt = f.one(json!(["skill_on", kept]));
+        assert_eq!(receipt, "restored:demo");
+        let of = save_applied(&f, 1, Ask::Skill { key: kept.clone(), enabled: true }, "restored:demo");
+        save_waiting(&f, 2, NOW, Ask::Undo { of });
+        let p = only_preview(&f);
+        assert_eq!(p["name"], "demo", "{p}");
+        assert_eq!(p["change"], json!({ "type": "move_skill" }));
+        assert_eq!(p["to"], "off");
+        assert!(!p.to_string().contains(&kept));
+    }
+
+    #[test]
+    fn a_key_that_no_longer_resolves_is_never_shown_as_the_name() {
+        let f = marked();
+        let stash_key = "stash:44444444-4444-4444-8444-444444444444";
+        let kept_key = "kept-skill:55555555-5555-4555-8555-555555555555";
+        save_waiting(&f, 1, NOW, Ask::Server { engine_id: "claude-code".into(), key: stash_key.into(), enabled: true });
+        save_waiting(&f, 2, NOW + 1, Ask::Skill { key: kept_key.into(), enabled: true });
+        let r = f.one(json!(["pending"]));
+        for p in r["proposals"].as_array().unwrap() {
+            assert_eq!(p["change"], json!({ "type": "unavailable", "code": "not_found" }), "{p}");
+            assert_eq!(p["name"], "", "{p}");
+        }
+        assert!(!r.to_string().contains("stash:") && !r.to_string().contains("kept-skill:"), "{r}");
     }
 
     #[test]

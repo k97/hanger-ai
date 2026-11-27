@@ -166,7 +166,8 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
 fn server(p: &ServerPlaces, engine_id: &str, key: &str, enabled: bool) -> (String, String, Change) {
     let (key_path, key_name) = match key.split_once(':') {
         Some((path, name)) if path.starts_with('/') => (path, name),
-        _ => ("", key),
+        // A `stash:` key holds an id, not a name: never shown as one.
+        _ => ("", ""),
     };
     let context = context_for(&p.switch, engine_id, |_| None);
     let items: Vec<_> = context.items.iter().filter(|item| item.key == key).collect();
@@ -292,7 +293,7 @@ fn skill(p: &ServerPlaces, key: &str, enabled: bool) -> (String, Change) {
         return (kept.name, change);
     }
     let Some(name) = key.strip_prefix("skill:") else {
-        return (key.to_string(), unavailable(SkillSwitchFailure::NotFound.code()));
+        return (String::new(), unavailable(SkillSwitchFailure::NotFound.code()));
     };
     let change = if enabled {
         Change::Nothing
@@ -310,14 +311,25 @@ fn skill(p: &ServerPlaces, key: &str, enabled: bool) -> (String, Change) {
 
 /// An Undo: the undone ask's name and target, the opposite `to`, and the
 /// reverse of what its receipt records.
+///
+/// A restore removes the item its key named (a `stash:` file, a kept skill's
+/// entry), so the name is then the receipt's `restored:<name>`, which is
+/// also what the reverse acts on.
 fn undo_of(p: &ServerPlaces, of: &str, now_ms: i64) -> Said {
     let not_undoable = || unavailable(SwitchFailure::NotUndoable.code());
     let Some(undone) = load(&p.proposals, of, now_ms) else { return unknown(SwitchFailure::NotUndoable.code()) };
-    let (name, to, target, _) = forward(p, &undone.ask);
+    let (mut name, to, mut target, _) = forward(p, &undone.ask);
     let to = to.map(|to| if to == ItemState::On { ItemState::Off } else { ItemState::On });
     let Status::Applied { receipt_id: Some(receipt), .. } = &undone.status else {
         return (name, to, target, not_undoable());
     };
+    if let Some(restored) = receipt.strip_prefix("restored:") {
+        name = restored.to_string();
+        // Only Claude Code's switch restores a server, into `.claude.json`.
+        if let PreviewTarget::Server { config_path, .. } = &mut target {
+            *config_path = sanitise_path(&engine_base(&p.switch.home, ".claude.json").to_string_lossy());
+        }
+    }
     let change = match &undone.ask {
         Ask::Server { .. } => server_undo(p, &name, receipt).unwrap_or_else(not_undoable),
         Ask::Skill { .. } if receipt.starts_with("kept:") || receipt.starts_with("restored:") => Change::MoveSkill,
