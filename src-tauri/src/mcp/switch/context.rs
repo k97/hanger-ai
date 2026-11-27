@@ -25,8 +25,9 @@
 //! The engine's registrations in the order discovery found them, without
 //! `ScopeTier::Local`: a local-scope server is keyed to one repository, and
 //! `lib.rs::machine_wide` leaves it out of every machine-wide surface for
-//! that reason. After them, for an engine switched by `SwitchKind::ClaudeCli`,
-//! each server Hanger is keeping while it is off, in the order given.
+//! that reason. A project context adds that repository's own files and the
+//! local-scope servers keyed to its real path. After them, for an engine
+//! switched by `SwitchKind::ClaudeCli`, each server Hanger is keeping while it is off, in the order given.
 //!
 //! # Why an item has no switch
 //!
@@ -42,6 +43,14 @@
 //! 5. the engine's own mechanism could not be read: the file or the state
 //!    file is unreadable or does not parse → `FileUnparseable`; the server is
 //!    declared somewhere a flag was never confirmed for → `EngineNotConfirmed`
+//!
+//! A project context (`engine_context_in`) applies the machine's rules 1 to 3,
+//! then, first that holds:
+//!
+//! - the machine mechanism has the server off → `OffEverywhere`
+//! - `registry::PROJECT_SWITCHES` has no row for the host → `NoPerProjectSwitch`
+//! - the row does not cover the item's tier → the machine's own reason
+//! - the machine mechanism could not be read → `FileUnparseable`
 //!
 //! Whether the item is on is worked out apart from that, from the mechanism
 //! alone (`told`), so an item with no switch still says what the engine was
@@ -77,7 +86,7 @@
 //!   off, the budget still counts the launch once, for the one that is on.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -85,8 +94,10 @@ use crate::domain::RegistrationKey;
 use crate::mcp::discover::{engine_display_name, DiscoveryResult, Registration};
 use crate::mcp::probe::{cache_key, probe_launch, ProbeLaunch};
 use crate::mcp::registry::{
-    host_by_id, switch_for, Dialect, ScopeTier, SourceLocation, SwitchKind, SOURCES, SWITCHES,
+    host_by_id, project_switch_for, switch_for, Dialect, ScopeTier, SourceLocation, SwitchKind, PROJECT_SWITCHES,
+    SOURCES, SWITCHES,
 };
+use crate::mcp::dialect::strip_jsonc;
 use crate::mcp::switch::edit::{self, EditError};
 use crate::mcp::switch::vendor::StashedServer;
 use crate::preferences::sanitise_path;
@@ -123,6 +134,19 @@ pub enum ReadOnlyReason {
     /// The file that says whether the server is on cannot be read, does not
     /// parse, or no longer declares the server.
     FileUnparseable,
+    /// The engine has no switch for one project, so this server cannot be
+    /// turned off for this repository alone.
+    NoPerProjectSwitch,
+    /// The engine's machine-wide setting has the server off, so a project
+    /// switch has nothing to change.
+    OffEverywhere,
+    /// Claude Code has not opened this repository, so it has no list to edit.
+    NotOpenedHereYet,
+    /// Codex reads the repo's file only for a project it trusts.
+    NeedsTrust,
+    /// The repo's own file is tracked by git, so a switch would change the
+    /// team's file.
+    RepoFileTracked,
 }
 
 /// One server, as one engine has it.
@@ -133,8 +157,8 @@ pub struct ContextItem {
     pub key: String,
     pub name: String,
     /// `ScopeTier` in snake_case: `"global"`, `"user"` or `"project"`.
-    /// `"local"` is spelled too and never arrives: a local-scope server is
-    /// not an item.
+    /// `"local"` arrives only in a project context, for a server pinned to
+    /// that repository.
     pub tier: String,
     /// Through `preferences::sanitise_path`. Empty for a kept server, which
     /// is declared in no file.
@@ -226,17 +250,14 @@ pub fn engine_context<R, P>(
     stashed: &[StashedServer],
     gemini_state: Option<&str>,
     read_file: R,
-    mut probe_of: P,
+    probe_of: P,
 ) -> EngineContext
 where
     R: Fn(&str) -> Option<String>,
     P: FnMut(&str) -> Option<Measured>,
 {
+    let mut tally = Tally::new(probe_of);
     let mut items: Vec<ContextItem> = Vec::new();
-    let mut answers: HashMap<String, Option<Measured>> = HashMap::new();
-    let mut summed: HashSet<String> = HashSet::new();
-    let mut on_tokens_measured = 0u64;
-
     if host_by_id(host_id).is_some() {
         let declared = discovered
             .registrations
@@ -244,43 +265,219 @@ where
             .filter(|reg| reg.host_id == host_id && reg.tier != ScopeTier::Local);
         for reg in declared {
             let (state, fault) = told(reg, gemini_state, &read_file);
-            let launch = is_askable(reg).then(|| launch_key(reg));
-            let measured = launch
-                .as_ref()
-                .and_then(|key| *answers.entry(key.clone()).or_insert_with(|| probe_of(key)));
-            if let (ItemState::On, Some(measured), Some(key)) = (state, measured, launch) {
-                if summed.insert(key) {
-                    on_tokens_measured += measured.estimated_tokens;
-                }
-            }
-            items.push(ContextItem {
-                key: RegistrationKey::new(&reg.config_path, &reg.server.name).to_string(),
-                name: reg.server.name.clone(),
-                tier: tier_name(reg.tier).to_string(),
-                config_path: sanitise_path(&reg.config_path),
-                state,
-                read_only: standing_reason(reg).or(fault),
-                estimated_tokens: measured.map(|m| m.estimated_tokens),
-                tool_count: measured.map(|m| m.tool_count),
-            });
+            items.push(tally.item(reg, state, standing_reason(reg).or(fault)));
         }
+        items.extend(kept_items(host_id, stashed, None));
+    }
+    assemble(host_id, items, tally.tokens, None)
+}
 
-        if is_switched_by(host_id, SwitchKind::ClaudeCli) {
-            // A kept server is off, and Hanger's to switch back on. It has no
-            // cost: `StashedServer` carries no launch to look one up by.
-            items.extend(stashed.iter().map(|kept| ContextItem {
-                key: format!("{STASH_KEY}{}", kept.id),
-                name: kept.name.clone(),
-                tier: tier_name(ScopeTier::User).to_string(),
-                config_path: String::new(),
-                state: ItemState::Off,
-                read_only: None,
-                estimated_tokens: None,
-                tool_count: None,
-            }));
+/// One linked repository as an engine's context sees it: the discovery pass
+/// over the repo's own files, and what is known about the repo itself.
+pub struct ProjectSeen<'a> {
+    /// The repository's real path, which Claude Code keys its lists by.
+    pub real_path: &'a str,
+    /// The repo's own files and the `.mcp.json` of the folders above it.
+    pub discovered: &'a DiscoveryResult,
+    /// Hosts that trust this repo's config. Nothing reads it yet.
+    pub trusted_by: &'a [&'static str],
+    /// Repo files git tracks, which a switch must not edit. Nothing reads it
+    /// yet.
+    pub refused_files: &'a [PathBuf],
+}
+
+/// One engine's context in one project: the machine's servers, the repo's own
+/// files, and the local-scope servers keyed to the repo's real path, each
+/// with what this project says about it. See "Why an item has no switch".
+///
+/// `machine` and the other arguments are as `engine_context` takes them.
+/// Claude Code's per-project lists are read from `~/.claude.json` through
+/// `read_file`, at the path the item itself came from, or at the one Claude
+/// Code's own registrations were read from for a repo's `.mcp.json` item.
+pub fn engine_context_in<R, P>(
+    host_id: &str,
+    machine: &DiscoveryResult,
+    project: &ProjectSeen,
+    stashed: &[StashedServer],
+    gemini_state: Option<&str>,
+    read_file: R,
+    probe_of: P,
+) -> EngineContext
+where
+    R: Fn(&str) -> Option<String>,
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let mut tally = Tally::new(probe_of);
+    let mut items: Vec<ContextItem> = Vec::new();
+    if host_by_id(host_id).is_some() {
+        fn on_host<'a>(host_id: &str, found: &'a DiscoveryResult) -> Vec<&'a Registration> {
+            found.registrations.iter().filter(|reg| reg.host_id == host_id).collect()
+        }
+        let machine_regs = on_host(host_id, machine);
+        let claude_json = machine_regs
+            .iter()
+            .find(|reg| matches!(reg.tier, ScopeTier::User | ScopeTier::Local))
+            .map(|reg| reg.config_path.as_str());
+        let keyed_here = |reg: &Registration| {
+            reg.tier == ScopeTier::Local && reg.server.project_root.as_deref() == Some(project.real_path)
+        };
+        let mut ordered: Vec<&Registration> =
+            machine_regs.iter().copied().filter(|reg| reg.tier != ScopeTier::Local).collect();
+        ordered.extend(on_host(host_id, project.discovered));
+        ordered.extend(machine_regs.iter().copied().filter(|reg| keyed_here(reg)));
+        let lists = ClaudeLists { real_path: project.real_path, read_file: &read_file };
+        for reg in ordered {
+            let (state, fault) = told(reg, gemini_state, &read_file);
+            let (state, reason) = in_project(reg, state, fault, &lists, claude_json);
+            items.push(tally.item(reg, state, reason));
+        }
+        items.extend(kept_items(host_id, stashed, Some(ReadOnlyReason::OffEverywhere)));
+    }
+    assemble(host_id, items, tally.tokens, None)
+}
+
+/// What a project says about one registration: its state, and why Hanger
+/// offers no switch for it. See "Why an item has no switch".
+fn in_project<R>(
+    reg: &Registration,
+    machine_state: ItemState,
+    machine_fault: Option<ReadOnlyReason>,
+    lists: &ClaudeLists<R>,
+    claude_json: Option<&str>,
+) -> (ItemState, Option<ReadOnlyReason>)
+where
+    R: Fn(&str) -> Option<String>,
+{
+    if let Some(managed) = managed_reason(reg) {
+        return (machine_state, Some(managed));
+    }
+    if machine_state == ItemState::Off {
+        return (ItemState::Off, Some(ReadOnlyReason::OffEverywhere));
+    }
+    let standing = if !PROJECT_SWITCHES.iter().any(|row| row.host_id == reg.host_id) {
+        Some(ReadOnlyReason::NoPerProjectSwitch)
+    } else if project_switch_for(reg.host_id, reg.tier).is_none() {
+        standing_reason(reg)
+    } else {
+        // Each row's own checks (`NotOpenedHereYet`, `NeedsTrust`,
+        // `RepoFileTracked`) arrive with the row that needs them.
+        None
+    };
+    let (state, listed) = lists.state_of(reg, claude_json);
+    (state, standing.or(machine_fault).or(listed))
+}
+
+/// Claude Code's per-project lists in `~/.claude.json`, for one project.
+struct ClaudeLists<'a, R> {
+    real_path: &'a str,
+    read_file: &'a R,
+}
+
+impl<R: Fn(&str) -> Option<String>> ClaudeLists<'_, R> {
+    /// A Claude Code server's state in this project, and `FileUnparseable`
+    /// where the file that holds the list cannot be read. Other engines, and
+    /// Claude Code's local-scope servers, are on here.
+    fn state_of(&self, reg: &Registration, claude_json: Option<&str>) -> (ItemState, Option<ReadOnlyReason>) {
+        let (list, path) = match reg.tier {
+            ScopeTier::User if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) => {
+                ("disabledMcpServers", Some(reg.config_path.as_str()))
+            }
+            ScopeTier::Project
+                if is_switched_by(reg.host_id, SwitchKind::ClaudeCli) && reg.config_path.ends_with(".mcp.json") =>
+            {
+                ("disabledMcpjsonServers", claude_json)
+            }
+            _ => return (ItemState::On, None),
+        };
+        let Some(path) = path else {
+            return (ItemState::On, None);
+        };
+        let entry = (self.read_file)(path)
+            .and_then(|body| serde_json::from_str::<serde_json::Value>(&strip_jsonc(&body)).ok())
+            .map(|root| root.pointer(&format!("/projects/{}", escape_pointer(self.real_path))).cloned());
+        match entry {
+            None => (ItemState::On, Some(ReadOnlyReason::FileUnparseable)),
+            Some(entry) => {
+                let off = entry
+                    .and_then(|e| e.get(list).and_then(|l| l.as_array()).cloned())
+                    .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(reg.server.name.as_str())));
+                (if off { ItemState::Off } else { ItemState::On }, None)
+            }
         }
     }
+}
 
+/// A JSON Pointer reference token: `~` and `/` are escaped, so a path with a
+/// slash in it is one key.
+fn escape_pointer(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+/// The servers Hanger keeps off, as items. `reason` is why a project context
+/// offers no switch for one.
+fn kept_items(host_id: &str, stashed: &[StashedServer], reason: Option<ReadOnlyReason>) -> Vec<ContextItem> {
+    if !is_switched_by(host_id, SwitchKind::ClaudeCli) {
+        return Vec::new();
+    }
+    // A kept server is off, and Hanger's to switch back on. It has no cost:
+    // `StashedServer` carries no launch to look one up by.
+    stashed
+        .iter()
+        .map(|kept| ContextItem {
+            key: format!("{STASH_KEY}{}", kept.id),
+            name: kept.name.clone(),
+            tier: tier_name(ScopeTier::User).to_string(),
+            config_path: String::new(),
+            state: ItemState::Off,
+            read_only: reason,
+            estimated_tokens: None,
+            tool_count: None,
+        })
+        .collect()
+}
+
+/// Each launch asked once, and its cost counted once however many items
+/// carry it.
+struct Tally<P> {
+    probe_of: P,
+    answers: HashMap<String, Option<Measured>>,
+    summed: HashSet<String>,
+    tokens: u64,
+}
+
+impl<P: FnMut(&str) -> Option<Measured>> Tally<P> {
+    fn new(probe_of: P) -> Self {
+        Tally { probe_of, answers: HashMap::new(), summed: HashSet::new(), tokens: 0 }
+    }
+
+    fn item(&mut self, reg: &Registration, state: ItemState, read_only: Option<ReadOnlyReason>) -> ContextItem {
+        let launch = is_askable(reg).then(|| launch_key(reg));
+        let probe_of = &mut self.probe_of;
+        let measured = launch
+            .as_ref()
+            .and_then(|key| *self.answers.entry(key.clone()).or_insert_with(|| probe_of(key)));
+        if let (ItemState::On, Some(measured), Some(key)) = (state, measured, launch) {
+            if self.summed.insert(key) {
+                self.tokens += measured.estimated_tokens;
+            }
+        }
+        ContextItem {
+            key: RegistrationKey::new(&reg.config_path, &reg.server.name).to_string(),
+            name: reg.server.name.clone(),
+            tier: tier_name(reg.tier).to_string(),
+            config_path: sanitise_path(&reg.config_path),
+            state,
+            read_only,
+            estimated_tokens: measured.map(|m| m.estimated_tokens),
+            tool_count: measured.map(|m| m.tool_count),
+        }
+    }
+}
+
+/// The one place an `EngineContext` is built, so the machine context and a
+/// project context cannot disagree on what the counts mean. `applies` is
+/// `None` in both for now.
+fn assemble(host_id: &str, items: Vec<ContextItem>, on_tokens_measured: u64, applies: Option<String>) -> EngineContext {
     let on = || items.iter().filter(|item| item.state == ItemState::On);
     let on_count = on().count();
     let measured_on_count = on().filter(|item| item.estimated_tokens.is_some()).count();
@@ -288,7 +485,7 @@ where
         engine_id: host_id.to_string(),
         engine_key: host_by_id(host_id).map(|host| host.engine_key()),
         engine_name: engine_display_name(host_id),
-        applies: None,
+        applies,
         switches_by_name: is_switched_by(host_id, SwitchKind::GeminiEnablementFile),
         on_count,
         off_count: items.len() - on_count,
@@ -326,14 +523,8 @@ pub(crate) fn launch_key(reg: &Registration) -> String {
 /// Rules 1 to 4 of the module doc: a reason that holds whatever the engine's
 /// mechanism says.
 fn standing_reason(reg: &Registration) -> Option<ReadOnlyReason> {
-    if reg.host_id == CLAUDE_AI {
-        return Some(ReadOnlyReason::RunsOnVendorServers);
-    }
-    if reg.config_path.contains(PLUGIN_FOLDER) {
-        return Some(ReadOnlyReason::ManagedByPlugin);
-    }
-    if is_system_wide(reg) {
-        return Some(ReadOnlyReason::ManagedByPolicy);
+    if let Some(managed) = managed_reason(reg) {
+        return Some(managed);
     }
     if switch_for(reg.host_id, reg.tier).is_some() {
         return None;
@@ -345,6 +536,20 @@ fn standing_reason(reg: &Registration) -> Option<ReadOnlyReason> {
         return Some(ReadOnlyReason::SwitchesByNameEverywhere);
     }
     Some(ReadOnlyReason::PerProjectComesNext)
+}
+
+/// Rules 1 to 3: who runs or manages the server, which no setting changes.
+fn managed_reason(reg: &Registration) -> Option<ReadOnlyReason> {
+    if reg.host_id == CLAUDE_AI {
+        return Some(ReadOnlyReason::RunsOnVendorServers);
+    }
+    if reg.config_path.contains(PLUGIN_FOLDER) {
+        return Some(ReadOnlyReason::ManagedByPlugin);
+    }
+    if is_system_wide(reg) {
+        return Some(ReadOnlyReason::ManagedByPolicy);
+    }
+    None
 }
 
 /// What the engine has been told about one server, by the mechanism Hanger

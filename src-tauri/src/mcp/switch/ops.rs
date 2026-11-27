@@ -37,6 +37,13 @@
 //! registration is not in the machine pass, and switching one is not built
 //! here.
 //!
+//! # A project is not a path either
+//!
+//! A project context is built only for a `project::KnownProject`, which exists
+//! only for a root Hanger already holds. The folder discovery reads is that
+//! root's real path, and nothing the webview sends names a file. It is read
+//! only: no switch takes a project yet.
+//!
 //! # What a switch does
 //!
 //! By the engine's row in `registry::SWITCHES`:
@@ -99,10 +106,15 @@ use serde::Serialize;
 use crate::agents::engine_base;
 use crate::domain::RegistrationKey;
 use crate::mcp::dialect::strip_jsonc;
-use crate::mcp::discover::{discover_machine_at, engine_display_name, DiscoveryResult, Registration};
+use crate::mcp::discover::{
+    discover_machine_at, discover_repo, discover_repo_ancestors, engine_display_name, DiscoveryResult, Registration,
+};
 use crate::mcp::registry::{host_by_id, switch_for, Dialect, ScopeTier, SwitchKind, SWITCHES};
 use crate::mcp::switch::apply::{self, ApplyError, Format};
-use crate::mcp::switch::context::{self, is_askable, ContextItem, EngineContext, ItemState, Measured};
+use crate::mcp::switch::context::{
+    self, is_askable, ContextItem, EngineContext, ItemState, Measured, ProjectSeen,
+};
+use crate::mcp::switch::project::KnownProject;
 use crate::mcp::switch::edit::{self, EditError};
 use crate::mcp::switch::vendor::{self, StashedServer, SwitchError};
 
@@ -349,6 +361,86 @@ where
         }
     }
     engines.into_iter().map(|engine_id| context_of(&seen, engine_id, &mut probe_of)).collect()
+}
+
+/// What `context_in` and `contexts_in` read once for one project.
+struct ProjectLook {
+    seen: Seen,
+    /// The repo's own files, then the `.mcp.json` of the folders between it
+    /// and the home.
+    repo: DiscoveryResult,
+    real_path: String,
+}
+
+fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
+    let real = project.real_path();
+    // The ancestor walk compares path prefixes, so the home must be spelled
+    // as the real path is: through a symlink it would walk nothing.
+    let home = fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone());
+    let mut repo = discover_repo(real);
+    repo.registrations.extend(discover_repo_ancestors(real, &home).registrations);
+    ProjectLook { seen: look(places), repo, real_path: real.to_string_lossy().into_owned() }
+}
+
+fn project_context_of<P>(view: &ProjectLook, engine_id: &str, probe_of: P) -> EngineContext
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let project = ProjectSeen {
+        real_path: &view.real_path,
+        discovered: &view.repo,
+        trusted_by: &[],
+        refused_files: &[],
+    };
+    context::engine_context_in(
+        engine_id,
+        &view.seen.discovered,
+        &project,
+        &view.seen.stashed,
+        view.seen.gemini_state.for_the_fold(),
+        |path| fs::read_to_string(path).ok(),
+        probe_of,
+    )
+}
+
+/// One engine's context in one linked repository. `async` so a later check
+/// that asks git can wait without changing the signature.
+pub async fn context_in<P>(
+    places: &SwitchPlaces,
+    engine_id: &str,
+    project: &KnownProject,
+    probe_of: P,
+) -> EngineContext
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    project_context_of(&project_look(places, project), engine_id, probe_of)
+}
+
+/// Every engine's context in one linked repository: the engines with an item
+/// there, in the order `contexts_for` gives them.
+pub async fn contexts_in<P>(places: &SwitchPlaces, project: &KnownProject, mut probe_of: P) -> Vec<EngineContext>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let view = project_look(places, project);
+    let mut engines: Vec<&str> = Vec::new();
+    let in_project = |reg: &&Registration| {
+        reg.tier != ScopeTier::Local || reg.server.project_root.as_deref() == Some(view.real_path.as_str())
+    };
+    let regs = view.seen.discovered.registrations.iter().filter(in_project).chain(view.repo.registrations.iter());
+    for reg in regs {
+        if host_by_id(reg.host_id).is_some() && !engines.contains(&reg.host_id) {
+            engines.push(reg.host_id);
+        }
+    }
+    if !view.seen.stashed.is_empty() {
+        let keeper = SWITCHES.iter().find(|row| row.kind == SwitchKind::ClaudeCli).map(|row| row.host_id);
+        if let Some(keeper) = keeper.filter(|id| !engines.contains(id)) {
+            engines.push(keeper);
+        }
+    }
+    engines.into_iter().map(|engine_id| project_context_of(&view, engine_id, &mut probe_of)).collect()
 }
 
 /// What the probe cache holds for one launch, as a context wants it. `None`:

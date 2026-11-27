@@ -3,8 +3,8 @@
 //!
 //! `discover` reads engine configuration and never writes it. This module is
 //! where the writing lives, kept apart so that everything able to change a
-//! user's config file sits in one place. Five parts are in it. The first four
-//! are called only by the fifth, `ops`, and `ops` only by five commands in
+//! user's config file sits in one place. Six parts are in it. The first four
+//! and `project` are called only by `ops`, and `ops` only by five commands in
 //! `lib.rs`. No screen calls those commands yet:
 //!
 //! - `edit`: pure functions that take a config file's text and return it
@@ -41,7 +41,11 @@
 //!   produced, or Gemini CLI's state file, and never a path the webview
 //!   sent. It also turns every error of the other four into a code with no
 //!   payload. A project's own config file is not in the machine pass, so
-//!   `ops` does not switch a project-scope server yet.
+//!   `ops` does not switch a project-scope server yet. It also builds the
+//!   project context (`context_in`): the machine pass plus one linked
+//!   repository's own files, read and never written.
+//! - `project`: `KnownProject`, a linked repository by its real path, made
+//!   only from a root Hanger already holds.
 //!
 //! The table that says which engines may be switched and how is
 //! `registry::SWITCHES`, with the evidence for each row in
@@ -74,4 +78,5 @@ pub mod apply;
 pub mod context;
 pub mod edit;
 pub mod ops;
+pub mod project;
 pub mod vendor;
