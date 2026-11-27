@@ -156,8 +156,10 @@ export default function RepoPane({
 
   // "Turn off here" (Task 9 of docs/plans/2026-11-28-slice2-per-project-plan.md):
   // this repository's engine contexts, read again after each scan, and a
-  // switch of its own whose replies replace that engine's entry. App's
-  // switch stays Global's; this one's notice is the same SwitchNotice.
+  // switch state of its own, apart from App's, whose replies replace that
+  // engine's entry. Its notice is a second SwitchNotice at the same spot as
+  // App's, so it can sit over App's, and its Undo takes back only this
+  // switch's receipt: a known limit until App hands this pane its switch.
   const { contexts: projectContexts, record: recordProjectContext } = useProjectContexts(
     repoPath,
     scannedAt?.getTime()

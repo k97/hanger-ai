@@ -70,19 +70,42 @@ const claude = (betaState: "on" | "off"): EngineContext => ({
   switches_by_name: false,
   items: [
     item({ state: betaState }),
-    item({ key: "/home/user/.claude.json:gamma", name: "gamma", read_only: "needs_trust" }),
     item({ key: ALPHA_KEY, name: "alpha", tier: "project", config_path: `${ROOT}/.mcp.json` }),
   ],
-  on_count: 2,
-  off_count: 1,
+  on_count: betaState === "on" ? 2 : 1,
+  off_count: betaState === "on" ? 0 : 1,
   measured_on_count: 0,
   on_tokens_measured: 0,
 });
 
+// `needs_trust` as the backend sends it: only for Codex or Gemini CLI, whose
+// switch here writes a project file, in a repository their config doesn't
+// trust (`mcp::switch::context`). Codex keeps the machine's state, here On.
+const codex: EngineContext = {
+  engine_id: "codex",
+  engine_key: "codex",
+  engine_name: "Codex",
+  applies: null,
+  switches_by_name: false,
+  items: [
+    item({
+      key: "/home/user/.codex/config.toml:gamma",
+      name: "gamma",
+      tier: "global",
+      config_path: "~/.codex/config.toml",
+      read_only: "needs_trust",
+    }),
+  ],
+  on_count: 1,
+  off_count: 0,
+  measured_on_count: 0,
+  on_tokens_measured: 0,
+};
+
 beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string) => {
-    if (cmd === "get_engine_contexts") return [claude("on")];
+    if (cmd === "get_engine_contexts") return [claude("on"), codex];
     if (cmd === "set_mcp_server_enabled") {
       const reply: SwitchReply = { context: claude("off"), receipt_id: "r1", undoable: true };
       return reply;
@@ -162,13 +185,14 @@ describe("Turn off here, on a repository's list", () => {
     expect(within(notice).getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
-  it("gives a needs_trust server its state word and reason line, and no button", async () => {
+  it("gives a needs_trust Codex server its state word and reason line, and no button", async () => {
     renderPane();
     const row = await globalRow("gamma");
+    expect(within(row).getByTestId("list-row-detail").textContent).toBe("Codex");
     expect(within(row).queryByRole("button")).toBeNull();
     const state = within(row).getByText("On");
     expect(state.getAttribute("aria-description")).toBe(
-      readOnlyLine("needs_trust", { engine: "Claude Code", server: "gamma" })
+      readOnlyLine("needs_trust", { engine: "Codex", server: "gamma" })
     );
   });
 

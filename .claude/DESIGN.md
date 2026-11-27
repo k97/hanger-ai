@@ -914,7 +914,10 @@ when the repository lists nothing of its own: below the empty or pending
 plane, which stays true of the repository's own files (track W's ruling,
 2026-11-28).
 RepoPane runs its own
-`useMcpSwitch`, and its `SwitchNotice` is portalled to the body (Task 9 of
+`useMcpSwitch`, and its `SwitchNotice` is portalled to the body, at the same
+spot as App's, so the two can be up at once with the repository's over App's,
+each Undo taking back only its own receipt: a known limit until App hands the
+pane its switch (Task 9 of
 `docs/plans/2026-11-28-slice2-per-project-plan.md`; pinned by
 `RepoPaneProjectSwitch.test.tsx`). The engine's brand mark the Engine column drew beside its name
 did not move: a detail is a string. The words come from `listRowCopy.ts`: `listRowDetail` is a

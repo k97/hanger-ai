@@ -19,11 +19,18 @@ import {
  *
  * Every switch on screen calls this hook and nothing else calls
  * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled` or
- * `undo_skill_switch`, so there is one notice, one receipt to undo, and one
- * place that asks for the rescan that keeps the lists, their counts and ⌘K's
- * search index true: a rescan rebuilds the index from what it finds, so a
+ * `undo_skill_switch`. Each instance has one notice, one receipt to undo, and
+ * one place that asks for the rescan that keeps the lists, their counts and
+ * ⌘K's search index true: a rescan rebuilds the index from what it finds, so a
  * skill switched off stops turning up in search
  * (docs/plans/2026-11-26-skill-switch.md, Task 7).
+ *
+ * There are two instances. App holds one for every surface but the
+ * repository view, which runs its own for "Turn off here" (Task 9 of
+ * docs/plans/2026-11-28-slice2-per-project-plan.md). So two notices can be up
+ * at once, at the same spot, the repository's over App's, and each Undo takes
+ * back only its own instance's receipt. A known limit: one state needs App to
+ * hand RepoPane its switch.
  */
 
 /** What the notice under the main column says. */

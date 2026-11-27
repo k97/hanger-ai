@@ -132,7 +132,9 @@ export function turnOffHereTooltip(n: Names): string {
 }
 
 export function turnOnHereTooltip(n: Names): string {
-  return `Removes Hanger's change, so ${n.server} is on for ${n.engine} in this repository again.`;
+  // Claims no authorship: the override may be the user's or the engine's own,
+  // and the backend doesn't record whose (naming round, P2, Task 9's review).
+  return `Switches ${n.server} back on for ${n.engine} in this repository.`;
 }
 
 const PROJECT_SWITCHED_LINES: Record<"off" | "on" | "undo_on" | "undo_off", (n: Names) => string> = {

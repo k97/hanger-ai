@@ -102,7 +102,7 @@ describe("per-project reasons and row-action strings", () => {
       "Switches github off for Engine X in this repository only. Other repositories aren't affected."
     );
     expect(turnOnHereTooltip(n)).toBe(
-      "Removes Hanger's change, so github is on for Engine X in this repository again."
+      "Switches github back on for Engine X in this repository."
     );
   });
 
