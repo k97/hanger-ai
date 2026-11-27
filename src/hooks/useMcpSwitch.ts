@@ -9,6 +9,7 @@ import {
   linksNotRestoredLine,
   skillFailureLine,
   skillSwitchedLine,
+  projectSwitchedLine,
   stillOnLine,
   switchedLine,
 } from "../utils/switchCopy";
@@ -48,6 +49,8 @@ export interface SwitchRequest {
   /** The file it is declared in, for the lines that name one. */
   file?: string;
   enabled: boolean;
+  /** A linked root, byte for byte: switches this one repository only. */
+  project?: string;
 }
 
 /** A skill switch: `skill:<name>` off, or `kept-skill:<uuid>` back on
@@ -100,6 +103,8 @@ type LastSwitch =
       busyKey: string;
       /** The state the last change left the server in. */
       lastEnabled: boolean;
+      /** Set for a per-project switch; its Undo sends it too. */
+      project?: string;
     }
   | {
       kind: "skill";
@@ -203,6 +208,7 @@ export function useMcpSwitch({
           engineId: a.engineId,
           key: a.key,
           enabled: a.enabled,
+          ...(a.project !== undefined && { project: a.project }),
         });
         // Already as asked: nothing changed, so there is nothing to say,
         // undo or rescan.
@@ -215,10 +221,11 @@ export function useMcpSwitch({
           file: a.file,
           busyKey,
           lastEnabled: a.enabled,
+          project: a.project,
         };
         show({
           kind: "done",
-          line: switchedLine(a.enabled ? "on" : "off", names),
+          line: (a.project !== undefined ? projectSwitchedLine : switchedLine)(a.enabled ? "on" : "off", names),
           receiptEngineId: a.engineId,
           receiptId: reply.receipt_id,
           undoable: reply.undoable,
@@ -449,12 +456,13 @@ export function useMcpSwitch({
       const reply = await invoke<SwitchReply>("undo_mcp_switch", {
         engineId: current.receiptEngineId,
         receiptId: current.receiptId,
+        ...(last.project !== undefined && { project: last.project }),
       });
       const nowEnabled = !last.lastEnabled;
       lastRef.current = { ...last, lastEnabled: nowEnabled };
       show({
         kind: "done",
-        line: switchedLine(nowEnabled ? "undo_on" : "undo_off", names),
+        line: (last.project !== undefined ? projectSwitchedLine : switchedLine)(nowEnabled ? "undo_on" : "undo_off", names),
         receiptEngineId: current.receiptEngineId,
         receiptId: reply.receipt_id,
         undoable: reply.undoable,
