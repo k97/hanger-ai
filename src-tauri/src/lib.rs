@@ -769,6 +769,35 @@ fn get_engine_contexts(app: AppHandle) -> Result<Vec<mcp::switch::context::Engin
     }))
 }
 
+/// Every engine CLI's status: installed, version, how it was installed, sign-in,
+/// the newest published version and settings health.
+///
+/// Runs each installed CLI's `--version` and sign-in command, at most
+/// `COMMAND_TIMEOUT` each. `force_check` asks npm now (one GET per installed
+/// CLI that has a package) unless the `engine_update_checks` preference is
+/// `"off"`; otherwise the reply carries the cached answer. `Err` is a fixed
+/// message: no path, no output of a command.
+#[tauri::command]
+async fn get_engine_status(app: AppHandle, force_check: bool) -> Result<engine_status::status::EngineStatusReply, String> {
+    use engine_status::{latest, status};
+    let store = get_store(&app).map_err(|_| "the store could not be read".to_string())?;
+    let path_env = engine_status::resolve::search_path().await;
+    let checks_on = latest::checks_on(&store);
+    if force_check && checks_on {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64);
+        // This path does not take `spawn_daily`'s in-flight flag, so it can overlap a
+        // background check and make one duplicate request; that is harmless.
+        latest::check_all(&store, latest::NPM_BASE, &status::check_targets(&path_env), now_ms, true).await;
+    }
+    let engines = status::gather(&scanner::get_home_dir(), &path_env, engine_status::version::COMMAND_TIMEOUT, |id| {
+        latest::read_cache(&store, id)
+    })
+    .await;
+    Ok(status::EngineStatusReply { engines, checks_on })
+}
+
 /// Switch one MCP server off or on for one engine.
 ///
 /// `key` is an item's `key` from that engine's context, and is accepted only
@@ -2310,6 +2339,7 @@ pub fn run() {
             get_mcp_coverage,
             get_engine_context,
             get_engine_contexts,
+            get_engine_status,
             set_mcp_server_enabled,
             undo_mcp_switch,
             measure_engine_context,

@@ -9,9 +9,10 @@
 //! - `run` runs that file once and hands back what it printed
 //!   (`run::run_capture`).
 //!
-//! Two things call it today: `mcp::switch::vendor` runs `claude` through
-//! `run::run_capture`, and `lib.rs` finds `claude` through `resolve` for the
-//! commands that switch a Claude Code server. It is written for two plans to
+//! Three things call it today: `mcp::switch::vendor` runs `claude` through
+//! `run::run_capture`, `lib.rs` finds `claude` through `resolve` for the
+//! commands that switch a Claude Code server, and `status::gather` runs every
+//! engine CLI's version and sign-in command. It is written for two plans to
 //! share:
 //! Task 5 of `docs/plans/2026-11-24-context-control.md`, whose Task 6 is meant
 //! to switch a Claude Code server through `claude mcp`, and
@@ -25,7 +26,9 @@
 //! `auth` reads sign-in from a status command's stdout. `settings` locates each
 //! CLI's settings file and checks that it opens, without reading it. `latest`
 //! asks npm once a day for each CLI's newest version and caches the answer.
-//! Nothing calls the first five yet.
+//! `status` gathers all of it into one reading per engine, which
+//! `lib.rs`'s `get_engine_status` returns; it also names the installed CLIs
+//! the daily check asks npm about.
 
 pub mod auth;
 pub mod clis;
@@ -34,4 +37,5 @@ pub mod latest;
 pub mod resolve;
 pub mod run;
 pub mod settings;
+pub mod status;
 pub mod version;

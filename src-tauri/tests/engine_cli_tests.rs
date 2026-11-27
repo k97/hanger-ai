@@ -281,3 +281,136 @@ fn a_dangling_symlink_is_unreadable() {
     assert_eq!(s.health, SettingsHealth::Unreadable);
     assert_eq!(s.modified_ms, None);
 }
+
+// ---- status::gather and check_targets ----
+
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tauri_app_lib::engine_status::latest::LatestCache;
+use tauri_app_lib::engine_status::status::{check_targets, gather};
+
+const BASE_PATH: &str = "/bin:/usr/bin";
+
+fn script(path: &Path, body: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn path_with(dir: &Path) -> String {
+    format!("{}:{BASE_PATH}", dir.display())
+}
+
+fn cache(latest: &str, stable: Option<&str>) -> LatestCache {
+    LatestCache { latest: Some(latest.into()), stable: stable.map(Into::into), checked_at_ms: 42 }
+}
+
+/// A `claude` native install at `version`, linked from `<home>/.local/bin`; returns the PATH dir.
+fn claude_native(home: &Path, version: &str) -> PathBuf {
+    let real = home.join(".local/share/claude/versions").join(version);
+    script(&real, &format!("echo '{version} (Claude Code)'"));
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    symlink(&real, bin.join("claude")).unwrap();
+    bin
+}
+
+#[tokio::test]
+async fn a_missing_engine_is_not_installed_and_not_reported() {
+    let home = tempfile::tempdir().unwrap();
+    let all = gather(home.path(), "", Duration::from_secs(1), |_| None).await;
+    assert_eq!(all.len(), 5);
+    for e in &all {
+        assert!(!e.installed && e.version.is_none() && e.install_method.is_none(), "{}", e.engine_id);
+        assert_eq!(e.auth, AuthState::NotReported);
+        assert!(!e.update_available && e.update_command.is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_fake_codex_reports_version_signed_out_and_its_update() {
+    let home = tempfile::tempdir().unwrap();
+    let real = home.path().join(".npm-global/lib/node_modules/@openai/codex/bin/codex.js");
+    script(&real, "case \"$1\" in --version) echo 'codex-cli 0.171.0';; login) echo 'Not logged in'; exit 1;; esac");
+    let bin = home.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    symlink(&real, bin.join("codex")).unwrap();
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(2), |id| {
+        (id == "codex").then(|| cache("0.172.0", None))
+    })
+    .await;
+    let e = all.iter().find(|e| e.engine_id == "codex").unwrap();
+    assert!(e.installed);
+    assert_eq!(e.engine_name, "Codex");
+    assert_eq!(e.version.as_deref(), Some("0.171.0"));
+    assert_eq!(e.install_method, Some(InstallMethod::Npm));
+    assert!(e.update_available);
+    assert_eq!(e.update_command.as_deref(), Some("npm install -g @openai/codex@latest"));
+    assert_eq!(e.auth, AuthState::SignedOut);
+    // The fixture the webview's types are checked against is this reply, printed.
+    println!("{}", serde_json::to_string_pretty(&tauri_app_lib::engine_status::status::EngineStatusReply {
+        engines: all.clone(),
+        checks_on: true,
+    })
+    .unwrap());
+}
+
+#[tokio::test]
+async fn claude_native_on_stable_ahead_of_stable_has_no_update() {
+    assert!(std::env::var_os("CLAUDE_CONFIG_DIR").is_none(), "CLAUDE_CONFIG_DIR would move the settings file");
+    let home = tempfile::tempdir().unwrap();
+    let bin = claude_native(home.path(), "2.1.332");
+    std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+    std::fs::write(home.path().join(".claude/settings.json"), r#"{"autoUpdatesChannel":"stable"}"#).unwrap();
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(2), |id| {
+        (id == "claude-code").then(|| cache("2.1.332", Some("2.1.326")))
+    })
+    .await;
+    let e = all.iter().find(|e| e.engine_id == "claude-code").unwrap();
+    assert_eq!(e.channel, Channel::Stable);
+    assert_eq!(e.latest.as_deref(), Some("2.1.326"));
+    assert!(!e.update_available);
+    assert_eq!(e.update_command, None);
+}
+
+#[tokio::test]
+async fn claude_native_on_latest_behind_latest_offers_claude_update() {
+    assert!(std::env::var_os("CLAUDE_CONFIG_DIR").is_none(), "CLAUDE_CONFIG_DIR would move the settings file");
+    let home = tempfile::tempdir().unwrap();
+    let bin = claude_native(home.path(), "2.1.330");
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(2), |id| {
+        (id == "claude-code").then(|| cache("2.1.332", Some("2.1.326")))
+    })
+    .await;
+    let e = all.iter().find(|e| e.engine_id == "claude-code").unwrap();
+    assert_eq!(e.channel, Channel::Latest);
+    assert_eq!(e.latest.as_deref(), Some("2.1.332"));
+    assert_eq!(e.update_command.as_deref(), Some("claude update"));
+}
+
+#[tokio::test]
+async fn one_hung_cli_costs_one_timeout() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    for name in ["claude", "codex"] {
+        script(&bin.join(name), "exec sleep 30");
+    }
+    let started = Instant::now();
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(1), |_| None).await;
+    // Two commands in sequence would take 2 s.
+    assert!(started.elapsed() < Duration::from_millis(1800), "{:?}", started.elapsed());
+    for id in ["claude-code", "codex"] {
+        let e = all.iter().find(|e| e.engine_id == id).unwrap();
+        assert!(e.installed && e.version.is_none() && e.auth == AuthState::NotReported, "{id}");
+    }
+}
+
+#[test]
+fn check_targets_lists_installed_rows_with_a_package() {
+    let t = tempfile::tempdir().unwrap();
+    for name in ["gemini", "agy"] {
+        script(&t.path().join(name), "true");
+    }
+    assert_eq!(check_targets(&path_with(t.path())), [("gemini", "@google/gemini-cli")]);
+}

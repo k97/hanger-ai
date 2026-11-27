@@ -1,5 +1,5 @@
-//! The newest version each engine CLI has published, asked of npm once a day
-//! and kept in preferences. One GET per CLI, no headers beyond reqwest's own,
+//! The newest version each engine CLI has published, asked of npm once a day,
+//! for the CLIs installed here, and kept in preferences. One GET per CLI, no headers beyond reqwest's own,
 //! nothing about this machine in it. `engine_update_checks = "off"` stops all
 //! of it.
 
@@ -102,8 +102,8 @@ pub fn spawn_daily(app: tauri::AppHandle) {
                 let now_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_millis() as i64);
-                // Task 8 wires `status::check_targets` here; until then no CLI is asked.
-                check_all(&store, NPM_BASE, &[], now_ms, false).await;
+                let targets = super::status::check_targets(&super::resolve::search_path().await);
+                check_all(&store, NPM_BASE, &targets, now_ms, false).await;
             }
             IN_FLIGHT.store(false, Ordering::SeqCst);
         }

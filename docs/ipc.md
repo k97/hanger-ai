@@ -593,3 +593,31 @@ Returns the skills Hanger is keeping while they are switched off. A kept skill i
   "count": 1
 }
 ```
+
+---
+
+## 25. get_engine_status
+
+Returns one status per engine CLI (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode): whether it is installed, its version, how it was installed, whether it is signed in, the newest published version and whether it is behind, and whether its settings file opens. Runs each installed CLI's `--version` and sign-in command, at most 5 seconds each, all at once. Starts nothing else and reads no credential file.
+
+The newest version comes from one GET per installed CLI to `registry.npmjs.org` (the package's dist-tags), made by a background check at launch and every six hours but never more than once a day per CLI. With `force_check` it asks now. Setting the `engine_update_checks` preference to `"off"` stops every such request; the reply then carries whatever was cached and `checks_on: false`.
+
+- **Command Name:** `get_engine_status`
+- **Arguments:**
+  - `forceCheck`: `boolean` (ask npm now instead of using a cache under a day old; ignored when checks are off)
+- **Response:** `EngineStatusReply`. `Err` is a fixed message, never a path or a command's output.
+
+### EngineStatusReply Schema
+- `checks_on`: `boolean` (`false` when `engine_update_checks` is `"off"`)
+- `engines`: `EngineStatus[]` (one per CLI, in table order)
+
+### EngineStatus Schema
+- `engine_id`, `engine_name`: `string`
+- `installed`: `boolean`
+- `version`: `string | null` (`null` when not installed or the command gave no version)
+- `install_method`: `{ kind: "native" | "npm" | "bun" | "other" } | { kind: "homebrew", name: string } | null` (`null` when not installed)
+- `channel`: `"latest" | "stable"` (only Claude Code can be `stable`)
+- `latest`: `string | null`, `checked_at_ms`: `number | null` (the cached tag for that channel, and when npm was asked)
+- `update_available`: `boolean`, `update_command`: `string | null` (`null` whenever `update_available` is false)
+- `auth`: `{ state: "signed_in", method: string | null } | { state: "signed_out" } | { state: "not_reported" }`. Only a coarse state and a short method token: never an email, organisation or key fragment.
+- `settings`: `{ path: string, health: "missing" | "ok" | "unreadable", modified_ms: number | null }[]`
