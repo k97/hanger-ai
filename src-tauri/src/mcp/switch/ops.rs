@@ -392,19 +392,28 @@ where
     P: FnMut(&str) -> Option<Measured>,
 {
     let seen = look(places);
-    let mut engines: Vec<&str> = Vec::new();
-    for reg in &seen.discovered.registrations {
-        if reg.tier != ScopeTier::Local && host_by_id(reg.host_id).is_some() && !engines.contains(&reg.host_id) {
+    let regs = seen.discovered.registrations.iter().filter(|reg| reg.tier != ScopeTier::Local);
+    let engines = engines_with_items(regs, !seen.stashed.is_empty());
+    engines.into_iter().map(|engine_id| context_of(&seen, engine_id, &mut probe_of)).collect()
+}
+
+/// The hosts the registrations name, in the order each first appears; then,
+/// if it is not listed already and Hanger keeps a server, the engine switched
+/// through `claude`.
+fn engines_with_items<'a>(regs: impl Iterator<Item = &'a Registration>, has_kept: bool) -> Vec<&'static str> {
+    let mut engines: Vec<&'static str> = Vec::new();
+    for reg in regs {
+        if host_by_id(reg.host_id).is_some() && !engines.contains(&reg.host_id) {
             engines.push(reg.host_id);
         }
     }
-    if !seen.stashed.is_empty() {
+    if has_kept {
         let keeper = SWITCHES.iter().find(|row| row.kind == SwitchKind::ClaudeCli).map(|row| row.host_id);
         if let Some(keeper) = keeper.filter(|id| !engines.contains(id)) {
             engines.push(keeper);
         }
     }
-    engines.into_iter().map(|engine_id| context_of(&seen, engine_id, &mut probe_of)).collect()
+    engines
 }
 
 /// What `context_in` and `contexts_in` read once for one project.
@@ -531,22 +540,11 @@ where
     P: FnMut(&str) -> Option<Measured>,
 {
     let view = project_look(places, project).await;
-    let mut engines: Vec<&str> = Vec::new();
     let in_project = |reg: &&Registration| {
         reg.tier != ScopeTier::Local || reg.server.project_root.as_deref() == Some(view.real_path.as_str())
     };
     let regs = view.seen.discovered.registrations.iter().filter(in_project).chain(view.repo.registrations.iter());
-    for reg in regs {
-        if host_by_id(reg.host_id).is_some() && !engines.contains(&reg.host_id) {
-            engines.push(reg.host_id);
-        }
-    }
-    if !view.seen.stashed.is_empty() {
-        let keeper = SWITCHES.iter().find(|row| row.kind == SwitchKind::ClaudeCli).map(|row| row.host_id);
-        if let Some(keeper) = keeper.filter(|id| !engines.contains(id)) {
-            engines.push(keeper);
-        }
-    }
+    let engines = engines_with_items(regs, !view.seen.stashed.is_empty());
     engines.into_iter().map(|engine_id| project_context_of(&view, engine_id, &mut probe_of)).collect()
 }
 
