@@ -249,3 +249,55 @@ Added 2026-11-28 after Task 5's review: approving can apply the switch and then 
 - `not_saved` after Approve: Hanger made the change but couldn't record it, so there's no Undo here. Switch it back from its own row.
 
 Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string in `proposalCopy.ts`.
+
+## P1 addendum 3 (track Q): a proposal Hanger can no longer describe
+
+Added 2026-11-28 after Task 6's review: an Undo whose original proposal Hanger has forgotten (deleted after a day, or unreadable) previews with no item and no target. It can't be applied. `/humanizer` pass applied.
+
+- Pill and band head, in place of the ask line: Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.
+- The count line (`{count} changes are waiting for you`) is used only when `count` is 2 or more.
+
+Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string in `proposalCopy.ts`.
+
+## P2, per-project overrides (track W): switching a server off in one repository
+
+Task 7 of `docs/plans/2026-11-28-slice2-per-project-plan.md`, decided by track W's controller under Karthik's standing order of 2026-11-28. It names what Tasks 8 and 9 render: the row action that the card layout round (`docs/plans/2026-11-28-card-layout-round.md`, row P2) puts on an MCP server's row in the repository view, and the five new read-only reasons. Every string had a `/humanizer` pass (sentence case, no em dashes, plain verbs). `{engine}` and `{server}` come from the backend, as in `src/utils/switchCopy.ts`; no engine name is typed.
+
+### Brief
+
+- **"Here", not "in this repo", on the button.** The action sits right-aligned beside the row's link state, so the label has to be short, and the row is already inside one repository's view: "here" can only mean that repository. The tooltip and the notices spell it out as "in this repository", the app's own noun (the UI says "repository", never "repo"; `ui-copy.md`).
+- **"Turn off", the app's verb.** Switch notices already read "{server} is off for {engine}"; the engines' own words differ ("Disabled for this project" in `claude mcp list`, "Blocked" in `gemini mcp list`, `enabled = false` in Codex), so the app keeps its one word and the notices add where.
+- **The reverse is "Turn on here", and it never claims more than it does.** It removes Hanger's own override; it never writes "on here" over a machine-wide off (plan, Decisions). Its tooltip says that.
+- **`repo_file_tracked` means "Hanger can't vouch for this file"**, not only "git tracks it": since Task 5 it also covers a settings file reached through a link, a project that is the home folder, no git, and a git that fails or times out. The line says the file isn't safe to change and names git as one cause.
+- **`needs_trust` sends the user to the engine**, because Hanger never writes trust (rule 4) and neither engine has a command for it.
+
+### The row action (repository view, MCP server row)
+
+- Button, on a server Hanger can switch here and that is on: **Turn off here**. Tooltip: **Switches {server} off for {engine} in this repository only. Other repositories aren't affected.**
+- State, on a server off in this repository: **Off here**.
+- Button, on a server Hanger turned off here: **Turn on here**. Tooltip: **Removes Hanger's change, so {server} is on for {engine} in this repository again.**
+- Notices (the per-project forms of `switchedLine`):
+  - off: **{server} is off for {engine} in this repository.**
+  - on: **{server} is on for {engine} in this repository.**
+  - undo_on: **{server} is back on for {engine} in this repository.**
+  - undo_off: **{server} is off for {engine} in this repository again.**
+- Failures reuse `failureLine` unchanged.
+
+### The five reasons (`READ_ONLY_LINES`)
+
+- `no_per_project_switch`: **Hanger has no confirmed way to switch {engine}'s servers off for one repository.** (Corrected in Task 8: the first draft's "a {engine} server" read "a Antigravity CLI server".)
+- `off_everywhere`: **{server} is off for {engine} everywhere, so there's nothing to turn off here.**
+- `not_opened_here_yet`: **{engine} hasn't been opened in this repository yet. Open {engine} here once, then try again.**
+- `needs_trust`: **{engine} doesn't trust this repository yet, so Hanger can't switch its servers here. Trust the folder in {engine} first.**
+- `repo_file_tracked`: **Hanger won't change this repository's settings file. Git tracks it, or Hanger couldn't confirm the file is safe to change.**
+
+### Calls made
+
+- **"Turn off here" over "Off in this repo".** Why: row width, and the app says "repository". Cost if wrong: two button strings.
+- **One line for every `repo_file_tracked` cause.** The backend sends one code, so the webview can't say which cause held; naming git alone would be false for a link or a failed check. Cost: less specific help.
+- **`not_opened_here_yet` asks the user to open the engine there.** True for Claude Code: Hanger writes into an existing `projects[<path>]` entry only, and Claude creates the entry when it is opened in that folder.
+- **The `.mcp.json` servers Claude has rejected** (`disabledMcpjsonServers`) keep the existing `per_project_comes_next` line; no new string.
+
+### Answers (Gate N, decided by track W under the standing order, 2026-11-28)
+
+Decided as drafted above. Cost if wrong: strings in `src/utils/switchCopy.ts` only; the backend codes don't change.
