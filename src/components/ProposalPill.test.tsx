@@ -45,4 +45,10 @@ describe("ProposalPill", () => {
     render(<ProposalPill pending={{ proposals: [P], count: 4 }} onReview={() => {}} reviewLabel="Review" />);
     expect(screen.getByText("4 changes are waiting for you")).toBeTruthy();
   });
+
+  it("says a read in Hanger's agent's words", () => {
+    const read: Preview = { ...P, asked_by: null, to: null, name: "figma", target: { kind: "read", tool: "reach", engine_id: null } };
+    render(<ProposalPill pending={{ proposals: [read], count: 1 }} onReview={() => {}} reviewLabel="Review" />);
+    expect(screen.getByText("Hanger's agent asks to read which engines reach figma")).toBeTruthy();
+  });
 });

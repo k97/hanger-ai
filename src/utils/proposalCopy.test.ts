@@ -264,3 +264,29 @@ describe("an add or remove proposal", () => {
     expect(changeCopy(server({ type: "withheld" })).line).toMatch(/hold more than the switch/);
   });
 });
+
+describe("a read the agent asks for", () => {
+  const read = (tool: "engine_context" | "reach", over: Partial<Preview> = {}): Preview => ({
+    ...server({ type: "nothing" }),
+    asked_by: null,
+    to: null,
+    name: tool === "reach" ? "figma" : "Engine X",
+    target: tool === "reach" ? { kind: "read", tool, engine_id: null } : { kind: "read", tool, engine_id: "x" },
+    ...over,
+  });
+  it("is asked by Hanger's agent, not by the client's name", () => {
+    expect(askLine(read("engine_context"))).toBe("Hanger's agent asks to read Engine X's MCP servers");
+    expect(askLine(read("reach", { asked_by: "Engine A" }))).toBe("Hanger's agent asks to read which engines reach figma");
+    expect(pillLine({ proposals: [read("reach")], count: 1 })).toBe("Hanger's agent asks to read which engines reach figma");
+  });
+  it("says Hanger changes nothing, in place of the write's already-that-way line", () => {
+    expect(changeCopy(read("reach")).line).toBe(
+      "Hanger changes nothing. Approving lets the agent read this for the rest of this run."
+    );
+    expect(changeCopy(server({ type: "nothing" })).line).toBe("It's already that way. Approving changes nothing.");
+  });
+  it("says what approving granted", () => {
+    expect(approvedLine(read("engine_context"))).toBe("Hanger's agent can read Engine X's MCP servers for the rest of this run.");
+    expect(approvedLine(read("reach"))).toBe("Hanger's agent can read which engines reach figma for the rest of this run.");
+  });
+});

@@ -19,7 +19,11 @@ export type PreviewTarget =
   | { kind: "server"; engine_id: string; engine_name: string; config_path: string }
   | { kind: "skill" }
   /** A preset load. `profile` is its name; both counts are the backend's. */
-  | { kind: "profile"; profile: string; change_count: number; skipped_count: number };
+  | { kind: "profile"; profile: string; change_count: number; skipped_count: number }
+  /** A read Hanger's agent asks for (`approve.rs` `PreviewTarget::Read`).
+   *  `engine_id` is set for `engine_context` only; `name` is the engine's or the asset's. */
+  | { kind: "read"; tool: "engine_context"; engine_id: string }
+  | { kind: "read"; tool: "reach"; engine_id: null };
 
 /** What approving would do, as Hanger states it. */
 export type Change =
