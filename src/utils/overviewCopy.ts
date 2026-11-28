@@ -85,7 +85,7 @@ export function skillsFigure(budget: SkillBudget | undefined): { value: string; 
 
 export const SKILLS_FIGURE_TITLE =
   "What Claude Code lists for your skills at the start of a session. Skill bodies load only when a skill is used.";
-export const SKILLS_OVER_CAP_NOTE = "Over Claude Code's listing limit, so it leaves some descriptions out.";
+export const SKILLS_OVER_CAP_NOTE = "Some descriptions are left out.";
 
 /* The Status rows (T19, docs/plans/2026-11-28-naming-round.md, "P7"). The
    engine's name is `EngineStatus.engine_name` from the backend, never typed

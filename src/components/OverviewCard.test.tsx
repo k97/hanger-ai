@@ -418,7 +418,7 @@ describe("OverviewCard · Skills figure", () => {
   });
   const skillsRow = () => document.querySelector('[data-kind="Skills"]') as HTMLElement;
   const value = () => skillsRow().querySelector('[data-cell="value"]')!.textContent;
-  const NOTE = "Over Claude Code's listing limit, so it leaves some descriptions out.";
+  const NOTE = "Some descriptions are left out.";
   const renderWith = (skillBudgets: SkillBudget[], selected = "claude-code") =>
     render(<OverviewCard {...props({ selectedEngineId: selected, engineFigures: figures(), skillBudgets })} />);
 
