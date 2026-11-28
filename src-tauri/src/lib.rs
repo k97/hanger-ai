@@ -733,9 +733,14 @@ async fn claude_cli_for(engine_id: &str) -> mcp::switch::ops::ClaudeCli {
     }
     let path_env = engine_status::resolve::search_path().await;
     mcp::switch::ops::ClaudeCli {
-        program: engine_status::resolve::resolve_in("claude", &path_env),
+        program: cli_program(engine_id, &path_env),
         path_env,
     }
+}
+
+/// The engine's CLI as P7's table names it, found on `path_env`.
+fn cli_program(engine_id: &str, path_env: &str) -> Option<std::path::PathBuf> {
+    engine_status::resolve::resolve_in(engine_status::clis::cli_for(engine_id)?.bin, path_env)
 }
 
 /// One engine's MCP servers: which are switched on, which Hanger can switch,
@@ -2926,5 +2931,22 @@ mod get_mcp_servers_tests {
             "local-tier server leaked into the global list: {:?}",
             names
         );
+    }
+}
+
+#[cfg(test)]
+mod cli_program_tests {
+    use super::cli_program;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn finds_the_table_command_on_the_path_and_only_for_a_listed_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("claude");
+        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.path().to_str().unwrap();
+        assert_eq!(cli_program("claude-code", path), Some(bin));
+        assert_eq!(cli_program("not-an-engine", path), None);
     }
 }
