@@ -1,13 +1,12 @@
-import { ClockIcon, ComputerDesktopIcon, GlobeAltIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
+import { ClockIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "discovery" | "review" | "recent" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
-  onSelectDiscovery: () => void;
   onSelectReview: () => void;
   onSelectRecent: () => void;
   /** Opens the search palette; ⌘K does the same. An action, not a place —
@@ -30,7 +29,7 @@ const railBtnActiveClass =
 /** Leftmost shell column: the sections, plus settings.
  *
  *  Needs review sits below a rule because it is a different kind of place —
- *  My machine and Discovery are where things are, Needs review is
+ *  My machine and the link map are where things are, Needs review is
  *  what is wrong with them, and Recent changes beneath it is what Hanger
  *  changed. Needs review's badge is the count of unresolved decisions. */
 export default function IconRail({
@@ -38,7 +37,6 @@ export default function IconRail({
   needsReviewCount,
   onSelectMachine,
   onSelectLinkMap,
-  onSelectDiscovery,
   onSelectReview,
   onSelectRecent,
   onOpenSearch,
@@ -97,17 +95,6 @@ export default function IconRail({
           className={active === "linkmap" ? railBtnActiveClass : railBtnClass}
         >
           <FolderSymlinkIcon size={16} aria-hidden="true" />
-        </button>
-      </Tooltip>
-
-      <Tooltip label="Discovery">
-        <button
-          aria-label="Discovery"
-          aria-current={active === "discovery" ? "true" : undefined}
-          onClick={onSelectDiscovery}
-          className={active === "discovery" ? railBtnActiveClass : railBtnClass}
-        >
-          <GlobeAltIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 

@@ -191,7 +191,7 @@ The scale is closed at five steps — 11 / 12 / 13 / 16 / 32
 `--fw-regular: 400`, `--fw-medium: 500` (`tokens.css:73-74`).
 
 The five sizes carry roles, not free choice — the inspector, the pane list,
-the sidebar family and Discovery were audited against the scale and each size
+the sidebar family were audited against the scale and each size
 given one job (`docs/v7-todo-content-typography/typography-audit.md`;
 rulings recorded in `src/__tests__/type-roles.test.ts:9`, 2026-08-27):
 
@@ -213,10 +213,10 @@ the utilities `leading-body`, `leading-caption`, `leading-code`,
 `src/__tests__/leading-tokens.test.ts` pins both the token values and their
 `@theme` registration.
 
-Section heads inside the inspector, Discovery's tiers, and the pane lists'
+Section heads inside the inspector and the pane lists'
 group heads are sentence case, not the former 11px uppercase
 eyebrow — `text-base-app font-medium text-ink-1` (`sectionHeadClass`,
-`typeRoles.ts:7`; used at `DiscoveryPane.tsx:256`; Karthik's ruling R1,
+`typeRoles.ts:7`; Karthik's ruling R1,
 2026-08-27). The pane lists' group heads take the 12px secondary role,
 `text-small font-medium text-ink-3` (`GroupHead.tsx`); the column headers
 that carried it went with Task 4 of `docs/plans/2026-11-26-global-list.md`. `src/__tests__/type-roles.test.ts` enforces
@@ -284,7 +284,7 @@ Card surfaces on content panes — the summary strip, list/table containers,
 empty-state placeholders, the link map canvas — carry no fill: the `--line`
 border and radius draw the edge alone (Karthik's ruling, 2026-08-15; e.g.
 `ProfilePane.tsx`, `NeedsReviewPane.tsx`,
-`DiscoveryPane.tsx`, `LinkMapPane.tsx`). Sticky table headers are `bg-page`
+`LinkMapPane.tsx`). Sticky table headers are `bg-page`
 so rows scrolling beneath stay hidden. `--plane` remains the fill of the
 shell's left column (rail + source list), of control chrome (the filter
 field), and of inline code and pathline chips — those are not page cards.
@@ -622,9 +622,7 @@ on the selected plate while arrows move and select, Home and End jumping to the
 ends. That is the model the kind tabs use (Base UI's Tabs, `ui/tabs.tsx`), with the role
 changed because these plates are interleaved with the route labels that give
 them meaning and a tablist should own only tabs. Deliberately not
-`aria-pressed`, which is for a binary toggle — both of its uses in `src/` are
-(`FavouriteHeart.tsx:39`, `AssetDetail.tsx`, the source-view switch) — and
-which on thirteen exclusive plates would announce one "pressed" and twelve
+`aria-pressed`, which is for a binary toggle, and which on thirteen exclusive plates would announce one "pressed" and twelve
 "not pressed" without ever saying they are one choice.
 
 A reached engine can sit behind the chip when more than three reach one asset;
@@ -656,12 +654,16 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "discovery" | "review" | "recent" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
-`onSelectDiscovery`, `onSelectReview`, `onSelectRecent`, `onSelectDesign?`,
+`onSelectReview`, `onSelectRecent`, `onSelectDesign?`,
 `onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
-what is wrong, Recent changes is what Hanger changed. Engines had an entry after Discovery for one day; it left
+what is wrong, Recent changes is what Hanger changed. Discovery, which sat
+beside the link map, was removed whole in the same round (its pane, sidebar,
+directory list, icons and favourites), and a stored `selected_sidebar_item` of
+`discovery` opens My machine, written back as `profile`. Engines had an entry
+after the link map for one day; it left
 the rail to become a tab in Global (D1 of
 `docs/plans/2026-11-25-ia-engines-into-global.md`), and a stored
 `selected_sidebar_item` of `engines` migrates on load to `global:Engines`.
@@ -687,11 +689,6 @@ drift apart on sizing (`:18-21`).
 own Search row above Scope.
 
 **`ReviewSidebar`** (`ReviewSidebar.tsx:4`) — the review view's second column.
-
-**`DiscoverySidebar`** (`DiscoverySidebar.tsx`) — Discovery's second column:
-one row per catalogue kind from `kindCounts`, under a "Categories" eyebrow.
-The pane is a controlled consumer of `kind` (ruled 2026-08-15, reversing the
-earlier no-second-column decision).
 
 **`DesignSystemSidebar`** (`DesignSystemSidebar.tsx`) — the Design system
 page's table of contents: one row per `DESIGN_SECTIONS` entry
@@ -1115,10 +1112,6 @@ open; `Needs review →` used to route to a Needs review pane that answered
 "Nothing needs a decision". `Show in list` is withheld whenever any issue is
 a duplicate, because the `needs-review` filter is broken-or-drifted only and
 would filter that line straight back out (`:40`).
-
-**`DiscoveryPane`** (`DiscoveryPane.tsx`) — `kind?`. Renders
-from static data in `src/data/directories.ts`; the kind facet is owned by
-`DiscoverySidebar`.
 
 **`DesignSystemPane`** (`DesignSystemPane.tsx`) — `section` only. The page
 described in §9.
@@ -2499,8 +2492,8 @@ below).
 **`SwitchNotice`** (`SwitchNotice.tsx`) — `notice`, `onUndo`, `onDismiss`, `waiting?`:
 the line after an MCP server is switched off or on, fed by `useMcpSwitch`
 (`src/hooks/useMcpSwitch.ts`), which takes every word from `switchCopy`. It
-is Discovery's toast pill (`DiscoveryPane.tsx`, the `toast` block: `bg-fill
-text-on-fill font-flex text-small rounded-pill animate-rise`) with two
+is a toast pill (`bg-fill text-on-fill font-flex text-small rounded-pill
+animate-rise`; it was Discovery's, until Discovery was removed) with two
 controls in it: **Undo**, a text button in the fill's own ink, underlined on
 hover and disabled while its request runs, shown only when the notice is
 `undoable`; and a dismiss button (`XMarkIcon` 14, `aria-label="Dismiss"`, the
@@ -2591,7 +2584,7 @@ written `App.tsx:1177`). The body is `flex-1 flex min-h-0` (`App.tsx:1336`).
 
 The second column is view-dependent, and the branch order is the map first:
 the **link map** renders none, `design` renders `DesignSystemSidebar` behind
-a `Suspense`, Discovery renders `DiscoverySidebar`, review renders
+a `Suspense`, review renders
 `ReviewSidebar`, and everything else — Global on every tab, Engines
 included — renders
 `Sidebar`
@@ -2678,11 +2671,11 @@ when the inspector renders; expanded over a collapsed source list its sheet
 carries both. What the curve looks like against the window edge is a
 screenshot claim.
 
-**Every screen carries the corner.** My machine, the link map, Discovery,
+**Every screen carries the corner.** My machine, the link map,
 Needs review and the Design system page all open on the same sheet, and the
 corner is part of the shell, not of any pane: a pane must not paint its own
 full-bleed `--page` ground, because that squares the curve off from inside
-(`NeedsReviewPane`, `DiscoveryPane`, `LinkMapPane` and `DesignSystemPane`
+(`NeedsReviewPane`, the removed Discovery pane, `LinkMapPane` and `DesignSystemPane`
 did until 2026-08-28; the sheet is the ground now). The same holds for the
 inspector column when it leads — expanded over a collapsed source list —
 so `Flyout` and `ReviewInspector` paint no ground either (they did, and the
@@ -2762,7 +2755,7 @@ inset beside it. Needs review always opened at `mx-[18px] mt-[18px]`
 (`NeedsReviewPane.tsx:95`) and read as consistent; Global at 14 top / 18
 left and the map at ~8 / 18 did not (Karthik, 2026-08-28, annotated
 frames). So every screen now opens at 18: `ProfilePane` and `RepoPane` at
-`pt-[18px]` (`ProfilePane.tsx:987`, `RepoPane.tsx:529`), Discovery and the
+`pt-[18px]` (`ProfilePane.tsx:987`, `RepoPane.tsx:529`), the
 Design system page's prose headers at `pt-[18px]` (were `pt-5`), and the
 link map's canvas at `px-[18px] pt-[18px]` (was `pt-2.5`, `LinkMapPane.tsx:423`). `src/__tests__/shell_first_gap.test.tsx`
 and the `trackBox.className` strings in both pane integration tests pin the
@@ -2881,15 +2874,6 @@ not by asset category — styled by `chipBaseClass` /
 it until Task 7 deleted them), unrelated to the class strings
 `CategoryFilterCards` dropped (above); the kind tabs were never a
 candidate for this row.
-
-**`DiscoveryPane` has neither a strip nor a chip row.** Its category facet
-moved into `DiscoverySidebar`'s second column before this phase (Karthik's
-ruling, 2026-08-15, §5, Shell), so there is nothing here for a track to
-replace. It opens with a plain `<header>` (`:213-225`) straight into the
-list plane, `flex-1 min-h-0 overflow-y-auto mx-[18px] mt-3.5 p-1.5 border
-border-line rounded-tl-plane rounded-tr-plane` (`:229`), then a foot at
-`:279` — `h-8` (32px), not the other three panes' `h-[30px]`, an
-unremarked 2px difference from the pattern above.
 
 The uppercase eyebrow is gone from the migrated surfaces — `ProfilePane`'s
 group headers now render `groupLabelClass`, sentence case, body size
@@ -3130,8 +3114,8 @@ query actually matched.
 **The palette searches asset content and stops there.** `index_inventory`
 writes only `skill`/`rule`/`subagent`/`server` rows (`search.rs:89-117`) and
 `index_probe_tools` only `mcp_tool` rows (`:149-198`) into `asset_search`;
-Needs review's issues and Discovery's directories have no writer into that
-table and no `SearchKind` of their own, so neither surfaces in a palette
+Needs review's issues have no writer into that
+table and no `SearchKind` of their own, so they do not surface in a palette
 query.
 
 **Matching is prefix and stem, not fuzzy.** `fts_query` quotes each term and
@@ -3239,15 +3223,14 @@ cannot know at build time whether it will be handed the handler; it never
 is.
 
 **Known gaps, recorded rather than fixed here.** The pill pair and the cap
-button are hoisted class strings in `DiscoveryPane.tsx` and `App.tsx`, not
-shared exports; the page repeats them with a caption saying so. The cap no
+button are class strings kept on the page and in `App.tsx`, not
+shared exports (the pill pair's other copy went with Discovery); the page repeats them with a caption saying so. The cap no
 longer carries a search field — it moved to `SearchPalette`, which now has
 its own specimen. Panes, modals, the map canvas and the inspector *panels*
 (`AssetDetail`, `McpServerDetail`, `ReviewInspector`) are not on the page —
 they need real inventory or graph data; the inspector *cap* is, because it
 takes a category, a place string and callbacks and nothing else. `IconRail`
 itself is not rendered as a specimen: it would put a second navigation
-landmark, with duplicate control names, on the page. `FavouriteHeart` and
-`MarkdownDoc` predate the page, take only props, and are still owed a
+landmark, with duplicate control names, on the page. `MarkdownDoc` predates the page, takes only props, and is still owed a
 specimen; the coverage test's allowlist says so rather than hiding it. The
 allowlist in that test is the full, reasoned list.

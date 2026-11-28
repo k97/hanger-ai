@@ -4,9 +4,8 @@ import { XMarkIcon } from "./icons";
 
 /**
  * The line after a switch: what happened, Undo while there is a receipt to
- * take back, and a way to put it away. It follows Discovery's toast (a black
- * pill that rises in) but does not time out, because it carries Undo; a new
- * switch replaces it.
+ * take back, and a way to put it away. A black pill that rises in; it does
+ * not time out, because it carries Undo, and a new switch replaces it.
  *
  * The words come from `useMcpSwitch`, which takes them from `switchCopy`.
  */
