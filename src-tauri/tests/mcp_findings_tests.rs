@@ -215,6 +215,12 @@ fn unpinned_cases() {
         ("npx", vec!["-y", "--package", "pkg@1.2.3", "bin"], None),
         ("npx", vec!["-y", "-p", "pkg", "bin"], u.clone()),
         ("pnpm", vec!["-C", "dir", "dlx", "pkg@1.0.0"], None),
+        ("npx", vec!["--package=pkg@1.2.3", "bin"], None),
+        ("npx", vec!["--package=pkg", "bin@1.0.0"], u.clone()),
+        ("uvx", vec!["--with", "dep", "pkg==1.0.0"], None),
+        ("pnpm", vec!["-C", "dir", "dlx", "pkg"], u.clone()),
+        ("npx", vec!["--registry=https://r.example", "pkg"], u.clone()),
+        ("npx", vec!["--registry=https://r.example", "pkg@1.2.3"], None),
         ("C:\\x\\npx.cmd", vec!["-y", "pkg"], u.clone()),
     ];
     for (c, a, want) in cases {
