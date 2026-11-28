@@ -132,18 +132,111 @@ async fn the_child_gets_only_the_envs_passed() {
     }
 }
 
-#[tokio::test]
-async fn dropping_the_run_kills_the_child() {
-    let tmp = tempfile::tempdir().unwrap();
-    let pid_file = tmp.path().join("pid");
-    let p = script(tmp.path(), "fake", &format!("echo $$ > '{}'\necho up\nexec /bin/sleep 30", pid_file.display()));
-    let run = run_streaming(&p, &[], None, &[], tmp.path(), LONG, CancelToken::new(), |_| {});
-    // The future is dropped when the timeout fires, as an app exit would drop it.
-    let _ = tokio::time::timeout(Duration::from_millis(800), run).await;
-    let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+async fn read_pid(path: &Path) -> i32 {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Ok(t) = std::fs::read_to_string(path) {
+            if let Ok(pid) = t.trim().parse() {
+                return pid;
+            }
+        }
+        assert!(Instant::now() < deadline, "pid file never filled");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn gone(pid: i32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(2);
     while is_alive(pid) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(!is_alive(pid), "the child outlived the dropped run");
+    !is_alive(pid)
+}
+
+#[tokio::test]
+async fn dropping_the_run_kills_the_child_and_its_group() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pid_file = tmp.path().join("pid");
+    let gpid_file = tmp.path().join("gpid");
+    let p = script(
+        tmp.path(),
+        "fake",
+        &format!(
+            "/bin/sleep 30 &\necho $! > '{g}.tmp'\nmv '{g}.tmp' '{g}'\necho $$ > '{p}.tmp'\nmv '{p}.tmp' '{p}'\nwhile :; do /bin/sleep 0.1; done",
+            g = gpid_file.display(),
+            p = pid_file.display()
+        ),
+    );
+    let run = run_streaming(&p, &[], None, &[], tmp.path(), LONG, CancelToken::new(), |_| {});
+    // The future is dropped when the timeout fires, as an app exit would drop it.
+    let _ = tokio::time::timeout(Duration::from_millis(800), run).await;
+    let pid = read_pid(&pid_file).await;
+    let gpid = read_pid(&gpid_file).await;
+    assert!(gone(pid).await, "the child outlived the dropped run");
+    assert!(gone(gpid).await, "the grandchild outlived the dropped run");
+}
+
+#[tokio::test]
+async fn cancel_kills_the_whole_group() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gpid_file = tmp.path().join("gpid");
+    let p = script(
+        tmp.path(),
+        "fake",
+        &format!(
+            "/bin/sleep 30 &\necho $! > '{g}'\ntrap '' INT\necho ready\nwhile :; do /bin/sleep 0.1; done",
+            g = gpid_file.display()
+        ),
+    );
+    let cancel = CancelToken::new();
+    let trigger = cancel.clone();
+    let ended = run_streaming(&p, &[], None, &[], tmp.path(), LONG, cancel, |l| {
+        if l == "ready" {
+            trigger.cancel();
+        }
+    })
+    .await;
+    assert_eq!(ended, Ended::Cancelled);
+    let gpid = read_pid(&gpid_file).await;
+    assert!(gone(gpid).await, "the grandchild outlived the run");
+}
+
+#[tokio::test]
+async fn the_tail_printed_after_sigint_is_delivered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = script(tmp.path(), "fake", "trap 'echo bye; exit 0' INT\necho ready\n/bin/sleep 30 &\nwait");
+    let cancel = CancelToken::new();
+    let trigger = cancel.clone();
+    let mut lines = Vec::new();
+    let ended = run_streaming(&p, &[], None, &[], tmp.path(), LONG, cancel, |l| {
+        lines.push(l.to_string());
+        if l == "ready" {
+            trigger.cancel();
+        }
+    })
+    .await;
+    assert_eq!(ended, Ended::Cancelled);
+    assert_eq!(lines, ["ready", "bye"]);
+}
+
+#[tokio::test]
+async fn a_clean_exit_with_a_grandchild_holding_the_pipe_is_exited() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gpid_file = tmp.path().join("gpid");
+    let p = script(tmp.path(), "fake", &format!("/bin/sleep 30 &\necho $! > '{}'\necho hi", gpid_file.display()));
+    let started = Instant::now();
+    let (lines, ended) = collect(&p, None, &[], tmp.path()).await;
+    assert_eq!(ended, Ended::Exited { code: Some(0) });
+    assert_eq!(lines, ["hi"]);
+    assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+    let gpid = read_pid(&gpid_file).await;
+    assert!(gone(gpid).await, "the leftover group member survived");
+}
+
+#[tokio::test]
+async fn a_missing_absolute_program_is_not_started() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ended =
+        run_streaming(&tmp.path().join("nope"), &[], None, &[], tmp.path(), LONG, CancelToken::new(), |_| {}).await;
+    assert_eq!(ended, Ended::NotStarted);
 }
