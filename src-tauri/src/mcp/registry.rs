@@ -37,7 +37,38 @@ pub struct EntryRow {
 /// A host with no row is not written to: Hanger shows its servers and offers
 /// no add, copy or remove. A row lands with its live check, and raises the
 /// floor in `src/__tests__/brand-coverage.test.ts` in the same commit.
-pub const ENTRY_WRITES: &[EntryRow] = &[];
+/// Each bool is true only where that engine's live check showed it; the
+/// evidence lives in the gitignored `docs/evidence`.
+pub const ENTRY_WRITES: &[EntryRow] = &[
+    EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "claude 2.1.332, 2026-11-28" },
+    EntryRow {
+        host_id: "codex",
+        tier: ScopeTier::Global,
+        file: Some(".codex/config.toml"),
+        env_refs: true,
+        header_refs: true,
+        urls: true,
+        confirmed: "codex-cli 0.172.0, 2026-11-28",
+    },
+    EntryRow {
+        host_id: "gemini",
+        tier: ScopeTier::Global,
+        file: Some(".gemini/settings.json"),
+        env_refs: false,
+        header_refs: false,
+        urls: false,
+        confirmed: "gemini 0.56.0, 2026-11-28; env_refs unproven (untrusted folder, server not started)",
+    },
+    EntryRow {
+        host_id: "antigravity",
+        tier: ScopeTier::Global,
+        file: Some(".gemini/config/mcp_config.json"),
+        env_refs: false,
+        header_refs: false,
+        urls: false,
+        confirmed: "agy 1.5.18, 2026-11-28; env_refs unproven (mcp list does not start servers)",
+    },
+];
 
 /// The row that writes `host_id`'s entries at `tier`, or `None`.
 pub fn entry_write_for(host_id: &str, tier: ScopeTier) -> Option<&'static EntryRow> {

@@ -5403,9 +5403,8 @@ async fn a_remove_that_leaves_a_different_entry_keeps_its_receipt_and_record() {
 // Adding, removing and copying a server: `ops::add_for`, `remove_for`,
 // `copy_for`, behind `registry::ENTRY_WRITES`.
 //
-// `ENTRY_WRITES` is empty until an engine's live check lands its row, so every
-// test but the refusal of a real engine goes through the `_with` twins and a
-// row of its own, against a temp home. The only `claude` is the fake above.
+// Most tests go through the `_with` twins and a row of their own, so the
+// real table can grow without moving them, against a temp home. The only `claude` is the fake above.
 // ---------------------------------------------------------------------------
 
 mod entry_writes {
@@ -5503,10 +5502,26 @@ mod entry_writes {
         let file = m.home().join(".codex/config.toml");
         let before = fs::read(&file).unwrap();
 
-        let result = ops::add_for(&m.places(), &no_cli(), "codex", plain(), |_| None).await;
-
+        // An empty table through the seam, and a real host the table has no row for.
+        let result = add(&[], &m, "codex", plain()).await;
+        assert_eq!(failure(result), SwitchFailure::NoEntryWrite);
+        let result = ops::add_for(&m.places(), &no_cli(), "cursor", plain(), |_| None).await;
         assert_eq!(failure(result), SwitchFailure::NoEntryWrite);
         assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn add_for_on_gemini_refuses_an_env_ref_its_row_has_not_confirmed() {
+        let m = machine(&[(".gemini/settings.json", "{}\n")]);
+        let file = m.home().join(".gemini/settings.json");
+        let before = fs::read(&file).unwrap();
+
+        let refused = ops::add_for(&m.places(), &no_cli(), "gemini", weather(vec![token_ref()], &["serve"]), |_| None).await;
+        assert_eq!(failure(refused), SwitchFailure::RefsUnconfirmed);
+        assert_eq!(fs::read(&file).unwrap(), before);
+
+        ops::add_for(&m.places(), &no_cli(), "gemini", plain(), |_| None).await.expect("a server with no env ref is accepted");
+        assert!(read(&file).contains("weather"));
     }
 
     #[tokio::test]
@@ -5682,10 +5697,11 @@ mod entry_writes {
 fn an_engine_context_says_whether_hanger_can_add_servers_to_it() {
     use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
     let places = machine(&[]).places();
-    // ENTRY_WRITES is empty today, so no engine can take an add.
+    // Every engine the table names has a row (even one whose bools are false); a host without one has none.
     for engine in ["claude-code", "codex", "gemini", "antigravity"] {
-        assert!(!ops::context_for(&places, engine, |_| None).can_add_servers, "{engine}");
+        assert!(ops::context_for(&places, engine, |_| None).can_add_servers, "{engine}");
     }
+    assert!(!ops::context_for(&places, "cursor", |_| None).can_add_servers);
     // A row at the tier Hanger writes: Claude Code's at user scope, the rest at global.
     let row = |host_id, tier| EntryRow { host_id, tier, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "test" };
     let rows = [row("claude-code", ScopeTier::User), row("codex", ScopeTier::Global)];
