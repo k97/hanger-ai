@@ -51,8 +51,9 @@ static VALUE_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     .collect()
 });
 
+// `userinfo` is the key `launch_pairs` gives a URL's `user:pass`; it is sensitive by name.
 static SENSITIVE_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(TOKEN|SECRET|PASSWORD|API[-_]?KEY)").expect("static pattern"));
+    LazyLock::new(|| Regex::new(r"(?i)(TOKEN|SECRET|PASSWORD|API[-_]?KEY|^userinfo$)").expect("static pattern"));
 
 static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [

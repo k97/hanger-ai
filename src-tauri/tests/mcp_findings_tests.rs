@@ -127,3 +127,15 @@ fn a_finding_never_holds_the_value() {
     assert_eq!(v["check"], "plaintext_secret");
     let _: ConfigFinding = serde_json::from_str(&s).unwrap();
 }
+
+#[test]
+fn a_url_password_is_found() {
+    let pw = format!("hunter{}", "2x");
+    let url = format!("https://u:{pw}@x.example/mcp");
+    let f = secret_findings(launch_pairs(&[], Some(&url)).iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    assert_eq!(
+        f,
+        vec![ConfigFinding { check: Check::PlaintextSecret, key: "userinfo".into(), pattern: "sensitive-key-value".into() }]
+    );
+    assert!(!serde_json::to_string(&f).unwrap().contains(&pw));
+}
