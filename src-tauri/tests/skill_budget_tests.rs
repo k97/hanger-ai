@@ -123,7 +123,7 @@ fn a_list_valued_flag_does_not_fail_the_scan() {
 mod budget {
     use std::fs;
     use std::os::unix::fs as unix_fs;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use tauri_app_lib::preferences::PreferencesStore;
     use tauri_app_lib::skill_budget::claude_budget;
 
@@ -248,7 +248,29 @@ mod budget {
     fn unparseable_settings_give_no_figure() {
         let f = fx("hanger_budget_bad", Some("{nope"));
         skill(&f, "a", "bcd", None);
-        assert_eq!(run(&f).estimated_tokens, None);
-        let _ = Path::new("");
+        let b = run(&f);
+        assert_eq!(b.estimated_tokens, None);
+        assert!(!b.at_most);
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_gives_no_figure() {
+        let f = fx("hanger_budget_dir", None);
+        fs::create_dir(&f.settings).unwrap(); // exists, cannot be read as a file
+        skill(&f, "a", "bcd", None);
+        let b = run(&f);
+        assert_eq!(b.estimated_tokens, None);
+        assert!(!b.at_most);
+    }
+
+    #[test]
+    fn the_200k_window_caps_lower_than_a_1m_one() {
+        // 200,000 x 0.0001 x 3 = 60 characters; a 1M window would allow 300.
+        let s = r#"{"model":"claude-haiku-4-5","skillListingBudgetFraction":0.0001}"#;
+        let f = fx("hanger_budget_200k", Some(s));
+        skill(&f, "a", &"x".repeat(100), None); // about 106 bytes, between 60 and 300
+        let b = run(&f);
+        assert_eq!(b.estimated_tokens, Some(60 / 4));
+        assert!(b.over_cap && !b.at_most);
     }
 }

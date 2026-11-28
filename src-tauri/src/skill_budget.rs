@@ -143,7 +143,8 @@ pub struct SkillBudget {
 /// canonical path of `<abs_path>/SKILL.md`. A SKILL.md that cannot be read or
 /// whose frontmatter does not parse is left out of the sum and of
 /// `skills_counted`. A settings file that is absent means defaults and an
-/// unknown model; one that exists but does not parse gives `None`.
+/// unknown model (`at_most`); one that exists but cannot be read or does not
+/// parse gives no figure (`estimated_tokens: None`, `at_most: false`).
 // shortcut: user settings only; project, local and managed settings also set skillOverrides; upgrade when the card gains a per-project view.
 pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Path) -> SkillBudget {
     let mut budget = SkillBudget {
@@ -151,7 +152,7 @@ pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Pat
         skills_counted: 0,
         estimated_tokens: None,
         over_cap: false,
-        at_most: true,
+        at_most: false,
     };
     let (settings, model) = match std::fs::read_to_string(settings_path) {
         Ok(text) => {
@@ -161,10 +162,10 @@ pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Pat
                 .and_then(|v| v.get("model")?.as_str().map(String::from));
             (s, model)
         }
-        Err(_) => (
-            ListingSettings { overrides: HashMap::new(), max_desc_chars: 1536, budget_fraction: 0.01 },
-            None,
-        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            (ListingSettings { overrides: HashMap::new(), max_desc_chars: 1536, budget_fraction: 0.01 }, None)
+        }
+        Err(_) => return budget,
     };
     let Ok(annotations) = crate::annotations::asset_annotations_on(conn) else { return budget };
     let Ok(mut stmt) = conn.prepare("SELECT abs_path FROM assets WHERE category = 'skill'") else {
@@ -205,11 +206,13 @@ pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Pat
     let counted = match window {
         Some(w) => {
             let cap = (settings.budget_fraction * w as f64 * CHARS_PER_TOKEN_CAP).round() as u64;
-            budget.at_most = false;
             budget.over_cap = total > cap;
             total.min(cap)
         }
-        None => total,
+        None => {
+            budget.at_most = true;
+            total
+        }
     };
     budget.estimated_tokens = Some(counted / 4);
     budget
