@@ -207,7 +207,8 @@ fn opencode_arrays() {
 
 #[test]
 fn signed_out_output_is_read_whatever_the_exit_status() {
-    // parse_auth takes stdout only: a failed exit still prints "Not logged in".
+    // parse_auth reads whatever text it is given (stdout, or stderr when stdout is blank, per
+    // auth_text): a failed exit still prints "Not logged in".
     assert_eq!(parse_auth(AuthProbe::CodexText, Some("Not logged in")), AuthState::SignedOut);
 }
 

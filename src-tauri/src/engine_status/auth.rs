@@ -1,7 +1,8 @@
 //! Sign-in state, read only from what an engine's own status command prints.
 //!
-//! The raw stdout is parsed and dropped: it is never stored, logged or put in
-//! an error, because it can carry an email, an org name or part of a key.
+//! The raw output (stdout, or stderr when stdout is blank) is parsed and
+//! dropped: it is never stored, logged or put in an error, because it can
+//! carry an email, an org name or part of a key.
 //! Only a coarse state and a short method token survive.
 
 use super::clis::AuthProbe;
