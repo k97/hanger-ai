@@ -151,8 +151,8 @@ export function useGhSkills({
             });
             return;
           }
-          // No earlier version means the receipt holds no way back.
-          const undoable = reply.receipt_id !== null && reply.previous_version !== null;
+          // The backend says whether the receipt holds a way back.
+          const undoable = reply.undoable && reply.receipt_id !== null;
           setNotice({
             kind: "done",
             line: undoable ? ghUpdatedLine(reply.name) : ghUpdatedNoUndoLine(reply.name),

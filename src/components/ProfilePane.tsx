@@ -1408,6 +1408,11 @@ export default function ProfilePane({
         onToggleHidden={onToggleOverviewHidden}
       />
 
+      {/* With no Skills rows the group below is not drawn, and a machine with
+          none is the one that most needs to find a skill, so the finder
+          stands here, above whatever the list says. */}
+      {showSkills && sortedSkills.length === 0 && ghFinder && <div className="px-2.5 pt-1.5">{ghFinder}</div>}
+
       {pendingState ? (
         /* Pending: no claim either way. Live root-by-root progress already
            lives in the foot line's ScanStatusIndicator, so this plane only

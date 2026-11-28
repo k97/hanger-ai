@@ -63,6 +63,8 @@ export interface GhUpdated {
   changed: boolean;
   previous_version: string | null;
   receipt_id: string | null;
+  /** The receipt has a reverse to run; `false` for a source gh can't reinstall from. */
+  undoable: boolean;
 }
 
 export interface UndoReply {

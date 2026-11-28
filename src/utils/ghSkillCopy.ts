@@ -47,5 +47,5 @@ export const ghUpToDateLine = (name: string) => `${name} is already up to date.`
 export const ghUpdatedNoUndoLine = (name: string) => `Updated ${name}. This update can't be undone.`;
 export const ghPinnedLine = (name: string) => `${name} is pinned to one version, so gh won't update it.`;
 export const ghNoSourceLine = (name: string) => `gh doesn't know where ${name} came from, so it can't update it.`;
-// Not in the ruled copy: the line after an Undo of an update. Plain until ruled.
-export const ghUpdateUndoneLine = (name: string) => `Undid the update to ${name}.`;
+// Ruled by the controller after review: the line after an Undo of an update.
+export const ghUpdateUndoneLine = (name: string) => `${name} is back to its earlier version.`;
