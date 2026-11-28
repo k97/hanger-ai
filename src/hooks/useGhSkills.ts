@@ -18,8 +18,6 @@ import {
   ghPinnedLine,
   ghUndoTip,
   ghUpToDateLine,
-  ghUpdateUndoneLine,
-  ghUpdatedLine,
   ghUpdatedNoUndoLine,
 } from "../utils/ghSkillCopy";
 import { skillSwitchedLine } from "../utils/switchCopy";
@@ -35,9 +33,6 @@ import { skillSwitchedLine } from "../utils/switchCopy";
 
 /** Every notice here carries this receipt owner; Undo is honoured only here. */
 const GH = "gh";
-
-/** What the last write was, so its Undo can say what it took back. */
-type Last = { kind: "install" | "update"; name: string };
 
 export interface GhSkillsApi {
   /** `null` until `get_gh_skills` answers, and when it errs. */
@@ -71,7 +66,8 @@ export function useGhSkills({
   const [notice, setNotice] = useState<SwitchNoticeState | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const lastRef = useRef<Last | null>(null);
+  // The last install, so its Undo can name the skill.
+  const lastRef = useRef<string | null>(null);
   const skillsRef = useRef<GhSkill[]>([]);
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
@@ -115,7 +111,7 @@ export function useGhSkills({
       write(
         async () => {
           const reply = await invoke<GhInstalled>("install_gh_skill", { repo, skill });
-          lastRef.current = { kind: "install", name: reply.name };
+          lastRef.current = reply.name;
           const undoable = reply.read_only === null && reply.receipt_id !== null;
           setNotice({
             kind: "done",
@@ -138,7 +134,6 @@ export function useGhSkills({
       write(
         async () => {
           const reply = await invoke<GhUpdated>("update_gh_skill", { name });
-          lastRef.current = { kind: "update", name: reply.name };
           // Nothing changed: nothing to say beyond that, undo or rescan.
           if (!reply.changed) {
             setNotice({
@@ -151,14 +146,13 @@ export function useGhSkills({
             });
             return;
           }
-          // The backend says whether the receipt holds a way back.
-          const undoable = reply.undoable && reply.receipt_id !== null;
+          // An update's receipt has no reverse: it is listed in Recent changes, never undone.
           setNotice({
             kind: "done",
-            line: undoable ? ghUpdatedLine(reply.name) : ghUpdatedNoUndoLine(reply.name),
+            line: ghUpdatedNoUndoLine(reply.name),
             receiptEngineId: GH,
-            receiptId: undoable ? reply.receipt_id : null,
-            undoable,
+            receiptId: null,
+            undoable: false,
             pending: false,
           });
           onChangedRef.current();
@@ -177,18 +171,14 @@ export function useGhSkills({
 
   const undo = useCallback(
     (receiptId: string) => {
-      const last = lastRef.current;
-      const name = last?.name ?? "";
+      const name = lastRef.current ?? "";
       return write(
         async () => {
           setNotice((n) => (n && n.kind === "done" ? { ...n, pending: true } : n));
           await invoke<UndoReply>("undo_vendor_change", { receiptId });
           setNotice({
             kind: "done",
-            line:
-              last?.kind === "update"
-                ? ghUpdateUndoneLine(name)
-                : `${skillSwitchedLine("off", name, 0)} Hanger keeps the skill.`,
+            line: `${skillSwitchedLine("off", name, 0)} Hanger keeps the skill.`,
             receiptEngineId: GH,
             receiptId: null,
             undoable: false,

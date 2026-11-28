@@ -648,7 +648,7 @@ Installs one skill into the global store (`~/.agents/skills`) with `gh skill ins
 
 ## 29. update_gh_skill
 
-Updates one store skill with `gh skill update`, limited to the store. Keeps a receipt whose reverse reinstalls the previous version.
+Updates one store skill with `gh skill update`, limited to the store. Keeps a receipt with no reverse, so the update has no Undo.
 
 - **Command Name:** `update_gh_skill`
 - **Arguments:**

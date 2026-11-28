@@ -8,8 +8,6 @@ import {
   LOCAL_SKILL,
   UNCHANGED,
   UPDATED,
-  UPDATED_LOCAL_SOURCE,
-  UPDATED_NO_VERSION,
   skillsOf,
 } from "../__tests__/ghSkillFixtures";
 
@@ -143,7 +141,7 @@ describe("useGhSkills", () => {
     expect(result.current.notice?.line).not.toMatch(/secret|spawn|Error/);
   });
 
-  it("update: a changed update has no Undo, unchanged says so, no version has no Undo", async () => {
+  it("update: a changed update has no Undo, unchanged says so", async () => {
     backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL]) }, update_gh_skill: { ok: UPDATED } });
     const { result, onChanged } = mount();
     await act(async () => {
@@ -160,35 +158,6 @@ describe("useGhSkills", () => {
     expect(result.current.notice).toMatchObject({ line: "h1-sample is already up to date.", undoable: false });
     // Nothing changed, so nothing to rescan.
     expect(onChanged).toHaveBeenCalledTimes(1);
-
-    backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL]) }, update_gh_skill: { ok: UPDATED_NO_VERSION } });
-    await act(async () => {
-      await result.current.update("h1-sample");
-    });
-    expect(result.current.notice).toMatchObject({ line: "Updated h1-sample. This update can't be undone.", undoable: false });
-
-    // A receipt and a version, but the reply says there is no way back: no Undo.
-    backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL]) }, update_gh_skill: { ok: UPDATED_LOCAL_SOURCE } });
-    await act(async () => {
-      await result.current.update("h1-sample");
-    });
-    expect(result.current.notice).toMatchObject({ line: "Updated h1-sample. This update can't be undone.", undoable: false });
-  });
-
-  it("Undo of an update says the skill is back to its earlier version", async () => {
-    backend({
-      get_gh_skills: { ok: skillsOf([LOCAL_SKILL]) },
-      update_gh_skill: { ok: UPDATED },
-      undo_vendor_change: { ok: { receipt_id: null } },
-    });
-    const { result } = mount();
-    await act(async () => {
-      await result.current.update("h1-sample");
-    });
-    await act(async () => {
-      await result.current.undo(UPDATED.receipt_id!);
-    });
-    expect(result.current.notice).toMatchObject({ line: "h1-sample is back to its earlier version.", undoable: false });
   });
 
   it("an update refused as not_undoable takes its line from the listed skill", async () => {

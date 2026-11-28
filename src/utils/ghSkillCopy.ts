@@ -42,10 +42,7 @@ export const ghInstalledLine = (name: string) => `Installed ${name} in the globa
 export const ghInstalledReadOnlyLine = (name: string) =>
   `Installed ${name}, but Hanger can't switch it, so this can't be undone here.`;
 export const ghUndoTip = (name: string) => `Switches ${name} off. Hanger keeps it, so you can switch it back on.`;
-export const ghUpdatedLine = (name: string) => `Updated ${name}.`;
 export const ghUpToDateLine = (name: string) => `${name} is already up to date.`;
 export const ghUpdatedNoUndoLine = (name: string) => `Updated ${name}. This update can't be undone.`;
 export const ghPinnedLine = (name: string) => `${name} is pinned to one version, so gh won't update it.`;
 export const ghNoSourceLine = (name: string) => `gh doesn't know where ${name} came from, so it can't update it.`;
-// Ruled by the controller after review: the line after an Undo of an update.
-export const ghUpdateUndoneLine = (name: string) => `${name} is back to its earlier version.`;

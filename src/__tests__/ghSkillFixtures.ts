@@ -67,16 +67,3 @@ export const UPDATED: GhUpdated = {
 
 /** `update` that changed nothing: `changed.then(...)` keeps no receipt. */
 export const UNCHANGED: GhUpdated = { name: "h1-sample", changed: false, previous_version: "v1.0.0", receipt_id: null, undoable: false };
-
-/** `update` of a skill with no version: the receipt is kept with no reverse. */
-export const UPDATED_NO_VERSION: GhUpdated = {
-  name: "h1-sample",
-  changed: true,
-  previous_version: null,
-  receipt_id: "cmd:00000000-0000-4000-8000-000000000004",
-  undoable: false,
-};
-
-/** `update` from a source with no GitHub URL: a version and a receipt, but the
- *  receipt's reverse is empty, so the reply says it cannot be undone. */
-export const UPDATED_LOCAL_SOURCE: GhUpdated = { ...UPDATED, undoable: false };
