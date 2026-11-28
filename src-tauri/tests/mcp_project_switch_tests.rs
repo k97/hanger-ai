@@ -1163,3 +1163,21 @@ async fn a_project_context_says_whether_a_project_row_lets_hanger_add_servers() 
     assert!(!context::can_add_servers_in_with(&rows, "gemini"));
     assert!(!context::can_add_servers_in_with(&rows, "claude-code"));
 }
+
+#[tokio::test]
+async fn an_engine_says_whether_it_can_be_added_to_in_a_repository_whatever_the_repository_holds() {
+    use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+    use tauri_app_lib::mcp::switch::context;
+    let s = stage();
+    let p = project(&s, 0);
+    // No Project row yet: false in the machine's contexts and in a repository's, items or none.
+    for engine in ["claude-code", "codex", "gemini", "antigravity"] {
+        assert!(!ops::context_for(&s.places, engine, |_| None).can_add_servers_in_project, "{engine} on the machine");
+        assert!(!ops::context_in(&s.places, engine, &p, |_| None).await.can_add_servers_in_project, "{engine} in the repo");
+    }
+    // The flag is the Project-row lookup, which asks nothing of what the repository holds.
+    let row = EntryRow { host_id: "codex", tier: ScopeTier::Project, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    assert!(context::can_add_servers_in_with(&[row], "codex"));
+    // Codex has no item in this repository, and the machine context is where the form reads it.
+    assert!(ops::context_in(&s.places, "codex", &p, |_| None).await.items.is_empty());
+}

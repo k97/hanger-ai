@@ -212,6 +212,11 @@ pub struct EngineContext {
     /// form without it, and compares no id. In a repository's context it is
     /// whether a `Project` row exists for the engine.
     pub can_add_servers: bool,
+    /// Whether a `Project` row lets Hanger add servers to this engine's own
+    /// file in a repository. Engine-level, in every context: it asks nothing
+    /// of what a repository holds, so the add form can offer an engine that
+    /// has no server there yet.
+    pub can_add_servers_in_project: bool,
     pub items: Vec<ContextItem>,
     /// Items that are on. `on_count + off_count` is `items.len()`.
     pub on_count: usize,
@@ -572,6 +577,7 @@ fn assemble(
     applies: Option<String>,
     can_add_servers: bool,
 ) -> EngineContext {
+    let can_add_servers_in_project = can_add_servers_in_with(ENTRY_WRITES, host_id);
     let on = || items.iter().filter(|item| item.state == ItemState::On);
     let on_count = on().count();
     let measured_on_count = on().filter(|item| item.estimated_tokens.is_some()).count();
@@ -582,6 +588,7 @@ fn assemble(
         applies,
         switches_by_name: is_switched_by(host_id, SwitchKind::GeminiEnablementFile),
         can_add_servers,
+        can_add_servers_in_project,
         on_count,
         off_count: items.len() - on_count,
         measured_on_count,

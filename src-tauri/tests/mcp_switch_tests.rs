@@ -3810,7 +3810,7 @@ async fn a_serialised_context_carries_no_value_from_a_config_file() {
         let whole = serde_json::to_value(&context).unwrap();
         assert_eq!(
             keys_of(&whole),
-            ["applies", "can_add_servers", "engine_id", "engine_key", "engine_name", "items", "measured_on_count", "off_count", "on_count", "on_tokens_measured", "switches_by_name"],
+            ["applies", "can_add_servers", "can_add_servers_in_project", "engine_id", "engine_key", "engine_name", "items", "measured_on_count", "off_count", "on_count", "on_tokens_measured", "switches_by_name"],
             "{host_id}"
         );
         let items = whole["items"].as_array().unwrap();
