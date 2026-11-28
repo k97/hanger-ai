@@ -1127,6 +1127,12 @@ Claude Code would hit it, though, and the refusal names the wrong cause.
 `CLAUDECODE` (if that is safe for every command it runs) or refuse with a
 line naming it, pinned by a test that sets the variable.
 
+**Update, 2026-11-28 (P3 track F):** the variable that trips it is
+`CLAUDE_CODE_CHILD_SESSION`, not `CLAUDECODE`; nine other session variables
+were bisected and none triggers it, and an empty value counts as unset. P3
+(`495898e1`) clears it for Hanger's own `claude` calls, pending Karthik's
+answer in round 52.
+
 ## T33 — Switching a Codex server back on writes `enabled = true`
 
 Found 2026-11-28 by P4's V1 live check. Switching a Codex server off writes
