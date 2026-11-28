@@ -118,6 +118,28 @@ fn a_list_valued_flag_does_not_fail_the_scan() {
     assert_eq!(status, "ok");
 }
 
+#[test]
+fn both_spellings_of_the_flag_do_not_fail_the_scan() {
+    use tauri_app_lib::scanner::{DirectoryScanner, Scanner};
+    let home = tempfile::tempdir().unwrap();
+    std::env::set_var("HANGER_TEST_HOME", home.path());
+    let proj = tempfile::tempdir().unwrap();
+    let dir = proj.path().join(".claude/skills/twice");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), md("name: twice\ndescription: d\ndisable_model_invocation: true\ndisable-model-invocation: true")).unwrap();
+    let db = proj.path().join("t.db");
+    let scanner = DirectoryScanner {
+        db_path: db.clone(),
+        cancellation_token: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    scanner.scan(proj.path()).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let status: String = conn
+        .query_row("SELECT parse_status FROM assets WHERE category='skill' AND name='twice'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(status, "ok");
+}
+
 // ---- Task 12: the per-engine budget ----
 
 mod budget {

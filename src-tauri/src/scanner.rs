@@ -618,7 +618,7 @@ pub(crate) struct SkillFrontmatter {
     /// Arbitrary shape by design, same reasoning as `metadata`: a list or a
     /// number here must not fail a skill that parses today. Read only by
     /// `skill_budget::listing_bytes`.
-    #[serde(alias = "disable-model-invocation")]
+    #[serde(rename = "disable-model-invocation")]
     pub(crate) disable_model_invocation: Option<serde_yaml::Value>,
     /// Arbitrary shape by design, as above. Read only by `skill_budget`.
     pub(crate) when_to_use: Option<serde_yaml::Value>,
