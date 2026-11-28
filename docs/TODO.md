@@ -1286,3 +1286,14 @@ those files to go once a run ends.
 **Done when:** a best-effort sweep at startup removes those two files from
 every run folder except a live run's, and marks the orphaned record as
 interrupted, pinned by a test.
+
+## T47 — Gemini CLI's list_changed and applies behaviour is unmeasured
+
+Round 56 (2026-11-29). P6's spike measured Claude Code, Codex and
+Antigravity. Gemini CLI updated itself to 0.71.1 on launch and stopped at
+"No authentication method selected", so it has no row, and the overview card
+claims nothing about when a change applies for Gemini.
+
+**Done when:** a signed-in Gemini run of the spike sheet records the four
+cells (tool added, tool removed, Hanger off, Hanger on), and the card's
+Gemini line follows from it.
