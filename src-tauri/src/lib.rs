@@ -908,6 +908,79 @@ fn get_kept_skills(app: AppHandle) -> Result<skill_switch::ops::KeptSkills, Stri
     Ok(skill_switch::ops::kept_for(&skill_places(&app)))
 }
 
+/// `gh` and the `PATH` it runs under: the same search path the engine probes
+/// use. `program` is `None` when `gh` is not installed.
+async fn gh_cli() -> vendor_cli::Cli {
+    let path_env = engine_status::resolve::search_path().await;
+    vendor_cli::Cli { program: engine_status::resolve::resolve_in("gh", &path_env), path_env }
+}
+
+/// Where Hanger keeps command receipts: `<app data dir>/commands`. Absolute,
+/// or the writes refuse it (as `skill_places` does for the keep).
+fn command_receipts(app: &AppHandle) -> PathBuf {
+    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+    mcp::switch::apply::command_receipts_dir(&data_dir)
+}
+
+/// The skills `gh skill list` reports, and whether each is in the store. `Err`
+/// is a `VendorFailure` code. `(async)` for the reason `get_mcp_servers` gives.
+#[tauri::command(async)]
+async fn get_gh_skills(app: AppHandle) -> Result<vendor_cli::gh_skill::GhSkills, String> {
+    vendor_cli::gh_skill::list(&gh_cli().await, &skill_places(&app)).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill search`. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn search_gh_skills(query: String) -> Result<vendor_cli::gh_skill::GhSearch, String> {
+    vendor_cli::gh_skill::search(&gh_cli().await, &query).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill preview`: the skill's text. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn preview_gh_skill(repo: String, skill: String) -> Result<String, String> {
+    vendor_cli::gh_skill::preview(&gh_cli().await, &repo, &skill).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill install` into the global store, keeping a receipt. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn install_gh_skill(
+    app: AppHandle,
+    repo: String,
+    skill: String,
+) -> Result<vendor_cli::gh_skill::GhInstalled, String> {
+    vendor_cli::gh_skill::install(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &repo, &skill)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// `gh skill update` for one installed skill, keeping a receipt. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn update_gh_skill(app: AppHandle, name: String) -> Result<vendor_cli::gh_skill::GhUpdated, String> {
+    vendor_cli::gh_skill::update(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &name)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// Take back one vendor write, by the receipt id its reply carried. An id
+/// that names no receipt is `not_undoable`. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn undo_vendor_change(app: AppHandle, receipt_id: String) -> Result<vendor_cli::UndoReply, String> {
+    let receipts = command_receipts(&app);
+    let receipt = mcp::switch::apply::load_command(&receipts, &receipt_id)
+        .ok_or_else(|| vendor_cli::VendorFailure::NotUndoable.code().to_string())?;
+    let ctx = vendor_cli::UndoContext {
+        gh: gh_cli().await,
+        // No Claude receipt is undoable until 5c.
+        claude: vendor_cli::Cli { program: None, path_env: String::new() },
+        places: skill_places(&app),
+        projects: skill_switch_projects(&app),
+        receipts,
+    };
+    vendor_cli::undo(&receipt, &ctx).await.map_err(|f| f.code().to_string())
+}
+
 /// One MCP registration's launch: `(registration_key, command, args)`, the
 /// shape `mcp::observe::match_processes` takes.
 pub type McpLaunch = (String, String, Vec<String>);
@@ -2318,6 +2391,12 @@ pub fn run() {
             set_skill_enabled,
             undo_skill_switch,
             get_kept_skills,
+            get_gh_skills,
+            search_gh_skills,
+            preview_gh_skill,
+            install_gh_skill,
+            update_gh_skill,
+            undo_vendor_change,
             get_linked_directories,
             run_scan,
             get_inventory,

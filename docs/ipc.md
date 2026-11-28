@@ -593,3 +593,75 @@ Returns the skills Hanger is keeping while they are switched off. A kept skill i
   "count": 1
 }
 ```
+
+---
+
+## 25. get_gh_skills
+
+Returns the skills `gh skill list` reports at user scope, each with the switch Hanger reads for it. A missing `gh`, or one without the `skill` command, is not a failure: the reply carries its `status` and no skills. Reads. Writes nothing.
+
+- **Command Name:** `get_gh_skills`
+- **Arguments:** None
+- **Response:** `GhSkills` or `string` (a `VendorFailure` code: `not_run`, `cli_refused` or `unparseable`)
+
+### GhSkills Schema
+- `status`: `"ready" | "not_installed" | "no_skill_command" | "not_signed_in"`
+- `skills`: `GhSkill[]` (`name`, `path`, `source_url`, `version`, `pinned`, `switch`)
+- `count`: `number`
+
+---
+
+## 26. search_gh_skills
+
+Runs `gh skill search`. Reads. Writes nothing.
+
+- **Command Name:** `search_gh_skills`
+- **Arguments:**
+  - `query`: `string`
+- **Response:** `GhSearch` (`hits`: `{ name, repo, description, stars }[]`, `count`) or `string` (a `VendorFailure` code; `refused_value` for a query that is not a safe argument)
+
+---
+
+## 27. preview_gh_skill
+
+Returns the text of one skill in a repository, from `gh skill preview`. Reads. Writes nothing.
+
+- **Command Name:** `preview_gh_skill`
+- **Arguments:**
+  - `repo`: `string` (`owner/name`)
+  - `skill`: `string`
+- **Response:** `string` (the skill's text) or `string` (a `VendorFailure` code)
+
+---
+
+## 28. install_gh_skill
+
+Installs one skill into the global store (`~/.agents/skills`) with `gh skill install`. Refuses a name already in the store or kept, before running anything. Keeps a receipt whose reverse removes the skill.
+
+- **Command Name:** `install_gh_skill`
+- **Arguments:**
+  - `repo`: `string`
+  - `skill`: `string`
+- **Response:** `GhInstalled` (`name`, `path`, `read_only`, `receipt_id`) or `string` (a `VendorFailure` code such as `already_there`, `refused_value`, `not_installed`, `cli_refused`). `receipt_id` is `null` when the receipt could not be written.
+
+---
+
+## 29. update_gh_skill
+
+Updates one store skill with `gh skill update`, limited to the store. Keeps a receipt whose reverse reinstalls the previous version.
+
+- **Command Name:** `update_gh_skill`
+- **Arguments:**
+  - `name`: `string`
+- **Response:** `GhUpdated` (`name`, `changed`, `previous_version`, `receipt_id`) or `string` (a `VendorFailure` code)
+
+---
+
+## 30. undo_vendor_change
+
+Takes back one vendor write by the `receipt_id` its reply carried. A gh install or update can be undone; an id that names no receipt, or a receipt whose write has no reverse (every Claude receipt until 5c), is `not_undoable`. The reply carries a receipt id of its own where the reverse can itself be reversed.
+
+- **Command Name:** `undo_vendor_change`
+- **Arguments:**
+  - `receiptId`: `string`
+- **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
