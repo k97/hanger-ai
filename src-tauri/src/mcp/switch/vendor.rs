@@ -24,6 +24,17 @@
 //! per-project switch, which changes one key,
 //! `projects[<path>].disabledMcpServers`, through `apply::set_member`.
 //!
+//! # Run from inside a Claude Code session
+//!
+//! Hanger is not a Claude Code session, but a Hanger started from one inherits
+//! `CLAUDE_CODE_CHILD_SESSION`, and `claude mcp add-json <name> -` then refuses
+//! to read stdin ("because its permission prompt would not show the server"),
+//! writing nothing. Hanger's form and approval card show the server before any
+//! add, so every `claude` this module runs gets that variable set empty
+//! (measured with claude 2.1.332, 2026-11-28: empty and `0` do not trigger the
+//! refusal). Only Hanger's own `claude` calls are changed; nothing else's
+//! environment is touched.
+//!
 //! # Add, remove and their receipts
 //!
 //! The same commands, run for the user rather than as a switch. Each write
@@ -94,13 +105,13 @@
 //! | After the trial, the scratch file's entry is | Result |
 //! |---|---|
 //! | there, equal to the entry Hanger read | the switch goes on to keep and remove |
-//! | anything else, and the command ran to an end | `WouldNotComeBack` |
-//! | anything else, and the command could not be started or was still running at the timeout | `CliFailed` |
+//! | anything else, and the command ran to an end with status 0 | `WouldNotComeBack` |
+//! | anything else, and the command exited non-zero, could not be started or was still running at the timeout | `CliFailed` |
 //!
 //! In the last two nothing is kept, the remove is not run, and the real
-//! `.claude.json` is not touched. A command that gave no answer is
-//! `CliFailed` and not `WouldNotComeBack` because it has shown nothing about
-//! the entry: the fault to report is the command's. The pre-flight costs one
+//! `.claude.json` is not touched. A command that failed or gave no
+//! answer is `CliFailed` and not `WouldNotComeBack` because it has shown
+//! nothing about the entry: the fault to report is the command's. The pre-flight costs one
 //! more run of the CLI for every switch-off, so an off can take two timeouts.
 //!
 //! # The file decides, never the command
@@ -211,8 +222,10 @@
 //!   old ones or removes them.
 //! - A kept file whose deletion fails after a successful on is reported as
 //!   `StashFailed`, and likewise stays listed.
-//! - The command's exit status is not used for anything, including to say
-//!   why a switch did not happen.
+//! - The command's exit status is used only by the pre-flight, to tell a
+//!   command that failed (`CliFailed`) from one that wrote something else
+//!   (`WouldNotComeBack`); it is never used to say why a switch did not
+//!   happen.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
@@ -283,6 +296,10 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 /// The stash's subfolder for this engine: its `registry::HOSTS` id.
 const HOST_FOLDER: &str = "claude-code";
 /// How a pre-flight's scratch folder is named, before its uuid.
+/// Claude refuses `add-json` on stdin while this is non-empty; see "Run from
+/// inside a Claude Code session" in the module doc.
+const NOT_A_SESSION: (&str, &str) = ("CLAUDE_CODE_CHILD_SESSION", "");
+
 const SCRATCH_PREFIX: &str = ".preflight-";
 /// Under `HOST_FOLDER`: the entries `claude_remove` took out. A subfolder, so
 /// `claude_stashed`, which reads files directly in `HOST_FOLDER`, never lists them.
@@ -365,7 +382,7 @@ pub async fn claude_off_within(
 
     let args = ["mcp", "remove", name, "--scope", SCOPE];
     // What the command reports is not used. The file is read instead.
-    let _ = run_capture(cli, &args, None, &[("PATH", path_env)], timeout).await;
+    let _ = run_capture(cli, &args, None, &[("PATH", path_env), NOT_A_SESSION], timeout).await;
 
     match read_entry(config, name) {
         Read::Absent => Ok(kept.listed()),
@@ -415,7 +432,7 @@ pub async fn claude_on_within(
 
     let args = add_json(&kept.name);
     let entry = kept.entry.text.as_bytes();
-    let _ = run_capture(cli, &args, Some(entry), &[("PATH", path_env)], timeout).await;
+    let _ = run_capture(cli, &args, Some(entry), &[("PATH", path_env), NOT_A_SESSION], timeout).await;
 
     match read_entry(config, &kept.name) {
         Read::Found(now) if now.value == kept.entry.value => {
@@ -473,7 +490,7 @@ pub async fn claude_add(
     );
     write_receipt(receipts, &receipt)?;
 
-    let _ = run_capture(cli, &add_json(name), Some(entry.text.as_bytes()), &[("PATH", path_env)], CLI_TIMEOUT).await;
+    let _ = run_capture(cli, &add_json(name), Some(entry.text.as_bytes()), &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
 
     match read_entry(config, name) {
         Read::Found(now) if now.value == entry.value => Ok(receipt),
@@ -529,7 +546,7 @@ pub async fn claude_remove(
         return Err(error);
     }
 
-    let _ = run_capture(cli, &["mcp", "remove", name, "--scope", SCOPE], None, &[("PATH", path_env)], CLI_TIMEOUT).await;
+    let _ = run_capture(cli, &["mcp", "remove", name, "--scope", SCOPE], None, &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
 
     match read_entry(config, name) {
         Read::Absent => Ok(receipt),
@@ -815,13 +832,13 @@ async fn comes_back(
         return Err(SwitchError::StashFailed(STASH_NOT_UTF8.to_string()));
     };
 
-    let envs = [("PATH", path_env), ("CLAUDE_CONFIG_DIR", config_dir)];
+    let envs = [("PATH", path_env), ("CLAUDE_CONFIG_DIR", config_dir), NOT_A_SESSION];
     let ran = run_capture(cli, &add_json(name), Some(entry.text.as_bytes()), &envs, timeout).await;
 
     match read_entry(&scratch.0.join(".claude.json"), name) {
         Read::Found(back) if back.value == entry.value => Ok(()),
-        // No answer from the command says nothing about the entry.
-        _ if ran.is_none() => Err(SwitchError::CliFailed),
+        // A command that failed or gave no answer says nothing about the entry.
+        _ if !ran.is_some_and(|ran| ran.ok) => Err(SwitchError::CliFailed),
         _ => Err(SwitchError::WouldNotComeBack),
     }
 }

@@ -53,7 +53,7 @@
 //! `HANGER_LIVE_VAR`, `HANGER_LIVE_TOKEN` and, for Claude Code and Codex, the
 //! guarded `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, so an exported override such as
 //! `GEMINI_CLI_HOME` or `XDG_*` cannot send it to a real config. Hanger's own
-//! ops path is unchanged: `vendor` replaces only `PATH` for the `claude` it runs,
+//! ops path is unchanged: `vendor` replaces only `PATH` and empties `CLAUDE_CODE_CHILD_SESSION` for the `claude` it runs,
 //! so that child sees the inherited environment, including `HOME` and the guarded
 //! `CLAUDE_CONFIG_DIR`; export nothing else that points at a real config.
 //! Each engine's `seen` file lives in `hanger-live-scratch/<engine>/` and is
@@ -494,6 +494,41 @@ async fn live_claude_code() {
     }
     let server = live.server("HANGER_PROBE_KEY", "HANGER_LIVE_VAR");
     live.run(CLAUDE_ROW, server, &[("claude", "claude", &["mcp", "list"])], true).await;
+}
+
+/// A reference to a variable that is not exported, added from a process that
+/// says it is a Claude Code session. Same guard, throwaway `HOME` and
+/// environment as `live_claude_code`:
+///
+/// ```text
+/// export HANGER_LIVE_HOME_IS_THROWAWAY=1 HANGER_LIVE_VAR=live-ok HANGER_LIVE_TOKEN=live-token
+/// export HOME=$(mktemp -d)
+/// CLAUDE_CONFIG_DIR=$HOME/.claude cargo test --test mcp_entry_live live_claude_code_unset_reference_in_a_session -- --ignored --nocapture
+/// ```
+///
+/// Evidence goes under `<base>/claude-code-unset-ref/`. A pass: the add is
+/// `Ok` although `CLAUDE_CODE_CHILD_SESSION=1` is set in this process (the
+/// vendor clears it for its `claude`), and `config-after-add.txt` holds
+/// `${HANGER_LIVE_UNSET}` verbatim.
+#[tokio::test]
+#[ignore = "live: run by hand against the real claude CLI in a throwaway HOME"]
+async fn live_claude_code_unset_reference_in_a_session() {
+    let live = Live::start("claude-code-unset-ref", Some("CLAUDE_CONFIG_DIR"));
+    assert!(live.cli.program.is_some(), "no `claude` on PATH");
+    let dir = std::env::var("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap();
+    if !dir.join(".claude.json").exists() && !live.home.join(".claude.json").exists() {
+        fs::write(dir.join(".claude.json"), "{}\n").unwrap();
+    }
+    std::env::remove_var("HANGER_LIVE_UNSET");
+    std::env::set_var("CLAUDE_CODE_CHILD_SESSION", "1");
+    let server = live.server("HANGER_PROBE_KEY", "HANGER_LIVE_UNSET");
+    let added = ops::add_for_with(&[CLAUDE_ROW], &live.places, &live.cli, live.engine, server, |_| None).await;
+    live.note("add-result.txt", &format!("{:?}\n", added.as_ref().err()));
+    added.unwrap_or_else(|f| panic!("add inside a session: {f:?}"));
+    live.check(&CLAUDE_ROW, NAME, "config-after-add.txt", true);
+    let (text, _) = live.config_text(&CLAUDE_ROW, NAME);
+    assert!(text.contains("${HANGER_LIVE_UNSET}"), "the reference is not stored verbatim: {text}");
+    println!("evidence: {}", live.evidence.display());
 }
 
 #[tokio::test]

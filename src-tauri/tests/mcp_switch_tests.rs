@@ -2122,6 +2122,10 @@ impl Stage {
         let at = |name: &str| sh(&self.root.join(name));
         let script = format!(
             "#!/bin/sh
+if [ -n \"$CLAUDE_CODE_CHILD_SESSION\" ] && [ \"$2\" = add-json ]; then
+  printf 'Reading the JSON from stdin is refused inside a Claude Code session, because its permission prompt would not show the server.\\n'
+  exit 1
+fi
 kind=real
 if [ \"$2\" = add-json ]; then
   case \"$CLAUDE_CONFIG_DIR\" in
@@ -2857,7 +2861,7 @@ async fn a_server_claude_code_refuses_to_add_is_not_switched_off() {
     let stage = stage(&before);
     stage.fake_with_trial(REFUSES_TO_ADD, &stage.removes(&claude_json(&[])));
 
-    assert_eq!(stage.off("zeta").await, Err(SwitchError::WouldNotComeBack));
+    assert_eq!(stage.off("zeta").await, Err(SwitchError::CliFailed));
 
     assert_not_switched_off(&stage, &before);
 }
@@ -2890,7 +2894,7 @@ async fn the_preflight_scratch_folder_is_private_and_is_gone_afterwards() {
 
     let fails = stage(&claude_json(&[("zeta", ZETA)]));
     fails.fake_with_trial(REFUSES_TO_ADD, SAYS_REMOVED);
-    assert_eq!(fails.off("zeta").await, Err(SwitchError::WouldNotComeBack));
+    assert_eq!(fails.off("zeta").await, Err(SwitchError::CliFailed));
 
     for stage in [&passes, &fails] {
         let scratch = stage.trial_folder();
@@ -5208,6 +5212,81 @@ async fn claude_add_refuses_an_entry_add_json_would_change() {
     assert_eq!(stage.add("epsilon", EPSILON).await, Err(SwitchError::WouldNotComeBack));
 
     assert_eq!(stage.config_text(), before, "the real config was changed");
+    assert_eq!(stage.calls(), ["trial add-json"]);
+    assert_eq!(stage.receipt_count(), 0);
+}
+
+/// An entry whose env holds a reference to a variable, as the add form writes it.
+const REFERENCED: &str = r#"{
+      "type": "stdio",
+      "command": "ref-server-cmd",
+      "env": {
+        "GHCARD_API_KEY": "${GHCARD_API_KEY}"
+      }
+    }"#;
+
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Set variables for the span of one test, put back on drop.
+struct EnvGuard(Vec<(&'static str, Option<String>)>, std::sync::MutexGuard<'static, ()>);
+
+impl EnvGuard {
+    fn set(vars: &[(&'static str, Option<&str>)]) -> EnvGuard {
+        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = vars.iter().map(|(k, _)| (*k, std::env::var(k).ok())).collect();
+        for (k, v) in vars {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        EnvGuard(saved, lock)
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (k, v) in &self.0 {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn claude_add_inside_a_claude_code_session_lands_the_entry_with_the_variable_unset() {
+    let _env = EnvGuard::set(&[("CLAUDE_CODE_CHILD_SESSION", Some("1")), ("GHCARD_API_KEY", None)]);
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.adds("weather", &[]));
+
+    stage.add("weather", REFERENCED).await.expect("added");
+
+    assert_eq!(stage.entry("weather"), Some(json(REFERENCED)));
+    assert_eq!(stage.calls(), ["trial add-json", "real add-json"]);
+}
+
+#[tokio::test]
+async fn claude_add_inside_a_claude_code_session_lands_the_entry_with_the_variable_set() {
+    let _env = EnvGuard::set(&[("CLAUDE_CODE_CHILD_SESSION", Some("1")), ("GHCARD_API_KEY", Some("fixture-value-1"))]);
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.adds("weather", &[]));
+
+    stage.add("weather", REFERENCED).await.expect("added");
+
+    assert_eq!(stage.entry("weather"), Some(json(REFERENCED)));
+}
+
+#[tokio::test]
+async fn claude_add_whose_preflight_command_fails_is_cli_failed_not_would_not_come_back() {
+    let before = claude_json(&[]);
+    let stage = stage(&before);
+    stage.fake_with_trial("exit 1", &stage.adds("weather", &[]));
+
+    assert_eq!(stage.add("weather", BETA).await, Err(SwitchError::CliFailed));
+
+    assert_eq!(stage.config_text(), before);
     assert_eq!(stage.calls(), ["trial add-json"]);
     assert_eq!(stage.receipt_count(), 0);
 }
