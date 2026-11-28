@@ -173,8 +173,16 @@ async fn an_unknown_field_does_not_cross() {
     std::fs::write(&list, r#"[{"id":"a@m","version":"1","scope":"user","enabled":true,"secret":"x"}]"#).unwrap();
     let cli = fake(tmp.path(), &list, &fixture("marketplace-list.json"), 0);
     let got = plugins(&cli, &home(tmp.path())).await.unwrap();
-    assert!(!format!("{got:?}").contains("secret"));
-    assert!(!serde_json::to_string(&got).unwrap().contains("secret"));
+    // The exact shape, so any field a defect lets through (the unknown one, or `scope` / `installPath` / `installLocation`) fails here.
+    let json = serde_json::to_value(&got).unwrap();
+    assert_eq!(
+        json["plugins"],
+        serde_json::json!([{ "id": "a@m", "version": "1", "enabled": true, "needs_setup": false, "hooks_file": null }])
+    );
+    assert_eq!(json["marketplaces"], serde_json::json!([{ "name": "claude-plugins-official", "source": "anthropics/claude-plugins-official" }]));
+    let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["cache_dir", "count", "installed", "marketplace_count", "marketplaces", "plugins"]);
 }
 
 #[tokio::test]
@@ -396,6 +404,14 @@ async fn a_refused_install_is_cli_refused() {
     // Exit 0 with an outcome that is not "ok" is a refusal too.
     std::fs::write(tmp.path().join("exit-code"), "0").unwrap();
     assert_eq!(change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap_err(), VendorFailure::CliRefused);
+    // Each signal refuses alone: an ok outcome that still carries `shownCommand`, and an error outcome without one.
+    for line in [
+        r#"{"command":"install","outcome":"ok","shownCommand":"claude plugin install x"}"#,
+        r#"{"command":"install","outcome":"error","message":"no"}"#,
+    ] {
+        std::fs::write(tmp.path().join("out-install"), line).unwrap();
+        assert_eq!(change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap_err(), VendorFailure::CliRefused, "{line}");
+    }
     assert_eq!(std::fs::read_dir(cmds(tmp.path())).unwrap().count(), 0);
 }
 
@@ -415,6 +431,21 @@ async fn remove_refuses_a_marketplace_in_use() {
     let c = writer(tmp.path());
     assert_eq!(remove_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "claude-plugins-official").await.unwrap_err(), VendorFailure::MarketplaceInUse);
     assert!(writes(tmp.path()).is_empty());
+    // Only `@<name>` marks a plugin as from this marketplace: an id that merely ends in the name is another one.
+    std::fs::write(tmp.path().join("list-out.json"), r#"[{"id":"a@myofficial","version":"1","scope":"user","enabled":true}]"#).unwrap();
+    remove_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "official").await.unwrap();
+    assert_eq!(writes(tmp.path()), ["plugin marketplace remove official --scope user --json"]);
+}
+
+#[tokio::test]
+async fn add_records_only_the_marketplace_that_was_not_there_before() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    // `market-out.json` already lists claude-plugins-official; the add brings local-mkt.
+    std::fs::copy(fixture("marketplace-list-shapes.json"), tmp.path().join("market-after.json")).unwrap();
+    let got = add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "o/r").await.unwrap();
+    assert_eq!(receipt(tmp.path(), &got.receipt_id).reverse_args, argv("plugin marketplace remove local-mkt --scope user --json"));
 }
 
 #[tokio::test]
