@@ -1,15 +1,16 @@
-import { AdjustmentsHorizontalIcon, ClockIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
   onSelectReview: () => void;
   onSelectRecent: () => void;
   onSelectPresets: () => void;
+  onSelectPlugins: () => void;
   /** Opens the search palette; ⌘K does the same. An action, not a place —
    *  it never reads as current. */
   onOpenSearch: () => void;
@@ -41,6 +42,7 @@ export default function IconRail({
   onSelectReview,
   onSelectRecent,
   onSelectPresets,
+  onSelectPlugins,
   onOpenSearch,
   onSelectDesign,
   onOpenSettings,
@@ -97,6 +99,20 @@ export default function IconRail({
           className={active === "linkmap" ? railBtnActiveClass : railBtnClass}
         >
           <FolderSymlinkIcon size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>
+
+      {/* A place, so above the divider with the other two: an engine's
+          plugins are managed here, not listed on Global (Plugins pane
+          layout ruling A, 2026-11-28). */}
+      <Tooltip label="Plugins">
+        <button
+          aria-label="Plugins"
+          aria-current={active === "plugins" ? "true" : undefined}
+          onClick={onSelectPlugins}
+          className={active === "plugins" ? railBtnActiveClass : railBtnClass}
+        >
+          <PuzzlePieceIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 

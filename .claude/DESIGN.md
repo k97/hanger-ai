@@ -1180,6 +1180,19 @@ Load preset… and Recent changes. App's `openPresets` opens the sheet with
 the field focused, on its list, or Recent changes. Pinned by
 `ProfileControl.test.tsx` and `overview_window_bar.test.tsx`.
 
+**`PluginsPane`** (`PluginsPane.tsx`) is Claude Code's plugins as their own
+screen: `selectedSidebarItem` `plugins`, a rail item (`PuzzlePieceIcon`, directly
+after Link map, above the divider), the same sheet mechanism as Presets
+(`noSourceList`, both corners), crumb "My machine › Plugins", ninth telemetry
+screen name. `PluginsList` is the host-agnostic body: Plugins and Marketplaces
+headings whose figures are the backend's `count` and `marketplace_count`, a row
+per plugin (Turn on or Turn off, Update, Uninstall; Update and Uninstall ask
+inline in a `bg-plane` panel, never a dialog), and a Files group of Hooks file
+and Plugin cache rows that exist only when the path does. The default export
+reads `get_claude_plugins` when it mounts, never on a scan, and draws its notice
+through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
+`useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
+
 **`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
 ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,
 `onToggleEverythingElseOff`, `stale`, `onLoad`, `onCancel`. What loading a

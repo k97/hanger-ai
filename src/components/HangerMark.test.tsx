@@ -71,6 +71,7 @@ describe("the rail's brand mark", () => {
         onSelectReview={() => {}}
         onSelectRecent={() => {}}
         onSelectPresets={() => {}}
+        onSelectPlugins={() => {}}
         onOpenSearch={() => {}}
         onOpenSettings={() => {}}
       />
@@ -103,11 +104,12 @@ describe("the rail's brand mark", () => {
         onSelectReview={() => {}}
         onSelectRecent={() => {}}
         onSelectPresets={() => {}}
+        onSelectPlugins={() => {}}
         onOpenSearch={() => {}}
         onOpenSettings={() => {}}
       />
     );
-    expect(screen.getAllByRole("button")).toHaveLength(8);
+    expect(screen.getAllByRole("button")).toHaveLength(9);
 
     fireEvent.click(screen.getByLabelText("Hanger"));
     expect(onSelectMachine).toHaveBeenCalledTimes(1);

@@ -52,6 +52,7 @@ import IconRail from "./components/IconRail";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./components/SearchPalette";
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
+import PluginsSheet from "./components/PluginsPane";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -130,7 +131,7 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -1238,7 +1239,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets") => {
+  const openSheet = (item: "recent" | "presets" | "plugins") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -2029,6 +2030,8 @@ export default function App() {
       ? ["My machine", "Recent changes"]
       : selectedSidebarItem === "presets"
       ? ["My machine", "Presets"]
+      : selectedSidebarItem === "plugins"
+      ? ["My machine", "Plugins"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2200,6 +2203,8 @@ export default function App() {
               ? "recent"
               : selectedSidebarItem === "presets"
               ? "presets"
+              : selectedSidebarItem === "plugins"
+              ? "plugins"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2219,6 +2224,7 @@ export default function App() {
             setPresetsFocusSave(false);
             openSheet("presets");
           }}
+          onSelectPlugins={() => openSheet("plugins")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
@@ -2501,6 +2507,8 @@ export default function App() {
           {selectedSidebarItem === "presets" && (
             <PresetsSheet focusSave={presetsFocusSave} onLoad={mcpSwitch.loadProfile} />
           )}
+
+          {selectedSidebarItem === "plugins" && <PluginsSheet onChanged={triggerScan} />}
 
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane

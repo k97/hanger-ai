@@ -16,6 +16,7 @@ import type { UnderlineTab } from "../components/UnderlineTabs";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
 import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
+import type { Plugins } from "../types/plugins";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import type { PendingProposals, Preview } from "../types/mcpProposals";
@@ -502,4 +503,27 @@ export const SAMPLE_GH_SKILL: GhSkill = {
   version: "v1.0.0",
   pinned: false,
   switch: { key: "skill:sample-skill", read_only: null },
+};
+
+/** Claude Code's plugins as the Plugins pane draws them: one on, one off and
+ *  needing setup, a marketplace, and both file rows. Sample names. */
+export const SAMPLE_PLUGINS: Plugins = {
+  installed: true,
+  plugins: [
+    { id: "sample-output-style@sample-marketplace", version: "1.0.1", enabled: true, needs_setup: false, hooks_file: "~/.claude/plugins/cache/sample-marketplace/sample-output-style/1.0.1/hooks/hooks.json" },
+    { id: "sample-review@sample-marketplace", version: "1.2.0", enabled: false, needs_setup: true, hooks_file: null },
+  ],
+  count: 2,
+  marketplaces: [{ name: "sample-marketplace", source: "sample-owner/sample-marketplace" }],
+  marketplace_count: 1,
+  cache_dir: "~/.claude/plugins/cache",
+};
+
+export const SAMPLE_PLUGINS_NOT_INSTALLED: Plugins = {
+  installed: false,
+  plugins: [],
+  count: 0,
+  marketplaces: [],
+  marketplace_count: 0,
+  cache_dir: null,
 };

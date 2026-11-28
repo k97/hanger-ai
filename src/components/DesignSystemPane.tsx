@@ -48,6 +48,7 @@ import GhSkillUpdate from "./GhSkillUpdate";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
 import { RecentChanges } from "./RecentChanges";
+import { PluginsList } from "./PluginsPane";
 import { PresetMenu, ProfileControl } from "./ProfileControl";
 import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
@@ -69,6 +70,7 @@ import {
   EllipsisVerticalIcon,
   ExclamationTriangleIcon,
   AdjustmentsHorizontalIcon,
+  PuzzlePieceIcon,
   ClockIcon,
   FolderClockIcon,
   FolderIcon,
@@ -123,6 +125,8 @@ import {
   SAMPLE_KEPT_SKILLS_SELECTED,
   SAMPLE_KEPT_SKILL_DETAILS,
   SAMPLE_RECENT_CHANGES,
+  SAMPLE_PLUGINS,
+  SAMPLE_PLUGINS_NOT_INSTALLED,
   SAMPLE_PRESETS,
   SAMPLE_PRESET_PLAN,
   SAMPLE_GH_HIT,
@@ -447,6 +451,7 @@ const ICON_SIZE_BANDS = [12, 13, 14, 16, 20, 24];
 const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
   { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
+  { name: "PuzzlePieceIcon", Icon: PuzzlePieceIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
   { name: "AdjustmentsHorizontalIcon", Icon: AdjustmentsHorizontalIcon },
@@ -1485,6 +1490,17 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="RecentChanges" file="RecentChanges.tsx" note="the Recent changes sheet's list, reached from ⌘K: the backend's count in the heading, one row per write Hanger made with the server or skill it kept off, newest first. Undo on every row; Restore on file and key writes, where a key write's says why it can't, and it writes only from the warning it opens. What is unavailable says why on hover. Sample rows; the buttons do nothing">
             <div className="border border-line rounded-plane">
               <RecentChanges changes={SAMPLE_RECENT_CHANGES} onUndo={async () => {}} onRestore={async () => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen name="PluginsList" file="PluginsPane.tsx" note="the Plugins screen's list: the engine's plugins with Turn on or Turn off, Update and Uninstall (each of the last two asks inline first), a setup line where a plugin has settings only the engine can ask for, Marketplaces with Add marketplace and Remove, and the Hooks file and Plugin cache rows with Open in editor. The figures are the backend's. Sample plugins; the buttons do nothing, and a missing engine draws one line">
+            <div className="flex flex-col gap-4">
+              <div className="border border-line rounded-plane">
+                <PluginsList plugins={SAMPLE_PLUGINS} busy={false} onChange={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
+              </div>
+              <div className="border border-line rounded-plane">
+                <PluginsList plugins={SAMPLE_PLUGINS_NOT_INSTALLED} busy={false} onChange={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
+              </div>
             </div>
           </Specimen>
 

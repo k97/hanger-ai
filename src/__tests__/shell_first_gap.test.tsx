@@ -97,6 +97,7 @@ describe("the shell's first gap under the cap", () => {
         onSelectReview={vi.fn()}
         onSelectRecent={vi.fn()}
         onSelectPresets={vi.fn()}
+        onSelectPlugins={vi.fn()}
         onOpenSearch={vi.fn()}
         onOpenSettings={vi.fn()}
       />
