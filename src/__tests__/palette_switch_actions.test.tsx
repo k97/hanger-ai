@@ -380,4 +380,105 @@ describe("⌘K's Switch actions", () => {
     expect(switchGroup()).toBeNull();
     expect(calls("get_engine_context")).toEqual([]);
   });
+
+  // Recent changes has no rail item; ⌘K is its way in (Gate L1, Option C, of
+  // docs/plans/2026-11-28-slice4-recent-profiles-plan.md).
+  it("a query that begins a word of Recent changes offers it under Go to, and picking it opens the sheet", async () => {
+    render(<App />);
+    await completeScan();
+    openPalette();
+    await type("alph");
+    await waitFor(() => expect(switchGroup()).not.toBeNull());
+    expect(document.querySelector('[cmdk-group][aria-label="Go to"]')).toBeNull();
+
+    await type("chan");
+    fireEvent.click(await screen.findByRole("option", { name: "Recent changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    expect(await screen.findByText("Recent changes", { selector: "b" })).toBeTruthy();
+    expect(mockPreferences.selected_sidebar_item).toBe("recent");
+    expect(switchCalls).toEqual([]);
+  });
+
+  it("the whole label, or a prefix of each of its words, still finds Recent changes", async () => {
+    render(<App />);
+    await completeScan();
+    const goTo = () => document.querySelector('[cmdk-group][aria-label="Go to"]');
+    openPalette();
+    for (const q of ["recent changes", "recent c", "Recent Changes", "rec ch", "changes recent"]) {
+      await type(q);
+      await waitFor(() => expect(goTo(), q).not.toBeNull());
+    }
+    for (const q of ["recent x", "recentchanges"]) {
+      await type(q);
+      await waitFor(() => expect(goTo(), q).toBeNull());
+    }
+  });
+
+  it("Recent changes is offered before the first scan: it reads Hanger's own receipts, not the scan", async () => {
+    render(<App />);
+    await screen.findByTestId("icon-rail");
+    openPalette();
+    await type("recent");
+    expect(await screen.findByRole("option", { name: "Recent changes" })).toBeTruthy();
+    // The switches still wait for the scan.
+    await type("alpha");
+    expect(switchGroup()).toBeNull();
+  });
+
+  it("a ⌘K switch made while Recent changes is open reads its list again", async () => {
+    // A switch that writes: a receipt comes back, so the change is real.
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: any) =>
+      cmd === "set_mcp_server_enabled"
+        ? { context: contexts[args.engineId], receipt_id: "file:00000000-0000-4000-8000-000000000001", undoable: true }
+        : base(cmd, args)
+    );
+    try {
+      render(<App />);
+      await completeScan();
+      openPalette();
+      await type("recent");
+      fireEvent.click(await screen.findByRole("option", { name: "Recent changes" }));
+      await waitFor(() => expect(calls("get_recent_changes")).toHaveLength(1));
+
+      openPalette();
+      await type("alpha");
+      fireEvent.click(await screen.findByRole("option", { name: /^Switch alpha off for Engine C/ }));
+      await waitFor(() => expect(switchCalls).toHaveLength(1));
+      await waitFor(() => expect(calls("get_recent_changes")).toHaveLength(2));
+    } finally {
+      vi.mocked(invoke).mockImplementation(base);
+    }
+  });
+
+  // Presets has no rail item either; ⌘K's "Go to" is its way in besides the
+  // card's menu (Gate L2 of docs/plans/2026-11-28-slice4-recent-profiles-plan.md).
+  it("a query that begins Presets offers it under Go to, and picking it opens the sheet on its list", async () => {
+    render(<App />);
+    await screen.findByTestId("icon-rail");
+    openPalette();
+    await type("pres");
+    fireEvent.click(await screen.findByRole("option", { name: "Presets" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    expect(await screen.findByText("Presets", { selector: "b" })).toBeTruthy();
+    expect(mockPreferences.selected_sidebar_item).toBe("presets");
+    // No source list, so no sidebar toggle, and both sheet corners are <main>'s.
+    expect(screen.queryByRole("button", { name: /toggle sidebar/i })).toBeNull();
+    await waitFor(() => expect(calls("list_profiles")).toHaveLength(1));
+    // On its list: the save field is not focused.
+    expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Save as preset" }));
+    expect(switchCalls).toEqual([]);
+  });
+
+  // Recent changes carried no check that it has no source list: the sheet
+  // guard's loops collapse the sidebar or look only at the right corner.
+  it("Recent changes opens with no source list, so no sidebar toggle", async () => {
+    render(<App />);
+    await screen.findByTestId("icon-rail");
+    openPalette();
+    await type("recent");
+    fireEvent.click(await screen.findByRole("option", { name: "Recent changes" }));
+    expect(await screen.findByText("Recent changes", { selector: "b" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /toggle sidebar/i })).toBeNull();
+  });
 });

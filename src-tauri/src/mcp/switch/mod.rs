@@ -3,10 +3,18 @@
 //!
 //! `discover` reads engine configuration and never writes it. This module is
 //! where the writing lives, kept apart so that everything able to change a
-//! user's config file sits in one place. Six parts are in it. The first four
-//! and `project` are called only by `ops`, and `ops` by commands in `lib.rs`
-//! and by `crate::mcp_server`. The webview reaches those commands through
-//! `useMcpSwitch`:
+//! user's config file sits in one place. Six parts are in it. `ops` is the
+//! one the rest of Hanger calls and it calls the other five: commands in
+//! `lib.rs` call it, and so do `crate::profiles` (a profile's load and its
+//! Undo), `crate::recent` (`ops::kept_off_for`) and `crate::mcp_server`
+//! (contexts, and a proposal's approval). Three of the five are also called
+//! directly: `crate::recent` calls `apply` for history, Undo and restore, and
+//! `crate::mcp_server`'s approval calls `edit` and `vendor`. The webview calls
+//! the commands: `useMcpSwitch.ts` switches, loads a preset, decides a
+//! proposal and undoes any of them, `useRecentChanges.ts` undoes a kept
+//! server, `ProfileControl.tsx` saves a preset, `ProfilePreview.tsx` previews
+//! one, `useMcpProposals.ts` lists proposals, and `App.tsx` and
+//! `useProjectContexts.ts` read the contexts:
 //!
 //! - `edit`: pure functions that take a config file's text and return it
 //!   with one server's flag set, plus the same pair for Gemini CLI's state

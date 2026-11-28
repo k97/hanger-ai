@@ -47,6 +47,9 @@ import GhSkillPreview from "./GhSkillPreview";
 import GhSkillUpdate from "./GhSkillUpdate";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
+import { RecentChanges } from "./RecentChanges";
+import { PresetMenu, ProfileControl } from "./ProfileControl";
+import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
 import FavouriteHeart from "./FavouriteHeart";
@@ -120,6 +123,9 @@ import {
   SAMPLE_KEPT_SKILLS,
   SAMPLE_KEPT_SKILLS_SELECTED,
   SAMPLE_KEPT_SKILL_DETAILS,
+  SAMPLE_RECENT_CHANGES,
+  SAMPLE_PRESETS,
+  SAMPLE_PRESET_PLAN,
   SAMPLE_GH_HIT,
   SAMPLE_GH_PREVIEW,
   SAMPLE_GH_SEARCH,
@@ -1098,6 +1104,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 {...overview}
                 selectedEngineId={SAMPLE_OVERVIEW_ENGINES[1].engine_id}
                 engineFigures={SAMPLE_ENGINE_STRIP}
+                presetMenu={<PresetMenu onSave={() => {}} onLoad={() => {}} onRecent={() => {}} />}
                 statuses={(engineStatusReply as EngineStatusReply).engines}
                 onRefreshStatus={() => {}}
                 onOpenSettings={() => {}}
@@ -1494,6 +1501,42 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   dismissLabel="Sample dismiss"
                 />
               ))}
+            </div>
+          </Specimen>
+
+          <Specimen name="RecentChanges" file="RecentChanges.tsx" note="the Recent changes sheet's list, reached from ⌘K: the backend's count in the heading, one row per write Hanger made with the server or skill it kept off, newest first. Undo on every row; Restore on file and key writes, where a key write's says why it can't, and it writes only from the warning it opens. What is unavailable says why on hover. Sample rows; the buttons do nothing">
+            <div className="border border-line rounded-plane">
+              <RecentChanges changes={SAMPLE_RECENT_CHANGES} onUndo={async () => {}} onRestore={async () => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen name="PresetMenu" file="ProfileControl.tsx" note="the overview card's preset menu, right-aligned in the picked engine's section footer on Global's card only: Save preset… and Load preset… open the Presets sheet on its field or its list, and Recent changes opens that sheet. The items do nothing here">
+            <div className="flex justify-end w-[280px]">
+              <PresetMenu onSave={() => {}} onLoad={() => {}} onRecent={() => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen name="ProfileControl" file="ProfileControl.tsx" note="the Presets sheet, reached from the card's menu or ⌘K: the save field with what it saves, then each saved preset with the backend's server figure and its age, Load and Delete. A taken name says so inline with Replace and Cancel, never a dialog; Delete is one click and its tooltip says what it does. Sample presets; nothing is written">
+            <div className="border border-line rounded-plane">
+              <ProfileControl
+                profiles={SAMPLE_PRESETS}
+                onSave={async (name) => ({ name, saved_at_ms: Date.now(), server_count: 4 })}
+                onDelete={async () => {}}
+                preview={() => null}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="ProfilePreview" file="ProfilePreview.tsx" note="what loading a preset would change, under its row on the Presets sheet: the backend's three figures, a line per change and per server Hanger will leave alone with its reason, and the Turn everything else off checkbox, which asks again. Load is disabled when nothing would change. Sample plan; the buttons do nothing">
+            <div className="border border-line rounded-plane p-3 max-w-[560px]">
+              <ProfilePreview
+                name="Sample coding"
+                plan={SAMPLE_PRESET_PLAN}
+                everythingElseOff={false}
+                onToggleEverythingElseOff={() => {}}
+                onLoad={() => {}}
+                onCancel={() => {}}
+              />
             </div>
           </Specimen>
 

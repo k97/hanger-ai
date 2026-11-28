@@ -394,6 +394,8 @@ pub fn restore(switch: &SwitchPlaces, skills: &SkillPlaces, id: &str) -> Result<
 
 ### Task 5: Recent changes UI (the option picked at Gate L1)
 
+> **Gate L1, decided 2026-11-28 by track R's controller under Karthik's standing order** (options: `docs/design-ref-prototypes/2026-11-28-recent-changes-layout-options.html`). **Option C:** Recent changes is a sheet of its own, machine-wide, with no source list. It is one new `selectedSidebarItem` value with its crumb ("My machine › Recent changes"), reached from a ⌘K palette item. It carries both sheet corners and joins `window_chrome_sheet.test.tsx`'s screens. It gets no rail item. **Why:** it maps one to one onto `get_recent_changes` (one list, one backend `count`), the restore warning gets room at lane width, and its pending and empty states are the simplest. Option A squeezes rows to 264px and stacks a popover on a popover at the default width. Option B is per-engine, so it needs a backend filter and a count, and it lands in `ProfilePane`, the most contended file. **The card entry:** the card-layout round (`2026-11-28-card-layout-round.md`) gives this plan only the engine section's footer menu, so there is no new card row. Task 8 adds "Recent changes" to that menu as its third item, opening this sheet. **Cost if wrong:** the view branch, the crumb and one guard entry. `RecentChanges` is a host-agnostic component, so moving it into a popover later costs only the host wiring.
+
 **Files:**
 - Create: `src/hooks/useRecentChanges.ts`, `src/components/RecentChanges.tsx`, `src/components/RecentChanges.test.tsx`
 - Modify: the host component Gate L1 names (stage `src/App.tsx` by hunk if touched), `src/components/DesignSystemPane.tsx`, `src/data/designSystemFixtures.ts`, `.claude/DESIGN.md`
@@ -558,6 +560,13 @@ pub fn loads_dir(data_dir: &Path) -> PathBuf;
 
 ### Task 8: Profile UI (the option picked at Gate L2)
 
+> **Gate L2, decided 2026-11-28 by track R's controller under Karthik's standing order.**
+> - **The control's position** is the card-layout round's item 6 (`2026-11-28-card-layout-round.md`, track S): a small menu button, right-aligned in the overview card's engine-section footer, shown on the Global card only (not the repository card). Its menu holds three items: **Save preset…**, **Load preset…** and **Recent changes**. The third opens Task 5's sheet.
+> - **The preview's surface** is the card round's "P4b's own surface". It is a sheet of its own, **Presets**, with the same mechanism as Task 5's Recent changes sheet: one new `selectedSidebarItem` value, its crumb ("My machine › Presets"), both sheet corners, no source list, no rail item, and a "Go to" palette item. The sheet lists the saved presets (Load, Delete) and holds the save field. Load opens the preview inline at lane width: changes, already so, skipped with reasons, and the "Turn everything else off" checkbox. "Save preset…" opens the sheet with the field focused, and "Load preset…" opens it on the list.
+> - **Why:** Gate L1's options page measured the same constraint. At the default 1,024px width with the source list open, the card is itself a popover, so a preview popover would be a popover on a popover at 264px. The preview's three groups and checkbox need lane width.
+> - **The notice after a load** is the existing switch notice (`useMcpSwitch`), shown wherever the load was made.
+> - **Cost if wrong:** the sheet's view branch, crumb and guard entry. `ProfilePreview` and `ProfileControl` stay host-agnostic.
+
 **Files:**
 - Create: `src/components/ProfileControl.tsx`, `src/components/ProfilePreview.tsx`, their `.test.tsx`
 - Modify: `src/hooks/useMcpSwitch.ts`, `src/hooks/useMcpSwitch.test.ts`, the card host Gate L2 names, `src/components/DesignSystemPane.tsx`, `src/data/designSystemFixtures.ts`, `.claude/DESIGN.md`
@@ -645,6 +654,13 @@ Tasks 1 to 4, 6 and 7 are backend-only. No screenshot is evidence for them; thei
 ## Known limits
 
 - **Command receipts are never swept.** Task 3b leaves retention for later (`shortcut:` comment).
+- **Vendor rows show the generic "This can't be undone now." tooltip** until P5's `undo_vendor_change` gives them a real Undo.
 - **Recent changes doesn't cover deploys** (`transactional::write_transactional`'s `.hanger/backups`) or a Claude Code server switched back on, which leaves no entry. Gate N's copy says so.
 - **Each plan adds IPC commands**, so the README `ipc` total depends on merge order. Every docs step here regenerates and expects +3 over the tip, never an absolute figure.
 - **A key-level write keeps a whole copy of `~/.claude.json`** for at least 30 days (Task 2's floor). It is never restored (Q9); it exists for Undo safety and `history`.
+- **A model's Undo of a preset load that stops partway leaves the proposal `Applied`.** `take_back` returns the code and the proposal keeps its receipt, so the switches already put back stay put and the rest is taken back one by one from Recent changes; a second Undo through the proposal would fail on the ones already back. A preset file that is corrupt is still refused as `not_found` by `propose_profile_load`, not as its own refusal.
+- **A preset load waiting behind another decision is refused as `changed_since_read` until the band's next poll.** Approving a load compares the change with the cached preview and fails closed when there is none. Every decision and every app switch clears that cache, and a preset save does too, so an Approve inside the poll's window (`POLL_MS`, 3 s) writes nothing; the next poll rebuilds the preview and the person approves again.
+- **A load that brings a kept Claude Code server back on needs `claude` on the path.** Without it that change stops the load with `cli_not_found` (Task 7); that stop has no live run until Gate V2.
+- **A partly refused Undo of a load is recovered in two steps:** undo that Undo's own record (its `load_id`), then the original load. Task 8's notice offers the partial Undo's own `load_id`.
+- **The card's preset menu shows only with an engine picked.** It sits in the picked engine's section footer (the card-layout round, item 6), and with All engines the card has no such section; ⌘K's "Presets" reaches the sheet from there.
+- **In ⌘K, only an exact title leads.** "recent changes" and "presets" open their sheets on Enter. That was checked live at 866ccfc. A partial query such as "rec chan" lists Recent changes but doesn't make it the default row, so Enter opens the first hit; that follows the palette's fixed group order (2026-08-28). "load preset" offers no action at all: no action has that title, and the word-prefix rule finds none. Whether the palette should know such aliases is an open question.

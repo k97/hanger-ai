@@ -66,6 +66,34 @@ describe("useMcpSwitch — proposals", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it("a preset load that stopped partway says so, and a whole one does not", async () => {
+    const PRESET: Preview = {
+      ...SERVER,
+      name: "Coding",
+      to: null,
+      target: { kind: "profile", profile: "Coding", change_count: 2, skipped_count: 0 },
+    };
+    const loaded = (stopped?: string): Proposal => ({
+      ...applied("profile-load:u"),
+      ask: { verb: "apply_profile", profile: "Coding", everything_else_off: false },
+      status: { state: "applied", receipt_id: "profile-load:u", ...(stopped ? { stopped_at: stopped } : {}) },
+    });
+    invoke.mockResolvedValueOnce(loaded("write_failed"));
+    const { result } = setup();
+    await act(async () => {
+      await result.current.decideProposal(PRESET, true);
+    });
+    expect(result.current.notice).toMatchObject({
+      line: "Loaded part of the Coding preset. One switch failed, so Hanger stopped there.",
+      receiptId: "profile-load:u",
+    });
+    invoke.mockResolvedValueOnce(loaded());
+    await act(async () => {
+      await result.current.decideProposal(PRESET, true);
+    });
+    expect(result.current.notice).toMatchObject({ line: "Loaded the Coding preset." });
+  });
+
   it("decline sends approve: false and sets no notice", async () => {
     invoke.mockResolvedValueOnce({ ...applied(null), status: { state: "declined" } });
     const { result, onChanged } = setup();

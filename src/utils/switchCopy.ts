@@ -17,8 +17,10 @@
 
 import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext } from "../types/engineContext";
 import type { SkillReadOnly, SkillSwitchFailure } from "../types/skillSwitch";
+import type { RecentChange } from "../types/recentChanges";
 import type { AllEnginesState } from "./switchTargets";
-import { joinNames } from "./prose";
+import type { ProfileError, ProfileLoad, Skipped } from "../types/profiles";
+import { countNoun, joinNames } from "./prose";
 
 type Names = { engine: string; server: string; file?: string };
 
@@ -419,3 +421,181 @@ export function backInStoreLine(skill: string): string {
 
 /** A kept skill whose switch-off did not finish (`interrupted`). */
 export const INTERRUPTED_LINE = "Hanger stopped partway through switching this off. Switch it on to put it back.";
+
+// ---------------------------------------------------------------------------
+// Recent changes (docs/plans/2026-11-28-naming-round.md, "P4, Recent changes
+// and profiles", ruled at Gate N on 2026-11-28). Rows reuse the switch's own
+// lines. A row is not a sentence, so its switch line drops the full stop:
+// the project, when there is one, follows it.
+// ---------------------------------------------------------------------------
+
+export const RECENT_CHANGES_HEADING = "Recent changes";
+
+/** Only once the list has arrived. */
+export const NO_RECENT_CHANGES = "No changes on record.";
+
+/** Under the list, once it has arrived. It names one engine on purpose:
+ *  Claude Code's switch-on is the only write that leaves no receipt (its
+ *  kept server goes back through the engine's own command). */
+export const RECENT_COVERAGE_LINE =
+  "Deploys aren't listed here. They keep their own backups. Switching a Claude Code server back on leaves no entry either.";
+
+/** The one generic Undo tooltip: `RecentChange` carries no reason. */
+export const CANNOT_UNDO_NOW = "This can't be undone now.";
+
+export const NO_COPY_TO_RESTORE = "Hanger has no unchanged copy to put back, or the file already holds it.";
+
+/** A key write's Restore tooltip. Only Claude Code's ~/.claude.json is
+ *  written by key, so the engine is named from the row. */
+export function keyRestoreLine(engine: string): string {
+  return `${engine} rewrites this file itself, so Hanger undoes this change by key and doesn't restore old copies.`;
+}
+
+export function restoreWarningLine(path: string): string {
+  return `Restoring puts back the copy Hanger kept before this change. Later edits to ${path} are overwritten. You can undo the restore until the file changes again.`;
+}
+
+/** A refused restore. `not_undoable` here is a missing copy as often as a
+ *  moved file, so it gets a line of its own. */
+export function restoreFailureLine(code: string, n: Names): string {
+  return code === "not_undoable" ? "Hanger can't restore that copy now." : failureLine(code, n);
+}
+
+/** Signed, naming round › P4 addendum (track R): the row carries no verb field. */
+const vendorLine = (c: RecentChange) =>
+  `Changed ${c.name ?? "something"} with ${c.engine_name ? `${c.engine_name}'s` : "a vendor's"} own command`;
+
+/** The row's line, without its project. */
+export function recentChangeLine(c: RecentChange): string {
+  const n = { engine: c.engine_name ?? "", server: c.name ?? "" };
+  if (c.source === "kept_server") return `${switchedLine("off", n)} Hanger keeps its configuration.`;
+  if (c.source === "vendor_cli") return vendorLine(c);
+  if (c.source === "kept_skill") return `${skillSwitchedLine("off", n.server, 0)} Hanger keeps the skill.`;
+  if (c.via === "restore") return `Restored an earlier copy of ${c.path}`;
+  // An Undo of a restore: `undo` outermost, a name parsed from the inner
+  // write, and no direction (P4 addendum, 2026-11-28).
+  if (c.via === "undo" && c.direction === "unknown" && c.name !== null) return `Took back the restore of ${c.path}`;
+  if (c.name === null || c.engine_name === null || c.direction === "unknown") return `Changed ${c.path}`;
+  const kind = c.via === "undo" ? (c.direction === "on" ? "undo_on" : "undo_off") : c.direction;
+  return switchedLine(kind, n).replace(/\.$/, "");
+}
+
+// ---------------------------------------------------------------------------
+// Presets (docs/plans/2026-11-28-naming-round.md, "P4, Recent changes and
+// profiles" › Profiles, its failure lines and Answers, and the P4 addendum's
+// last two bullets). The noun is Preset; code names stay `profile`. Every
+// figure is the backend's, and every count noun takes its singular through
+// `countNoun`.
+// ---------------------------------------------------------------------------
+
+export const PRESETS_HEADING = "Presets";
+
+/** ⌘K's "Go to" rule: the query is a prefix of the heading, or every
+ *  whitespace-separated part of it begins one of the heading's words. */
+export const goToFinds = (query: string, heading: string): boolean => {
+  const q = query.toLowerCase();
+  const label = heading.toLowerCase();
+  const words = label.split(" ");
+  return q !== "" && (label.startsWith(q) || q.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))));
+};
+export const SAVE_PRESET = "Save preset…";
+export const LOAD_PRESET = "Load preset…";
+export const SAVE_AS_PRESET = "Save as preset";
+export const PRESET_NAME = "Preset name";
+export const PRESET_SAVE_HINT =
+  "Saves which servers are on or off for every engine Hanger can switch. Servers declared in a project, skills, rules and subagents aren't saved.";
+export const PRESET_DELETE_TIP = "Deletes the preset's file. No server changes.";
+export const PRESET_EXISTS = "A preset with that name already exists.";
+export const EVERYTHING_ELSE_OFF = "Turn everything else off";
+export const EVERYTHING_ELSE_OFF_HINT = "Servers this preset doesn't name that are on now get switched off.";
+export const NOTHING_TO_CHANGE = "Nothing to change.";
+export const NO_PRESETS = "No presets yet. Save which servers are on and off now to make one.";
+export const LOAD_NOT_RECORDED =
+  "Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.";
+
+const servers = (n: number) => countNoun(n, "server", "servers");
+
+export function presetSavedLine(name: string, serverCount: number): string {
+  return `Saved ${name}: ${servers(serverCount)}.`;
+}
+
+export function presetRowLine(name: string, serverCount: number, ago: string): string {
+  return `${name} · ${servers(serverCount)} · saved ${ago}`;
+}
+
+export function presetPreviewHead(name: string): string {
+  return `Load ${name}`;
+}
+
+export const presetChangesHead = (n: number) => `${n} will change`;
+export const presetAlreadyHead = (n: number) => `${n} already set that way`;
+export const presetSkippedHead = (n: number) => `${n} Hanger will leave alone`;
+
+export function plannedLine(name: string, engine: string, enabled: boolean): string {
+  return `${name} ${enabled ? "on" : "off"} for ${engine}`;
+}
+
+export function skippedLine(s: Skipped): string {
+  return s.reason.kind === "not_declared"
+    ? `${s.engine_name} doesn't declare ${s.name}.`
+    : readOnlyLine(s.reason.reason, { engine: s.engine_name, server: s.name });
+}
+
+const PROFILE_ERROR_LINES: Record<ProfileError, string> = {
+  name_refused: "Use up to 64 letters, numbers, spaces, dots, dashes or underscores, starting with a letter or number.",
+  already_there: PRESET_EXISTS,
+  not_found: "Hanger can't find that preset any more.",
+  unreadable: "Hanger can't read that preset's file.",
+  write_failed: "Hanger couldn't write that preset's file. Nothing was changed.",
+};
+
+/** A refused save, delete, preview or load. An unknown code gets the
+ *  switch's fallback, which quotes nothing. */
+export function profileErrorLine(code: string): string {
+  return Object.prototype.hasOwnProperty.call(PROFILE_ERROR_LINES, code)
+    ? PROFILE_ERROR_LINES[code as ProfileError]
+    : failureLine(code, { engine: "", server: "" });
+}
+
+/** A refused `undo_profile_load`: its only code is a load id not found. */
+export function loadUndoErrorLine(code: string): string {
+  return code === "not_found" ? "Hanger can't find that load any more." : profileErrorLine(code);
+}
+
+/**
+ * The notice after a load (`undone` false) or its Undo (`undone` true), from
+ * the reply alone: `landed_count` and `not_attempted_count` are the
+ * backend's. `failed` when nothing landed and a switch failed: no Undo.
+ */
+export function profileLoadNotice(
+  preset: string,
+  reply: ProfileLoad,
+  undone: boolean
+): { failed: boolean; line: string } {
+  const f = reply.failed;
+  const stop = f ? `Hanger stopped at ${f.name} for ${f.engine_name}. ${failureLine(f.code, { engine: f.engine_name, server: f.name })}` : "";
+  if (reply.landed_count === 0) {
+    return f
+      ? { failed: true, line: `Nothing was changed. ${stop}` }
+      : { failed: false, line: undone ? "Nothing was left to take back." : `${preset} already matches. Nothing was changed.` };
+  }
+  const parts: string[] = [];
+  if (!f) parts.push(undone ? `${preset} is undone.` : `${preset} is loaded.`);
+  else if (undone) parts.push(`${preset} is partly undone. ${stop}`);
+  else {
+    parts.push(`${preset} loaded in part. ${stop}`);
+    const n = reply.not_attempted_count;
+    if (n > 0) parts.push(`${countNoun(n, "later change", "later changes")} ${n === 1 ? "wasn't" : "weren't"} made.`);
+    if (reply.load_id !== null) parts.push("Undo takes back the ones that were.");
+  }
+  if (reply.load_id === null) parts.push(LOAD_NOT_RECORDED);
+  return { failed: false, line: parts.join(" ") };
+}
+
+/**
+ * The backend rejects with a failure code and nothing else; anything that is
+ * not a string gets the fallback line rather than its text.
+ */
+export function codeOf(err: unknown): string {
+  return typeof err === "string" ? err : "";
+}

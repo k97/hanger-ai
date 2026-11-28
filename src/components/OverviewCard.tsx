@@ -111,6 +111,11 @@ export interface OverviewCardProps {
   engineCounts?: EngineCountRow[];
   /** Its own bordered section between the store and the actions. */
   notice?: ReactNode;
+  /** The preset menu (`PresetMenu`), right-aligned in the chosen engine's
+   *  section footer (the card-layout round's item 6, Gate L2 of
+   *  docs/plans/2026-11-28-slice4-recent-profiles-plan.md). Global passes
+   *  it; a repository's card does not. */
+  presetMenu?: ReactNode;
   /** True before the answer is in: no asset figure is printed anywhere. */
   pending?: boolean;
   /** The link-state meter and legend, drawn with All engines picked. */
@@ -209,6 +214,7 @@ export default function OverviewCard({
   storeCaption,
   engineCounts,
   notice,
+  presetMenu,
   pending = false,
   linkLegend,
   engineFigures,
@@ -321,6 +327,7 @@ export default function OverviewCard({
           skillBudget={skillBudgets?.find((b) => b.engine_id === chosen.engine_id)}
           measureCaptionId={measureCaptionId}
           divided={hasEngines}
+          footer={engineCounts ? undefined : presetMenu}
           status={statuses?.find((st) => st.engine_id === chosen.engine_id) ?? null}
           checksOn={checksOn}
           onRefresh={onRefreshStatus}
@@ -389,6 +396,7 @@ function EngineSection({
   skillBudget,
   measureCaptionId,
   divided,
+  footer,
   status,
   checksOn,
   onRefresh,
@@ -401,6 +409,7 @@ function EngineSection({
   skillBudget?: SkillBudget;
   measureCaptionId: string;
   divided: boolean;
+  footer?: ReactNode;
   status: EngineStatus | null;
   checksOn: boolean;
   onRefresh?: () => void;
@@ -486,6 +495,7 @@ function EngineSection({
           onOpenSettings={onOpenSettings}
         />
       )}
+      {footer && <div className="flex justify-end px-2.5 pt-2">{footer}</div>}
     </section>
   );
 }

@@ -40,6 +40,12 @@ export interface PaletteAction {
    *  away, ahead of the asset groups (D7 of
    *  docs/plans/2026-11-25-ia-engines-into-global.md, amended by F2). */
   exact?: boolean;
+  /** The query is this action's title exactly, ignoring case and outer
+   *  whitespace. Its group is then drawn first and it is the row Enter
+   *  runs, ahead of every search hit. Set by the palette, not by callers. */
+  lead?: boolean;
+  /** The heading it is listed under; "Switch" when absent. */
+  group?: string;
   onRun: () => void;
 }
 
@@ -106,6 +112,10 @@ interface SearchPaletteProps {
    *  query. Not asked before the first scan: the engines they come from are
    *  listed by it. */
   actionsFor?: (query: string) => PaletteAction[];
+  /** Actions that need no scan, asked on every change from the first open:
+   *  Recent changes and Presets, which read Hanger's own files. Listed after
+   *  `actionsFor`'s. */
+  scanFreeActionsFor?: (query: string) => PaletteAction[];
   /** Waiting proposals: the backend's `count`, and what Review does. While
    *  `count` is above 0 the Switch group ends with "Review waiting changes",
    *  for an empty query or one its words hold (Gate N). */
@@ -153,8 +163,9 @@ export function SearchPalettePanel({
   autoFocus,
 }: SearchPalettePanelProps) {
   const q = query.trim();
-  // Before the first scan there is nothing to act on either.
-  const shownActions = hasScanned ? actions ?? [] : [];
+  // What to act on is the caller's call: the palette asks for switches only
+  // after the first scan, and for scan-free actions from the start.
+  const shownActions = actions ?? [];
   const hasActions = shownActions.length > 0;
   // On an exact name, the server the search returned under that name leads,
   // and Switch follows it. Both are drawn there, so the arrow keys, which
@@ -163,7 +174,9 @@ export function SearchPalettePanel({
   const leadHit = shownActions.some((action) => action.exact)
     ? (hits ?? []).find((hit) => hit.kind === "server" && hit.name.toLowerCase() === lowerQ) ?? null
     : null;
-  const actionsLead = leadHit !== null;
+  const leadAction = leadHit ? undefined : shownActions.find((action) => action.lead);
+  const actionsLead = leadHit !== null || leadAction !== undefined;
+  const leadHeading = leadAction ? leadAction.group ?? "Switch" : undefined;
   const answeredEmpty = hits !== null && hits.length === 0;
   const groups = GROUP_ORDER.map(({ kind, heading }) => ({
     kind,
@@ -190,6 +203,8 @@ export function SearchPalettePanel({
   const selected =
     choice && choice.query === q && drawn.includes(choice.value)
       ? choice.value
+      : leadAction
+      ? actionValue(leadAction)
       : firstHit
         ? hitValue(firstHit)
         : `${NO_ROW}${vetoes}`;
@@ -245,15 +260,22 @@ export function SearchPalettePanel({
     </Command.Group>
   );
 
-  const switchGroup = hasActions ? (
-    <Command.Group aria-label="Switch">
+  // Actions under their headings, each heading where its first action is.
+  const actionGroups = [...new Set(shownActions.map((action) => action.group ?? "Switch"))]
+    .sort((a, b) => Number(b === leadHeading) - Number(a === leadHeading))
+    .map((heading) => ({
+      heading,
+      rows: shownActions.filter((action) => (action.group ?? "Switch") === heading),
+    }));
+  const switchGroup = actionGroups.map(({ heading, rows }, i) => (
+    <Command.Group key={`actions:${heading}`} aria-label={heading}>
       <div
-        className={`flex items-center px-3 pb-[5px] ${groupLabelClass} ${!actionsLead && groups.length === 0 ? "pt-1" : "pt-[11px]"}`}
+        className={`flex items-center px-3 pb-[5px] ${groupLabelClass} ${i === 0 && !actionsLead && groups.length === 0 ? "pt-1" : "pt-[11px]"}`}
         aria-hidden="true"
       >
-        Switch
+        {heading}
       </div>
-      {shownActions.map((action) => (
+      {rows.map((action) => (
         <Command.Item
           key={actionValue(action)}
           value={actionValue(action)}
@@ -272,7 +294,7 @@ export function SearchPalettePanel({
         </Command.Item>
       ))}
     </Command.Group>
-  ) : null;
+  ));
 
   return (
     <div
@@ -344,7 +366,15 @@ export function SearchPalettePanel({
  * backend and are grouped by kind under headings, in fixed group order,
  * each group keeping the backend's own rank order within it.
  */
-export default function SearchPalette({ open, scannedAt, onClose, onPick, actionsFor, reviewWaiting }: SearchPaletteProps) {
+export default function SearchPalette({
+  open,
+  scannedAt,
+  onClose,
+  onPick,
+  actionsFor,
+  scanFreeActionsFor,
+  reviewWaiting,
+}: SearchPaletteProps) {
   const [query, setQuery] = useState("");
   // null: nothing asked yet (or the query is empty); []: asked, nothing found.
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -403,7 +433,14 @@ export default function SearchPalette({ open, scannedAt, onClose, onPick, action
     reviewWaiting && reviewWaiting.count > 0 && REVIEW_WAITING_ACTION.toLowerCase().includes(q.toLowerCase())
       ? [{ id: "review-waiting", label: REVIEW_WAITING_ACTION, onRun: reviewWaiting.onRun }]
       : [];
-  const actions = scannedAt !== null ? [...(actionsFor?.(q) ?? []), ...review] : undefined;
+  const scanFree = (scanFreeActionsFor ? scanFreeActionsFor(q) : []).map((action) =>
+    q !== "" && action.label.trim().toLowerCase() === q.toLowerCase() ? { ...action, lead: true } : action,
+  );
+  const actions = [
+    ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
+    ...(scannedAt !== null ? review : []),
+    ...scanFree,
+  ];
 
   return (
     <div

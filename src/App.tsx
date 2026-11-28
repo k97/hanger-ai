@@ -50,6 +50,8 @@ import {
 } from "./components/icons";
 import IconRail from "./components/IconRail";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./components/SearchPalette";
+import RecentChangesSheet from "./components/RecentChanges";
+import PresetsSheet from "./components/ProfileControl";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -98,7 +100,7 @@ import type { McpServerRow } from "./utils/serverRows";
 import type { EngineContext, KeptOff } from "./types/engineContext";
 import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
-import { paletteActionLabel } from "./utils/switchCopy";
+import { PRESETS_HEADING, RECENT_CHANGES_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, proposalPlace, switchRequestFor, switchableNamed } from "./utils/switchTargets";
 import { useMcpProposals } from "./hooks/useMcpProposals";
 import ProposalPill from "./components/ProposalPill";
@@ -129,6 +131,9 @@ import {
   type IssueKind,
   type ReviewIssue,
 } from "./utils/reviewIssues";
+
+/** The screens that are a sheet with no source list and no inspector column. */
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -399,7 +404,7 @@ export default function App() {
   const inspectorRenders =
     inspectorOpen &&
     selectedSidebarItem !== "discovery" &&
-    selectedSidebarItem !== "linkmap" &&
+    !SHEET_SCREENS.has(selectedSidebarItem) &&
     selectedSidebarItem !== "design" &&
     (selectedSidebarItem === "review" || inventory !== null);
   // Expanded puts <main> at display:none, and the Collapse control lives in
@@ -1165,14 +1170,16 @@ export default function App() {
   // A group (the inspector header's switch for every engine) hands each
   // reply's context to `onContext` as it lands, so the rows follow one by
   // one; `onChanged` runs once, after the group.
-  const mcpSwitch = useMcpSwitch({
-    onChanged: () => {
-      triggerScan();
-      void refreshKeptOff();
-      void refreshKeptSkills();
-    },
-    onContext: recordContext,
-  });
+  // Moves on every change a switch or Recent changes made, so the open Recent
+  // changes sheet reads its list again.
+  const [changedTick, setChangedTick] = useState(0);
+  const onSwitchChanged = () => {
+    setChangedTick((n) => n + 1);
+    triggerScan();
+    void refreshKeptOff();
+    void refreshKeptSkills();
+  };
+  const mcpSwitch = useMcpSwitch({ onChanged: onSwitchChanged, onContext: recordContext });
 
   // `gh skill`: the store's gh-installed skills, search, preview, install,
   // update and Undo. Every write rescans once through the same `onChanged`
@@ -1250,6 +1257,42 @@ export default function App() {
         },
       }))
       .slice(0, 8);
+  };
+
+  // Recent changes and Presets have no rail item: ⌘K is their way in (Gate
+  // L1, Option C, and Gate L2 of
+  // docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the first
+  // scan too, since both read Hanger's own files. Found when the label
+  // begins with the query or each query word begins a label word.
+  // The Presets sheet opens on its save field after "Save preset…", and on
+  // its list otherwise.
+  const [presetsFocusSave, setPresetsFocusSave] = useState(false);
+  const openSheet = (item: "recent" | "presets") => {
+    handleSelectSidebarItem(item);
+    invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
+  };
+  const openPresets = (to: "save" | "load" | "recent") => {
+    if (to === "recent") return openSheet("recent");
+    setPresetsFocusSave(to === "save");
+    openSheet("presets");
+  };
+  const goToActions = (query: string): PaletteAction[] => {
+    const sheets = [
+      { item: "recent" as const, label: RECENT_CHANGES_HEADING },
+      { item: "presets" as const, label: PRESETS_HEADING },
+    ];
+    return sheets
+      .filter((sheet) => goToFinds(query, sheet.label))
+      .map((sheet) => ({
+        id: `goto:${sheet.item}`,
+        label: sheet.label,
+        group: "Go to",
+        onRun: () => {
+          setSearchOpen(false);
+          if (sheet.item === "presets") setPresetsFocusSave(false);
+          openSheet(sheet.item);
+        },
+      }));
   };
 
   /* The category ProfilePane is actually showing. It comes from the sidebar
@@ -2013,6 +2056,10 @@ export default function App() {
       ? ["Discovery"]
       : selectedSidebarItem === "linkmap"
       ? ["My machine", "Link map"]
+      : selectedSidebarItem === "recent"
+      ? ["My machine", "Recent changes"]
+      : selectedSidebarItem === "presets"
+      ? ["My machine", "Presets"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2030,7 +2077,11 @@ export default function App() {
      has none — <main> leads and draws them, and when <main> is `hidden`
      behind an expanded inspector, the inspector does. One column, never
      two, and never none. */
-  const mainLeads = selectedSidebarItem === "linkmap" || sidebarCollapsed;
+  /* The screens with no source list: the link map, Recent changes and
+     Presets (Gates L1, Option C, and L2 of
+     docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
+  const noSourceList = SHEET_SCREENS.has(selectedSidebarItem);
+  const mainLeads = noSourceList || sidebarCollapsed;
   const asideLeads = inspectorExpanded && sidebarCollapsed;
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
@@ -2088,7 +2139,7 @@ export default function App() {
         style={{
           width:
             56 +
-            (selectedSidebarItem !== "linkmap" && !sidebarCollapsed
+            (!noSourceList && !sidebarCollapsed
               ? sidebarWidth
               : 0),
         }}
@@ -2100,7 +2151,7 @@ export default function App() {
             56px rail when collapsed. */}
         <div onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className="relative z-40 h-9 shrink-0 flex items-center select-none">
           <div className="w-[76px] shrink-0" aria-hidden="true" />
-          {selectedSidebarItem !== "linkmap" && (
+          {!noSourceList && (
             <Tooltip label="Toggle sidebar  ⌘⌥S" placement="bottom">
               <button onClick={toggleSidebar} aria-label="Toggle sidebar" className={tbBtnPlaneClass}>
                 <PanelLeftIcon size={16} aria-hidden="true" />
@@ -2131,7 +2182,7 @@ export default function App() {
           {!inspectorExpanded && (
             <div
               className={`flex items-center gap-[7px] font-flex text-small text-ink-3 whitespace-nowrap shrink-0 ${
-                selectedSidebarItem === "linkmap" ? "pl-2" : ""
+                noSourceList ? "pl-2" : ""
               }`}
             >
               {crumbSegments.map((segment, idx) =>
@@ -2208,7 +2259,7 @@ export default function App() {
           onOpenSettings={() => setShowSettingsModal(true)}
         />
 
-        {selectedSidebarItem === "linkmap" ? null : selectedSidebarItem === "design" ? (
+        {noSourceList ? null : selectedSidebarItem === "design" ? (
           DesignSystemSidebar && (
             <Suspense fallback={null}>
               <DesignSystemSidebar
@@ -2310,7 +2361,7 @@ export default function App() {
                   </button>
                 </Tooltip>
               </>
-            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && !inspectorOpen && (
+            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && !SHEET_SCREENS.has(selectedSidebarItem) && !inspectorOpen && (
               // Open, this same control moves into the inspector column's own
               // cap — one toggle, always at the window's trailing edge,
               // rather than a second button appearing beside it.
@@ -2427,6 +2478,7 @@ export default function App() {
               inspectorOpen={inspectorOpen}
               overviewHidden={overviewHidden}
               onToggleOverviewHidden={toggleOverviewHidden}
+              onOpenPresets={openPresets}
             />
           )}
 
@@ -2488,6 +2540,12 @@ export default function App() {
                 invoke("set_preference", { key: "selected_sidebar_item", value: "review" }).catch(() => {});
               }}
             />
+          )}
+
+          {selectedSidebarItem === "recent" && <RecentChangesSheet onChanged={onSwitchChanged} refreshKey={changedTick} />}
+
+          {selectedSidebarItem === "presets" && (
+            <PresetsSheet focusSave={presetsFocusSave} onLoad={mcpSwitch.loadProfile} />
           )}
 
           {selectedSidebarItem === "review" && (
@@ -2753,6 +2811,7 @@ export default function App() {
         onClose={() => setSearchOpen(false)}
         onPick={openSearchHit}
         actionsFor={paletteActions}
+        scanFreeActionsFor={goToActions}
         reviewWaiting={{
           count: waitingCount,
           onRun: () => {

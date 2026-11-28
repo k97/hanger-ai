@@ -31,6 +31,7 @@ use crate::mcp_server::places::ServerPlaces;
 use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, Status, EXPIRES_AFTER_MS};
 use crate::mcp_server::tools::{public_key, public_name};
 use crate::preferences::sanitise_path;
+use crate::profiles;
 use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
 
 /// One waiting proposal, as Hanger states it.
@@ -56,6 +57,8 @@ pub enum PreviewTarget {
     /// `config_path` is the file the change lands in, sanitised.
     Server { engine_id: String, engine_name: String, config_path: String },
     Skill,
+    /// `profile` is the saved profile's name; the counts are the plan's, from the backend.
+    Profile { profile: String, change_count: usize, skipped_count: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -205,8 +208,50 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
             let (name, change) = skill(p, key, *enabled);
             (name, Some(state(*enabled)), PreviewTarget::Skill, change)
         }
+        Ask::ApplyProfile { profile, everything_else_off } => {
+            let (name, target, change) = profile_plan(p, profile, *everything_else_off);
+            (name, None, target, change)
+        }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
+    }
+}
+
+fn profile_target(profile: &str, change_count: usize, skipped_count: usize) -> PreviewTarget {
+    PreviewTarget::Profile { profile: public_name(profile), change_count, skipped_count }
+}
+
+/// A profile's name, target and change: one line per switch it would make,
+/// `<engine> · <server> · on|off`. Only names, never a config value.
+fn profile_plan(p: &ServerPlaces, profile: &str, everything_else_off: bool) -> (String, PreviewTarget, Change) {
+    match profiles::preview(&p.switch, &profiles::profiles_dir(&p.data_dir), profile, everything_else_off) {
+        Err(error) => (profile.to_string(), profile_target(profile, 0, 0), unavailable(error.code())),
+        Ok(plan) => {
+            let target = profile_target(profile, plan.change_count, plan.skipped_count);
+            let lines: Vec<String> = plan
+                .changes
+                .iter()
+                .map(|c| format!("{} · {} · {}", c.engine_name, public_name(&c.name), if c.enabled { "on" } else { "off" }))
+                .collect();
+            let change = if lines.is_empty() { Change::Nothing } else { Change::Lines { lines } };
+            (profile.to_string(), target, change)
+        }
+    }
+}
+
+/// The Undo of a load: one line per switch the load record says landed.
+/// A switch's earlier state is not in the record, so each says `put back`.
+fn profile_undo(p: &ServerPlaces, profile: &str, status: &Status) -> Said {
+    let landed = match status {
+        Status::Applied { receipt_id: Some(receipt), .. } => profiles::landed_of(&profiles::loads_dir(&p.data_dir), receipt),
+        _ => None,
+    };
+    match landed {
+        None => (profile.to_string(), None, profile_target(profile, 0, 0), unavailable(SwitchFailure::NotUndoable.code())),
+        Some(landed) => {
+            let lines: Vec<String> = landed.iter().rev().map(|l| format!("{} · {} · put back", l.engine_name, public_name(&l.name))).collect();
+            (profile.to_string(), None, profile_target(profile, lines.len(), 0), Change::Lines { lines })
+        }
     }
 }
 
@@ -368,6 +413,9 @@ fn skill(p: &ServerPlaces, key: &str, enabled: bool) -> (String, Change) {
 fn undo_of(p: &ServerPlaces, of: &str, now_ms: i64) -> Said {
     let not_undoable = || unavailable(SwitchFailure::NotUndoable.code());
     let Some(undone) = load(&p.proposals, of, now_ms) else { return unknown(SwitchFailure::NotUndoable.code()) };
+    if let Ask::ApplyProfile { profile, .. } = &undone.ask {
+        return profile_undo(p, profile, &undone.status);
+    }
     let (mut name, to, mut target, _) = forward(p, &undone.ask);
     let to = to.map(|to| if to == ItemState::On { ItemState::Off } else { ItemState::On });
     let Status::Applied { receipt_id: Some(receipt), .. } = &undone.status else {
@@ -433,7 +481,9 @@ fn server_undo(p: &ServerPlaces, engine_id: &str, name: &str, receipt: &str) -> 
 static DECIDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The engine a proposal switches a server for, following one `Undo { of }`.
-/// `None` for a skill, and for a proposal that is not there.
+/// `None` for a skill, and for a proposal that is not there. A profile load
+/// answers `claude-code`: it may bring a kept Claude Code server back on, which
+/// only `claude` can do, so the caller builds that engine's CLI.
 pub fn engine_of(p: &ServerPlaces, id: &str, now_ms: i64) -> Option<String> {
     let mut ask = load(&p.proposals, id, now_ms)?.ask;
     if let Ask::Undo { of } = ask {
@@ -441,6 +491,7 @@ pub fn engine_of(p: &ServerPlaces, id: &str, now_ms: i64) -> Option<String> {
     }
     match ask {
         Ask::Server { engine_id, .. } => Some(engine_id),
+        Ask::ApplyProfile { .. } => Some("claude-code".to_string()),
         _ => None,
     }
 }
@@ -472,14 +523,23 @@ pub async fn decide(
         Status::Expired => return Err("expired".into()),
         _ => return Err("not_waiting".into()),
     }
+    let mut stopped_at = None;
     let ran = match &found.ask {
         _ if !approve => Ok(None),
         Ask::Undo { of } => undo_proposal(p, cli, projects, of, now_ms).await,
+        // The person approves what the preview showed: a preset re-saved since writes nothing.
+        Ask::ApplyProfile { profile, everything_else_off } if shown_differs(p, &found, profile, *everything_else_off) => {
+            Err(SwitchFailure::ChangedSinceRead.code().to_string())
+        }
+        Ask::ApplyProfile { profile, everything_else_off } => apply_profile(p, cli, profile, *everything_else_off).await.map(|(receipt, stopped)| {
+            stopped_at = stopped;
+            receipt
+        }),
         ask => switch(p, cli, projects, ask).await,
     };
     found.status = match &ran {
         _ if !approve => Status::Declined,
-        Ok(receipt_id) => Status::Applied { receipt_id: receipt_id.clone(), stopped_at: None },
+        Ok(receipt_id) => Status::Applied { receipt_id: receipt_id.clone(), stopped_at },
         Err(code) => Status::Failed { code: code.clone() },
     };
     let settled = settle(p, &found);
@@ -551,7 +611,33 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
         Ask::Skill { key, enabled } => skill_ops::set_enabled_for(&p.skills, projects, key, *enabled)
             .map(|reply| reply.receipt_id)
             .map_err(|failure| failure.code().to_string()),
+        Ask::ApplyProfile { .. } => Err(NOT_UNDOABLE.into()),
         Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
+    }
+}
+
+/// Whether the change Hanger would make now differs from the one a cached
+/// preview of this proposal showed. Fails closed: with no cached preview (it
+/// was cleared by a save, a decision or a switch, and the next poll has not
+/// rebuilt it) nothing the person saw can be vouched for, so it differs.
+fn shown_differs(p: &ServerPlaces, found: &Proposal, profile: &str, everything_else_off: bool) -> bool {
+    let shown = previews().iter().find(|(seen, _)| seen.id == found.id).map(|(_, built)| built.change.clone());
+    shown.is_none_or(|shown| shown != profile_plan(p, profile, everything_else_off).2)
+}
+
+/// A profile load, as `lib.rs`'s `load_profile` runs it: the load's id, and
+/// the code of the switch it stopped at. A load where nothing landed and one
+/// failed is that failure's code.
+async fn apply_profile(p: &ServerPlaces, cli: &ClaudeCli, profile: &str, everything_else_off: bool) -> Result<(Option<String>, Option<String>), String> {
+    let dir = profiles::profiles_dir(&p.data_dir);
+    let loads = profiles::loads_dir(&p.data_dir);
+    let load = profiles::load(&p.switch, cli, &dir, &loads, profile, everything_else_off, |k| switch_ops::cached_measure(&p.db_path, k))
+        .await
+        .map_err(|error| error.code().to_string())?;
+    let stopped = load.failed.map(|f| f.code);
+    match (load.load_id, stopped) {
+        (None, Some(code)) => Err(code),
+        (load_id, stopped) => Ok((load_id, stopped)),
     }
 }
 
@@ -567,6 +653,14 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
         Ask::Skill { .. } => skill_ops::undo_for(&p.skills, projects, receipt)
             .map(|reply| reply.receipt_id)
             .map_err(|failure| failure.code().to_string()),
+        Ask::ApplyProfile { .. } => {
+            let loads = profiles::loads_dir(&p.data_dir);
+            let undone = profiles::undo_load(&p.switch, cli, &loads, receipt, |k| switch_ops::cached_measure(&p.db_path, k))
+                .await
+                .map_err(|error| error.code().to_string())?;
+            // A load taken back only in part is not taken back: the proposal stays applied.
+            undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
+        }
         Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
     }
 }

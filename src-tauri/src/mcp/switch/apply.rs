@@ -31,8 +31,9 @@
 //!    does not parse, the original bytes are put back (a file this write
 //!    created is removed), the backup and receipt are deleted, and the answer
 //!    is `Verify`.
-//! 7. † The newest 20 backups of that file are kept, and anything older is
-//!    deleted together with its receipt. A count cap, not an age cap.
+//! 7. † The newest 20 backups of that file are kept, and so is anything
+//!    younger than 30 days; what is past both is deleted together with its
+//!    receipt. Age is read from the real clock.
 //!
 //! mcpick's dry-run session is not ported: `edit` is pure, so the text a
 //! write would put down can be had without calling this module. mcpick makes
@@ -65,11 +66,21 @@
 //! the receipt's `after_sha256`. The backup must still be there and must
 //! still hash to `before_sha256`. The restore is a `safe_replace` of its own,
 //! so it is backed up and receipted and can itself be undone. It is checked
-//! as TOML where the backup's name ends in `.toml`, and as JSONC otherwise.
+//! as TOML where the backup's name ends in `.toml`, and otherwise in the
+//! copy's own format (strict JSON where it parses as strict, else JSONC).
 //!
 //! Undo of a write that created the file removes the file, under the same
 //! hash check. The removal keeps a copy and a receipt too, so undoing it
 //! brings the file back.
+//!
+//! # Restore
+//!
+//! `restore_backup` puts back the copy any receipt kept, whatever the file
+//! holds by then, as a write of its own (`what` = "restore · <what>") that
+//! `undo` takes back. It refuses a key receipt (those are undone by key), a
+//! write that kept no copy, a copy that is gone or altered, and a file that
+//! already holds the copy. `history` reports what `undo` and `restore_backup`
+//! would do for each receipt, by running the same checks, writing nothing.
 //!
 //! # Key-level writes
 //!
@@ -108,7 +119,7 @@
 //!   over; its owner, extended attributes, ACL and any hard links are not.
 //! - The folder is not synced after the rename, so a power cut straight after
 //!   a write can bring back the old file.
-//! - Undo picks its parser from the backup's extension. A TOML file whose
+//! - Undo picks TOML from the backup's extension. A TOML file whose
 //!   name does not end in `.toml` can be written and cannot be undone: the
 //!   restore is refused with `Verify`, and nothing is written.
 //! - A file whose text is not UTF-8 cannot be written at all: the caller's
@@ -246,8 +257,11 @@ pub struct Seams<'a> {
     pub verify: &'a dyn Fn(&str) -> bool,
 }
 
-/// How many backups of one file are kept (ruling 21 in the plan).
+/// How many backups of one file are kept (ruling 21 in the plan). Q9, round
+/// 43: past this count a copy still stays until `KEPT_AT_LEAST_MS` old.
 const KEPT_PER_FILE: usize = 20;
+/// No backup or receipt is deleted before it is this old: 30 days.
+const KEPT_AT_LEAST_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const RECEIPT_SUFFIX: &str = ".receipt.json";
 /// The mode of a file this module creates where there was none.
 const PRIVATE_FILE: u32 = 0o600;
@@ -279,6 +293,9 @@ const NO_SUCH_RECEIPT: &str = "no receipt has that id";
 const MOVED_ON: &str = "the file no longer holds what that write left";
 const BACKUP_GONE: &str = "the backup for that write is no longer there";
 const BACKUP_ALTERED: &str = "the backup for that write is no longer what was backed up";
+const BY_KEY_ONLY: &str = "a file written by key is undone by key, not restored from a copy";
+const NO_COPY: &str = "that write kept no copy";
+const SAME_AS_NOW: &str = "the file already holds that copy";
 
 /// Replace `path`'s text with `next`, keeping a copy of what was there.
 ///
@@ -408,37 +425,127 @@ pub fn undo(receipt_id: &str, backups: &Path) -> Result<Receipt, ApplyError> {
         return undo_key_for(&receipt, key, backups, &|| {}).map(|undone| undone.receipt);
     }
     let path = Path::new(&receipt.path);
+    let what = format!("undo · {}", receipt.what);
+    match undo_step(&receipt, backups)? {
+        // The write created the file, so taking it back removes the file.
+        UndoStep::Remove(written) => remove_keeping_a_copy(path, &written, backups, &what),
+        // `current` is what was hashed, so a save that lands between that
+        // check and this write is caught by the comparison `safe_replace` makes.
+        UndoStep::Put { current, copy, format } => {
+            safe_replace(path, current.as_deref(), &copy, format, backups, &what)
+        }
+    }
+}
 
-    let current = match fs::read(path) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(ApplyError::NotUndoable(note(UNREADABLE, &error))),
-    };
+/// What a whole-file `undo` would do, once its checks pass.
+enum UndoStep {
+    Remove(Vec<u8>),
+    Put { current: Option<String>, copy: String, format: Format },
+}
+
+/// The checks `undo` makes before it writes, for a receipt with no key.
+fn undo_step(receipt: &Receipt, backups: &Path) -> Result<UndoStep, ApplyError> {
+    let moved_on = || ApplyError::NotUndoable(MOVED_ON.to_string());
+    let current = read_current(Path::new(&receipt.path))?;
     // An absent file hashes to the empty string, as it does in a receipt.
     let current_sha256 = current.as_deref().map(sha256_hex).unwrap_or_default();
     if current_sha256 != receipt.after_sha256 {
-        return Err(ApplyError::NotUndoable(MOVED_ON.to_string()));
+        return Err(moved_on());
     }
-    let moved_on = || ApplyError::NotUndoable(MOVED_ON.to_string());
-    let what = format!("undo · {}", receipt.what);
-
     let Some(backup_name) = &receipt.backup_file else {
-        // The write created the file, so taking it back removes the file.
-        let written = current.ok_or_else(moved_on)?;
-        return remove_keeping_a_copy(path, &written, backups, &what);
+        return current.map(UndoStep::Remove).ok_or_else(moved_on);
     };
-    let backup = fs::read(backups.join(backup_name))
+    let copy = read_copy(receipt, backup_name, backups)?;
+    let current = current.map(String::from_utf8).transpose().map_err(|_| moved_on())?;
+    let format = whole_file_format(backup_name, &copy);
+    Ok(UndoStep::Put { current, copy, format })
+}
+
+/// The file's bytes, `None` where it is not there.
+fn read_current(path: &Path) -> Result<Option<Vec<u8>>, ApplyError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(ApplyError::NotUndoable(note(UNREADABLE, &error))),
+    }
+}
+
+/// A receipt's kept copy, which must still be there and still be what was kept.
+fn read_copy(receipt: &Receipt, backup_name: &str, backups: &Path) -> Result<String, ApplyError> {
+    let copy = fs::read(backups.join(backup_name))
         .map_err(|error| ApplyError::NotUndoable(note(BACKUP_GONE, &error)))?;
-    if sha256_hex(&backup) != receipt.before_sha256 {
+    if sha256_hex(&copy) != receipt.before_sha256 {
         return Err(ApplyError::NotUndoable(BACKUP_ALTERED.to_string()));
     }
-    let backup = String::from_utf8(backup)
-        .map_err(|_| ApplyError::NotUndoable(BACKUP_ALTERED.to_string()))?;
-    let current = current.map(String::from_utf8).transpose().map_err(|_| moved_on())?;
-    let format = if backup_name.ends_with(".toml") { Format::Toml } else { Format::Jsonc };
-    // `current` is what was hashed above, so a save that lands between that
-    // check and this write is caught by the comparison `safe_replace` makes.
-    safe_replace(path, current.as_deref(), &backup, format, backups, &what)
+    String::from_utf8(copy).map_err(|_| ApplyError::NotUndoable(BACKUP_ALTERED.to_string()))
+}
+
+/// The format a whole-file write-back is checked as, for `undo` and
+/// `restore_backup` alike: TOML by the copy's name, else the copy's own. The
+/// copy is this file at an earlier moment, text the engine already accepted,
+/// so the file's current format adds no safety and would refuse a legitimate
+/// Undo of the write that removed its only comment.
+fn whole_file_format(backup_name: &str, copy: &str) -> Format {
+    if backup_name.ends_with(".toml") { Format::Toml } else { format_of(copy) }
+}
+
+/// Put back the copy a receipt kept: the file as it was before that write.
+/// Itself a write, with a receipt (`what` = "restore · <what>"), so `undo`
+/// takes it back. A file that is gone since is made again.
+pub fn restore_backup(receipt_id: &str, backups: &Path) -> Result<Receipt, ApplyError> {
+    let (receipt, key) = stored(backups, receipt_id)
+        .ok_or_else(|| ApplyError::NotUndoable(NO_SUCH_RECEIPT.to_string()))?;
+    let (current, copy, format) = restore_step(&receipt, key.is_some(), backups)?;
+    let what = format!("restore · {}", receipt.what);
+    safe_replace(Path::new(&receipt.path), current.as_deref(), &copy, format, backups, &what)
+}
+
+/// The checks `restore_backup` makes before it writes: the file's current
+/// text, the copy, and the format the copy is checked as.
+fn restore_step(
+    receipt: &Receipt,
+    has_key: bool,
+    backups: &Path,
+) -> Result<(Option<String>, String, Format), ApplyError> {
+    let refuse = |sentence: &str| ApplyError::NotUndoable(sentence.to_string());
+    if has_key {
+        return Err(refuse(BY_KEY_ONLY));
+    }
+    let backup_name = receipt.backup_file.as_deref().ok_or_else(|| refuse(NO_COPY))?;
+    let copy = read_copy(receipt, backup_name, backups)?;
+    let current = read_current(Path::new(&receipt.path))?;
+    if current.as_deref() == Some(copy.as_bytes()) {
+        return Err(refuse(SAME_AS_NOW));
+    }
+    let current = current.map(String::from_utf8).transpose().map_err(|_| refuse(UNREADABLE))?;
+    let format = whole_file_format(backup_name, &copy);
+    Ok((current, copy, format))
+}
+
+/// One receipt, and what it can still do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub receipt: Receipt,
+    pub key: Option<KeyEdit>,
+    /// `undo` would not refuse with `NotUndoable` before writing.
+    pub undoable: bool,
+    /// `restore_backup` would not refuse with `NotUndoable` before writing.
+    pub restorable: bool,
+}
+
+/// Every receipt, newest first, with what each can still do.
+pub fn history(backups: &Path) -> Vec<HistoryEntry> {
+    listed_with_keys(backups)
+        .into_iter()
+        .map(|(receipt, key, _)| {
+            let undoable = match &key {
+                Some(key) => key_still_left(&receipt, key).is_ok(),
+                None => undo_step(&receipt, backups).is_ok(),
+            };
+            let restorable = restore_step(&receipt, key.is_some(), backups).is_ok();
+            HistoryEntry { receipt, key, undoable, restorable }
+        })
+        .collect()
 }
 
 /// Put `edit.member` in, or take it out of, the list at `edit.key_path` in
@@ -527,16 +634,22 @@ fn undo_key_for(
 ) -> Result<KeyReceipt, ApplyError> {
     let not_undoable = |sentence: &str| ApplyError::NotUndoable(sentence.to_string());
     let path = Path::new(&receipt.path);
-    let current = fs::read_to_string(path)
-        .map_err(|error| ApplyError::NotUndoable(note(UNREADABLE, &error)))?;
-    // Still holding what the write left means the same edit changes nothing.
-    if !matches!(member_text(&current, &key.key_path, &key.member, key.present), Ok(None)) {
-        return Err(not_undoable(MOVED_ON));
-    }
+    key_still_left(receipt, &key)?;
     let opposite = KeyEdit { present: !key.present, ..key };
     let what = format!("undo · {}", receipt.what);
     set_member_with(path, &opposite, backups, &what, before_write)?
         .ok_or_else(|| not_undoable(MOVED_ON))
+}
+
+/// The check `undo_key` makes before it writes: the list still holds what the
+/// write left, so the same edit changes nothing.
+fn key_still_left(receipt: &Receipt, key: &KeyEdit) -> Result<(), ApplyError> {
+    let current = fs::read_to_string(&receipt.path)
+        .map_err(|error| ApplyError::NotUndoable(note(UNREADABLE, &error)))?;
+    match member_text(&current, &key.key_path, &key.member, key.present) {
+        Ok(None) => Ok(()),
+        _ => Err(ApplyError::NotUndoable(MOVED_ON.to_string())),
+    }
 }
 
 /// Pure: `text` with `member` in or out of the list at `key_path`.
@@ -627,9 +740,14 @@ pub fn command_receipts_dir(data_dir: &Path) -> PathBuf {
 /// The uuid in a `cmd:<uuid>` id, or `None`. The uuid names a file, so this is
 /// the trust boundary: it is canonical text or nothing.
 fn command_uuid(id: &str) -> Option<String> {
-    let uuid = uuid::Uuid::parse_str(id.strip_prefix("cmd:")?).ok()?;
+    prefixed_uuid(id, "cmd:")
+}
+
+/// The uuid in a `<prefix><uuid>` id, or `None`: canonical lowercase hyphenated text or nothing.
+pub(crate) fn prefixed_uuid(id: &str, prefix: &str) -> Option<String> {
+    let uuid = uuid::Uuid::parse_str(id.strip_prefix(prefix)?).ok()?;
     let canonical = uuid.hyphenated().to_string();
-    (id == format!("cmd:{canonical}")).then_some(canonical)
+    (id == format!("{prefix}{canonical}")).then_some(canonical)
 }
 
 /// Writes `<dir>/<uuid>.json`, 0600 in a 0700 folder, temp file and rename.
@@ -836,18 +954,21 @@ fn listed_with_keys(backups: &Path) -> Vec<(Receipt, Option<KeyEdit>, String)> {
     found
 }
 
-/// Keep the newest `KEPT_PER_FILE` backups of one file. Everything of that
-/// file's older than the last one kept goes, each backup with its receipt.
-/// Best effort: a file that cannot be deleted is tried again after the next
-/// write.
+/// Keep the newest `KEPT_PER_FILE` backups of one file, and every copy
+/// younger than `KEPT_AT_LEAST_MS`. Everything else of that file's goes, each
+/// backup with its receipt; a future-dated receipt is never old. Best effort:
+/// a file that cannot be deleted is tried again after the next write.
 fn evict(backups: &Path, real: &str) {
-    let mut held = 0;
+    let (mut held, now) = (0, now_ms());
     for (receipt, receipt_file) in listed(backups) {
         if receipt.path != real {
             continue;
         }
         if held < KEPT_PER_FILE {
             held += usize::from(receipt.backup_file.is_some());
+            continue;
+        }
+        if now - receipt.at_ms <= KEPT_AT_LEAST_MS {
             continue;
         }
         // The backup first: a receipt left without one says so when asked,
@@ -882,7 +1003,7 @@ fn remove_keeping_a_copy(
 
 /// Write `bytes` to a temp file beside `real`, then rename it over `real`.
 /// The temp file is gone when this returns, whichever way it returns.
-fn write_atomic(real: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+pub(crate) fn write_atomic(real: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let (Some(folder), Some(name)) = (real.parent(), real.file_name()) else {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     };

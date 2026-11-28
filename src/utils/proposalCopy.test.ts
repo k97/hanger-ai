@@ -7,6 +7,7 @@ import {
   approvedLine,
   proposalUndoneLine,
   NOT_SAVED_LINE,
+  undoFailureLine,
 } from "./proposalCopy";
 import type { Change, Preview } from "../types/mcpProposals";
 
@@ -156,5 +157,65 @@ describe("approvedLine and proposalUndoneLine", () => {
     const p = skill({ type: "move_skill" });
     expect(approvedLine(p)).toBe("figma is off for every engine.");
     expect(proposalUndoneLine(p)).toBe("figma is back on for every engine.");
+  });
+});
+
+describe("a preset load", () => {
+  const preset = (over: Partial<Preview> = {}): Preview => ({
+    ...server({ type: "lines", lines: ["Codex · github · off", "Codex · idle · on"] }),
+    name: "Coding",
+    to: null,
+    target: { kind: "profile", profile: "Coding", change_count: 2, skipped_count: 0 },
+    ...over,
+  });
+  it("is asked as a preset, not as the unknown change a null direction otherwise reads as", () => {
+    expect(askLine(preset())).toBe("Engine A asks to load the Coding preset");
+    expect(askLine(preset({ undo: true }))).toBe("Engine A asks to take back the Coding preset");
+  });
+  it("says how many servers, from the backend's count, then the lines verbatim", () => {
+    expect(changeCopy(preset())).toEqual({
+      line: "Hanger will switch 2 servers to match the Coding preset:",
+      code: ["Codex · github · off", "Codex · idle · on"],
+    });
+    const one = preset({ target: { kind: "profile", profile: "Coding", change_count: 1, skipped_count: 0 } });
+    expect(changeCopy(one).line).toBe("Hanger will switch 1 server to match the Coding preset:");
+    expect(changeCopy(preset({ undo: true })).line).toBe("Hanger will take back 2 changes the Coding preset made:");
+  });
+  it("says what happened", () => {
+    expect(approvedLine(preset())).toBe("Loaded the Coding preset.");
+    expect(proposalUndoneLine(preset())).toBe("Took back the Coding preset.");
+  });
+  it("reads a load that stopped partway as part of it, without naming an engine", () => {
+    expect(approvedLine(preset(), "write_failed")).toBe(
+      "Loaded part of the Coding preset. One switch failed, so Hanger stopped there."
+    );
+    expect(approvedLine(preset())).toBe("Loaded the Coding preset.");
+  });
+  it("says an Undo that stopped partway put some back, then the code's own line", () => {
+    expect(undoFailureLine("write_failed", preset())).toBe(
+      "Hanger put some of the Coding preset's switches back, then stopped. Take back the rest from Recent changes. Hanger couldn't write the change. The list shows where things stand now."
+    );
+    expect(decideFailureLine("write_failed", preset({ undo: true }))).toBe(undoFailureLine("write_failed", preset()));
+    expect(undoFailureLine("expired", preset())).toBe("This change expired. Ask the engine again.");
+  });
+  it("renders no line with an empty engine or a doubled space, for any code", () => {
+    const codes = [
+      "changed_since_read", "would_not_come_back", "cli_not_found", "cli_failed", "not_verified", "already_there",
+      "not_undoable", "unparseable", "write_failed", "read_only", "not_found", "wrong_engine", "name_refused", "mystery",
+    ];
+    for (const code of codes) {
+      for (const line of [decideFailureLine(code, preset()), decideFailureLine(code, preset({ undo: true })), undoFailureLine(code, preset())]) {
+        expect(line, `${code}: ${line}`).not.toMatch(/ {2}|^'s|\bthe the\b|\bfor \./);
+      }
+    }
+    expect(decideFailureLine("changed_since_read", preset())).toBe(
+      "A config file changed while Hanger was working. Nothing was written. Try again."
+    );
+  });
+  it("does not say some were put back when the code fails before any write", () => {
+    for (const code of ["not_undoable", "not_found", "cli_not_found", "cli_failed", "wrong_engine"]) {
+      expect(undoFailureLine(code, preset()), code).not.toMatch(/put some/);
+    }
+    expect(undoFailureLine("cli_not_found", preset())).toBe("Hanger couldn't make that change. Nothing was changed.");
   });
 });

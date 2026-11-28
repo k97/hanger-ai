@@ -622,7 +622,7 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 - `undo`: `boolean` (the proposal takes back an earlier, approved one)
 - `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
 - `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
-- `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) or `{ "kind": "skill" }`
+- `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) `{ "kind": "skill" }`, or `{ "kind": "profile", "profile": string, "change_count": number, "skipped_count": number }` (a preset load; both counts are the backend's, and `to` is `null`. Its `lines` change reads `"<engine> · <server> · on|off"`, one per switch, and an Undo of a load reads `"<engine> · <server> · put back"`)
 - `change`: one of
 
 | `type` | Fields | Meaning |
@@ -672,8 +672,8 @@ Approves or declines one waiting proposal. An approval runs, in the app, the sam
 - `id`: `string`
 - `at_ms`: `number`
 - `asked_by`: `string | null` (an engine id, never the client's own text)
-- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), or `{ "verb": "undo", "of": string }` (a proposal id)
-- `status`: `{ "state": "applied", "receipt_id": string | null }` (`null`: it was already as asked, and nothing changed), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
+- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id)
+- `status`: `{ "state": "applied", "receipt_id": string | null, "stopped_at"?: string }` (`null`: it was already as asked, and nothing changed; `stopped_at` is a preset load's failed switch code, sent only when switches landed before it), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
 
 ### Failure Codes
 The error is one of these strings and nothing else. It carries no path, no text from a file and nothing a command printed. A switch's own code is also saved on the proposal, which then reads `failed`.
@@ -716,6 +716,8 @@ Anything but an approved proposal that changed something, and is not itself an U
 }
 ```
 
+---
+
 ## 28. get_engine_status
 
 Returns one status per engine CLI (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode): whether it is installed, its version, how it was installed, whether it is signed in, the newest published version and whether it is behind, and whether its settings file opens. Runs each installed CLI's `--version`, and its sign-in command where it has one (Gemini CLI and Antigravity have none), at most 5 seconds each, all at once. Starts nothing else and reads no credential file.
@@ -741,6 +743,198 @@ The newest version comes from one GET per installed CLI that has an npm package 
 - `update_available`: `boolean`, `update_command`: `string | null` (`null` whenever `update_available` is false)
 - `auth`: `{ state: "signed_in", method: string | null } | { state: "signed_out" } | { state: "not_reported" }`. Only a coarse state and a short method token: never an email, organisation or key fragment.
 - `settings`: `{ path: string, health: "missing" | "ok" | "unreadable", modified_ms: number | null }[]`
+
+---
+
+## 29. get_recent_changes
+
+Returns every write Hanger made to an engine's configuration, with the servers and skills it keeps switched off, newest first. Reads the backups folder, the stash, the keep and the command receipts folder. Writes nothing. A receipt's description never crosses: engine, name and direction are parsed from it here.
+
+- **Command Name:** `get_recent_changes`
+- **Arguments:** None
+- **Response:** `RecentChanges`. With nothing recorded the list is empty and the count is `0`. This command does not fail.
+
+### RecentChanges Schema
+- `changes`: `RecentChange[]` (newest first by `at_ms`)
+- `count`: `number` (`changes.length`, computed in Rust)
+
+### RecentChange Schema
+- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes. `"cmd:<uuid>"` for a write made through a vendor's own CLI: nothing takes it yet, and `undoable` is `false` until P5's `undo_vendor_change` lands)
+- `source`: `"file" | "key" | "kept_server" | "kept_skill" | "vendor_cli"`
+- `at_ms`: `number`
+- `engine_id`: `string | null`
+- `engine_name`: `string | null` (the registry's display name)
+- `name`: `string | null` (the server's or skill's name)
+- `direction`: `"on" | "off" | "unknown"` (a restore is `unknown`)
+- `via`: `"switch" | "undo" | "restore"`
+- `path`: `string` (the sanitised config file; `""` for a kept entry)
+- `project`: `string | null` (a key write under `projects`: the sanitised project path)
+- `undoable`: `boolean`
+- `restorable`: `boolean` (`false` for a key write and for a kept entry)
+
+### Response Example
+```json
+{
+  "changes": [
+    {
+      "id": "file:00000000-0000-4000-8000-000000000002",
+      "source": "file",
+      "at_ms": 1795566217263,
+      "engine_id": "codex",
+      "engine_name": "Codex",
+      "name": "beta",
+      "direction": "off",
+      "via": "switch",
+      "path": "~/.codex/config.toml",
+      "project": null,
+      "undoable": true,
+      "restorable": true
+    }
+  ],
+  "count": 1
+}
+```
+
+---
+
+## 30. undo_recent_change
+
+Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only a receipt in Hanger's own backups folder named for its contents; any other id is refused. Kept entries are undone through `undo_mcp_switch` and `undo_skill_switch`.
+
+- **Command Name:** `undo_recent_change`
+- **Arguments:**
+  - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
+- **Response:** `RecentReply`, or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`)
+
+### RecentReply Schema
+- `receipt_id`: `string` (the new entry's `"file:<uuid>"`, which undoes the Undo)
+- `changes`: `RecentChanges` (the list after the write)
+
+---
+
+## 31. restore_backup
+
+Puts back the copy a file write kept, as a write of its own, so it has a receipt and can be undone. Later edits to that file are overwritten. A key write has no restore. Only a `file:<uuid>` id is accepted.
+
+- **Command Name:** `restore_backup`
+- **Arguments:**
+  - `receipt_id`: `string` (a `RecentChange.id` starting `file:`)
+- **Response:** `RecentReply` (as `undo_recent_change`), or `string` (a `SwitchFailure` code: `not_undoable`, `changed_since_read`, `write_failed`, `not_verified`)
+
+---
+
+## 32. list_profiles
+
+Every saved profile (a named file of which switchable MCP servers are on or off), by name. Files that do not parse are left out.
+
+- **Command Name:** `list_profiles`
+- **Arguments:** none
+- **Response:** `ProfileSummary[]`
+
+### ProfileSummary Schema
+- `name`: `string`
+- `saved_at_ms`: `number`
+- `server_count`: `number`
+
+---
+
+## 33. save_profile
+
+Saves the on or off state of every switchable server, per engine, under `name`. The file holds names and booleans, never a launch or a config value. A name that differs from a saved one only in case counts as the same name.
+
+- **Command Name:** `save_profile`
+- **Arguments:**
+  - `name`: `string` (`A-Z a-z 0-9`, then up to 63 of those plus space, `.`, `_`, `-`)
+  - `replace`: `boolean`
+- **Response:** `ProfileSummary`, or `string` (a `ProfileError` code: `name_refused`, `already_there`, `write_failed`)
+
+---
+
+## 34. delete_profile
+
+Deletes one saved profile.
+
+- **Command Name:** `delete_profile`
+- **Arguments:**
+  - `name`: `string`
+- **Response:** `null`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `write_failed`)
+
+---
+
+## 35. preview_profile
+
+What loading a saved profile would change now, worked out against the machine's config files at the moment of asking. Writes nothing. Project-scope servers are ignored, and a profile never adds a server.
+
+- **Command Name:** `preview_profile`
+- **Arguments:**
+  - `name`: `string`
+  - `everything_else_off`: `boolean` (also switch off every other switchable server that is on)
+- **Response:** `ProfilePlan`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `unreadable`)
+
+### ProfilePlan Schema
+- `changes`: `PlannedSwitch[]` (engines in `SWITCHES` order, any other after them by id, then names by byte order)
+- `skipped`: `Skipped[]` (same order)
+- `change_count`: `number`
+- `already_count`: `number` (servers already in the saved state)
+- `skipped_count`: `number`
+
+### PlannedSwitch Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `key`: `string` (a `ContextItem.key`)
+- `name`: `string`
+- `enabled`: `boolean`
+
+### Skipped Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `name`: `string`
+- `reason`: `{ "kind": "not_declared" }` or `{ "kind": "read_only", "reason": ReadOnlyReason }`
+
+---
+
+## 36. load_profile
+
+Loads a saved profile. It plans again at load time (the preview is not trusted), then runs each change through the same switch as `set_mcp_server_enabled`, one at a time, and stops at the first that fails. What landed is recorded, so one `undo_profile_load` takes it all back. A failed switch is reported in the reply, not as `Err`.
+
+- **Command Name:** `load_profile`
+- **Arguments:**
+  - `name`: `string`
+  - `everything_else_off`: `boolean`
+- **Response:** `ProfileLoad`, or `string` (a `ProfileError` code: `name_refused`, `not_found`, `unreadable`)
+
+### ProfileLoad Schema
+- `load_id`: `string | null` (`"profile-load:<uuid>"`; `null` when nothing landed, or when the record could not be written)
+- `landed`: `Landed[]` (in the order they were made)
+- `failed`: `LoadFailure | null`
+- `not_attempted_count`: `number` (changes after the failed one, not tried)
+- `skipped`: `Skipped[]` (as `preview_profile`)
+- `contexts`: `EngineContext[]` (as `get_engine_contexts`, after the load)
+- `landed_count`: `number` (`landed`'s length, counted in the backend)
+- `skipped_count`: `number` (`skipped`'s length, counted in the backend)
+
+### Landed Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `name`: `string`
+- `receipt_id`: `string` (as `set_mcp_server_enabled` or `undo_mcp_switch` returned it: `file:…`, `kept:…`, or `restored:…` for a kept Claude Code server turned back on; an Undo's record can hold any of the three)
+
+### LoadFailure Schema
+- `engine_id`: `string`
+- `engine_name`: `string`
+- `name`: `string`
+- `code`: `string` (a `SwitchFailure` code, such as `write_failed` or `cli_not_found`)
+
+---
+
+## 37. undo_profile_load
+
+Takes back a load, or the Undo of one: each landed switch through the same Undo as `undo_mcp_switch`, last first, stopping at the first that fails. The reply's own `load_id` undoes the Undo, which loads the profile's changes again. Only `profile-load:<uuid>` with the uuid in canonical lowercase form, naming a record Hanger wrote, is accepted; anything else touches no file.
+
+- **Command Name:** `undo_profile_load`
+- **Arguments:**
+  - `load_id`: `string` (a `ProfileLoad.load_id`)
+- **Response:** `ProfileLoad` (`skipped` is empty and `skipped_count` is 0; `landed_count` and `not_attempted_count` count the Undo's own steps), or `string` (a `ProfileError` code: `not_found`)
 
 ---
 

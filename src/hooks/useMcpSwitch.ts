@@ -3,31 +3,38 @@ import { invoke } from "@tauri-apps/api/core";
 import posthog, { isPostHogConfigured } from "../posthog";
 import type { EngineContext, SwitchReply } from "../types/engineContext";
 import type { SkillSwitchReply } from "../types/skillSwitch";
+import type { PlannedSwitch, ProfileLoad } from "../types/profiles";
 import type { Preview, Proposal } from "../types/mcpProposals";
 import {
+  codeOf,
   failureLine,
   groupSwitchedLine,
   linksNotRestoredLine,
+  loadUndoErrorLine,
+  profileErrorLine,
+  profileLoadNotice,
   skillFailureLine,
   skillSwitchedLine,
   projectSwitchedLine,
   stillOnLine,
   switchedLine,
 } from "../utils/switchCopy";
-import { approvedLine, decideFailureLine, NOT_SAVED_LINE, proposalUndoneLine } from "../utils/proposalCopy";
+import { approvedLine, decideFailureLine, NOT_SAVED_LINE, proposalUndoneLine, undoFailureLine } from "../utils/proposalCopy";
 
 /**
  * The one place a server or a skill is switched off or on, and switched back.
  *
  * Every switch on screen calls this hook and nothing else calls
  * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled`,
- * `undo_skill_switch`, `decide_mcp_proposal` or `undo_mcp_proposal` (an
- * engine's proposal, approved in Hanger's window, is a switch too). Each
- * instance has one notice, one receipt to undo, and one place that asks for
- * the rescan that keeps the lists, their counts and ⌘K's search index true:
- * a rescan rebuilds the index from what it finds, so a
- * skill switched off stops turning up in search
- * (docs/plans/2026-11-26-skill-switch.md, Task 7).
+ * `undo_skill_switch`, `load_profile`, `undo_profile_load`,
+ * `decide_mcp_proposal` or `undo_mcp_proposal` (an engine's proposal, approved
+ * in Hanger's window, is a switch too). Each instance has one notice, one
+ * receipt to undo, and one place that asks for the rescan that keeps the
+ * lists, their counts and ⌘K's search index true: a rescan rebuilds the index
+ * from what it finds, so a skill switched off stops turning up in search
+ * (docs/plans/2026-11-26-skill-switch.md, Task 7). The one exception is
+ * Recent changes: `useRecentChanges` undoes a kept server or skill by its row's
+ * receipt, with no notice, and calls the same `onChanged` App passes here.
  *
  * There are two instances. App holds one for every surface but the
  * repository view, which runs its own for "Turn off here" (Task 9 of
@@ -84,6 +91,17 @@ function receiptEngineOf(p: Preview): string {
   return p.target.kind === "server" ? p.target.engine_id : SKILLS;
 }
 
+/** A preset's load has no one engine; its receipt sits under this one. */
+const PROFILES = "profiles";
+
+/** Loading a saved preset (docs/ipc.md entry 36). `changes` are the
+ *  preview's planned switches: their busy keys are held while it runs. */
+export interface ProfileLoadRequest {
+  name: string;
+  everythingElseOff: boolean;
+  changes: readonly PlannedSwitch[];
+}
+
 /**
  * One click of the switch in a server's inspector header, which covers every
  * engine (docs/plans/2026-11-25-decisions-round-5.md): its requests, each
@@ -106,6 +124,9 @@ export interface McpSwitch {
   switchSkill(a: SkillSwitchRequest): Promise<SkillSwitchReply | null>;
   /** Sends a group's requests one at a time and sets one notice for them. */
   switchAll(a: GroupSwitchRequest): Promise<void>;
+  /** Loads a preset and sets one notice whose receipt is the `load_id`.
+   *  Resolves false, sending nothing, while a planned change's key is busy. */
+  loadProfile(a: ProfileLoadRequest): Promise<boolean>;
   /** Approves or declines a waiting proposal (`decide_mcp_proposal`). An
    *  approval sets a switch's notice, whose Undo is `undo_mcp_proposal`. Its
    *  busy key is `busyKeyOf("proposals", id)`. */
@@ -136,6 +157,14 @@ type LastSwitch =
       busyKey: string;
       /** The state the last change left the skill in. */
       lastEnabled: boolean;
+    }
+  | {
+      kind: "profile";
+      profileLabel: string;
+      /** The planned changes' keys, held again by each Undo. */
+      busyKeys: string[];
+      /** The last reply was an Undo, so the next Undo loads again. */
+      undone: boolean;
     }
   | {
       /** An approved proposal: its Undo is the proposal's own. */
@@ -170,14 +199,6 @@ interface LastGroup {
  */
 export function busyKeyOf(engineId: string, key: string): string {
   return `${engineId}\u0000${key}`;
-}
-
-/**
- * The backend rejects with a failure code and nothing else; anything that is
- * not a string gets the fallback line rather than its text.
- */
-function codeOf(err: unknown): string {
-  return typeof err === "string" ? err : "";
 }
 
 /** The notice line after a skill switch or its Undo. */
@@ -392,6 +413,47 @@ export function useMcpSwitch({
     [holdAll, releaseAll, show]
   );
 
+  /** The notice for a load or an Undo of one, from its reply alone. */
+  const showProfile = useCallback(
+    (label: string, reply: ProfileLoad, undone: boolean) => {
+      const { failed, line } = profileLoadNotice(label, reply, undone);
+      show(
+        failed
+          ? { kind: "failed", line }
+          : {
+              kind: "done",
+              line,
+              receiptEngineId: PROFILES,
+              receiptId: reply.load_id,
+              undoable: reply.load_id !== null,
+              pending: false,
+            }
+      );
+    },
+    [show]
+  );
+
+  const loadProfile = useCallback(
+    async (a: ProfileLoadRequest): Promise<boolean> => {
+      const keys = a.changes.map((c) => busyKeyOf(c.engine_id, c.key));
+      if (!holdAll(keys)) return false;
+      try {
+        const reply = await invoke<ProfileLoad>("load_profile", { name: a.name, everythingElseOff: a.everythingElseOff });
+        for (const ctx of reply.contexts) onContextRef.current?.(ctx);
+        groupRef.current = null;
+        lastRef.current = { kind: "profile", profileLabel: a.name, busyKeys: keys, undone: false };
+        showProfile(a.name, reply, false);
+        if (reply.landed_count > 0) onChangedRef.current();
+      } catch (err) {
+        show({ kind: "failed", line: profileErrorLine(codeOf(err)) });
+      } finally {
+        releaseAll(keys);
+      }
+      return true;
+    },
+    [holdAll, releaseAll, show, showProfile]
+  );
+
   const decideProposal = useCallback(
     async (p: Preview, approve: boolean): Promise<void> => {
       const busyKey = busyKeyOf(PROPOSALS, p.id);
@@ -413,7 +475,8 @@ export function useMcpSwitch({
       try {
         const decided = await invoke<Proposal>("decide_mcp_proposal", { id: p.id, approve });
         if (!approve) return;
-        done(approvedLine(p), decided.status.state === "applied" ? decided.status.receipt_id : null);
+        const applied = decided.status.state === "applied" ? decided.status : null;
+        done(approvedLine(p, applied?.stopped_at), applied ? applied.receipt_id : null);
       } catch (err) {
         const code = codeOf(err);
         // The switch ran and the proposal could not be told: done, no Undo.
@@ -492,6 +555,25 @@ export function useMcpSwitch({
     const last = lastRef.current;
     if (!current || current.kind !== "done" || !current.undoable || current.pending) return null;
     if (current.receiptId === null || !last) return null;
+    if (last.kind === "profile") {
+      if (!holdAll(last.busyKeys)) return null;
+      show({ ...current, pending: true });
+      let changed = false;
+      try {
+        const reply = await invoke<ProfileLoad>("undo_profile_load", { loadId: current.receiptId });
+        for (const ctx of reply.contexts) onContextRef.current?.(ctx);
+        changed = reply.landed_count > 0;
+        // The reply's own load_id takes back this Undo, which loads again.
+        lastRef.current = { ...last, undone: !last.undone };
+        showProfile(last.profileLabel, reply, !last.undone);
+      } catch (err) {
+        show({ kind: "failed", line: loadUndoErrorLine(codeOf(err)) });
+      } finally {
+        if (changed) onChangedRef.current();
+        releaseAll(last.busyKeys);
+      }
+      return null;
+    }
     if (!hold(last.busyKey)) return null;
     show({ ...current, pending: true });
     if (last.kind === "proposal") {
@@ -506,7 +588,7 @@ export function useMcpSwitch({
       } catch (err) {
         const code = codeOf(err);
         if (code === "not_saved") back(NOT_SAVED_LINE);
-        else show({ kind: "failed", line: decideFailureLine(code, p) });
+        else show({ kind: "failed", line: undoFailureLine(code, p) });
       } finally {
         release(last.busyKey);
       }
@@ -558,9 +640,9 @@ export function useMcpSwitch({
     } finally {
       release(last.busyKey);
     }
-  }, [hold, release, show, undoGroup]);
+  }, [hold, holdAll, release, releaseAll, show, showProfile, undoGroup]);
 
   const dismiss = useCallback(() => show(null), [show]);
 
-  return { notice, busyKeys, switchServer, switchSkill, switchAll, decideProposal, undo, dismiss };
+  return { notice, busyKeys, switchServer, switchSkill, switchAll, loadProfile, decideProposal, undo, dismiss };
 }

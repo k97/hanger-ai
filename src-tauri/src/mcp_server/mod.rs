@@ -45,7 +45,7 @@ pub fn run_from_args(args: &[String]) -> Option<ExitCode> {
     Some(runtime.block_on(serve_stdio()))
 }
 
-/// Serve the nine tools on stdin and stdout until stdin closes.
+/// Serve the ten tools on stdin and stdout until stdin closes.
 pub async fn serve_stdio() -> ExitCode {
     let server = HangerServer {
         places: Arc::new(places::server_places(&crate::scanner::get_home_dir())),
@@ -74,6 +74,8 @@ struct Spec {
     required: &'static [&'static str],
     /// String arguments limited to listed values: (argument, values).
     choices: &'static [(&'static str, &'static [&'static str])],
+    /// Optional boolean arguments.
+    flags: &'static [&'static str],
     /// Whether it takes the optional integer `limit`, from 1 to `MAX_LIMIT`.
     limit: bool,
     /// Runs on arguments that `fits` has passed, with the engine the client
@@ -87,13 +89,14 @@ fn text_arg(args: &JsonObject, key: &str) -> String {
     args.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The nine tools, in the order `tools/list` returns them: five that read, four that propose.
-const TOOLS: [Spec; 9] = [
-    Spec { text: strings::LIST_ENGINES, required: &[], limit: false, choices: &[], run: |p, _, _| to_value(tools::list_engines(p)) },
+/// The ten tools, in the order `tools/list` returns them: five that read, five that propose.
+const TOOLS: [Spec; 10] = [
+    Spec { text: strings::LIST_ENGINES, required: &[], limit: false, flags: &[], choices: &[], run: |p, _, _| to_value(tools::list_engines(p)) },
     Spec {
         text: strings::ENGINE_CONTEXT,
         required: &["engine_id"],
         limit: false,
+        flags: &[],
         choices: &[],
         run: |p, a, _| to_value(tools::engine_context(p, &text_arg(a, "engine_id"))),
     },
@@ -101,6 +104,7 @@ const TOOLS: [Spec; 9] = [
         text: strings::FIND_ASSETS,
         required: &["query"],
         limit: true,
+        flags: &[],
         choices: &[],
         // Omitted: the 50 the description promises at most.
         run: |p, a, _| {
@@ -112,14 +116,16 @@ const TOOLS: [Spec; 9] = [
         text: strings::REACH,
         required: &["asset_id"],
         limit: false,
+        flags: &[],
         choices: &[],
         run: |p, a, _| to_value(tools::reach(p, &text_arg(a, "asset_id"))),
     },
-    Spec { text: strings::FINDINGS, required: &[], limit: false, choices: &[], run: |p, _, _| to_value(tools::findings(p)) },
+    Spec { text: strings::FINDINGS, required: &[], limit: false, flags: &[], choices: &[], run: |p, _, _| to_value(tools::findings(p)) },
     Spec {
         text: strings::PROPOSE_SERVER_SWITCH,
         required: &["engine_id", "key", "state"],
         limit: false,
+        flags: &[],
         choices: ON_OFF,
         run: |p, a, by| {
             let (engine_id, key) = (text_arg(a, "engine_id"), text_arg(a, "key"));
@@ -130,6 +136,7 @@ const TOOLS: [Spec; 9] = [
         text: strings::PROPOSE_SKILL_SWITCH,
         required: &["asset_id", "state"],
         limit: false,
+        flags: &[],
         choices: ON_OFF,
         run: |p, a, by| filed(proposals::propose_skill(p, &text_arg(a, "asset_id"), is_on(a), by, now_ms())),
     },
@@ -137,13 +144,26 @@ const TOOLS: [Spec; 9] = [
         text: strings::PROPOSE_UNDO,
         required: &["proposal_id"],
         limit: false,
+        flags: &[],
         choices: &[],
         run: |p, a, by| filed(proposals::propose_undo(p, &text_arg(a, "proposal_id"), by, now_ms())),
+    },
+    Spec {
+        text: strings::PROPOSE_PRESET_LOAD,
+        required: &["preset"],
+        limit: false,
+        flags: &["everything_else_off"],
+        choices: &[],
+        run: |p, a, by| {
+            let off = a.get("everything_else_off").and_then(Value::as_bool).unwrap_or(false);
+            filed(proposals::propose_profile(p, &text_arg(a, "preset"), off, by, now_ms()))
+        },
     },
     Spec {
         text: strings::GET_PROPOSAL,
         required: &["proposal_id"],
         limit: false,
+        flags: &[],
         choices: &[],
         run: |p, a, _| to_value(proposals::get_proposal(p, &text_arg(a, "proposal_id"), now_ms())),
     },
@@ -179,6 +199,9 @@ impl Spec {
             };
             properties.insert(key.to_string(), schema);
         }
+        for key in self.flags {
+            properties.insert(key.to_string(), json!({ "type": "boolean" }));
+        }
         if self.limit {
             properties.insert("limit".into(), json!({ "type": "integer", "minimum": 1, "maximum": MAX_LIMIT }));
         }
@@ -194,10 +217,11 @@ impl Spec {
 
     /// Whether `args` fit the schema above.
     fn fits(&self, args: &JsonObject) -> bool {
-        let known = |k: &str| self.required.contains(&k) || (self.limit && k == "limit");
+        let known = |k: &str| self.required.contains(&k) || self.flags.contains(&k) || (self.limit && k == "limit");
         args.keys().all(|k| known(k))
             && self.required.iter().all(|k| args.get(*k).is_some_and(Value::is_string))
             && self.choices.iter().all(|(k, values)| args.get(*k).and_then(Value::as_str).is_some_and(|v| values.contains(&v)))
+            && self.flags.iter().all(|k| args.get(*k).is_none_or(Value::is_boolean))
             && args.get("limit").is_none_or(|v| v.as_u64().is_some_and(|n| (1..=MAX_LIMIT).contains(&n)))
     }
 }

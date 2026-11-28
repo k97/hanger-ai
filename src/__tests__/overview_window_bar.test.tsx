@@ -295,3 +295,37 @@ describe("docked (a pane wide enough, no inspector)", () => {
     expect(dialog()).toBeNull();
   });
 });
+
+// Gate L2 of docs/plans/2026-11-28-slice4-recent-profiles-plan.md: the card's
+// preset menu opens the Presets sheet on its field or its list, or Recent
+// changes.
+describe("the card's preset menu", () => {
+  const pick = async (item: string) => {
+    notDocked();
+    mockPreferences.selected_engine = "codex";
+    render(<App />);
+    await completeScan();
+    fireEvent.click(await waitFor(() => overviewButton()));
+    fireEvent.click(await within(dialog()!).findByRole("button", { name: "Presets" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  };
+
+  it("Save preset… opens the Presets sheet with the save field focused", async () => {
+    await pick("Save preset…");
+    expect(await screen.findByText("Presets", { selector: "b" })).toBeTruthy();
+    expect(mockPreferences.selected_sidebar_item).toBe("presets");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Save as preset" })));
+  });
+
+  it("Load preset… opens it on the list, the field not focused", async () => {
+    await pick("Load preset…");
+    expect(await screen.findByText("Presets", { selector: "b" })).toBeTruthy();
+    expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Save as preset" }));
+  });
+
+  it("Recent changes opens Task 5's sheet", async () => {
+    await pick("Recent changes");
+    expect(await screen.findByText("Recent changes", { selector: "b" })).toBeTruthy();
+    expect(mockPreferences.selected_sidebar_item).toBe("recent");
+  });
+});
