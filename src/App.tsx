@@ -2215,7 +2215,10 @@ export default function App() {
             invoke("set_preference", { key: "selected_sidebar_item", value: "review" }).catch(() => {});
           }}
           onSelectRecent={() => openSheet("recent")}
-          onSelectPresets={() => openSheet("presets")}
+          onSelectPresets={() => {
+            setPresetsFocusSave(false);
+            openSheet("presets");
+          }}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
