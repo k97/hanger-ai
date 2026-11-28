@@ -14,9 +14,11 @@ pub mod recent;
 pub mod scanner;
 pub mod search;
 pub mod store_read;
+pub mod skill_budget;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
+pub mod vendor_cli;
 mod transactional;
 pub mod preferences;
 pub mod profiles;
@@ -1065,6 +1067,79 @@ fn app_data_dir(app: &AppHandle) -> std::path::PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
 }
 
+/// `gh` and the `PATH` it runs under: the same search path the engine probes
+/// use. `program` is `None` when `gh` is not installed.
+async fn gh_cli() -> vendor_cli::Cli {
+    let path_env = engine_status::resolve::search_path().await;
+    vendor_cli::Cli { program: engine_status::resolve::resolve_in("gh", &path_env), path_env }
+}
+
+/// Where Hanger keeps command receipts: `<app data dir>/commands`. Absolute,
+/// or the writes refuse it (as `skill_places` does for the keep).
+fn command_receipts(app: &AppHandle) -> PathBuf {
+    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+    mcp::switch::apply::command_receipts_dir(&data_dir)
+}
+
+/// The skills `gh skill list` reports, and whether each is in the store. `Err`
+/// is a `VendorFailure` code. `(async)` for the reason `get_mcp_servers` gives.
+#[tauri::command(async)]
+async fn get_gh_skills(app: AppHandle) -> Result<vendor_cli::gh_skill::GhSkills, String> {
+    vendor_cli::gh_skill::list(&gh_cli().await, &skill_places(&app)).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill search`. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn search_gh_skills(query: String) -> Result<vendor_cli::gh_skill::GhSearch, String> {
+    vendor_cli::gh_skill::search(&gh_cli().await, &query).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill preview`: the skill's text. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn preview_gh_skill(repo: String, skill: String) -> Result<String, String> {
+    vendor_cli::gh_skill::preview(&gh_cli().await, &repo, &skill).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill install` into the global store, keeping a receipt. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn install_gh_skill(
+    app: AppHandle,
+    repo: String,
+    skill: String,
+) -> Result<vendor_cli::gh_skill::GhInstalled, String> {
+    vendor_cli::gh_skill::install(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &repo, &skill)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// `gh skill update` for one installed skill, keeping a receipt. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn update_gh_skill(app: AppHandle, name: String) -> Result<vendor_cli::gh_skill::GhUpdated, String> {
+    vendor_cli::gh_skill::update(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &name)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// Take back one vendor write, by the receipt id its reply carried. An id
+/// that names no receipt is `not_undoable`. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn undo_vendor_change(app: AppHandle, receipt_id: String) -> Result<vendor_cli::UndoReply, String> {
+    let receipts = command_receipts(&app);
+    let receipt = mcp::switch::apply::load_command(&receipts, &receipt_id)
+        .ok_or_else(|| vendor_cli::VendorFailure::NotUndoable.code().to_string())?;
+    let ctx = vendor_cli::UndoContext {
+        gh: gh_cli().await,
+        // No Claude receipt is undoable until 5c.
+        claude: vendor_cli::Cli { program: None, path_env: String::new() },
+        places: skill_places(&app),
+        projects: skill_switch_projects(&app),
+        receipts,
+    };
+    vendor_cli::undo(&receipt, &ctx).await.map_err(|f| f.code().to_string())
+}
+
 /// Where proposals, switches and the skill keep live, found as
 /// [`switch_places`] finds them, with the same fallback.
 fn server_places(app: &AppHandle) -> mcp_server::places::ServerPlaces {
@@ -1347,6 +1422,16 @@ fn link_graph(app: AppHandle, focus_asset_id: Option<i64>) -> Result<linkmap::Li
 #[tauri::command]
 fn get_asset_annotations(app: AppHandle) -> Result<Vec<annotations::AssetAnnotation>, String> {
     annotations::asset_annotations(&get_db_path(&app))
+}
+
+/// Claude Code's skill-listing budget, one entry. Other engines' listing
+/// rules are unresearched, so they have no entry and read "Not measured".
+/// `(async)`: the body reads SKILL.md files.
+#[tauri::command(async)]
+fn get_skill_budgets(app: AppHandle) -> Result<Vec<skill_budget::SkillBudget>, String> {
+    let conn = rusqlite::Connection::open(get_db_path(&app)).map_err(|e| e.to_string())?;
+    let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
+    Ok(vec![skill_budget::claude_budget(&conn, &settings)])
 }
 
 #[tauri::command]
@@ -2523,6 +2608,12 @@ pub fn run() {
             preview_profile,
             load_profile,
             undo_profile_load,
+            get_gh_skills,
+            search_gh_skills,
+            preview_gh_skill,
+            install_gh_skill,
+            update_gh_skill,
+            undo_vendor_change,
             list_mcp_proposals,
             decide_mcp_proposal,
             undo_mcp_proposal,
@@ -2536,6 +2627,7 @@ pub fn run() {
             get_tree_counts,
             link_graph,
             get_asset_annotations,
+            get_skill_budgets,
             deploy_asset,
             check_deploy_target,
             execute_deploy,

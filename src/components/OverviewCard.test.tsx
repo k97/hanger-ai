@@ -6,6 +6,8 @@ import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
 import { engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import { compactTokens } from "../utils/overviewCopy";
+import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
 import fixture from "../__tests__/fixtures/engineStatusReply.json";
 
@@ -431,6 +433,62 @@ describe("OverviewCard · preset menu", () => {
       />
     );
     expect(screen.queryByRole("button", { name: "Presets" })).toBeNull();
+  });
+});
+
+describe("OverviewCard · Skills figure", () => {
+  const budget = (o: Partial<SkillBudget> = {}): SkillBudget => ({
+    engine_id: "claude-code",
+    skills_counted: 2,
+    estimated_tokens: 385,
+    over_cap: false,
+    at_most: false,
+    ...o,
+  });
+  const skillsRow = () => document.querySelector('[data-kind="Skills"]') as HTMLElement;
+  const value = () => skillsRow().querySelector('[data-cell="value"]')!.textContent;
+  const NOTE = "Some descriptions are left out.";
+  const renderWith = (skillBudgets: SkillBudget[], selected = "claude-code") =>
+    render(<OverviewCard {...props({ selectedEngineId: selected, engineFigures: figures(), skillBudgets })} />);
+
+  it("shows the figure in the Skills value cell with no note", () => {
+    renderWith([budget()]);
+    expect(value()).toBe(`≈ ${compactTokens(385)}`);
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("explains the figure in a tooltip", () => {
+    renderWith([budget()]);
+    expect(skillsRow().querySelector('[data-cell="value"]')!.getAttribute("title")).toBe(
+      "What Claude Code lists for your skills at the start of a session. Skill bodies load only when a skill is used."
+    );
+  });
+
+  it("adds the over-cap note with the drifted dot", () => {
+    renderWith([budget({ over_cap: true })]);
+    const note = screen.getByText(NOTE);
+    expect(note.parentElement!.querySelector(".bg-state-warning")).not.toBeNull();
+  });
+
+  it("says 'at most' when the model is not in the table", () => {
+    renderWith([budget({ at_most: true })]);
+    expect(value()).toBe(`at most ≈ ${compactTokens(385)}`);
+  });
+
+  it("is Not measured for a null figure, even with at_most set", () => {
+    renderWith([budget({ estimated_tokens: null, at_most: true })]);
+    expect(value()).toBe("Not measured");
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("is Not measured when there is no budget entry", () => {
+    renderWith([]);
+    expect(value()).toBe("Not measured");
+  });
+
+  it("leaves another engine at Not measured", () => {
+    renderWith([budget()], "codex");
+    expect(value()).toBe("Not measured");
   });
 });
 

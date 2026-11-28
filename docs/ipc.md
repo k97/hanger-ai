@@ -935,3 +935,85 @@ Takes back a load, or the Undo of one: each landed switch through the same Undo 
 - **Arguments:**
   - `load_id`: `string` (a `ProfileLoad.load_id`)
 - **Response:** `ProfileLoad` (`skipped` is empty and `skipped_count` is 0; `landed_count` and `not_attempted_count` count the Undo's own steps), or `string` (a `ProfileError` code: `not_found`)
+
+---
+
+## 38. get_gh_skills
+
+Returns the skills `gh skill list` reports at user scope, each with the switch Hanger reads for it. A missing `gh`, or one without the `skill` command, is not a failure: the reply carries its `status` and no skills. Reads. Writes nothing.
+
+- **Command Name:** `get_gh_skills`
+- **Arguments:** None
+- **Response:** `GhSkills` or `string` (a `VendorFailure` code: `not_run`, `cli_refused` or `unparseable`)
+
+### GhSkills Schema
+- `status`: `"ready" | "not_installed" | "no_skill_command" | "not_signed_in"`
+- `skills`: `GhSkill[]` (`name`, `path`, `source_url`, `version`, `pinned`, `switch`)
+- `count`: `number`
+
+---
+
+## 39. search_gh_skills
+
+Runs `gh skill search`. Reads. Writes nothing.
+
+- **Command Name:** `search_gh_skills`
+- **Arguments:**
+  - `query`: `string`
+- **Response:** `GhSearch` (`hits`: `{ name, repo, description, stars }[]`, `count`) or `string` (a `VendorFailure` code; `refused_value` for a query that is not a safe argument)
+
+---
+
+## 40. preview_gh_skill
+
+Returns the text of one skill in a repository, from `gh skill preview`. Reads. Writes nothing.
+
+- **Command Name:** `preview_gh_skill`
+- **Arguments:**
+  - `repo`: `string` (`owner/name`)
+  - `skill`: `string`
+- **Response:** `string` (the skill's text) or `string` (a `VendorFailure` code)
+
+---
+
+## 41. install_gh_skill
+
+Installs one skill into the global store (`~/.agents/skills`) with `gh skill install`. Refuses a name already in the store or kept, before running anything. Also refuses a skill name containing `@`. Keeps a receipt whose reverse switches the skill off into Hanger's keep (it is not deleted), unless the skill is read-only.
+
+- **Command Name:** `install_gh_skill`
+- **Arguments:**
+  - `repo`: `string`
+  - `skill`: `string`
+- **Response:** `GhInstalled` (`name`, `path`, `read_only`, `receipt_id`) or `string` (a `VendorFailure` code such as `already_there`, `refused_value`, `not_installed`, `cli_refused`). `receipt_id` is `null` when the receipt could not be written.
+
+---
+
+## 42. update_gh_skill
+
+Updates one store skill with `gh skill update`, limited to the store. Keeps a receipt with no reverse, so the update has no Undo.
+
+- **Command Name:** `update_gh_skill`
+- **Arguments:**
+  - `name`: `string`
+- **Response:** `GhUpdated` (`name`, `changed`, `previous_version`, `receipt_id`, `undoable`) or `string` (a `VendorFailure` code). `undoable` is always false: a changed update records a receipt (it appears in Recent changes) with no reverse, because gh records a branch ref as the version and reinstalling `name@<ref>` would pin the skill.
+
+---
+
+## 43. undo_vendor_change
+
+Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot, and neither can any Claude receipt until 5c. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
+
+- **Command Name:** `undo_vendor_change`
+- **Arguments:**
+  - `receiptId`: `string`
+- **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
+
+---
+
+## 44. get_skill_budgets
+
+Claude Code's skill-listing budget: the skills it reaches through user-level roots, summed as it writes the listing and capped at the budget its model's context window allows. One entry, `"claude-code"`; other engines are not measured. `estimated_tokens` is `null` (and `at_most` false) when the settings file exists but cannot be read or does not parse. When the settings file is absent, or the model is unset or not in Hanger's window table, `at_most` is true and the figure is the uncapped sum.
+
+- **Command Name:** `get_skill_budgets`
+- **Arguments:** none
+- **Response:** `SkillBudget[]` (`engine_id`: `string`, `skills_counted`: `number`, `estimated_tokens`: `number | null`, `over_cap`: `boolean`, `at_most`: `boolean`)

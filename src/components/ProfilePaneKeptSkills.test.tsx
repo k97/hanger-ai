@@ -146,4 +146,15 @@ describe("ProfilePane — Switched off, under Skills", () => {
     expect(head().getAttribute("aria-label")).toBe("Switched off · 1");
     expect(screen.queryByText("Nothing in the global store yet")).toBeNull();
   });
+
+  it("draws Find on GitHub on the Skills tab with no skills, above the empty line", () => {
+    renderPane({
+      inventory: nothing,
+      assetCounts: zeroCounts,
+      keptSkills: null,
+      ghFinder: <button type="button">Find on GitHub</button>,
+    });
+    expect(screen.getByRole("button", { name: "Find on GitHub" })).toBeTruthy();
+    expect(screen.getByText(/Nothing in the global store yet|No engine folders on this machine yet/)).toBeTruthy();
+  });
 });

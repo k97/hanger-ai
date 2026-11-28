@@ -1112,3 +1112,66 @@ the card in three forms. The G3 agent only saw them after enlarging the window
 **Done when:** the Status rows are reachable by scrolling at the default
 window size in a built app, the card keeps one position, and a built app has
 fetched a fresh `engine_latest:*` row under a Finder PATH.
+
+## T32 — A `claude` spawned with `CLAUDECODE` inherited refuses Hanger's writes
+
+Found 2026-11-28 by P4's V1/V2 live check. A dev app launched from inside a
+Claude Code session inherited `CLAUDECODE`, and with it set, the `claude` CLI
+refused `mcp add-json` on stdin. So every Claude Code switch-off was refused
+with "wouldn't give this server back unchanged". Relaunched with the
+`CLAUDE*` variables scrubbed, the same switches worked. A Finder launch
+doesn't carry the variable. A user who starts Hanger from a terminal inside
+Claude Code would hit it, though, and the refusal names the wrong cause.
+
+**Done when:** Hanger's `claude` spawns either clear the inherited
+`CLAUDECODE` (if that is safe for every command it runs) or refuse with a
+line naming it, pinned by a test that sets the variable.
+
+## T33 — Switching a Codex server back on writes `enabled = true`
+
+Found 2026-11-28 by P4's V1 live check. Switching a Codex server off writes
+`enabled = false`. Switching it back on writes `enabled = true`, even when
+the original entry had no `enabled` key, so off-then-on isn't byte-identical.
+It reads the same to Codex. Undo and Restore do give back the original bytes;
+only the plain on switch doesn't.
+
+**Done when:** switching on removes the key when the backup before the off
+switch had none, or the ruling that `enabled = true` is fine is recorded here.
+
+## T34 — The overview card's kinds rows run past the card's right padding
+
+Found 2026-11-28 by track K's screenshots (`k-13-02`). `KIND_ROW` uses fixed
+columns (`grid-cols-[96px_minmax(48px,1fr)_88px] gap-3 px-2.5`), so each
+kinds row is at least 276px wide, but the 280px card's `px-2` section leaves
+264px. Every kinds value cell ("≈ 9,013", "≈ 7.5k", "Not measured") sits
+about 12px past the right padding the engine rows keep. It was already on
+main at `8ea0236`; P5 didn't introduce it.
+
+**Done when:** a kinds row fits 264px (shrink a fixed column or the gap) and
+a screenshot shows its values aligned with the engine rows' values.
+
+## T35 — The overview card's headline counts MCP servers only
+
+Karthik, round 49 Q2 (2026-11-28). On Claude Code's card the headline
+("≈ 9,013 tokens every session") is the MCP servers alone, while the Skills
+row under it (≈ 7.5k, from P5b) is also loaded every session. The headline
+should hold everything Hanger measures: MCP servers plus skills, summed in
+Rust (`invariants.md`: counts come from the backend), with the Skills part
+marked as an estimate. A follow-up after wave 1, so P5's merge stays as
+reviewed.
+
+**Done when:** the headline is a backend-summed figure including the skills
+estimate, an engine with no skills figure keeps its MCP-only headline, and a
+screenshot shows both.
+
+## T36 — A skill Hanger is keeping offers Install, which is then refused
+
+Found 2026-11-28 by P5's screenshot retakes (`k-9-03a-reinstall-refused.png`).
+After an install's Undo, Hanger keeps the skill switched off. Searching for it
+again offers Install in the inspector, and Install is refused: "A skill called
+brand-guidelines is already in the global store, or Hanger is keeping one
+that's switched off." The refusal is honest, but the button shouldn't be
+offered. The way back is to switch the kept copy on.
+
+**Done when:** a search hit whose name Hanger is keeping offers to switch the
+kept copy back on instead of Install, pinned by a test, with a screenshot.
