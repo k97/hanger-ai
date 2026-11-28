@@ -89,3 +89,128 @@ pub fn listing_bytes(
     }
     Some(format!("- {folder}{label}: {text}\n").len() as u64)
 }
+
+/// Context windows by the `model` value as written in settings (round 45 Q1;
+/// source: the claude-api skill's model table, cached 2026-11-03).
+const CONTEXT_WINDOWS: &[(&str, u64)] = &[
+    ("opus", 1_000_000),
+    ("opus[1m]", 1_000_000),
+    ("sonnet", 1_000_000),
+    ("sonnet[1m]", 1_000_000),
+    ("haiku", 1_000_000),
+    ("haiku[1m]", 1_000_000),
+    ("claude-opus-5-5", 1_000_000),
+    ("claude-opus-5-5[1m]", 1_000_000),
+    ("claude-opus-5", 1_000_000),
+    ("claude-opus-5[1m]", 1_000_000),
+    ("claude-opus-4-8", 1_000_000),
+    ("claude-opus-4-8[1m]", 1_000_000),
+    ("claude-opus-4-7", 1_000_000),
+    ("claude-opus-4-7[1m]", 1_000_000),
+    ("claude-opus-4-6", 1_000_000),
+    ("claude-opus-4-6[1m]", 1_000_000),
+    ("claude-sonnet-5-5", 1_000_000),
+    ("claude-sonnet-5-5[1m]", 1_000_000),
+    ("claude-sonnet-5", 1_000_000),
+    ("claude-sonnet-5[1m]", 1_000_000),
+    ("claude-sonnet-4-6", 1_000_000),
+    ("claude-sonnet-4-6[1m]", 1_000_000),
+    ("claude-haiku-5-5", 1_000_000),
+    ("claude-haiku-5-5[1m]", 1_000_000),
+    ("claude-haiku-4-5", 200_000),
+    ("claude-haiku-4-5[1m]", 200_000),
+];
+
+/// H1 measured the cap near 3 characters per token (1M window, 0.01 fraction).
+const CHARS_PER_TOKEN_CAP: f64 = 3.0;
+
+#[derive(serde::Serialize, Debug, Clone, PartialEq)]
+pub struct SkillBudget {
+    pub engine_id: String,
+    pub skills_counted: usize,
+    pub estimated_tokens: Option<u64>,
+    pub over_cap: bool,
+    /// The model is unset or not in the window table: the figure is the
+    /// uncapped sum, an upper bound.
+    pub at_most: bool,
+}
+
+/// Claude Code's skill-listing budget from user settings and the store.
+///
+/// The skills are the `asset_annotations_on` rows (which read only
+/// `engine_global` roots, right for a user-level figure) whose asset is a
+/// `skill` and whose Claude Code reach is `reached`, deduplicated by the
+/// canonical path of `<abs_path>/SKILL.md`. A SKILL.md that cannot be read or
+/// whose frontmatter does not parse is left out of the sum and of
+/// `skills_counted`. A settings file that is absent means defaults and an
+/// unknown model; one that exists but does not parse gives `None`.
+// shortcut: user settings only; project, local and managed settings also set skillOverrides; upgrade when the card gains a per-project view.
+pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Path) -> SkillBudget {
+    let mut budget = SkillBudget {
+        engine_id: "claude-code".into(),
+        skills_counted: 0,
+        estimated_tokens: None,
+        over_cap: false,
+        at_most: true,
+    };
+    let (settings, model) = match std::fs::read_to_string(settings_path) {
+        Ok(text) => {
+            let Ok(s) = parse_listing_settings(&text) else { return budget };
+            let model = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("model")?.as_str().map(String::from));
+            (s, model)
+        }
+        Err(_) => (
+            ListingSettings { overrides: HashMap::new(), max_desc_chars: 1536, budget_fraction: 0.01 },
+            None,
+        ),
+    };
+    let Ok(annotations) = crate::annotations::asset_annotations_on(conn) else { return budget };
+    let Ok(mut stmt) = conn.prepare("SELECT abs_path FROM assets WHERE category = 'skill'") else {
+        return budget;
+    };
+    let skill_paths: std::collections::HashSet<String> = stmt
+        .query_map([], |r| r.get(0))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0u64;
+    for a in annotations {
+        let reached = a.reach.iter().any(|r| r.engine_key == "claude_code" && r.reached);
+        if !reached || !skill_paths.contains(&a.asset_path) {
+            continue;
+        }
+        let folder_path = std::path::Path::new(&a.asset_path);
+        let (Some(folder), Ok(file)) = (
+            folder_path.file_name().and_then(|n| n.to_str()),
+            std::fs::canonicalize(folder_path.join("SKILL.md")),
+        ) else {
+            continue;
+        };
+        if seen.contains(&file) {
+            continue;
+        }
+        let Some(bytes) = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|md| listing_bytes(folder, &md, &settings.overrides, settings.max_desc_chars))
+        else {
+            continue;
+        };
+        seen.insert(file);
+        total += bytes;
+    }
+    budget.skills_counted = seen.len();
+    let window = model.and_then(|m| CONTEXT_WINDOWS.iter().find(|(k, _)| *k == m).map(|(_, w)| *w));
+    let counted = match window {
+        Some(w) => {
+            let cap = (settings.budget_fraction * w as f64 * CHARS_PER_TOKEN_CAP).round() as u64;
+            budget.at_most = false;
+            budget.over_cap = total > cap;
+            total.min(cap)
+        }
+        None => total,
+    };
+    budget.estimated_tokens = Some(counted / 4);
+    budget
+}

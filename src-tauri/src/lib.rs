@@ -1229,6 +1229,16 @@ fn get_asset_annotations(app: AppHandle) -> Result<Vec<annotations::AssetAnnotat
     annotations::asset_annotations(&get_db_path(&app))
 }
 
+/// Claude Code's skill-listing budget, one entry. Other engines' listing
+/// rules are unresearched, so they have no entry and read "Not measured".
+/// `(async)`: the body reads SKILL.md files.
+#[tauri::command(async)]
+fn get_skill_budgets(app: AppHandle) -> Result<Vec<skill_budget::SkillBudget>, String> {
+    let conn = rusqlite::Connection::open(get_db_path(&app)).map_err(|e| e.to_string())?;
+    let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
+    Ok(vec![skill_budget::claude_budget(&conn, &settings)])
+}
+
 #[tauri::command]
 fn run_scan(app: AppHandle) -> Result<Inventory, String> {
     let store = get_store(&app)?;
@@ -2408,6 +2418,7 @@ pub fn run() {
             get_tree_counts,
             link_graph,
             get_asset_annotations,
+            get_skill_budgets,
             deploy_asset,
             check_deploy_target,
             execute_deploy,

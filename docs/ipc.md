@@ -665,3 +665,13 @@ Takes back one vendor write by the `receipt_id` its reply carried. A gh install 
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
+
+---
+
+## 31. get_skill_budgets
+
+Claude Code's skill-listing budget: the skills it reaches through user-level roots, summed as it writes the listing and capped at the budget its model's context window allows. One entry, `"claude-code"`; other engines are not measured. `estimated_tokens` is `null` when the settings file exists but does not parse. When the model is unset or not in Hanger's window table, `at_most` is true and the figure is the uncapped sum.
+
+- **Command Name:** `get_skill_budgets`
+- **Arguments:** none
+- **Response:** `SkillBudget[]` (`engine_id`: `string`, `skills_counted`: `number`, `estimated_tokens`: `number | null`, `over_cap`: `boolean`, `at_most`: `boolean`)

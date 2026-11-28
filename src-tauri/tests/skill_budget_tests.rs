@@ -117,3 +117,138 @@ fn a_list_valued_flag_does_not_fail_the_scan() {
         .unwrap();
     assert_eq!(status, "ok");
 }
+
+// ---- Task 12: the per-engine budget ----
+
+mod budget {
+    use std::fs;
+    use std::os::unix::fs as unix_fs;
+    use std::path::{Path, PathBuf};
+    use tauri_app_lib::preferences::PreferencesStore;
+    use tauri_app_lib::skill_budget::claude_budget;
+
+    struct Fx {
+        base: PathBuf,
+        store: PreferencesStore,
+        store_root: i64,
+        claude_engine: i64,
+        settings: PathBuf,
+    }
+
+    /// A Claude root whose `skills` entry symlinks into a store root; skills
+    /// live at `<store>/<folder>/SKILL.md`. Nothing reads the real `~/.claude`.
+    fn fx(name: &str, settings: Option<&str>) -> Fx {
+        let base = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("store")).unwrap();
+        fs::create_dir_all(base.join("claude")).unwrap();
+        let base = fs::canonicalize(&base).unwrap();
+        let store = PreferencesStore::new(&base.join("t.db")).unwrap();
+        unix_fs::symlink(base.join("store"), base.join("claude/skills")).unwrap();
+        let t = 1;
+        let claude_engine = store.upsert_engine("claude_code", "Claude Code", base.join("claude").to_str().unwrap(), t).unwrap();
+        let store_root = store.upsert_root("engine_global", base.join("store").to_str().unwrap(), None, ".agents", t).unwrap();
+        store.upsert_root("engine_global", base.join("claude").to_str().unwrap(), Some(claude_engine), ".claude", t).unwrap();
+        let settings_path = base.join("settings.json");
+        if let Some(s) = settings {
+            fs::write(&settings_path, s).unwrap();
+        }
+        Fx { base, store, store_root, claude_engine, settings: settings_path }
+    }
+
+    /// Writes `<store>/<folder>/SKILL.md` with a description of `desc_len`
+    /// characters and records the skill row; returns the row's abs_path.
+    fn skill(f: &Fx, folder: &str, desc: &str, engine: Option<i64>) -> String {
+        let dir = f.base.join("store").join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), format!("---\nname: {folder}\ndescription: {desc}\n---\nbody")).unwrap();
+        let p = dir.to_str().unwrap().to_string();
+        f.store.upsert_asset(f.store_root, engine, "skill", "global", folder, &p, None, None, "ok", None, 1, 1).unwrap();
+        p
+    }
+
+    fn run(f: &Fx) -> tauri_app_lib::skill_budget::SkillBudget {
+        claude_budget(&f.store.connect().unwrap(), &f.settings)
+    }
+
+    #[test]
+    fn budget_sums_reached_skills() {
+        let f = fx("hanger_budget_sums", None);
+        skill(&f, "a", "bcd", None); // 9 bytes
+        skill(&f, "b", &"x".repeat(2000), None); // 1544 bytes
+        let b = run(&f);
+        assert_eq!((b.engine_id.as_str(), b.skills_counted), ("claude-code", 2));
+        assert_eq!(b.estimated_tokens, Some(388));
+        assert!(!b.over_cap);
+        assert!(b.at_most, "no settings file: the model is unknown");
+    }
+
+    #[test]
+    fn a_listed_model_caps_and_is_not_at_most() {
+        let f = fx("hanger_budget_listed", Some(r#"{"model":"opus[1m]"}"#));
+        skill(&f, "a", "bcd", None);
+        let b = run(&f);
+        assert_eq!(b.estimated_tokens, Some(2));
+        assert!(!b.at_most && !b.over_cap);
+    }
+
+    #[test]
+    fn an_unknown_or_unset_model_is_the_uncapped_sum_at_most() {
+        for s in [r#"{"model":"gpt-x","skillListingBudgetFraction":0.00001}"#, r#"{}"#] {
+            let f = fx("hanger_budget_unknown", Some(s));
+            skill(&f, "a", &"x".repeat(2000), None);
+            let b = run(&f);
+            assert_eq!(b.estimated_tokens, Some(1544 / 4), "{s}");
+            assert!(b.at_most && !b.over_cap, "{s}");
+        }
+    }
+
+    #[test]
+    fn a_listing_over_the_budget_is_capped_and_says_so() {
+        let s = r#"{"model":"opus","skillListingBudgetFraction":0.00001}"#; // cap 30 characters
+        let f = fx("hanger_budget_over", Some(s));
+        skill(&f, "a", "bcd", None);
+        skill(&f, "b", &"x".repeat(100), None);
+        let b = run(&f);
+        assert_eq!(b.estimated_tokens, Some(30 / 4));
+        assert!(b.over_cap && !b.at_most);
+
+        let f = fx("hanger_budget_under", Some(s));
+        skill(&f, "a", "bcd", None); // 9 bytes, under 30
+        let b = run(&f);
+        assert_eq!(b.estimated_tokens, Some(9 / 4));
+        assert!(!b.over_cap);
+    }
+
+    #[test]
+    fn a_skill_reached_through_two_roots_counts_once() {
+        let f = fx("hanger_budget_twice", None);
+        let p = skill(&f, "a", "bcd", None);
+        // The same folder again, spelled through the Claude root's symlink.
+        let via = f.base.join("claude/skills/a");
+        let root = f.store.upsert_root("engine_global", f.base.join("claude").to_str().unwrap(), Some(f.claude_engine), ".claude", 1).unwrap();
+        f.store.upsert_asset(root, None, "skill", "global", "a", via.to_str().unwrap(), None, None, "ok", None, 1, 1).unwrap();
+        assert_ne!(p, via.to_str().unwrap());
+        let b = run(&f);
+        assert_eq!(b.skills_counted, 1);
+    }
+
+    #[test]
+    fn an_unreached_skill_is_left_out() {
+        let f = fx("hanger_budget_unreached", None);
+        skill(&f, "a", "bcd", None);
+        // Another engine's own skill: no Claude reach.
+        let other = f.store.upsert_engine("gemini", "Gemini CLI", f.base.join("g").to_str().unwrap(), 1).unwrap();
+        skill(&f, "g", "bcd", Some(other));
+        let b = run(&f);
+        assert_eq!(b.skills_counted, 1);
+    }
+
+    #[test]
+    fn unparseable_settings_give_no_figure() {
+        let f = fx("hanger_budget_bad", Some("{nope"));
+        skill(&f, "a", "bcd", None);
+        assert_eq!(run(&f).estimated_tokens, None);
+        let _ = Path::new("");
+    }
+}
