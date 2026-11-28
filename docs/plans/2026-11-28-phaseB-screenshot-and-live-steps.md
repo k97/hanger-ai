@@ -117,8 +117,9 @@ reads it at spawn and never stores it. No agent reads, copies, prints or files i
    must equal `counts-live-before.txt`.
 5. **B1.3 (key hygiene, the whole run folder).** The run folder is the child's `HOME` and is
    never pruned, so `claude` writes into it: `.claude.json`, `.claude/backups`,
-   `Library/Caches`, and beside them Hanger's own `record.json`, `scope.json`,
-   `mcp-config.json` and `filed`. Search the whole folder recursively for the key and for a
+   `Library/Caches`, and beside them Hanger's own `record.json` and `filed`
+   (`scope.json` and `mcp-config.json` are removed once the record is written, by design:
+   they hold no key, and the config holds the real home path). Search the whole folder recursively for the key and for a
    short suffix of it (the last 6 characters), without printing either: read the key into a
    shell variable with no `echo`, hand the patterns over a pipe so neither is in grep's argv
    (`grep -rIl -F -f <(printf '%s\n%s\n' "$KEY" "$SUFFIX") <runs>/<id>/`; `printf` is a

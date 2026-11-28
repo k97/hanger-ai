@@ -1174,7 +1174,7 @@ Whether Hanger's agent can run now. It reads the `agent_engine` preference (unse
 
 ## 57. start_agent_run
 
-Starts one headless Claude Code run that can read Hanger's sanitised view of the harness and file proposals, and returns its id. The run gets its own folder under `<data>/agent/runs/<id>/` (0700; files 0600) with an empty working directory, and its environment is exactly `PATH`, `HOME` (that folder) and the key. The question goes to the child on stdin and is kept only as a SHA-256 in `record.json`. Events arrive on `on_event`, a Tauri `Channel`, not an `app.emit` event.
+Starts one headless Claude Code run that can read Hanger's sanitised view of the harness and file proposals, and returns its id. The run gets its own folder under `<data>/agent/runs/<id>/` (0700; files 0600) with an empty working directory, and its environment is exactly `PATH`, `HOME` (that folder) and the key. The question goes to the child on stdin and is kept only as a SHA-256 in `record.json`. When the run ends, after `record.json` is written, its `mcp-config.json` and `scope.json` are deleted (the config holds the real home path); the record and the rest of the folder stay. Events arrive on `on_event`, a Tauri `Channel`, not an `app.emit` event.
 
 - **Command Name:** `start_agent_run`
 - **Arguments:**

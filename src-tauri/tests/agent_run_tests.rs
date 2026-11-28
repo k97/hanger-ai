@@ -21,7 +21,7 @@ use tauri_app_lib::agent::run::{
 };
 use tauri_app_lib::engine_status::stream::{run_streaming, CancelToken};
 use tauri_app_lib::domain::RegistrationKey;
-use tauri_app_lib::mcp_server::agent::{filed_path, scope_path};
+use tauri_app_lib::mcp_server::agent::filed_path;
 use tauri_app_lib::mcp_server::tools::public_key;
 use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at, ServerPlaces};
 use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
@@ -189,14 +189,18 @@ async fn a_run_starts_in_an_empty_cwd_under_the_data_dir() {
 
 #[tokio::test]
 async fn the_child_gets_the_key_in_env_and_nowhere_else() {
-    let b = bench(Opts { body: format!("[ \"$ANTHROPIC_API_KEY\" = '{KEY}' ] || exit 3\ncat '{ONE_TOOL}'"), ..Opts::default() });
+    let body = format!("[ \"$ANTHROPIC_API_KEY\" = '{KEY}' ] || exit 3\ncp \"$HOME/scope.json\" \"$HOME/mcp-config.json\" \"$LOG/\"\ncat '{ONE_TOOL}'");
+    let b = bench(Opts { body, ..Opts::default() });
     let (id, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
     assert_eq!(record.outcome, Some(Outcome::Answered), "the child did not get the key");
     assert!(read(b.log.join("env")).contains(&format!("ANTHROPIC_API_KEY={KEY}")), "the fake never saw the key");
     let dir = run_dir(&b, &id);
-    for file in ["record.json", "scope.json", "mcp-config.json"] {
-        assert!(!read(dir.join(file)).contains(KEY), "{file} holds the key");
+    // scope.json and mcp-config.json are gone after the run, so the fake copied them while it was live.
+    for file in ["scope.json", "mcp-config.json"] {
+        let copy = read(b.log.join(file));
+        assert!(!copy.is_empty() && !copy.contains(KEY), "{file} is missing or holds the key");
     }
+    assert!(!read(dir.join("record.json")).contains(KEY), "record.json holds the key");
     assert!(!read(filed_path(&b.cfg.places.agent_runs, &id)).contains(KEY));
     assert!(!read(b.log.join("argv")).contains(KEY), "the key is on the command line");
     assert!(!format!("{events:?}{record:?}").contains(KEY), "the key reached an event or the record");
@@ -232,7 +236,7 @@ fn tree(root: &Path, skip: &Path, out: &mut Vec<(PathBuf, u64, std::time::System
 
 #[tokio::test]
 async fn the_child_runs_with_the_run_folder_as_home() {
-    let b = bench(Opts::default());
+    let b = bench(Opts { body: format!("cp \"$HOME/mcp-config.json\" \"$LOG/\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
     let skip = data_dir_for(&b.home);
     let mut before = Vec::new();
     tree(&b.home, &skip, &mut before);
@@ -244,9 +248,11 @@ async fn the_child_runs_with_the_run_folder_as_home() {
     tree(&b.home, &skip, &mut after);
     assert_eq!(before, after, "something under the real home changed");
 
+    // The file is gone once the run ends; the fake copied it (a copy keeps the 0600 mode) while it was live.
     let config_path = dir.join("mcp-config.json");
-    assert_eq!(fs::metadata(&config_path).unwrap().permissions().mode() & 0o777, 0o600);
-    let config: serde_json::Value = serde_json::from_str(&read(&config_path)).unwrap();
+    let copy = b.log.join("mcp-config.json");
+    assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
+    let config: serde_json::Value = serde_json::from_str(&read(&copy)).unwrap();
     assert_eq!(config["mcpServers"]["hanger"]["env"]["HOME"], b.home.to_string_lossy().as_ref());
     let argv = read(b.log.join("argv"));
     assert!(argv.contains(&config_path.to_string_lossy().to_string()), "the config path is not on argv: {argv}");
@@ -330,7 +336,7 @@ fn scope_for_an_engine_holds_its_items_and_reaching_assets() {
 
 #[tokio::test]
 async fn the_record_holds_hashes_not_text() {
-    let b = bench(Opts::default());
+    let b = bench(Opts { body: format!("cp \"$HOME/scope.json\" \"$LOG/\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
     let question = "what-is-the-zebra-quartz-skill?";
     let (id, record, _) = go(&b, &Runs::default(), question).await.unwrap();
     assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())));
@@ -343,7 +349,8 @@ async fn the_record_holds_hashes_not_text() {
     assert_eq!(on_disk.key_source, KeySource::Shell);
     assert!(on_disk.ended_ms.is_some() && on_disk.started_ms <= on_disk.ended_ms.unwrap());
     assert_eq!((on_disk.turns, on_disk.cost_usd_estimate), (Some(2), Some(0.0123)));
-    let scope: serde_json::Value = serde_json::from_str(&read(scope_path(&b.cfg.places.agent_runs, &id))).unwrap();
+    // The scope file is removed with the run; the fake copied it while it was live.
+    let scope: serde_json::Value = serde_json::from_str(&read(b.log.join("scope.json"))).unwrap();
     assert_eq!(scope["machine"], true);
 }
 
@@ -433,15 +440,19 @@ async fn a_question_over_2000_characters_is_refused() {
 
 #[tokio::test]
 async fn run_files_are_0600_in_0700_folders() {
-    let b = bench(Opts { body: format!("echo 0b1c2d3e-0000-4000-8000-0000000000a1 >> \"$HOME/filed\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
+    let body = format!("echo 0b1c2d3e-0000-4000-8000-0000000000a1 >> \"$HOME/filed\"\nls -l \"$HOME\" > \"$LOG/live\"\ncat '{ONE_TOOL}'");
+    let b = bench(Opts { body, ..Opts::default() });
     let (id, _, _) = go(&b, &Runs::default(), "q").await.unwrap();
     let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let dir = run_dir(&b, &id);
     assert_eq!(mode(dir.clone()), 0o700);
     assert_eq!(mode(dir.join("cwd")), 0o700);
     assert_eq!(mode(b.cfg.places.agent_runs.clone()), 0o700);
-    for file in ["scope.json", "record.json", "mcp-config.json"] {
-        assert_eq!(mode(dir.join(file)), 0o600, "{file}");
+    assert_eq!(mode(dir.join("record.json")), 0o600);
+    // scope.json and mcp-config.json are removed with the run; while it was live they were 0600.
+    let live = read(b.log.join("live"));
+    for file in ["scope.json", "mcp-config.json"] {
+        assert!(live.lines().any(|l| l.starts_with("-rw-------") && l.ends_with(file)), "{file}: {live}");
     }
     // `filed` is the server's file; the fake's `echo >>` follows the umask, so only its folder is pinned here.
     assert!(dir.join("filed").exists());
@@ -674,4 +685,62 @@ async fn an_asset_question_names_the_asset_by_its_public_id_and_no_home_path() {
     assert!(stdin.contains(&public_key(&shared)), "{stdin}");
     let home = fs::canonicalize(tmp.path()).unwrap();
     assert!(!stdin.contains(home.to_str().unwrap()) && !stdin.contains(&shared), "a raw path reached the model: {stdin}");
+}
+
+fn tidy(dir: &Path) -> bool {
+    !dir.join("mcp-config.json").exists() && !dir.join("scope.json").exists()
+}
+
+/// Both files are listed by the fake while the child is alive: the child and the agent-mode server read them.
+const LISTS_BOTH: &str = "[ -f \"$HOME/mcp-config.json\" ] && [ -f \"$HOME/scope.json\" ] && echo both > \"$LOG/live\"";
+
+#[tokio::test]
+async fn an_answered_run_keeps_its_record_and_drops_the_config_and_scope() {
+    let b = bench(Opts { body: format!("{LISTS_BOTH}\ncat '{ONE_TOOL}'"), ..Opts::default() });
+    let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    let dir = run_dir(&b, &id);
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert_eq!(read(b.log.join("live")).trim(), "both", "a live run lost a file its child reads");
+    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
+    assert_eq!(kept.outcome, Some(Outcome::Answered));
+    assert!(tidy(&dir), "the config or scope file outlived the run");
+    assert!(dir.join("cwd").exists());
+}
+
+#[tokio::test]
+async fn a_cancelled_run_keeps_its_record_and_drops_the_config_and_scope() {
+    let b = bench(Opts { body: format!("{LISTS_BOTH}\necho $$ > \"$LOG/pid\"\nexec sleep 30"), ..Opts::default() });
+    let runs = Runs::default();
+    let (record, _, _) = live_until_cancelled(&b, &runs).await;
+    assert_eq!(record.outcome, Some(Outcome::Cancelled));
+    assert_eq!(read(b.log.join("live")).trim(), "both");
+    let dir = fs::read_dir(&b.cfg.places.agent_runs).unwrap().next().unwrap().unwrap().path();
+    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
+    assert_eq!(kept.outcome, Some(Outcome::Cancelled));
+    assert!(tidy(&dir));
+}
+
+#[tokio::test]
+async fn a_failed_run_keeps_its_record_and_drops_the_config_and_scope() {
+    let b = bench(Opts { body: "exit 1".into(), ..Opts::default() });
+    let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    let dir = run_dir(&b, &id);
+    assert!(matches!(record.outcome, Some(Outcome::Failed { .. })), "{:?}", record.outcome);
+    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
+    assert_eq!(kept.outcome, record.outcome);
+    assert!(tidy(&dir));
+}
+
+#[tokio::test]
+async fn a_cleanup_that_cannot_remove_a_file_changes_nothing_about_the_outcome() {
+    // The fake swaps scope.json for a non-empty folder, which remove_file cannot delete.
+    let body = format!("rm \"$HOME/scope.json\"\nmkdir -p \"$HOME/scope.json\"\ntouch \"$HOME/scope.json/x\"\ncat '{ONE_TOOL}'");
+    let b = bench(Opts { body, ..Opts::default() });
+    let (id, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    let dir = run_dir(&b, &id);
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Answered, .. })));
+    assert!(dir.join("scope.json/x").exists(), "the plant was not undeletable");
+    assert!(!dir.join("mcp-config.json").exists(), "one stuck file stopped the other's removal");
+    assert!(dir.join("record.json").exists());
 }

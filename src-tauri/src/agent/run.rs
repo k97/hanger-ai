@@ -495,6 +495,11 @@ impl Prepared {
         record.cost_usd_estimate = cost;
         // The audit copy is best effort once the run is over: the answer has been given.
         let _ = save_record(&dir, &record);
+        // The child and its group are gone (`run_streaming` returned), so nothing reads these now. The
+        // config holds the real home path and neither holds a key; the record stays. A failure changes nothing.
+        for name in ["mcp-config.json", "scope.json"] {
+            let _ = fs::remove_file(dir.join(name));
+        }
         // The slot goes first, so a client that starts the next run on `Finished` is never `busy`.
         drop(_slot);
         if let Some(answer) = answer {
