@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase B agent surface options</title>
+<style>
+/* Tokens copied from src/styles/tokens.css (same three lines as 2026-11-28-p3-add-form-options.html): light :root, dark by media query, dark by [data-theme=dark].
+   --radius-soft (tokens.css:93) and --sidebar-sel-ink (tokens.css:11, 193) are added below; they are the rail button's radius and current ink. */
+:root,[data-theme=light]{--page:#fff;--sidebar:rgba(252,252,252,.65);--sidebar-sel:#e6e6e6;--sidebar-ink:#3e4144;--plane:#f7f7f7;--plane-2:#efefef;--tint:#e8e8e8;--tint-ink:#000;--line:rgba(0,0,0,.09);--line-2:rgba(0,0,0,.20);--ink-1:#000;--ink-2:#4d4d4d;--ink-3:#636363;--fill:#1f1f1f;--on-fill:#fff;--state-success:#0f7a52;--state-warning:#8a5a00;--state-danger:#b3261e;--warning-bg:#f4efe4;--warning-border:#e3d5b8;--warning-text:#6f4a00;--error-bg:#f7ecea;--error-border:#e8cfcc;--error-text:#8f1d16;--overlay-shadow:0 0 3px rgba(0,0,0,.05),0 11px 34px rgba(0,0,0,.16);--scrim:rgba(0,0,0,.55);--radius-plane:16px;--radius-inner:12px;--radius-control:8px;--radius-pill:9999px;--font-flex:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;--font-mono:ui-monospace,"SF Mono",Menlo,monospace;--fs-micro:11px;--fs-small:12px;--fs-base:13px;--lh-body:20px;--lh-caption:16px;--lh-code:18px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--page:#141414;--sidebar:rgba(42,42,42,.92);--sidebar-sel:#4a4a4a;--sidebar-ink:#cfd1d3;--plane:#1c1c1c;--plane-2:#232323;--tint:#2c2c2c;--tint-ink:#fff;--line:rgba(255,255,255,.12);--line-2:rgba(255,255,255,.22);--ink-1:#fff;--ink-2:#b0b0b0;--ink-3:#8c8c8c;--fill:#ececec;--on-fill:#000;--state-success:#4ec08c;--state-warning:#d9a441;--state-danger:#e8635b;--warning-bg:#211a08;--warning-border:#4a3a12;--warning-text:#e8c37a;--error-bg:#250c0a;--error-border:#55201c;--error-text:#f0938d;--overlay-shadow:0 0 3px rgba(0,0,0,.4),0 11px 34px rgba(0,0,0,.55);--scrim:rgba(0,0,0,.8)}}
+[data-theme=dark]{--page:#141414;--sidebar:rgba(42,42,42,.92);--sidebar-sel:#4a4a4a;--sidebar-ink:#cfd1d3;--plane:#1c1c1c;--plane-2:#232323;--tint:#2c2c2c;--tint-ink:#fff;--line:rgba(255,255,255,.12);--line-2:rgba(255,255,255,.22);--ink-1:#fff;--ink-2:#b0b0b0;--ink-3:#8c8c8c;--fill:#ececec;--on-fill:#000;--state-success:#4ec08c;--state-warning:#d9a441;--state-danger:#e8635b;--warning-bg:#211a08;--warning-border:#4a3a12;--warning-text:#e8c37a;--error-bg:#250c0a;--error-border:#55201c;--error-text:#f0938d;--overlay-shadow:0 0 3px rgba(0,0,0,.4),0 11px 34px rgba(0,0,0,.55);--scrim:rgba(0,0,0,.8)}
+:root,[data-theme=light]{--radius-soft:10px;--sidebar-sel-ink:#1f1f1f;--success-bg:#eaf3ef;--success-text:#0c5e40}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--sidebar-sel-ink:#ececec;--success-bg:#0c1f17;--success-text:#7cd3ab}}
+[data-theme=dark]{--sidebar-sel-ink:#ececec;--success-bg:#0c1f17;--success-text:#7cd3ab}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink-1);font:var(--fs-base)/var(--lh-body) var(--font-flex);-webkit-font-smoothing:antialiased}
+.doc{max-width:1100px;margin:0 auto;padding:0 24px 80px}
+.bar{position:sticky;top:0;z-index:20;background:var(--plane);border-bottom:1px solid var(--line);padding:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar b{font-size:16px;margin-right:6px}
+.bar a{color:var(--ink-2);text-decoration:none;font-size:var(--fs-small);padding:3px 8px;border-radius:var(--radius-pill)}
+.bar a:hover{background:var(--plane-2)}
+.tg{display:inline-flex;background:var(--plane-2);border-radius:var(--radius-pill);padding:2px;margin-left:auto}
+.tg button{border:0;background:none;padding:0 12px;height:24px;border-radius:var(--radius-pill);font:var(--fs-small) var(--font-flex);color:var(--ink-2);cursor:pointer}
+.tg button.on{background:var(--page);color:var(--ink-1);box-shadow:0 1px 2px rgba(0,0,0,.10)}
+h1{font-size:22px;margin:20px 0 6px}h2{font-size:18px;margin:44px 0 2px}h3{font-size:13px;margin:26px 0 6px}
+p.n{color:var(--ink-2);max-width:100ch;margin:4px 0}
+.meta{color:var(--ink-3);font-size:var(--fs-small);max-width:110ch;margin:4px 0}
+code,.mono{font-family:var(--font-mono);font-size:var(--fs-small)}
+button{font:inherit;color:inherit}
+/* ---- window chrome: rail 56 | source list 216 | main | inspector 384 (p3 file, same geometry) ---- */
+.win{width:1024px;height:700px;display:flex;background:var(--plane);border:1px solid var(--line-2);border-radius:var(--radius-plane);overflow:hidden;position:relative}
+.rail{width:56px;flex:none;background:var(--sidebar);display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 0 10px;color:var(--sidebar-ink)}
+.rail .rb{width:32px;height:32px;border-radius:var(--radius-soft);display:grid;place-items:center;position:relative}
+.rail .rb.on{background:var(--sidebar-sel);color:var(--sidebar-sel-ink)}
+.rail .rb .ico{width:16px;height:16px}
+.rail hr{width:24px;border:0;border-top:1px solid var(--line-2);opacity:.45;margin:9px 0}
+.rail .mark{width:22px;height:22px;border-radius:7px;background:var(--fill);margin:6px 0 0}
+.rail .sp{flex:1}
+.rail .bd{position:absolute;top:-3px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--fill);color:var(--on-fill);font-size:9px;line-height:16px;text-align:center}
+.src{width:216px;flex:none;background:var(--sidebar);padding:44px 10px 0;color:var(--sidebar-ink)}
+.src div{height:28px;line-height:28px;padding:0 10px;border-radius:var(--radius-control)}.src .on{background:var(--sidebar-sel)}
+.col{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--sidebar)}
+.col .cap{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px}
+.col.insp .cap{height:40px}
+.col .sheet{flex:1;min-height:0;background:var(--page);border-top:1px solid var(--line);border-left:1px solid var(--line);border-top-left-radius:var(--radius-plane);overflow:hidden;position:relative}
+.col.trail .sheet{border-right:1px solid var(--line);border-top-right-radius:var(--radius-plane)}
+.region{background:var(--page);border:1px solid var(--line-2);border-radius:var(--radius-inner);overflow:hidden;position:relative}
+.frames{display:flex;flex-wrap:wrap;gap:26px 28px;align-items:flex-start;margin-top:10px}
+.frames>div>b{display:block;font-size:13px;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cw),1fr));gap:22px 24px;margin-top:10px}
+.grid>div>b{display:block;font-size:13px;margin-bottom:6px;font-weight:500}
+/* ---- type roles (typeRoles.ts): head 13/500, label 13 ink-3, caption 12 ink-3 ---- */
+.head{font-size:var(--fs-base);font-weight:500}.lab{color:var(--ink-3)}.cap2{font-size:var(--fs-small);line-height:var(--lh-caption);color:var(--ink-3)}
+.ico{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.btn{height:26px;padding:0 10px;border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--page);color:var(--ink-1);font-size:var(--fs-small);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.fill{background:var(--fill);color:var(--on-fill);border-color:transparent}
+.btn.tonal{background:var(--plane-2);border-color:transparent}
+.btn.off{opacity:.45}
+.in{min-height:28px;border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--page);padding:4px 9px;display:flex;align-items:center;gap:6px;color:var(--ink-1);width:100%}
+.in.ph{color:var(--ink-3)}.in.off{opacity:.55}
+.in.q{min-height:64px;align-items:flex-start;padding-top:6px}
+.sel{justify-content:space-between}
+.fld{display:flex;flex-direction:column;gap:4px}
+.pn{padding:12px 16px 16px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-base)}
+.pn .row2{display:flex;gap:8px;align-items:flex-end}.pn .row2>.fld{flex:1}
+.note{display:flex;gap:8px;font-size:var(--fs-small);line-height:var(--lh-caption);padding:8px 10px;border-radius:var(--radius-control);border:1px solid var(--warning-border);background:var(--warning-bg);color:var(--warning-text)}
+.note.err{border-color:var(--error-border);background:var(--error-bg);color:var(--error-text)}
+.note.ok{border-color:var(--line);background:var(--plane);color:var(--ink-2)}
+.note.done{border-color:var(--line);background:var(--plane);color:var(--ink-1)}
+.card{border:1px solid var(--line);border-radius:var(--radius-inner);background:var(--page);overflow:hidden}
+.card>*+*{border-top:1px solid var(--line)}
+.trow{display:flex;align-items:center;gap:8px;padding:7px 12px;min-height:34px}
+.trow .r{margin-left:auto;color:var(--ink-3);display:flex}
+.spin{width:12px;height:12px;border-radius:99px;border:1.5px solid var(--line-2);border-top-color:var(--ink-1);flex:none}
+.band{padding:9px 12px;display:flex;flex-direction:column;gap:8px}
+.band pre{margin:0;font:var(--fs-small)/var(--lh-code) var(--font-mono);background:var(--plane);border-radius:var(--radius-inner);padding:6px 8px;white-space:pre-wrap}
+.minis{display:flex;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{height:28px;padding:0 12px 0 8px;border-radius:var(--radius-pill);border:1px solid var(--line-2);font-size:var(--fs-small);color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.mk{width:16px;height:16px;border-radius:5px;background:var(--tint);display:inline-block;border:1px solid var(--line);flex:none}
+.ans{display:flex;flex-direction:column;gap:10px;padding:10px 12px}
+.ans p{margin:0;color:var(--ink-1)}
+.menu{position:absolute;min-width:200px;padding:4px;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-inner);box-shadow:var(--overlay-shadow);z-index:3}
+.menu div{height:28px;line-height:28px;padding:0 10px;border-radius:var(--radius-control);display:flex;align-items:center;gap:8px}.menu .h{background:var(--plane-2)}
+.tabs{display:flex;gap:24px;padding:0 18px;border-bottom:1px solid var(--line);position:relative}
+.tabs span{padding:8px 0;color:var(--ink-2);position:relative}
+.tabs span.on{color:var(--ink-1);font-weight:500}
+.tabs span.on:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ink-1)}
+.lrow{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 12px;border-bottom:1px solid var(--line)}
+.lrow .t{display:flex;flex-direction:column;min-width:0}.lrow .t span{font-size:var(--fs-small);color:var(--ink-3)}
+.lrow.selr{background:var(--tint)}
+.pill{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;z-index:5;display:inline-flex;align-items:center;gap:12px;padding:5px 16px;background:var(--fill);color:var(--on-fill);font-size:var(--fs-small);line-height:var(--lh-caption);border-radius:var(--radius-pill);white-space:nowrap}
+.pill u{font-weight:500;text-underline-offset:2px}
+.pal{position:absolute;left:50%;top:70px;transform:translateX(-50%);width:520px;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-plane);box-shadow:var(--overlay-shadow);z-index:6;overflow:hidden}
+.pal .f{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.pal .g{padding:8px 14px 2px;color:var(--ink-3);font-size:var(--fs-small)}
+.pal .i{margin:0 6px;height:32px;padding:0 8px;border-radius:var(--radius-control);display:flex;align-items:center;gap:8px}.pal .i.h{background:var(--plane-2)}
+.pal .i .r{margin-left:auto;color:var(--ink-3);font-size:var(--fs-small)}
+.box{border:1px solid var(--line-2);border-radius:var(--radius-inner);background:var(--page);padding:12px 16px;max-width:1000px}
+.box ul{margin:6px 0 0;padding-left:18px}.box li{margin:3px 0}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:var(--radius-pill);background:var(--tint);color:var(--tint-ink);margin-left:6px;vertical-align:1px}
+.zoom{display:flex;gap:28px;align-items:flex-start;margin-top:10px}
+.zoom .rz{zoom:2.2;border:1px solid var(--line-2);border-radius:var(--radius-inner);overflow:hidden}
+.zoom .rz .rail{height:424px}
+.tip{position:absolute;left:46px;top:0;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-control);box-shadow:var(--overlay-shadow);padding:2px 8px;font-size:var(--fs-small);white-space:nowrap}
+</style></head>
+<body><div class="doc">
+<div class="bar"><b>Phase B agent surface: layout options</b><a href="#a">A</a><a href="#b">B</a><a href="#c">C</a><a href="#new">New strings</a><a href="#end">End</a>
+<span class="tg" role="group" aria-label="Theme"><button data-m="light">Light</button><button data-m="dark">Dark</button><button data-m="auto" class="on">Auto</button></span></div>
+<h1>The agent surface: three layouts, every state</h1>
+<p class="n">Task 12 of <code>docs/plans/2026-11-28-phaseB-agent-plan.md</code>, a human gate. Nothing here is picked. Options are drawn at true size (window 1024x700, rail 56, source list 216, inspector 384, the p3 options file's geometry) in the app's real tokens; the Light / Dark / Auto control re-themes the whole page in place, and <code>#light</code>, <code>#dark</code> and <code>?opt=a|b|c</code> open it pre-set (the PNG captures use those).</p>
+<p class="meta">Copy: only <code>.superpowers/sdd/2026-11-28-phaseB-agent-plan/task-3-naming-draft.md</code> (the decided names and states) plus P1's real <code>proposalCopy.ts</code> lines for the write band, and the existing tool titles in <code>mcp_server/strings.rs</code> for tool-call rows. Three strings are new and listed in the box near the end. "Agent" and "Ask" are first-time labels for a whole surface: they appear in every option and are tagged <span class="tag">signed by your pick</span>.</p>
+<p class="meta">Limits (plan Decisions 1 to 9): one run at a time; only reads wait inside the call; at most 2 of a run's proposals wait; $0.50, 12 turns, 10 minutes; Cancel leaves anything filed waiting until it is decided or expires; no run history, so a new run replaces the last result (that replacement is how these frames are drawn, not a rule the plan states). Not drawn: the timed-out state ("Stopped after 10 minutes."), the empty and too-long question lines, and any engine other than Claude Code (<code>AGENT_ENGINES</code> has only it today). Engine and asset marks are plain squares (the real ones are brand images). Sample values: the needs-update versions 1.0.40 and 2.1.0 (<code>MIN_CLAUDE</code> is Task 1's), the cost $0.08, 4 turns.</p>
+<div id="out"></div>
+<div id="end"></div>
+</div>
+<script>
+const I=(d)=>`<svg class="ico" viewBox="0 0 24 24">${d}</svg>`;
+const P={
+ spark:'<path d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z"/>',
+ search:'<path d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/>',
+ pc:'<path d="M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25m18 0A2.25 2.25 0 0 0 18.75 3H5.25A2.25 2.25 0 0 0 3 5.25m18 0V12a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 12V5.25"/>',
+ link:'<path d="M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244"/>',
+ plug:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/>',
+ warn:'<path d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"/>',
+ clock:'<path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>',
+ adj:'<path d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"/>',
+ cog:'<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+ chev:'<path d="m6 9 6 6 6-6"/>',check:'<path d="m4.5 12.75 6 6 9-13.5"/>',x:'<path d="M6 18 18 6M6 6l12 12"/>',
+ warnS:'<path d="M12 9v3.75m0 3.75h.008M2.7 16.1 10 3.4a2.2 2.2 0 0 1 3.9 0l7.4 12.7c.9 1.5-.2 3.4-1.9 3.4H4.6c-1.7 0-2.8-1.9-1.9-3.4Z"/>',
+ panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'
+};
+const ic=(k)=>I(P[k]);
+/* ---------- rail (IconRail.tsx order; the Agent entry is the only addition) ---------- */
+function rail({active='machine',agent=false,tip=false}={}){
+ const b=(k,id,extra='')=>`<div class="rb ${active===id?'on':''}">${ic(k)}${extra}</div>`;
+ return `<div class="rail"><div class="mark"></div><hr>
+  <div class="rb">${ic('search')}</div><hr>
+  ${b('pc','machine')}${b('link','linkmap')}${b('plug','plugins')}<hr>
+  ${b('warn','review','<span class="bd">3</span>')}${b('clock','recent')}${b('adj','presets')}
+  ${agent?`<div class="rb ${active==='agent'?'on':''}" style="position:relative">${ic('spark')}${tip?'<span class="tip">Agent</span>':''}</div>`:''}
+  <div class="sp"></div><div class="rb">${ic('cog')}</div></div>`;
+}
+/* ---------- the agent panel body ---------- */
+const SUB={asset:{n:'pdf-forms',k:'skill'},machine:{n:'My machine',k:''},engine:{n:'Claude Code',k:'engine'}};
+const Q='Which engines read pdf-forms?';const QM='Which engines have MCP servers switched off?';
+const TOOL={engines:'Engines on this Mac',ctx:"An engine's MCP servers",reach:'Which engines read an asset',find:'Find skills, rules, subagents and servers',skillsw:'Ask to switch a skill on or off'};
+const tool=(t,s)=>`<div class="trow">${s==='done'?`<span style="color:var(--state-success)">${ic('check')}</span>`:s==='wait'?`<span class="spin"></span>`:s==='stop'?`<span style="color:var(--ink-3)">${ic('x')}</span>`:`<span class="spin"></span>`}<span>${t}</span></div>`;
+const band=(kind)=>kind==='read'
+ ?`<div class="card"><div class="band"><span class="head">Hanger's agent asks to read Codex's MCP servers</span><span class="cap2">Hanger changes nothing. Approving lets the agent read this for the rest of this run.</span><div class="minis"><span class="btn">Approve</span><span class="btn">Decline</span></div></div></div>`
+ :`<div class="card"><div class="band"><span class="head">Claude Code asks to switch pdf-forms off for every engine</span><span class="cap2">Hanger will move pdf-forms out of the global store into its keep.</span><div class="minis"><span class="btn">Approve</span><span class="btn">Decline</span></div></div></div>`;
+const chips=`<div class="chips"><span class="chip"><i class="mk"></i>pdf-forms</span><span class="chip"><i class="mk"></i>Claude Code</span><span class="chip"><i class="mk"></i>Codex</span><span class="chip">${ic('clock')}Hanger's agent asks to read Codex's MCP servers</span></div>`;
+const NOTE={
+ notinstalled:`<div class="note">${ic('warnS')}<span>Hanger can't find Claude Code on this Mac. The agent runs through it.</span></div>`,
+ update:`<div class="note">${ic('warnS')}<span>Claude Code 1.0.40 is too old for the agent. It needs 2.1.0 or later.</span></div>`,
+ nokey:`<div class="note">${ic('warnS')}<span>The agent needs an ANTHROPIC_API_KEY in your login shell, and Hanger can't see one. Hanger reads it when a run starts and doesn't keep it.</span></div>`,
+ subscription:`<div class="note">${ic('warnS')}<span>You're signed in to Claude Code with a subscription. The agent needs an API key.</span></div>`,
+ ready:`<div class="cap2">Ready. The agent runs through Claude Code with your API key.</div>`,
+ busy:`<div class="note ok">${ic('warnS')}<span>The agent is already answering a question.</span></div>`
+};
+const END={
+ answered:`<div class="note done"><span>Answered. 4 turns, about $0.08.</span></div>`,
+ budget:`<div class="note">${ic('warnS')}<span>Stopped at the $0.50 budget before it finished.</span></div>`,
+ turns:`<div class="note">${ic('warnS')}<span>Stopped after 12 turns before it finished.</span></div>`,
+ cancelled:`<div class="note ok"><span>Cancelled. Anything it filed stays waiting until you decide on it or it expires.</span></div>`,
+ failed:`<div class="note err">${ic('warnS')}<span>Didn't finish.</span></div>`
+};
+const ansP=`<div class="card"><div class="ans"><p>Claude Code and Codex read pdf-forms. Cursor doesn't. I asked to read Codex's MCP servers to check, and you approved it.</p>${chips}</div></div>`;
+const ansM=`<div class="card"><div class="ans"><p>Two MCP servers are off: postgres in Codex and filesystem in Cursor. I asked to read Codex's MCP servers to check, and you approved it.</p><div class="chips"><span class="chip"><i class="mk"></i>Codex</span><span class="chip"><i class="mk"></i>Cursor</span><span class="chip">${ic('clock')}Hanger's agent asks to read Codex's MCP servers</span></div></div></div>`;
+/* state -> panel. sel = which control is shown ('pick' | 'engine'), wide = adds a subject selector row (screen options) */
+function panel(st,{subj='asset',screen=false,w=384}={}){
+ const s=SUB[subj];
+ const picked=st!=='picker';
+ const live=['running','waitRead','waitWrite'].includes(st);
+ const ended=['answered','budget','turns','cancelled','failed'].includes(st);
+ const ready=['ready','running','waitRead','waitWrite','answered','budget','turns','cancelled','failed'].includes(st);
+ const subjRow=`<div class="fld"><span class="lab">About</span><div class="in ${screen?'sel':''}"><i class="mk"></i><span>${s.n}</span>${s.k?`<span class="cap2">${s.k}</span>`:''}${screen?`<span style="margin-left:auto;color:var(--ink-3)">${ic('chev')}</span>`:''}</div></div>`;
+ const runRow=`<div class="fld"><span class="lab">Run with</span><div class="in sel ${picked?'':'ph'}">${picked?`<i class="mk"></i><span>Claude Code</span>`:`<span>Pick an engine to run the agent.</span>`}<span style="margin-left:auto;color:var(--ink-3)">${ic('chev')}</span></div></div>`;
+ const menu=st==='picker'?`<div class="menu" style="left:16px;top:${screen?148:150}px"><div class="h"><i class="mk"></i>Claude Code</div></div>`:'';
+ const qText=ready?(subj==='machine'?QM:Q):'';
+ const q=`<div class="in q ${picked&&ready?'':'ph'} ${live||!ready?'off':''}">${qText||'Ask about your engines, skills, rules or MCP servers'}</div>`;
+ const btn=live?`<span class="btn">Cancel</span>`:`<span class="btn fill ${ready?'':'off'}">Ask</span>`;
+ const top=screen?`<div class="row2">${subjRow}${runRow}</div>`:subjRow+runRow;
+ let note='';
+ if(['notinstalled','update','nokey','subscription'].includes(st))note=NOTE[st];
+ else if(st==='ready')note=NOTE.ready;
+ else if(st==='busy')note=NOTE.busy;
+ let run='';
+ if(live){
+  const rows=st==='running'?tool(TOOL.engines,'done')+tool(TOOL.reach,'wait'):st==='waitRead'?tool(TOOL.engines,'done')+tool(TOOL.ctx,'wait'):tool(TOOL.engines,'done')+tool(TOOL.skillsw,'done');
+  run=`<div class="card"><div class="trow"><span class="spin"></span><span class="head">Working</span></div>${rows}</div>`+(st==='waitRead'?band('read'):st==='waitWrite'?band('write'):'');
+ }
+ if(ended){
+  const rows=tool(TOOL.engines,'done')+(st==='answered'?tool(TOOL.ctx,'done')+tool(TOOL.reach,'done'):st==='cancelled'?tool(TOOL.ctx,'stop'):tool(TOOL.reach,'stop'));
+  run=END[st]+(st==='answered'?(subj==='machine'?ansM:ansP):`<div class="card">${rows}</div>`)+(st==='cancelled'?band('read'):'');
+ }
+ if(st==='busy')return `<div class="pn">${top}${note}<div class="in q ph off">Ask about your engines, skills, rules or MCP servers</div><div style="display:flex;justify-content:flex-end"><span class="btn fill off">Ask</span></div></div>`;
+ return `<div class="pn" style="position:relative">${top}${note}${q}<div style="display:flex;justify-content:flex-end">${btn}</div>${run}${menu}</div>`;
+}
+const STATES=[
+ ['picker','Engine not picked'],['notinstalled','Not installed'],['update','Needs an update'],['nokey','No key'],['subscription','No key, signed in with a subscription'],
+ ['ready','Ready'],['running','Running'],['waitRead','Proposal waiting: read'],['waitWrite','Proposal waiting: write'],['answered','Answered'],
+ ['budget','Budget reached'],['turns','Turns reached'],['cancelled','Cancelled (a filed read stays waiting)'],['failed','Failed']
+];
+function strip(opts,w){
+ return `<div class="grid" style="--cw:${w}px">`+STATES.map(([k,t])=>`<div><b>${t}</b><div class="region" style="width:${w}px">${panel(k,opts)}</div></div>`).join('')+'</div>';
+}
+/* ---------- windows ---------- */
+const list=(selected)=>{
+ const r=(n,sub,sel)=>`<div class="lrow ${sel?'selr':''}"><i class="mk"></i><div class="t"><b style="font-weight:500">${n}</b><span>${sub}</span></div></div>`;
+ return r('pdf-forms','Claude Code, Codex',selected)+r('code-review','Claude Code')+r('release-notes','Codex, Cursor')+r('sql-helper','Claude Code');
+};
+const listHead=(askBtn)=>`<div style="display:flex;align-items:center;padding:10px 12px 6px"><span class="head">Skills</span><span style="margin-left:auto;display:flex;gap:6px">${askBtn?`<span class="btn tonal">${ic('spark')}Ask</span>`:''}</span></div>`;
+const pillEl=(t)=>`<div class="pill"><span>${t}</span><u>Review</u></div>`;
+function winInspector({st,tab='agent',subj='asset',pill='',global=false,pal=false,ragent=false}){
+ const insp=global
+  ?`<div class="cap"><span class="head">Agent</span><span style="margin-left:auto;color:var(--ink-3)">${ic('panel')}</span></div><div class="sheet" style="overflow:auto">${panel(st,{subj:'machine'})}</div>`
+  :`<div class="cap"><i class="mk"></i><span class="cap2">Skill · Global</span><span style="margin-left:auto;color:var(--ink-3)">${ic('panel')}</span></div><div class="sheet" style="overflow:auto"><div style="padding:10px 18px 0" class="head" >pdf-forms</div><div class="tabs"><span>Content</span><span>Details</span><span class="on">Agent</span></div>${panel(st,{subj})}</div>`;
+ return `<div class="win">${rail({agent:ragent})}<div class="src"><div>Global</div><div class="on">Skills</div><div>Rules</div><div>Subagents</div><div>MCP servers</div></div>
+ <div class="col" style="width:368px;flex:none"><div class="cap"><span class="head">Skills</span></div><div class="sheet">${listHead(global)}${list(!global)}</div></div>
+ <div class="col insp trail" style="width:384px;flex:none">${insp}</div>${pal?paletteEl():''}${pill}</div>`;
+}
+function paletteEl(){
+ return `<div class="pal"><div class="f">${ic('search')}<span>pdf-forms</span></div><div class="g">Skills</div><div class="i">${ic('spark')}<span>pdf-forms</span><span class="r">Global</span></div><div class="g">Actions</div><div class="i h">${ic('spark')}<span>Ask about pdf-forms</span><span class="r">Opens the Agent tab</span></div><div class="i">${ic('spark')}<span>Ask about my machine</span></div><div style="height:6px"></div></div>`;
+}
+function winScreen({st,subj='machine',pill='',picker=false}){
+ return `<div class="win">${rail({active:'agent',agent:true})}
+ <div class="col trail" style="flex:1"><div class="cap" style="padding-left:18px"><span class="head">Agent</span></div><div class="sheet" style="border-top-left-radius:var(--radius-plane);overflow:auto"><div style="max-width:640px;margin:0 auto">${panel(st,{subj,screen:true})}</div>${picker?`<div class="menu" style="left:calc(50% - 320px + 16px);top:96px;width:300px"><div class="h"><i class="mk"></i>My machine</div><div><i class="mk"></i>Claude Code</div><div><i class="mk"></i>Codex</div><div><i class="mk"></i>Cursor</div></div>`:''}</div></div>${pill}</div>`;
+}
+const fr=(t,h)=>`<div><b>${t}</b>${h}</div>`;
+const readPill=pillEl("Hanger's agent asks to read Codex's MCP servers");
+const writePill=pillEl("Claude Code asks to switch pdf-forms off for every engine");
+const railZoom=(label,tip,active)=>`<div>${`<b style="display:block;margin-bottom:6px;font-size:13px">${label}</b>`}<div class="rz zoom-box" style="zoom:1.6"><div style="position:relative;width:56px">${rail({active,agent:true,tip})}</div></div></div>`;
+const nb=(t)=>`<p class="n">${t}</p>`;
+let h='';
+/* ================= A ================= */
+h+=`<h2 id="a">Option A: an Agent tab in the inspector, started from ⌘K, plus a Global entry</h2>
+${nb('The agent is a third tab beside Content and Details in the selected asset\'s inspector (an engine\'s inspector would carry the same tab). ⌘K finds the asset and offers "Ask about pdf-forms"; Global gets an <b>Ask</b> button in the list head that opens the same panel in the inspector column about <i>My machine</i>. There is no screen of its own, so there is no rail entry; the rail is unchanged. "Agent" is the tab label and the cap title, "Ask" the button <span class="tag">signed by your pick</span>.')}
+<div class="frames">
+${fr('A1 Ready: pdf-forms, Agent tab (full window)',winInspector({st:'ready'}))}
+${fr('A2 Running: tool calls by Hanger\'s names',winInspector({st:'running'}))}
+${fr('A3 A read proposal waiting: pill on the screen, band in the tab',winInspector({st:'waitRead',pill:readPill}))}
+${fr('A4 Answered: Hanger\'s typed answer, with its reference chips',winInspector({st:'answered'}))}
+${fr('A5 Global entry point: Ask in the list head, panel about My machine',winInspector({st:'ready',global:true}))}
+${fr('A6 ⌘K: the asset, then "Ask about pdf-forms" (and one for my machine)',winInspector({st:'ready',tab:'content',pal:true}))}
+</div>
+<h3>A: every state, at the inspector's true width (384px)</h3>
+${strip({subj:'asset'},384)}
+<h3>A: tradeoffs</h3>
+<div class="box"><ul>
+<li>Costs nothing in the rail and nothing in the IA: no new place, so "Agent" lives where the question starts.</li>
+<li>The panel is 384px wide: the answer's text and chips wrap early, and a band plus tool rows plus an answer stack into a long scroll.</li>
+<li>One run at a time is invisible from here: start a run on one asset, select another, and its Agent tab has to say "The agent is already answering a question." (drawn in C5; the same line applies here).</li>
+<li>A run's progress belongs to a subject that is no longer on screen once you select something else; the pill and the band still reach you, but the tool rows do not follow you.</li>
+<li>It cannot show a question about "everything" except through the Global button, which borrows the inspector column of whatever is open.</li>
+<li>The agent is hard to find if you do not know ⌘K or the tab exists.</li></ul></div>`;
+/* ================= B ================= */
+h+=`<h2 id="b">Option B: a dedicated Agent screen from a new rail entry</h2>
+${nb('"Agent" is a place beside Needs review, Recent changes and Presets, with its own screen. The subject is chosen on the screen (an <b>About</b> field: My machine, an engine, or an asset by name), the engine in <b>Run with</b>. Like Recent changes, it has no source list, so the sheet leads with both top corners at the rail. Tooltip "Agent", label "Agent", button "Ask" <span class="tag">signed by your pick</span>.')}
+<h3>B: the rail entry</h3>
+<p class="meta">Glyph: Heroicons outline <code>SparklesIcon</code>, the family <code>icons.tsx</code> already wraps (<code>sized(HeroSparkles)</code> would be one new import line; the set has no sparkles or chat mark except <code>ChatBubbleOvalLeftIcon</code>, which implies a conversation and Decision 5 rules one out). 16px shell mark, stroke by <code>strokeFor(16)</code> = 1.5 (<code>max(1.5, 24/16)</code>), 32x32 <code>rounded-soft</code> button, <code>bg-sidebar-sel</code> when current, as every other entry. Position drawn: last in the lower group, under Presets, since it asks about what the other entries show; the group is Karthik's call (an alternative is beside Search, the other whole-machine action).</p>
+<div class="zoom">${railZoom('Rail at 1.6x, Agent current','tip','agent')}${railZoom('Rail at 1.6x, Agent not current','', 'machine')}</div>
+<div class="frames">
+${fr('B1 Ready: subject My machine, engine Claude Code (full window)',winScreen({st:'ready'}))}
+${fr('B2 Running',winScreen({st:'running'}))}
+${fr('B3 A write proposal waiting: pill on the screen, band in the panel',winScreen({st:'waitWrite',pill:writePill}))}
+${fr('B4 Answered',winScreen({st:'answered',subj:'asset'}))}
+${fr('B5 The About field open (subject is chosen here)',winScreen({st:'ready',picker:true}))}
+</div>
+<h3>B: every state, at the screen's panel width (640px)</h3>
+${strip({subj:'machine',screen:true},640)}
+<h3>B: tradeoffs</h3>
+<div class="box"><ul>
+<li>Costs a new rail entry, a new screen and a new <code>selected_sidebar_item</code> value, and the rail grows to eleven marks.</li>
+<li>Room: a 640px panel shows the answer and its chips without wrapping, and progress stays visible while you look elsewhere in the screen's own state.</li>
+<li>Out of context: you ask about an asset by naming it in a field, not by standing on it. The Reach and Findings you were just reading are one rail click away, not beside the answer.</li>
+<li>A run started here is not tied to a place, so the agent is wired to a subject the person chose, not the one they are looking at.</li>
+<li>The screen is empty most of the time (no history, Decision 5): one panel on a 968px sheet.</li>
+<li>It cannot show a band for an item whose own inspector is open elsewhere; the band lives in the panel and the pill.</li></ul></div>`;
+/* ================= C ================= */
+h+=`<h2 id="c">Option C: the Agent tab for in-context asks, plus an Agent screen for the whole machine</h2>
+${nb('A hybrid: the tab in the inspector (as A) is where you ask about the thing you are looking at; the rail entry <b>Agent</b> opens a screen about <i>My machine</i> (as B, with the subject fixed to the machine and engines, no asset picker), so Global needs no button of its own. There is no history, so the screen shows the current run or the last result, never a list of runs. One run at a time still holds across both: while a tab run is live the screen reads "The agent is already answering a question." Same rail entry and glyph as B <span class="tag">signed by your pick</span>.')}
+<div class="frames">
+${fr('C1 Tab, ready (full window; rail now carries Agent)',winInspector({st:'ready',ragent:true}))}
+${fr('C2 Tab, running',winInspector({st:'running',ragent:true}))}
+${fr('C3 Tab, a write proposal waiting',winInspector({st:'waitWrite',ragent:true,pill:writePill}))}
+${fr('C4 Screen, answered (subject My machine)',winScreen({st:'answered'}))}
+${fr('C5 Screen while a tab run is live',winScreen({st:'busy'}))}
+${fr('C6 Screen, engine not picked (the Run with menu open)',winScreen({st:'picker'}))}
+</div>
+<h3>C: every state, in the tab (384px) and on the screen (640px, subject My machine)</h3>
+<p class="meta">Same panel as A and B; C adds only the busy line (C5, drawn once). Tab strip first, then the screen strip.</p>
+${strip({subj:'asset'},384)}
+${strip({subj:'machine',screen:true},640)}
+<h3>C: tradeoffs</h3>
+<div class="box"><ul>
+<li>Costs the rail entry (as B) and the tab (as A): two entry points to explain and two places to keep the same panel true.</li>
+<li>The whole-machine question has a home, so Global needs no borrowed inspector; in-context asks keep the scope the asset gives them.</li>
+<li>A run is a place-less thing: started in a tab, it surfaces as "already answering" on the screen. The screen cannot show the tab's run (nothing here shows a run's progress outside its own panel).</li>
+<li>No history: the screen cannot list past answers (the plan has none to list). If Karthik wants that, it is new work, not a layout.</li>
+<li>Two surfaces mean two ways the agent can be mid-run and two places a pill's Review might land.</li></ul></div>`;
+/* ================= new strings ================= */
+h+=`<h2 id="new">New strings (since the Task 3 draft; each needs sign-off and a naming brief)</h2>
+<div class="box"><ul>
+<li><b>About</b>: the label of the subject field (A shows it read-only in the tab, B and C's screen as a selector). Candidate alternates: "Asking about", "Subject".</li>
+<li><b>Ask about {name}</b>: the ⌘K action on a picked asset (A, C). {name} is Hanger's name for the asset. The row's right-hand caption in A6, "Opens the Agent tab", is a second new line.</li>
+<li><b>Ask about my machine</b>: the ⌘K action for the machine subject (A, C).</li>
+</ul>
+<p class="meta" style="margin-top:8px">Everything else on the page is the draft's, P1's <code>proposalCopy.ts</code>, or a tool title already in <code>strings.rs</code>: the Agent tab and screen title (draft "The surface's name"), Ask / Cancel / Run with, every readiness and run line, "Hanger's agent asks to read Codex's MCP servers", the read change line, "Claude Code asks to switch pdf-forms off for every engine", "Hanger will move pdf-forms out of the global store into its keep.", and Approve / Decline. The failed state also reads, by cause: "Stopped because Claude Code tried a tool Hanger didn't offer.", "Hanger couldn't read what Claude Code sent back.", "The answer didn't match the format Hanger accepts, so it isn't shown."; only the generic "Didn't finish." is drawn. The answer's sentence and the question are sample text (model and person text; the answer's blocks are Hanger's, T23 branch (b) is assumed because the plan's Task 13 describes "Text, Asset, Engine, Proposal" blocks).</p></div>
+<h2>One sentence</h2>
+<p class="n">C gives both a question about what you are looking at and a question about the whole machine a place, at the cost of the rail entry B also needs; A is the lightest and cannot cover the machine without borrowing a column.</p>`;
+document.getElementById('out').innerHTML=h;
+/* theme: the whole page re-themes in place; ?opt filters; no state is lost */
+const root=document.documentElement,btns=[...document.querySelectorAll('.tg button')];
+function setM(m){if(m==='auto')root.removeAttribute('data-theme');else root.setAttribute('data-theme',m);btns.forEach(b=>b.classList.toggle('on',b.dataset.m===m))}
+btns.forEach(b=>b.onclick=()=>setM(b.dataset.m));
+if(location.hash==='#dark')setM('dark');if(location.hash==='#light')setM('light');
+const only=(location.search.match(/opt=([abc])/)||[])[1];
+if(only){const out=document.getElementById('out');[...out.querySelectorAll('h2')].forEach((e,i)=>{if(e.id&&'abc'.includes(e.id)&&e.id!==only){let n=e;const rm=[];while(n&&!(n!==e&&n.tagName==='H2')){rm.push(n);n=n.nextElementSibling}rm.forEach(r=>r.remove())}})}
+document.body.dataset.h=document.documentElement.scrollHeight;
+</script></body></html>
