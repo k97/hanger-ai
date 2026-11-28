@@ -1112,3 +1112,28 @@ the card in three forms. The G3 agent only saw them after enlarging the window
 **Done when:** the Status rows are reachable by scrolling at the default
 window size in a built app, the card keeps one position, and a built app has
 fetched a fresh `engine_latest:*` row under a Finder PATH.
+
+## T32 — A `claude` spawned with `CLAUDECODE` inherited refuses Hanger's writes
+
+Found 2026-11-28 by P4's V1/V2 live check. A dev app launched from inside a
+Claude Code session inherited `CLAUDECODE`, and with it set, the `claude` CLI
+refused `mcp add-json` on stdin. So every Claude Code switch-off was refused
+with "wouldn't give this server back unchanged". Relaunched with the
+`CLAUDE*` variables scrubbed, the same switches worked. A Finder launch
+doesn't carry the variable. A user who starts Hanger from a terminal inside
+Claude Code would hit it, though, and the refusal names the wrong cause.
+
+**Done when:** Hanger's `claude` spawns either clear the inherited
+`CLAUDECODE` (if that is safe for every command it runs) or refuse with a
+line naming it, pinned by a test that sets the variable.
+
+## T33 — Switching a Codex server back on writes `enabled = true`
+
+Found 2026-11-28 by P4's V1 live check. Switching a Codex server off writes
+`enabled = false`. Switching it back on writes `enabled = true`, even when
+the original entry had no `enabled` key, so off-then-on isn't byte-identical.
+It reads the same to Codex. Undo and Restore do give back the original bytes;
+only the plain on switch doesn't.
+
+**Done when:** switching on removes the key when the backup before the off
+switch had none, or the ruling that `enabled = true` is fine is recorded here.
