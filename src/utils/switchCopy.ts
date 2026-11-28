@@ -159,17 +159,20 @@ const REGISTRY_ERROR_LINES: Record<RegistryErrorCode, string> = {
 
 /** Why a Registry listing has no Add button. */
 export function registryRefusalLine(code: string): string {
-  return Object.prototype.hasOwnProperty.call(REGISTRY_REFUSAL_LINES, code)
-    ? REGISTRY_REFUSAL_LINES[code as RegistryRefusalCode]
-    : registryErrorLine(code);
+  if (Object.prototype.hasOwnProperty.call(REGISTRY_REFUSAL_LINES, code)) {
+    return REGISTRY_REFUSAL_LINES[code as RegistryRefusalCode];
+  }
+  return Object.prototype.hasOwnProperty.call(REGISTRY_ERROR_LINES, code)
+    ? registryErrorLine(code)
+    : failureLine(code, { engine: "", server: "" });
 }
 
 /** A Registry search or fetch that got no answer. A code the webview does not
- *  know gets the first line that quotes nothing. */
+ *  know gets the generic line that quotes nothing. */
 export function registryErrorLine(code: string): string {
   return Object.prototype.hasOwnProperty.call(REGISTRY_ERROR_LINES, code)
     ? REGISTRY_ERROR_LINES[code as RegistryErrorCode]
-    : "Hanger couldn't read the MCP Registry's answer.";
+    : failureLine(code, { engine: "", server: "" });
 }
 
 const SWITCHED_LINES: Record<"off" | "on" | "undo_on" | "undo_off", (n: Names) => string> = {

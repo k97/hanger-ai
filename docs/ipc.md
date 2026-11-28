@@ -744,7 +744,7 @@ The newest version comes from one GET per installed CLI that has an npm package 
 
 ## 29. search_mcp_registry
 
-Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. The one network call among the add, remove and copy commands; nothing else is sent but the query and the cursor.
+Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. With `get_mcp_registry_entry`, the only network calls among the add, remove and copy commands. It sends the path `/servers`, `search` (the query), `version=latest`, `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
 
 - **Command Name:** `search_mcp_registry`
 - **Arguments:**
@@ -756,7 +756,7 @@ Never carries a path, an error body from the Registry, or anything read from thi
 
 ## 30. get_mcp_registry_entry
 
-Fetches one exact Registry version as a `NewServer` for the add form to fill from. Nothing is written.
+Fetches one exact Registry version as a `NewServer` for the add form to fill from. Nothing is written. A network call: it sends the encoded name and version in the path and the User-Agent `Hanger`.
 
 - **Command Name:** `get_mcp_registry_entry`
 - **Arguments:**

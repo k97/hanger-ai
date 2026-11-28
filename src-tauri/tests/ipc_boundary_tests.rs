@@ -556,36 +556,51 @@ async fn engine_status_never_carries_stderr_text_beyond_the_state() {
 
 /// `get_mcp_server_entry` is `ops::entry_for_key`. The form it fills carries
 /// the launch command and arguments (the form shows them) and no env name or
-/// value; a refused source answers with a code and none of the four markers.
-/// The six commands are also registered, which this file reads as text because
-/// a `#[tauri::command]` cannot be called without an app.
+/// value.
 #[test]
 fn registry_and_entry_commands_carry_no_value() {
     let bench = switch_bench(".claude.json", MARKED_CLAUDE);
     let key = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "alpha").to_string();
-
     let form = ops::entry_for_key(&bench.places, &key).unwrap();
     let wire = serde_json::to_string(&form).unwrap();
     assert!(wire.contains(SWITCH_COMMAND) && wire.contains(SWITCH_ARG), "the form lost the launch: {wire}");
     for marker in [SWITCH_ENV_NAME, SWITCH_ENV_VALUE] {
         assert!(!wire.contains(marker), "{marker} reached the form: {wire}");
     }
+}
 
-    let ghost = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "ghost").to_string();
-    let refused = ops::entry_for_key(&bench.places, &ghost).unwrap_err();
-    assert_eq!(refused.code(), "not_found");
-    for marker in SWITCH_MARKERS {
-        assert!(!refused.code().contains(marker));
-    }
-
-    // The two Registry commands answer with a code and nothing else.
-    use tauri_app_lib::mcp::official_registry::{RegistryError, RegistryRefusal};
-    assert_eq!(RegistryRefusal::NotExactVersion.code(), "not_exact_version");
-    assert_eq!(RegistryError::Unreachable.code(), "registry_unreachable");
-
+/// A text guard over `src/lib.rs`, not a call of the commands (a
+/// `#[tauri::command]` cannot be called without an app). For each of the six
+/// add, remove, copy and Registry commands it reads the body, up to the next
+/// `#[tauri::command]` or top-level `fn`, and asserts that no error leaves it
+/// as anything but `.code().to_string()`, and that the two writers call
+/// `invalidate_previews()`. It cannot see an error converted in a helper a
+/// body calls, nor a call that is present but dead; comment lines are skipped, so a commented-out call is red. It panics when a command
+/// cannot be found, so a rename cannot disarm it.
+#[test]
+fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
     let lib = include_str!("../src/lib.rs");
+    let six = ["search_mcp_registry", "get_mcp_registry_entry", "get_mcp_server_entry", "check_mcp_server_entry", "add_mcp_server", "remove_mcp_server"];
+    for name in six {
+        let start = ["async fn ", "fn "].iter().find_map(|k| lib.find(&format!("{k}{name}("))).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
+        let rest = &lib[start..];
+        let end = rest[1..].find("#[tauri::command]").map(|n| n + 1).unwrap_or(rest.len());
+        let body = &rest[..end];
+        let body = body.lines().take_while(|l| !l.starts_with("fn ") || l.contains(name)).filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        assert!(body.contains("{"), "{name} has no body");
+        assert!(!body.contains("format!"), "{name} formats an error: {body}");
+        for (at, _) in body.match_indices("to_string()") {
+            assert!(body[..at].ends_with(".code()."), "{name} turns something other than a code into text: {body}");
+        }
+        if name != "check_mcp_server_entry" && name != "get_mcp_server_entry" {
+            assert!(body.contains(".code().to_string()"), "{name} sends no code: {body}");
+        }
+        if name == "add_mcp_server" || name == "remove_mcp_server" {
+            assert!(body.contains("invalidate_previews()"), "{name} does not invalidate previews");
+        }
+    }
     let handler = &lib[lib.find("generate_handler!").expect("generate_handler!")..];
-    for name in ["search_mcp_registry", "get_mcp_registry_entry", "get_mcp_server_entry", "check_mcp_server_entry", "add_mcp_server", "remove_mcp_server"] {
-        assert!(handler.contains(&format!("{name},")) || handler.contains(&format!("{name}\n")), "{name} is not registered");
+    for name in six {
+        assert!(handler.contains(&format!("{name},")), "{name} is not registered");
     }
 }

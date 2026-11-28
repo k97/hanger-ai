@@ -447,4 +447,10 @@ describe("add, remove and Registry lines", () => {
       expect(registryErrorLine(c)).not.toBe("");
     }
   });
+  it("routes codes to the right line", () => {
+    expect(registryRefusalLine("registry_unreachable")).toBe(registryErrorLine("registry_unreachable"));
+    const generic = "Hanger couldn't make that change. Nothing was changed.";
+    expect(registryRefusalLine("nope")).toBe(generic);
+    expect(registryErrorLine("nope")).toBe(generic);
+  });
 });
