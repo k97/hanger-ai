@@ -71,3 +71,22 @@ Each is provisional until that plan's own naming round signs its strings. The po
 - The hybrid itself is described above, not drawn; T19 Task 9's screenshot from the dev app is its first true-width rendering.
 - The "Refreshing…" state.
 - The MCP segment's "M of K servers measured" caption, which adds one line to the kinds block in every option alike.
+
+## P3 addendum (track F, Gate G-L): where the add form, Registry search, Copy to… and Remove sit
+
+Task 14 of `docs/plans/2026-11-28-slice3-add-remove-plan.md`, ruled by track F's controller under Karthik's standing order of 2026-11-28. Not the overview card: these surfaces live on Global › MCP servers. **The options:** `docs/design-ref-prototypes/2026-11-28-p3-add-form-options.html` (theme toggle; `?opt=a|b|c#dark`), with `…-p3-add-form-option-a.png`, `-a-dark.png`, `-b.png`, `-b-dark.png`, `-c.png` beside it, on branch `feat/w1-slice3`. Widths from the code: window 1024×700 (`tauri.conf.json`), rail 56 (`IconRail.tsx`), source list 216 (`App.tsx`), inspector 384 (`INSPECTOR_MIN_WIDTH`, `utils/inspectorLayout.ts`). Strings are the P3 section of `2026-11-28-naming-round.md` only.
+
+- **A.** The inspector column becomes the form, opened from an **Add server** action in the MCP servers list head; MCP Registry search sits at the top of the same column, the form below it.
+- **B.** A 560px sheet over the content (dismissable, not a dialog) holding search above the form.
+- **C.** An inline panel at the top of the MCP servers list, drawn with the inspector closed because it needs the width.
+
+### Ruling: A, with four corrections
+
+A reuses the inspector column and its cap, which already exist on every asset; B needs a sheet surface this branch doesn't have, and C takes the list's width and pushes the rows it adds below the fold. The new row appears in the list beside the form that made it. Cost if wrong: Task 15's form component moves from the inspector to a sheet; its fields and their tests don't change.
+
+1. **"Add to" lists the four first-cut engines only** (Claude Code, Codex, Gemini CLI, Antigravity CLI, Answer Q5), never every host. The options page drew Cursor; that was wrong.
+2. **`no_entry_write` beside an engine is a state, not an error:** secondary ink, no danger colour, and the engine's choice is disabled. Until a live check lands its row, every engine reads this way.
+3. **One head.** The inspector cap carries **Add server**; the form under the search has no second head.
+4. **Registry trust signals need no new words:** the repository is its link text with the external-link icon, and the published date is shown as data (the app's existing date rendering). No label is added.
+
+Copy to… and Remove sit in the server row's existing menu; Remove's confirm is inline in the row; the notice with Undo is the existing switch notice slot.

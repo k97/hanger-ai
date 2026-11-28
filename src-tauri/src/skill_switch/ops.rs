@@ -649,7 +649,7 @@ pub struct SkillSwitchReply {
 }
 
 const SKILL_KEY: &str = "skill:";
-const KEPT_SKILL_KEY: &str = "kept-skill:";
+pub(crate) const KEPT_SKILL_KEY: &str = "kept-skill:";
 const KEPT: &str = "kept:";
 const RESTORED: &str = "restored:";
 
@@ -754,6 +754,22 @@ pub fn undo_for(
         return Ok(reply(places, switched, receipt_id));
     }
     Err(SkillSwitchFailure::NotUndoable)
+}
+
+/// Where an install named `name` may land: `<store>/<name>`. Refused with
+/// `NameRefused` when the name is not a direct child name or starts with `-`,
+/// and with `AlreadyThere` when anything is at that path or Hanger's keep
+/// holds a skill of that name (a kept skill would collide on switching on).
+/// Reads only. `vendor_cli::gh_skill::install` calls this before it spawns `gh`.
+pub fn install_slot(places: &SkillPlaces, name: &str) -> Result<PathBuf, SkillSwitchFailure> {
+    if !is_store_name(name) || name.starts_with('-') {
+        return Err(SkillSwitchFailure::NameRefused);
+    }
+    let slot = places.store.join(name);
+    if fs::symlink_metadata(&slot).is_ok() || keep::list(&places.keep).iter().any(|receipt| receipt.name == name) {
+        return Err(SkillSwitchFailure::AlreadyThere);
+    }
+    Ok(slot)
 }
 
 fn reply(places: &SkillPlaces, switched: Switched, receipt_id: String) -> SkillSwitchReply {

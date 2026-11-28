@@ -11,6 +11,7 @@
  */
 
 import type { Change, PendingProposals, Preview } from "../types/mcpProposals";
+import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
 
 export const REVIEW = "Review";
@@ -31,6 +32,28 @@ function engineOf(p: Preview): string {
   return p.target.kind === "server" ? `for ${p.target.engine_name}` : "for every engine";
 }
 
+// A preset's failure never names an engine or a server: the proposal's status
+// carries only a code (`stopped_at`), not the failing step's engine or name, so
+// "Hanger stopped at {server} for {engine}" could not be literally true here.
+// Only codes whose switch line quotes neither are used as they are; a code that
+// would read "the  command" gets the line that quotes nothing.
+const ENGINE_FREE_CODES = ["not_undoable", "write_failed", "read_only", "not_found"];
+
+export function profileFailureLine(code: string): string {
+  if (code === "changed_since_read") return failureLine(code, { engine: "", server: "", file: "A config file" });
+  return ENGINE_FREE_CODES.includes(code)
+    ? failureLine(code, { engine: "", server: "" })
+    : failureLine("not_a_code", { engine: "", server: "" });
+}
+
+/** Codes that fail before any write, so an Undo that ends in one put nothing back. */
+const NOTHING_LANDED = ["not_undoable", "not_found", "cli_not_found", "cli_failed", "wrong_engine"];
+
+export const partialLoadLine = (name: string) =>
+  `Loaded part of the ${name} preset. One switch failed, so Hanger stopped there.`;
+export const partialUndoLine = (name: string) =>
+  `Hanger put some of the ${name} preset's switches back, then stopped. Take back the rest from Recent changes.`;
+
 /** A preview with no direction: `approve.rs` \`unknown()\`, for an Undo whose
  *  earlier proposal can't be loaded (swept after a day, missing, corrupt).
  *  Ruled in Task 6's fix round 1. */
@@ -39,6 +62,9 @@ export const UNKNOWN_CHANGE_LINE =
 
 /** The pill's line for one waiting proposal, and the band's head. */
 export function askLine(p: Preview): string {
+  if (p.target.kind === "profile") {
+    return p.undo ? `${asker(p)} asks to take back the ${p.name} preset` : `${asker(p)} asks to load the ${p.name} preset`;
+  }
   if (p.to === null) return UNKNOWN_CHANGE_LINE;
   if (!p.undo) return `${asker(p)} asks to switch ${p.name} ${p.to} ${engineOf(p)}`;
   return p.to === "on"
@@ -60,6 +86,7 @@ export function pillLine(pending: PendingProposals): string {
 
 /** The switch's own line for a code, for this preview's item. */
 function switchLine(code: string, p: Preview): string {
+  if (p.target.kind === "profile") return profileFailureLine(code);
   return p.target.kind === "server"
     ? failureLine(code, { engine: p.target.engine_name, server: p.name, file: p.target.config_path })
     : skillFailureLine(code, p.name);
@@ -78,7 +105,15 @@ export interface ChangeCopy {
 }
 
 const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p: Preview) => ChangeCopy } = {
-  lines: (c, p) => ({ line: `Hanger will change ${fileOf(p)}:`, code: c.lines }),
+  lines: (c, p) => ({
+    line:
+      p.target.kind === "profile"
+        ? p.undo
+          ? `Hanger will take back ${countNoun(p.target.change_count, "change", "changes")} the ${p.name} preset made:`
+          : `Hanger will switch ${countNoun(p.target.change_count, "server", "servers")} to match the ${p.name} preset:`
+        : `Hanger will change ${fileOf(p)}:`,
+    code: c.lines,
+  }),
   withheld: (_, p) => ({
     line: `Hanger will change ${fileOf(p)}. The lines hold more than the switch, so they aren't shown.`,
     code: [],
@@ -109,14 +144,32 @@ const DECIDE_LINES: Record<"not_waiting" | "expired" | "not_found", string> = {
 /** The line for a decision or its Undo that did not happen. A code nobody
  *  knows gets the switch's line that quotes nothing. */
 export function decideFailureLine(code: string, p: Preview): string {
+  if (p.target.kind === "profile" && p.undo) return undoFailureLine(code, p);
   return Object.prototype.hasOwnProperty.call(DECIDE_LINES, code)
     ? DECIDE_LINES[code as keyof typeof DECIDE_LINES]
     : switchLine(code, p);
 }
 
-/** The notice after an approval: what a switch to `to` says. */
-export function approvedLine(p: Preview): string {
+/** The line for a refused Undo. A preset's Undo that stopped partway may
+ *  have put some switches back, so its line says that, then the code's. */
+export function undoFailureLine(code: string, p: Preview): string {
+  if (p.target.kind !== "profile") return decideFailureLine(code, p);
+  if (Object.prototype.hasOwnProperty.call(DECIDE_LINES, code) || NOTHING_LANDED.includes(code)) {
+    return Object.prototype.hasOwnProperty.call(DECIDE_LINES, code)
+      ? DECIDE_LINES[code as keyof typeof DECIDE_LINES]
+      : profileFailureLine(code);
+  }
+  return `${partialUndoLine(p.name)} ${profileFailureLine(code)}`;
+}
+
+/** The notice after an approval: what a switch to `to` says. `stoppedAt` is a
+ *  preset load's `stopped_at`. */
+export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
+  if (p.target.kind === "profile") {
+    if (stoppedAt) return partialLoadLine(p.name);
+    return p.undo ? `Took back the ${p.name} preset.` : `Loaded the ${p.name} preset.`;
+  }
   if (p.target.kind === "skill") return skillSwitchedLine(on ? "back_on" : "off", p.name, 0);
   const names = { engine: p.target.engine_name, server: p.name, file: p.target.config_path };
   return switchedLine(p.undo ? (on ? "undo_on" : "undo_off") : on ? "on" : "off", names);
@@ -125,6 +178,7 @@ export function approvedLine(p: Preview): string {
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
   const backOn = p.to !== "on";
+  if (p.target.kind === "profile") return `Took back the ${p.name} preset.`;
   if (p.target.kind === "skill") return skillSwitchedLine(backOn ? "back_on" : "off", p.name, 0);
   const names = { engine: p.target.engine_name, server: p.name, file: p.target.config_path };
   return switchedLine(backOn ? "undo_on" : "undo_off", names);

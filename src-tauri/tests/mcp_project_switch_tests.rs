@@ -38,6 +38,7 @@ fn stage_with(projects: impl Fn(&str, &str) -> Value) -> Stage {
         backups: root.join("backups"),
         stash: root.join("stash"),
         commands: root.join("commands"),
+        data_dir: root.join("data"),
     };
     let body = json!({
         "mcpServers": {"alpha": {"command": "echo"}, "beta": {"command": "echo"}},
@@ -189,6 +190,7 @@ async fn an_ancestor_server_survives_a_canonical_repo_path() {
         backups: base.join("backups"),
         stash: base.join("stash"),
         commands: base.join("commands"),
+        data_dir: base.join("data"),
     };
     let roots = vec![l.join("work/repo").to_string_lossy().into_owned()];
     let p = KnownProject::among(&roots[0], &roots).expect("a known root");

@@ -60,3 +60,14 @@ export function categoryNoun(category: CategoryType, form: "one" | "many" = "man
 export function abbreviateHome(path: string): string {
   return path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
 }
+
+/** A figure and its noun, the noun singular at one: "1 server",
+ *  "4 servers". The figure is the caller's, from the backend. */
+export function countNoun(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "1 star", "342 stars": a GitHub star count from gh's own answer. */
+export function starsLine(stars: number): string {
+  return `${stars} ${stars === 1 ? "star" : "stars"}`;
+}

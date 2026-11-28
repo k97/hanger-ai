@@ -10,14 +10,18 @@ pub mod mcp;
 pub mod mcp_server;
 pub mod menu;
 pub mod provenance;
+pub mod recent;
 pub mod scanner;
 pub mod search;
 pub mod store_read;
+pub mod skill_budget;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
+pub mod vendor_cli;
 mod transactional;
 pub mod preferences;
+pub mod profiles;
 pub mod watcher;
 pub mod scan;
 pub mod window_drag;
@@ -715,8 +719,7 @@ pub async fn probe_and_index(
 /// nothing is written to them: `mcp::switch::apply` and `mcp::switch::vendor`
 /// each refuse a folder whose path is not absolute.
 fn switch_places(app: &AppHandle) -> mcp::switch::ops::SwitchPlaces {
-    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    mcp::switch::ops::SwitchPlaces::under(scanner::get_home_dir(), std::path::PathBuf::from("/"), &data_dir)
+    mcp::switch::ops::SwitchPlaces::under(scanner::get_home_dir(), std::path::PathBuf::from("/"), &app_data_dir(app))
 }
 
 /// Claude Code's `claude`, found the way the user's terminal finds it.
@@ -731,9 +734,14 @@ async fn claude_cli_for(engine_id: &str) -> mcp::switch::ops::ClaudeCli {
     }
     let path_env = engine_status::resolve::search_path().await;
     mcp::switch::ops::ClaudeCli {
-        program: engine_status::resolve::resolve_in("claude", &path_env),
+        program: cli_program(engine_id, &path_env),
         path_env,
     }
+}
+
+/// The engine's CLI as P7's table names it, found on `path_env`.
+fn cli_program(engine_id: &str, path_env: &str) -> Option<std::path::PathBuf> {
+    engine_status::resolve::resolve_in(engine_status::clis::cli_for(engine_id)?.bin, path_env)
 }
 
 /// One engine's MCP servers: which are switched on, which Hanger can switch,
@@ -1070,11 +1078,162 @@ fn get_kept_skills(app: AppHandle) -> Result<skill_switch::ops::KeptSkills, Stri
     Ok(skill_switch::ops::kept_for(&skill_places(&app)))
 }
 
+/// Every write Hanger made to an engine's configuration, and the servers and
+/// skills it keeps switched off, newest first. Reads; writes nothing.
+#[tauri::command(async)]
+fn get_recent_changes(app: AppHandle) -> Result<recent::RecentChanges, String> {
+    Ok(recent::list(&switch_places(&app), &skill_places(&app)))
+}
+
+/// Take back one `file:<uuid>` change. `Err` is a `SwitchFailure` code.
+#[tauri::command(async)]
+fn undo_recent_change(app: AppHandle, receipt_id: String) -> Result<recent::RecentReply, String> {
+    recent::undo(&switch_places(&app), &skill_places(&app), &receipt_id).map_err(|failure| failure.code().to_string())
+}
+
+/// Put back the copy a `file:<uuid>` change kept. `Err` is a `SwitchFailure` code.
+#[tauri::command(async)]
+fn restore_backup(app: AppHandle, receipt_id: String) -> Result<recent::RecentReply, String> {
+    recent::restore(&switch_places(&app), &skill_places(&app), &receipt_id).map_err(|failure| failure.code().to_string())
+}
+
+/// Every saved profile, by name.
+#[tauri::command(async)]
+fn list_profiles(app: AppHandle) -> Vec<profiles::ProfileSummary> {
+    profiles::list(&profiles::profiles_dir(&app_data_dir(&app)))
+}
+
+/// Save the machine's switchable servers under `name`. `Err` is a `ProfileError` code.
+#[tauri::command(async)]
+fn save_profile(app: AppHandle, name: String, replace: bool) -> Result<profiles::ProfileSummary, String> {
+    let saved = profiles::save(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, replace, now_ms()).map_err(|e| e.code().to_string());
+    mcp_server::approve::invalidate_previews();
+    saved
+}
+
+/// Delete one saved profile. `Err` is a `ProfileError` code.
+#[tauri::command(async)]
+fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
+    let deleted = profiles::delete(&profiles::profiles_dir(&app_data_dir(&app)), &name).map_err(|e| e.code().to_string());
+    mcp_server::approve::invalidate_previews();
+    deleted
+}
+
+/// What loading the saved profile `name` would change now. Writes nothing. `Err` is a `ProfileError` code.
+#[tauri::command(async)]
+fn preview_profile(app: AppHandle, name: String, everything_else_off: bool) -> Result<profiles::ProfilePlan, String> {
+    profiles::preview(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, everything_else_off).map_err(|e| e.code().to_string())
+}
+
+/// Load the saved profile `name`, one switch at a time, stopping at the first
+/// that fails. `Err` is a `ProfileError` code; a failed switch is in the reply.
+#[tauri::command]
+async fn load_profile(app: AppHandle, name: String, everything_else_off: bool) -> Result<profiles::ProfileLoad, String> {
+    let db_path = get_db_path(&app);
+    let data_dir = app_data_dir(&app);
+    // A kept Claude Code server comes back through `claude`, so every load resolves it.
+    let cli = claude_cli_for("claude-code").await;
+    profiles::load(&switch_places(&app), &cli, &profiles::profiles_dir(&data_dir), &profiles::loads_dir(&data_dir), &name, everything_else_off, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await
+    .map_err(|e| e.code().to_string())
+}
+
+/// Take back a load, or the Undo of one, by its `load_id`. The reply carries a
+/// `load_id` of its own, which undoes the Undo. `Err` is a `ProfileError` code.
+#[tauri::command]
+async fn undo_profile_load(app: AppHandle, load_id: String) -> Result<profiles::ProfileLoad, String> {
+    let db_path = get_db_path(&app);
+    let cli = claude_cli_for("claude-code").await;
+    profiles::undo_load(&switch_places(&app), &cli, &profiles::loads_dir(&app_data_dir(&app)), &load_id, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await
+    .map_err(|e| e.code().to_string())
+}
+
+fn app_data_dir(app: &AppHandle) -> std::path::PathBuf {
+    app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
+}
+
+/// `gh` and the `PATH` it runs under: the same search path the engine probes
+/// use. `program` is `None` when `gh` is not installed.
+async fn gh_cli() -> vendor_cli::Cli {
+    let path_env = engine_status::resolve::search_path().await;
+    vendor_cli::Cli { program: engine_status::resolve::resolve_in("gh", &path_env), path_env }
+}
+
+/// Where Hanger keeps command receipts: `<app data dir>/commands`. Absolute,
+/// or the writes refuse it (as `skill_places` does for the keep).
+fn command_receipts(app: &AppHandle) -> PathBuf {
+    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+    mcp::switch::apply::command_receipts_dir(&data_dir)
+}
+
+/// The skills `gh skill list` reports, and whether each is in the store. `Err`
+/// is a `VendorFailure` code. `(async)` for the reason `get_mcp_servers` gives.
+#[tauri::command(async)]
+async fn get_gh_skills(app: AppHandle) -> Result<vendor_cli::gh_skill::GhSkills, String> {
+    vendor_cli::gh_skill::list(&gh_cli().await, &skill_places(&app)).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill search`. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn search_gh_skills(query: String) -> Result<vendor_cli::gh_skill::GhSearch, String> {
+    vendor_cli::gh_skill::search(&gh_cli().await, &query).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill preview`: the skill's text. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn preview_gh_skill(repo: String, skill: String) -> Result<String, String> {
+    vendor_cli::gh_skill::preview(&gh_cli().await, &repo, &skill).await.map_err(|f| f.code().to_string())
+}
+
+/// `gh skill install` into the global store, keeping a receipt. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn install_gh_skill(
+    app: AppHandle,
+    repo: String,
+    skill: String,
+) -> Result<vendor_cli::gh_skill::GhInstalled, String> {
+    vendor_cli::gh_skill::install(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &repo, &skill)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// `gh skill update` for one installed skill, keeping a receipt. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn update_gh_skill(app: AppHandle, name: String) -> Result<vendor_cli::gh_skill::GhUpdated, String> {
+    vendor_cli::gh_skill::update(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &name)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// Take back one vendor write, by the receipt id its reply carried. An id
+/// that names no receipt is `not_undoable`. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn undo_vendor_change(app: AppHandle, receipt_id: String) -> Result<vendor_cli::UndoReply, String> {
+    let receipts = command_receipts(&app);
+    let receipt = mcp::switch::apply::load_command(&receipts, &receipt_id)
+        .ok_or_else(|| vendor_cli::VendorFailure::NotUndoable.code().to_string())?;
+    let ctx = vendor_cli::UndoContext {
+        gh: gh_cli().await,
+        // No Claude receipt is undoable until 5c.
+        claude: vendor_cli::Cli { program: None, path_env: String::new() },
+        places: skill_places(&app),
+        projects: skill_switch_projects(&app),
+        receipts,
+    };
+    vendor_cli::undo(&receipt, &ctx).await.map_err(|f| f.code().to_string())
+}
+
 /// Where proposals, switches and the skill keep live, found as
 /// [`switch_places`] finds them, with the same fallback.
 fn server_places(app: &AppHandle) -> mcp_server::places::ServerPlaces {
-    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    mcp_server::places::server_places_in(&scanner::get_home_dir(), Path::new("/"), &data_dir)
+    mcp_server::places::server_places_in(&scanner::get_home_dir(), Path::new("/"), &app_data_dir(app))
 }
 
 /// The changes engines have asked for and nobody has decided, each as Hanger
@@ -1353,6 +1512,16 @@ fn link_graph(app: AppHandle, focus_asset_id: Option<i64>) -> Result<linkmap::Li
 #[tauri::command]
 fn get_asset_annotations(app: AppHandle) -> Result<Vec<annotations::AssetAnnotation>, String> {
     annotations::asset_annotations(&get_db_path(&app))
+}
+
+/// Claude Code's skill-listing budget, one entry. Other engines' listing
+/// rules are unresearched, so they have no entry and read "Not measured".
+/// `(async)`: the body reads SKILL.md files.
+#[tauri::command(async)]
+fn get_skill_budgets(app: AppHandle) -> Result<Vec<skill_budget::SkillBudget>, String> {
+    let conn = rusqlite::Connection::open(get_db_path(&app)).map_err(|e| e.to_string())?;
+    let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
+    Ok(vec![skill_budget::claude_budget(&conn, &settings)])
 }
 
 #[tauri::command]
@@ -2526,6 +2695,21 @@ pub fn run() {
             set_skill_enabled,
             undo_skill_switch,
             get_kept_skills,
+            get_recent_changes,
+            undo_recent_change,
+            restore_backup,
+            list_profiles,
+            save_profile,
+            delete_profile,
+            preview_profile,
+            load_profile,
+            undo_profile_load,
+            get_gh_skills,
+            search_gh_skills,
+            preview_gh_skill,
+            install_gh_skill,
+            update_gh_skill,
+            undo_vendor_change,
             list_mcp_proposals,
             decide_mcp_proposal,
             undo_mcp_proposal,
@@ -2539,6 +2723,7 @@ pub fn run() {
             get_tree_counts,
             link_graph,
             get_asset_annotations,
+            get_skill_budgets,
             deploy_asset,
             check_deploy_target,
             execute_deploy,
@@ -2931,5 +3116,22 @@ mod get_mcp_servers_tests {
             "local-tier server leaked into the global list: {:?}",
             names
         );
+    }
+}
+
+#[cfg(test)]
+mod cli_program_tests {
+    use super::cli_program;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn finds_the_table_command_on_the_path_and_only_for_a_listed_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("claude");
+        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.path().to_str().unwrap();
+        assert_eq!(cli_program("claude-code", path), Some(bin));
+        assert_eq!(cli_program("not-an-engine", path), None);
     }
 }

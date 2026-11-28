@@ -420,7 +420,23 @@ The budget's rules come from the docs (code.claude.com/docs/en/skills, read 2026
 - [ ] **Step 4:** If the transcript doesn't carry the listing, repeat with `--debug` and read its log. If neither carries it, stop and report: no model answer substitutes. Record the results in this task. **Any result that differs from the docs changes Task 11's expected values before Task 11 starts.**
 - Limit, stated: H1 tests project-level settings, while Hanger reads `~/.claude/settings.json`. The key's shape is assumed to be the same at both levels.
 
+**Results (H1, run by track K, 2026-11-28, Claude Code 2.1.332, model `claude-opus-5-5`).** Run as `claude -p "Reply with the word ok." --setting-sources project` in throwaway folders, so the machine's own user skills stayed out of the listing; a run with an isolated `CLAUDE_CONFIG_DIR` was refused as not logged in. The transcript carries the listing as a `skill_listing` attachment (`content`, `skillCount`, `names`), one line per skill: `- <folder>[ (<name>)]: <description>`.
+- ALPHA present; BRAVO (`disable-model-invocation: true`) absent; `h1-charlie` (`name-only`) listed as the bare line `- h1-charlie`, CHARLIE absent.
+- **FOXTROT absent: a string `"true"` is honoured** like a YAML `true`.
+- **`skillOverrides` is keyed by the folder name, not the frontmatter `name`.** `"h1-delta": "off"` left `- h1-delta-folder (h1-delta): H1PROBE-DELTA` listed; in a second run `"h1-india-folder": "off"` removed India and `"h1-juliet": "off"` left `h1-juliet-folder (h1-juliet)` listed. The docs' "skill names" means the folder.
+- **The listed name is the folder**, with the frontmatter `name` in parentheses only when it differs.
+- **`when_to_use` is joined to the description with ` - `** (`- h1-golf: H1PROBE-GOLF - H1PROBE-GOLF-WHEN`), and the cap applies to the joined text: ECHO-START present, ECHO-END and ECHO-WHEN absent, the description exactly 1,536 characters, ending in `…`.
+- **Overflow (Step 3b):** 12 skills of about 1,000 characters (a 20,810-character listing) were all listed in full, so the cap for this model is not 1% of 200,000 tokens. 60 such skills: 20 listed in full, 40 cut to the bare name line, and the listing held to 29,322 characters. So the cap is real, sits between about 29,300 and 30,300 characters for `claude-opus-5-5`, and drops descriptions to the bare name line rather than leaving skills out.
+
 ### Task 11: The listing rules, as a pure function
+
+> **Amended by H1 (track K, 2026-11-28; rulings R19 and R20 in the track ledger). These override the values below.**
+> - `listing_bytes` takes the skill's folder name too: `listing_bytes(folder: &str, skill_md: &str, overrides, max_desc_chars) -> Option<u64>`, and returns the UTF-8 bytes of the line Claude Code writes, newline included: `- <folder>[ (<name>)]: <text>\n`, where ` (<name>)` appears only when the frontmatter `name` differs from the folder, and `<text>` is the description joined to `when_to_use` with ` - ` when both are set. When `<text>` is over `max_desc_chars` characters it becomes its first `max_desc_chars - 1` characters plus `…`.
+> - `NameOnly` is the bare line `- <folder>\n`. `Off` and `UserInvocableOnly` are 0. `skillOverrides` is matched against the **folder** name.
+> - `disable-model-invocation` counts as true for a YAML `true` **and** the string `"true"` (H1: FOXTROT absent). A list or a number still parses and does not count.
+> - Expected values: folder `a`, name `a`, description `bcd` gives `Some(9)`; 2,000 × `x` gives `Some(1544)` (5 + 1,535 + 3 for `…` + 1); 1,600 × `é` gives `Some(3079)`; folder `f`, name `n`, description `d` gives `Some(11)`; description `b` with `when_to_use: c` gives `Some(11)`; `NameOnly` on folder `a` gives `Some(4)`; `"true"` gives `Some(0)`.
+> - Task 12: `budget_sums_reached_skills` uses skills of 9 and 1,544 bytes, so `estimated_tokens == Some(388)`. The cap is `budget_fraction × window_tokens × 3` characters (H1 measured the cap for `claude-opus-5-5`, a 1M window, between about 29,300 and 30,300 characters; 3 characters per token puts it at 30,000). `estimated_tokens` stays bytes / 4.
+> - Task 12's window table (round 45 Q1): `opus`, `sonnet`, `haiku`, each with or without `[1m]`, and the ids `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-sonnet-4-6`, `claude-haiku-5-5` (each also with `[1m]`) are 1,000,000 tokens; `claude-haiku-4-5` is 200,000. Source: the claude-api skill's model table (cached 2026-11-03). Any other value, and an unset `model`, is unknown: the uncapped sum with `at_most: true`.
 
 **Files:**
 - Modify: `src-tauri/src/scanner.rs` (`SkillFrontmatter`)

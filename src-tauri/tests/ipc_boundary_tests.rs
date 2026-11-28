@@ -155,7 +155,7 @@ fn switch_bench(home_file: &str, body: &str) -> SwitchBench {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, body).unwrap();
     let switch = root.join("data").join("switch");
-    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), commands: root.join("data").join("commands") };
+    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), commands: root.join("data").join("commands"), data_dir: root.join("data") };
     SwitchBench { _dir: dir, root, places }
 }
 

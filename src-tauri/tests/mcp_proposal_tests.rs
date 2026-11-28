@@ -40,6 +40,10 @@ fn the_ask_wire_shape_is_pinned() {
             json!({"verb":"skill","key":"kept-skill:u","enabled":true}),
         ),
         (Ask::Undo { of: "p1".into() }, json!({"verb":"undo","of":"p1"})),
+        (
+            Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false },
+            json!({"verb":"apply_profile","profile":"Coding","everything_else_off":false}),
+        ),
     ];
     for (ask, wire) in asks {
         assert_eq!(serde_json::to_value(&ask).unwrap(), wire);
@@ -148,6 +152,7 @@ fn sweep_forgets_after_a_day() {
 mod filing {
 
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
     use std::process::Command;
 
@@ -261,6 +266,7 @@ mod filing {
                 "server" => serde_json::to_value(pr::propose_server(&p, &s(&c[1]), &s(&c[2]), c[3].as_bool().unwrap(), None, NOW)),
                 "skill" => serde_json::to_value(pr::propose_skill(&p, &s(&c[1]), c[2].as_bool().unwrap(), None, NOW)),
                 "undo" => serde_json::to_value(pr::propose_undo(&p, &s(&c[1]), None, NOW)),
+                "profile" => serde_json::to_value(pr::propose_profile(&p, &s(&c[1]), c[2].as_bool().unwrap(), None, NOW)),
                 "get" => serde_json::to_value(pr::get_proposal(&p, &s(&c[1]), NOW)),
                 "skill_off" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), false).is_ok())),
                 "skill_on" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), true).ok().and_then(|r| r.receipt_id))),
@@ -310,6 +316,8 @@ mod filing {
                     Ok(block_on(Box::pin(async { json!(approve::undo_approved(&p, &cli, &[], &id, NOW).await) })))
                 }
                 "engine_of" => Ok(json!(approve::engine_of(&p, &s(&c[1]), NOW))),
+                // A file written from inside the child, so its preview cache is the one kept.
+                "write" => Ok(json!(std::fs::write(s(&c[1]), s(&c[2])).is_ok())),
                 "receipts" => Ok(json!(tauri_app_lib::mcp::switch::apply::latest_receipts(&p.switch.backups).len())),
                 other => panic!("no call {other}"),
             }
@@ -1005,6 +1013,238 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         assert_eq!(r[5]["count"], 1);
         assert_eq!(builds[2] - builds[1], 1, "the one left is built again after a decision");
     }
+
+    // ---- Task 10: apply_profile -------------------------------------------
+
+    /// A saved profile file, as `profiles::save` writes one.
+    fn write_profile(f: &Fixture, name: &str, servers: Value) {
+        let body = json!({ "version": 1, "name": name, "saved_at_ms": 1, "servers": servers });
+        write(data_dir_for(&f.home).join("profiles").join(format!("{name}.json")), &body.to_string());
+    }
+
+    /// Codex's `github` off and `idle` on: two switches.
+    fn coding(f: &Fixture) {
+        write_profile(f, "Coding", json!([
+            { "engine_id": "codex", "name": "github", "on": false },
+            { "engine_id": "codex", "name": "idle", "on": true },
+        ]));
+    }
+
+    /// `call`, after the poll that shows the proposals, in one process: approving a
+    /// preset load needs a preview to compare against.
+    fn shown_then(f: &Fixture, call: Value) -> Value {
+        f.run(json!([["pending"], call])).remove(1)
+    }
+
+    #[test]
+    fn a_profile_with_no_preview_is_not_approved() {
+        let f = marked();
+        coding(&f);
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+        // A save clears the cache and the next poll has not rebuilt it.
+        let r = f.run(json!([["pending"], ["invalidate"], ["decide", id, true]]));
+        assert_eq!(r[2], err("changed_since_read"), "{r:?}");
+        assert_eq!(saved(&f, &id).status, Status::Failed { code: "changed_since_read".into() });
+        assert_eq!(fs::read(&config).unwrap(), original);
+    }
+
+    #[test]
+    fn a_profile_proposal_names_an_existing_profile() {
+        let f = marked();
+        coding(&f);
+        for bad in ["Nope", "coding", "Coding ", "../profiles/Coding"] {
+            assert_eq!(f.one(json!(["profile", bad, false])), err("not_found"), "{bad}");
+        }
+        assert!(f.files().is_empty(), "a refused ask wrote a file");
+        let r = f.one(json!(["profile", "Coding", false]));
+        assert!(r["Ok"].is_object(), "{r}");
+        assert_eq!(f.only_proposal().ask, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+    }
+
+    #[test]
+    fn a_profile_that_changes_nothing_is_already_so() {
+        let f = marked();
+        write_profile(&f, "Same", json!([{ "engine_id": "codex", "name": "github", "on": true }]));
+        assert_eq!(f.one(json!(["profile", "Same", false])), err("already_so"));
+        assert!(f.files().is_empty());
+    }
+
+    #[test]
+    fn a_profile_preview_lists_each_planned_switch() {
+        let f = marked();
+        coding(&f);
+        save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+        let v = only_preview(&f);
+        assert_eq!(v["name"], "Coding");
+        assert_eq!(v["to"], Value::Null);
+        assert_eq!(v["target"], json!({ "kind": "profile", "profile": "Coding", "change_count": 2, "skipped_count": 0 }));
+        assert_eq!(lines_of(&v), ["Codex · github · off", "Codex · idle · on"]);
+    }
+
+    #[test]
+    fn approving_a_profile_proposal_loads_it_and_its_undo_walks_it_back() {
+        let f = marked();
+        coding(&f);
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+        let receipt = receipt_of(&shown_then(&f, json!(["decide", id, true])));
+        assert!(receipt.starts_with("profile-load:"), "{receipt}");
+        assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: Some(receipt), stopped_at: None });
+        assert_ne!(fs::read(&config).unwrap(), original);
+        assert_eq!(f.one(json!(["get", id]))["Ok"]["result"]["undoable"], true);
+
+        let filed = f.one(json!(["undo", id]));
+        let undo_id = filed["Ok"]["result"]["id"].as_str().unwrap_or_else(|| panic!("{filed}")).to_string();
+        let preview = only_preview(&f);
+        assert_eq!(preview["undo"], true);
+        assert_eq!(preview["name"], "Coding");
+        assert_eq!(preview["target"]["kind"], "profile");
+        assert_eq!(lines_of(&preview), ["Codex · idle · put back", "Codex · github · put back"]);
+        let r = f.one(json!(["decide", undo_id, true]));
+        receipt_of(&r);
+        assert_eq!(fs::read(&config).unwrap(), original);
+        let Status::Undone { receipt_id: Some(_) } = saved(&f, &id).status else { panic!("not undone: {r}") };
+    }
+
+    /// Puts a folder's mode back when the test ends.
+    struct ModeBack(PathBuf);
+
+    impl Drop for ModeBack {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    #[test]
+    fn a_partial_load_is_applied_with_stopped_at() {
+        let f = marked();
+        write_profile(&f, "Mixed", json!([
+            { "engine_id": "codex", "name": "github", "on": false },
+            { "engine_id": "antigravity", "name": "docs", "on": false },
+        ]));
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        // Antigravity's file cannot be rewritten: its temp file cannot be made beside it.
+        let _back = ModeBack(f.home.join(".gemini/config"));
+        fs::set_permissions(f.home.join(".gemini/config"), fs::Permissions::from_mode(0o500)).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Mixed".into(), everything_else_off: false });
+        let r = shown_then(&f, json!(["decide", id, true]));
+        let receipt = receipt_of(&r);
+        assert!(receipt.starts_with("profile-load:"), "{r}");
+        assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: Some(receipt), stopped_at: Some("write_failed".into()) });
+        assert_ne!(fs::read(&config).unwrap(), original);
+
+        let filed = f.one(json!(["undo", id]));
+        let undo_id = filed["Ok"]["result"]["id"].as_str().unwrap_or_else(|| panic!("{filed}")).to_string();
+        receipt_of(&f.one(json!(["decide", undo_id, true])));
+        assert_eq!(fs::read(&config).unwrap(), original);
+    }
+
+    #[test]
+    fn a_load_where_nothing_landed_and_one_failed_is_failed() {
+        let f = marked();
+        write_profile(&f, "Docs", json!([{ "engine_id": "antigravity", "name": "docs", "on": false }]));
+        let _back = ModeBack(f.home.join(".gemini/config"));
+        fs::set_permissions(f.home.join(".gemini/config"), fs::Permissions::from_mode(0o500)).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Docs".into(), everything_else_off: false });
+        assert_eq!(shown_then(&f, json!(["decide", id, true])), err("write_failed"));
+        assert_eq!(saved(&f, &id).status, Status::Failed { code: "write_failed".into() });
+    }
+
+    #[test]
+    fn a_profile_saved_again_after_the_preview_is_not_loaded() {
+        let f = marked();
+        coding(&f);
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+        let file = data_dir_for(&f.home).join("profiles/Coding.json");
+        let again = json!({ "version": 1, "name": "Coding", "saved_at_ms": 2, "servers": [{ "engine_id": "codex", "name": "github", "on": false }] });
+        let r = f.run(json!([["pending"], ["write", file, again.to_string()], ["decide", id, true]]));
+        assert_eq!(r[2], err("changed_since_read"), "{r:?}");
+        assert_eq!(saved(&f, &id).status, Status::Failed { code: "changed_since_read".into() });
+        assert_eq!(fs::read(&config).unwrap(), original, "a stale approval wrote");
+    }
+
+    #[test]
+    fn a_profile_with_one_entry_already_set_and_one_skipped_is_already_so() {
+        let f = marked();
+        write_profile(&f, "Half", json!([
+            { "engine_id": "codex", "name": "github", "on": true },
+            { "engine_id": "codex", "name": "ghost", "on": true },
+        ]));
+        assert_eq!(f.one(json!(["profile", "Half", false])), err("already_so"));
+        assert!(f.files().is_empty());
+    }
+
+    #[test]
+    fn a_profile_whose_every_entry_is_skipped_is_none_switchable() {
+        let f = marked();
+        write_profile(&f, "Ghost", json!([{ "engine_id": "codex", "name": "ghost", "on": true }]));
+        assert_eq!(f.one(json!(["profile", "Ghost", false])), err("none_switchable"));
+        assert!(f.files().is_empty());
+    }
+
+    #[test]
+    fn an_undo_that_stops_partway_leaves_the_load_applied() {
+        let f = marked();
+        write_profile(&f, "Mixed", json!([
+            { "engine_id": "codex", "name": "github", "on": false },
+            { "engine_id": "antigravity", "name": "docs", "on": false },
+        ]));
+        let antigravity = f.home.join(".gemini/config/mcp_config.json");
+        let before = fs::read(&antigravity).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Mixed".into(), everything_else_off: false });
+        receipt_of(&shown_then(&f, json!(["decide", id, true])));
+        let applied = saved(&f, &id).status;
+        // An Undo walks last-first: Antigravity goes back, then Codex's file cannot be rewritten.
+        let _back = ModeBack(f.home.join(".codex"));
+        fs::set_permissions(f.home.join(".codex"), fs::Permissions::from_mode(0o500)).unwrap();
+        assert_eq!(f.one(json!(["undo_approved", id])), err("write_failed"));
+        assert_eq!(saved(&f, &id).status, applied, "the load must stay applied");
+        assert_eq!(fs::read(&antigravity).unwrap(), before, "the first step of the Undo landed");
+    }
+
+    #[test]
+    fn a_profile_load_finds_claude_through_the_decide_path() {
+        let f = marked();
+        // Claude Code's server that Hanger is keeping: a stash record.
+        let uuid = "0b0f0f3e-3a52-4c6e-9d41-6f3a7c1b2d10";
+        write(
+            data_dir_for(&f.home).join("switch/stash/claude-code").join(format!("{uuid}.json")),
+            &format!(r#"{{ "id": "{uuid}", "name": "stored", "scope": "user", "at_ms": 1, "entry": {{ "command": "stored-server" }} }}"#),
+        );
+        write_profile(&f, "Back", json!([{ "engine_id": "claude-code", "name": "stored", "on": true }]));
+        // A stand-in `claude`: the trial and the real add both write the entry it is given.
+        let config = f.home.join(".claude.json");
+        write(config.clone(), "{\"mcpServers\":{}}");
+        let script = format!(
+            "#!/bin/sh
+case \"$CLAUDE_CONFIG_DIR\" in
+  */.preflight-*)
+    {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > \"$CLAUDE_CONFIG_DIR/.claude.json\"
+    exit 0 ;;
+esac
+{{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > '{}'
+",
+            config.display()
+        );
+        let program = f.home.parent().unwrap().join("bin").join("claude");
+        write(program.clone(), &script);
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Back".into(), everything_else_off: false });
+        assert_eq!(f.one(json!(["engine_of", id])), "claude-code");
+        let r = shown_then(&f, json!(["decide", id, true]));
+        assert!(receipt_of(&r).starts_with("profile-load:"), "{r}");
+        assert!(fs::read_to_string(&config).unwrap().contains("stored"), "the kept server did not come back");
+        let filed = f.one(json!(["undo", id]));
+        let undo_id = filed["Ok"]["result"]["id"].as_str().unwrap_or_else(|| panic!("{filed}")).to_string();
+        assert_eq!(f.one(json!(["engine_of", undo_id])), "claude-code");
+    }
 }
 
 #[test]
@@ -1038,7 +1278,7 @@ fn the_withheld_rule_is_an_allowlist() {
 #[test]
 fn the_apps_switch_commands_invalidate_the_previews() {
     const LIB_SRC: &str = include_str!("../src/lib.rs");
-    for command in ["set_mcp_server_enabled", "undo_mcp_switch", "set_skill_enabled", "undo_skill_switch"] {
+    for command in ["set_mcp_server_enabled", "undo_mcp_switch", "set_skill_enabled", "undo_skill_switch", "save_profile", "delete_profile"] {
         let start = LIB_SRC.find(&format!("fn {command}(")).unwrap_or_else(|| panic!("lib.rs has no fn {command}"));
         let body = &LIB_SRC[start..];
         let body = &body[..body.find("\n}\n").expect("the fn ends")];

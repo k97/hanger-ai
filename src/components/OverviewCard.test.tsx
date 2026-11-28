@@ -6,6 +6,8 @@ import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
 import { engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import { compactTokens } from "../utils/overviewCopy";
+import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
 import fixture from "../__tests__/fixtures/engineStatusReply.json";
 
@@ -402,6 +404,91 @@ describe("OverviewCard · T3's size and anatomy (Task 2)", () => {
       render(<OverviewCard {...props({ onSelectEngine: undefined })} />);
       fireEvent.click(screen.getByText("Codex"));
     });
+  });
+});
+
+// Gate L2 of docs/plans/2026-11-28-slice4-recent-profiles-plan.md: the preset
+// menu sits right-aligned in the chosen engine's section footer, on Global's
+// card only.
+describe("OverviewCard · preset menu", () => {
+  const menu = <button type="button">Presets</button>;
+
+  it("draws the menu in the chosen engine's section, after its kinds", () => {
+    render(<OverviewCard {...props({ selectedEngineId: "claude-code", engineFigures: figures(), presetMenu: menu })} />);
+    const section = screen.getByTestId("overview-kinds").closest("section")!;
+    const button = within(section).getByRole("button", { name: "Presets" });
+    expect(screen.getByTestId("overview-kinds").compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.parentElement!.className).toContain("justify-end");
+  });
+
+  it("draws no menu on a repository's card", () => {
+    render(
+      <OverviewCard
+        {...props({
+          selectedEngineId: "claude-code",
+          engineFigures: figures(),
+          presetMenu: menu,
+          engineCounts: [{ key: "claude-code", engineKey: "claude_code", engineName: "Claude Code", value: 12 }],
+        })}
+      />
+    );
+    expect(screen.queryByRole("button", { name: "Presets" })).toBeNull();
+  });
+});
+
+describe("OverviewCard · Skills figure", () => {
+  const budget = (o: Partial<SkillBudget> = {}): SkillBudget => ({
+    engine_id: "claude-code",
+    skills_counted: 2,
+    estimated_tokens: 385,
+    over_cap: false,
+    at_most: false,
+    ...o,
+  });
+  const skillsRow = () => document.querySelector('[data-kind="Skills"]') as HTMLElement;
+  const value = () => skillsRow().querySelector('[data-cell="value"]')!.textContent;
+  const NOTE = "Some descriptions are left out.";
+  const renderWith = (skillBudgets: SkillBudget[], selected = "claude-code") =>
+    render(<OverviewCard {...props({ selectedEngineId: selected, engineFigures: figures(), skillBudgets })} />);
+
+  it("shows the figure in the Skills value cell with no note", () => {
+    renderWith([budget()]);
+    expect(value()).toBe(`≈ ${compactTokens(385)}`);
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("explains the figure in a tooltip", () => {
+    renderWith([budget()]);
+    expect(skillsRow().querySelector('[data-cell="value"]')!.getAttribute("title")).toBe(
+      "What Claude Code lists for your skills at the start of a session. Skill bodies load only when a skill is used."
+    );
+  });
+
+  it("adds the over-cap note with the drifted dot", () => {
+    renderWith([budget({ over_cap: true })]);
+    const note = screen.getByText(NOTE);
+    expect(note.parentElement!.querySelector(".bg-state-warning")).not.toBeNull();
+  });
+
+  it("says 'at most' when the model is not in the table", () => {
+    renderWith([budget({ at_most: true })]);
+    expect(value()).toBe(`at most ≈ ${compactTokens(385)}`);
+  });
+
+  it("is Not measured for a null figure, even with at_most set", () => {
+    renderWith([budget({ estimated_tokens: null, at_most: true })]);
+    expect(value()).toBe("Not measured");
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("is Not measured when there is no budget entry", () => {
+    renderWith([]);
+    expect(value()).toBe("Not measured");
+  });
+
+  it("leaves another engine at Not measured", () => {
+    renderWith([budget()], "codex");
+    expect(value()).toBe("Not measured");
   });
 });
 

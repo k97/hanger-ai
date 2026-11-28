@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import {
@@ -27,6 +27,7 @@ import { sumGlobalAssets } from "../utils/globalAssetCount";
 import { groupLabelClass } from "./typeRoles";
 import type { StripReview } from "./SummaryStrip";
 import OverviewCard, { type EngineStripFigures } from "./OverviewCard";
+import { PresetMenu } from "./ProfileControl";
 import type { EngineStatusReply } from "../types/engineStatus";
 import OverviewHost from "./OverviewHost";
 import { DOCKED_LANE_CLEARANCE, laneBoxClass, shouldDockOverview } from "../utils/overviewLayout";
@@ -47,6 +48,7 @@ import EmptyState from "./EmptyState";
 import { annotationStateCounts, linkStateCounts, matchesStateFilter, StateFilter } from "../utils/linkStateCounts";
 import { categoryNoun, joinNames, joinNamesTruncated } from "../utils/prose";
 import type { EngineContext, EngineListEntry, KeptOff } from "../types/engineContext";
+import type { SkillBudget } from "../types/skillBudget";
 import type { EngineReachInfo, TileSwitch } from "./EngineReachTiles";
 import { busyKeyOf, type McpSwitch } from "../hooks/useMcpSwitch";
 import { switchRequestFor, tileTarget, type SwitchTarget } from "../utils/switchTargets";
@@ -177,6 +179,8 @@ interface ProfilePaneProps {
   onOpenKeptSkill?: (key: string) => void;
   /** The kept skill the inspector is showing, whose row reads as selected. */
   selectedKeptSkillKey?: string | null;
+  /** Find on GitHub, drawn at the head of the Skills group above its rows. */
+  ghFinder?: ReactNode;
   /** Each listed engine's context, from App's one copy
    *  (`get_engine_contexts`, primed on mount and refreshed once per scan). With
    *  `switcher`, it makes the MCP servers rows' engine tiles switches (T2 of
@@ -184,6 +188,8 @@ interface ProfilePaneProps {
    *  replies land: every tile stays display only. The picked engine's is
    *  what its MCP rows are filtered by. */
   engineContexts?: EngineContext[] | null;
+  /** `get_skill_budgets`, for the overview card's Skills row. */
+  skillBudgets?: SkillBudget[];
   /** App's one switch state (`useMcpSwitch`). */
   switcher?: McpSwitch;
   /** A tile switch's reply context, for App to take in place of its copy. */
@@ -209,6 +215,9 @@ interface ProfilePaneProps {
    *  hides only a docked card; a popover opens whatever it says. */
   overviewHidden?: boolean;
   onToggleOverviewHidden?: () => void;
+  /** The card's preset menu picked an item: App opens the Presets sheet on
+   *  its field or its list, or Recent changes (Gate L2). Absent, no menu. */
+  onOpenPresets?: (to: "save" | "load" | "recent") => void;
   /** Test-only. The lane's padding is measured off the list's width, which
    *  `happy-dom` never lays out (every width is 0 and its ResizeObserver
    *  never fires), so this lets a test draw the narrow lane. No production
@@ -481,10 +490,12 @@ export default function ProfilePane({
   keptSkills = null,
   onOpenKeptSkill,
   selectedKeptSkillKey = null,
+  ghFinder = null,
   engines = null,
   selectedEngine = null,
   onSelectEngine,
   engineContexts = null,
+  skillBudgets,
   switcher,
   onEngineContext,
   engineStatus = null,
@@ -495,6 +506,7 @@ export default function ProfilePane({
   inspectorOpen = false,
   overviewHidden = false,
   onToggleOverviewHidden,
+  onOpenPresets,
   forceLane,
   forceDock,
 }: ProfilePaneProps) {
@@ -1339,6 +1351,16 @@ export default function ProfilePane({
       storeTotal={globalAssetsTotal}
       linkLegend={{ counts: legendCounts, active: stateFilter, onFilter: (f) => onStateFilterChange?.(f) }}
       engineFigures={engineFigures ?? null}
+      presetMenu={
+        onOpenPresets && (
+          <PresetMenu
+            onSave={() => onOpenPresets("save")}
+            onLoad={() => onOpenPresets("load")}
+            onRecent={() => onOpenPresets("recent")}
+          />
+        )
+      }
+      skillBudgets={skillBudgets}
       review={(mcpMode ? mcpReview : assetReview) ?? null}
       scan={{ scannedAt: scannedAt ? scannedAt.getTime() : null, scanning: loading, onRescan: () => onRescan?.() }}
       statuses={engineStatus?.engines ?? null}
@@ -1425,6 +1447,11 @@ export default function ProfilePane({
         hidden={overviewHidden}
         onToggleHidden={onToggleOverviewHidden}
       />
+
+      {/* With no Skills rows the group below is not drawn, and a machine with
+          none is the one that most needs to find a skill, so the finder
+          stands here, above whatever the list says. */}
+      {showSkills && sortedSkills.length === 0 && ghFinder && <div className="px-2.5 pt-1.5">{ghFinder}</div>}
 
       {pendingState ? (
         /* Pending: no claim either way. Live root-by-root progress already
@@ -1621,6 +1648,7 @@ export default function ProfilePane({
                   className="mt-2.5 first:mt-0"
                   trailing={viewControlOnSkills ? viewControl : undefined}
                 />
+                {ghFinder}
                 <div className="flex flex-col gap-px">
                   {sortedSkills.map((item, idx) =>
                     listRow(item, "skill", annotationFor(item), `skill-${item.path}-${idx}`, () =>

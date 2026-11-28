@@ -186,9 +186,17 @@ pub struct SwitchPlaces {
     /// `<app data dir>/commands`: the receipts of writes made through an
     /// engine's own command (`apply::command_receipts_dir`).
     pub commands: PathBuf,
+    /// The app data dir the two folders above sit under: where Recent changes
+    /// finds the command receipts (`commands`).
+    pub data_dir: PathBuf,
 }
 
 impl SwitchPlaces {
+    /// The app data dir `under` was given.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     /// The places with Hanger's folders under `data_dir`: `switch/backups`,
     /// `switch/stash` and `commands`.
     pub fn under(home: PathBuf, system: PathBuf, data_dir: &Path) -> SwitchPlaces {
@@ -199,6 +207,7 @@ impl SwitchPlaces {
             backups: switch.join("backups"),
             stash: switch.join("stash"),
             commands: apply::command_receipts_dir(data_dir),
+            data_dir: data_dir.to_path_buf(),
         }
     }
 }

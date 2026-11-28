@@ -185,6 +185,7 @@ export function proposalPlace(
       ? { kind: "tool", key: item.key, name: tool.name, path: tool.config_path, place: tool.scope?.Project?.root ?? "global" }
       : null;
   }
+  if (p.target.kind === "profile") return null;
   if (p.to === "on") {
     const kept = where.keptSkills.find((s) => s.name === p.name);
     return kept ? { kind: "kept", key: kept.key } : null;
