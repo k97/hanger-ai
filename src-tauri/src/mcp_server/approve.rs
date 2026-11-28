@@ -262,7 +262,7 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         }
         Ask::Read { tool: ReadTool::EngineContext, id } => (engine_display_name(id), None, PreviewTarget::Read { tool: ReadTool::EngineContext, engine_id: Some(id.clone()) }, Change::Nothing),
         Ask::Read { tool: ReadTool::Reach, id } => {
-            (id.rsplit('/').next().unwrap_or_default().to_string(), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
+            (id.clone(), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
         }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),

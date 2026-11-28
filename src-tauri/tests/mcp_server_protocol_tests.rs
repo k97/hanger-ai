@@ -152,6 +152,16 @@ fn tool_names(list: &Value) -> Vec<String> {
     list["result"]["tools"].as_array().unwrap_or_else(|| panic!("no tools: {list}")).iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
 }
 
+/// The user-facing server offers no way to file a read: reads are an agent-mode ask.
+#[test]
+fn the_user_facing_server_lists_no_read_proposal_tool() {
+    let (_dir, home) = scanned_home();
+    let mut s = Session::initialized(&home);
+    let names = tool_names(&s.request(2, "tools/list", json!({})));
+    let read_proposals: Vec<_> = names.iter().filter(|n| n.starts_with("propose_") && n.contains("read")).collect();
+    assert!(read_proposals.is_empty(), "{read_proposals:?}");
+}
+
 #[test]
 fn only_the_mcp_argument_starts_the_server() {
     assert!(run_from_args(&["Hanger AI".to_string()]).is_none());

@@ -583,7 +583,23 @@ mod filing {
     }
 
     #[test]
-    fn the_user_facing_server_never_files_a_read() {
+    fn a_reach_read_files_the_resolved_path_and_previews_its_public_name() {
+        let f = marked();
+        let s = PreferencesStore::new(&f.db).unwrap();
+        let agents = f.home.join(".agents");
+        let root = s.upsert_root("engine_global", agents.to_str().unwrap(), None, ".agents", 1_700_000_000).unwrap();
+        let path = agents.join("skills/demo");
+        s.upsert_asset(root, None, "skill", "global", "demo", path.to_str().unwrap(), None, None, "ok", None, 1_700_000_000, 1_700_000_000).unwrap();
+        assert!(f.one(json!(["read", "reach", "~/.agents/skills/demo"]))["Ok"].is_object());
+        assert_eq!(serde_json::to_value(f.only_proposal().ask).unwrap(), json!({"verb":"read","tool":"reach","id":"~/.agents/skills/demo"}));
+        let p = only_preview(&f);
+        assert_eq!(p["name"], public_name("~/.agents/skills/demo"));
+        assert_eq!(p["target"], json!({ "kind": "read", "tool": "reach", "engine_id": null }));
+        assert_eq!(p["change"], json!({ "type": "nothing" }));
+    }
+
+    #[test]
+    fn the_user_facing_server_files_nothing_on_a_read() {
         let f = marked();
         assert!(f.one(json!(["engine_context", "codex"]))["Ok"].is_string());
         assert_eq!(f.one(json!(["engine_context", "no-such-engine"])), err("not_found"));
