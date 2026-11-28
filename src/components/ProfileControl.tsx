@@ -28,8 +28,6 @@ import {
   profileErrorLine,
 } from "../utils/switchCopy";
 
-/** The backend rejects with a `ProfileError` code and nothing else. */
-
 /**
  * The overview card's preset menu (Gate L2 of
  * docs/plans/2026-11-28-slice4-recent-profiles-plan.md): a small button

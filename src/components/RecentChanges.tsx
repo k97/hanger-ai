@@ -22,8 +22,6 @@ import {
   skillFailureLine,
 } from "../utils/switchCopy";
 
-/** The backend rejects with a failure code and nothing else. */
-
 /**
  * A mini button that may be unavailable. Unavailable is `aria-disabled`, not
  * `disabled`, so the pointer and the keyboard still reach it and its tooltip

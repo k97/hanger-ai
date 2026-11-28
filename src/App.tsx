@@ -126,10 +126,10 @@ import {
   type ReviewIssue,
 } from "./utils/reviewIssues";
 
-/** Whether a sidebar item is My machine › Global, on any tab. */
 /** The screens that are a sheet with no source list and no inspector column. */
 const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets"]);
 
+/** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
 
 // --- Types ---
