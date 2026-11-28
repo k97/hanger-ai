@@ -438,3 +438,122 @@ Task 8 needed one line the P5 section didn't cover: what shows after Undo takes 
 - After an update's Undo: **{name} is back to its earlier version.**
 
 It says what is true afterwards, as the KeptSkill line does, rather than naming the action ("Undid the update"). Cost if wrong: one string.
+- **A model's request to load a preset (Task 10, the approval surface).** Decided by track R under the standing order, 2026-11-28, with a humanizer pass. These follow P1's band shape. Cost if wrong: strings only.
+  - Ask: **{asker} asks to load the {name} preset** / **{asker} asks to take back the {name} preset**
+  - Lines head: **Hanger will switch {n servers} to match the {name} preset:** / Undo: **Hanger will take back {n changes} the {name} preset made:**
+  - Each line: **{engine} · {server} · on** or **off**. For an Undo: **{engine} · {server} · put back**. The load record keeps receipts, not the earlier state, so "put back" names the act, not the direction.
+  - Approved: **Loaded the {name} preset.** If it stopped partway (`stopped_at` set): **Loaded part of the {name} preset. One switch failed, so Hanger stopped there.**
+  - Undone: **Took back the {name} preset.** If an Undo stopped partway: **Hanger put some of the {name} preset's switches back, then stopped. Take back the rest from Recent changes.**
+
+## P3, add, remove, copy and the Registry (track F)
+
+Task 8 of `docs/plans/2026-11-28-slice3-add-remove-plan.md`, decided by track F's controller under Karthik's standing order of 2026-11-28. It names what Tasks 10, 13 and 15 render: adding, removing and copying an MCP server, a search of the official MCP Registry, and two new Needs review findings (a plaintext secret, an unpinned package). Every string had a `/humanizer` pass (sentence case, no em dashes, no filler, plain verbs). The app's nouns came first: "engine", "MCP server" or "server", "repository", "shell variable", "switch", and the failure voice in `src/utils/switchCopy.ts`, reused word for word wherever a code already has a line. `{engine}`, `{server}`, `{file}`, `{runner}`, `{key}`, `{pattern}` and `{keys}` come from the backend; no engine name is typed. No string names a secret's value, and the unpinned finding names the runner, never the package.
+
+### Brief
+
+- **The add action is "Add server".** VS Code's Command Palette entry is "MCP: Add Server", and its customizations editor has "Add Server" under MCP Servers (https://code.visualstudio.com/docs/copilot/customization/mcp-servers, fetched). mcpick's verb is `add`, with `add --from-registry` for a Registry entry (`/Users/karthik/Work/Labs/mcpick/README.md`, read locally). Cursor names no add button for a custom server: you edit `mcp.json`, and the page where servers are managed is "Customize" (https://cursor.com/docs/context/mcp, fetched). All three agree on "add"; Hanger says "server" because that is the app's noun.
+- **The removal is "Remove".** Cursor's FAQ says "Remove the server from Customize" (same page, fetched). mcpick's command is `remove` and it prints "Removed '{name}'" (`src/cli/commands/remove.ts:116`, read locally). "Delete" would suggest the entry's file goes, and only one entry does.
+- **"Copy to…" is the brief's label and none of the three has a copy action.** I found no copy or "move to another client" command in VS Code, Cursor or mcpick. The ellipsis follows the macOS convention for an action that asks one more question (the engine); that convention is from memory, not fetched.
+- **The form's fields keep the file's own words.** VS Code's form asks for the endpoint, the launch command and a unique server ID (fetched); `mcp.json` keys in VS Code and Cursor are `command`, `args`, `env`, `url`, `headers`, and Cursor expands `${env:NAME}` in all of them (fetched). So "Command", "Arguments", "URL", "Headers" and "Name" stay plain. "Environment variables" stays too, but each row says what Hanger really takes: the name the server sees, and the **shell variable** it reads. VS Code's `inputs` entries (`promptString`, `password`) prompt for the value at start-up, and its page warns "Don't enter passwords or API keys in these forms" (fetched, the `inputs` schema itself not shown on that page, so the field names are from memory). Hanger's form takes no value at all, so the label has to say it takes a variable's name. Where research says "input" or "env", Hanger says "variable", because that is the thing a user can go and set.
+- **Registry search says "MCP Registry".** mcpick calls it "the official MCP Registry" and requires an exact registry name (`README.md`, read locally). The base is `registry.modelcontextprotocol.io`, so "MCP Registry" is the product's own name. Hanger adds only an exact version, and the results show why one can't be added before any click.
+- **"Bearer" is kept as the engines' word.** Cursor and VS Code both show it in header examples; it applies only to `Authorization`, so the checkbox says so.
+- **Scope wording.** "Your user settings" and "This repository" are the brief's. The default is user settings (plan, Answer Q2); a repository's file is offered only when git doesn't track it.
+
+### The add form
+
+- Action, in the server list and the palette: **Add server**.
+- Form head: **Add server**.
+- Engine field: **Add to**, listing engines Hanger can write to. An engine it can't write to shows `failureLine('no_entry_write', …)` beside it instead of a choice.
+- Name: **Name**.
+- Kind: **Command** and **URL**.
+- Command: **Command**. Arguments: **Arguments**.
+- URL: **URL**.
+- Environment variables, group head: **Environment variables**. Row labels: **Name the server sees** and **Shell variable it reads**. Row button: **Add variable**.
+- Headers, group head: **Headers**. Row labels: **Header** and **Shell variable it reads**. Row button: **Add header**.
+- Bearer, beside a header named Authorization only: **Send as a Bearer token**. (Anywhere else it is not drawn.)
+- No-values line, under both groups: **Hanger never asks for the secret itself. Enter the name of a shell variable that {engine} reads.**
+- Codex line, shown when the engine is Codex: **{engine} passes a variable under its own name only, so both names must match.**
+- Finder line: **An engine opened from Finder doesn't see variables set in a shell profile.**
+- Unpinned warning, shown when the command is a runner that `unpinned_finding` flags: **{runner} isn't pinned to a version here, so each start can fetch a different release.**
+- Scope field: **Save in**, options **Your user settings** and **This repository**. When git tracks the repository's file the second option is off, and its tooltip is the `repo_file_tracked` line, unchanged.
+- Buttons: **Add** and **Cancel**.
+- Notices (with **Undo**): added **{server} is added to {engine}.**; its Undo **{server} is removed from {engine}.**
+
+### Remove
+
+- Row action: **Remove**.
+- Inline confirm, no dialog: **Remove {server} from {engine}? Hanger keeps a copy first, so Undo can put it back.** Buttons **Remove** and **Cancel**.
+- Notice (with **Undo**): **{server} is removed from {engine}.** Its Undo: **{server} is back in {engine}.**
+
+### Copy
+
+- Row action: **Copy to…**, then an engine choice (and the scope choice above).
+- Preview, first line: **Copies {server}'s command, arguments and URL to {engine}.**
+- Preview, values line, shown only when the source holds non-secret literals: **Also carries the values of {keys}. Hanger copies them from file to file and doesn't show them.** (`{keys}` through `joinNames`; names only.)
+- Buttons: **Copy** and **Cancel**.
+- Notice (with **Undo**): **{server} is copied to {engine}.** Its Undo: **{server} is removed from {engine}.**
+
+### Registry search
+
+- Field label: **Search the MCP Registry**. Placeholder: **Server name or keyword**.
+- Hint under the field: **Searches the official MCP Registry. Hanger adds only an exact version.**
+- Pending: **Searching the MCP Registry.**
+- Row: the Registry name, the version, the description, and the button **Add**. A refused row has no button; its reason (below) sits where the button would be.
+- More results (when `next_cursor` is set): **More results**.
+- No results (only once an answer has arrived): **No servers match {query}.**
+- Refusal reasons, one per `RegistryRefusal`:
+  - `not_active`: **The Registry marks this version as deprecated or deleted.**
+  - `not_exact_version`: **This listing names a version range or a tag, not an exact version. Hanger won't add whatever that resolves to.**
+  - `unsupported_package_type`: **Hanger adds npm and PyPI packages and remote URLs. This is another package type.**
+  - `not_stdio`: **This package doesn't run as a local command, so Hanger can't add it.**
+  - `needs_runtime_argument`: **This package needs an argument that Hanger's form can't fill in yet.**
+  - `nothing_to_run`: **This listing has no package or URL to run.**
+- Errors, one per `RegistryError`:
+  - `registry_unreachable`: **Hanger couldn't reach the MCP Registry. Check your connection and try again.**
+  - `registry_bad_status`: **The MCP Registry answered with an error. Try again later.**
+  - `registry_unparseable`: **Hanger couldn't read the MCP Registry's answer.**
+
+### Failure lines
+
+`already_there` on an add or copy: **{server} is already declared for {engine}. Hanger changed nothing.** (The switch line's "kept its copy" is false for an add; Task 13 gives the add path its own line.)
+
+Other codes already in `FAILURE_LINES` reuse `failureLine` word for word: `not_found`, `wrong_engine`, `write_failed`, `unparseable`, `changed_since_read`, `cli_not_found`, `cli_failed`, `not_verified`, `would_not_come_back`, `read_only`, `name_refused`, `not_undoable`. New:
+
+- `no_entry_write`: **Hanger can't add or remove {engine} servers yet. It hasn't confirmed how {engine} stores them.**
+- `refs_unconfirmed`: **Hanger hasn't confirmed how {engine} reads a shell variable in a server's settings. Add this server in {engine} by hand.**
+- `env_rename_unsupported`: **{engine} passes a variable under its own name only. Use the same name for both, or add this server in {engine} by hand.**
+- `url_unconfirmed`: **Hanger hasn't confirmed how {engine} stores a URL server. Add it in {engine} by hand.**
+- `url_transport_unsupported`: **Hanger adds URL servers to {engine} over streamable HTTP only, and this one uses SSE.**
+- `secret_in_entry`: **These settings include what looks like a secret. Hanger won't write it. Move the secret into a shell variable and refer to that.**
+- `source_has_values` (unused while Q8's answer stands): **{server} holds values Hanger won't carry over. Add it in {engine} by hand.**
+- `launch_mismatch`: **These settings don't fit this kind of server, or Hanger can't read all of them. Environment variables go on a command server, headers on a URL server. Nothing was written.**
+- `url_has_credentials`: **This URL has a username or password in it. Hanger won't write it. Use a header that reads a shell variable instead.**
+- Form-side, if the backend sends them (`EntryError` has them; the brief lists no code): `var_refused` **A variable name uses letters, digits and underscores, and doesn't start with a digit.**; `bearer_not_authorization` **Bearer applies only to the Authorization header.**; `unsupported_host` reuses `no_entry_write`.
+
+### Needs review: two new findings
+
+- Category labels: **Plaintext secret** and **Unpinned package**.
+- Legend words, lowercase like the existing `LEGEND` entries ("broken", "drifted", "won't parse"): **secret in plain text** and **unpinned**.
+- Problem, plaintext secret, one per pattern family (`{key}` is the env or header name, the flag, or `userinfo`; `{pattern}` is the detector's name):
+  - a value pattern: **{key} holds what looks like {pattern_name} in plain text.** `{pattern_name}` comes from a webview table keyed by the detector's slug: `github-personal-access-token` **a GitHub personal access token**; `github-fine-grained-token` **a GitHub fine-grained token**; `gitlab-personal-access-token` **a GitLab personal access token**; `api-key-sk` **a secret API key**; `slack-token` **a Slack token**; `aws-access-key-id` **an AWS access key ID**; `jwt` **a JSON web token**; `private-key` **a private key**. An unknown slug falls back to **a secret**.
+  - `sensitive-key-value`: **{key} is named like a secret and holds a literal value.**
+  - key `userinfo`: **The URL carries a password in plain text.** Key `url-username` (only ever flagged by a value pattern): **The URL's username is {pattern_name}.**
+  - Fix line under any of them: **Move it into a shell variable and refer to the variable.**
+- Problem, unpinned package, one per pattern (`{runner}` is npx, uvx, bunx or pnpm):
+  - `unpinned-version`: **{runner} runs a package with no exact version, so each start can fetch a different release.**
+  - `latest-tag`: **{runner} asks for the latest tag, which moves with every release.**
+  - Fix line: **Pin an exact version.**
+
+### Calls made
+
+- **"Shell variable" over "env var" or "input".** Why: the user sets it in a shell, and the form can't take a value. Cost if wrong: field labels only.
+- **`already_there` gets an add line.** The switch line ends "kept its copy", which is about the Claude Code stash and false for an add. Cost: one string.
+- **The Finder line is one sentence with no fix.** The code doesn't tell me which way the engine should be launched or where to set the variable, so a remedy would be a claim. Cost: less help.
+- **"Copies {server}'s command, arguments and URL" lists kinds, not values.** True of a command server and a URL server alike for the parts shown; the values line names only keys.
+- **Pattern slugs get friendly names in the webview.** The backend sends only the slug; a table of eight names, with a fallback, keeps codes off the screen. Cost: the table must grow with `findings.rs`.
+- **Remove's confirm says Undo "can" put it back.** Both paths keep a copy first (a file backup, or the Claude Code stash record), but a file Undo refuses once the file has changed, so "can", not "will".
+- **Legend and Problem format checked:** `NeedsReviewPane.tsx` has `LEGEND` with lowercase words; the Problem strings take `{key}` and the pattern slug from `ConfigFinding`.
+
+### Answers (Gate N, decided by track F under the standing order, 2026-11-28)
+
+Decided as above. Rulings beyond the draft: the Remove confirm names the engine, not the file, and says "can"; `needs_runtime_argument` no longer mentions a default, because a default doesn't make a record addable (defaults are out of scope); `url_transport_unsupported` says what Hanger does rather than what the engine can't; legend words are lowercase like the existing ones; pattern slugs get friendly names; `already_there` gets an add line. Cost if wrong: strings in `src/utils/switchCopy.ts` and the review copy only; backend codes don't change.
