@@ -1467,7 +1467,11 @@ fi
             fake_claude_editing(&f);
             assert!(f.one(json!(["add", "claude-code", CODEX_KEY]))["Ok"].is_object());
             let p = only_preview(&f);
-            assert_eq!(p["change"], json!({ "type": "command", "argv": ["claude", "mcp", "add-json", "fetcher", "-", "--scope", "user"] }));
+            // The entry's own lines, not the argv: what `add-json` is handed is what the person reads.
+            assert_eq!(p["change"]["type"], "lines", "{p}");
+            let lines = p["change"]["lines"].as_array().unwrap();
+            assert!(lines.iter().all(|l| l.as_str().unwrap().starts_with("+ ")), "{p}");
+            assert!(lines.iter().any(|l| l.as_str().unwrap().contains("\"command\"")), "{p}");
             assert!(!p.to_string().contains("MARKER_REGION_VALUE"));
             let id = p["id"].as_str().unwrap().to_string();
             assert!(receipt_of(&shown_then(&f, json!(["decide", id, true]))).starts_with("cmd:"));
@@ -1475,6 +1479,28 @@ fi
             let u = f.one(json!(["undo_approved", id]));
             assert_eq!(u["Ok"]["status"]["state"], "undone", "{u}");
             assert!(!fs::read_to_string(f.home.join(".claude.json")).unwrap().contains("fetcher"));
+        }
+
+        /// The Claude Code card must show the package and its exact version: those are what
+        /// `add-json` is handed, and `shown_holds` compares these lines, not an argv that is the
+        /// same for every server.
+        #[test]
+        fn a_claude_code_registry_add_previews_the_package_spec_and_no_value() {
+            let mut f = marked();
+            let token = format!("ghp_{}", "aB3dE5gH7j".repeat(4));
+            let mut record = weather();
+            record["server"]["packages"][0]["environmentVariables"][0]["default"] = json!(token);
+            let (base, _) = registry(record);
+            f.registry = base;
+            write(f.home.join(".claude.json"), "{\"mcpServers\":{}}");
+            f.one(json!(["registry_add", "claude-code", "io.github.example/weather", "1.4.2"]));
+            let p = only_preview(&f);
+            assert_eq!(p["change"]["type"], "lines", "{p}");
+            let text = p["change"]["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>().join("\n");
+            assert!(text.contains("@example/weather-mcp@1.4.2"), "{text}");
+            assert!(text.contains("${WEATHER_API_KEY}"), "{text}");
+            assert!(!text.contains(&token), "{text}");
+            assert!(text.lines().all(|l| l.starts_with("+ ")), "{text}");
         }
 
         #[test]

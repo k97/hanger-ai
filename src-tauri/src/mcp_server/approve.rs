@@ -237,14 +237,14 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         }
         Ask::Add { engine_id, from_key } => {
             let fallback = from_key.split_once(':').map_or("", |(_, name)| name);
-            let (name, path, change) = added(fallback, engine_id, switch_ops::dry_copy(&p.switch, engine_id, from_key));
+            let (name, path, change) = added(fallback, switch_ops::dry_copy(&p.switch, engine_id, from_key));
             (name, None, server_target(engine_id, &path), change)
         }
         Ask::AddFromRegistry { engine_id, registry_name, version } => {
             let dry = fetch_entry(p, registry_name, version)
                 .and_then(|server| switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default()).map_err(|f| f.code().to_string()));
             let (name, path, change) = match dry {
-                Ok(dry) => added("", engine_id, Ok(dry)),
+                Ok(dry) => added("", Ok(dry)),
                 // The Registry name's suggested key: `propose_registry_add` took only its own shape.
                 Err(code) => (official_registry::suggested_name(registry_name), String::new(), unavailable(&code)),
             };
@@ -264,19 +264,18 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
 }
 
 /// The name, the file and the change of an add that `dry` worked out. A file
-/// host shows the lines its file gains; Claude Code's entry goes on stdin and
-/// none of it is shown. The lines hold no value: `dry_add` put each literal's
+/// host shows the lines its file gains; Claude Code, whose command takes the
+/// entry on stdin, shows the entry's own lines. The lines hold no value: `dry_add` put each literal's
 /// key where its value was. A deleted line that is more than punctuation (a
 /// file written on one line) withholds the change, since that line holds
 /// whatever the file already held.
-fn added(fallback: &str, engine_id: &str, dry: Result<DryAdd, SwitchFailure>) -> (String, String, Change) {
+fn added(fallback: &str, dry: Result<DryAdd, SwitchFailure>) -> (String, String, Change) {
     let dry = match dry {
         Ok(dry) => dry,
         Err(failure) => return (fallback.to_string(), String::new(), unavailable(failure.code())),
     };
     let path = dry.path.to_string_lossy().into_owned();
     let change = match &dry.texts {
-        None if uses_claude_cli(engine_id) => add_json(&dry.name),
         None => Change::Withheld,
         Some((before, after)) => gained(before, after),
     };
@@ -798,11 +797,11 @@ fn shown_differs(p: &ServerPlaces, found: &Proposal, profile: &str, everything_e
 async fn shown_holds(p: &ServerPlaces, found: &Proposal) -> Result<(), String> {
     let fresh = match &found.ask {
         Ask::Add { engine_id, from_key } => {
-            added(from_key.split_once(':').map_or("", |(_, name)| name), engine_id, switch_ops::dry_copy(&p.switch, engine_id, from_key)).2
+            added(from_key.split_once(':').map_or("", |(_, name)| name), switch_ops::dry_copy(&p.switch, engine_id, from_key)).2
         }
         Ask::Remove { engine_id, key } => removal(p, engine_id, key).2,
         Ask::AddFromRegistry { engine_id, registry_name, version } => match official_registry::entry(&p.registry_base, registry_name, version).await {
-            Ok(Ok(server)) => added("", engine_id, switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default())).2,
+            Ok(Ok(server)) => added("", switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default())).2,
             Ok(Err(refusal)) => unavailable(refusal.code()),
             Err(error) => unavailable(error.code()),
         },

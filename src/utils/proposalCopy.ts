@@ -132,7 +132,9 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
         ? p.undo
           ? `Hanger will take back ${countNoun(p.target.change_count, "change", "changes")} the ${p.name} preset made:`
           : `Hanger will switch ${countNoun(p.target.change_count, "server", "servers")} to match the ${p.name} preset:`
-        : `Hanger will change ${fileOf(p)}:`,
+        : p.entry === "add" && !p.undo && p.target.kind === "server" && p.target.engine_id === "claude-code"
+          ? `Hanger will run claude mcp add-json to add ${p.name} with this entry:`
+          : `Hanger will change ${fileOf(p)}:`,
     code: c.lines,
   }),
   withheld: (_, p) => ({

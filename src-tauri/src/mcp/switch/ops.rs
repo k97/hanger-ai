@@ -1889,8 +1889,9 @@ where
 }
 
 /// What an add would do at the machine, worked out and not written: the new
-/// entry's name, the file it lands in, and that file's text before and after
-/// (none for Claude Code, whose own command writes).
+/// entry's name, the file it lands in, and that file's text before and after.
+/// Claude Code's own command writes, so its "after" is the entry as JSON, the
+/// text the command is handed, and its "before" is empty.
 #[doc(hidden)]
 pub struct DryAdd {
     pub name: String,
@@ -1915,7 +1916,8 @@ pub fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server
     let by_key = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| (key.clone(), key.clone())).collect();
     merge_literals(engine_id, &mut rendered, &Literals { env: by_key(&literals.env), headers: by_key(&literals.headers) });
     if uses_claude_cli(engine_id) {
-        return Ok(DryAdd { name: server.name.clone(), path: engine_base(&places.home, CLAUDE_CONFIG), texts: None });
+        let text = serde_json::to_string_pretty(&rendered).map_err(|_| SwitchFailure::WriteFailed)?;
+        return Ok(DryAdd { name: server.name.clone(), path: engine_base(&places.home, CLAUDE_CONFIG), texts: Some((String::new(), text)) });
     }
     let (path, dialect) = entry_target(places, row).ok_or(SwitchFailure::NoEntryWrite)?;
     let body = read_body(&path)?;

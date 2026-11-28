@@ -250,6 +250,16 @@ describe("an add or remove proposal", () => {
     expect(withheld("add", true)).toBe("Hanger will take alpha out of ~/.x/config.toml. The lines can hold a secret, so they aren't shown.");
     expect(withheld("remove", true)).toBe("Hanger will put alpha back in ~/.x/config.toml. The lines can hold a secret, so they aren't shown.");
   });
+  it("says Claude Code's add runs add-json with the lines shown, and a file engine's changes the file", () => {
+    const claude = { kind: "server" as const, engine_id: "claude-code", engine_name: "Claude Code", config_path: "~/.claude.json" };
+    const lines = ["+ {", '+   "command": "npx"', "+ }"];
+    expect(changeCopy(entry("add", { target: claude, change: { type: "lines", lines } }))).toEqual({
+      line: "Hanger will run claude mcp add-json to add alpha with this entry:",
+      code: lines,
+    });
+    expect(changeCopy(entry("add")).line).toBe("Hanger will change ~/.x/config.toml:");
+    expect(changeCopy(entry("add", { target: claude, undo: true })).line).toBe("Hanger will change ~/.claude.json:");
+  });
   it("leaves a switch's withheld line alone", () => {
     expect(changeCopy(server({ type: "withheld" })).line).toMatch(/hold more than the switch/);
   });
