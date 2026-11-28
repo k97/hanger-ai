@@ -9,6 +9,8 @@
 //!   name?" (`resolve::search_path`, `resolve::resolve_in`).
 //! - `run` runs that file once and hands back what it printed
 //!   (`run::run_capture`).
+//! - `stream` runs a file and hands back each stdout line as it prints
+//!   (`stream::run_streaming`), with cancel by SIGINT and a timeout.
 //! - `clis` tables the five engine CLIs (`clis::ENGINE_CLIS`: binary, where
 //!   the latest version is published, sign-in probe, own update command,
 //!   settings files). Data only.
@@ -38,4 +40,5 @@ pub mod resolve;
 pub mod run;
 pub mod settings;
 pub mod status;
+pub mod stream;
 pub mod version;
