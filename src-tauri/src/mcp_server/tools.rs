@@ -151,7 +151,7 @@ pub(crate) fn scanned(p: &ServerPlaces) -> Result<(Connection, i64), Refusal> {
 }
 
 /// One read under the deadline. The readers' own error text is dropped.
-fn read<T, E>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T, Refusal> {
+pub(crate) fn read<T, E>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T, Refusal> {
     Ok(with_read_deadline(conn, READ_DEADLINE, |c| f(c).map_err(|_| StoreUnavailable::Unreadable))?)
 }
 
@@ -310,7 +310,7 @@ pub struct Reach {
 
 /// The annotations `asset_id` names. A path outside the home sanitises to its
 /// basename, which many share, so a sanitised id matches only when it kept its folders.
-fn named_by<'a>(annotations: &'a [AssetAnnotation], asset_id: &str) -> Vec<&'a AssetAnnotation> {
+pub(crate) fn named_by<'a>(annotations: &'a [AssetAnnotation], asset_id: &str) -> Vec<&'a AssetAnnotation> {
     let wanted = public_key(asset_id);
     annotations
         .iter()

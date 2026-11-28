@@ -95,8 +95,13 @@ pub fn scope_for(subject: &Subject, p: &ServerPlaces) -> Result<Scope, String> {
             }
         }
         Subject::Asset { asset_id } => {
-            scope.asset_ids.insert(asset_id.clone());
-            let found: Vec<_> = annotations(p)?.into_iter().filter(|a| a.asset_path == *asset_id).collect();
+            // The webview names a row by the raw path the walk found; annotations key it by the stored one.
+            let key = {
+                let (conn, _) = tools::scanned(p).map_err(|r| r.code().to_string())?;
+                crate::preferences::asset_key_for(&conn, asset_id).unwrap_or_else(|| asset_id.clone())
+            };
+            scope.asset_ids.insert(key.clone());
+            let found: Vec<_> = annotations(p)?.into_iter().filter(|a| a.asset_path == key).collect();
             if found.is_empty() {
                 return Err("not_found".into());
             }

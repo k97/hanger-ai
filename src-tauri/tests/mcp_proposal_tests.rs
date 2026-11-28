@@ -599,6 +599,18 @@ mod filing {
     }
 
     #[test]
+    fn a_reach_read_is_named_by_the_stores_name_not_the_folder() {
+        let f = marked();
+        let s = PreferencesStore::new(&f.db).unwrap();
+        let agents = f.home.join(".agents");
+        let root = s.upsert_root("engine_global", agents.to_str().unwrap(), None, ".agents", 1_700_000_000).unwrap();
+        let path = agents.join("skills/folder-name");
+        s.upsert_asset(root, None, "skill", "global", "Pretty Name", path.to_str().unwrap(), None, None, "ok", None, 1_700_000_000, 1_700_000_000).unwrap();
+        assert!(f.one(json!(["read", "reach", "~/.agents/skills/folder-name"]))["Ok"].is_object());
+        assert_eq!(only_preview(&f)["name"], "Pretty Name");
+    }
+
+    #[test]
     fn the_user_facing_server_files_nothing_on_a_read() {
         let f = marked();
         assert!(f.one(json!(["engine_context", "codex"]))["Ok"].is_string());

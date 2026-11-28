@@ -31,7 +31,7 @@ use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_fl
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
 use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
-use crate::mcp_server::tools::{public_key, public_name};
+use crate::mcp_server::tools::{self, public_key, public_name};
 use crate::preferences::sanitise_path;
 use crate::profiles;
 use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
@@ -201,15 +201,30 @@ fn entry_verb(p: &ServerPlaces, ask: &Ask, now_ms: i64) -> Option<EntryVerb> {
     }
 }
 
-/// What a reach read is named on the card: the asset's own name, from its public key, never the
-/// path (the app names assets, not paths). A subagent's `.md` is its file, not its name.
-fn reach_name(id: &str) -> String {
+/// What a reach read is named on the card: the store's own name for the asset (the app names
+/// assets, not paths), else a name read off the id when the store has no such row.
+fn reach_name(p: &ServerPlaces, id: &str) -> String {
+    let stored = tools::scanned(p).ok().and_then(|(conn, _)| {
+        let annotations = tools::read(&conn, crate::annotations::asset_annotations_on).ok()?;
+        let found = tools::named_by(&annotations, id).into_iter().next()?;
+        conn.query_row("SELECT name FROM assets WHERE abs_path = ?1", [&found.asset_path], |r| r.get::<_, String>(0)).ok()
+    });
+    stored.unwrap_or_else(|| path_name(id))
+}
+
+/// The fallback: a registration key's server name, else the last folder or file name. A subagent's
+/// `.md` is its file, not its name; a skill's `SKILL.md` stands for its folder.
+fn path_name(id: &str) -> String {
     if let Some((path, name)) = id.split_once(':') {
-        if path.starts_with('/') || path.starts_with('~') {
+        if (path.starts_with('/') || path.starts_with('~')) && !name.contains('/') {
             return name.to_string();
         }
     }
-    let base = id.rsplit('/').next().unwrap_or(id);
+    let mut parts = id.rsplit('/');
+    let mut base = parts.next().unwrap_or(id);
+    if base == "SKILL.md" {
+        base = parts.next().unwrap_or(base);
+    }
     match base.strip_suffix(".md") {
         Some(stem) if id.contains("/agents/") => stem.to_string(),
         _ => base.to_string(),
@@ -277,7 +292,7 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         }
         Ask::Read { tool: ReadTool::EngineContext, id } => (engine_display_name(id), None, PreviewTarget::Read { tool: ReadTool::EngineContext, engine_id: Some(id.clone()) }, Change::Nothing),
         Ask::Read { tool: ReadTool::Reach, id } => {
-            (reach_name(id), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
+            (reach_name(p, id), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
         }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
@@ -894,7 +909,7 @@ async fn undo_proposal(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], 
 
 #[cfg(test)]
 mod read_name_tests {
-    use super::reach_name;
+    use super::path_name as reach_name;
 
     #[test]
     fn a_reach_read_is_named_for_the_asset_not_its_path() {
@@ -903,5 +918,7 @@ mod read_name_tests {
         assert_eq!(reach_name("/h/.claude/rules/style.md"), "style.md");
         assert_eq!(reach_name("/h/.claude.json:github"), "github");
         assert_eq!(reach_name("~/.agents/skills/demo"), "demo");
+        assert_eq!(reach_name("/h/.agents/skills/a:b/demo"), "demo");
+        assert_eq!(reach_name("/h/.agents/skills/demo/SKILL.md"), "demo");
     }
 }

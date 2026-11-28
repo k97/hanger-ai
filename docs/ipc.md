@@ -1196,3 +1196,14 @@ Interrupts the live run. Proposals it already filed stay in the queue until they
 - **Arguments:**
   - `runId`: `string`
 - **Response:** `null`. `Err` is `"not_running"` when `runId` is not the live run. The run then ends with a `finished` event whose outcome is `cancelled`.
+
+---
+
+## 59. resolve_asset_keys
+
+Maps inventory paths to the key their annotation carries. A row's path is the spelling the walk found; `get_asset_annotations` keys an asset by the stored, canonicalised path, and the two differ wherever a symlink sits between them. The webview asks once per inventory and reads annotations through the answer.
+
+- **Command Name:** `resolve_asset_keys`
+- **Arguments:**
+  - `paths`: `string[]` (a skill's folder, a rule's or subagent's file, or a `config_path:name` registration key)
+- **Response:** `{ [path: string]: string }`, holding only the paths the store has an asset under. A path equal to its key is included.

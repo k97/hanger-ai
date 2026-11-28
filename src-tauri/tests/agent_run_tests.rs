@@ -334,6 +334,19 @@ fn scope_for_an_engine_holds_its_items_and_reaching_assets() {
     assert_eq!(scope_for(&Subject::Engine { engine_id: "nobody".into() }, &places).err().as_deref(), Some("unknown_engine"));
 }
 
+#[test]
+fn scope_for_an_asset_resolves_the_rows_raw_path_to_its_stored_key() {
+    let (_tmp, places, shared, _gem, _key) = engine_fixture();
+    let skills = std::path::Path::new(&shared).parent().unwrap();
+    let alias = skills.parent().unwrap().parent().unwrap().join("alias");
+    std::os::unix::fs::symlink(skills, &alias).unwrap();
+    let raw = alias.join("alpha.md").to_string_lossy().to_string();
+    assert_ne!(raw, shared);
+    let scope = scope_for(&Subject::Asset { asset_id: raw }, &places).unwrap();
+    assert_eq!(scope.asset_ids, BTreeSet::from([shared]));
+    assert!(scope.engine_ids.contains("claude-code"), "{:?}", scope.engine_ids);
+}
+
 #[tokio::test]
 async fn the_record_holds_hashes_not_text() {
     let b = bench(Opts { body: format!("cp \"$HOME/scope.json\" \"$LOG/\"\ncat '{ONE_TOOL}'"), ..Opts::default() });

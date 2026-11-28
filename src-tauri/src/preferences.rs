@@ -737,6 +737,27 @@ impl PreferencesStore {
         out
     }
 
+    /// The stored `abs_path` of the asset a path names, in any spelling: the key an annotation
+    /// carries. A registration key (`config_path:name`) resolves its file part and keeps the name.
+    pub fn asset_key_for(conn: &Connection, path: &str) -> Option<String> {
+        let (file, suffix) = match path.split_once(':') {
+            Some((f, n)) if f.starts_with('/') && !n.contains('/') => (f, Some(n)),
+            _ => (path, None),
+        };
+        Self::path_variants(file).into_iter().find_map(|v| {
+            let key = match suffix {
+                Some(n) => format!("{v}:{n}"),
+                None => v,
+            };
+            conn.prepare_cached("SELECT abs_path FROM assets WHERE abs_path = ?1")
+                .ok()?
+                .query_row(params![key], |r| r.get::<_, String>(0))
+                .optional()
+                .ok()
+                .flatten()
+        })
+    }
+
     /// Asset lookup by any variant of its source path. Read-only.
     fn find_asset_id_by_path(conn: &Connection, source_path: &str) -> Result<Option<i64>, rusqlite::Error> {
         for variant in Self::path_variants(source_path) {
@@ -1970,4 +1991,9 @@ pub fn link_dests_under(conn: &Connection, folder: &str) -> Result<Vec<String>, 
         .query_map(params![folder], |row| row.get::<_, String>(0))
         .map_err(|_| SanitisedError("Failed to read link rows".to_string()))?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|_| SanitisedError("Failed to read link rows".to_string()))
+}
+
+/// `PreferencesStore::asset_key_for`, for callers that hold only a connection.
+pub fn asset_key_for(conn: &Connection, path: &str) -> Option<String> {
+    PreferencesStore::asset_key_for(conn, path)
 }
