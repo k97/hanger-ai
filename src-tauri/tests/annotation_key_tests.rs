@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs as unix_fs;
 use std::sync::{Mutex, OnceLock};
 use tauri_app_lib::annotations::asset_annotations;
-use tauri_app_lib::preferences::asset_key_for;
+use tauri_app_lib::preferences::{asset_key_for, resolve_asset_keys_at, PreferencesStore};
 use tauri_app_lib::scanner::{DirectoryScanner, Scanner};
 
 static ENV: OnceLock<Mutex<()>> = OnceLock::new();
@@ -89,4 +89,36 @@ fn a_path_the_store_does_not_hold_has_no_key() {
     let _g = ENV.get_or_init(|| Mutex::new(())).lock().unwrap();
     let s = scanned();
     assert_eq!(key_of(&s, "/nowhere/at/all"), None);
+}
+
+#[test]
+fn the_command_logic_maps_only_held_paths() {
+    let _g = ENV.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let s = scanned();
+    let plain = s.inv.skills.iter().find(|k| k.name == "plain-skill").unwrap().path.clone();
+    let linked = s.inv.subagents.iter().find(|k| k.name == "linked-agent").unwrap().path.clone();
+    let got = resolve_asset_keys_at(&s.db, vec![plain.clone(), linked.clone(), "/nowhere".into()]).unwrap();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got.contains_key(&plain) && got.contains_key(&linked) && !got.contains_key("/nowhere"));
+    assert_ne!(got[&linked], linked);
+}
+
+#[test]
+fn a_folder_named_with_a_colon_is_a_path_not_a_registration_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("s.db");
+    let store = PreferencesStore::new(&db).unwrap();
+    let root = store.upsert_root("engine_global", dir.path().to_str().unwrap(), None, "r", 1).unwrap();
+    // `a:b` exists; a sibling `a` does not. Read as `path:name` the lookup would resolve a file part that is not there.
+    let folder = dir.path().join("skills/a:b");
+    fs::create_dir_all(&folder).unwrap();
+    // Seeded as stored by a path that was not canonicalised (the file part `.../a` cannot be), then asked for as itself.
+    store.upsert_asset(root, None, "skill", "global", "ab", folder.to_str().unwrap(), None, None, "ok", None, 1, 1).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let stored: String = conn.query_row("SELECT abs_path FROM assets", [], |r| r.get(0)).unwrap();
+    assert_eq!(asset_key_for(&conn, folder.to_str().unwrap()), Some(stored));
+    // And a registration key still resolves.
+    let reg = format!("{}/c.json:srv", dir.path().display());
+    store.upsert_asset(root, None, "tool", "global", "srv", &reg, None, None, "ok", None, 1, 1).unwrap();
+    assert!(asset_key_for(&conn, &reg).is_some());
 }

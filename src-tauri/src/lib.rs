@@ -1620,10 +1620,9 @@ fn get_asset_annotations(app: AppHandle) -> Result<Vec<annotations::AssetAnnotat
 /// For each inventory path the store holds an asset under, the key its annotation carries. A row's
 /// path is the spelling the walk found; the annotation's is the stored, canonicalised one, and
 /// they differ wherever a symlink sits in between. Paths the store does not hold are left out.
-#[tauri::command]
+#[tauri::command(async)]
 fn resolve_asset_keys(app: AppHandle, paths: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
-    let conn = rusqlite::Connection::open_with_flags(get_db_path(&app), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-    Ok(paths.into_iter().filter_map(|p| preferences::asset_key_for(&conn, &p).map(|k| (p, k))).collect())
+    preferences::resolve_asset_keys_at(&get_db_path(&app), paths)
 }
 
 /// Claude Code's skill-listing budget, one entry. Other engines' listing
