@@ -314,6 +314,20 @@ fn a_claude_command_receipt_is_listed_without_an_undo() {
 }
 
 #[test]
+fn a_vendor_row_carries_its_verb_and_every_other_row_none() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    command_receipt(&b, "00000000-0000-4000-8000-0000000000f1", "claude-code · disable · x@m", &["x"], None);
+    let list = recent::list(&b.places, &b.skills);
+    assert_eq!(list.changes[0].verb.as_deref(), Some("disable"));
+    assert_eq!(list.changes[0].name.as_deref(), Some("x@m"));
+    let file = bench(".codex/config.toml", MARKED_CODEX);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(codex_beta_off(&file));
+    let rows = recent::list(&file.places, &file.skills).changes;
+    assert!(!rows.is_empty() && rows.iter().all(|c| c.verb.is_none()));
+}
+
+#[test]
 fn a_command_receipt_from_another_tool_has_no_engine() {
     let b = bench(".codex/config.toml", MARKED_CODEX);
     command_receipt(&b, "00000000-0000-4000-8000-0000000000c3", "gh skill · install · pdf", &["x"], None);

@@ -769,6 +769,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 - `via`: `"switch" | "undo" | "restore"`
 - `path`: `string` (the sanitised config file; `""` for a kept entry)
 - `project`: `string | null` (a key write under `projects`: the sanitised project path)
+- `verb`: `string | null` (a `vendor_cli` row's verb, the receipt's second description segment: `install`, `uninstall`, `enable`, `disable`, `update`, `marketplace-add`, `marketplace-remove`; `null` for every other row)
 - `undoable`: `boolean`
 - `restorable`: `boolean` (`false` for a key write and for a kept entry)
 
@@ -787,6 +788,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
       "via": "switch",
       "path": "~/.codex/config.toml",
       "project": null,
+      "verb": null,
       "undoable": true,
       "restorable": true
     }

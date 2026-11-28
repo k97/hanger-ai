@@ -21,8 +21,10 @@ import {
   engineBandFigures,
   runsOnVendorServersOnly,
   VENDOR_SERVERS_LINE,
+  recentChangeLine,
 } from "./switchCopy";
 import type { ContextItem, EngineContext } from "../types/engineContext";
+import type { RecentChange } from "../types/recentChanges";
 
 // Every expected string below is copied from
 // docs/plans/2026-11-24-context-control-naming-brief.md, or from the "New
@@ -413,5 +415,55 @@ describe("the skill switch's copy", () => {
     );
     expect(backInStoreLine("figma")).toBe("There's a skill named figma in the global store again.");
     expect(INTERRUPTED_LINE).toBe("Hanger stopped partway through switching this off. Switch it on to put it back.");
+  });
+});
+
+describe("a vendor row says its verb (naming round, P5 addendum 4)", () => {
+  const row = (verb: string | null, name: string, engine: string | null = "Claude Code"): RecentChange => ({
+    id: "cmd:x",
+    source: "vendor_cli",
+    at_ms: 1,
+    engine_id: engine ? "claude-code" : null,
+    engine_name: engine,
+    name,
+    direction: "unknown",
+    via: "switch",
+    path: "",
+    project: null,
+    verb,
+    undoable: false,
+    restorable: false,
+  });
+  const tail = "with Claude Code's own command";
+  const plugin = "code-simplifier@claude-plugins-official";
+
+  it("each ruled verb has its line, and a plugin drops its marketplace", () => {
+    const cases: [string, string, string][] = [
+      ["install", plugin, `Installed code-simplifier ${tail}`],
+      ["uninstall", plugin, `Uninstalled code-simplifier ${tail}`],
+      ["enable", plugin, `Turned on code-simplifier ${tail}`],
+      ["disable", plugin, `Turned off code-simplifier ${tail}`],
+      ["update", plugin, `Updated code-simplifier ${tail}`],
+      ["marketplace-add", "claude-plugins-official", `Added the claude-plugins-official marketplace ${tail}`],
+      ["marketplace-remove", "claude-plugins-official", `Removed the claude-plugins-official marketplace ${tail}`],
+    ];
+    for (const [verb, name, line] of cases) expect(recentChangeLine(row(verb, name))).toBe(line);
+  });
+
+  it("a disable and its undo-mirror no longer read alike", () => {
+    expect(recentChangeLine(row("disable", plugin))).not.toBe(recentChangeLine(row("enable", plugin)));
+  });
+
+  it("a marketplace name keeps an @ it carries", () => {
+    expect(recentChangeLine(row("marketplace-add", "owner/repo@v2"))).toBe(`Added the owner/repo@v2 marketplace ${tail}`);
+  });
+
+  it("gh's verbs use the same lines with the vendor tail", () => {
+    expect(recentChangeLine(row("install", "pdf", null))).toBe("Installed pdf with a vendor's own command");
+  });
+
+  it("an unknown verb or none gives track R's line", () => {
+    expect(recentChangeLine(row("frobnicate", plugin))).toBe(`Changed ${plugin} ${tail}`);
+    expect(recentChangeLine(row(null, "github"))).toBe(`Changed github ${tail}`);
   });
 });

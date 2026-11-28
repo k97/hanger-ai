@@ -30,6 +30,7 @@ const FILE_ROW: RecentChange = {
   via: "switch",
   path: "~/.codex/config.toml",
   project: null,
+  verb: null,
   undoable: true,
   restorable: true,
 };
@@ -44,6 +45,7 @@ const KEY_ROW: RecentChange = {
   via: "switch",
   path: "~/.claude.json",
   project: "~/Projects/storefront",
+  verb: null,
   undoable: true,
   restorable: false,
 };
@@ -58,6 +60,7 @@ const KEPT_SERVER_ROW: RecentChange = {
   via: "switch",
   path: "",
   project: null,
+  verb: null,
   undoable: true,
   restorable: false,
 };
@@ -72,6 +75,7 @@ const KEPT_SKILL_ROW: RecentChange = {
   via: "switch",
   path: "",
   project: null,
+  verb: null,
   undoable: true,
   restorable: false,
 };
@@ -88,6 +92,7 @@ const VENDOR_ROW: RecentChange = {
   via: "switch",
   path: "",
   project: null,
+  verb: null,
   undoable: false,
   restorable: false,
 };

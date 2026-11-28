@@ -70,6 +70,9 @@ pub struct RecentChange {
     pub path: String,
     /// Key receipts under "projects": sanitise_path(key_path[1]).
     pub project: Option<String>,
+    /// A vendor row's verb, the receipt's second `what` segment ("disable",
+    /// "install"); `None` for every other row.
+    pub verb: Option<String>,
     pub undoable: bool,
     pub restorable: bool,
 }
@@ -138,18 +141,19 @@ fn from_receipt(entry: HistoryEntry) -> RecentChange {
         via,
         path: sanitise_path(&receipt.path),
         project,
+        verb: None,
         undoable,
         restorable,
     }
 }
 
 /// A command receipt's `what`, "<engine or tool> · <verb> · <name>": the verb
-/// is second here, not the on/off a switch receipt carries, and no field of
-/// the row holds it. The engine is set only for a registry host id.
+/// is second here, not the on/off a switch receipt carries, and `verb` holds it. The engine is set only for a registry host id.
 fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
     let mut parts = receipt.what.split(SEP);
     let engine = parts.next().and_then(host_by_id).map(|host| host.id);
-    let name = parts.nth(1).map(String::from);
+    let verb = parts.next().map(String::from);
+    let name = parts.next().map(String::from);
     RecentChange {
         undoable: crate::vendor_cli::can_undo(&receipt),
         id: receipt.id,
@@ -162,6 +166,7 @@ fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
         via: Via::Switch,
         path: String::new(),
         project: None,
+        verb,
         restorable: false,
     }
 }
@@ -182,6 +187,7 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
             via: Via::Switch,
             path: String::new(),
             project: None,
+            verb: None,
             undoable: true,
             restorable: false,
         });
@@ -199,6 +205,7 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
             via: Via::Switch,
             path: String::new(),
             project: None,
+            verb: None,
             undoable: !skill.interrupted && !skill.back_in_store,
             restorable: false,
         });
