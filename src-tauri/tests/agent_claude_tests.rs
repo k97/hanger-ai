@@ -20,7 +20,7 @@ async fn key_auth(dir: &Path) -> SpawnAuth {
 
 fn events(stream: &str) -> (Vec<AgentEvent>, AgentEvent) {
     let mut state = ParseState::default();
-    let evs = stream.lines().filter_map(|l| parse_line(l, &mut state)).collect();
+    let evs = stream.lines().flat_map(|l| parse_line(l, &mut state)).collect();
     (evs, state.finish())
 }
 
@@ -91,7 +91,7 @@ fn a_tool_outside_agent_tools_is_refused() {
         let mut state = ParseState::default();
         assert_eq!(
             parse_line(&line, &mut state),
-            Some(AgentEvent::Finished { outcome: Outcome::Failed { code: "unexpected_tool".into() }, turns: None, cost_usd_estimate: None }),
+            vec![AgentEvent::Finished { outcome: Outcome::Failed { code: "unexpected_tool".into() }, turns: None, cost_usd_estimate: None }],
             "{name}"
         );
     }
@@ -101,7 +101,7 @@ fn a_tool_outside_agent_tools_is_refused() {
 fn a_result_after_an_unexpected_tool_does_not_rewrite_the_outcome() {
     let mut state = ParseState::default();
     parse_line(r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}"#, &mut state);
-    assert_eq!(parse_line(r#"{"type":"result","subtype":"success","is_error":false}"#, &mut state), None);
+    assert!(parse_line(r#"{"type":"result","subtype":"success","is_error":false}"#, &mut state).is_empty());
     assert!(matches!(state.finish(), AgentEvent::Finished { outcome: Outcome::Failed { code }, .. } if code == "unexpected_tool"));
 }
 
@@ -112,7 +112,7 @@ fn budget_and_turn_caps_are_outcomes() {
         let line = format!(r#"{{"type":"result","subtype":"{subtype}","is_error":true,"num_turns":12,"total_cost_usd":0.5}}"#);
         assert_eq!(
             parse_line(&line, &mut state),
-            Some(AgentEvent::Finished { outcome: want, turns: Some(12), cost_usd_estimate: Some(0.5) })
+            vec![AgentEvent::Finished { outcome: want, turns: Some(12), cost_usd_estimate: Some(0.5) }]
         );
     }
 }
@@ -131,17 +131,17 @@ fn an_errored_result_with_subtype_success_is_failed_not_answered() {
 fn a_failure_code_is_whitelisted_never_copied_from_the_stream() {
     let mut state = ParseState::default();
     let line = r#"{"type":"result","subtype":"success","is_error":true,"terminal_reason":"MODEL-SAYS-SECRET"}"#;
-    assert!(matches!(parse_line(line, &mut state), Some(AgentEvent::Finished { outcome: Outcome::Failed { code }, .. }) if code == "failed"));
+    assert!(matches!(&parse_line(line, &mut state)[..], [AgentEvent::Finished { outcome: Outcome::Failed { code }, .. }] if code == "failed"));
     let mut state = ParseState::default();
     let line = r#"{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error"}"#;
-    assert!(matches!(parse_line(line, &mut state), Some(AgentEvent::Finished { outcome: Outcome::Failed { code }, .. }) if code == "api_error"));
+    assert!(matches!(&parse_line(line, &mut state)[..], [AgentEvent::Finished { outcome: Outcome::Failed { code }, .. }] if code == "api_error"));
 }
 
 #[test]
 fn unknown_events_and_noise_are_skipped() {
     let mut state = ParseState::default();
     for line in [r#"{"type":"stream_event"}"#, "not json", ""] {
-        assert_eq!(parse_line(line, &mut state), None, "{line:?}");
+        assert!(parse_line(line, &mut state).is_empty(), "{line:?}");
     }
 }
 
@@ -158,4 +158,54 @@ fn no_event_carries_model_text() {
     let all = serde_json::to_string(&(evs, fin)).unwrap();
     assert!(!all.contains("MODEL-SAYS-SECRET"));
     assert!(all.contains(r#""kind":"tool_called""#) && all.contains(r#""kind":"finished""#), "{all}");
+}
+
+fn assistant(blocks: &[(&str, &str)]) -> String {
+    let b: Vec<String> = blocks.iter().map(|(t, n)| format!(r#"{{"type":"{t}","name":"{n}","input":{{}}}}"#)).collect();
+    format!(r#"{{"type":"assistant","message":{{"content":[{}]}}}}"#, b.join(","))
+}
+
+fn unexpected() -> AgentEvent {
+    AgentEvent::Finished { outcome: Outcome::Failed { code: "unexpected_tool".into() }, turns: None, cost_usd_estimate: None }
+}
+
+#[test]
+fn a_bad_tool_anywhere_in_a_message_ends_the_run() {
+    for blocks in [
+        vec![("tool_use", "mcp__hanger__list_engines"), ("tool_use", "Bash")],
+        vec![("tool_use", "Bash"), ("tool_use", "mcp__hanger__list_engines")],
+        vec![("tool_use", "mcp__hanger__list_engines"), ("server_tool_use", "web_search")],
+        vec![("mcp_tool_use", "x")],
+    ] {
+        let mut state = ParseState::default();
+        assert_eq!(parse_line(&assistant(&blocks), &mut state), vec![unexpected()], "{blocks:?}");
+        assert_eq!(state.finish(), unexpected());
+    }
+}
+
+#[test]
+fn two_valid_tool_blocks_give_two_events() {
+    let mut state = ParseState::default();
+    let line = assistant(&[("tool_use", "mcp__hanger__list_engines"), ("tool_use", "mcp__hanger__findings")]);
+    assert_eq!(
+        parse_line(&line, &mut state),
+        vec![AgentEvent::ToolCalled { tool: "list_engines".into() }, AgentEvent::ToolCalled { tool: "findings".into() }]
+    );
+}
+
+#[test]
+fn a_result_with_an_error_terminal_reason_is_not_answered() {
+    let mut state = ParseState::default();
+    let line = r#"{"type":"result","subtype":"success","is_error":false,"terminal_reason":"api_error"}"#;
+    assert!(matches!(&parse_line(line, &mut state)[..], [AgentEvent::Finished { outcome: Outcome::Failed { .. }, .. }]));
+}
+
+#[test]
+fn a_stale_loose_temp_file_does_not_loosen_the_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let stale = tmp.path().join("mcp-config.json.tmp");
+    std::fs::write(&stale, "old").unwrap();
+    std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let cfg = write_mcp_config(tmp.path(), Path::new("/x"), "r", Path::new("/h")).unwrap();
+    assert_eq!(std::fs::metadata(&cfg).unwrap().permissions().mode() & 0o777, 0o600);
 }

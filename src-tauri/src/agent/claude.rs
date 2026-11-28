@@ -27,8 +27,13 @@ pub fn write_mcp_config(run_dir: &Path, app_exe: &Path, run_id: &str, real_home:
         "env": {"HOME": real_home.to_string_lossy()},
     }}});
     let tmp = run_dir.join("mcp-config.json.tmp");
+    // A stale temp file would keep its old mode; start from nothing so 0600 always applies.
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     let path = run_dir.join("mcp-config.json");
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
     file.write_all(config.to_string().as_bytes())?;
     drop(file);
     std::fs::rename(&tmp, &path)?;
@@ -85,34 +90,41 @@ impl ParseState {
     }
 }
 
-pub fn parse_line(line: &str, state: &mut ParseState) -> Option<AgentEvent> {
-    let v: serde_json::Value = serde_json::from_str(line).ok()?;
-    match v.get("type")?.as_str()? {
-        "assistant" => {
+/// One line can hold several tool calls, so this returns every event it gives.
+pub fn parse_line(line: &str, state: &mut ParseState) -> Vec<AgentEvent> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return vec![] };
+    match v.get("type").and_then(|t| t.as_str()) {
+        Some("assistant") => {
             state.auth_failed |= v.get("error").and_then(|e| e.as_str()) == Some("authentication_failed");
             if state.done.is_some() {
-                return None;
+                return vec![];
             }
-            // shortcut: one event per line, so a message with two tool calls reports the
-            // first; upgrade if Task 10 needs every call.
-            let name = v.pointer("/message/content")?.as_array()?.iter()
-                .find(|c| c.get("type").and_then(|t| t.as_str()) == Some("tool_use"))?
-                .get("name").and_then(|n| n.as_str()).unwrap_or("");
-            match name.strip_prefix(TOOL_PREFIX).filter(|t| AGENT_TOOLS.iter().any(|(n, _)| n == t)) {
-                Some(tool) => Some(AgentEvent::ToolCalled { tool: tool.to_string() }),
-                None => {
-                    let ev = finished(Outcome::Failed { code: "unexpected_tool".into() }, None, None);
-                    state.done = Some(ev.clone());
-                    Some(ev)
-                }
+            // Every block ending in "tool_use" counts (server_tool_use, mcp_tool_use, ...).
+            let names: Vec<&str> = v.pointer("/message/content").and_then(|c| c.as_array()).into_iter().flatten()
+                .filter(|c| c.get("type").and_then(|t| t.as_str()).is_some_and(|t| t.ends_with("tool_use")))
+                .map(|c| c.get("name").and_then(|n| n.as_str()).unwrap_or(""))
+                .collect();
+            let tools: Vec<&str> = names.iter()
+                .filter_map(|n| n.strip_prefix(TOOL_PREFIX).filter(|t| AGENT_TOOLS.iter().any(|(k, _)| k == t)))
+                .collect();
+            if tools.len() < names.len() {
+                let ev = finished(Outcome::Failed { code: "unexpected_tool".into() }, None, None);
+                state.done = Some(ev.clone());
+                return vec![ev];
             }
+            tools.into_iter().map(|t| AgentEvent::ToolCalled { tool: t.to_string() }).collect()
         }
-        "result" if state.done.is_none() => {
+        Some("result") if state.done.is_none() => {
             let outcome = match v.get("subtype").and_then(|s| s.as_str()) {
                 Some("error_max_budget_usd") => Outcome::BudgetReached,
                 Some("error_max_turns") => Outcome::TurnsReached,
                 // subtype is "success" even when the run failed (no key): is_error decides.
-                Some("success") if v.get("is_error").and_then(|e| e.as_bool()) != Some(true) => Outcome::Answered,
+                Some("success")
+                    if v.get("is_error").and_then(|e| e.as_bool()) != Some(true)
+                        && matches!(v.get("terminal_reason").and_then(|r| r.as_str()), None | Some("completed")) =>
+                {
+                    Outcome::Answered
+                }
                 _ => {
                     let reason = v.get("terminal_reason").and_then(|r| r.as_str()).filter(|r| KNOWN_REASONS.contains(r));
                     let code = if state.auth_failed { "authentication_failed" } else { reason.unwrap_or("failed") };
@@ -122,8 +134,8 @@ pub fn parse_line(line: &str, state: &mut ParseState) -> Option<AgentEvent> {
             let turns = v.get("num_turns").and_then(|n| n.as_u64()).map(|n| n as u32);
             let ev = finished(outcome, turns, v.get("total_cost_usd").and_then(|c| c.as_f64()));
             state.done = Some(ev.clone());
-            Some(ev)
+            vec![ev]
         }
-        _ => None,
+        _ => vec![],
     }
 }
