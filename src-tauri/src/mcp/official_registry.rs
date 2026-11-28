@@ -1,0 +1,233 @@
+//! Client for the official MCP Registry (`/v0.1`). Reads records and maps one to
+//! a `NewServer` pinned at an exact version. Nothing here carries response text
+//! into an error or a result; a record is untrusted data.
+
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::mcp::findings::is_exact_version;
+use crate::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
+
+pub const REGISTRY_BASE: &str = "https://registry.modelcontextprotocol.io/v0.1";
+pub const REGISTRY_TIMEOUT: Duration = Duration::from_secs(10);
+const OFFICIAL: &str = "io.modelcontextprotocol.registry/official";
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RegistryResult {
+    pub registry_name: String,
+    pub version: String,
+    pub description: Option<String>,
+    pub repository_url: Option<String>,
+    pub published_at: Option<String>,
+    /// "npm", "pypi", "remote", or the chosen package's own registry type.
+    pub kind: String,
+    pub refused: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RegistrySearch {
+    pub results: Vec<RegistryResult>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistryRefusal {
+    NotActive,
+    NotExactVersion,
+    UnsupportedPackageType,
+    NotStdio,
+    NeedsRuntimeArgument,
+    NothingToRun,
+}
+
+impl RegistryRefusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotActive => "not_active",
+            Self::NotExactVersion => "not_exact_version",
+            Self::UnsupportedPackageType => "unsupported_package_type",
+            Self::NotStdio => "not_stdio",
+            Self::NeedsRuntimeArgument => "needs_runtime_argument",
+            Self::NothingToRun => "nothing_to_run",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistryError {
+    Unreachable,
+    BadStatus,
+    Unparseable,
+}
+
+impl RegistryError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unreachable => "registry_unreachable",
+            Self::BadStatus => "registry_bad_status",
+            Self::Unparseable => "registry_unparseable",
+        }
+    }
+}
+
+fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+fn flag(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+    v.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+fn meta(record: &Value) -> &Value {
+    &record["_meta"][OFFICIAL]
+}
+
+/// The package or remote a record would run, by the fixed order npm, pypi, remote.
+enum Chosen<'a> {
+    Package(&'a Value),
+    Remote(&'a Value),
+}
+
+fn choose(server: &Value) -> Result<Chosen<'_>, RegistryRefusal> {
+    let packages = list(server, "packages");
+    let of = |t: &str| packages.iter().find(|p| str_at(p, "registryType") == Some(t));
+    if let Some(p) = of("npm").or_else(|| of("pypi")) {
+        return Ok(Chosen::Package(p));
+    }
+    if !packages.is_empty() {
+        return Err(RegistryRefusal::UnsupportedPackageType);
+    }
+    list(server, "remotes").first().map(Chosen::Remote).ok_or(RegistryRefusal::NothingToRun)
+}
+
+fn env_var_name(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
+}
+
+/// Map one registry record to an entry pinned at an exact version. Pure.
+pub fn to_new_server(record: &Value) -> Result<NewServer, RegistryRefusal> {
+    if str_at(meta(record), "status") != Some("active") {
+        return Err(RegistryRefusal::NotActive);
+    }
+    let server = &record["server"];
+    let name = str_at(server, "name").unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+    match choose(server)? {
+        Chosen::Package(p) => {
+            let ident = str_at(p, "identifier").unwrap_or("");
+            let version = str_at(p, "version").unwrap_or("");
+            if !is_exact_version(version) {
+                return Err(RegistryRefusal::NotExactVersion);
+            }
+            if p["transport"]["type"].as_str() != Some("stdio") {
+                return Err(RegistryRefusal::NotStdio);
+            }
+            let (command, mut args) = if str_at(p, "registryType") == Some("npm") {
+                ("npx", vec!["-y".to_string(), format!("{ident}@{version}")])
+            } else {
+                ("uvx", vec![format!("{ident}=={version}")])
+            };
+            for a in list(p, "runtimeArguments").iter().filter(|a| flag(a, "isRequired")) {
+                let Some(value) = str_at(a, "value") else { return Err(RegistryRefusal::NeedsRuntimeArgument) };
+                if str_at(a, "type") == Some("named") {
+                    args.extend(str_at(a, "name").map(str::to_string));
+                }
+                args.push(value.to_string());
+            }
+            let env = list(p, "environmentVariables")
+                .iter()
+                .filter(|e| flag(e, "isRequired") || flag(e, "isSecret"))
+                .filter_map(|e| str_at(e, "name"))
+                .map(|n| EnvRef { key: n.into(), var: n.into() })
+                .collect();
+            Ok(NewServer { name, launch: Launch::Command { command: command.into(), args }, env, headers: vec![] })
+        }
+        Chosen::Remote(r) => {
+            let transport = match str_at(r, "type") {
+                Some("streamable-http") => UrlTransport::StreamableHttp,
+                Some("sse") => UrlTransport::Sse,
+                _ => return Err(RegistryRefusal::UnsupportedPackageType),
+            };
+            let headers = list(r, "headers")
+                .iter()
+                .filter(|h| flag(h, "isRequired") || flag(h, "isSecret"))
+                .filter_map(|h| str_at(h, "name"))
+                .map(|n| HeaderRef { name: n.into(), var: env_var_name(n), scheme: HeaderScheme::Raw })
+                .collect();
+            let url = str_at(r, "url").unwrap_or("").to_string();
+            Ok(NewServer { name, launch: Launch::Url { url, transport }, env: vec![], headers })
+        }
+    }
+}
+
+fn result_of(record: &Value) -> RegistryResult {
+    let s = &record["server"];
+    let kind = match choose(s) {
+        Ok(Chosen::Remote(_)) | Err(RegistryRefusal::NothingToRun) => "remote".to_string(),
+        Ok(Chosen::Package(p)) => str_at(p, "registryType").unwrap_or("").to_string(),
+        Err(_) => list(s, "packages").first().and_then(|p| str_at(p, "registryType")).unwrap_or("").to_string(),
+    };
+    RegistryResult {
+        registry_name: str_at(s, "name").unwrap_or("").to_string(),
+        version: str_at(s, "version").unwrap_or("").to_string(),
+        description: str_at(s, "description").map(str::to_string),
+        repository_url: str_at(&s["repository"], "url").map(str::to_string),
+        published_at: str_at(meta(record), "publishedAt").map(str::to_string),
+        kind,
+        refused: to_new_server(record).err().map(RegistryRefusal::code),
+    }
+}
+
+async fn get_json(url: reqwest::Url, timeout: Duration) -> Result<Value, RegistryError> {
+    let client = reqwest::Client::builder().user_agent("Hanger").timeout(timeout).build().map_err(|_| RegistryError::Unreachable)?;
+    let resp = client.get(url).send().await.map_err(|_| RegistryError::Unreachable)?;
+    if !resp.status().is_success() {
+        return Err(RegistryError::BadStatus);
+    }
+    // A body that stalls or breaks mid-read is the network's fault, not the parser's.
+    let bytes = resp.bytes().await.map_err(|_| RegistryError::Unreachable)?;
+    serde_json::from_slice(&bytes).map_err(|_| RegistryError::Unparseable)
+}
+
+fn parse_base(base: &str) -> Result<reqwest::Url, RegistryError> {
+    reqwest::Url::parse(base).map_err(|_| RegistryError::Unreachable)
+}
+
+#[doc(hidden)]
+pub async fn search_within(base: &str, query: &str, cursor: Option<&str>, timeout: Duration) -> Result<RegistrySearch, RegistryError> {
+    let mut url = parse_base(base)?;
+    url.path_segments_mut().map_err(|_| RegistryError::Unreachable)?.pop_if_empty().push("servers");
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("search", query).append_pair("version", "latest").append_pair("limit", "30");
+        if let Some(c) = cursor {
+            q.append_pair("cursor", c);
+        }
+    }
+    let page = get_json(url, timeout).await?;
+    let servers = page.get("servers").and_then(Value::as_array).ok_or(RegistryError::Unparseable)?;
+    Ok(RegistrySearch {
+        results: servers.iter().filter(|r| str_at(meta(r), "status") == Some("active")).map(result_of).collect(),
+        next_cursor: str_at(&page["metadata"], "nextCursor").map(str::to_string),
+    })
+}
+
+pub async fn search(base: &str, query: &str, cursor: Option<&str>) -> Result<RegistrySearch, RegistryError> {
+    search_within(base, query, cursor, REGISTRY_TIMEOUT).await
+}
+
+#[doc(hidden)]
+pub async fn entry_within(base: &str, registry_name: &str, version: &str, timeout: Duration) -> Result<Result<NewServer, RegistryRefusal>, RegistryError> {
+    let mut url = parse_base(base)?;
+    url.path_segments_mut().map_err(|_| RegistryError::Unreachable)?.pop_if_empty().extend(["servers", registry_name, "versions", version]);
+    Ok(to_new_server(&get_json(url, timeout).await?))
+}
+
+pub async fn entry(base: &str, registry_name: &str, version: &str) -> Result<Result<NewServer, RegistryRefusal>, RegistryError> {
+    entry_within(base, registry_name, version, REGISTRY_TIMEOUT).await
+}

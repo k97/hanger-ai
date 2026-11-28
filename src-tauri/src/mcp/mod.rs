@@ -11,6 +11,7 @@ pub mod findings;
 pub mod freshness;
 pub mod identity;
 pub mod observe;
+pub mod official_registry;
 pub mod probe;
 pub mod redact;
 pub mod registry;

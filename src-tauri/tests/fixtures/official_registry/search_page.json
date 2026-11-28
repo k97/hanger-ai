@@ -1,0 +1,97 @@
+{
+ "servers": [
+  {
+   "server": {
+    "name": "io.github.example/weather",
+    "description": "Placeholder weather server.",
+    "version": "1.4.2",
+    "repository": {
+     "url": "https://github.com/example/weather",
+     "source": "github"
+    },
+    "packages": [
+     {
+      "registryType": "npm",
+      "identifier": "@example/weather-mcp",
+      "version": "1.4.2",
+      "transport": {
+       "type": "stdio"
+      },
+      "environmentVariables": [
+       {
+        "name": "WEATHER_API_KEY",
+        "description": "placeholder",
+        "isRequired": true,
+        "isSecret": true
+       },
+       {
+        "name": "WEATHER_UNITS",
+        "description": "placeholder",
+        "default": "metric"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "publishedAt": "2026-01-01T00:00:00Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "name": "io.github.example/dep",
+    "description": "Placeholder time server.",
+    "version": "0.6.2",
+    "packages": [
+     {
+      "registryType": "pypi",
+      "identifier": "mcp-server-time",
+      "version": "0.6.2",
+      "transport": {
+       "type": "stdio"
+      }
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "deprecated",
+     "publishedAt": "2026-01-01T00:00:00Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "name": "io.github.example/oci",
+    "description": "Placeholder hosted server.",
+    "version": "1.0.0",
+    "packages": [
+     {
+      "registryType": "oci",
+      "identifier": "example.com/img",
+      "version": "1.0.0",
+      "transport": {
+       "type": "stdio"
+      }
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "publishedAt": "2026-01-01T00:00:00Z",
+     "isLatest": true
+    }
+   }
+  }
+ ],
+ "metadata": {
+  "nextCursor": "io.github.example/oci:1.0.0",
+  "count": 3
+ }
+}
