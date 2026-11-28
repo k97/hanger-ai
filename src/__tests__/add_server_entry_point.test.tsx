@@ -114,4 +114,23 @@ describe("the Add server action", () => {
     }
     expect(within(pane).getAllByText(/^Hanger can't add or remove Engine . servers yet\./)).toHaveLength(4);
   });
+
+  it("is on the empty MCP servers state too, so a machine with no servers can add one", async () => {
+    render(<App />);
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      await eventListeners["scan://complete"]({
+        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
+      });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+
+    const pane = await waitFor(() => {
+      const el = document.querySelector("aside");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
+  });
 });

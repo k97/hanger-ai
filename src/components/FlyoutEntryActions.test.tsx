@@ -61,7 +61,7 @@ const codex = (items: ContextItem[]): EngineContext => ({
   engine_name: "Codex",
   applies: null,
   switches_by_name: false,
-  can_add_servers: false,
+  can_add_servers: true,
   items,
   on_count: items.length,
   off_count: 0,
@@ -86,9 +86,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function Harness({ onCopyServer }: { onCopyServer?: (from: { key: string; name: string }) => void }) {
+function Harness({
+  onCopyServer,
+  canAdd = true,
+}: {
+  onCopyServer?: (from: { key: string; name: string }) => void;
+  canAdd?: boolean;
+}) {
   const switcher = useMcpSwitch({ onChanged: () => {} });
-  const [held, setHeld] = useState([codex([item({})])]);
+  const [held, setHeld] = useState([{ ...codex([item({})]), can_add_servers: canAdd }]);
   return (
     <>
       <Flyout
@@ -173,5 +179,12 @@ describe("Flyout: Remove and Copy to… on a registration row", () => {
     await openRowMenu();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy to…" }));
     expect(onCopyServer).toHaveBeenCalledWith({ key: CODEX, name: "spades-audio" });
+  });
+
+  it("offers Remove only for an engine Hanger can write to; Copy to… stays", async () => {
+    render(<Harness canAdd={false} />);
+    await openRowMenu();
+    expect(await screen.findByRole("menuitem", { name: "Copy to…" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Remove" })).toBeNull();
   });
 });

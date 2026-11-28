@@ -236,6 +236,8 @@ export interface RegistrationSwitch {
   item: ContextItem;
   /** Its request is in flight (`useMcpSwitch`'s `busyKeys`). */
   busy: boolean;
+  /** The engine's `can_add_servers`: Remove is offered only where Hanger can write. */
+  canAdd?: boolean;
 }
 
 /** The switch button: a button pressed by its state, holding the track
@@ -1487,9 +1489,11 @@ export default function McpServerDetail({
                           <DropdownMenuItem onClick={() => entryActions.onCopy(reg.key)} className={menuActionClass}>
                             <span>Copy to…</span>
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setConfirmingRemove(reg.key)} className={menuActionClass}>
-                            <span>Remove</span>
-                          </DropdownMenuItem>
+                          {sw.canAdd && (
+                            <DropdownMenuItem onClick={() => setConfirmingRemove(reg.key)} className={menuActionClass}>
+                              <span>Remove</span>
+                            </DropdownMenuItem>
+                          )}
                         </>
                       )}
                     </OverflowMenu>

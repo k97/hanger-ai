@@ -1542,6 +1542,12 @@ export default function ProfilePane({
                 <McpNoEnginesEmptyState registryEngineNames={knownEngineNames} locations={knownEngineLocations} />
               )
             ) : null}
+            {selectedCategory === "Tools" && !narrowed && onAddServer && (
+              <button type="button" className={`${miniBtnClass} mt-3`} onClick={onAddServer}>
+                <PlusIcon size={12} aria-hidden="true" />
+                Add server
+              </button>
+            )}
           </EmptyState>
         )
       ) : selectedCategory === null && isAllEmpty && narrowed ? (

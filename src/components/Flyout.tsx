@@ -777,6 +777,7 @@ export default function Flyout({
         engineName: ctx.engine_name,
         item,
         busy: switcher.busyKeys.has(busyKeyOf(ctx.engine_id, item.key)),
+        canAdd: ctx.can_add_servers,
       };
     }
   }
