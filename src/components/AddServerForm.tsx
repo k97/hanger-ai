@@ -22,14 +22,19 @@ export interface AddEngine {
 /** The two commands the form calls. The default is IPC; a specimen passes stubs. */
 export interface AddServerApi {
   check: (server: NewServer) => Promise<ConfigFinding[]>;
-  /** `project`: the repository's path, when the server goes into its own file. */
-  add: (engineId: string, server: NewServer, project?: string) => Promise<SwitchReply>;
+  /** `project`: the repository's path, when the server goes into its own file. `copyFrom`: the registration key of the server being copied. */
+  add: (engineId: string, server: NewServer, project?: string, copyFrom?: string) => Promise<SwitchReply>;
 }
 
 const liveApi: AddServerApi = {
   check: (server) => invoke<ConfigFinding[]>("check_mcp_server_entry", { server }),
-  add: (engineId, server, project) =>
-    invoke<SwitchReply>("add_mcp_server", { engineId, server, ...(project !== undefined && { project }) }),
+  add: (engineId, server, project, copyFrom) =>
+    invoke<SwitchReply>("add_mcp_server", {
+      engineId,
+      server,
+      ...(project !== undefined && { project }),
+      ...(copyFrom !== undefined && { copyFrom }),
+    }),
 };
 
 /** Where the form was opened from a repository's view: the "Save in" choice appears, and "This repository" uses these engines. */
@@ -44,6 +49,8 @@ export interface AddServerFormProps {
   repository?: AddRepository;
   /** Fills the fields: a Registry entry or another engine's server. */
   initial?: NewServer;
+  /** The registration key of the server `initial` was read from: the backend carries its non-secret literals. */
+  copyFrom?: string;
   /** Called once the engine has the server; the caller owns the notice and its Undo. */
   /** `project` is the repository path when it went into the repository's own file. */
   onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer, project?: string) => void;
@@ -110,6 +117,7 @@ export default function AddServerForm({
   engines: userEngines,
   repository,
   initial,
+  copyFrom,
   onAdded,
   onCancel,
   api = liveApi,
@@ -177,7 +185,7 @@ export default function AddServerForm({
     setFailure(null);
     try {
       const project = inRepository ? repository.path : undefined;
-      const reply = await api.add(engine.id, server, project);
+      const reply = await api.add(engine.id, server, project, copyFrom);
       onAdded(reply, engine, server, project);
     } catch (e) {
       const code = typeof e === "string" ? e : "";

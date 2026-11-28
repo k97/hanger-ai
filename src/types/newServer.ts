@@ -36,6 +36,12 @@ export interface NewServer {
   headers: HeaderRef[];
 }
 
+/** `get_mcp_server_entry`'s answer: the form's fill, and the names (never the values) of the literals a copy carries. */
+export interface EntryFill {
+  server: NewServer;
+  literal_keys: string[];
+}
+
 export interface RegistryResult {
   registry_name: string;
   version: string;

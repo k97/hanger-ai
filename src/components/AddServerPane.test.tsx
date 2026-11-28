@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import type { NewServer } from "../types/newServer";
 
@@ -26,7 +26,7 @@ const COPIED: NewServer = {
 beforeEach(() => {
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (cmd: string) => {
-    if (cmd === "get_mcp_server_entry") return COPIED;
+    if (cmd === "get_mcp_server_entry") return { server: COPIED, literal_keys: [] };
     if (cmd === "check_mcp_server_entry") return [];
     throw new Error(`unexpected ${cmd}`);
   });
@@ -60,6 +60,29 @@ describe("AddServerPane", () => {
     expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
     // No Registry search while copying.
     expect(screen.queryByLabelText("Search the MCP Registry")).toBeNull();
+  });
+
+  it("a copy that carries literals names them, passes copyFrom on submit, and never holds a value", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_mcp_server_entry") return { server: COPIED, literal_keys: ["LOG_LEVEL", "REGION"] };
+      if (cmd === "check_mcp_server_entry") return [];
+      if (cmd === "add_mcp_server") return { receipt_id: "r", undoable: true };
+      throw new Error(`unexpected ${cmd}`);
+    });
+    const open: AddEngine[] = [{ id: "codex", name: "Codex", engineKey: "codex" }];
+    render(<AddServerPane engines={open} copyFrom={{ key: "k1", name: "spades-audio" }} onAdded={noop} onCancel={noop} />);
+    expect(
+      await screen.findByText("Also carries the values of LOG_LEVEL and REGION. Hanger copies them from file to file and doesn't show them.")
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_mcp_server", expect.objectContaining({ copyFrom: "k1" })));
+  });
+
+  it("a copy with no literals shows no values line", async () => {
+    const open: AddEngine[] = [{ id: "codex", name: "Codex", engineKey: "codex" }];
+    render(<AddServerPane engines={open} copyFrom={{ key: "k1", name: "spades-audio" }} onAdded={noop} onCancel={noop} />);
+    await screen.findByText("Copies spades-audio's command, arguments and URL to Codex.");
+    expect(screen.queryByText(/Also carries the values/)).toBeNull();
   });
 
   it("the preview names the engine once one is chosen", async () => {

@@ -1543,6 +1543,23 @@ pub fn entry_for_key(places: &SwitchPlaces, from_key: &str) -> Result<NewServer,
     copy_source(places, from_key).map(|(server, _)| server)
 }
 
+/// A copy source as the form is filled from it: the launch and references, and
+/// the NAMES of the literal values the copy would carry. Never a value.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EntryFill {
+    pub server: NewServer,
+    pub literal_keys: Vec<String>,
+}
+
+/// `entry_for_key`, with the names of the literals `add_copying` would carry.
+pub fn entry_fill_for_key(places: &SwitchPlaces, from_key: &str) -> Result<EntryFill, SwitchFailure> {
+    let (server, literals) = copy_source(places, from_key)?;
+    let mut literal_keys: Vec<String> = literals.env.iter().chain(&literals.headers).map(|(key, _)| key.clone()).collect();
+    literal_keys.sort();
+    literal_keys.dedup();
+    Ok(EntryFill { server, literal_keys })
+}
+
 /// The source's literals, written into the engine's own spelling of the
 /// rendered entry. Env goes in `env`; headers in `http_headers` for Codex and
 /// `headers` for the rest.
@@ -1662,6 +1679,48 @@ where
     P: FnMut(&str) -> Option<Measured>,
 {
     write_new(rows, places, cli, engine_id, project, server, Literals::default(), probe_of).await
+}
+
+/// `add_at`, carrying the non-secret literal values of the server `copy_from` names (a
+/// registration key), as `copy_for` does: a person's copy equals a model's. The values
+/// go file to file after `render`, so none is in the form or the reply; a literal the
+/// detector flags is `SecretInEntry`.
+pub async fn add_copying<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    copy_from: Option<&str>,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    add_copying_with(ENTRY_WRITES, places, cli, engine_id, project, server, copy_from, probe_of).await
+}
+
+/// `add_copying`, with the engines' entry rows supplied.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub async fn add_copying_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    copy_from: Option<&str>,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let literals = match copy_from {
+        Some(key) => copy_source(places, key)?.1,
+        None => Literals::default(),
+    };
+    write_new(rows, places, cli, engine_id, project, server, literals, probe_of).await
 }
 
 #[allow(clippy::too_many_arguments)]

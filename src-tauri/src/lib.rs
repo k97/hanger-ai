@@ -936,10 +936,11 @@ async fn get_mcp_registry_entry(
 }
 
 /// A server of this machine as the add form's fill: its launch and references,
-/// no value. `from_key` is a registration key. `Err` is a `SwitchFailure` code.
+/// and the names (never the values) of the literals a copy carries. `from_key`
+/// is a registration key. `Err` is a `SwitchFailure` code.
 #[tauri::command]
-fn get_mcp_server_entry(app: AppHandle, from_key: String) -> Result<mcp::switch::entry::NewServer, String> {
-    mcp::switch::ops::entry_for_key(&switch_places(&app), &from_key).map_err(|failure| failure.code().to_string())
+fn get_mcp_server_entry(app: AppHandle, from_key: String) -> Result<mcp::switch::ops::EntryFill, String> {
+    mcp::switch::ops::entry_fill_for_key(&switch_places(&app), &from_key).map_err(|failure| failure.code().to_string())
 }
 
 /// What a filled-in form would raise in Needs review, before it is written.
@@ -951,18 +952,21 @@ fn check_mcp_server_entry(server: mcp::switch::entry::NewServer) -> Vec<mcp::fin
 /// Declare a new server for one engine. `Err` is a `SwitchFailure` code.
 /// With `project` (a linked repository; no match is `"not_found"`), the server
 /// goes in that repository's own Codex or Gemini CLI file, and only when git
-/// does not track it.
+/// does not track it. `copy_from` (a registration key) also carries that
+/// server's non-secret literal values, file to file; a secret one is
+/// `"secret_in_entry"`.
 #[tauri::command]
 async fn add_mcp_server(
     app: AppHandle,
     engine_id: String,
     server: mcp::switch::entry::NewServer,
     project: Option<String>,
+    copy_from: Option<String>,
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
     let known = known_project(&app, project)?;
     let cli = claude_cli_for(&engine_id).await;
-    let reply = mcp::switch::ops::add_at(&switch_places(&app), &cli, &engine_id, known.as_ref(), server, |launch| {
+    let reply = mcp::switch::ops::add_copying(&switch_places(&app), &cli, &engine_id, known.as_ref(), server, copy_from.as_deref(), |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
     .await;

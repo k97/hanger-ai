@@ -5681,6 +5681,46 @@ mod entry_writes {
         assert!(!wire.contains("debug"), "a literal reached the reply");
     }
 
+    /// A person's copy is the form plus `copy_from`; it must write what a model's `copy_for` writes.
+    #[tokio::test]
+    async fn add_copying_writes_what_copy_for_writes_and_never_shows_a_value() {
+        let source = r#"{"mcpServers": {"github": {"command": "gh-mcp", "env": {"LOG_LEVEL": "debug", "REF": "${REF}"}}}}"#;
+        let (by_person, by_model) = (machine(&[(".claude.json", source)]), machine(&[(".claude.json", source)]));
+        for m in [&by_person, &by_model] {
+            fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        }
+        let from = key_in(&by_person.home().join(".claude.json"), "github");
+        let fill = ops::entry_fill_for_key(&by_person.places(), &from).unwrap();
+        assert_eq!(fill.literal_keys, ["LOG_LEVEL"]);
+        let wire = serde_json::to_string(&fill).unwrap();
+        assert!(!wire.contains("debug"), "a literal reached the form: {wire}");
+        let mut server = fill.server;
+        server.name = "copied".to_string();
+
+        let reply = ops::add_copying_with(&[GEMINI_ROW], &by_person.places(), &no_cli(), "gemini", None, server, Some(&from), |_| None).await.unwrap();
+        let from_model = key_in(&by_model.home().join(".claude.json"), "github");
+        ops::copy_for_with(&[GEMINI_ROW], &by_model.places(), &no_cli(), "gemini", &from_model, Some("copied".to_string()), |_| None).await.unwrap();
+
+        let text = read(&by_person.home().join(".gemini/settings.json"));
+        assert!(text.contains("debug"), "{text}");
+        assert_eq!(text, read(&by_model.home().join(".gemini/settings.json")));
+        assert!(!serde_json::to_string(&reply).unwrap().contains("debug"), "a literal reached the reply");
+    }
+
+    #[tokio::test]
+    async fn add_copying_refuses_a_secret_literal_and_writes_nothing() {
+        let source = format!(r#"{{"mcpServers": {{"github": {{"command": "gh-mcp", "env": {{"GH_TOKEN": "{}"}}}}}}}}"#, a_token());
+        let m = machine(&[(".claude.json", &source)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "github");
+        // The fill itself is refused for such a source; a hand-built form still meets the same check.
+        assert_eq!(failure_of(ops::entry_fill_for_key(&m.places(), &from)), SwitchFailure::SecretInEntry);
+        let server = plain();
+        let result = ops::add_copying_with(&[GEMINI_ROW], &m.places(), &no_cli(), "gemini", None, server, Some(&from), |_| None).await;
+        assert_eq!(failure(result), SwitchFailure::SecretInEntry);
+        assert!(!m.home().join(".gemini/settings.json").exists());
+    }
+
     #[tokio::test]
     async fn copy_for_refuses_a_source_whose_literal_is_a_secret() {
         let source = format!(r#"{{"mcpServers": {{"github": {{"command": "gh-mcp", "env": {{"GH_TOKEN": "{}"}}}}}}}}"#, a_token());

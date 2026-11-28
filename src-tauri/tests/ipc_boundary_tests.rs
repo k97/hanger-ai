@@ -554,19 +554,21 @@ async fn engine_status_never_carries_stderr_text_beyond_the_state() {
     }
 }
 
-/// `get_mcp_server_entry` is `ops::entry_for_key`. The form it fills carries
-/// the launch command and arguments (the form shows them) and no env name or
-/// value.
+/// `get_mcp_server_entry` is `ops::entry_fill_for_key`. The form it fills carries
+/// the launch command and arguments (the form shows them) and the NAMES of the
+/// literals a copy carries, never a value.
 #[test]
 fn registry_and_entry_commands_carry_no_value() {
     let bench = switch_bench(".claude.json", MARKED_CLAUDE);
     let key = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "alpha").to_string();
-    let form = ops::entry_for_key(&bench.places, &key).unwrap();
+    let form = ops::entry_fill_for_key(&bench.places, &key).unwrap();
     let wire = serde_json::to_string(&form).unwrap();
     assert!(wire.contains(SWITCH_COMMAND) && wire.contains(SWITCH_ARG), "the form lost the launch: {wire}");
-    for marker in [SWITCH_ENV_NAME, SWITCH_ENV_VALUE] {
-        assert!(!wire.contains(marker), "{marker} reached the form: {wire}");
-    }
+    // The reply names the literal a copy carries, and never holds its value.
+    assert_eq!(form.literal_keys, [SWITCH_ENV_NAME]);
+    assert!(!wire.contains(SWITCH_ENV_VALUE), "{SWITCH_ENV_VALUE} reached the form: {wire}");
+    let server_only = serde_json::to_string(&form.server).unwrap();
+    assert!(!server_only.contains(SWITCH_ENV_NAME), "the literal's name sits in the server, not beside it: {server_only}");
 }
 
 /// `known_project` is every project-taking command's lookup, so an error text

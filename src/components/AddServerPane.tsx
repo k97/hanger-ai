@@ -4,15 +4,16 @@ import AddServerForm, { type AddEngine, type AddRepository, type AddServerApi } 
 import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
 import { captionClass } from "./typeRoles";
 import type { SwitchReply } from "../types/engineContext";
-import type { NewServer } from "../types/newServer";
-import { copyPreviewLine, failureLine } from "../utils/switchCopy";
+import type { EntryFill, NewServer } from "../types/newServer";
+import { copyPreviewLine, copyValuesLine, failureLine } from "../utils/switchCopy";
 
 /**
  * The inspector column's body for "Add server" and "Copy to…"
  * (docs/plans/2026-11-28-card-layout-round.md, P3 addendum, option A): the
  * MCP Registry search on top and the form below it. A copy has no search: it
  * reads the server's entry (`get_mcp_server_entry`, references only, never a
- * value) into the same form and the user submits it through `add_mcp_server`.
+ * value) into the same form and the user submits it through `add_mcp_server`, which also carries the
+ * source's non-secret literal values (`copy_from`) so a copy equals a model's.
  * The cap above carries the one head, so the form draws none.
  */
 export interface AddServerPaneProps {
@@ -30,7 +31,7 @@ export interface AddServerPaneProps {
 export default function AddServerPane({ engines, repository, copyFrom, onAdded, onCancel, api, registryApi }: AddServerPaneProps) {
   // A Registry entry fills the form; a new fill remounts it so its fields start from the entry.
   const [filled, setFilled] = useState<{ server: NewServer; nonce: number } | null>(null);
-  const [copied, setCopied] = useState<NewServer | null>(null);
+  const [copied, setCopied] = useState<EntryFill | null>(null);
   const [readFailure, setReadFailure] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,7 +39,7 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
     let stale = false;
     setCopied(null);
     setReadFailure(null);
-    invoke<NewServer>("get_mcp_server_entry", { fromKey: copyFrom.key })
+    invoke<EntryFill>("get_mcp_server_entry", { fromKey: copyFrom.key })
       .then((entry) => !stale && setCopied(entry))
       .catch((e) => !stale && setReadFailure(failureLine(typeof e === "string" ? e : "", { engine: "", server: copyFrom.name })));
     return () => {
@@ -58,10 +59,16 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
           <AddServerForm
             key={copyFrom.key}
             engines={engines}
-            initial={copied}
+            initial={copied.server}
+            copyFrom={copyFrom.key}
             submitLabel="Copy"
             preview={(engine) =>
-              engine ? <p className={captionClass}>{copyPreviewLine({ server: copyFrom.name, engine: engine.name })}</p> : null
+              engine ? (
+                <>
+                  <p className={captionClass}>{copyPreviewLine({ server: copyFrom.name, engine: engine.name })}</p>
+                  {copied.literal_keys.length > 0 && <p className={captionClass}>{copyValuesLine(copied.literal_keys)}</p>}
+                </>
+              ) : null
             }
             onAdded={onAdded}
             onCancel={onCancel}

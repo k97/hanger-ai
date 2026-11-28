@@ -174,6 +174,11 @@ export function copyPreviewLine(n: Names): string {
   return `Copies ${n.server}'s command, arguments and URL to ${n.engine}.`;
 }
 
+/** Shown only when the source holds non-secret literals; `keys` are names, never values. */
+export function copyValuesLine(keys: string[]): string {
+  return `Also carries the values of ${joinNames(keys)}. Hanger copies them from file to file and doesn't show them.`;
+}
+
 const REGISTRY_REFUSAL_LINES: Record<RegistryRefusalCode, string> = {
   not_active: "The Registry marks this version as deprecated or deleted.",
   not_exact_version:
