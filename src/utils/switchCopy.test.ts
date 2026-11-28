@@ -8,6 +8,7 @@ import {
   projectSwitchedLine,
   stateLabel,
   readOnlyLine,
+  appliesLine,
   failureLine,
   addFailureLine,
   registryRefusalLine,
@@ -508,5 +509,26 @@ describe("a vendor row says its verb (naming round, P5 addendum 4)", () => {
   it("an unknown verb or none gives track R's line", () => {
     expect(recentChangeLine(row("frobnicate", plugin))).toBe(`Changed ${plugin} ${tail}`);
     expect(recentChangeLine(row(null, "github"))).toBe(`Changed github ${tail}`);
+  });
+});
+
+describe("appliesLine", () => {
+  it("gives the ruled line for each observed code", () => {
+    expect(appliesLine("next_session", "Codex")).toBe(
+      "A switch reaches Codex in its next session. Sessions already open aren't changed.",
+    );
+    expect(appliesLine("next_turn", "Codex")).toBe("A switch reaches Codex on its next turn.");
+  });
+
+  it("gives null for no code, an unobserved code or an unknown one", () => {
+    expect(appliesLine(null, "Codex")).toBeNull();
+    expect(appliesLine("after_reload", "Codex")).toBeNull();
+    expect(appliesLine("someday", "Codex")).toBeNull();
+  });
+
+  it("gives null for prototype keys", () => {
+    for (const k of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+      expect(appliesLine(k, "Codex")).toBeNull();
+    }
   });
 });

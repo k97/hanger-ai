@@ -735,3 +735,23 @@ export function profileLoadNotice(
 export function codeOf(err: unknown): string {
   return typeof err === "string" ? err : "";
 }
+
+/**
+ * When a switch reaches an engine, as the backend's `applies` codes
+ * (`EngineContext.applies`). Only the codes observed on a real engine have a
+ * line; `after_reload` has none, so it is not here. Lines:
+ * docs/plans/2026-11-28-naming-round.md, "P6 (track S6): the applies lines".
+ */
+export type AppliesCode = "next_turn" | "next_session";
+
+const APPLIES_LINES: Record<AppliesCode, (engine: string) => string> = {
+  next_session: (engine) =>
+    `A switch reaches ${engine} in its next session. Sessions already open aren't changed.`,
+  next_turn: (engine) => `A switch reaches ${engine} on its next turn.`,
+};
+
+/** The applies line, or null for no code or one with no line. An own-key check, so `"toString"` is not a code. */
+export function appliesLine(code: string | null, engine: string): string | null {
+  if (code === null || !Object.hasOwn(APPLIES_LINES, code)) return null;
+  return APPLIES_LINES[code as AppliesCode](engine);
+}
