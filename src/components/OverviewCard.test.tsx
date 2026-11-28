@@ -6,6 +6,8 @@ import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
 import { engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import type { EngineStatusReply } from "../types/engineStatus";
+import fixture from "../__tests__/fixtures/engineStatusReply.json";
 
 afterEach(cleanup);
 
@@ -400,5 +402,166 @@ describe("OverviewCard · T3's size and anatomy (Task 2)", () => {
       render(<OverviewCard {...props({ onSelectEngine: undefined })} />);
       fireEvent.click(screen.getByText("Codex"));
     });
+  });
+});
+
+/* The Status line and rows (T19), from the producer-captured reply. */
+function reply(adjust?: (r: EngineStatusReply) => void): EngineStatusReply {
+  const r = structuredClone(fixture) as EngineStatusReply;
+  adjust?.(r);
+  return r;
+}
+
+function renderStatus(id: string, r: EngineStatusReply, extra: Partial<OverviewCardProps> = {}) {
+  return render(
+    <OverviewCard
+      {...props({
+        selectedEngineId: id,
+        engineFigures: figures(),
+        statuses: r.engines,
+        checksOn: r.checks_on,
+        onRefreshStatus: vi.fn(),
+        onOpenSettings: vi.fn(),
+        ...extra,
+      })}
+    />
+  );
+}
+
+const statusToggle = () => screen.getByTestId("engine-status").querySelector("button[aria-expanded]") as HTMLElement;
+const openStatus = () => fireEvent.click(statusToggle());
+
+describe("OverviewCard · Status", () => {
+  it("is closed on mount and its closed line reads the version and the update", () => {
+    renderStatus("codex", reply());
+    expect(statusToggle().getAttribute("aria-expanded")).toBe("false");
+    expect(statusToggle().textContent).toBe("0.171.0 · 0.172.0 is available");
+    expect(screen.queryByText("Sign-in")).toBeNull();
+  });
+
+  it("opens to Version with the command as copyable text, Sign-in and Settings", () => {
+    renderStatus("codex", reply());
+    openStatus();
+    expect(statusToggle().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Version")).toBeTruthy();
+    expect(screen.getByText("npm install -g @openai/codex@latest")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy this command" })).toBeTruthy();
+    expect(screen.getByText("Not signed in")).toBeTruthy();
+    expect(screen.getByText("/Users/someone/.codex/config.toml")).toBeTruthy();
+    expect(screen.getByText("No file yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+  });
+
+  it("copies the update command", () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderStatus("codex", reply());
+    openStatus();
+    fireEvent.click(screen.getByRole("button", { name: "Copy this command" }));
+    expect(writeText).toHaveBeenCalledWith("npm install -g @openai/codex@latest");
+  });
+
+  it("says how to update when an install has no command", () => {
+    renderStatus("codex", reply((r) => { r.engines[1].update_command = null; }));
+    openStatus();
+    expect(screen.getByText("0.172.0 is available. Update it the way you installed it.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy this command" })).toBeNull();
+  });
+
+  it("closes again when the picked engine changes", () => {
+    const r = reply();
+    const { rerender } = renderStatus("codex", r);
+    openStatus();
+    rerender(<OverviewCard {...props({ selectedEngineId: "claude-code", engineFigures: figures(), statuses: r.engines })} />);
+    expect(statusToggle().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("marks the engine row that has an update, and no other", () => {
+    renderStatus("codex", reply());
+    const marks = screen.getAllByLabelText("Update available", { selector: "[data-engine-name] *" });
+    expect(marks).toHaveLength(1);
+    expect(marks[0].closest("[data-engine-name]")?.getAttribute("data-engine-name")).toBe("Codex");
+  });
+
+  it("shows Not found for a CLI that is not installed, with no finding styling anywhere in the block", () => {
+    renderStatus("claude-code", reply());
+    expect(statusToggle().textContent).toBe("Not found");
+    openStatus();
+    expect(screen.getByText("Not reported")).toBeTruthy();
+    const block = screen.getByTestId("engine-status");
+    expect(block.querySelectorAll("[class*='danger'], [class*='warning']")).toHaveLength(0);
+  });
+
+  it("reads a missing version as Not reported, in the row and on the closed line", () => {
+    const missing = reply((r) => { r.engines[1].version = null; r.engines[1].update_available = false; });
+    renderStatus("codex", missing);
+    expect(statusToggle().textContent).toMatch(/^Version not reported/);
+    openStatus();
+    expect(within(screen.getByText("Version").parentElement as HTMLElement).getByText("Not reported")).toBeTruthy();
+  });
+
+  it("says the engine didn't report sign-in, for every engine", () => {
+    renderStatus("claude-code", reply());
+    openStatus();
+    expect(screen.getByTitle("Claude Code didn't say whether you're signed in.")).toBeTruthy();
+  });
+
+  it("draws the update mark on the closed line when checks are on", () => {
+    renderStatus("codex", reply());
+    expect(within(statusToggle()).getByLabelText("Update available")).toBeTruthy();
+  });
+
+  it("draws no mark on the closed line when checks are off", () => {
+    renderStatus("codex", reply((r) => { r.checks_on = false; }));
+    expect(within(statusToggle()).queryByLabelText("Update available")).toBeNull();
+  });
+
+  it("keeps the engine row's mark outside the truncated name", () => {
+    renderStatus("codex", reply());
+    const mark = screen.getByLabelText("Update available", { selector: "[data-engine-name] *" });
+    expect(mark.closest("[data-cell='name']")).toBeNull();
+  });
+
+  it("opens a settings file that exists in the editor", () => {
+    const onOpenSettings = vi.fn();
+    renderStatus("codex", reply((r) => { r.engines[1].settings[0].health = "ok"; r.engines[1].settings[0].modified_ms = 1_700_000_000_000; }), { onOpenSettings });
+    openStatus();
+    fireEvent.click(screen.getByRole("button", { name: "Open in editor" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("/Users/someone/.codex/config.toml");
+  });
+
+  it("says Can't open for an unreadable file", () => {
+    renderStatus("codex", reply((r) => { r.engines[1].settings[0].health = "unreadable"; }));
+    openStatus();
+    expect(screen.getByText("Can't open")).toBeTruthy();
+  });
+
+  it("with checks off, says so and draws no latest figure or mark, whatever the backend cached", () => {
+    renderStatus("codex", reply((r) => { r.checks_on = false; }));
+    expect(statusToggle().textContent).toBe("0.171.0 · Update checks are off");
+    expect(screen.queryByText(/0\.172\.0/)).toBeNull();
+    expect(screen.queryByLabelText("Update available")).toBeNull();
+  });
+
+  it("refreshes, and disables the control while it does", () => {
+    const onRefreshStatus = vi.fn();
+    const r = reply();
+    const { rerender } = renderStatus("codex", r, { onRefreshStatus });
+    openStatus();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(onRefreshStatus).toHaveBeenCalledTimes(1);
+    rerender(<OverviewCard {...props({ selectedEngineId: "codex", engineFigures: figures(), statuses: r.engines, onRefreshStatus, statusRefreshing: true })} />);
+    const busy = screen.getByRole("button", { name: "Refreshing…" }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+  });
+
+  it("draws nothing while the answer is pending", () => {
+    render(<OverviewCard {...props({ selectedEngineId: "codex", engineFigures: figures(), statuses: null })} />);
+    expect(screen.queryByTestId("engine-status")).toBeNull();
+  });
+
+  it("draws no Status in All engines", () => {
+    renderStatus(null as unknown as string, reply());
+    expect(screen.queryByTestId("engine-status")).toBeNull();
   });
 });

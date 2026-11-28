@@ -75,6 +75,8 @@ describe("sidebar group labels — the three DiscoverySidebar's guard cannot rea
     drifted: 2,
     duplicate: 4,
     parse: 8,
+    signed_out: 0,
+    settings_unreadable: 0,
     crossRepo: 0,
     total: 7,
   };
