@@ -20,6 +20,7 @@ import {
   restoreFailureLine,
   restoreWarningLine,
   skillFailureLine,
+  vendorFailureLine,
 } from "../utils/switchCopy";
 
 /**
@@ -98,7 +99,11 @@ function Row({
     run(
       () => onUndo(change),
       (code) =>
-        change.source === "kept_skill" ? skillFailureLine(code, names.server) : failureLine(code, names)
+        change.source === "kept_skill"
+          ? skillFailureLine(code, names.server)
+          : change.source === "vendor_cli"
+            ? vendorFailureLine(code)
+            : failureLine(code, names)
     );
   const restore = () => {
     setWarning(false);

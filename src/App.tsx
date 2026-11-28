@@ -56,9 +56,6 @@ import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
 import RepoPane from "./components/RepoPane";
-import DiscoveryPane from "./components/DiscoveryPane";
-import DiscoverySidebar from "./components/DiscoverySidebar";
-import { useFavourites } from "./hooks/useFavourites";
 import type { DesignSectionId } from "./data/designSystemFixtures";
 
 // The design-system page ships in dev builds only (Karthik's ruling,
@@ -270,21 +267,6 @@ const THEME_OPTIONS: { value: ThemePref; label: string; Icon: typeof SunIcon }[]
   { value: "auto", label: "Auto", Icon: ComputerDesktopIcon },
 ];
 
-/**
- * Discovery's "Favourites" facet only exists in the sidebar while there is
- * at least one favourite (symmetric appear/disappear rule). If the last
- * favourite is removed while that facet is still the active `discoveryKind`,
- * the sidebar row vanishes but nothing else moves the view off it — the
- * pane keeps rendering its empty Favourites state, blaming a filter the
- * user never set. This reports the facet `discoveryKind` should fall back
- * to; it stays a plain function (not a hook) so it can be unit-tested
- * without rendering App, which pulls in the full Tauri invoke/listen
- * surface (whole-branch review finding #1, 2026-08-16).
- */
-export function reconciledDiscoveryKind(kind: string, favouritesCount: number): string {
-  return kind === "Favourites" && favouritesCount === 0 ? "All" : kind;
-}
-
 /** The folder holding a file — what "Reveal in Finder" reveals. Moved here
  *  from AssetDetail.tsx, which no longer needs it: the cap owns Reveal now. */
 function parentDirOf(path: string): string {
@@ -403,7 +385,6 @@ export default function App() {
   // when it goes false — the column owns the only Collapse control there is.
   const inspectorRenders =
     inspectorOpen &&
-    selectedSidebarItem !== "discovery" &&
     !SHEET_SCREENS.has(selectedSidebarItem) &&
     selectedSidebarItem !== "design" &&
     (selectedSidebarItem === "review" || inventory !== null);
@@ -461,21 +442,6 @@ export default function App() {
     return () => observer.disconnect();
   }, [inspectorExpanded, measureRoom]);
   const [searchOpen, setSearchOpen] = useState(false);
-  // Discovery's category facet — owned here because DiscoverySidebar sets it
-  // and DiscoveryPane filters by it (the chips moved into the second column).
-  const [discoveryKind, setDiscoveryKind] = useState<string>("All");
-  // Favourited Discovery listings — lifted here (not owned by DiscoveryPane
-  // or DiscoverySidebar individually) so the sidebar's count and the pane's
-  // hearts read the same state.
-  const favourites = useFavourites();
-  // If the last favourite is removed while "Favourites" is the active
-  // facet, the sidebar section disappears (favouritesCount > 0 gate) but
-  // discoveryKind would otherwise stay pointed at it, stranding the pane on
-  // an empty view with no selected sidebar row (whole-branch review
-  // finding #1, 2026-08-16).
-  useEffect(() => {
-    setDiscoveryKind((current) => reconciledDiscoveryKind(current, favourites.favourites.length));
-  }, [favourites.favourites.length]);
   // The design-system page exists in dev builds only (Karthik's ruling,
   // 2026-08-16): the rail entry is not rendered otherwise, and a persisted
   // selection pointing at it falls back to Global on load.
@@ -786,7 +752,7 @@ export default function App() {
   // Every route converges on selectedSidebarItem — rail, palette, flyout,
   // "show engine assets" — so this is the single place GA4 learns which
   // screen is showing. The backend maps the name onto page_view and drops
-  // anything outside its seven-name allowlist (`track_screen_view`, lib.rs).
+  // anything outside its eight-name allowlist (`track_screen_view`, lib.rs).
   // Nothing fires while onboarding covers the shell: the user is not on that
   // screen yet, and consent is still being asked for.
   useEffect(() => {
@@ -932,6 +898,11 @@ export default function App() {
         // (docs/plans/2026-11-25-ia-global-by-engine.md). Either lands on
         // Global and is written back as `profile`; `selected_engine` is left
         // as it is, so the engine it showed stays picked.
+        setSelectedSidebarItem("profile");
+        invoke("set_preference", { key: "selected_sidebar_item", value: "profile" }).catch(() => {});
+      } else if (activeItem === "discovery") {
+        // Discovery was removed (round 50, 2026-11-28); a stored selection
+        // lands on Global and is written back as `profile`.
         setSelectedSidebarItem("profile");
         invoke("set_preference", { key: "selected_sidebar_item", value: "profile" }).catch(() => {});
       } else if (activeItem) {
@@ -1259,8 +1230,8 @@ export default function App() {
       .slice(0, 8);
   };
 
-  // Recent changes and Presets have no rail item: ⌘K is their way in (Gate
-  // L1, Option C, and Gate L2 of
+  // Recent changes has a rail item (round 50, 2026-11-28); Presets has none.
+  // ⌘K reaches both (Gate L1, Option C, and Gate L2 of
   // docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the first
   // scan too, since both read Hanger's own files. Found when the label
   // begins with the query or each query word begins a label word.
@@ -2052,8 +2023,6 @@ export default function App() {
       ? selectedEngineName
         ? ["My machine", "Global", selectedEngineName]
         : ["My machine", "Global"]
-      : selectedSidebarItem === "discovery"
-      ? ["Discovery"]
       : selectedSidebarItem === "linkmap"
       ? ["My machine", "Link map"]
       : selectedSidebarItem === "recent"
@@ -2223,12 +2192,12 @@ export default function App() {
         <div className="flex-1 flex min-h-0">
         <IconRail
           active={
-            selectedSidebarItem === "discovery"
-              ? "discovery"
-              : selectedSidebarItem === "review"
+            selectedSidebarItem === "review"
               ? "review"
               : selectedSidebarItem === "linkmap"
               ? "linkmap"
+              : selectedSidebarItem === "recent"
+              ? "recent"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2239,14 +2208,11 @@ export default function App() {
             handleSelectSidebarItem("linkmap");
             invoke("set_preference", { key: "selected_sidebar_item", value: "linkmap" }).catch(() => {});
           }}
-          onSelectDiscovery={() => {
-            handleSelectSidebarItem("discovery");
-            invoke("set_preference", { key: "selected_sidebar_item", value: "discovery" }).catch(() => {});
-          }}
           onSelectReview={() => {
             handleSelectSidebarItem("review");
             invoke("set_preference", { key: "selected_sidebar_item", value: "review" }).catch(() => {});
           }}
+          onSelectRecent={() => openSheet("recent")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
@@ -2272,16 +2238,6 @@ export default function App() {
               />
             </Suspense>
           )
-        ) : selectedSidebarItem === "discovery" ? (
-          <DiscoverySidebar
-            width={sidebarWidth}
-            setWidth={setSidebarWidth}
-            collapsed={sidebarCollapsed}
-            setCollapsed={setSidebarCollapsed}
-            kind={discoveryKind}
-            onSelectKind={setDiscoveryKind}
-            favouritesCount={favourites.favourites.length}
-          />
         ) : selectedSidebarItem === "review" ? (
           <ReviewSidebar
             width={sidebarWidth}
@@ -2361,7 +2317,7 @@ export default function App() {
                   </button>
                 </Tooltip>
               </>
-            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && !SHEET_SCREENS.has(selectedSidebarItem) && !inspectorOpen && (
+            ) : selectedSidebarItem !== "design" && !SHEET_SCREENS.has(selectedSidebarItem) && !inspectorOpen && (
               // Open, this same control moves into the inspector column's own
               // cap — one toggle, always at the window's trailing edge,
               // rather than a second button appearing beside it.
@@ -2479,14 +2435,6 @@ export default function App() {
               overviewHidden={overviewHidden}
               onToggleOverviewHidden={toggleOverviewHidden}
               onOpenPresets={openPresets}
-            />
-          )}
-
-          {selectedSidebarItem === "discovery" && (
-            <DiscoveryPane
-              kind={discoveryKind}
-              favourites={favourites.favourites}
-              onToggleFavourite={favourites.toggleFavourite}
             />
           )}
 

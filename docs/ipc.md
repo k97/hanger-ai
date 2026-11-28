@@ -759,7 +759,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 - `count`: `number` (`changes.length`, computed in Rust)
 
 ### RecentChange Schema
-- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes. `"cmd:<uuid>"` for a write made through a vendor's own CLI: nothing takes it yet, and `undoable` is `false` until P5's `undo_vendor_change` lands)
+- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes. `"cmd:<uuid>"` for a write made through a vendor's own CLI: `undo_vendor_change` takes it, and `undoable` is `vendor_cli::can_undo` of the receipt: true only for a skill-switch receipt with its reverse, false for every Claude and `gh` receipt until 5c)
 - `source`: `"file" | "key" | "kept_server" | "kept_skill" | "vendor_cli"`
 - `at_ms`: `number`
 - `engine_id`: `string | null`
@@ -1007,6 +1007,7 @@ Takes back one vendor write by the `receipt_id` its reply carried. A gh install 
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
+- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key). `unparseable` is worded ahead for P5c's Gh and Claude arms; today's undo path does not return it. Any other code gets the generic line.
 
 ---
 

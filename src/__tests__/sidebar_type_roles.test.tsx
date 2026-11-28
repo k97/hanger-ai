@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { render, screen, cleanup } from "@testing-library/react";
 import { describe, expect, it, afterEach, vi } from "vitest";
-import DiscoverySidebar from "../components/DiscoverySidebar";
 import Sidebar from "../components/Sidebar";
 import ReviewSidebar from "../components/ReviewSidebar";
 import DesignSystemSidebar from "../components/DesignSystemSidebar";
@@ -14,37 +13,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 afterEach(cleanup);
 
-// Class-contract guard. DiscoverySidebar is the smallest of the four and
-// carries both the group label and the count; the other three share the
-// same strings by import, which Task 8's guard then holds. happy-dom lays
-// out nothing, so this asserts className membership only, never geometry.
-describe("sidebar type roles", () => {
-  it("group labels are sentence-case body in --ink-3; counts are caption size", () => {
-    // use the props the existing DiscoverySidebar/DiscoveryPane tests render with
-    render(
-      <DiscoverySidebar
-        width={216}
-        setWidth={() => {}}
-        collapsed={false}
-        setCollapsed={() => {}}
-        kind="All"
-        onSelectKind={() => {}}
-      />
-    );
-    const group = screen.getByText("Categories");
-    expect(group.className).toContain("text-base-app");
-    expect(group.className).toContain("text-ink-3");
-    expect(group.className).not.toContain("uppercase");
-    expect(group.className).not.toContain("tracking-[.06em]");
-    const count = screen.getAllByText(/^\d+$/)[0];
-    expect(count.className).toContain("text-small");
-    expect(count.className).not.toContain("text-micro");
-  });
-});
-
-/* The claim above ("the other three share the same strings by import, which
- * Task 8's guard then holds") is not true of `type-roles.test.ts`'s
- * line-anchored guard: a revert of Sidebar.tsx/ReviewSidebar.tsx/
+/* `type-roles.test.ts`'s line-anchored guard does not hold these three: a revert of Sidebar.tsx/ReviewSidebar.tsx/
  * DesignSystemSidebar.tsx's group-label site to the pre-migration
  * `text-micro font-medium text-ink-3` (dropping only `uppercase`) still
  * contains `text-ink-3` and `font-medium`, so the guard's substring match
@@ -58,7 +27,7 @@ describe("sidebar type roles", () => {
  * design_system_pane.test.tsx's; ReviewSidebar has no existing render, so
  * this constructs a minimal one from its props). Class-contract tests only,
  * not behaviour. */
-describe("sidebar group labels — the three DiscoverySidebar's guard cannot reach", () => {
+describe("sidebar group labels — what `type-roles.test.ts`'s line-anchored guard cannot reach", () => {
   const assetCounts: CategoryCounts = {
     total: 3,
     byCategory: {

@@ -152,7 +152,7 @@ describe("the overview button in the content cap", () => {
     render(<App />);
     await completeScan();
     await waitFor(() => expect(overviewButton()).toBeTruthy());
-    fireEvent.click(within(screen.getByTestId("icon-rail")).getByRole("button", { name: "Discovery" }));
+    fireEvent.click(within(screen.getByTestId("icon-rail")).getByRole("button", { name: "Link map" }));
     await waitFor(() => expect(within(cap()).queryByRole("button", { name: named(SHOW) })).toBeNull());
     expect(within(cap()).queryByRole("button", { name: named(HIDE) })).toBeNull();
     // ⌘E has nothing to open off Global.
@@ -165,7 +165,7 @@ describe("the overview button in the content cap", () => {
     await completeScan();
     fireEvent.click(await waitFor(() => overviewButton()));
     expect(dialog()).not.toBeNull();
-    fireEvent.click(within(screen.getByTestId("icon-rail")).getByRole("button", { name: "Discovery" }));
+    fireEvent.click(within(screen.getByTestId("icon-rail")).getByRole("button", { name: "Link map" }));
     await waitFor(() => expect(dialog()).toBeNull());
   });
 
@@ -201,7 +201,7 @@ describe("on a repository", () => {
     await completeScan();
     fireEvent.click(await waitFor(() => overviewButton()));
     expect(dialog()).not.toBeNull();
-    fireEvent.click(within(screen.getByTestId("icon-rail")).getByRole("button", { name: "Discovery" }));
+    fireEvent.click(within(screen.getByTestId("icon-rail")).getByRole("button", { name: "Link map" }));
     await waitFor(() => expect(dialog()).toBeNull());
   });
 

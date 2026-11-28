@@ -277,11 +277,15 @@ fn command_receipt(b: &Bench, uuid: &str, what: &str, reverse_args: &[&str], sta
 }
 
 fn command_receipt_at(b: &Bench, uuid: &str, at_ms: i64, what: &str, reverse_args: &[&str], stash: Option<&str>) {
+    command_receipt_by(b, uuid, at_ms, what, apply::ReverseProgram::Claude, reverse_args, stash);
+}
+
+fn command_receipt_by(b: &Bench, uuid: &str, at_ms: i64, what: &str, program: apply::ReverseProgram, reverse_args: &[&str], stash: Option<&str>) {
     let receipt = apply::CommandReceipt {
         id: format!("cmd:{uuid}"),
         at_ms,
         what: what.to_string(),
-        program: apply::ReverseProgram::Claude,
+        program,
         reverse_args: reverse_args.iter().map(|a| a.to_string()).collect(),
         reverse_stdin_stash: stash.map(String::from),
     };
@@ -289,7 +293,7 @@ fn command_receipt_at(b: &Bench, uuid: &str, at_ms: i64, what: &str, reverse_arg
 }
 
 #[test]
-fn a_command_receipt_is_listed_without_an_undo_yet() {
+fn a_claude_command_receipt_is_listed_without_an_undo() {
     let b = bench(".codex/config.toml", MARKED_CODEX);
     let uuid = "00000000-0000-4000-8000-0000000000c1";
     command_receipt(&b, uuid, "claude-code · remove · github", &["mcp", "add-json", "github", "-", "--scope", "user"], Some("stash-secret-id"));
@@ -301,7 +305,7 @@ fn a_command_receipt_is_listed_without_an_undo_yet() {
     assert_eq!(c.engine_id.as_deref(), Some("claude-code"));
     assert_eq!(c.name.as_deref(), Some("github"));
     assert_eq!((c.direction, c.via), (Direction::Unknown, Via::Switch));
-    assert!(!c.undoable, "no Undo until P5's undo_vendor_change lands");
+    assert!(!c.undoable, "no Claude receipt is undoable until 5c");
     assert!(!c.restorable);
     let text = serde_json::to_string(&list).unwrap();
     for leak in ["add-json", "--scope", "stash-secret-id", " · "] {
@@ -318,12 +322,26 @@ fn a_command_receipt_from_another_tool_has_no_engine() {
 }
 
 #[test]
-fn every_vendor_row_is_not_undoable_until_p5_lands() {
+fn a_vendor_row_is_undoable_exactly_when_vendor_cli_would_take_it_back() {
+    use apply::ReverseProgram::{Claude, Gh, SkillSwitch};
     let b = bench(".codex/config.toml", MARKED_CODEX);
-    command_receipt(&b, "00000000-0000-4000-8000-0000000000c2", "claude-code · add · github", &[], None);
-    let c = recent::list(&b.places, &b.skills).changes.remove(0);
-    assert_eq!(c.source, ChangeSource::VendorCli);
-    assert!(!c.undoable);
+    let cases: [(&str, apply::ReverseProgram, &[&str], bool); 6] = [
+        ("c1", SkillSwitch, &["skill:pdf"], true),
+        ("c2", SkillSwitch, &[], false),
+        ("c3", SkillSwitch, &["--not-a-skill"], false),
+        ("c4", Gh, &["skill", "uninstall", "pdf"], false),
+        ("c5", Claude, &["mcp", "remove", "github"], false),
+        ("c6", Claude, &[], false),
+    ];
+    for (n, program, args, _) in &cases {
+        command_receipt_by(&b, &format!("00000000-0000-4000-8000-0000000000{n}"), 4_000_000_000_000, "gh skill · install · pdf", *program, args, None);
+    }
+    let list = recent::list(&b.places, &b.skills);
+    for (n, _, args, want) in &cases {
+        let id = format!("cmd:00000000-0000-4000-8000-0000000000{n}");
+        let row = list.changes.iter().find(|c| c.id == id).expect("row");
+        assert_eq!((row.undoable, row.restorable), (*want, false), "{n} {args:?}");
+    }
 }
 
 #[test]

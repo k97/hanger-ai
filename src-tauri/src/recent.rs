@@ -151,6 +151,7 @@ fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
     let engine = parts.next().and_then(host_by_id).map(|host| host.id);
     let name = parts.nth(1).map(String::from);
     RecentChange {
+        undoable: crate::vendor_cli::can_undo(&receipt),
         id: receipt.id,
         source: ChangeSource::VendorCli,
         at_ms: receipt.at_ms,
@@ -161,8 +162,6 @@ fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
         via: Via::Switch,
         path: String::new(),
         project: None,
-        // shortcut: vendor rows are never undoable until P5's undo_vendor_change lands; then undoable = !reverse_args.is_empty() and the row routes there
-        undoable: false,
         restorable: false,
     }
 }

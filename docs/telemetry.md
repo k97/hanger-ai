@@ -139,8 +139,8 @@ paths, names, or file content.**
   startup (after onboarding, once the stored selection has been read) and once per
   change. Every route — rail, palette, flyout, "show engine assets" — converges there.
 - **Parameters:** `page_title` and `page_location` (`hanger://<title>`), where the title
-  is one of seven fixed names: `my_machine`, `needs_review`, `link_map`, `discovery`,
-  `engines`, `design_system`, `repo`. The webview maps its sidebar ids onto these
+  is one of eight fixed names: `my_machine`, `needs_review`, `link_map`,
+  `recent`, `presets`, `engines`, `design_system`, `repo`. The webview maps its sidebar ids onto these
   (`src/utils/screenName.ts`); a repository screen reports as `repo`, never its path, and
   `telemetry::screen_page` drops any other string, so a path cannot become a title even
   if the map falls behind.
@@ -170,8 +170,7 @@ replaces either is an open TODO.
   names and file paths, so nothing is read from the DOM.
 - **Events:** `mcp_server_switch_changed` (`enabled`, `scope`), `skill_switch_changed` (`enabled`),
   `asset_link_completed` (`asset_category`, `mechanism`,
-  `all_landed`), `repositories_linked`,
-  `discovery_directory_opened` (`directory_mark`, a catalogue id). No path,
+  `all_landed`), `repositories_linked`. No path,
   asset name, server name or URL is sent.
 - **Logs:** `hanger renderer initialized` (`onboarding_state`),
   `hanger scan completed` (no attributes), `hanger scan failed`. Written only

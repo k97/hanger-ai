@@ -129,8 +129,7 @@ describe("ReachCard", () => {
     expect(plate("claude_code").getAttribute("aria-checked")).toBe("true");
   });
 
-  /* aria-pressed is for a binary toggle — the two in src/ are FavouriteHeart
-     and the source-view switch. Thirteen mutually exclusive plates would
+  /* aria-pressed is for a binary toggle. Thirteen mutually exclusive plates would
      announce one "pressed" and twelve "not pressed" and never say they are
      one choice. */
   it("never claims to be a toggle", () => {

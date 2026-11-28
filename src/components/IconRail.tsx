@@ -1,14 +1,14 @@
-import { ComputerDesktopIcon, GlobeAltIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
+import { ClockIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "discovery" | "review" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
-  onSelectDiscovery: () => void;
   onSelectReview: () => void;
+  onSelectRecent: () => void;
   /** Opens the search palette; ⌘K does the same. An action, not a place —
    *  it never reads as current. */
   onOpenSearch: () => void;
@@ -29,15 +29,16 @@ const railBtnActiveClass =
 /** Leftmost shell column: the sections, plus settings.
  *
  *  Needs review sits below a rule because it is a different kind of place —
- *  My machine and Discovery are where things are, Needs review is
- *  what is wrong with them. Its badge is the count of unresolved decisions. */
+ *  My machine and the link map are where things are, Needs review is
+ *  what is wrong with them, and Recent changes beneath it is what Hanger
+ *  changed. Needs review's badge is the count of unresolved decisions. */
 export default function IconRail({
   active,
   needsReviewCount,
   onSelectMachine,
   onSelectLinkMap,
-  onSelectDiscovery,
   onSelectReview,
+  onSelectRecent,
   onOpenSearch,
   onSelectDesign,
   onOpenSettings,
@@ -97,17 +98,6 @@ export default function IconRail({
         </button>
       </Tooltip>
 
-      <Tooltip label="Discovery">
-        <button
-          aria-label="Discovery"
-          aria-current={active === "discovery" ? "true" : undefined}
-          onClick={onSelectDiscovery}
-          className={active === "discovery" ? railBtnActiveClass : railBtnClass}
-        >
-          <GlobeAltIcon size={16} aria-hidden="true" />
-        </button>
-      </Tooltip>
-
       <div className="w-6 h-px bg-line-2 opacity-45 my-[9px]" />
 
       <Tooltip label={`Needs review — ${needsReviewCount} flagged`}>
@@ -123,6 +113,17 @@ export default function IconRail({
             </span>
           )}
           <ExclamationTriangleIcon size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>
+
+      <Tooltip label="Recent changes">
+        <button
+          aria-label="Recent changes"
+          aria-current={active === "recent" ? "true" : undefined}
+          onClick={onSelectRecent}
+          className={active === "recent" ? railBtnActiveClass : railBtnClass}
+        >
+          <ClockIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 

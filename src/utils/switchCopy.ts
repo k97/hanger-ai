@@ -362,6 +362,23 @@ export function isSkillSwitchFailure(x: unknown): x is SkillSwitchFailure {
   return typeof x === "string" && Object.prototype.hasOwnProperty.call(SKILL_FAILURE_LINES, x);
 }
 
+/** Signed, naming round › P4 addendum (track R): an Undo of a vendor CLI write.
+ *  `undo_vendor_change` sends `VendorFailure` codes, and the SwitchFailure lines
+ *  that share a name with these would be wrong here, so a vendor row never
+ *  reaches them. */
+const VENDOR_FAILURE_LINES: Record<string, string> = {
+  already_there: "A skill with that name is back in the global store, so Hanger left it alone.",
+  not_undoable: "Hanger can't take this one back now. Nothing was changed.",
+  refused_value: "Hanger couldn't read what this change would take back. Nothing was changed.",
+  unparseable: "Hanger couldn't read the tool's reply, so it can't tell whether anything changed.",
+};
+
+export function vendorFailureLine(code: string): string {
+  return Object.prototype.hasOwnProperty.call(VENDOR_FAILURE_LINES, code)
+    ? VENDOR_FAILURE_LINES[code]
+    : failureLine("", { engine: "", server: "" });
+}
+
 /** The line for a skill switch or Undo that did not happen. A code the
  *  webview does not know gets the MCP switch's line that quotes nothing. */
 export function skillFailureLine(code: string, skill: string): string {

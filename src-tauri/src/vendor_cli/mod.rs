@@ -100,22 +100,39 @@ pub struct UndoReply {
     pub receipt_id: Option<String>,
 }
 
+/// The one reverse a `SkillSwitch` receipt may carry: a single `skill:<store name>`.
+fn skill_key(args: &[String]) -> Option<&String> {
+    match args {
+        [key] if key.strip_prefix("skill:").is_some_and(is_store_name) => Some(key),
+        _ => None,
+    }
+}
+
+/// Whether [`undo`] would take this receipt on, judged by the receipt alone:
+/// it has a reverse, and its program is one `undo` can run today. A runtime
+/// refusal (the skill is gone, `gh` is missing) is not covered.
+pub fn can_undo(receipt: &CommandReceipt) -> bool {
+    match receipt.program {
+        ReverseProgram::SkillSwitch => skill_key(&receipt.reverse_args).is_some(),
+        ReverseProgram::Claude | ReverseProgram::Gh => false,
+    }
+}
+
 /// Take a receipt's write back. A `SkillSwitch` failure maps `AlreadyThere` to
 /// `AlreadyThere` and every other one (`NotFound` included) to `NotUndoable`;
 /// its reply's `kept:<uuid>` is this Undo's receipt. Every `Gh` and `Claude`
 /// receipt is `NotUndoable`: a gh update cannot be reversed without pinning.
 pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoReply, VendorFailure> {
     let args = &receipt.reverse_args;
-    if args.is_empty() {
-        return Err(VendorFailure::NotUndoable);
+    if !can_undo(receipt) {
+        // A skill switch with a reverse that is not one `skill:` key is a bad value, not a missing reverse.
+        let bad_value = receipt.program == ReverseProgram::SkillSwitch && !args.is_empty();
+        return Err(if bad_value { VendorFailure::RefusedValue } else { VendorFailure::NotUndoable });
     }
     let _write = WRITES.lock().await;
     match receipt.program {
         ReverseProgram::SkillSwitch => {
-            let key = match args.as_slice() {
-                [key] if key.strip_prefix("skill:").is_some_and(is_store_name) => key,
-                _ => return Err(VendorFailure::RefusedValue),
-            };
+            let key = skill_key(args).ok_or(VendorFailure::RefusedValue)?;
             match set_enabled_for(&ctx.places, &ctx.projects, key, false) {
                 Ok(reply) => Ok(UndoReply { receipt_id: reply.receipt_id }),
                 Err(SkillSwitchFailure::AlreadyThere) => Err(VendorFailure::AlreadyThere),

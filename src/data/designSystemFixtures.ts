@@ -440,7 +440,7 @@ export const SAMPLE_SEARCH_HITS: SearchHit[] = [
 
 /** Recent changes, one row per shape `recent::list` sends: a file write that
  *  can be restored, a key write under a project (never restorable), a kept
- *  server, a kept skill, a row that can't be undone, a restore and a vendor CLI write. Sample
+ *  server, a kept skill, a row that can't be undone, a restore and a vendor CLI write (Claude receipts have no Undo until 5c). Sample
  *  servers and paths; the count is a literal, as the backend's would be. */
 const SAMPLE_RECENT_AT = Date.now();
 export const SAMPLE_RECENT_CHANGES: RecentChanges = {
