@@ -199,13 +199,19 @@ describe("Recent changes", () => {
   it("a_vendor_row_offers_no_undo_yet", async () => {
     list = { changes: [VENDOR_ROW], count: 1 };
     render(<RecentChangesSheet />);
-    const line = await screen.findByText("github was changed through Claude Code's own command");
+    const line = await screen.findByText("Changed github with Claude Code's own command");
     const row = line.closest("li") as HTMLElement;
     const undo = within(row).getByRole("button", { name: "Undo" });
     expect(undo.getAttribute("aria-disabled")).toBe("true");
     expect(within(row).queryByRole("button", { name: "Restore" })).toBeNull();
     fireEvent.click(undo);
     expect(invoke.mock.calls.filter(([c]) => c !== "get_recent_changes")).toEqual([]);
+  });
+
+  it("a_vendor_row_without_an_engine_names_a_vendor", async () => {
+    list = { changes: [{ ...VENDOR_ROW, engine_id: null, engine_name: null, name: "pdf" }], count: 1 };
+    render(<RecentChangesSheet />);
+    expect(await screen.findByText("Changed pdf with a vendor's own command")).toBeTruthy();
   });
 
   it("the_heading_figure_is_the_backends_count", async () => {

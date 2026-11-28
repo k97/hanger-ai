@@ -1138,7 +1138,8 @@ over a caption of `timeAgo` and the path, and a `miniSetClass` set of Undo
 and, for file and key writes, Restore (a key write's is unavailable and its
 tooltip says why). A vendor CLI write (`cmd:` id, `source: "vendor_cli"`) has no
 Restore and an unavailable Undo until `undo_vendor_change` lands; its line is
-unsigned copy (`vendorLine`). Restore opens an inline warning on a `bg-plane` ground
+`vendorLine`, "Changed {name} with {engine}'s own command" ("a vendor's" with no
+engine), signed in the naming round's P4 addendum. Restore opens an inline warning on a `bg-plane` ground
 (`restoreWarningLine`, "Restore this copy" filled, "Cancel" outlined) and
 writes only from its own button, never a dialog. That tinted box is a
 confirmation control, part of the row's Restore: it is not a notice, and

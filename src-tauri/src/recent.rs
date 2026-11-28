@@ -204,9 +204,9 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
             restorable: false,
         });
     }
-    // shortcut: the data dir is two levels above `backups` (`<data>/switch/backups`) because SwitchPlaces carries no data dir; add one when its literals can change.
-    if let Some(data_dir) = switch.backups.parent().and_then(|switch_dir| switch_dir.parent()) {
-        changes.extend(apply::command_receipts(&apply::command_receipts_dir(data_dir)).into_iter().map(from_command));
+    // Refused on the read side too: `record_command` never writes under a relative dir.
+    if switch.data_dir().is_absolute() {
+        changes.extend(apply::command_receipts(&apply::command_receipts_dir(switch.data_dir())).into_iter().map(from_command));
     }
     // Stable, so receipts that share a millisecond keep `history`'s order.
     changes.sort_by(|a, b| b.at_ms.cmp(&a.at_ms));

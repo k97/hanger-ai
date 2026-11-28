@@ -151,14 +151,22 @@ pub struct SwitchPlaces {
     pub backups: PathBuf,
     /// `<app data dir>/switch/stash`: the servers `vendor` is keeping.
     pub stash: PathBuf,
+    /// The app data dir the two folders above sit under: where Recent changes
+    /// finds the command receipts (`commands`).
+    pub data_dir: PathBuf,
 }
 
 impl SwitchPlaces {
+    /// The app data dir `under` was given.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     /// The places with Hanger's two folders under `data_dir`:
     /// `switch/backups` and `switch/stash`.
     pub fn under(home: PathBuf, system: PathBuf, data_dir: &Path) -> SwitchPlaces {
         let switch = data_dir.join("switch");
-        SwitchPlaces { home, system, backups: switch.join("backups"), stash: switch.join("stash") }
+        SwitchPlaces { home, system, backups: switch.join("backups"), stash: switch.join("stash"), data_dir: data_dir.to_path_buf() }
     }
 }
 

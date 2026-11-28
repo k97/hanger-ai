@@ -44,7 +44,7 @@ fn bench(home_file: &str, body: &str) -> Bench {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, body).unwrap();
     let switch = root.join("data").join("switch");
-    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash") };
+    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), data_dir: root.join("data") };
     let skills = SkillPlaces::under(root.join("home"), &root.join("data"));
     Bench { _dir: dir, root, places, skills }
 }
@@ -273,9 +273,13 @@ fn an_engine_hanger_does_not_know_lists_with_no_engine_or_name() {
 }
 
 fn command_receipt(b: &Bench, uuid: &str, what: &str, reverse_args: &[&str], stash: Option<&str>) {
+    command_receipt_at(b, uuid, 4_000_000_000_000, what, reverse_args, stash);
+}
+
+fn command_receipt_at(b: &Bench, uuid: &str, at_ms: i64, what: &str, reverse_args: &[&str], stash: Option<&str>) {
     let receipt = apply::CommandReceipt {
         id: format!("cmd:{uuid}"),
-        at_ms: 4_000_000_000_000,
+        at_ms,
         what: what.to_string(),
         program: apply::ReverseProgram::Claude,
         reverse_args: reverse_args.iter().map(|a| a.to_string()).collect(),
@@ -320,4 +324,67 @@ fn a_command_receipt_with_no_reverse_is_not_undoable() {
     let c = recent::list(&b.places, &b.skills).changes.remove(0);
     assert_eq!(c.source, ChangeSource::VendorCli);
     assert!(!c.undoable);
+}
+
+#[test]
+fn places_under_a_data_dir_remember_it() {
+    let data = Path::new("/somewhere/data");
+    assert_eq!(SwitchPlaces::under(PathBuf::from("/h"), PathBuf::from("/"), data).data_dir(), data);
+}
+
+#[test]
+fn a_relative_data_dir_lists_no_vendor_rows_but_other_sources_still_list() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let uuid = "00000000-0000-4000-8000-0000000000d1";
+    command_receipt(&b, uuid, "claude-code · remove · github", &["x"], None);
+    // The same receipt, where a relative data dir would resolve it.
+    let rel = PathBuf::from(format!("relative-data-{uuid}"));
+    let commands = apply::command_receipts_dir(&rel);
+    fs::create_dir_all(&commands).unwrap();
+    let file = format!("{uuid}.json");
+    fs::copy(apply::command_receipts_dir(&b.root.join("data")).join(&file), commands.join(&file)).unwrap();
+    let places = SwitchPlaces { data_dir: rel.clone(), ..b.places.clone() };
+    let found_codex = tokio::runtime::Runtime::new().unwrap().block_on(codex_beta_off(&b));
+    let list = recent::list(&places, &b.skills);
+    fs::remove_dir_all(&rel).unwrap();
+    assert!(found_codex.exists());
+    assert!(list.changes.iter().all(|c| c.source != ChangeSource::VendorCli), "{list:?}");
+    assert_eq!(list.count, 1, "the codex switch still lists: {list:?}");
+}
+
+#[tokio::test]
+async fn a_vendor_row_sits_among_the_others_by_time() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let file = codex_beta_off(&b).await;
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    command_receipt_at(&b, "00000000-0000-4000-8000-0000000000e1", now, "claude-code · remove · github", &["x"], None);
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let key = format!("{}:alpha", file.display());
+    ops::set_enabled_for(&b.places, &no_cli(), "codex", &key, false, |_| None).await.expect("alpha off");
+    let names: Vec<_> = recent::list(&b.places, &b.skills).changes.into_iter().map(|c| c.name.unwrap()).collect();
+    assert_eq!(names, ["alpha", "github", "beta"]);
+}
+
+#[test]
+fn a_two_part_command_receipt_has_no_name() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    command_receipt(&b, "00000000-0000-4000-8000-0000000000e2", "gh skill · install", &["x"], None);
+    let c = recent::list(&b.places, &b.skills).changes.remove(0);
+    assert_eq!((c.source, c.name), (ChangeSource::VendorCli, None));
+}
+
+#[test]
+fn undo_refuses_a_command_receipt_id_and_touches_nothing() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let uuid = "00000000-0000-4000-8000-0000000000e3";
+    command_receipt(&b, uuid, "claude-code · remove · github", &["x"], None);
+    let dir = apply::command_receipts_dir(&b.root.join("data"));
+    let before = fs::read(dir.join(format!("{uuid}.json"))).unwrap();
+    let config = fs::read(b.file(".codex/config.toml")).unwrap();
+    assert_eq!(recent::undo(&b.places, &b.skills, &format!("cmd:{uuid}")).unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(recent::restore(&b.places, &b.skills, &format!("cmd:{uuid}")).unwrap_err(), SwitchFailure::NotUndoable);
+    assert_eq!(fs::read(dir.join(format!("{uuid}.json"))).unwrap(), before);
+    assert_eq!(fs::read(b.file(".codex/config.toml")).unwrap(), config);
+    assert!(!b.places.backups.exists(), "no backup was made");
 }

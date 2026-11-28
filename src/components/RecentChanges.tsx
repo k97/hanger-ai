@@ -79,7 +79,7 @@ function Row({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // Kept entries and vendor writes keep no copy to restore.
-  const kept = change.source !== "file" && change.source !== "key";
+  const offersNoRestore = change.source !== "file" && change.source !== "key";
   const names = { engine: change.engine_name ?? "", server: change.name ?? "", file: change.path || undefined };
   const line = recentChangeLine(change);
   // The path goes in the caption unless the line already names it.
@@ -136,7 +136,7 @@ function Row({
       </div>
       <div className={miniSetClass}>
         <RowButton label="Undo" reason={undoReason} busy={busy} onClick={() => void undo()} />
-        {!kept && (
+        {!offersNoRestore && (
           <RowButton
             label="Restore"
             reason={restoreReason}

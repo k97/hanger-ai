@@ -461,10 +461,9 @@ export function restoreFailureLine(code: string, n: Names): string {
   return code === "not_undoable" ? "Hanger can't restore that copy now." : failureLine(code, n);
 }
 
-/** UNSIGNED, for the controller to rule: a vendor row's data holds a name and
- *  maybe an engine, no verb. */
+/** Signed, naming round › P4 addendum (track R): the row carries no verb field. */
 const vendorLine = (c: RecentChange) =>
-  `${c.name ?? "A change"} was changed through ${c.engine_name ? `${c.engine_name}'s` : "its tool's"} own command`;
+  `Changed ${c.name ?? "something"} with ${c.engine_name ? `${c.engine_name}'s` : "a vendor's"} own command`;
 
 /** The row's line, without its project. */
 export function recentChangeLine(c: RecentChange): string {

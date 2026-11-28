@@ -3951,7 +3951,7 @@ fn places_at(root: &Path) -> SwitchPlaces {
     std::env::remove_var("CLAUDE_CONFIG_DIR");
     std::env::remove_var("CODEX_HOME");
     let switch = root.join("data").join("switch");
-    SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash") }
+    SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), data_dir: root.join("data") }
 }
 
 /// No `claude` on the search path.
