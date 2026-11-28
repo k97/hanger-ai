@@ -83,6 +83,8 @@ interface ProfilePaneProps {
   /** Backend-derived per-asset annotations (mechanism, reach, beyond) for
    *  the glyph and the Reach / Beyond the store columns. Rendered verbatim. */
   annotations?: AssetAnnotationView[] | null;
+  /** An inventory path to the key its annotation carries, where a symlink makes them differ. */
+  rowKeys?: Record<string, string>;
   assetCounts?: CategoryCounts | null;
   /** The tab, when App's route names one (`global:<tab>`). */
   selectedCategory?: CategoryType | null;
@@ -459,6 +461,7 @@ function McpConfigProblemRow({ problem }: { problem: ConfigProblemRow }) {
 export default function ProfilePane({
   inventory,
   annotations,
+  rowKeys,
   assetCounts,
   selectedCategory: propSelectedCategory,
   selectedAsset,
@@ -562,8 +565,9 @@ export default function ProfilePane({
   // looking up by it matched nothing and Reach rendered blank on every MCP
   // row. Every other category has no id and `path` is the key the backend
   // used.
+  const rowKey = (path: string) => rowKeys?.[path] ?? path;
   const annotationFor = (item: AssetItem): AssetAnnotationView | null =>
-    annotationByAssetPath.get(item.id ?? item.path) ?? null;
+    annotationByAssetPath.get(rowKey(item.id ?? item.path)) ?? null;
 
   /* Already filtered to the unaccounted by the caller; grouped here so one
      leaked launch reads as one row with a multiplier rather than as eighty. */
@@ -789,9 +793,9 @@ export default function ProfilePane({
   // for Tools) — so the annotations-sourced split can be narrowed to just
   // this category without re-deriving link state itself.
   const categoryPaths = new Set<string>([
-    ...scopedSkills.map((s) => s.path),
-    ...scopedRules.map((r) => r.path),
-    ...scopedSubagents.map((sa) => sa.path),
+    ...scopedSkills.map((s) => rowKey(s.path)),
+    ...scopedRules.map((r) => rowKey(r.path)),
+    ...scopedSubagents.map((sa) => rowKey(sa.path)),
     ...scopedTools.map((t) => registrationKey(t)),
   ]);
 

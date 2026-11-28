@@ -4,7 +4,7 @@
  *  between: the backend's `resolve_asset_keys` joins them, and the Ask about row, the Agent tab
  *  and the Reach card all read through it. Logic only; the frame is for the retake. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
 import App from "../App";
 
 vi.mock("@tauri-apps/plugin-log", () => ({
@@ -85,5 +85,10 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])("a %s reached throug
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toEqual({ kind: "asset", asset_id: RAW() });
+    // The join adds no second annotation: the legend still counts the one asset once.
+    fireEvent.click(screen.getByLabelText("Show overview ⌘E"));
+    const card = screen.getByRole("dialog", { name: "Overview" });
+    const legend = within(card).getAllByRole("button").map((b) => b.textContent).filter((t) => /linked|drifted|broken|local/i.test(t ?? "")).join("|");
+    expect(legend).toBe("0 linked|0 drifted|0 broken|1 local only");
   });
 });

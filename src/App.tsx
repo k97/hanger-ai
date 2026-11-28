@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -463,20 +463,13 @@ export default function App() {
 
   // Per-asset annotations (mechanism, reach, beyond-the-store) arrive
   // computed from the backend and are rendered verbatim (dispatch item 8).
-  const [storedAnnotations, setAnnotations] = useState<AssetAnnotationView[] | null>(null);
+  const [annotations, setAnnotations] = useState<AssetAnnotationView[] | null>(null);
   // A row's path is the walk's spelling; an annotation is keyed by the stored, canonicalised one, and
-  // a symlink between them made every exact match miss. The backend joins them (`resolve_asset_keys`);
-  // each row's path then reads its annotation like any other, in the Reach column, the card and Ask.
+  // a symlink between them made every exact match miss. The backend joins them (`resolve_asset_keys`).
+  // Only the match sites read the join; `annotations` stays exactly the backend's list, since the
+  // legend counts it.
   const [rowKeys, setRowKeys] = useState<Record<string, string>>({});
-  const annotations = useMemo(() => {
-    if (!storedAnnotations) return null;
-    const byKey = new Map(storedAnnotations.map((a) => [a.asset_path, a]));
-    const aliased = Object.entries(rowKeys).flatMap(([raw, key]) => {
-      const a = raw !== key ? byKey.get(key) : undefined;
-      return a ? [{ ...a, asset_path: raw }] : [];
-    });
-    return aliased.length ? [...storedAnnotations, ...aliased] : storedAnnotations;
-  }, [storedAnnotations, rowKeys]);
+  const annotationKey = (path: string | undefined) => (path === undefined ? undefined : rowKeys[path] ?? path);
   useEffect(() => {
     if (!inventory) return;
     const paths = [...inventory.skills, ...inventory.rules, ...inventory.subagents].map((x) => x.path);
@@ -493,7 +486,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [inventory, storedAnnotations]);
+  }, [inventory, annotations]);
   const refreshAnnotations = async () => {
     try {
       setAnnotations(await invoke<AssetAnnotationView[]>("get_asset_annotations"));
@@ -1777,7 +1770,7 @@ export default function App() {
    *  click would. A tool hit opens its server; the detail lists the tools. */
   /** A run about an asset needs the backend's annotation for it (agent/run.rs `scope_for`), so
    *  the Agent tab and the palette's "Ask about" are offered only where one exists. */
-  const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === assetId) ?? false;
+  const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === annotationKey(assetId)) ?? false;
 
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
@@ -2513,6 +2506,7 @@ export default function App() {
             <ProfilePane
               inventory={inventory}
               annotations={annotations}
+              rowKeys={rowKeys}
               assetCounts={assetCounts}
               selectedCategory={
                 selectedSidebarItem.includes(":")
@@ -2882,7 +2876,7 @@ export default function App() {
                    omitted — a tool's `path` is its config file, not an asset
                    path, so it will not match and should not. */
                 annotation={
-                  annotations?.find((a) => a.asset_path === selectedAsset?.path) ?? null
+                  annotations?.find((a) => a.asset_path === annotationKey(selectedAsset?.path)) ?? null
                 }
                 mcpProcesses={mcpProcesses}
                 initialDeployingAsset={linkingAsset}
