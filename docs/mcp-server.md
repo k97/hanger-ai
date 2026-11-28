@@ -3,8 +3,10 @@
 Hanger ships an MCP server inside the app: `Hanger AI mcp`. Add it to an
 engine and that engine's model can ask about the engines on your Mac and
 their skills, rules, subagents and MCP servers. Answers come from Hanger's
-store and the engines' config files. The server only reads, and it never
-changes a file.
+store and the engines' config files. The server writes one kind of file: a
+proposal, under Hanger's data folder in `mcp/proposals`, readable only by
+you. It never writes an engine's config or moves a skill. Hanger's window
+does that, after you approve.
 
 It runs without the app open. The engine starts it in the background, it
 reads what Hanger's last scan stored, and it exits when the engine closes
@@ -13,13 +15,24 @@ it hasn't, rather than reporting an empty machine.
 
 ## What it answers
 
-Five tools. These are the descriptions the engine's model reads:
+Nine tools: five that read and four that propose. These are the descriptions the engine's model reads:
 
 - **`list_engines`**: Lists the engines Hanger finds on this Mac. For each engine that declares MCP servers, says how many are on and how many are off, and what the ones Hanger has measured cost in tokens. Engine folders and config files are read when you call this; the asset totals come from Hanger's last scan.
 - **`engine_context`**: Lists one engine's MCP servers: each server's name, its config file, whether it is on, and its tool count and token cost if Hanger has measured it. Reads the engine's config files when you call this. Launch commands, arguments and environment values are left out. Takes an engine_id from list_engines.
 - **`find_assets`**: Searches the names and text of the skills, rules, subagents and MCP servers in Hanger's last scan, and the tools of servers Hanger has measured. Returns up to 50 matches, each with its kind, name, path and where it lives. The matching text is not returned. Paths start with ~/.
 - **`reach`**: Says which engines read one asset in an engine's global folder, and through which folder link. Takes the asset's id as find_assets returns it. Assets in project folders aren't covered. Uses Hanger's last scan, and checks links on disk when you call it.
 - **`findings`**: Lists broken and drifted links in engines' global folders, and files Hanger couldn't parse in any folder, from Hanger's last scan. Duplicates and drift in project folders are left out, so this is less than Hanger's Needs review list. Parser messages are not returned.
+- **`propose_server_switch`**: Asks Hanger to switch one MCP server on or off for one engine. Nothing changes yet. Hanger shows the change in its window, and the person using this Mac approves or declines it there. Takes engine_id from list_engines, key as engine_context returns it, and state, on or off. Returns a proposal_id for get_proposal.
+- **`propose_skill_switch`**: Asks Hanger to switch one skill in the global store on or off for every engine. Off moves the skill into Hanger's keep, and on puts it back. Nothing changes until the person using this Mac approves it in Hanger's window. Takes asset_id as find_assets returns it, and state, on or off. Returns a proposal_id for get_proposal.
+- **`propose_undo`**: Asks Hanger to take back a change it made for an earlier proposal. Nothing changes until the person using this Mac approves it in Hanger's window. Takes the proposal_id of a proposal that get_proposal says is applied and undoable. Returns a proposal_id for get_proposal.
+- **`get_proposal`**: Says where a proposal stands: waiting, applied, undone, declined, expired or failed. A failed one carries Hanger's failure code. Also says whether the change can be undone. Takes a proposal_id from a propose tool.
+
+## Approving a change
+
+A proposal waits in Hanger's window for 10 minutes, and at most five wait at
+once. Approve applies it through the same switch the app uses, with a backup
+and an Undo. Decline writes nothing. A proposal file is deleted a day after
+it was filed.
 
 ## What never leaves it
 

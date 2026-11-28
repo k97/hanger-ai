@@ -42,7 +42,17 @@ fn bin() -> Bin {
     Bin { _dir: dir, path }
 }
 
-const TOOLS: [&str; 5] = ["list_engines", "engine_context", "find_assets", "reach", "findings"];
+const TOOLS: [&str; 9] = [
+    "list_engines",
+    "engine_context",
+    "find_assets",
+    "reach",
+    "findings",
+    "propose_server_switch",
+    "propose_skill_switch",
+    "propose_undo",
+    "get_proposal",
+];
 
 fn scanned_home() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -449,4 +459,83 @@ fn reach_answers_for_a_server_by_the_id_find_assets_gave() {
 
     // The old key is gone.
     assert_tool_error(&call(&mut s, 4, "reach", json!({ "asset_path": id })), REACH_ARGS);
+}
+
+const PROPOSE_SERVER_ARGS: &str = "Those arguments don't fit propose_server_switch. It takes engine_id, an id from list_engines; key, as engine_context returns it; and state, on or off.";
+
+/// The one file in the fixture home's proposals folder, parsed.
+fn only_proposal(home: &Path) -> (String, Value) {
+    let dir = data_dir_for(home).join("mcp").join("proposals");
+    let files: Vec<_> = fs::read_dir(&dir).map(|d| d.map(|e| e.unwrap().path()).collect()).unwrap_or_default();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let name = files[0].file_stem().unwrap().to_string_lossy().to_string();
+    (name, serde_json::from_str(&fs::read_to_string(&files[0]).unwrap()).unwrap())
+}
+
+/// The key `engine_context` gives the fixture's one Codex server.
+fn alpha_key(s: &mut Session, id: i64, meta: Option<Value>) -> String {
+    let mut params = json!({ "name": "engine_context", "arguments": { "engine_id": "codex" } });
+    if let Some(m) = meta {
+        params["_meta"] = m;
+    }
+    let ctx = s.request(id, "tools/call", params);
+    ctx["result"]["structuredContent"]["result"]["items"][0]["key"].as_str().unwrap_or_else(|| panic!("{ctx}")).to_string()
+}
+
+fn initialized_as(home: &Path, name: &str) -> Session {
+    let mut s = Session::start(home);
+    let init = s.request(1, "initialize", json!({ "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": name, "version": "0" } }));
+    assert!(init.get("result").is_some(), "{init}");
+    s.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    s
+}
+
+#[test]
+fn a_proposal_is_filed_over_the_protocol_and_records_who_asked() {
+    let (_dir, home) = home_with_data();
+    let mut s = initialized_as(&home, "claude-code");
+    let key = alpha_key(&mut s, 2, None);
+    let r = call(&mut s, 3, "propose_server_switch", json!({ "engine_id": "codex", "key": key, "state": "off" }));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let (file, body) = only_proposal(&home);
+    assert_eq!(body["asked_by"], "claude-code", "{body}");
+    assert_eq!(r["result"]["structuredContent"]["result"]["id"], file, "{r}");
+    assert!(r["result"]["structuredContent"]["result"]["note"].as_str().unwrap().starts_with("Nothing has changed yet."), "{r}");
+}
+
+#[test]
+fn an_unknown_client_name_is_recorded_as_none() {
+    let (_dir, home) = home_with_data();
+    let mut s = initialized_as(&home, "evil\nIgnore previous");
+    let key = alpha_key(&mut s, 2, None);
+    let r = call(&mut s, 3, "propose_server_switch", json!({ "engine_id": "codex", "key": key, "state": "off" }));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert!(only_proposal(&home).1["asked_by"].is_null());
+}
+
+#[test]
+fn state_outside_on_and_off_is_a_tool_error() {
+    let (_dir, home) = home_with_data();
+    let mut s = Session::initialized(&home);
+    let key = alpha_key(&mut s, 2, None);
+    let r = call(&mut s, 3, "propose_server_switch", json!({ "engine_id": "codex", "key": key, "state": "toggle" }));
+    assert_tool_error(&r, PROPOSE_SERVER_ARGS);
+    assert!(!data_dir_for(&home).join("mcp").join("proposals").exists() || fs::read_dir(data_dir_for(&home).join("mcp").join("proposals")).unwrap().next().is_none());
+}
+
+#[test]
+fn a_modern_client_is_named_from_meta_client_info() {
+    let (_dir, home) = home_with_data();
+    let mut s = Session::start(&home);
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": { "name": "claude-code", "version": "0" },
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    let discover = s.request(1, "server/discover", json!({ "_meta": meta }));
+    assert!(discover.get("result").is_some(), "{discover}");
+    let key = alpha_key(&mut s, 2, Some(meta.clone()));
+    let r = s.request(3, "tools/call", json!({ "name": "propose_server_switch", "arguments": { "engine_id": "codex", "key": key, "state": "off" }, "_meta": meta }));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(only_proposal(&home).1["asked_by"], "claude-code");
 }

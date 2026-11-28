@@ -18,6 +18,7 @@ import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
 import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
+import type { PendingProposals, Preview } from "../types/mcpProposals";
 import type { AllEnginesState } from "../utils/switchTargets";
 import {
   engineBandFigures,
@@ -286,6 +287,56 @@ export const SAMPLE_SWITCH_NOTICES: SwitchNoticeState[] = [
     pending: false,
   },
   { kind: "failed", line: failureLine("changed_since_read", SAMPLE_SWITCH_NAMES) },
+];
+
+/** Waiting proposals as `list_mcp_proposals` sends them: a server's changed
+ *  lines, a command, a skill's move, and one Hanger can't make now. */
+const SAMPLE_PROPOSAL_BASE = {
+  at_ms: 1795566217263,
+  expires_at_ms: 1795566817263,
+  asked_by: "Claude Code",
+  undo: false,
+} as const;
+export const SAMPLE_PROPOSALS: Preview[] = [
+  {
+    ...SAMPLE_PROPOSAL_BASE,
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "chrome-devtools",
+    to: "off",
+    target: { kind: "server", engine_id: "codex", engine_name: "Codex", config_path: "~/.codex/config.toml" },
+    change: { type: "lines", lines: ["+ enabled = false"] },
+  },
+  {
+    ...SAMPLE_PROPOSAL_BASE,
+    id: "00000000-0000-4000-8000-000000000002",
+    name: "context7",
+    to: "off",
+    target: { kind: "server", engine_id: "claude-code", engine_name: "Claude Code", config_path: "~/.claude.json" },
+    change: { type: "command", argv: ["claude", "mcp", "remove", "context7", "-s", "user"] },
+  },
+  {
+    ...SAMPLE_PROPOSAL_BASE,
+    id: "00000000-0000-4000-8000-000000000003",
+    asked_by: null,
+    name: "figma",
+    to: "off",
+    target: { kind: "skill" },
+    change: { type: "move_skill" },
+  },
+  {
+    ...SAMPLE_PROPOSAL_BASE,
+    id: "00000000-0000-4000-8000-000000000004",
+    undo: true,
+    name: "cua",
+    to: "on",
+    target: { kind: "server", engine_id: "codex", engine_name: "Codex", config_path: "~/.codex/config.toml" },
+    change: { type: "unavailable", code: "not_undoable" },
+  },
+];
+/** The pill with one waiting, and with the backend's count of several. */
+export const SAMPLE_PENDING: PendingProposals[] = [
+  { proposals: SAMPLE_PROPOSALS.slice(0, 1), count: 1 },
+  { proposals: SAMPLE_PROPOSALS, count: 4 },
 ];
 
 /** The inspector header's switch for every engine, once per state, each on

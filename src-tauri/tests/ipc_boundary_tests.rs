@@ -375,3 +375,127 @@ fn skill_switch_replies_carry_no_content_and_no_raw_home() {
         }
     }
 }
+
+// Proposals: what `list_mcp_proposals` and `decide_mcp_proposal` hand the
+// webview. `pending` and `decide` run discovery, so they run in a child of
+// this binary with `env_clear()` and `HOME` set to one canonical fixture
+// home (`mcp_proposal_tests.rs` → `child_propose`).
+
+const FIFTH_MARKER: &str = "PROPOSAL_ONE_LINE_MARKER";
+
+#[test]
+#[ignore = "child helper: files and decides proposals under HOME"]
+fn child_proposal_replies() {
+    use tauri_app_lib::mcp_server::approve;
+    use tauri_app_lib::mcp_server::places::server_places_at;
+    use tauri_app_lib::mcp_server::proposals::{save, Ask, Proposal, Status};
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    let p = server_places_at(&home, &home.join("system"));
+    let no_cli = ClaudeCli { program: None, path_env: String::new() };
+    let asks = [
+        (".codex/config.toml", "codex", "alpha"),
+        (".gemini/config/mcp_config.json", "antigravity", "docs"),
+    ];
+    let mut said = Vec::new();
+    for (n, (file, engine_id, name)) in asks.iter().enumerate() {
+        let id = uuid::Uuid::from_u128(n as u128 + 1).to_string();
+        let ask = Ask::Server { engine_id: engine_id.to_string(), key: format!("{}:{name}", home.join(file).display()), enabled: false };
+        save(&p.proposals, &Proposal { id, at_ms: 1_000 + n as i64, asked_by: None, ask, status: Status::Waiting }).unwrap();
+    }
+    said.push(serde_json::to_string(&approve::pending(&p, 2_000)).unwrap());
+    let run = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    for n in 1..=asks.len() {
+        let id = uuid::Uuid::from_u128(n as u128).to_string();
+        said.push(serde_json::to_string(&run.block_on(approve::decide(&p, &no_cli, &[], &id, true, &|| 2_000))).unwrap());
+    }
+    println!("<<<{}>>>", serde_json::to_string(&said).unwrap());
+}
+
+#[test]
+fn proposal_previews_never_carry_a_config_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap().join("home");
+    // The four markers beside the line the flag goes on, and a fifth in a
+    // one-line entry, where the flag would share its line.
+    let codex = home.join(".codex/config.toml");
+    fs::create_dir_all(codex.parent().unwrap()).unwrap();
+    fs::write(&codex, MARKED_CODEX).unwrap();
+    let antigravity = home.join(".gemini/config/mcp_config.json");
+    fs::create_dir_all(antigravity.parent().unwrap()).unwrap();
+    fs::write(&antigravity, format!("{{\"mcpServers\":{{\"docs\":{{\"command\":\"x\",\"env\":{{\"T\":\"{FIFTH_MARKER}\"}}}}}}}}\n")).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_proposal_replies", "--ignored", "--nocapture", "--test-threads=1"])
+        .env_clear()
+        .env("HOME", &home)
+        .env("HANGER_TEST_HOME", &home)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "child failed:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+    let start = stdout.find("<<<").unwrap_or_else(|| panic!("no reply:\n{stdout}")) + 3;
+    let said: Vec<String> = serde_json::from_str(&stdout[start..stdout[start..].find(">>>").unwrap() + start]).unwrap();
+
+    // The files hold the values; the switches happened; Rust read them.
+    assert!(fs::read_to_string(&codex).unwrap().contains("enabled = false"), "the Codex approval did not switch");
+    assert!(fs::read_to_string(&antigravity).unwrap().contains(FIFTH_MARKER));
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].contains("\"count\":2") && said[0].contains("\"type\":\"withheld\""), "{}", said[0]);
+    let raw_homes = [home.to_str().unwrap().to_string(), dir.path().join("home").to_str().unwrap().to_string()];
+    for text in &said {
+        assert!(text.contains("\"Ok\"") || text.contains("\"proposals\""), "{text}");
+        for marker in SWITCH_MARKERS.iter().chain([&FIFTH_MARKER]) {
+            assert!(!text.contains(marker), "{marker} reached the webview: {text}");
+        }
+        for raw in &raw_homes {
+            assert!(!text.contains(raw.as_str()), "the raw home reached the webview: {text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn engine_status_never_carries_an_email_or_key_fragment() {
+    use std::os::unix::fs::PermissionsExt;
+    use tauri_app_lib::engine_status::status::{gather, EngineStatusReply};
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fakes = [
+        ("claude", r#"case "$1" in auth) echo '{"loggedIn":true,"authMethod":"claude.ai","email":"someone@example.com","orgName":"Acme"}';; *) echo '2.1.332 (Claude Code)';; esac"#),
+        ("codex", r#"case "$1" in login) echo 'Logged in using an API key - sk-proj-***ABCD';; *) echo 'codex-cli 0.171.0';; esac"#),
+    ];
+    for (name, body) in fakes {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:/bin:/usr/bin", bin.display());
+    let engines = gather(t.path(), &path, std::time::Duration::from_secs(2), |_| None).await;
+    let json = serde_json::to_string(&EngineStatusReply { engines, checks_on: true }).unwrap();
+    assert!(json.contains("claude.ai") && json.contains("api_key"), "the fakes did not run: {json}");
+    for leak in ["someone@example.com", "Acme", "sk-proj", "ABCD"] {
+        assert!(!json.contains(leak), "{leak} leaked into {json}");
+    }
+}
+
+// Guards that no raw stream text reaches the serialised reply: nothing in
+// `EngineStatus` carries free text, so this fails if someone adds such a field
+// and fills it from stderr. It does not prove stderr is dropped after parsing.
+#[tokio::test]
+async fn engine_status_never_carries_stderr_text_beyond_the_state() {
+    use std::os::unix::fs::PermissionsExt;
+    use tauri_app_lib::engine_status::status::{gather, EngineStatusReply};
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let body = r#"case "$1" in login) echo 'Logged in using ChatGPT - someone@example.com Acme sk-proj-***ABCD' >&2;; *) echo 'codex-cli 0.172.0';; esac"#;
+    let p = bin.join("codex");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/bin:/usr/bin", bin.display());
+    let engines = gather(t.path(), &path, std::time::Duration::from_secs(2), |_| None).await;
+    let json = serde_json::to_string(&EngineStatusReply { engines, checks_on: true }).unwrap();
+    assert!(json.contains("chatgpt"), "the fake did not run: {json}");
+    for leak in ["someone@example.com", "Acme", "sk-proj", "ABCD"] {
+        assert!(!json.contains(leak), "{leak} leaked into {json}");
+    }
+}

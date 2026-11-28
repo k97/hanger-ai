@@ -9,7 +9,9 @@
  * could express a state the code never produces, the type here leaves it
  * out, so a fixture cannot be built in a shape the backend never sends.
  *
- * No component uses these yet.
+ * Used by `App.tsx`, `ProfilePane`, `OverviewCard`, `Flyout`,
+ * `McpServerDetail`, `EngineReachTiles`, `useMcpSwitch` and the helpers in
+ * `utils/` (`switchCopy`, `switchTargets`, `overviewCopy`).
  */
 
 export type ItemState = "on" | "off";
@@ -22,12 +24,19 @@ export type ReadOnlyReason =
   | "managed_by_plugin"
   | "managed_by_policy"
   | "runs_on_vendor_servers"
-  | "file_unparseable";
+  | "file_unparseable"
+  // A project context's (set_mcp_server_enabled with a `project`):
+  | "no_per_project_switch"
+  | "off_everywhere"
+  | "not_opened_here_yet"
+  | "needs_trust"
+  | "repo_file_tracked";
 
 /**
- * A local-scope server is never an item, so `"local"` does not arrive.
+ * `"local"` arrives only in a project context: that repository's Claude Code
+ * local-scope servers, which are read-only. A machine-wide context has none.
  */
-export type ItemTier = "global" | "user" | "project";
+export type ItemTier = "global" | "user" | "project" | "local";
 
 /**
  * The probe cache's answer for one server. Both figures are there or neither

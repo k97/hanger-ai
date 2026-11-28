@@ -1,7 +1,7 @@
 import type { SkillSwitchInfo } from "./skillSwitch";
 
 /**
- * The replies of the `gh skill` commands (docs/ipc.md entries 25-30), as
+ * The replies of the `gh skill` commands (docs/ipc.md entries 38-43), as
  * `src-tauri/src/vendor_cli/{mod,gh_skill}.rs` serialises them, narrowed to
  * what the producer emits: `get_gh_skills` only ever answers `ready` or
  * `not_signed_in` or one of the two gh-missing states, and every failure

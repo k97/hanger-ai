@@ -1,0 +1,248 @@
+//! A change an engine asked for and the user has not yet decided: one
+//! `<uuid>.json` per proposal, 0600 in a 0700 folder. The record holds ids and
+//! keys Hanger resolved, never text a client wrote.
+
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Component, Path};
+
+use serde::{Deserialize, Serialize};
+
+use crate::mcp::switch::context::ItemState;
+use crate::mcp::switch::ops::context_for;
+use crate::mcp_server::places::ServerPlaces;
+use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
+use crate::skill_switch::ops::{is_store_name, kept_for, switch_info_for};
+
+use crate::skill_switch::keep::is_id;
+
+/// A waiting proposal older than this reads `Expired`.
+pub const EXPIRES_AFTER_MS: i64 = 600_000;
+/// Unexpired waiting proposals the folder may hold (enforced by the filing tool).
+pub const MAX_WAITING: usize = 5;
+/// `sweep` removes proposals older than this, whatever their status.
+pub const FORGET_AFTER_MS: i64 = 86_400_000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Proposal {
+    /// A UUID v4.
+    pub id: String,
+    pub at_ms: i64,
+    /// An engine id from a fixed table, never client text.
+    pub asked_by: Option<String>,
+    pub ask: Ask,
+    pub status: Status,
+}
+
+/// `key` is the resolved key: `skill:<name>` for a skill going off,
+/// `kept-skill:<uuid>` for one coming back on. `of` is a proposal id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "verb", rename_all = "snake_case")]
+pub enum Ask {
+    Server { engine_id: String, key: String, enabled: bool },
+    Skill { key: String, enabled: bool },
+    Undo { of: String },
+}
+
+/// `Expired` is derived on read and never written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Status {
+    Waiting,
+    Applied {
+        receipt_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped_at: Option<String>,
+    },
+    Undone { receipt_id: Option<String> },
+    Declined,
+    Expired,
+    Failed { code: String },
+}
+
+fn file_name(id: &str) -> String {
+    format!("{id}.json")
+}
+
+/// Writes `<id>.json` through a temp file in `dir` and a rename. Refuses a relative `dir`.
+pub fn save(dir: &Path, p: &Proposal) -> io::Result<()> {
+    if !dir.is_absolute() || !is_id(&p.id) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let temp = dir.join(format!(".{}.tmp", p.id));
+    let written = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temp)
+        .and_then(|mut f| {
+            f.write_all(&serde_json::to_vec(p).map_err(io::Error::other)?)?;
+            f.sync_all()
+        })
+        .and_then(|()| fs::rename(&temp, dir.join(file_name(&p.id))));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+fn read(dir: &Path, id: &str, now_ms: i64) -> Option<Proposal> {
+    let mut p: Proposal = serde_json::from_slice(&fs::read(dir.join(file_name(id))).ok()?).ok()?;
+    if p.status == Status::Waiting && now_ms - p.at_ms > EXPIRES_AFTER_MS {
+        p.status = Status::Expired;
+    }
+    Some(p)
+}
+
+/// `None` unless `id` is a canonical uuid; no filesystem call is made before that.
+pub fn load(dir: &Path, id: &str, now_ms: i64) -> Option<Proposal> {
+    is_id(id).then(|| read(dir, id, now_ms)).flatten()
+}
+
+fn ids(dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_string))
+        .filter(|stem| is_id(stem))
+        .collect()
+}
+
+/// Unexpired `Waiting` proposals, oldest first. Skips files that don't parse.
+pub fn waiting(dir: &Path, now_ms: i64) -> Vec<Proposal> {
+    let mut found: Vec<Proposal> = ids(dir)
+        .iter()
+        .filter_map(|id| read(dir, id, now_ms))
+        .filter(|p| p.status == Status::Waiting)
+        .collect();
+    found.sort_by_key(|p| p.at_ms);
+    found
+}
+
+/// Removes proposals older than `FORGET_AFTER_MS`, whatever their status.
+pub fn sweep(dir: &Path, now_ms: i64) {
+    for id in ids(dir) {
+        if read(dir, &id, now_ms).is_some_and(|p| now_ms - p.at_ms > FORGET_AFTER_MS) {
+            let _ = fs::remove_file(dir.join(file_name(&id)));
+        }
+    }
+}
+
+/// The engine id for a client's self-reported name, from a table of names
+/// that have been measured (research section 3: Claude Code 2.1.332). Any
+/// other name is `None`: the name is the client's own word, so it is never
+/// recorded as given.
+pub fn engine_of_client(name: &str) -> Option<&'static str> {
+    [("claude-code", "claude-code")].iter().find(|(n, _)| *n == name).map(|(_, id)| *id)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Filed {
+    pub id: String,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProposalState {
+    pub id: String,
+    /// `Status`'s tag.
+    pub state: String,
+    pub failure_code: Option<String>,
+    pub undoable: bool,
+}
+
+/// Saves `ask` as a new waiting proposal, unless five already wait.
+fn file(p: &ServerPlaces, ask: Ask, asked_by: Option<&str>, as_of_ms: i64, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    if waiting(&p.proposals, now_ms).len() >= MAX_WAITING {
+        return Err(Refusal::QueueFull);
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let proposal = Proposal { id: id.clone(), at_ms: now_ms, asked_by: asked_by.map(str::to_string), ask, status: Status::Waiting };
+    save(&p.proposals, &proposal).map_err(|_| Refusal::NotSaved)?;
+    Ok(Fresh { as_of_ms, result: Filed { id, expires_at_ms: now_ms + EXPIRES_AFTER_MS } })
+}
+
+pub fn propose_server(
+    p: &ServerPlaces,
+    engine_id: &str,
+    key: &str,
+    enabled: bool,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (conn, as_of_ms) = scanned(p)?;
+    let mut matches: Vec<_> =
+        context_for(&p.switch, engine_id, measure(&conn)).items.into_iter().filter(|i| public_key(&i.key) == key).collect();
+    let item = match matches.len() {
+        0 => return Err(Refusal::NotFound),
+        1 => matches.remove(0),
+        _ => return Err(Refusal::Ambiguous),
+    };
+    if item.read_only.is_some() {
+        return Err(Refusal::ReadOnly);
+    }
+    if (item.state == ItemState::On) == enabled {
+        return Err(Refusal::AlreadySo);
+    }
+    file(p, Ask::Server { engine_id: engine_id.to_string(), key: item.key, enabled }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn propose_skill(
+    p: &ServerPlaces,
+    asset_id: &str,
+    enabled: bool,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let rest = asset_id.strip_prefix("~/").ok_or(Refusal::NotFound)?;
+    if Path::new(rest).components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(Refusal::NotFound);
+    }
+    // The store's own spelling, one folder deep: the id `find_assets` gave.
+    let store = p.skills.store.strip_prefix(&p.home).map_err(|_| Refusal::NotFound)?;
+    let name = Path::new(rest).strip_prefix(store).ok().and_then(Path::to_str).filter(|n| is_store_name(n)).ok_or(Refusal::NotFound)?;
+    let found = switch_info_for(&p.skills, &p.home.join(rest));
+    let key = if !enabled {
+        let info = found.ok_or(Refusal::NotFound)?;
+        if info.read_only.is_some() {
+            return Err(Refusal::ReadOnly);
+        }
+        info.key
+    } else {
+        if found.is_some() {
+            return Err(Refusal::AlreadySo);
+        }
+        let kept = kept_for(&p.skills);
+        let mut matches = kept.skills.iter().filter(|k| k.name == name && !k.interrupted && !k.back_in_store);
+        match (matches.next(), matches.next()) {
+            (None, _) => return Err(Refusal::NotFound),
+            (Some(k), None) => k.key.clone(),
+            _ => return Err(Refusal::Ambiguous),
+        }
+    };
+    file(p, Ask::Skill { key, enabled }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn propose_undo(p: &ServerPlaces, proposal_id: &str, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let target = load(&p.proposals, proposal_id, now_ms).ok_or(Refusal::NotFound)?;
+    match (&target.ask, &target.status) {
+        (Ask::Undo { .. }, _) => return Err(Refusal::NotUndoable),
+        (_, Status::Applied { receipt_id: Some(_), .. }) => {}
+        _ => return Err(Refusal::NotUndoable),
+    }
+    file(p, Ask::Undo { of: target.id }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn get_proposal(p: &ServerPlaces, proposal_id: &str, now_ms: i64) -> Result<Fresh<ProposalState>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let found = load(&p.proposals, proposal_id, now_ms).ok_or(Refusal::NotFound)?;
+    let undoable = !matches!(found.ask, Ask::Undo { .. }) && matches!(found.status, Status::Applied { receipt_id: Some(_), .. });
+    let failure_code = if let Status::Failed { code } = &found.status { Some(code.clone()) } else { None };
+    let state = serde_json::to_value(&found.status).ok().and_then(|v| v["state"].as_str().map(str::to_string)).unwrap_or_default();
+    Ok(Fresh { as_of_ms, result: ProposalState { id: found.id, state, failure_code, undoable } })
+}

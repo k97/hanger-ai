@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import {
   ExclamationTriangleIcon,
@@ -38,6 +39,25 @@ import { linkStateCounts, matchesStateFilter, StateFilter } from "../utils/linkS
 import { categoryCountKey } from "../utils/globalAssetCount";
 import { captionClass } from "./typeRoles";
 import { issueSeverity, type ReviewIssue } from "../utils/reviewIssues";
+import Tooltip from "./Tooltip";
+import SwitchNotice from "./SwitchNotice";
+import { useProjectContexts } from "../hooks/useProjectContexts";
+import { busyKeyOf, useMcpSwitch } from "../hooks/useMcpSwitch";
+import type { ContextItem, EngineContext } from "../types/engineContext";
+import {
+  OFF_HERE,
+  TURN_OFF_HERE,
+  TURN_ON_HERE,
+  readOnlyLine,
+  stateLabel,
+  turnOffHereTooltip,
+  turnOnHereTooltip,
+} from "../utils/switchCopy";
+
+/** The row action: a text button in line 2's type, so the row keeps its
+ *  height beside the link state. */
+const hereBtnClass =
+  "text-small font-medium text-ink-1 underline-offset-2 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-default disabled:no-underline";
 
 interface RepoPaneProps {
   repoPath: string;
@@ -133,6 +153,18 @@ export default function RepoPane({
   const measuredWide = laneIsWide(paneWidth, laneArea);
   const laneWide = forceLane ? forceLane === "wide" : measuredWide;
   const selectedCategory = propSelectedCategory ?? internalCategory;
+
+  // "Turn off here" (Task 9 of docs/plans/2026-11-28-slice2-per-project-plan.md):
+  // this repository's engine contexts, read again after each scan, and a
+  // switch state of its own, apart from App's, whose replies replace that
+  // engine's entry. Its notice is a second SwitchNotice at the same spot as
+  // App's, so it can sit over App's, and its Undo takes back only this
+  // switch's receipt: a known limit until App hands this pane its switch.
+  const { contexts: projectContexts, record: recordProjectContext } = useProjectContexts(
+    repoPath,
+    scannedAt?.getTime()
+  );
+  const hereSwitch = useMcpSwitch({ onChanged: onRefresh });
   const sortField = propSortField ?? internalSortField;
   const sortDirection = propSortDirection ?? internalSortDirection;
 
@@ -529,6 +561,14 @@ export default function RepoPane({
   // currently zero.
   const isAllPending = isAllEmpty && loading;
 
+  // Whether the list itself draws: the last branch of the plane below.
+  const listDrawn = !(
+    isRepoPending ||
+    isRepoEmpty ||
+    (isCategoryEmpty && selectedCategory) ||
+    (selectedCategory === null && isAllEmpty && filterActive)
+  );
+
   // Visible rows post-filter for the foot line — a display subset, never the
   // asset total (which stays backend-owned).
   const visibleCount = sortedSkills.length + sortedTools.length + sortedRules.length + sortedSubagents.length;
@@ -541,14 +581,101 @@ export default function RepoPane({
   const toolsHeadFigure = assetCounts ? (assetCounts.byCategory.tool?.total ?? 0) : sortedTools.length;
   const rulesHeadFigure = assetCounts ? (assetCounts.byCategory.rule?.total ?? 0) : sortedRules.length;
   const subagentsHeadFigure = assetCounts ? (assetCounts.byCategory.subagent?.total ?? 0) : sortedSubagents.length;
+  // The machine-wide servers that reach this repository, one row per engine
+  // that has one (each switch is per engine), in the backend's order. They
+  // are declared in no file of the repository, so its own list has no row
+  // for them: the "Global MCP servers" group (docs/plans/2026-11-28-naming-round.md,
+  // "P2 addendum").
+  const projectTargets = (projectContexts ?? []).flatMap((ctx) => ctx.items.map((item) => ({ ctx, item })));
+  const globalTargets = projectTargets.filter((t) => t.item.tier === "global" || t.item.tier === "user");
+  const showGlobalTools = showTools && !filterActive && globalTargets.length > 0;
+
   // The groups the list draws, in the order it draws them, for GroupTicks.
   // Each condition is the one its group renders under below.
   const tickGroups: TickGroup[] = [];
   if (showSkills && sortedSkills.length > 0) tickGroups.push({ id: "group-skills", label: "Skills", count: skillsHeadFigure });
   if (showTools && sortedTools.length > 0) tickGroups.push({ id: "group-tools", label: "MCP servers", count: toolsHeadFigure });
+  if (showGlobalTools) tickGroups.push({ id: "group-global-tools", label: "Global MCP servers", count: null });
   if (showRules && sortedRules.length > 0) tickGroups.push({ id: "group-rules", label: "Rules", count: rulesHeadFigure });
   if (showSubagents && sortedSubagents.length > 0)
     tickGroups.push({ id: "group-subagents", label: "Subagents", count: subagentsHeadFigure });
+
+  /** Line 2's action for one engine's server: Turn off here, Off here and
+   *  Turn on here, or the state word with the reason a read-only one gives. */
+  const hereAction = (ctx: EngineContext, item: ContextItem) => {
+    const names = { engine: ctx.engine_name, server: item.name };
+    if (item.read_only !== null) {
+      const line = readOnlyLine(item.read_only, { ...names, file: item.config_path });
+      return (
+        <Tooltip label={line} placement="bottom">
+          <span tabIndex={0} aria-description={line} className="text-small text-ink-3 cursor-default">
+            {stateLabel(item.state)}
+          </span>
+        </Tooltip>
+      );
+    }
+    const on = item.state === "on";
+    const tip = on ? turnOffHereTooltip(names) : turnOnHereTooltip(names);
+    return (
+      <>
+        {!on && <span className="text-small text-ink-3">{OFF_HERE}</span>}
+        <Tooltip label={tip} placement="bottom">
+          <button
+            type="button"
+            aria-description={tip}
+            disabled={hereSwitch.busyKeys.has(busyKeyOf(ctx.engine_id, item.key))}
+            onClick={(e) => {
+              // The row opens the inspector; a switch is not a choice of subject.
+              e.stopPropagation();
+              void hereSwitch
+                .switchServer({
+                  engineId: ctx.engine_id,
+                  engineName: ctx.engine_name,
+                  key: item.key,
+                  serverName: item.name,
+                  file: item.config_path,
+                  enabled: !on,
+                  project: repoPath,
+                })
+                .then(recordProjectContext);
+            }}
+            className={hereBtnClass}
+          >
+            {on ? TURN_OFF_HERE : TURN_ON_HERE}
+          </button>
+        </Tooltip>
+      </>
+    );
+  };
+
+  /** A repository row's action: where a switchable item has its key (a
+   *  server declared in the repository that its engine switches here),
+   *  else none. */
+  const repoRowAction = (item: AssetItem) => {
+    const t = item.id ? projectTargets.find((x) => x.item.key === item.id && x.item.read_only === null) : undefined;
+    return t ? hereAction(t.ctx, t.item) : undefined;
+  };
+
+  // The Global MCP servers group's head and rows: in the list, or under the
+  // repository's own empty state when it has nothing of its own to list
+  // (track W's ruling, 2026-11-28), so a machine-wide server always has its row.
+  const globalGroup = (
+    <>
+      <GroupHead id="group-global-tools" label="Global MCP servers" figure={null} className="mt-2.5 first:mt-0" />
+      <div className="flex flex-col gap-px">
+        {globalTargets.map(({ ctx, item }) => (
+          <ListRow
+            key={`global-${ctx.engine_id}-${item.key}`}
+            kind="server"
+            name={item.name}
+            detail={ctx.engine_name}
+            action={hereAction(ctx, item)}
+            reach={null}
+          />
+        ))}
+      </div>
+    </>
+  );
 
   // One row of the list, drawn by Global's ListRow. A repository has no
   // backend annotation, so there are no engine marks; line 2 is the Engine
@@ -564,6 +691,7 @@ export default function RepoPane({
         detail={repoRowDetail(item)}
         figure={figure.text}
         figureTone={figure.tone}
+        action={kind === "server" ? repoRowAction(item) : undefined}
         reach={null}
         muted={item.parseStatus === "failed"}
         selected={Boolean(rowIsSelected(item))}
@@ -847,6 +975,22 @@ export default function RepoPane({
               </MessageScroller.Item>
             )}
 
+            {/* Global MCP servers: the machine-wide servers this repository
+                reaches, each with its switch for here. No figure: the
+                backend gives no total for it, and the webview doesn't
+                count. Hidden under a link-state filter, which these rows
+                carry no state for. */}
+            {showGlobalTools && (
+              <MessageScroller.Item
+                key="group-global-tools"
+                messageId="group-global-tools"
+                role="listitem"
+                className="mt-2.5 first:mt-0"
+              >
+              {globalGroup}
+              </MessageScroller.Item>
+            )}
+
             {/* Rules Group */}
             {showRules && sortedRules.length > 0 && (
               <MessageScroller.Item
@@ -900,6 +1044,28 @@ export default function RepoPane({
           </MessageScroller.Provider>
 
         </>
+      )}
+
+      {/* Every branch above but the list is an empty or pending plane about
+          the repository's own files, still true while machine-wide servers
+          reach it; those draw here, below the plane (track W, 2026-11-28). */}
+      {showGlobalTools && !listDrawn && (
+        <div className={`px-[18px] pb-1.5 shrink-0 max-h-[45%] overflow-y-auto ${laneBoxClass(dockedCardShown)}`}>
+          <div className={laneClass(laneWide)}>{globalGroup}</div>
+        </div>
+      )}
+
+      {/* This pane's own switch notice, on the body as App's is outside
+          <main>, so expanding the inspector doesn't hide it. */}
+      {createPortal(
+        <SwitchNotice
+          notice={hereSwitch.notice}
+          onUndo={() => {
+            void hereSwitch.undo().then(recordProjectContext);
+          }}
+          onDismiss={hereSwitch.dismiss}
+        />,
+        document.body
       )}
 
       {/* Foot line. Unconditional: scan progress needs a home in the empty

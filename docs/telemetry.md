@@ -186,6 +186,10 @@ replaces either is an open TODO.
   usage consent opts out of capture; unlike GA4's `telemetry_client_id`, the
   id is not deleted.
 
+## Other outbound requests
+
+Hanger asks `registry.npmjs.org` for each installed engine CLI's newest published version: one GET to the package's dist-tags, once a day per CLI that has an npm package (Antigravity has none), and again whenever the user presses Refresh with update checks on. It sends reqwest's default headers and nothing about the machine, though the registry sees the IP address as any web request shows it. It is not telemetry and does not follow the usage-consent setting; the `engine_update_checks` preference set to `"off"` stops it. `docs/ipc.md` → `get_engine_status` has the details.
+
 ## 3. Consent Revocation Event Ordering
 
 To ensure compliance, revoking usage consent follows a strict transactional sequence:

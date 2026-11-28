@@ -99,8 +99,13 @@ import type { EngineContext, KeptOff } from "./types/engineContext";
 import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
 import { paletteActionLabel } from "./utils/switchCopy";
-import { declaredNamed, switchRequestFor, switchableNamed } from "./utils/switchTargets";
-import { useMcpSwitch } from "./hooks/useMcpSwitch";
+import { declaredNamed, proposalPlace, switchRequestFor, switchableNamed } from "./utils/switchTargets";
+import { useMcpProposals } from "./hooks/useMcpProposals";
+import ProposalPill from "./components/ProposalPill";
+import ProposalBand from "./components/ProposalBand";
+import { APPROVE, DECLINE, REVIEW } from "./utils/proposalCopy";
+import type { Preview } from "./types/mcpProposals";
+import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { useGhSkills } from "./hooks/useGhSkills";
 import GhSkillFinder, { ghHitKey } from "./components/GhSkillFinder";
 import GhSkillPreview from "./components/GhSkillPreview";
@@ -109,6 +114,8 @@ import type { GhSearchHit } from "./types/vendorCli";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
+import type { EngineStatusReply } from "./types/engineStatus";
+import { UPDATE_CHECKS_DESCRIPTION, UPDATE_CHECKS_LABEL } from "./utils/overviewCopy";
 import EditorPicker, { type DetectedEditor } from "./components/EditorPicker";
 import EditorSetting from "./components/EditorSetting";
 import DisclosureBanner from "./components/DisclosureBanner";
@@ -838,6 +845,7 @@ export default function App() {
             await refreshKeptOff();
             await refreshKeptSkills();
             await refreshEngineContexts();
+            await refreshEngineStatus();
           })(),
           refreshSkillBudgets(),
         ]);
@@ -877,6 +885,10 @@ export default function App() {
     // a docked card list its engines during the scan's initial stages.
     void refreshEngineContexts(true);
     void refreshSkillBudgets();
+    void refreshEngineStatus();
+    invoke<string | null>("get_preference", { key: "engine_update_checks" })
+      .then((v) => setUpdateChecksOn(v !== "off"))
+      .catch(() => {});
     try {
       invoke<{ id: string; name: string }[]>("get_detected_engines")
         .then((engines) => setDetectedEngines(Array.isArray(engines) ? engines : []))
@@ -1097,6 +1109,40 @@ export default function App() {
       // The budgets stay as they were.
     }
   };
+  // Every engine CLI's version, sign-in and settings files, read on the same
+  // cadence as the contexts (the launch check lands after the mount read, so
+  // the scan's end carries it to the card). Only the card's Refresh forces
+  // the registry check. A read that fails keeps what was there.
+  const [engineStatus, setEngineStatus] = useState<EngineStatusReply | null>(null);
+  const [engineStatusRefreshing, setEngineStatusRefreshing] = useState(false);
+  // Only the latest call's reply lands, so a slow plain read cannot overwrite
+  // a Refresh that began after it.
+  const statusRequest = useRef(0);
+  const refreshEngineStatus = async (forceCheck = false) => {
+    const mine = ++statusRequest.current;
+    try {
+      const reply = await invoke<EngineStatusReply>("get_engine_status", { forceCheck });
+      if (mine === statusRequest.current && reply && Array.isArray(reply.engines)) setEngineStatus(reply);
+    } catch {
+      // The status stays as it was.
+    }
+  };
+  const forceEngineStatus = async () => {
+    setEngineStatusRefreshing(true);
+    try {
+      await refreshEngineStatus(true);
+    } finally {
+      setEngineStatusRefreshing(false);
+    }
+  };
+  // `"off"` stops the daily npm request; anything else, including no row, is on.
+  const [updateChecksOn, setUpdateChecksOn] = useState(true);
+  const chooseUpdateChecks = (on: boolean) => {
+    setUpdateChecksOn(on);
+    invoke("set_preference", { key: "engine_update_checks", value: on ? "on" : "off" })
+      .then(() => refreshEngineStatus())
+      .catch(() => {});
+  };
   const recordContext = (ctx: EngineContext | null) => {
     if (!ctx) return;
     setEngineContexts((prev) =>
@@ -1106,7 +1152,8 @@ export default function App() {
     );
   };
 
-  // The one switch state. A switch or an Undo that changed a file rescans,
+  // App's switch state; the repository view runs its own for "Turn off
+  // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
   // as unlink and deploy do, so the MCP servers list and its counts stay
   // true. A skill switch rescans the same way, and that rescan rebuilds ⌘K's
   // search index from what it finds, so a skill switched off stops turning
@@ -1146,6 +1193,15 @@ export default function App() {
     if (mcpSwitch.notice) ghSkills.dismiss();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mcpSwitch.notice]);
+  // What engines have asked Hanger to change through its MCP server and
+  // nobody has decided (P1 Task 6), polled while the window is visible. A
+  // decision goes through the one switch state, then asks again at once so
+  // the decided proposal leaves the band without waiting for the next poll.
+  const { pending: waitingProposals, refresh: refreshProposals } = useMcpProposals();
+  const decideProposal = (p: Preview, approve: boolean) => {
+    void mcpSwitch.decideProposal(p, approve).then(refreshProposals);
+  };
+  const proposalBusy = (id: string) => mcpSwitch.busyKeys.has(busyKeyOf("proposals", id));
 
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
@@ -1224,6 +1280,19 @@ export default function App() {
   const selectedKeptSkill = selectedKeptKey
     ? keptSkills?.skills.find((s) => s.key === selectedKeptKey) ?? null
     : null;
+  // Where Review put the approval band (Gate G3): at the top of the
+  // inspector while it still shows the subject Review opened (a kept key, a
+  // registration key, or a skill's path), or under the waiting pill when the
+  // inventory didn't hold the item. Forgotten once nothing waits.
+  const [proposalBandAt, setProposalBandAt] = useState<{ at: "notice" } | { at: "inspector"; subject: string } | null>(null);
+  const waitingCount = waitingProposals?.count ?? 0;
+  useEffect(() => {
+    if (waitingCount === 0) setProposalBandAt(null);
+  }, [waitingCount]);
+  const inspectorSubject = selectedKeptKey ?? (selectedAsset ? selectedAsset.id ?? selectedAsset.path : null);
+  const bandInInspector =
+    waitingCount > 0 && proposalBandAt?.at === "inspector" && proposalBandAt.subject === inspectorSubject;
+  const bandInNotice = waitingCount > 0 && proposalBandAt?.at === "notice";
   // What AssetDetail actually read, reported back once its body loads — a
   // skill's own path is the folder holding it, so the cap's Open in
   // editor / Copy path / Reveal act on this when it is known, and on the
@@ -1563,7 +1632,19 @@ export default function App() {
    *  click would. A tool hit opens its server; the detail lists the tools. */
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
-    const target = hit.place === "global" ? "profile" : hit.place;
+    const target = landAsPick(hit.place);
+    if (hit.kind === "server" || hit.kind === "mcp_tool") {
+      handleSelectAsset({ id: hit.id, name: hit.server ?? hit.name, category: "Tools", path: hit.path }, target, "search");
+      return;
+    }
+    const category = hit.kind === "skill" ? "Skills" : hit.kind === "rule" ? "Rules" : "Subagents";
+    handleSelectAsset({ name: hit.name, category, path: hit.path }, target, "search");
+  };
+
+  /** Where a palette pick lands, and Review too: the screen a hit's place
+   *  names ("global" is Global), from any screen. Returns that screen. */
+  const landAsPick = (place: string): string => {
+    const target = place === "global" ? "profile" : place;
     if (target !== selectedSidebarItem) {
       handleSelectSidebarItem(target);
       invoke("set_preference", { key: "selected_sidebar_item", value: target }).catch(() => {});
@@ -1573,12 +1654,41 @@ export default function App() {
     // this same screen — the nonce ticks ahead of the selection so Flyout's
     // reset effect fires whether or not the picked asset itself changes.
     setLandingNonce((n) => n + 1);
-    if (hit.kind === "server" || hit.kind === "mcp_tool") {
-      handleSelectAsset({ id: hit.id, name: hit.server ?? hit.name, category: "Tools", path: hit.path }, target, "search");
+    return target;
+  };
+
+  /** Review on the waiting pill and in ⌘K (Gate G3): the oldest proposal's
+   *  item in its own inspector, by the palette's route (`landAsPick`, origin
+   *  "search"), with the band at the top. A kept item is on Global. The band
+   *  goes under the pill instead when the inventory doesn't hold the item. */
+  const reviewProposals = () => {
+    const oldest = waitingProposals?.proposals[0];
+    if (!oldest) return;
+    const place = proposalPlace(oldest, {
+      contexts: listedContexts,
+      tools: inventory?.tools ?? [],
+      skills: inventory?.skills ?? [],
+      keptSkills: keptSkills?.skills ?? [],
+    });
+    if (!place) {
+      setProposalBandAt({ at: "notice" });
       return;
     }
-    const category = hit.kind === "skill" ? "Skills" : hit.kind === "rule" ? "Rules" : "Subagents";
-    handleSelectAsset({ name: hit.name, category, path: hit.path }, target, "search");
+    if (place.kind === "kept") {
+      landAsPick("global");
+      setSelectionOrigin("search");
+      selectKept(place.key);
+      setProposalBandAt({ at: "inspector", subject: place.key });
+      return;
+    }
+    const target = landAsPick(place.place);
+    if (place.kind === "tool") {
+      handleSelectAsset({ id: place.key, name: place.name, category: "Tools", path: place.path }, target, "search");
+      setProposalBandAt({ at: "inspector", subject: place.key });
+    } else {
+      handleSelectAsset({ name: place.name, category: "Skills", path: place.path }, target, "search");
+      setProposalBandAt({ at: "inspector", subject: place.path });
+    }
   };
 
   /** Home, by ruling (Karthik, 2026-08-15): the hanger mark, the rail's
@@ -1776,7 +1886,7 @@ export default function App() {
 
   // One derivation feeds the rail badge, the review filter list and the pane,
   // so the three can never disagree about what needs a decision.
-  const review = deriveReviewIssues(inventory);
+  const review = deriveReviewIssues(inventory, engineStatus?.engines);
   /* The repository RepoPane is showing, bound once: it keys both the pane's
      own root and the issues filtered to it (`placeKey`, reviewIssues.ts). */
   const repoPaneRoot = selectedSidebarItem.split(":")[0];
@@ -2306,6 +2416,10 @@ export default function App() {
               skillBudgets={skillBudgets}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
+              engineStatus={engineStatus}
+              onRefreshEngineStatus={forceEngineStatus}
+              engineStatusRefreshing={engineStatusRefreshing}
+              onOpenSettingsFile={(path) => void openInChosenEditor(path, path)}
               engines={engineRows}
               selectedEngine={selectedEngine}
               onSelectEngine={selectEngine}
@@ -2536,6 +2650,17 @@ export default function App() {
             />
           </div>
           <div className="flex-1 min-h-0 flex flex-col">
+            {bandInInspector && waitingProposals && (
+              <div className="shrink-0 max-h-[50%] overflow-y-auto scroll-thin mx-[12px] mt-3.5">
+                <ProposalBand
+                  proposals={waitingProposals.proposals}
+                  onDecide={decideProposal}
+                  isBusy={proposalBusy}
+                  approveLabel={APPROVE}
+                  declineLabel={DECLINE}
+                />
+              </div>
+            )}
             {selectedSidebarItem === "review" ? (
               <ReviewInspector
                 issue={selectedIssue}
@@ -2627,6 +2752,13 @@ export default function App() {
         onClose={() => setSearchOpen(false)}
         onPick={openSearchHit}
         actionsFor={paletteActions}
+        reviewWaiting={{
+          count: waitingCount,
+          onRun: () => {
+            setSearchOpen(false);
+            reviewProposals();
+          },
+        }}
       />
 
       {pickerFor && (
@@ -2829,6 +2961,28 @@ export default function App() {
               />
 
               <div className="border-t border-line pt-4 mt-2 flex flex-col gap-3">
+                <span className="text-micro font-medium tracking-[.06em] text-ink-3 font-flex">{UPDATE_CHECKS_LABEL}</span>
+                <div className="flex gap-1.5" role="group" aria-label={UPDATE_CHECKS_LABEL}>
+                  {([true, false] as const).map((on) => (
+                    <button
+                      key={String(on)}
+                      type="button"
+                      aria-pressed={updateChecksOn === on}
+                      onClick={() => chooseUpdateChecks(on)}
+                      className={
+                        updateChecksOn === on
+                          ? "h-[30px] px-3 rounded-pill border border-transparent bg-tint text-tint-ink font-medium text-small font-flex cursor-pointer transition-colors duration-nav ease-spring inline-flex items-center justify-center gap-1.5"
+                          : "h-[30px] px-3 rounded-pill border border-line-2 text-ink-2 text-small font-flex cursor-pointer transition-colors duration-nav ease-spring hover:bg-plane-2 inline-flex items-center justify-center gap-1.5"
+                      }
+                    >
+                      {on ? "On" : "Off"}
+                    </button>
+                  ))}
+                </div>
+                <p className={captionClass}>{UPDATE_CHECKS_DESCRIPTION}</p>
+              </div>
+
+              <div className="border-t border-line pt-4 mt-2 flex flex-col gap-3">
                 <span className="text-micro font-medium uppercase tracking-[.06em] text-ink-3 font-flex">
                   Telemetry & Analytics Consent
                 </span>
@@ -2878,6 +3032,22 @@ export default function App() {
           else if (g.kind === "done" && g.receiptId) void ghSkills.undo(g.receiptId);
         }}
         onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
+        waiting={
+          <>
+            <ProposalPill pending={waitingProposals} onReview={reviewProposals} reviewLabel={REVIEW} />
+            {bandInNotice && waitingProposals && (
+              <div className="pointer-events-auto w-full max-w-xl max-h-[50vh] overflow-y-auto scroll-thin p-2 bg-page border border-line rounded-plane shadow-overlay">
+                <ProposalBand
+                  proposals={waitingProposals.proposals}
+                  onDecide={decideProposal}
+                  isBusy={proposalBusy}
+                  approveLabel={APPROVE}
+                  declineLabel={DECLINE}
+                />
+              </div>
+            )}
+          </>
+        }
       />
     </div>
     </SelectionOriginContext.Provider>

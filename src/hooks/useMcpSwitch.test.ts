@@ -109,6 +109,46 @@ describe("useMcpSwitch", () => {
     expect(result.current.busyKeys.size).toBe(0);
   });
 
+  it("a project switch sends project, says in this repository, and its Undo sends project too", async () => {
+    invoke.mockResolvedValueOnce(done("file:r1"));
+    const { result } = setup();
+    await act(async () => {
+      await result.current.switchServer({ ...ALPHA_OFF, project: "/r" });
+    });
+    expect(invoke).toHaveBeenLastCalledWith("set_mcp_server_enabled", {
+      engineId: "codex",
+      key: "/Users/demo/.codex/config.toml:alpha",
+      enabled: false,
+      project: "/r",
+    });
+    expect(result.current.notice).toMatchObject({ line: "alpha is off for Codex in this repository." });
+
+    invoke.mockResolvedValueOnce(done("file:r2"));
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(invoke).toHaveBeenLastCalledWith("undo_mcp_switch", {
+      engineId: "codex",
+      receiptId: "file:r1",
+      project: "/r",
+    });
+    expect(result.current.notice).toMatchObject({ line: "alpha is back on for Codex in this repository." });
+  });
+
+  it("without a project, neither call has a project key", async () => {
+    invoke.mockResolvedValueOnce(done("file:r1"));
+    const { result } = setup();
+    await act(async () => {
+      await result.current.switchServer(ALPHA_OFF);
+    });
+    invoke.mockResolvedValueOnce(done("file:r2"));
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(Object.keys(invoke.mock.calls[0][1] as object).sort()).toEqual(["enabled", "engineId", "key"]);
+    expect(Object.keys(invoke.mock.calls[1][1] as object).sort()).toEqual(["engineId", "receiptId"]);
+  });
+
   it("switching on says so", async () => {
     invoke.mockResolvedValueOnce(done("file:r1"));
     const { result } = setup();

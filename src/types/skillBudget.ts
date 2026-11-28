@@ -1,4 +1,4 @@
-/** `get_skill_budgets` (docs/ipc.md entry 31): Claude Code's skill-listing
+/** `get_skill_budgets` (docs/ipc.md entry 44): Claude Code's skill-listing
  *  budget. A null `estimated_tokens` always comes with `at_most` and
  *  `over_cap` false. */
 export interface SkillBudget {

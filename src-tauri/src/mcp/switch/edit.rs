@@ -75,6 +75,11 @@
 //! `struct.InlineTable.html`, `struct.Decor.html`, `fn.value.html`,
 //! `struct.TomlError.html`.
 
+/// The per-repository overrides Hanger writes: Codex's `enabled = false` stub and
+/// Gemini CLI's `mcp.excluded` list. Both reuse this module's private helpers.
+pub mod codex_project;
+pub mod gemini_project;
+
 use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use jsonc_parser::ParseOptions;
 use toml_edit::{DocumentMut, InlineTable, Item, TableLike, Value};
