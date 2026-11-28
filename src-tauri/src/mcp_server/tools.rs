@@ -134,7 +134,7 @@ fn public_path(value: &str) -> String {
 /// fit to leave: the path through `public_path`, the server name after the
 /// first `:` (the split `annotations.rs` makes) through `public_name`.
 // shortcut: two names in one config sharing their first 127 characters share one id, and `reach` answers for the first; disambiguate if a real config ever does that.
-pub(crate) fn public_key(value: &str) -> String {
+pub fn public_key(value: &str) -> String {
     match value.split_once(':') {
         Some((path, name)) if path.starts_with('/') => {
             RegistrationKey::new(&public_path(path), &public_name(name)).as_str().to_string()

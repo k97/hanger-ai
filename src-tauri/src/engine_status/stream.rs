@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::pin::pin;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,16 +38,30 @@ pub enum Ended {
 pub struct CancelToken {
     tx: Arc<watch::Sender<bool>>,
     rx: watch::Receiver<bool>,
+    /// The running child's process group id, 0 while there is none. Set by
+    /// `run_streaming` after the spawn and cleared when it returns.
+    pgid: Arc<AtomicI32>,
 }
 
 impl CancelToken {
     pub fn new() -> Self {
         let (tx, rx) = watch::channel(false);
-        Self { tx: Arc::new(tx), rx }
+        Self { tx: Arc::new(tx), rx, pgid: Arc::new(AtomicI32::new(0)) }
     }
 
     pub fn cancel(&self) {
         let _ = self.tx.send(true);
+    }
+
+    /// SIGKILL to the live child's group, inline: for an exit that runs no
+    /// destructor, where cancelling would never be acted on. Never signals a
+    /// group id of 1 or less (0, 1 and -1 would reach far more than the child).
+    /// `true` when a signal was sent. The id is cleared when `run_streaming`
+    /// returns, after its own final kill, so a reaped leader's id is not reused here.
+    pub fn kill_group(&self) -> bool {
+        let pgid = self.pgid.load(Ordering::SeqCst);
+        // SAFETY: a negative pid addresses the group; ESRCH when empty is fine.
+        pgid > 1 && unsafe { libc::kill(-pgid, libc::SIGKILL) } == 0
     }
 
     async fn cancelled(&mut self) {
@@ -64,7 +79,7 @@ impl Default for CancelToken {
 /// Signals the child's whole process group, and does so once more on drop: a
 /// run dropped mid-way (an app exit) leaves no group member behind. The child
 /// is its own group leader, so the group id is its pid.
-struct Group(Option<i32>);
+struct Group(Option<i32>, Arc<AtomicI32>);
 
 impl Group {
     fn signal(&self, sig: i32) {
@@ -78,6 +93,7 @@ impl Group {
 impl Drop for Group {
     fn drop(&mut self) {
         self.signal(libc::SIGKILL);
+        self.1.store(0, Ordering::SeqCst);
     }
 }
 
@@ -122,7 +138,8 @@ pub async fn run_streaming(
     else {
         return Ended::NotStarted;
     };
-    let group = Group(child.id().map(|p| p as i32));
+    let group = Group(child.id().map(|p| p as i32), cancel.pgid.clone());
+    cancel.pgid.store(group.0.unwrap_or(0), Ordering::SeqCst);
 
     let input = child.stdin.take();
     let Some(output) = child.stdout.take() else {

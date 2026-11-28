@@ -22,6 +22,7 @@ use tauri_app_lib::agent::run::{
 use tauri_app_lib::engine_status::stream::{run_streaming, CancelToken};
 use tauri_app_lib::domain::RegistrationKey;
 use tauri_app_lib::mcp_server::agent::{filed_path, scope_path};
+use tauri_app_lib::mcp_server::tools::public_key;
 use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at, ServerPlaces};
 use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 
@@ -56,7 +57,7 @@ echo "$@" > "$LOG/argv"
 env > "$LOG/env"
 pwd > "$LOG/pwd"
 ls -A > "$LOG/cwdlist"
-cat > /dev/null
+cat > "$LOG/stdin"
 {body}"#,
             log = log.display()
         ),
@@ -91,7 +92,10 @@ fn bench(o: Opts) -> Bench {
     }
     fake_claude(&base.join("bin/claude"), &log, o.version, &o.body);
     let shell = base.join("fakeshell");
-    script(&shell, &format!("echo ran >> '{}/shell'\nprintf '__HANGER_KEY_START__%s__HANGER_KEY_END__' '{}'", log.display(), o.shell_key.unwrap_or("")));
+    // The real key script runs, as a login shell would run it, over an environment that has the key
+    // or not; what it printed is kept so a test can see what crossed the pipe.
+    let export = o.shell_key.map(|k| format!("ANTHROPIC_API_KEY='{k}'\nexport ANTHROPIC_API_KEY\n")).unwrap_or_default();
+    script(&shell, &format!("echo ran >> '{log}/shell'\n{export}eval \"$4\" | tee -a '{log}/shout'", log = log.display()));
     let cfg = RunConfig {
         places,
         app_exe: PathBuf::from("/Applications/Hanger AI.app/Contents/MacOS/tauri-app"),
@@ -580,4 +584,94 @@ async fn a_capped_run_with_a_valid_answer_sends_no_answered() {
         assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })), "{sub}");
         assert_eq!(record.outcome, Some(want), "{sub}");
     }
+}
+
+/// Gone or a zombie: with the runtime frozen nothing reaps the killed child.
+fn dead(pid: i32) -> bool {
+    let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    stat.trim().is_empty() || stat.trim().starts_with('Z')
+}
+
+/// A real quit ends the process with `std::process::exit`: no destructor and no
+/// task runs again. So the runtime that owns the run is frozen here, and the
+/// kill must work from another thread without it.
+#[test]
+fn killing_the_live_group_ends_the_child_and_its_grandchild_with_the_run_task_frozen() {
+    let b = bench(Opts { body: "sleep 300 &\necho $! > \"$LOG/gc\"\necho $$ > \"$LOG/pid\"\nwait".into(), ..Opts::default() });
+    let (log, runs) = (b.log.clone(), Runs::default());
+    let (up_tx, up_rx) = std::sync::mpsc::channel();
+    let thread_runs = runs.clone();
+    let worker = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q").await.ok().unwrap();
+            let task = tokio::spawn(prepared.run(|_| {}));
+            let gc = b.log.join("gc");
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                if !read(&gc).trim().is_empty() && !read(b.log.join("pid")).trim().is_empty() {
+                    break;
+                }
+            }
+            up_tx.send(()).unwrap();
+            // The runtime's only thread is held: nothing in it can run, as after `process::exit`.
+            std::thread::sleep(Duration::from_secs(4));
+            let _ = task.await;
+        });
+    });
+    up_rx.recv_timeout(Duration::from_secs(20)).expect("the fake never started");
+    let (pid, gc): (i32, i32) = (read(log.join("pid")).trim().parse().unwrap(), read(log.join("gc")).trim().parse().unwrap());
+    assert!(!dead(pid) && !dead(gc));
+    assert!(runs.kill_live_group());
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline && !(dead(pid) && dead(gc)) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(dead(pid), "the child outlived the kill");
+    assert!(dead(gc), "the grandchild outlived the kill");
+    worker.join().unwrap();
+}
+
+#[test]
+fn killing_with_no_live_run_signals_nothing() {
+    assert!(!Runs::default().kill_live_group());
+}
+
+#[tokio::test]
+async fn readiness_asks_whether_a_key_is_set_and_never_for_its_value() {
+    let b = bench(Opts::default());
+    let r = readiness(&b.cfg, &Runs::default()).await;
+    assert_eq!(r.key, KeySource::Shell);
+    let printed = read(b.log.join("shout"));
+    assert!(printed.contains("__HANGER_KEY_PRESENT__"), "{printed}");
+    assert!(!printed.contains(KEY), "readiness made the shell print the key");
+    let none = bench(Opts { shell_key: None, ..Opts::default() });
+    assert_eq!(readiness(&none.cfg, &Runs::default()).await.key, KeySource::None);
+}
+
+#[tokio::test]
+async fn the_question_follows_one_line_naming_the_machine() {
+    let b = bench(Opts::default());
+    let question = "what reaches claude?";
+    let (_, record, _) = go(&b, &Runs::default(), question).await.unwrap();
+    let stdin = read(b.log.join("stdin"));
+    assert!(stdin.starts_with("This question is about the whole machine.\n"), "{stdin}");
+    assert!(stdin.ends_with(&format!("\n\n{question}")), "{stdin}");
+    assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())), "the hash is of the question alone");
+}
+
+#[tokio::test]
+async fn an_asset_question_names_the_asset_by_its_public_id_and_no_home_path() {
+    let (tmp, places, shared, _, _) = engine_fixture();
+    let mut b = bench(Opts::default());
+    PreferencesStore::new(&places.db_path).unwrap().set_preference("agent_engine", "claude-code").unwrap();
+    b.cfg.places = places;
+    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?").await.ok().unwrap();
+    prepared.run(|_| {}).await;
+    let stdin = read(b.log.join("stdin"));
+    assert!(stdin.starts_with("This question is about "), "{stdin}");
+    assert!(stdin.contains(&public_key(&shared)), "{stdin}");
+    let home = fs::canonicalize(tmp.path()).unwrap();
+    assert!(!stdin.contains(home.to_str().unwrap()) && !stdin.contains(&shared), "a raw path reached the model: {stdin}");
 }

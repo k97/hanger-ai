@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use tauri_app_lib::agent::key::{key_from_shell, spawn_auth, KeySource};
+use tauri_app_lib::agent::key::{key_from_shell, key_source_in_shell, spawn_auth, KeySource};
 
 const QUICK: Duration = Duration::from_secs(5);
 
@@ -191,4 +191,30 @@ async fn output_after_the_end_marker_is_ignored() {
         "printf '__HANGER_KEY_START__sk-ant-test-0000__HANGER_KEY_END__\\nlogout noise'",
     );
     assert_eq!(key_from_shell(&shell, QUICK).await.as_deref(), Some("sk-ant-test-0000"));
+}
+
+#[tokio::test]
+async fn the_presence_script_prints_a_marker_and_never_the_value() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("out");
+    let shell = script(
+        tmp.path(),
+        "fakeshell",
+        &format!("ANTHROPIC_API_KEY=sk-ant-test-0000\nexport ANTHROPIC_API_KEY\neval \"$4\" | tee '{}'", out.display()),
+    );
+    assert_eq!(key_source_in_shell(&shell, QUICK).await, KeySource::Shell);
+    let printed = std::fs::read_to_string(&out).unwrap();
+    assert_eq!(printed, "__HANGER_KEY_PRESENT__");
+    assert!(!printed.contains("sk-ant"));
+}
+
+#[tokio::test]
+async fn an_unset_or_empty_key_is_not_present() {
+    let tmp = tempfile::tempdir().unwrap();
+    let unset = script(tmp.path(), "unset", "eval \"$4\"");
+    assert_eq!(key_source_in_shell(&unset, QUICK).await, KeySource::None);
+    let empty = script(tmp.path(), "empty", "ANTHROPIC_API_KEY=\nexport ANTHROPIC_API_KEY\neval \"$4\"");
+    assert_eq!(key_source_in_shell(&empty, QUICK).await, KeySource::None);
+    let hang = script(tmp.path(), "hang", "exec /bin/sleep 30");
+    assert_eq!(key_source_in_shell(&hang, Duration::from_secs(1)).await, KeySource::None);
 }

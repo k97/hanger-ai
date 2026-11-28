@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use super::answer::validate;
+use super::answer::validate_in;
 use super::claude::{claude_argv, parse_line, write_mcp_config, AgentEvent, Outcome, ParseState};
-use super::key::{spawn_auth, KeySource, SpawnAuth};
+use super::key::{key_source_in_shell, spawn_auth, KeySource, SpawnAuth};
 use crate::annotations::asset_annotations_on;
 use crate::engine_status::auth::{auth_text, parse_auth, AuthState};
 use crate::engine_status::clis::cli_for;
@@ -58,6 +58,16 @@ pub enum Subject {
     Machine,
     Engine { engine_id: String },
     Asset { asset_id: String },
+}
+
+/// The one line that tells the model what the run is about, by the names the
+/// server's tools use (`public_key`, `public_name`), never a raw home path.
+fn subject_line(subject: &Subject) -> String {
+    match subject {
+        Subject::Machine => "This question is about the whole machine.".into(),
+        Subject::Engine { engine_id } => format!("This question is about the engine {}.", tools::public_name(engine_id)),
+        Subject::Asset { asset_id } => format!("This question is about {}.", tools::public_key(asset_id)),
+    }
 }
 
 /// The scope file's content. Its ids are real store keys (an asset's path, a
@@ -159,6 +169,13 @@ impl Runs {
         locked(&self.0).is_some()
     }
 
+    /// SIGKILL to the live run's process group, for an app exit: tao ends the
+    /// process with `std::process::exit`, which runs no destructor, so the
+    /// group's own drop never fires. `true` when a signal was sent.
+    pub fn kill_live_group(&self) -> bool {
+        locked(&self.0).as_ref().is_some_and(|(_, token)| token.kill_group())
+    }
+
     /// Whether `run_id` was the live run. The child's group is interrupted; waiting proposals stay queued (Decision 6).
     pub fn cancel(&self, run_id: &str) -> bool {
         match &*locked(&self.0) {
@@ -231,10 +248,11 @@ pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> AgentReadiness {
     out.engine_id = Some(engine.clone());
     let Some(bin) = cli_for(&engine).and_then(|c| resolve_in(c.bin, &cfg.path_env)) else { return out };
     out.installed = true;
-    let (version, subscription, (key, _)) = tokio::join!(
+    // Presence only: a readiness check holds no key, so a poll leaves none in memory.
+    let (version, subscription, key) = tokio::join!(
         version_of(&bin, &cfg.path_env),
         subscription_of(&engine, &bin, &cfg.path_env),
-        spawn_auth(&cfg.shell, COMMAND_TIMEOUT)
+        key_source_in_shell(&cfg.shell, COMMAND_TIMEOUT)
     );
     out.version_ok = meets_minimum(version.as_deref());
     out.version = version;
@@ -263,7 +281,9 @@ pub struct Prepared {
     program: PathBuf,
     argv: Vec<String>,
     envs: Vec<(String, String)>,
+    /// What goes on stdin: the subject line, then the question.
     question: String,
+    places: ServerPlaces,
     cancel: CancelToken,
     timeout: Duration,
     scope: Scope,
@@ -318,6 +338,7 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
     let slot = runs.claim(&run_id, &cancel).ok_or("busy")?;
     // Before the key shell: a subject that cannot run must not start one.
     let scope = scope_for(&subject, &cfg.places)?;
+    let line = subject_line(&subject);
     let (key_source, auth) = spawn_auth(&cfg.shell, COMMAND_TIMEOUT).await;
     let auth = auth.ok_or("no_key")?;
 
@@ -356,7 +377,8 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         program,
         argv,
         envs,
-        question: question.to_string(),
+        question: format!("{line}\n\n{question}"),
+        places: cfg.places.clone(),
         cancel,
         timeout: cfg.timeout,
         scope,
@@ -411,7 +433,7 @@ impl Prepared {
     /// stdin and nowhere else; the child is stopped when its result arrives or
     /// when it calls a tool Hanger did not offer.
     pub async fn run(self, mut sink: impl FnMut(AgentEvent)) -> RunRecord {
-        let Prepared { run_id, dir, filed, mut record, program, argv, envs, question, cancel, timeout, scope, _slot } = self;
+        let Prepared { run_id, dir, filed, mut record, program, argv, envs, question, places, cancel, timeout, scope, _slot } = self;
         sink(AgentEvent::Started { run_id });
         let (tx, mut rx) = mpsc::unbounded_channel();
         let (mut state, mut parsed, mut sent) = (ParseState::default(), false, Vec::new());
@@ -456,7 +478,13 @@ impl Prepared {
         // An answer that fails the schema is not shown; the run has failed.
         let mut answer = None;
         if outcome == Outcome::Answered {
-            answer = raw.and_then(|r| validate(&r, &scope, &sent));
+            // A machine run resolves the model's public ids against the store's keys; a scoped one against its own.
+            let keys: Vec<String> = if scope.machine {
+                annotations(&places).map(|a| a.into_iter().map(|a| a.asset_path).collect()).unwrap_or_default()
+            } else {
+                vec![]
+            };
+            answer = raw.and_then(|r| validate_in(&r, &scope, &sent, &keys));
             if answer.is_none() {
                 outcome = Outcome::Failed { code: "unreadable_answer".into() };
             }

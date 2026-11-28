@@ -240,3 +240,9 @@ async fn a_missing_absolute_program_is_not_started() {
         run_streaming(&tmp.path().join("nope"), &[], None, &[], tmp.path(), LONG, CancelToken::new(), |_| {}).await;
     assert_eq!(ended, Ended::NotStarted);
 }
+
+#[test]
+fn a_token_with_no_child_signals_no_group() {
+    // pgid 0 would be Hanger's own group, 1 and -1 far more: none may ever be signalled.
+    assert!(!CancelToken::new().kill_group());
+}

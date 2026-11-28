@@ -11,7 +11,13 @@ use crate::engine_status::run::run_capture;
 
 const KEY_START: &str = "__HANGER_KEY_START__";
 const KEY_END: &str = "__HANGER_KEY_END__";
+/// `printf` is a builtin in every login shell (sh, bash, zsh, fish, ksh), so the
+/// expanded value is never an argument of a process the shell starts: it
+/// cannot show in `ps`. A shell without a builtin `printf` would break that.
 const KEY_SCRIPT: &str = r#"printf '__HANGER_KEY_START__%s__HANGER_KEY_END__' "$ANTHROPIC_API_KEY""#;
+/// Readiness only asks whether a key is set: this prints a marker, never the value.
+const PRESENT: &str = "__HANGER_KEY_PRESENT__";
+const PRESENCE_SCRIPT: &str = r#"[ -n "$ANTHROPIC_API_KEY" ] && printf '__HANGER_KEY_PRESENT__'"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +38,14 @@ pub async fn key_from_shell(shell: &Path, timeout: Duration) -> Option<String> {
     let rest = &captured.stdout[after_start..];
     let value = &rest[..rest.find(KEY_END)?];
     (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Whether `shell` has a non-empty `ANTHROPIC_API_KEY`, asked the way
+/// `key_from_shell` asks, without the value ever being printed, so a readiness
+/// check holds no key. `None` when the shell times out, fails or prints no marker.
+pub async fn key_source_in_shell(shell: &Path, timeout: Duration) -> KeySource {
+    let present = run_capture(shell, &["-l", "-i", "-c", PRESENCE_SCRIPT], None, &[], timeout).await;
+    if present.is_some_and(|c| c.ok && c.stdout.contains(PRESENT)) { KeySource::Shell } else { KeySource::None }
 }
 
 /// The key, held for one spawn. No `Debug`, `Serialize` or `Display`, so it

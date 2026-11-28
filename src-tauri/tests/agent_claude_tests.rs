@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use std::collections::BTreeSet;
 
-use tauri_app_lib::agent::answer::{validate, Answer, Block, ANSWER_SCHEMA};
+use tauri_app_lib::mcp_server::tools::public_key;
+use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA};
 use tauri_app_lib::mcp_server::agent::Scope;
 use tauri_app_lib::agent::claude::{claude_argv, AGENT_SYSTEM_PROMPT, parse_line, write_mcp_config, AgentEvent, Outcome, ParseState};
 use tauri_app_lib::agent::key::{spawn_auth, SpawnAuth};
@@ -360,4 +361,61 @@ fn a_capped_run_with_a_valid_answer_is_not_answered() {
         let evs = parse_line(&line, &mut state);
         assert!(matches!(evs.as_slice(), [AgentEvent::Finished { outcome, .. }] if *outcome != Outcome::Answered), "{sub}");
     }
+}
+
+// The model is given public ids (`tools::public_key`), never real keys. Every
+// fixture here builds the id the way the server does, from a real key.
+
+fn real_in_home(rel: &str) -> String {
+    format!("{}/{rel}", std::env::var("HOME").expect("HOME is set"))
+}
+
+fn one_asset(id: &str) -> serde_json::Value {
+    serde_json::json!({"blocks": [{"kind": "asset", "asset_id": id}]})
+}
+
+#[test]
+fn an_asset_the_model_names_by_its_public_id_is_sent_by_its_real_key() {
+    let real = real_in_home(".claude/skills/review/SKILL.md");
+    let public = public_key(&real);
+    assert_ne!(public, real, "the fixture must differ from the real key");
+    let a = validate(&one_asset(&public), &scope(false, &[], &[&real, "/opt/other/SKILL.md"]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Asset { asset_id: real }]);
+}
+
+#[test]
+fn a_server_named_by_its_public_id_is_sent_by_its_real_key() {
+    let real = format!("{}:docs", real_in_home(".claude.json"));
+    let a = validate(&one_asset(&public_key(&real)), &scope(false, &[], &[&real]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Asset { asset_id: real }]);
+}
+
+#[test]
+fn a_public_id_two_scope_keys_share_is_dropped_and_so_is_one_outside_the_scope() {
+    // Outside the home a path sanitises to its basename, which these two share.
+    let (a, b) = ("/opt/a/SKILL.md", "/opt/b/SKILL.md");
+    assert_eq!(public_key(a), public_key(b));
+    assert!(validate(&one_asset(&public_key(a)), &scope(false, &[], &[a, b]), &[]).is_none());
+    let outside = public_key(&real_in_home(".claude/skills/other/SKILL.md"));
+    assert!(validate(&one_asset(&outside), &scope(false, &[], &[a]), &[]).is_none());
+}
+
+#[test]
+fn a_machine_run_resolves_against_the_stores_keys_and_drops_a_shared_id() {
+    let real = real_in_home(".claude/skills/review/SKILL.md");
+    let keys = vec![real.clone(), "/opt/a/SKILL.md".to_string(), "/opt/b/SKILL.md".to_string()];
+    let machine = scope(true, &[], &[]);
+    let a = validate_in(&one_asset(&public_key(&real)), &machine, &[], &keys).unwrap();
+    assert_eq!(a.blocks, [Block::Asset { asset_id: real }]);
+    assert!(validate_in(&one_asset(&public_key("/opt/a/SKILL.md")), &machine, &[], &keys).is_none());
+}
+
+#[test]
+fn an_engine_named_by_its_engine_key_is_sent_by_the_registry_id() {
+    let raw = serde_json::json!({"blocks": [{"kind": "engine", "engine_id": "claude_code"}]});
+    let a = validate(&raw, &scope(false, &["claude-code"], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Engine { engine_id: "claude-code".into() }]);
+    assert!(validate(&raw, &scope(false, &["codex"], &[]), &[]).is_none());
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Engine { engine_id: "claude-code".into() }]);
 }

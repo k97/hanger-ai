@@ -2865,7 +2865,16 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
+            // tao exits the process with `std::process::exit`, so no destructor runs and
+            // an agent run's `claude` child and its server would outlive the app. Not
+            // unit testable (it needs a live event loop); `kill_live_group` is tested. `Exit`
+            // only: an `ExitRequested` the app prevents would have killed a run for nothing.
+            tauri::RunEvent::Exit => {
+                use tauri::Manager;
+                app.state::<agent::run::Runs>().kill_live_group();
+            }
+
             // Tauri sets the dev Dock icon from bundle.icon while converting the
             // runtime's Ready event, so ours has to land after that — setup() is
             // too early and gets overwritten. See src/dev_icon.rs.
