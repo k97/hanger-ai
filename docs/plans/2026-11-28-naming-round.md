@@ -642,3 +642,26 @@ Notes: the add and Undo-of-add rows of the `withheld` line go beyond the ruling'
 ### Answers (decided by track F under the standing order, 2026-11-28)
 
 Decided as drafted, including the `withheld` rows beyond the remove case: the switch's "hold more than the switch" is false for every add and remove card. Cost if wrong: strings in `src/utils/proposalCopy.ts` only.
+
+## P3 addendum 3 (track F, Task 19): the server card's env-names line
+
+Task 9 reads env and header values at the parse boundary to match them against secret patterns, keeping only the key and the pattern name, so the server card's line "Names only. Hanger never reads a variable's value." (`src/components/McpServerDetail.tsx`) became false. Replaced, after a `/humanizer` pass, with: **Names only. Hanger reads a value just to check it for secret patterns, and never keeps or shows it.**
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as above. Cost if wrong: one string.
+
+## P5 addendum 3 (track K): the Plugins pane's remaining lines
+
+Task 17 needed lines the P5 section left open. Decided by track K under the standing order, 2026-11-28, each with a `/humanizer` pass (plain verbs, no filler, sentence case, say what is true afterwards). The pane is Claude Code's own screen, so a line names Claude Code only where it says what Claude Code did. The Plugins strings in the P5 section stand as ruled now that the layout gate (option A, a rail item) is decided.
+
+- Claude Code not found (pane and `not_installed`): **Hanger couldn't find Claude Code on this machine.**
+- Empty, only once the list has answered: **No plugins are installed.** and **No marketplaces are added.**
+- A disabled plugin's row tag: **Off**
+- After a write: **Turned on {name}.** / **Turned off {name}.** / **Installed {name}.** / **Uninstalled {name}. Its data is kept.** / **Updated {name}. This update can't be undone.** / **Added the {name} marketplace.** / **Removed the {name} marketplace.**
+- After an Undo: **That change is undone.**
+- Install field (ruling R33, track K): label **Install a plugin**, placeholder **plugin@marketplace**, button **Install**.
+- Claude Code's failure lines (the P5 lines for these five are worded for gh): `refused_value` **Hanger won't pass that to Claude Code. Use plugin@marketplace, owner/repo, or an https:// address with no password in it.**; `not_run` **Claude Code didn't finish in time. Check the plugin list before you try again.**; `cli_refused` **Claude Code didn't make the change.**; `unparseable` **Hanger couldn't read Claude Code's answer.**; `already_there` **That marketplace is already added.** `not_user_scope`, `marketplace_in_use` and `not_undoable` keep the P5 lines.
+- An Undo's failure uses track R's four signed vendor lines ("Failure lines for undoing a vendor-CLI write"), unchanged.
+
+Cost if wrong: strings only. "Its data is kept" is true because every uninstall passes `--keep-data`.
