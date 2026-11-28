@@ -1,0 +1,331 @@
+import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import DisclosureBanner from "./DisclosureBanner";
+import EngineLabel from "./EngineLabel";
+import { PlusIcon, XMarkIcon } from "./icons";
+import { miniBtnClass, miniBtnFillClass } from "./miniButton";
+import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
+import type { SwitchReply } from "../types/engineContext";
+import type { ConfigFinding, EnvRef, HeaderRef, NewServer, UrlTransport } from "../types/newServer";
+import { SECRET_FIX, UNPINNED_FIX, secretProblem, unpinnedWarningLine } from "../utils/configFindingCopy";
+import { addFailureLine, failureLine } from "../utils/switchCopy";
+
+/** An engine the form may add to. The caller passes the first-cut engines only. */
+export interface AddEngine {
+  id: string;
+  name: string;
+  engineKey: string | null;
+  /** A `SwitchFailure` code (`no_entry_write`) when Hanger can't write this engine's entries yet. */
+  refused?: string;
+}
+
+/** The two commands the form calls. The default is IPC; a specimen passes stubs. */
+export interface AddServerApi {
+  check: (server: NewServer) => Promise<ConfigFinding[]>;
+  add: (engineId: string, server: NewServer) => Promise<SwitchReply>;
+}
+
+const liveApi: AddServerApi = {
+  check: (server) => invoke<ConfigFinding[]>("check_mcp_server_entry", { server }),
+  add: (engineId, server) => invoke<SwitchReply>("add_mcp_server", { engineId, server }),
+};
+
+export interface AddServerFormProps {
+  engines: AddEngine[];
+  /** Fills the fields: a Registry entry or another engine's server. */
+  initial?: NewServer;
+  /** Called once the engine has the server; the caller owns the notice and its Undo. */
+  onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer) => void;
+  onCancel: () => void;
+  api?: AddServerApi;
+}
+
+type HeaderRow = { name: string; var: string; bearer: boolean };
+
+const inputClass =
+  "w-full px-2.5 rounded-control border border-line-2 bg-page text-base-app text-ink-1 font-sans placeholder:text-ink-3";
+const lineInputClass = `${inputClass} h-[28px]`;
+const kindClass = (on: boolean) =>
+  `h-[26px] px-2.5 rounded-control text-small cursor-pointer transition-colors duration-hover ease-spring ${
+    on ? "bg-plane-2 text-ink-1" : "text-ink-3 hover:text-ink-1"
+  }`;
+
+const isAuthorization = (name: string) => name.trim().toLowerCase() === "authorization";
+
+function build(
+  name: string,
+  kind: "command" | "url",
+  command: string,
+  argsText: string,
+  url: string,
+  transport: UrlTransport,
+  env: EnvRef[],
+  headers: HeaderRow[],
+): NewServer {
+  return {
+    name,
+    launch:
+      kind === "command"
+        ? {
+            kind: "command",
+            command,
+            args: argsText
+              .split("\n")
+              .map((a) => a.trim())
+              .filter(Boolean),
+          }
+        : { kind: "url", url, transport },
+    env: kind === "command" ? env.filter((e) => e.key !== "" || e.var !== "") : [],
+    headers:
+      kind === "url"
+        ? headers
+            .filter((h) => h.name !== "" || h.var !== "")
+            .map(
+            (h): HeaderRef => ({
+              name: h.name,
+              var: h.var,
+              scheme: h.bearer && isAuthorization(h.name) ? "bearer" : "raw",
+            }),
+          )
+        : [],
+  };
+}
+
+export default function AddServerForm({ engines, initial, onAdded, onCancel, api = liveApi }: AddServerFormProps) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [kind, setKind] = useState<"command" | "url">(initial?.launch.kind ?? "command");
+  const [command, setCommand] = useState(initial?.launch.kind === "command" ? initial.launch.command : "");
+  const [argsText, setArgsText] = useState(() => {
+    // A NewServer's arguments are the form's own, not a registration row's raw ones (no-launch-args-in-ipc).
+    const launch = initial?.launch;
+    if (launch?.kind !== "command") return "";
+    const { args } = launch;
+    return args.join("\n");
+  });
+  const [url, setUrl] = useState(initial?.launch.kind === "url" ? initial.launch.url : "");
+  // The form has no control for the transport: it keeps what the entry said, and the backend answers SSE.
+  const transport: UrlTransport = initial?.launch.kind === "url" ? initial.launch.transport : "streamable-http";
+  const [env, setEnv] = useState<EnvRef[]>(initial?.env ?? []);
+  const [headers, setHeaders] = useState<HeaderRow[]>(
+    (initial?.headers ?? []).map((h) => ({ name: h.name, var: h.var, bearer: h.scheme === "bearer" })),
+  );
+  const [engineId, setEngineId] = useState(engines.find((e) => !e.refused)?.id ?? "");
+  const [findings, setFindings] = useState<ConfigFinding[]>([]);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const engine = engines.find((e) => e.id === engineId);
+  const server = useMemo(
+    () => build(name, kind, command, argsText, url, transport, env, headers),
+    [name, kind, command, argsText, url, transport, env, headers],
+  );
+  const launchFilled = kind === "command" ? command.trim() !== "" : url.trim() !== "";
+
+  useEffect(() => {
+    if (!launchFilled) {
+      setFindings([]);
+      return;
+    }
+    let stale = false;
+    api
+      .check(server)
+      .then((f) => !stale && setFindings(f))
+      .catch(() => !stale && setFindings([]));
+    return () => {
+      stale = true;
+    };
+  }, [server, launchFilled, api]);
+
+  const canAdd = !pending && engine !== undefined && !engine.refused && name.trim() !== "" && launchFilled;
+
+  async function submit() {
+    if (!engine) return;
+    setPending(true);
+    setFailure(null);
+    try {
+      const reply = await api.add(engine.id, server);
+      onAdded(reply, engine, server);
+    } catch (e) {
+      setFailure(addFailureLine(typeof e === "string" ? e : "", { engine: engine.name, server: server.name }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const patchEnv = (i: number, patch: Partial<EnvRef>) =>
+    setEnv((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const patchHeader = (i: number, patch: Partial<HeaderRow>) =>
+    setHeaders((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canAdd) void submit();
+      }}
+    >
+      <fieldset className="flex flex-col gap-1.5 min-w-0">
+        <legend className={`${rowLabelClass} mb-1.5`}>Add to</legend>
+        {engines.map((e) => (
+          <div key={e.id} className="flex flex-col gap-0.5">
+            <label className={`flex items-center gap-2 ${e.refused ? "text-ink-3" : "text-ink-1 cursor-pointer"}`}>
+              <input
+                type="radio"
+                name="add-to"
+                checked={engineId === e.id}
+                disabled={Boolean(e.refused)}
+                aria-describedby={e.refused ? `add-to-${e.id}-why` : undefined}
+                onChange={() => setEngineId(e.id)}
+              />
+              <EngineLabel engineKey={e.engineKey} engineName={e.name}>
+                <span className="text-base-app">{e.name}</span>
+              </EngineLabel>
+            </label>
+            {e.refused && (
+              <span id={`add-to-${e.id}-why`} className={`${captionClass} pl-6`}>
+                {failureLine(e.refused, { engine: e.name, server: "" })}
+              </span>
+            )}
+          </div>
+        ))}
+      </fieldset>
+
+      <label className="flex flex-col gap-1">
+        <span className={rowLabelClass}>Name</span>
+        <input className={lineInputClass} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+
+      <div role="group" aria-label="Kind" className="flex gap-1">
+        <button type="button" aria-pressed={kind === "command"} className={kindClass(kind === "command")} onClick={() => setKind("command")}>
+          Command
+        </button>
+        <button type="button" aria-pressed={kind === "url"} className={kindClass(kind === "url")} onClick={() => setKind("url")}>
+          URL
+        </button>
+      </div>
+
+      {kind === "command" ? (
+        <>
+          <label className="flex flex-col gap-1">
+            <span className={rowLabelClass}>Command</span>
+            <input className={`${lineInputClass} font-mono text-small`} value={command} onChange={(e) => setCommand(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className={rowLabelClass}>Arguments</span>
+            {/* One argument per line: an argument with a space in it survives the round trip. */}
+            <textarea
+              rows={2}
+              className={`${inputClass} py-1.5 font-mono text-small resize-y`}
+              value={argsText}
+              onChange={(e) => setArgsText(e.target.value)}
+            />
+          </label>
+        </>
+      ) : (
+        <label className="flex flex-col gap-1">
+          <span className={rowLabelClass}>URL</span>
+          <input className={`${lineInputClass} font-mono text-small`} value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
+      )}
+
+      {kind === "command" ? (
+        <section className="flex flex-col gap-2">
+          <h3 className={sectionHeadClass}>Environment variables</h3>
+          {env.map((row, i) => (
+            <div key={i} className="flex items-end gap-2">
+              <label className="flex flex-col gap-1 flex-1 min-w-0">
+                <span className={rowLabelClass}>Name the server sees</span>
+                <input className={`${lineInputClass} font-mono text-small`} value={row.key} onChange={(e) => patchEnv(i, { key: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1 flex-1 min-w-0">
+                <span className={rowLabelClass}>Shell variable it reads</span>
+                <input className={`${lineInputClass} font-mono text-small`} value={row.var} onChange={(e) => patchEnv(i, { var: e.target.value })} />
+              </label>
+              <button type="button" aria-label="Remove" className="h-[28px] px-1 text-ink-3 hover:text-ink-1 cursor-pointer" onClick={() => setEnv((xs) => xs.filter((_, j) => j !== i))}>
+                <XMarkIcon size={12} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          <div>
+            <button type="button" className={miniBtnClass} onClick={() => setEnv((xs) => [...xs, { key: "", var: "" }])}>
+              <PlusIcon size={12} aria-hidden="true" />
+              Add variable
+            </button>
+          </div>
+        </section>
+      ) : (
+        <section className="flex flex-col gap-2">
+          <h3 className={sectionHeadClass}>Headers</h3>
+          {headers.map((row, i) => (
+            <div key={i} className="flex flex-col gap-1.5">
+              <div className="flex items-end gap-2">
+                <label className="flex flex-col gap-1 flex-1 min-w-0">
+                  <span className={rowLabelClass}>Header</span>
+                  <input className={`${lineInputClass} font-mono text-small`} value={row.name} onChange={(e) => patchHeader(i, { name: e.target.value })} />
+                </label>
+                <label className="flex flex-col gap-1 flex-1 min-w-0">
+                  <span className={rowLabelClass}>Shell variable it reads</span>
+                  <input className={`${lineInputClass} font-mono text-small`} value={row.var} onChange={(e) => patchHeader(i, { var: e.target.value })} />
+                </label>
+                <button type="button" aria-label="Remove" className="h-[28px] px-1 text-ink-3 hover:text-ink-1 cursor-pointer" onClick={() => setHeaders((xs) => xs.filter((_, j) => j !== i))}>
+                  <XMarkIcon size={12} aria-hidden="true" />
+                </button>
+              </div>
+              {isAuthorization(row.name) && (
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input type="checkbox" checked={row.bearer} onChange={(e) => patchHeader(i, { bearer: e.target.checked })} />
+                  <span className={captionClass}>Send as a Bearer token</span>
+                </label>
+              )}
+            </div>
+          ))}
+          <div>
+            <button type="button" className={miniBtnClass} onClick={() => setHeaders((xs) => [...xs, { name: "", var: "", bearer: false }])}>
+              <PlusIcon size={12} aria-hidden="true" />
+              Add header
+            </button>
+          </div>
+        </section>
+      )}
+
+      <div className="flex flex-col gap-1">
+        {engine && (
+          <p className={captionClass}>
+            Hanger never asks for the secret itself. Enter the name of a shell variable that {engine.name} reads.
+          </p>
+        )}
+        {engine?.id === "codex" && (
+          <p className={captionClass}>{engine.name} passes a variable under its own name only, so both names must match.</p>
+        )}
+        <p className={captionClass}>An engine opened from Finder doesn't see variables set in a shell profile.</p>
+      </div>
+
+      {findings.map((f) => (
+        <DisclosureBanner
+          key={`${f.check}:${f.key}:${f.pattern}`}
+          variant="warning"
+          defaultOpen
+          summary={f.check === "unpinned_package" ? unpinnedWarningLine(f.key) : secretProblem(f)}
+        >
+          {f.check === "unpinned_package" ? UNPINNED_FIX : SECRET_FIX}
+        </DisclosureBanner>
+      ))}
+
+      {failure && (
+        <p role="alert" className="text-small text-state-danger leading-caption">
+          {failure}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <button type="submit" disabled={!canAdd} className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}>
+          Add
+        </button>
+        <button type="button" className={miniBtnClass} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

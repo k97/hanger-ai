@@ -1,0 +1,196 @@
+// @vitest-environment happy-dom
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import type { ConfigFinding, NewServer } from "../types/newServer";
+
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args?: Record<string, unknown>) => invokeMock(cmd, args),
+}));
+
+import AddServerForm, { type AddEngine } from "./AddServerForm";
+
+const ENGINES: AddEngine[] = [
+  { id: "claude-code", name: "Claude Code", engineKey: "claude_code" },
+  { id: "codex", name: "Codex", engineKey: "codex" },
+  { id: "gemini-cli", name: "Gemini CLI", engineKey: "gemini_cli", refused: "no_entry_write" },
+];
+
+let findings: ConfigFinding[] = [];
+let addResult: "ok" | string = "ok";
+
+beforeEach(() => {
+  findings = [];
+  addResult = "ok";
+  invokeMock.mockReset();
+  invokeMock.mockImplementation(async (cmd: string) => {
+    if (cmd === "check_mcp_server_entry") return findings;
+    if (cmd === "add_mcp_server") {
+      if (addResult === "ok") return { context: {}, receipt_id: "r1", undoable: true };
+      throw addResult;
+    }
+    throw new Error(`unexpected ${cmd}`);
+  });
+});
+afterEach(cleanup);
+
+function renderForm(extra: Partial<React.ComponentProps<typeof AddServerForm>> = {}) {
+  const onAdded = vi.fn();
+  const onCancel = vi.fn();
+  render(<AddServerForm engines={ENGINES} onAdded={onAdded} onCancel={onCancel} {...extra} />);
+  return { onAdded, onCancel };
+}
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("AddServerForm", () => {
+  it("submits add_mcp_server with exactly the NewServer built from the fields", async () => {
+    const { onAdded } = renderForm();
+    type("Name", "files");
+    type("Command", "npx");
+    type("Arguments", "-y\n@acme/files@1.2.3");
+    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+    type("Name the server sees", "ACME_TOKEN");
+    type("Shell variable it reads", "MY_ACME_TOKEN");
+    fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    const expected: NewServer = {
+      name: "files",
+      launch: { kind: "command", command: "npx", args: ["-y", "@acme/files@1.2.3"] },
+      env: [{ key: "ACME_TOKEN", var: "MY_ACME_TOKEN" }],
+      headers: [],
+    };
+    await waitFor(() => expect(onAdded).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("add_mcp_server", { engineId: "codex", server: expected });
+    expect(onAdded.mock.calls[0][1]).toEqual(ENGINES[1]);
+    expect(onAdded.mock.calls[0][2]).toEqual(expected);
+  });
+
+  it("builds a URL server with header rows, and Bearer only on Authorization", async () => {
+    renderForm();
+    type("Name", "docs");
+    fireEvent.click(screen.getByRole("button", { name: "URL" }));
+    type("URL", "https://mcp.example.com/mcp");
+    expect(screen.queryByLabelText("Command")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add variable" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add header" }));
+    type("Header", "X-Org");
+    expect(screen.queryByLabelText("Send as a Bearer token")).toBeNull();
+    type("Header", "Authorization");
+    fireEvent.click(screen.getByLabelText("Send as a Bearer token"));
+    type("Shell variable it reads", "DOCS_TOKEN");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_mcp_server", expect.anything()));
+    expect(invokeMock).toHaveBeenCalledWith("add_mcp_server", {
+      engineId: "claude-code",
+      server: {
+        name: "docs",
+        launch: { kind: "url", url: "https://mcp.example.com/mcp", transport: "streamable-http" },
+        env: [],
+        headers: [{ name: "Authorization", var: "DOCS_TOKEN", scheme: "bearer" }],
+      },
+    });
+  });
+
+  it("has no input labelled for a variable's value", () => {
+    renderForm();
+    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+    const names = screen
+      .getAllByRole("textbox")
+      .map((el) => el.getAttribute("aria-label") ?? el.closest("label")?.textContent ?? "");
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(n).not.toMatch(/value|secret|token|password/i);
+    expect(screen.queryByLabelText(/value/i)).toBeNull();
+    // the only inputs are the named ones
+    expect(screen.getByLabelText("Name the server sees")).toBeTruthy();
+    expect(screen.getByLabelText("Shell variable it reads")).toBeTruthy();
+  });
+
+  it("shows the Codex line only when Codex is the chosen engine, the other two always", () => {
+    renderForm();
+    const codexLine = "Codex passes a variable under its own name only, so both names must match.";
+    expect(screen.queryByText(codexLine)).toBeNull();
+    expect(screen.getByText("An engine opened from Finder doesn't see variables set in a shell profile.")).toBeTruthy();
+    expect(
+      screen.getByText("Hanger never asks for the secret itself. Enter the name of a shell variable that Claude Code reads."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+    expect(screen.getByText(codexLine)).toBeTruthy();
+  });
+
+  it("shows a refused engine's reason in secondary ink and disables its choice", () => {
+    renderForm();
+    const radio = screen.getByRole("radio", { name: "Gemini CLI" }) as HTMLInputElement;
+    expect(radio.disabled).toBe(true);
+    const line = screen.getByText(
+      "Hanger can't add or remove Gemini CLI servers yet. It hasn't confirmed how Gemini CLI stores them.",
+    );
+    expect(line.className).toContain("text-ink-3");
+    expect(line.className).not.toContain("danger");
+  });
+
+  it("leaves Add off until an engine, a name and a launch are there", () => {
+    renderForm();
+    const add = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    type("Name", "x");
+    expect(add.disabled).toBe(true);
+    type("Command", "uvx");
+    expect(add.disabled).toBe(false);
+  });
+
+  it("renders a check_mcp_server_entry warning before anything is submitted", async () => {
+    findings = [{ check: "unpinned_package", key: "npx", pattern: "unpinned-version" }];
+    renderForm();
+    type("Name", "files");
+    type("Command", "npx");
+    type("Arguments", "-y\n@acme/files");
+    expect(
+      await screen.findByText("npx isn't pinned to a version here, so each start can fetch a different release."),
+    ).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("check_mcp_server_entry", {
+      server: expect.objectContaining({ name: "files" }),
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("add_mcp_server", expect.anything());
+  });
+
+  it("renders a secret finding with its fix and never a value", async () => {
+    findings = [{ check: "plaintext_secret", key: "--token", pattern: "github-personal-access-token" }];
+    renderForm();
+    type("Name", "gh");
+    type("Command", "gh-mcp");
+    expect(await screen.findByText("--token holds what looks like a GitHub personal access token in plain text.")).toBeTruthy();
+    expect(screen.getByText("Move it into a shell variable and refer to the variable.")).toBeTruthy();
+  });
+
+  it("says why an add failed through switchCopy and keeps the form", async () => {
+    addResult = "already_there";
+    renderForm();
+    type("Name", "files");
+    type("Command", "uvx");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("files is already declared for Claude Code. Hanger changed nothing.")).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("files");
+  });
+
+  it("fills from an initial NewServer (a Registry entry)", () => {
+    renderForm({
+      initial: {
+        name: "acme",
+        launch: { kind: "command", command: "npx", args: ["-y", "acme@1.0.0"] },
+        env: [],
+        headers: [],
+      },
+    });
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("acme");
+    expect((screen.getByLabelText("Arguments") as HTMLTextAreaElement).value).toBe("-y\nacme@1.0.0");
+  });
+
+  it("calls onCancel", () => {
+    const { onCancel } = renderForm();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+});
