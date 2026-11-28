@@ -81,6 +81,7 @@ use tauri_app_lib::mcp::switch::project::KnownProject;
 
 const NAME: &str = "hanger-live-check";
 const URL_NAME: &str = "hanger-live-url";
+const UNSET_NAME: &str = "hanger-live-unset-ref";
 const OPT_IN: &str = "HANGER_LIVE_HOME_IS_THROWAWAY";
 
 const CLAUDE_ROW: EntryRow =
@@ -521,12 +522,17 @@ async fn live_claude_code_unset_reference_in_a_session() {
     }
     std::env::remove_var("HANGER_LIVE_UNSET");
     std::env::set_var("CLAUDE_CODE_CHILD_SESSION", "1");
-    let server = live.server("HANGER_PROBE_KEY", "HANGER_LIVE_UNSET");
-    let added = ops::add_for_with(&[CLAUDE_ROW], &live.places, &live.cli, live.engine, server, |_| None).await;
+    // Its own name, so it can run in the same HOME after `live_claude_code`,
+    // which leaves `hanger-live-check` declared (its last step undoes the remove).
+    let mut server = live.server("HANGER_PROBE_KEY", "HANGER_LIVE_UNSET");
+    server.name = UNSET_NAME.to_string();
+    // `live.engine` is this test's evidence label, not an engine id.
+    let added = ops::add_for_with(&[CLAUDE_ROW], &live.places, &live.cli, CLAUDE_ROW.host_id, server, |_| None).await;
+    std::env::remove_var("CLAUDE_CODE_CHILD_SESSION");
     live.note("add-result.txt", &format!("{:?}\n", added.as_ref().err()));
     added.unwrap_or_else(|f| panic!("add inside a session: {f:?}"));
-    live.check(&CLAUDE_ROW, NAME, "config-after-add.txt", true);
-    let (text, _) = live.config_text(&CLAUDE_ROW, NAME);
+    live.check(&CLAUDE_ROW, UNSET_NAME, "config-after-add.txt", true);
+    let (text, _) = live.config_text(&CLAUDE_ROW, UNSET_NAME);
     assert!(text.contains("${HANGER_LIVE_UNSET}"), "the reference is not stored verbatim: {text}");
     println!("evidence: {}", live.evidence.display());
 }
