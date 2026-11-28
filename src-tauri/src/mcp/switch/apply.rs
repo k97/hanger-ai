@@ -740,9 +740,14 @@ pub fn command_receipts_dir(data_dir: &Path) -> PathBuf {
 /// The uuid in a `cmd:<uuid>` id, or `None`. The uuid names a file, so this is
 /// the trust boundary: it is canonical text or nothing.
 fn command_uuid(id: &str) -> Option<String> {
-    let uuid = uuid::Uuid::parse_str(id.strip_prefix("cmd:")?).ok()?;
+    prefixed_uuid(id, "cmd:")
+}
+
+/// The uuid in a `<prefix><uuid>` id, or `None`: canonical lowercase hyphenated text or nothing.
+pub(crate) fn prefixed_uuid(id: &str, prefix: &str) -> Option<String> {
+    let uuid = uuid::Uuid::parse_str(id.strip_prefix(prefix)?).ok()?;
     let canonical = uuid.hyphenated().to_string();
-    (id == format!("cmd:{canonical}")).then_some(canonical)
+    (id == format!("{prefix}{canonical}")).then_some(canonical)
 }
 
 /// Writes `<dir>/<uuid>.json`, 0600 in a 0700 folder, temp file and rename.
@@ -951,8 +956,8 @@ fn listed_with_keys(backups: &Path) -> Vec<(Receipt, Option<KeyEdit>, String)> {
 
 /// Keep the newest `KEPT_PER_FILE` backups of one file, and every copy
 /// younger than `KEPT_AT_LEAST_MS`. Everything else of that file's goes, each
-/// backup with its receipt; a future-dated receipt is never old. Best effort: a file that cannot be deleted is tried again after the next
-/// write.
+/// backup with its receipt; a future-dated receipt is never old. Best effort:
+/// a file that cannot be deleted is tried again after the next write.
 fn evict(backups: &Path, real: &str) {
     let (mut held, now) = (0, now_ms());
     for (receipt, receipt_file) in listed(backups) {
@@ -998,7 +1003,7 @@ fn remove_keeping_a_copy(
 
 /// Write `bytes` to a temp file beside `real`, then rename it over `real`.
 /// The temp file is gone when this returns, whichever way it returns.
-fn write_atomic(real: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+pub(crate) fn write_atomic(real: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let (Some(folder), Some(name)) = (real.parent(), real.file_name()) else {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     };

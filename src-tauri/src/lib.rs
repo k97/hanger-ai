@@ -717,8 +717,7 @@ pub async fn probe_and_index(
 /// nothing is written to them: `mcp::switch::apply` and `mcp::switch::vendor`
 /// each refuse a folder whose path is not absolute.
 fn switch_places(app: &AppHandle) -> mcp::switch::ops::SwitchPlaces {
-    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    mcp::switch::ops::SwitchPlaces::under(scanner::get_home_dir(), std::path::PathBuf::from("/"), &data_dir)
+    mcp::switch::ops::SwitchPlaces::under(scanner::get_home_dir(), std::path::PathBuf::from("/"), &app_data_dir(app))
 }
 
 /// Claude Code's `claude`, found the way the user's terminal finds it.
@@ -1015,8 +1014,7 @@ fn list_profiles(app: AppHandle) -> Vec<profiles::ProfileSummary> {
 /// Save the machine's switchable servers under `name`. `Err` is a `ProfileError` code.
 #[tauri::command(async)]
 fn save_profile(app: AppHandle, name: String, replace: bool) -> Result<profiles::ProfileSummary, String> {
-    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    let saved = profiles::save(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, replace, now_ms).map_err(|e| e.code().to_string());
+    let saved = profiles::save(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, replace, now_ms()).map_err(|e| e.code().to_string());
     mcp_server::approve::invalidate_previews();
     saved
 }
@@ -1070,8 +1068,7 @@ fn app_data_dir(app: &AppHandle) -> std::path::PathBuf {
 /// Where proposals, switches and the skill keep live, found as
 /// [`switch_places`] finds them, with the same fallback.
 fn server_places(app: &AppHandle) -> mcp_server::places::ServerPlaces {
-    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    mcp_server::places::server_places_in(&scanner::get_home_dir(), Path::new("/"), &data_dir)
+    mcp_server::places::server_places_in(&scanner::get_home_dir(), Path::new("/"), &app_data_dir(app))
 }
 
 /// The changes engines have asked for and nobody has decided, each as Hanger

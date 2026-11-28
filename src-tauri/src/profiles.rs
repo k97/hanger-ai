@@ -6,13 +6,13 @@
 //! `shortcut: load records are never swept; add a 30-day sweep if <data>/profile-loads grows past a few hundred files.`
 
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::mcp::registry::SWITCHES;
+use crate::mcp::switch::apply;
 use crate::mcp::switch::context::{EngineContext, ItemState, Measured, ReadOnlyReason};
 use crate::mcp::switch::ops::{self, ClaudeCli, SwitchPlaces};
 
@@ -38,8 +38,7 @@ pub struct ProfileSummary {
     pub server_count: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileError {
     NameRefused,
     AlreadyThere,
@@ -130,22 +129,11 @@ pub fn save(places: &SwitchPlaces, dir: &Path, name: &str, replace: bool, now_ms
     Ok(summary)
 }
 
-/// A 0600 temp file in `dir`, renamed over `target`; the temp file does not outlive a failure.
+/// `bytes` at `target` through `apply::write_atomic` (0600, temp file and rename), in a 0700 `dir`.
 fn write_private(dir: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    let temp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp)
-        .and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()))
-        .and_then(|_| fs::rename(&temp, target));
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    written
+    apply::write_atomic(target, bytes, 0o600)
 }
 
 /// Every saved profile that parses, by name. A file that does not parse, or
@@ -431,9 +419,8 @@ pub fn landed_of(loads: &Path, load_id: &str) -> Option<Vec<Landed>> {
 /// The record `load_id` names. Only `profile-load:` and a uuid in its
 /// canonical lowercase hyphenated form is looked up; anything else touches no file.
 fn read_load(loads: &Path, load_id: &str) -> Option<LoadRecord> {
-    let id = load_id.strip_prefix(LOAD)?;
-    let uuid = uuid::Uuid::parse_str(id).ok()?;
-    if uuid.to_string() != id || !loads.is_absolute() {
+    let uuid = apply::prefixed_uuid(load_id, LOAD)?;
+    if !loads.is_absolute() {
         return None;
     }
     let record: LoadRecord = serde_json::from_slice(&fs::read(loads.join(format!("{uuid}.json"))).ok()?).ok()?;
