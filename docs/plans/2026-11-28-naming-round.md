@@ -2,3 +2,431 @@
 
 This is the one file the batched naming round lives in (design §7). The orchestrator, the session coordinating the tracks, owns it: nobody else creates it or renames it. Each track's naming task appends that track's own section below: the new strings, a short researched brief for each first-time label (the app's nouns first, then what the engines, mcpick and macOS call the thing), and a `/humanizer` pass over every string. The track then stops for Karthik's sign-off, in Plannotator, on that section alone. Rounds run as tracks reach their naming task; they do not all happen before wave 1. Karthik's answers are recorded under the section they answer, and the plan's code takes them verbatim.
 
+
+## P1, MCP phase 2 (track Q): proposals approved in Hanger
+
+Gate N of `docs/plans/2026-11-28-mcp-phase2-plan.md`. Run by track Q's controller under Karthik's standing order of 2026-11-28 (decide at the gate, record the call, keep going). Every string below had a `/humanizer` pass. The app's nouns were checked first (`ui-copy.md`, `src/utils/prose.ts`, `src/utils/switchCopy.ts`): "engine", "MCP servers", "the global store", Hanger's "keep", "switch … on/off", "change", and the existing failure voice ("Hanger can't …", "Nothing was changed."). Model-facing text follows the five signed-off tools of 2026-11-27 (`strings.rs`): third person, one sentence per fact, ids named by the tool that returns them.
+
+### Brief
+
+- **The noun a model sees is "proposal"** (tool names `propose_*`, argument `proposal_id`). It is already the interface name in every sibling plan (`cross-plan-interfaces.md`), and it says the right thing: a model proposes, a person decides.
+- **The noun a person sees is "change"**, never "proposal" or "request". The app already says "Hanger couldn't make that change", and the band shows a change to a file. Engines' own approval prompts (Claude Code's "Do you want to make this edit?", Codex's approval mode) also frame it as the action, not the paperwork.
+- **The verbs are Approve and Decline.** "Allow/Deny" is macOS's permission vocabulary for granting access to a resource for good; this grants one change, once. "Approve" is the word Karthik's own rulings use (round 43, Q3; research §4).
+- **Who asks:** "Claude Code asks…" when `clientInfo.name` maps through the fixed table, "An engine asks…" when it doesn't. The client's name is never shown raw.
+- **State words a model reads back** are the wire codes themselves: `waiting`, `applied`, `undone`, `declined`, `expired`, `failed`. Plain English already, and a model matches on them.
+
+### The four tools (name, title, description, argument line)
+
+The working names stand: they follow the existing verb_noun shape (`list_engines`, `find_assets`) and three sibling plans already extend them.
+
+- `propose_server_switch`
+  - Title: Ask to switch a server on or off
+  - Description: Asks Hanger to switch one MCP server on or off for one engine. Nothing changes yet. Hanger shows the change in its window, and the person using this Mac approves or declines it there. Takes engine_id from list_engines, key as engine_context returns it, and state, on or off. Returns a proposal_id for get_proposal.
+  - Argument line: Those arguments don't fit propose_server_switch. It takes engine_id, an id from list_engines; key, as engine_context returns it; and state, on or off.
+- `propose_skill_switch`
+  - Title: Ask to switch a skill on or off
+  - Description: Asks Hanger to switch one skill in the global store on or off for every engine. Off moves the skill into Hanger's keep, and on puts it back. Nothing changes until the person using this Mac approves it in Hanger's window. Takes asset_id as find_assets returns it, and state, on or off. Returns a proposal_id for get_proposal.
+  - Argument line: Those arguments don't fit propose_skill_switch. It takes asset_id, an id as find_assets returns it, and state, on or off.
+- `propose_undo`
+  - Title: Ask to undo an approved change
+  - Description: Asks Hanger to take back a change it made for an earlier proposal. Nothing changes until the person using this Mac approves it in Hanger's window. Takes the proposal_id of a proposal that get_proposal says is applied and undoable. Returns a proposal_id for get_proposal.
+  - Argument line: Those arguments don't fit propose_undo. It takes proposal_id, an id a propose tool returned.
+- `get_proposal`
+  - Title: Where a proposal stands
+  - Description: Says where a proposal stands: waiting, applied, undone, declined, expired or failed. A failed one carries Hanger's failure code. Also says whether the change can be undone. Takes a proposal_id from a propose tool.
+  - Argument line: Those arguments don't fit get_proposal. It takes proposal_id, an id a propose tool returned.
+
+### The filing note (every `propose_*` reply)
+
+> Nothing has changed yet. The change is waiting in Hanger's window for the person using this Mac to approve or decline. If Hanger isn't open, ask them to open it. The proposal expires in 10 minutes.
+
+### Refusals
+
+- `ambiguous`: That id matches more than one item, so Hanger won't guess. Ask the person to make this change in Hanger.
+- `read_only`: Hanger can't switch that one. The person can see why in Hanger.
+- `already_so`: It's already that way. There's nothing to propose.
+- `queue_full`: Five proposals are already waiting. Ask the person to approve or decline them in Hanger, then try again.
+- `not_undoable`: That proposal can't be undone. Only an applied proposal that changed something can, and only once.
+- `not_found` (reworded, shared by all nine tools): Hanger has nothing under that id or path. list_engines, engine_context and find_assets give the ones it knows. A proposal_id is kept for a day.
+
+### `strings::INSTRUCTIONS`, rewritten
+
+> Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. The propose tools change nothing themselves. Each one files a proposal that the person using this Mac approves or declines in Hanger's window, and only then does Hanger make the change. Nothing here writes an engine's config.
+
+### `docs/mcp-server.md`, what changes
+
+- "Five tools" becomes "Nine tools: five that read and four that propose." The list gains the four descriptions above, verbatim.
+- Every "never changes a file" becomes: "The server writes one kind of file: a proposal, under Hanger's data folder in `mcp/proposals`, readable only by you. It never writes an engine's config or moves a skill. Hanger's window does that, after you approve."
+- A new short section, "Approving a change": the proposal waits in Hanger's window for 10 minutes, at most five wait at once, Approve applies it through the same switch the app uses (with a backup and an Undo), Decline writes nothing, and a proposal file is deleted a day after it was filed.
+
+### The approval surface (strings only; the layout is Gate G3's)
+
+- Pill, one waiting: `{Asker} asks to switch {name} {off|on} for {engine}` · **Review**. Skill: `{Asker} asks to switch {name} {off|on} for every engine` · **Review**. Undo: `{Asker} asks to switch {name} back on for {engine}` (or `off for {engine} again`), the same "back on" / "again" forms as `switchedLine`.
+- Pill, more than one waiting (the backend's `count`): `{count} changes are waiting for you` · **Review**.
+- Band head: the pill's line, then the buttons **Approve** and **Decline**.
+- Change lines, one per `Change` kind:
+  - `lines`: `Hanger will change {config_path}:` then the lines verbatim.
+  - `withheld`: `Hanger will change {config_path}. The lines hold more than the switch, so they aren't shown.`
+  - `command`: `Hanger will run:` then the argv joined by spaces.
+  - `move_skill`: off reads `Hanger will move {name} out of the global store into its keep.`; on reads `Hanger will put {name} back in the global store.`
+  - `nothing`: `It's already that way. Approving changes nothing.`
+  - `unavailable`: `Hanger can't make this change now.` then `failureLine` / `skillFailureLine` for the code.
+- ⌘K action, in the Switch group, only while `count > 0`: **Review waiting changes**.
+- Decide failures, as words:
+  - `not_waiting`: This change was already approved or declined.
+  - `expired`: This change expired. Ask the engine again.
+  - `not_undoable`: the existing "This can't be undone now." lines.
+  - `not_found`: Hanger can't find that change any more.
+
+### Answers (Gate N)
+
+Ruled by track Q's controller under the standing order, 2026-11-28: every string above, as written. Why: each is literally true of the plan's code, uses the app's nouns, and keeps the signed-off 2026-11-27 voice. Cost if wrong: string edits in `strings.rs`, `docs/mcp-server.md` and the surface's copy module; no interface, wire code or tool name moves except by Karthik's word, since sibling plans extend the tool names. Karthik may overrule any line; the plan's code takes his answer verbatim.
+
+
+## P7, T19 engine status (track S): Status rows on the overview card
+
+Gate G1 of `docs/plans/2026-11-28-t19-engine-status-plan.md` (Task 3). Run by track S's controller under Karthik's standing order of 2026-11-28. Every string below had a `/humanizer` pass: plain verbs, sentence case, no dashes, nothing the code doesn't do. The app's nouns came first (`ui-copy.md`, `src/utils/overviewCopy.ts`, `src/utils/switchCopy.ts`, `src/utils/reviewIssues.ts`): "engine", "Needs review", "Not measured" (the card's existing word for a figure Hanger doesn't have), "Copy this command" (`DiscoveryPane`), "Copy path", the Settings rows' sentence-case labels (`EditorSetting`). `{Engine}` is `EngineStatus.engine_name` from the backend, never typed.
+
+### Brief
+
+- **"Sign in", not "log in".** Claude Code and Codex print "Logged in" and "Not logged in", but macOS, Apple's HIG and VS Code's Accounts menu say "sign in", and Hanger is a Mac app. The row shows Hanger's verdict, not the vendor's text, so it takes the Mac's word.
+- **"Not signed in", not "Signed out".** "Signed out" reads as something that just happened. macOS's own Apple Account pane says "Not signed in" for the same state.
+- **"Not found", not "Not installed".** Hanger looks only where the login shell looks (`resolve::search_path`). A CLI installed off that PATH is invisible to it, so "Not installed" would claim more than the code knows.
+- **"available" for an update.** macOS Software Update, VS Code and Homebrew's `outdated` all frame it as a version that exists. Hanger shows the command and never runs it, so the line names the version and the command does the rest.
+- **"Update checks"** for the preference: macOS uses "Check for updates" and "Automatically check for updates". The description has to say it is a daily request to the npm registry (plan Global Constraints, `docs/telemetry.md`).
+- **The Needs review category is "Engines"**, the app's noun for the thing that has the problem. The four existing categories are asset kinds; this one is a fifth category, not a fifth kind (`docs/harness.md`, "Engines are managed, not a fifth kind").
+
+### Row labels
+
+- **Version** (alternatives: Installed, CLI). Recommended: the value is a version string, and the label says so.
+- **Sign-in** (alternatives: Account, Login). Recommended: "Account" promises an identity Hanger deliberately never shows.
+- **Settings** (alternatives: Settings file, Config). Recommended: the row lists files with paths, so "file" is redundant; "Config" is not a word the card uses.
+
+### States
+
+| State | String | True because |
+|---|---|---|
+| CLI not resolved | Version value: **Not found**. Tooltip: **Hanger looked where your terminal looks and didn't find `{bin}`.** | `installed=false` means `resolve_in(bin, search_path())` returned nothing. |
+| Sign-in not reported | **Not reported**. Tooltip: **{Engine} has no command that says whether you're signed in.** | Gemini CLI and Antigravity CLI have no `auth` argv; OpenCode with `[]` lands here too, so the tooltip for OpenCode reads **{Engine} didn't say whether you're signed in.** (the probe ran; it had nothing to report). |
+| Signed in, known method | **Signed in with ChatGPT**, **Signed in with an API key**, **Signed in with a Claude account** | Fixed map from the tokens `chatgpt`, `api_key`, `claude.ai`. |
+| Signed in, any other method | **Signed in** | An unmapped `authMethod` token is never shown raw. Claude's other values are unmeasured. |
+| Not signed in | **Not signed in** | `AuthState::SignedOut`, read from the CLI's own status command whatever its exit code. |
+| Update available, command known | Line: **{latest} is available**, then the command as code with a copy button labelled **Copy this command** (the existing `DiscoveryPane` label). Stable channel: **{latest} is available on the stable channel**. | `update_available && update_command`. The stable form only when `channel === "stable"` (native or Homebrew Claude Code). |
+| Update available, no command | **{latest} is available. Update it the way you installed it.** | `update_available && update_command === null` (an `Other` install). |
+| Up to date | **Up to date**. Stable channel: **Up to date on the stable channel**. | `latest` known and `is_newer` false. No "checked today": the check time sits in the tooltip as **Checked {date, time}** from `checked_at_ms`, which stays true however old it is. |
+| No update source | Nothing beside the version. Tooltip on the version: **Hanger can't check for {Engine} updates.** | `LatestSource::None` (Antigravity CLI). Absence of a check is not a finding. |
+| Not checked yet | Nothing beside the version. | Pending is not a finding (`ui-copy.md`). |
+| Checks off | **Update checks are off** | `checks_on=false`; no latest figure is drawn. |
+| Settings file, opens | The path, with **Open in editor** (existing label). Tooltip: **Changed {date, time}** from `modified_ms`. | `SettingsHealth::Ok`. Content is never read. |
+| Settings file, absent | The path, then **No file yet** | `Missing`: nothing at the path. Defaults apply, so it is not a problem. |
+| Settings file, won't open | The path, then **Can't open** | `Unreadable`: it exists and `File::open` failed, or it is a folder. A syntax error is not this. |
+
+The engine row's update mark: aria-label and tooltip **Update available**.
+
+### Refresh control
+
+- Label **Refresh**, in flight **Refreshing…** (alternatives: Check now / Checking…, Check again). Recommended because with checks off the control still re-reads each version and sign-in locally and asks npm nothing; "Check now" would be false then.
+- Tooltip, checks on: **Reads each CLI's version and sign-in again, and asks npm for the newest versions.**
+- Tooltip, checks off: **Reads each CLI's version and sign-in again. Update checks are off, so Hanger asks npm nothing.**
+
+### The off preference (Settings, beside Editor)
+
+- Label: **Update checks**. Choices, as pill buttons like Editor's: **On**, **Off**.
+- Description: **Once a day, Hanger asks the npm registry for the newest version of each engine CLI it can check. The request carries nothing about your Mac; the registry sees your IP address, as any website does. Off means Hanger sends no request at all, even when you press Refresh.**
+
+### Needs review
+
+- Category: **Engines** (alternatives: Engine CLIs, Setup).
+- `signed_out` finding line: **{Engine} isn't signed in.**
+- `settings_unreadable` finding line: **Hanger can't open this settings file.** (The row's path column carries the file.)
+
+### Answers (Gate G1)
+
+Ruled by track S's controller under the standing order, 2026-11-28: every recommended string above, as written. Why: each is literally true of the plan's code (checked against `engine_status::{clis, install, auth, settings, latest}` as specified), uses the app's existing nouns and labels where one exists, and keeps the card's quiet voice for absences that are not findings. Cost if wrong: string edits in `src/utils/overviewCopy.ts` and `src/utils/reviewIssues.ts` only; no wire code, preference key or IPC field moves. Karthik may overrule any line; the code takes his answer verbatim.
+
+## P1 addendum (track Q): a proposal that couldn't be saved
+
+Added 2026-11-28 at the orchestrator's request, after Task 2's review: a failed write of the proposal file used to answer with `unreadable` ("Hanger couldn't read its store."), which isn't true of a write. New refusal code `not_saved`, model-facing, `/humanizer` pass applied:
+
+- `not_saved`: Hanger couldn't save the proposal, so nothing was filed. Try again in a moment.
+
+Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string and one code in `strings.rs`/`tools.rs`.
+
+
+## P4, Recent changes and profiles (track R)
+
+Gate N of `docs/plans/2026-11-28-slice4-recent-profiles-plan.md`, run by track R's controller under Karthik's standing order of 2026-11-28 (decide at the gate, record the call, keep going). It names what Tasks 5 and 8 render. Every string below had a `/humanizer` pass (no em dashes, no filler, plain verbs, sentence case). The app's nouns came first: "engine", "server", "skill", "the global store", "switch … on/off", "change", Hanger's "keep", and the failure voice in `src/utils/switchCopy.ts`, which this section reuses wherever a code already has a line. `{engine}`, `{name}`, `{path}` and `{project}` come from `RecentChange`; no engine name is typed. Figures are the backend's (`count`, `server_count`, `change_count`, `already_count`, `not_attempted_count`), never counted in the webview.
+
+### Brief
+
+- **The profile noun is "Preset".** Every MCP toggler found calls this a profile: mcpick ("Profiles are portable MCP server snapshots", `mcpick profile save`, https://raw.githubusercontent.com/spences10/mcpick/main/README.md), `claude-code-profiles` (https://pypi.org/project/claude-code-profiles/), Docker's MCP Toolkit (https://docs.docker.com/ai/mcp-catalog-and-toolkit/profiles/). Codex's `--profile` is a config overlay file loaded on top of `config.toml` (https://learn.chatgpt.com/docs/config-file/config-advanced), which is a different thing from "these servers on, those off". Claude Code and Gemini CLI have no saved-set feature that I found (a Claude Code request for one is open: https://github.com/anthropics/claude-code/issues/10447). "Preset" says a stored state you apply, which is what a file of on/off booleans is, and it dodges both the retired "Profile" pane name and Codex's meaning. The macOS precedents are from memory, not fetched: the Presets pop-up in the Print dialog saves and recalls a set of settings; Apple's Focus page uses neither "preset" nor "profile" (https://support.apple.com/guide/mac-help/set-up-a-focus-on-mac-mchl613dc43f/mac). "Setup" reads as engine installation, and "Loadout" is a game word. Cost if wrong: UI strings only. IPC names, the `profiles` folder and `ProfilePane.tsx` stay.
+- **"Recent changes"** is the surface's name. "History" suggests an unbounded log (copies keep for 30 days at least, 20 per file), and "Activity" suggests the engines' work. "Change" is already the app's word for what a switch does.
+- **Undo and Restore are different verbs on purpose.** Undo takes back the one change. Restore puts an older kept copy of the whole file back. macOS Time Machine uses "Restore" for putting a backed-up item back ("Restored items return to their original location", https://support.apple.com/guide/mac-help/restore-items-backed-up-time-machine-mh11422/mac); that page carries no overwrite warning, so the warning below is Hanger's own. Versions' "Revert to" and VS Code's Local History "Restore" are from memory; the VS Code page I tried returned 404.
+- **The restore warning** names what is lost (later edits to this file) and says the restore can itself be undone, with its true limit: Undo refuses once the file has changed again.
+
+### Recent changes
+
+- Heading: **Recent changes**, with the backend `count` beside it.
+- Empty (only once the list has arrived): **No changes on record.** Before it arrives, nothing.
+- Row lines, from `source`, `via` and `direction`:
+  - Switch, on: **{name} is on for {engine}**. Off: **{name} is off for {engine}**.
+  - Undo, on: **{name} is back on for {engine}**. Off: **{name} is off for {engine} again**. (The `undo_on` and `undo_off` forms of `switchedLine`.)
+  - Restore (direction is always Unknown): **Restored an earlier copy of {path}**.
+  - Key row under a project: the line above, then **in {project}**.
+  - Unparsed row (`name` is null): **Changed {path}**.
+  - KeptServer: **{name} is off for {engine}. Hanger keeps its configuration.**
+  - KeptSkill: **{name} is off for every engine. Hanger keeps the skill.**
+  - Time: the existing `timeAgo` words.
+- Buttons: **Undo**; **Restore**. Kept rows have no Restore.
+- Restore warning, inline, shown by the first click:
+  **Restoring puts back the copy Hanger kept before this change. Later edits to {path} are overwritten. You can undo the restore until the file changes again.**
+  Buttons: **Restore this copy** and **Cancel**.
+- Tooltips on what is unavailable:
+  - Undo, `undoable` false: **This can't be undone now.**
+  - Restore, key row: **Claude Code rewrites this file itself, so Hanger undoes this change by key and doesn't restore old copies.**
+  - Restore, `restorable` false on any other file row: **Hanger has no unchanged copy to put back, or the file already holds it.**
+
+### Profiles
+
+- Save field: label **Save as preset**, placeholder **Preset name**, button **Save**.
+- Save hint: **Saves which servers are on or off for every engine Hanger can switch. Servers declared in a project, skills, rules and subagents aren't saved.**
+- After saving: **Saved {name}: {server_count} servers.** ("server" when the figure is 1, through `prose.ts`; the same for every `{…_count}` noun below.)
+- List row: **{name} · {server_count} servers · saved {ago}**, with **Load** and **Delete**. Delete tooltip: **Deletes the preset's file. No server changes.**
+- Preview head: **Load {name}**. Pending: nothing drawn.
+- Preview groups:
+  - Changes: **{change_count} will change**, one line each, **{name} on for {engine}** or **{name} off for {engine}**.
+  - Already so: **{already_count} already set that way**.
+  - Skipped: **{skipped_count} Hanger will leave alone**, one line each. `not_declared`: **{engine} doesn't declare {name}.** `read_only`: `readOnlyLine(reason, …)`, unchanged.
+- Checkbox: **Turn everything else off**. Description: **Servers this preset doesn't name that are on now get switched off.**
+- Nothing to change (`change_count` 0): **Nothing to change.** and Load is disabled.
+- Buttons: **Load** and **Cancel**.
+- Notice after a load, one line plus **Undo**:
+  - Complete: **{preset} is loaded.**
+  - Partial: **{preset} loaded in part. Hanger stopped at {name} for {engine}.** then `failureLine(code, …)`, then, only when `not_attempted_count` is above 0, **{not_attempted_count} later changes weren't made.** then **Undo takes back the ones that were.**
+  - Failed first, nothing landed (no `load_id`, no Undo): **Nothing was changed. Hanger stopped at {name} for {engine}.** then `failureLine`.
+  - Nothing landed, no failure: **{preset} already matches. Nothing was changed.**
+- Notice after its Undo: **{preset} is undone.** with **Undo** (reapplies). A partial Undo reads **{preset} is partly undone. Hanger stopped at {name} for {engine}.** then `failureLine`.
+
+### What it doesn't cover
+
+A line under the list, always shown once it has arrived:
+**Deploys aren't listed here. They keep their own backups. Switching a Claude Code server back on leaves no entry either.**
+
+### Failure lines
+
+SwitchFailure codes reuse `failureLine` word for word: `changed_since_read`, `unparseable`, `write_failed`, `cli_not_found`, `cli_failed`, `not_verified`, `would_not_come_back`, `already_there`, `read_only`, `not_found`, `not_undoable` ("This can't be undone now. The file has changed since."). New:
+
+- Restore refused (`not_undoable` from `restore_backup`): **Hanger can't restore that copy now.** (The existing line's "The file has changed since" is false for a missing copy.)
+- `ProfileError` `name_refused`: **Use up to 64 letters, numbers, spaces, dots, dashes or underscores, starting with a letter or number.**
+- `already_there`: **A preset with that name already exists.** with **Replace** and **Cancel**, inline, no dialog.
+- `not_found`: **Hanger can't find that preset any more.** (A load id that isn't found: **Hanger can't find that load any more.**)
+- `unreadable`: **Hanger can't read that preset's file.**
+- `write_failed`: **Hanger couldn't write that preset's file. Nothing was changed.**
+
+### Calls made
+
+- **Preset over Profile, Setup, Loadout.** Why: above. Cost if wrong: UI strings; code names stay.
+- **One generic Undo tooltip.** `RecentChange` carries `undoable` as a boolean, so Hanger cannot say why. A per-reason line would assert a cause the code doesn't hold. Cost: less help. Fix, if wanted: a reason field in Task 4.
+- **KeptServer lines say "off".** I assumed `direction: Off` for kept entries (a kept server exists only because it was switched off); Task 4 doesn't state it. If a kept row can carry Unknown, the line needs the `Changed {path}`-style fallback.
+- **The warning promises Undo "until the file changes again".** True of `undo`, which refuses once the file moved on; a flat "can be undone" would not be.
+- **No counts typed in the notice.** The complete notice names no figure, so none is derived from `landed.length`.
+- **Delete has no confirm and no Undo.** The plan gives it neither; the tooltip says what it does. Cost: one click loses a preset's file. Raise at Gate L2 if wanted.
+
+### Answers (Gate N, decided by track R under the standing order, 2026-11-28)
+
+Karthik's standing order of 2026-11-28 puts this gate's call with the track. Decided as drafted above, with these rulings:
+
+- **The noun is Preset.** Code names (`profiles` module, `<data>/profiles/`, IPC `*_profile`) stay; only the strings say "preset". Cost if wrong: strings only.
+- **A kept entry renders as a switch off.** Task 4's `recent::list` gives `KeptServer` and `KeptSkill` rows `via: Switch` and `direction: Off`, so the KeptServer and KeptSkill lines above are literally true. Cost if wrong: one enum value per row.
+- **One generic Undo tooltip**, since `RecentChange` carries no reason. Revisit if a reason field is added.
+- **Delete stays one click with no Undo**, as the plan specifies; Gate L2 may add a confirm in the layout.
+- **Corrections to the draft before it landed:** the Undo notice reads "{preset} is undone." (was "taken back"); every count noun goes through `prose.ts` for its singular.
+
+## P1 addendum 2 (track Q): a decision Hanger couldn't record
+
+Added 2026-11-28 after Task 5's review: approving can apply the switch and then fail to write the proposal file (`not_saved`). The person must not be told nothing happened. `/humanizer` pass applied.
+
+- `not_saved` after Approve: Hanger made the change but couldn't record it, so there's no Undo here. Switch it back from its own row.
+
+Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string in `proposalCopy.ts`.
+
+## P1 addendum 3 (track Q): a proposal Hanger can no longer describe
+
+Added 2026-11-28 after Task 6's review: an Undo whose original proposal Hanger has forgotten (deleted after a day, or unreadable) previews with no item and no target. It can't be applied. `/humanizer` pass applied.
+
+- Pill and band head, in place of the ask line: Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.
+- The count line (`{count} changes are waiting for you`) is used only when `count` is 2 or more.
+
+Answer: ruled by track Q's controller under the standing order, 2026-11-28, as written. Cost if wrong: one string in `proposalCopy.ts`.
+
+## P2, per-project overrides (track W): switching a server off in one repository
+
+Task 7 of `docs/plans/2026-11-28-slice2-per-project-plan.md`, decided by track W's controller under Karthik's standing order of 2026-11-28. It names what Tasks 8 and 9 render: the row action that the card layout round (`docs/plans/2026-11-28-card-layout-round.md`, row P2) puts on an MCP server's row in the repository view, and the five new read-only reasons. Every string had a `/humanizer` pass (sentence case, no em dashes, plain verbs). `{engine}` and `{server}` come from the backend, as in `src/utils/switchCopy.ts`; no engine name is typed.
+
+### Brief
+
+- **"Here", not "in this repo", on the button.** The action sits right-aligned beside the row's link state, so the label has to be short, and the row is already inside one repository's view: "here" can only mean that repository. The tooltip and the notices spell it out as "in this repository", the app's own noun (the UI says "repository", never "repo"; `ui-copy.md`).
+- **"Turn off", the app's verb.** Switch notices already read "{server} is off for {engine}"; the engines' own words differ ("Disabled for this project" in `claude mcp list`, "Blocked" in `gemini mcp list`, `enabled = false` in Codex), so the app keeps its one word and the notices add where.
+- **The reverse is "Turn on here", and it never claims more than it does.** It removes Hanger's own override; it never writes "on here" over a machine-wide off (plan, Decisions). Its tooltip says that.
+- **`repo_file_tracked` means "Hanger can't vouch for this file"**, not only "git tracks it": since Task 5 it also covers a settings file reached through a link, a project that is the home folder, no git, and a git that fails or times out. The line says the file isn't safe to change and names git as one cause.
+- **`needs_trust` sends the user to the engine**, because Hanger never writes trust (rule 4) and neither engine has a command for it.
+
+### The row action (repository view, MCP server row)
+
+- Button, on a server Hanger can switch here and that is on: **Turn off here**. Tooltip: **Switches {server} off for {engine} in this repository only. Other repositories aren't affected.**
+- State, on a server off in this repository: **Off here**.
+- Button, on a server Hanger turned off here: **Turn on here**. Tooltip: **Switches {server} back on for {engine} in this repository.** (Corrected in Task 9's review: the first draft, "Removes Hanger's change…", claimed an authorship the backend doesn't record. The override may be one the user or the engine wrote, such as Claude Code's own `/mcp` disable, and this button takes it out either way.)
+- Notices (the per-project forms of `switchedLine`):
+  - off: **{server} is off for {engine} in this repository.**
+  - on: **{server} is on for {engine} in this repository.**
+  - undo_on: **{server} is back on for {engine} in this repository.**
+  - undo_off: **{server} is off for {engine} in this repository again.**
+- Failures reuse `failureLine` unchanged.
+
+### The five reasons (`READ_ONLY_LINES`)
+
+- `no_per_project_switch`: **Hanger has no confirmed way to switch {engine}'s servers off for one repository.** (Corrected in Task 8: the first draft's "a {engine} server" read "a Antigravity CLI server".)
+- `off_everywhere`: **{server} is off for {engine} everywhere, so there's nothing to turn off here.**
+- `not_opened_here_yet`: **{engine} hasn't been opened in this repository yet. Open {engine} here once, then try again.**
+- `needs_trust`: **{engine} doesn't trust this repository yet, so Hanger can't switch its servers here. Trust the folder in {engine} first.**
+- `repo_file_tracked`: **Hanger won't change this repository's settings file. Git tracks it, or Hanger couldn't confirm the file is safe to change.**
+
+### Calls made
+
+- **"Turn off here" over "Off in this repo".** Why: row width, and the app says "repository". Cost if wrong: two button strings.
+- **One line for every `repo_file_tracked` cause.** The backend sends one code, so the webview can't say which cause held; naming git alone would be false for a link or a failed check. Cost: less specific help.
+- **`not_opened_here_yet` asks the user to open the engine there.** True for Claude Code: Hanger writes into an existing `projects[<path>]` entry only, and Claude creates the entry when it is opened in that folder.
+- **The `.mcp.json` servers Claude has rejected** (`disabledMcpjsonServers`) keep the existing `per_project_comes_next` line; no new string.
+
+### Answers (Gate N, decided by track W under the standing order, 2026-11-28)
+
+Decided as drafted above. Cost if wrong: strings in `src/utils/switchCopy.ts` only; the backend codes don't change.
+
+### P2 addendum (track W, Task 9): the group that carries the row action
+
+Found building Task 9: the repository view's MCP list shows only servers declared in the repository's own files, so a machine-wide server (Claude Code user scope, Codex or Gemini CLI global), the very thing "Turn off here" is for, has no row there. The card layout round puts the action on a row in that list, so Task 9 adds the rows. `/humanizer` pass applied.
+
+- Group head, below the repository's own MCP servers: **Global MCP servers**. "Global" is the app's ruled word for the machine-wide pane. No figure beside it: the backend gives no total for this group, and the webview doesn't count.
+- Each row: the server's name, and `{engine}` as its detail, one row per engine that reaches the repository with it, because each switch is per engine.
+- A read-only row shows its reason line (above) as the tooltip on its state, and no button.
+
+Answer: decided by track W's controller under the standing order, 2026-11-28. Cost if wrong: one label and one list group; the switch underneath doesn't change.
+
+## P4 addendum (track R): the palette heading and the Undo of a restore
+
+Found while building Task 5 (Recent changes as its own sheet, reached from ⌘K, Gate L1). Decided by track R's controller under Karthik's standing order of 2026-11-28. Humanizer pass applied.
+
+- **Palette group heading "Go to"**: the group that holds "Recent changes", beside the existing "Switch" group. It is verb-led like "Switch". The precedents are VS Code's "Go to File…/Go to Symbol…" and Finder's "Go" menu, which both name navigation by the verb. Cost if wrong: one heading string.
+- **Undo of a restore** (`via: undo`, `direction: unknown`, and a name parsed from the inner write): **Took back the restore of {path}**. "Take back" is already this section's verb for Undo ("Undo takes back the ones that were."). Before this ruling such a row fell through to "Changed {path}", which was true but said less. Cost if wrong: one row line.
+- **The palette item shows before the first scan.** `get_recent_changes` reads Hanger's own receipts and needs no scan, so gating the item on one hid the only way in for no reason.
+
+
+## P7 addendum (track S): four strings amended while building the card
+
+Ruled by track S's controller under the standing order, 2026-11-28, after Task 9's review found the signed strings could not all be drawn true from `get_engine_status`'s reply. Each passed `/humanizer`.
+
+- **"Not found" tooltip** becomes **Hanger looked where your terminal looks and didn't find it.** The reply carries no program name, so `{bin}` can't be filled. Cost if wrong: add `bin` to `EngineStatus` and restore the signed line.
+- **"Not reported" tooltip** is **{Engine} didn't say whether you're signed in.** for every engine. The signed alternative, "has no command…", is false for OpenCode, which has one, and the reply can't tell the two cases apart. The kept line is true for all three.
+- **"Hanger can't check for {Engine} updates."** is not drawn. The reply can't tell "no update source" from "not checked yet" (both leave `latest` and `checked_at_ms` empty), and saying it for the second would be false.
+- **New: a CLI that runs but reports no version.** The Version row reads **Not reported**, and the closed Status line reads **Version not reported**. True because `--version` failed or printed nothing Hanger could parse. It replaces a placeholder that shipped unsigned.
+
+## P7 addendum 2 (track S): the Needs review surfaces for the two engine findings
+
+Ruled by track S's controller under the standing order, 2026-11-28, after Task 10's review found the inspector, sidebar and legend needed words G1 hadn't signed. Each reuses G1's own state words, so "Signed out" never appears (G1 chose "Not signed in"). Each passed `/humanizer`.
+
+- Sidebar row, inspector eyebrow: **Not signed in**; **Can't open**. Legend and the meter's aria label: **not signed in**; **can't open** ("2 not signed in, 1 can't open").
+- Inspector state line, `signed_out`: **{Engine}'s own status command says it isn't signed in.** True because the verdict comes only from that command.
+- Inspector state line, `settings_unreadable`: **Something is at this path, but Hanger can't open it.** True for a file that refuses to open, a folder, and a broken link alike.
+- Inspector path label for an engine finding: **Settings file**. A `signed_out` finding has no path, so it shows no path row and no Copy or Reveal.
+Cost if wrong: strings only.
+- **A load whose record couldn't be saved** (`load_id` is `None` and `landed` is not empty): **Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.** Shown in place of the load notice's Undo. The switches did happen, and each has its own receipt in Recent changes. Ruled by the coordinator under the standing order, 2026-11-28. Cost if wrong: one line.
+- **The card's preset menu** (Gate L2, the card-layout round's item 6): **Save preset…**, **Load preset…**, **Recent changes**. The round's provisional "Save profile…/Load profile…" take this section's signed noun. The preview's own sheet is titled **Presets**, crumb "My machine › Presets", with a "Go to" palette item **Presets**. Decided by track R under the standing order, 2026-11-28. Cost if wrong: four strings.
+
+## P5, `gh skill` and the skill budget (track K)
+
+Task 6 of `docs/plans/2026-11-28-slice5-skills-plugins-plan.md`, run by track K's controller under Karthik's standing order of 2026-11-28 (decide at the gate, record the call, keep going). It names what Task 8 (the skill surface) and Task 13 (the card's Skills figure) render, and gives provisional names for 5c's Plugins pane, which wave 2 builds. Every string had a `/humanizer` pass: no em dashes, straight quotes, plain verbs, sentence case, no filler. The app's nouns come first: "skill", "engine", "the global store", "switch ... on/off", Hanger's "keep", and the failure voice in `src/utils/switchCopy.ts`. `{name}`, `{query}` and `{engine}` come from the replies; figures are the backend's `count`, never counted in the webview.
+
+### Brief
+
+- **The verbs are gh's own: Search, Preview, Install, Update.** `gh skill --help` (gh 2.102.0, run 2026-11-28) lists `install`, `list`, `preview`, `publish`, `search` and `update`. Claude Code's CLI uses the same verbs for plugins (`claude plugin install`, `update`, `uninstall`, `enable`, `disable`; `claude plugin --help`, 2.1.332). VS Code's Extensions view and Raycast's Store also say Install and Update; that is from memory, not fetched. A person who has used any of these reads the buttons without help. No new noun is needed for "a skill from GitHub": it lands in the global store and is a skill like any other.
+- **Where skills come from is named once, as "GitHub".** gh searches GitHub repositories, so the field says so. "Marketplace" would be wrong here: gh has none.
+- **Undo after an install switches the skill off (round 44 Q5).** gh has no uninstall. The line says what really happens: the skill goes into Hanger's keep and can be switched back on. "Uninstall" would promise a deletion that doesn't happen.
+- **Turn on and Turn off for a plugin, not Enable and Disable.** P2 ruled "Turn off here" for a server, and the rest of the app says on and off. Claude Code's own words are enable and disable; the copy says on and off and the code keeps the CLI's verbs.
+- **The card's Skills figure is what Claude Code loads, capped (round 44 Q7), and the inspector's per-skill "always on" figure is not.** The card sums the listing the way Claude Code caps it: each description cut to 1,536 characters, the whole listing held to 1% of the model's context window. The inspector shows one skill's uncapped text. So the two can disagree, and the note under the card's row says why when it matters. When the model isn't in Hanger's table (round 45 Q1), the figure is the plain sum, marked "at most".
+
+### The skill surface (Task 8)
+
+- Search field placeholder: **Search skills on GitHub**
+- Pending (a search in flight): **Searching GitHub**
+- Empty, only after a search answered: **No skills on GitHub match "{query}".**
+- Result row: **{name}** · **{repo}** · **{stars} stars** ("star" for 1, through `prose.ts`), with the description under it.
+- Buttons: **Preview**, **Install**. Preview opens the skill's own text, as gh shows it.
+- Preview heading: **{name} from {repo}**
+- Preview warning, one line above the text: **Skills from GitHub aren't checked by GitHub or by Hanger. Read it before you install it.** (gh prints its own version of this after every install.)
+- After an install, one line plus **Undo**: **Installed {name} in the global store.**
+- After an install that landed where Hanger can't switch it (`read_only` set), no Undo: **Installed {name}, but Hanger can't switch it, so this can't be undone here.**
+- Undo's tooltip: **Switches {name} off. Hanger keeps it, so you can switch it back on.**
+- After that Undo, the KeptSkill line P4 ruled: **{name} is off for every engine. Hanger keeps the skill.**
+
+### Update, on a store skill's inspector (Task 8)
+
+- Button: **Update**
+- After an update that changed the skill, plus **Undo** when the reply carries a receipt: **Updated {name}.**
+- After an update that changed nothing: **{name} is already up to date.**
+- Update with no Undo (no earlier version to go back to): **Updated {name}. This update can't be undone.**
+- No Update button, and this line in its place, for a pinned skill: **{name} is pinned to one version, so gh won't update it.**
+- For a skill gh has no source for: **gh doesn't know where {name} came from, so it can't update it.**
+
+### The four `GhStatus` states
+
+- `ready`: nothing drawn.
+- `not_installed`: **Install the GitHub CLI (gh) to find and install skills.**
+- `no_skill_command`: **This version of gh has no skill command. Update gh to get it.**
+- `not_signed_in`: **Sign in to gh to search GitHub. Run gh auth login in Terminal.** Installed skills still list; only search and install need the sign-in.
+
+### `VendorFailure` lines
+
+- `not_installed`: **Hanger couldn't find gh on this machine.**
+- `refused_value`: **Hanger won't pass that to gh. Use letters, numbers, dots, dashes and underscores, and don't start with a dash.**
+- `not_run`: **gh didn't finish in time. Check the skill before you try again.** (A write that timed out may have landed in part, so this line doesn't claim nothing changed.)
+- `cli_refused`: **gh didn't make the change.**
+- `unparseable`: **Hanger couldn't read gh's answer.**
+- `already_there`: **A skill called {name} is already in the global store, or Hanger is keeping one that's switched off.**
+- `not_undoable`: **This can't be undone now.**
+- `not_user_scope` (5c): **This plugin is set up for one project. Change it in Claude Code.**
+- `marketplace_in_use` (5c): **Plugins from this marketplace are still installed. Uninstall them first.**
+
+### The card's Skills row (Task 13)
+
+Placed by `docs/plans/2026-11-28-card-layout-round.md` (row P5b): the figure takes the Skills row's value cell for Claude Code only.
+
+- Figure, model known: **≈ {tokens}** in the card's existing `compactTokens` form, as the MCP row reads ("≈ 13.6k").
+- Figure, model not in Hanger's table: **at most ≈ {tokens}**
+- Note under the row when `over_cap`, with the drifted dot: **Over Claude Code's listing limit, so it leaves some descriptions out.**
+- Settings that don't parse (`estimated_tokens` null), and every other engine: **Not measured**, unchanged.
+- Tooltip on the figure: **What Claude Code lists for your skills at the start of a session. Skill bodies load only when a skill is used.**
+
+### Plugins (5c, provisional; wave 2 confirms them at its layout gate)
+
+- Pane or tab name: **Plugins**. Its second group: **Marketplaces**.
+- Plugin buttons: **Install**, **Update**, **Uninstall**, and a **Turn on** / **Turn off** switch.
+- Update's confirmation (round 44 Q6): **Updates can't be undone. Update {name}?** with **Update** and **Cancel**, inline.
+- Uninstall, inline confirm: **Uninstall {name}? Hanger keeps its data, so installing it again brings that back.** with **Uninstall** and **Cancel**.
+- `hasUserConfig`: **Needs setup in Claude Code**
+- Marketplace buttons: **Add marketplace**, **Remove**. Add field placeholder: **owner/repo or https:// address**
+- Hooks and cache rows: **Hooks file** and **Plugin cache**, each with the existing **Open in editor**.
+
+### Calls made
+
+- **gh's verbs, unchanged.** Why: above. Cost if wrong: strings only.
+- **"Search skills on GitHub", not "Get skills" or "Browse".** It says what is searched. Cost: strings only.
+- **The preview warning is Hanger's own words.** gh's notice says skills "may contain prompt injections, hidden instructions, or malicious scripts"; Hanger's line is shorter and puts the action first. Cost: less detail than gh gives.
+- **`not_run` doesn't say "nothing was changed".** `run_capture` kills gh on timeout, which can leave a partial install. A line claiming no change would be false in that case.
+- **"at most" for an unknown model, per round 45 Q1**, carried by a new `at_most` field on `SkillBudget` (track K's ruling R4). Cost: one field.
+- **The update refusals get their own lines.** The backend answers all three as `not_undoable`; Task 8 picks the line from the skill's own `pinned` and `source_url`, which the list already carries, so no new code is needed.
+
+### Answers (Gate N, decided by track K under the standing order, 2026-11-28)
+
+Karthik's standing order of 2026-11-28 puts this gate's call with the track. Decided as drafted above. The Plugins strings stay provisional until 5c's layout gate in wave 2. Karthik may overrule any line, and Task 8 and Task 13 then build to his answer.
+- **The Presets sheet with none saved** (once `list_profiles` has answered with none; nothing is drawn before it answers): **No presets yet. Save which servers are on and off now to make one.** "Empty is a finding" (`ui-copy.md`). Drafted by the coordinator under the standing order; humanizer pass by track R tightened "the servers' current states" to the app's own "on and off". 2026-11-28. Cost if wrong: one line.
+- **An Undo of a load that took nothing back** (`landed_count` 0, no failure, on the Undo's reply): **Nothing was left to take back.** "{preset} already matches" is a load's line, and it says the wrong thing about a preset the person has just undone. Drafted by the coordinator under the standing order, 2026-11-28. Cost if wrong: one line.

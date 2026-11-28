@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import { XMarkIcon } from "./icons";
 
@@ -58,22 +59,27 @@ export function SwitchNoticePill({
 /**
  * The status region is always in the document, empty when there is nothing
  * to say, so a screen reader hears each new line. The band lets clicks
- * through to the pane; only the pill takes them.
+ * through to the pane; only the pills take them. `waiting` stacks above
+ * the notice: the waiting variant (`ProposalPill`), and under it the approval
+ * band when Review found no inspector for it.
  */
 export default function SwitchNotice({
   notice,
   onUndo,
   onDismiss,
+  waiting,
 }: {
   notice: SwitchNoticeState | null;
   onUndo: () => void;
   onDismiss: () => void;
+  waiting?: ReactNode;
 }) {
   return (
     <div
       role="status"
-      className="fixed inset-x-0 bottom-[22px] z-[110] flex justify-center px-4 pointer-events-none"
+      className="fixed inset-x-0 bottom-[22px] z-[110] flex flex-col items-center gap-2 px-4 pointer-events-none"
     >
+      {waiting}
       {notice && (
         <SwitchNoticePill
           notice={notice}

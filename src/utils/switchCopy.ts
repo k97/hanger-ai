@@ -57,6 +57,16 @@ const READ_ONLY_LINES: Record<ReadOnlyReason, (n: Names) => string> = {
   runs_on_vendor_servers: () =>
     "Runs on the vendor's servers. There's nothing on this machine to switch.",
   file_unparseable: (n) => `Hanger can't read ${file(n)}, so it can't switch this server.`,
+  // Per-project reasons: docs/plans/2026-11-28-naming-round.md, "P2".
+  no_per_project_switch: (n) =>
+    `Hanger has no confirmed way to switch ${n.engine}'s servers off for one repository.`,
+  off_everywhere: (n) => `${n.server} is off for ${n.engine} everywhere, so there's nothing to turn off here.`,
+  not_opened_here_yet: (n) =>
+    `${n.engine} hasn't been opened in this repository yet. Open ${n.engine} here once, then try again.`,
+  needs_trust: (n) =>
+    `${n.engine} doesn't trust this repository yet, so Hanger can't switch its servers here. Trust the folder in ${n.engine} first.`,
+  repo_file_tracked: () =>
+    "Hanger won't change this repository's settings file. Git tracks it, or Hanger couldn't confirm the file is safe to change.",
 };
 
 /** Why a server shows its state and no switch. */
@@ -112,6 +122,33 @@ const SWITCHED_LINES: Record<"off" | "on" | "undo_on" | "undo_off", (n: Names) =
 /** The notice after a switch or an Undo. */
 export function switchedLine(kind: "off" | "on" | "undo_on" | "undo_off", n: Names): string {
   return SWITCHED_LINES[kind](n);
+}
+
+// The repository view's row action (docs/plans/2026-11-28-naming-round.md, "P2").
+export const TURN_OFF_HERE = "Turn off here";
+export const TURN_ON_HERE = "Turn on here";
+export const OFF_HERE = "Off here";
+
+export function turnOffHereTooltip(n: Names): string {
+  return `Switches ${n.server} off for ${n.engine} in this repository only. Other repositories aren't affected.`;
+}
+
+export function turnOnHereTooltip(n: Names): string {
+  // Claims no authorship: the override may be the user's or the engine's own,
+  // and the backend doesn't record whose (naming round, P2, Task 9's review).
+  return `Switches ${n.server} back on for ${n.engine} in this repository.`;
+}
+
+const PROJECT_SWITCHED_LINES: Record<"off" | "on" | "undo_on" | "undo_off", (n: Names) => string> = {
+  off: (n) => `${n.server} is off for ${n.engine} in this repository.`,
+  on: (n) => `${n.server} is on for ${n.engine} in this repository.`,
+  undo_on: (n) => `${n.server} is back on for ${n.engine} in this repository.`,
+  undo_off: (n) => `${n.server} is off for ${n.engine} in this repository again.`,
+};
+
+/** The notice after a per-project switch or its Undo. */
+export function projectSwitchedLine(kind: "off" | "on" | "undo_on" | "undo_off", n: Names): string {
+  return PROJECT_SWITCHED_LINES[kind](n);
 }
 
 /**

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MagnifyingGlassIcon } from "./icons";
 import { groupLabelClass, captionClass } from "./typeRoles";
+import { REVIEW_WAITING_ACTION } from "../utils/proposalCopy";
 
 export type SearchKind = "skill" | "rule" | "subagent" | "server" | "mcp_tool";
 
@@ -111,6 +112,10 @@ interface SearchPaletteProps {
    *  today, Recent changes, which reads Hanger's own receipts. Listed after
    *  `actionsFor`'s. */
   scanFreeActionsFor?: (query: string) => PaletteAction[];
+  /** Waiting proposals: the backend's `count`, and what Review does. While
+   *  `count` is above 0 the Switch group ends with "Review waiting changes",
+   *  for an empty query or one its words hold (Gate N). */
+  reviewWaiting?: { count: number; onRun: () => void };
 }
 
 const DEBOUNCE_MS = 80;
@@ -358,6 +363,7 @@ export default function SearchPalette({
   onPick,
   actionsFor,
   scanFreeActionsFor,
+  reviewWaiting,
 }: SearchPaletteProps) {
   const [query, setQuery] = useState("");
   // null: nothing asked yet (or the query is empty); []: asked, nothing found.
@@ -412,9 +418,15 @@ export default function SearchPalette({
 
   // Asked on every render, so a new query and the replies the actions are
   // built from both show at once.
+  const q = query.trim();
+  const review: PaletteAction[] =
+    reviewWaiting && reviewWaiting.count > 0 && REVIEW_WAITING_ACTION.toLowerCase().includes(q.toLowerCase())
+      ? [{ id: "review-waiting", label: REVIEW_WAITING_ACTION, onRun: reviewWaiting.onRun }]
+      : [];
   const actions = [
-    ...(scannedAt !== null && actionsFor ? actionsFor(query.trim()) : []),
-    ...(scanFreeActionsFor ? scanFreeActionsFor(query.trim()) : []),
+    ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
+    ...(scannedAt !== null ? review : []),
+    ...(scanFreeActionsFor ? scanFreeActionsFor(q) : []),
   ];
 
   return (

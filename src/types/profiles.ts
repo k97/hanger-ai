@@ -2,7 +2,7 @@ import type { EngineContext, ReadOnlyReason } from "./engineContext";
 
 /**
  * Mirrors `profiles::ProfileSummary`, `ProfilePlan` and `ProfileLoad`
- * (src-tauri/src/profiles.rs; docs/ipc.md entries 28 to 33), by hand and
+ * (src-tauri/src/profiles.rs; docs/ipc.md entries 31 to 36), by hand and
  * narrowed: ids carry their prefixes, and a skip's reason is the tagged
  * union serde writes. Every figure is the backend's.
  */

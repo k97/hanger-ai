@@ -330,6 +330,12 @@ Claude's list is edited by P4's `apply::member_text` (ruling R1), so this plan w
 | Screenshot of the row action, accepted by Karthik | Task 9 Step 6 |
 | `stage-gate --dev` before push | Task 10 Step 3 |
 
+**Pending human step (Gemini CLI write half, deferred to Karthik 2026-11-28).** Gemini trust needs his hand: Hanger never writes it (rule 4) and `gemini` 0.56.0 has no command for it. Steps:
+1. `cd ~/Documents/Codex/2026-08-05/ih && gemini`, accept "Trust folder" when asked, then quit.
+2. Check `~/.gemini/trustedFolders.json` now lists that folder, and `gemini mcp list` there shows the user-level servers no longer "Disabled".
+3. Then a session runs the write half the way Tasks 4 and 5 did (Hanger's own `set_enabled_at`/`undo_at`, real HOME): switch `tauri` off in that folder, then Undo.
+**Pass:** after the switch, `<folder>/.gemini/settings.json` holds exactly `{"mcp": {"excluded": ["tauri"]}}`, `gemini mcp list` there shows `tauri` "Blocked" and every other server as before, the same server from another trusted folder is unaffected, `~/.gemini/mcp-server-enablement.json` is byte-identical, `git status --porcelain` shows only `.gemini/`, a `file:` receipt is in `<data>/switch/backups`; after Undo the file is gone and `tauri` is back to its earlier state; per-kind counts unchanged. Evidence goes to `docs/evidence/2026-11-28-slice2/g6-gemini.txt` (parts 1 and 2, the refusal in an untrusted folder, are already there).
+
 Every live check is verified by its artefact (the `jq` line, `mcp list` output, the project file, `git status`, the receipt name, per-kind counts), never by an answer. T23 doesn't apply: nothing here renders model output.
 
 ## Known limits
@@ -337,4 +343,8 @@ Every live check is verified by its artefact (the `jq` line, `mcp list` output, 
 - **A `.mcp.json` server Claude hasn't been asked about** (in neither approval list) reads `On`. Whether Claude loads it before approval is unmeasured.
 - **Per-project timing is not observed.** A project context's `applies` stays `None` until a run times the three per-project writes (P6 runs only the machine mechanisms).
 - **A key-level write keeps a whole copy of `~/.claude.json`** in the backups folder (P4's choice, for Undo safety). That file holds user-scope servers' `env` values and account data; the copies are never restored (Q9) and age out under P4's 30-day floor.
+- **Undo leaves an empty list behind.** Taking Hanger's name back out of `projects[<realpath>].disabledMcpServers` leaves `[]` where there was no key before (Task 4's live check, 2026-11-28). Claude Code treats `[]` as nothing disabled, and its own `/mcp` toggle writes the list the same way.
+- **The running-session check was headless.** Task 4's live check ran one `claude -p` session in the folder between the switch and the Undo, and the key survived; an interactive session that stays open across the switch was not tried.
+- **Two switch notices can stack.** The repository view runs its own switch state, because `src/App.tsx` is out of this plan's scope, so its notice can sit over App's at the same spot and each Undo takes back only its own change. A per-project Undo is also lost when the user opens another repository (the pane remounts). The single-state fix passes App's switcher down to `RepoPane`.
+- **Gemini CLI's display reads only `mcp.excluded` and the trust file.** A project's `mcp.allowed` list and `security.folderTrust.enabled: false` (which trusts every folder) aren't read, so a server can show On where Gemini blocks it, or every server Off with `needs_trust` where Gemini trusts the folder. Writes fail closed either way.
 - **Codex and Gemini trust are read, never written** (rule 4), and Gemini's enforcement depends on its own folder-trust setting being on.

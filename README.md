@@ -108,7 +108,7 @@ graph TD
 
 <!-- hanger:ipc:start -->
 
-The webview reaches the Rust core through 62 Tauri commands and three events.
+The webview reaches the Rust core through 65 Tauri commands and three events.
 
 <!-- hanger:ipc:end -->
 
@@ -162,7 +162,7 @@ gitleaks detect --source .      # and --no-git -c .gitleaks.toml
 
 <!-- hanger:tests:start -->
 
-188 frontend test files under `src/`, and 57 Rust integration test files under `src-tauri/tests/`.
+197 frontend test files under `src/`, and 59 Rust integration test files under `src-tauri/tests/`.
 
 <!-- hanger:tests:end -->
 

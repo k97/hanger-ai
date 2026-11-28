@@ -1025,3 +1025,55 @@ points. Karthik, 2026-11-28: record them, fix later.
 **Done when:** double-click zoom is smooth in a running build (Karthik's
 call), an upward drag near the top of the screen stops below the menu bar,
 and the capability line is gone with the gates green.
+
+## T27 — Approval band: a Decline that didn't register, and notices that stack
+
+Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.md`).
+
+- **A Decline that didn't register.** In the light-theme pass, the first click
+  on Decline left the proposal `waiting`, and the inspector closed at the same
+  moment (`inspector_open` went to false). Review, then Decline again, worked
+  at once. The cause wasn't found. It may be the click landing while the band
+  re-rendered, or the inspector toggle catching the press.
+- **Notices stack.** An Undo's "… is back on" notice stayed on screen under
+  the next proposal pill.
+
+**Done when:** Decline registers on the first click, which a test can show by
+clicking during a re-render, and the inspector stays open. A new pill
+replaces the old notice or sits clear of it. Both are confirmed in a running
+build.
+
+## T28 — Gemini CLI's per-project write, seen working live
+
+P2 shipped with this gap accepted in writing (decisions round 46, 2026-11-28).
+Hanger's refusal in an untrusted folder was seen live, and the write itself
+is covered only by tests. To close it:
+
+1. Trust one folder in Gemini CLI yourself, since Hanger never writes trust:
+   `cd ~/Documents/Codex/2026-08-05/ih && gemini`, choose "Trust folder",
+   then quit.
+2. In Hanger, switch a Gemini server off in that repository.
+3. Check that `gemini mcp list` there reads it as blocked.
+4. Undo, and check the file is back byte for byte.
+
+**Done when:** the run's artefacts are under `docs/evidence/` and the P2
+plan's pending step is ticked.
+
+## T29 — Repository view: two rows that look the same, and tooltips that cover a row
+
+Found by P2's Task 9 capture on 2026-11-28 (evidence under
+`docs/evidence/2026-11-28-slice2/task9-capture.md`, local).
+
+- **Duplicate-looking rows.** `spades-audio · Claude Code` shows twice in the
+  Global MCP servers group. One row comes from `~/.claude.json`, which Hanger
+  can switch; the other comes from `~/.claude/mcp.json`, which is read-only.
+  Nothing on either row says which file it is.
+- **Tooltips cover the next row.** The long reason tooltips are wider than
+  the list, clamp to the window's right edge, and hide the next row's state
+  word while they're open.
+- **Unconfirmed: the Global group's tick.** On the MCP servers tab, where it
+  is the only group, it draws no tick. That's probably intended, but nobody
+  has checked it against `GroupTicks`' rule.
+
+**Done when:** each duplicate row names where it comes from, the tooltips
+fit or sit clear of the next row, and both are confirmed in a running build.

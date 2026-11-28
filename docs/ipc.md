@@ -264,7 +264,8 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - **Command Name:** `get_engine_context`
 - **Arguments:**
   - `engineId`: `string` (a host id from `mcp/registry.rs` → `HOSTS`, such as `"codex"`)
-- **Response:** `EngineContext`. An id that is no host's gives a context with no items. This command does not fail.
+  - `project`: `string | null` (optional; a linked repository's path exactly as `get_linked_directories` gives it. The context is then that repository's, and its items have the same shape)
+- **Response:** `EngineContext`. An id that is no host's gives a context with no items. With a `project` that is not a linked repository the error is `"not_found"`; otherwise this command does not fail.
 
 ### EngineContext Schema
 - `engine_id`: `string`
@@ -284,7 +285,7 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - `tier`: `"global"` | `"user"` | `"project"`
 - `config_path`: `string` (sanitised; empty for a kept server, which is declared in no file)
 - `state`: `"on"` | `"off"`
-- `read_only`: `null` (Hanger can switch it) or one of `"engine_not_confirmed"`, `"per_project_comes_next"`, `"switches_by_name_everywhere"`, `"managed_by_plugin"`, `"managed_by_policy"`, `"runs_on_vendor_servers"`, `"file_unparseable"`
+- `read_only`: `null` (Hanger can switch it) or one of `"engine_not_confirmed"`, `"per_project_comes_next"`, `"switches_by_name_everywhere"`, `"managed_by_plugin"`, `"managed_by_policy"`, `"runs_on_vendor_servers"`, `"file_unparseable"`, or, in a project's context, one of `"no_per_project_switch"`, `"off_everywhere"`, `"not_opened_here_yet"`, `"needs_trust"`, `"repo_file_tracked"`
 - `estimated_tokens`: `number | null`
 - `tool_count`: `number | null` (`null` exactly when `estimated_tokens` is)
 
@@ -338,9 +339,10 @@ Switches one MCP server off or on for one engine, where it is declared. How depe
   - `engineId`: `string`
   - `key`: `string` (a `ContextItem.key` from that engine's context)
   - `enabled`: `boolean`
+  - `project`: `string | null` (optional; a linked repository's path. The switch is then for that repository, `key` must be an item of its context, and the reply's `context` is that repository's. A path that is not a linked repository is `"not_found"`. Every item in a project's context is refused as `read_only` until its engine has a per-project switch)
 - **Response:** `SwitchReply` or `string` (a failure code, below)
 
-The key is not a path and is not trusted. It is accepted only if it is still the key of an item in that engine's context, and that item has `read_only: null`. No path from the webview is opened.
+The key is not a path and is not trusted. It is accepted only if it is still the key of an item in that engine's context (that project's, when `project` is given), and that item has `read_only: null`. No path from the webview is opened.
 
 ### SwitchReply Schema
 - `context`: `EngineContext` (built after the switch)
@@ -385,6 +387,7 @@ Takes back one switch. The reply carries a receipt id of its own, which undoes t
 - **Arguments:**
   - `engineId`: `string` (the engine the switch was made for)
   - `receiptId`: `string` (the `receipt_id` of a `SwitchReply`)
+  - `project`: `string | null` (optional; the repository the switch was made in, as for `set_mcp_server_enabled`. The reply's `context` is then that repository's)
 - **Response:** `SwitchReply` or `string` (a failure code from the table under `set_mcp_server_enabled`)
 
 A receipt is honoured only under the engine it was made for, and a file is put back only while it still holds exactly what the switch left. Anything else is `not_undoable`.
@@ -462,8 +465,9 @@ A kept server holds no command, argument, env variable or header.
 Returns every engine's context from one pass over the machine's config files: for each engine, exactly what `get_engine_context` returns for it. The webview primes the overview from the cache on mount, then re-reads this once per scan; it keeps the one copy every surface reads. Reads config files and the probe cache, and starts no server.
 
 - **Command Name:** `get_engine_contexts`
-- **Arguments:** None
-- **Response:** `EngineContext[]` (the schema under `get_engine_context`). This command does not fail.
+- **Arguments:**
+  - `project`: `string | null` (optional; a linked repository's path. The list is then the engines with an item in that repository, from its context)
+- **Response:** `EngineContext[]` (the schema under `get_engine_context`). With a `project` that is not a linked repository the error is `"not_found"`; otherwise this command does not fail.
 
 The list holds each engine that has an item: every engine the config files declare a server for, outside one project's local scope, in the order they were found; then Claude Code, if Hanger is keeping a server for it and it declares none. Any other engine's context has no items and is left out.
 
@@ -596,7 +600,125 @@ Returns the skills Hanger is keeping while they are switched off. A kept skill i
 
 ---
 
-## 25. get_recent_changes
+## 25. list_mcp_proposals
+
+Returns the changes engines have proposed through Hanger's MCP server and nobody has decided yet, each as Hanger states it, oldest first. A proposal waits ten minutes; after that it reads `expired` and is left out. This read also deletes every proposal file older than a day, whatever it says, so it writes. Starts no server and runs no command.
+
+- **Command Name:** `list_mcp_proposals`
+- **Arguments:** None
+- **Response:** `PendingProposals`. With nothing waiting, or no proposals folder, the list is empty and the count is `0`. This command does not fail.
+
+A preview is built the first time a proposal is listed, then kept until a decision, an Undo or a switch made in the app. A file edited outside Hanger in between can make it stale; an approval runs the switch's own checks again whatever the preview said.
+
+### PendingProposals Schema
+- `proposals`: `Preview[]` (oldest first)
+- `count`: `number` (the number of previews)
+
+### Preview Schema
+- `id`: `string` (a lowercase hyphenated UUID: what `decide_mcp_proposal` takes)
+- `at_ms`: `number` (when it was proposed)
+- `expires_at_ms`: `number`
+- `asked_by`: `string | null` (the engine's display name, from a fixed table of client names; `null` for any other client)
+- `undo`: `boolean` (the proposal takes back an earlier, approved one)
+- `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
+- `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
+- `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) or `{ "kind": "skill" }`
+- `change`: one of
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `lines` | `lines: string[]` | The changed lines, each `"- "` or `"+ "` and the line. |
+| `withheld` | | A changed line holds more than the flag and the server's name, so none is shown. |
+| `command` | `argv: string[]` | The command Hanger would run, in full. A kept entry it would hand on stdin is never shown. |
+| `move_skill` | | The skill's folder moves into or out of Hanger's keep. |
+| `nothing` | | Already as asked: approving changes nothing. |
+| `unavailable` | `code: string` | Hanger can't make this change now; `code` is the switch's failure code. |
+
+No line of a config file is shown unless every changed line holds only the flag and the server's name.
+
+### Response Example
+```json
+{
+  "proposals": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "at_ms": 1795566217263,
+      "expires_at_ms": 1795566817263,
+      "asked_by": "Claude Code",
+      "undo": false,
+      "name": "alpha",
+      "to": "off",
+      "target": { "kind": "server", "engine_id": "codex", "engine_name": "Codex", "config_path": "~/.codex/config.toml" },
+      "change": { "type": "lines", "lines": ["+ enabled = false"] }
+    }
+  ],
+  "count": 1
+}
+```
+
+---
+
+## 26. decide_mcp_proposal
+
+Approves or declines one waiting proposal. An approval runs, in the app, the same switch `set_mcp_server_enabled` or `set_skill_enabled` runs, with all its checks; an approved Undo takes back the earlier proposal's change, as `undo_mcp_switch` or `undo_skill_switch` would, and that proposal then reads `undone`. A decline changes nothing but the proposal. Two decisions on one proposal run one after the other: the second gets `not_waiting` and writes nothing.
+
+- **Command Name:** `decide_mcp_proposal`
+- **Arguments:**
+  - `id`: `string` (a `Preview.id`)
+  - `approve`: `boolean`
+- **Response:** `Proposal` or `string` (a failure code, below)
+
+### Proposal Schema
+- `id`: `string`
+- `at_ms`: `number`
+- `asked_by`: `string | null` (an engine id, never the client's own text)
+- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), or `{ "verb": "undo", "of": string }` (a proposal id)
+- `status`: `{ "state": "applied", "receipt_id": string | null }` (`null`: it was already as asked, and nothing changed), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
+
+### Failure Codes
+The error is one of these strings and nothing else. It carries no path, no text from a file and nothing a command printed. A switch's own code is also saved on the proposal, which then reads `failed`.
+
+| Code | Meaning |
+|---|---|
+| `not_found` | Hanger can't find that change any more. Also the switch's `not_found`: the server or skill is gone. |
+| `expired` | This change expired. Ask the engine again. |
+| `not_waiting` | This change was already approved or declined. |
+| `not_undoable` | This can't be undone now. (An Undo whose earlier proposal has no change left to take back, or the switch's own `not_undoable`: what its receipt records can no longer be taken back.) |
+| `not_saved` | The decision was made and could not be recorded on the proposal. |
+
+Any other code is the switch's: for a server `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `not_verified`, `would_not_come_back`, `cli_not_found`, `cli_failed`, `already_there`, `name_refused` or, for an approved Undo, `not_undoable` (the table under `set_mcp_server_enabled`); for a skill `read_only`, `name_refused`, `changed_since_read`, `already_there`, `link_place_taken`, `changed_since_kept`, `other_volume`, `write_failed`, `not_verified` or, for an approved Undo, `not_undoable` (the table under `set_skill_enabled`).
+
+### Request Example
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "approve": true
+}
+```
+
+---
+
+## 27. undo_mcp_proposal
+
+Takes back the change an approved proposal made, from the app's own Undo. The proposal then reads `undone`, so an engine's later proposal to undo it is refused rather than previewing a state that no longer exists.
+
+- **Command Name:** `undo_mcp_proposal`
+- **Arguments:**
+  - `id`: `string` (the id of an approved proposal)
+- **Response:** `Proposal` (its `status` is `undone`, with the Undo's own receipt) or `string` (a failure code)
+
+Anything but an approved proposal that changed something, and is not itself an Undo, is `not_undoable` ("This can't be undone now."), including an id Hanger has no proposal for. A switch's failure is its own code, from the tables under `set_mcp_server_enabled` and `set_skill_enabled`, and the proposal stays `applied`. `not_saved` means the Undo was made and could not be recorded.
+
+### Request Example
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000001"
+}
+```
+
+---
+
+## 28. get_recent_changes
 
 Returns every write Hanger made to an engine's configuration, with the servers and skills it keeps switched off, newest first. Reads the backups folder, the stash and the keep. Writes nothing. A receipt's description never crosses: engine, name and direction are parsed from it here.
 
@@ -647,7 +769,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 
 ---
 
-## 26. undo_recent_change
+## 29. undo_recent_change
 
 Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only a receipt in Hanger's own backups folder named for its contents; any other id is refused. Kept entries are undone through `undo_mcp_switch` and `undo_skill_switch`.
 
@@ -662,7 +784,7 @@ Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only 
 
 ---
 
-## 27. restore_backup
+## 30. restore_backup
 
 Puts back the copy a file write kept, as a write of its own, so it has a receipt and can be undone. Later edits to that file are overwritten. A key write has no restore. Only a `file:<uuid>` id is accepted.
 
@@ -673,7 +795,7 @@ Puts back the copy a file write kept, as a write of its own, so it has a receipt
 
 ---
 
-## 28. list_profiles
+## 31. list_profiles
 
 Every saved profile (a named file of which switchable MCP servers are on or off), by name. Files that do not parse are left out.
 
@@ -688,7 +810,7 @@ Every saved profile (a named file of which switchable MCP servers are on or off)
 
 ---
 
-## 29. save_profile
+## 32. save_profile
 
 Saves the on or off state of every switchable server, per engine, under `name`. The file holds names and booleans, never a launch or a config value. A name that differs from a saved one only in case counts as the same name.
 
@@ -700,7 +822,7 @@ Saves the on or off state of every switchable server, per engine, under `name`. 
 
 ---
 
-## 30. delete_profile
+## 33. delete_profile
 
 Deletes one saved profile.
 
@@ -711,7 +833,7 @@ Deletes one saved profile.
 
 ---
 
-## 31. preview_profile
+## 34. preview_profile
 
 What loading a saved profile would change now, worked out against the machine's config files at the moment of asking. Writes nothing. Project-scope servers are ignored, and a profile never adds a server.
 
@@ -743,7 +865,7 @@ What loading a saved profile would change now, worked out against the machine's 
 
 ---
 
-## 32. load_profile
+## 35. load_profile
 
 Loads a saved profile. It plans again at load time (the preview is not trusted), then runs each change through the same switch as `set_mcp_server_enabled`, one at a time, and stops at the first that fails. What landed is recorded, so one `undo_profile_load` takes it all back. A failed switch is reported in the reply, not as `Err`.
 
@@ -777,7 +899,7 @@ Loads a saved profile. It plans again at load time (the preview is not trusted),
 
 ---
 
-## 33. undo_profile_load
+## 36. undo_profile_load
 
 Takes back a load, or the Undo of one: each landed switch through the same Undo as `undo_mcp_switch`, last first, stopping at the first that fails. The reply's own `load_id` undoes the Undo, which loads the profile's changes again. Only `profile-load:<uuid>` with the uuid in canonical lowercase form, naming a record Hanger wrote, is accepted; anything else touches no file.
 

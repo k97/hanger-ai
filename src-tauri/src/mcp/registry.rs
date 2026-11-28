@@ -399,3 +399,55 @@ pub const SWITCHES: &[SwitchRow] = &[
 pub fn switch_for(host_id: &str, tier: ScopeTier) -> Option<&'static SwitchRow> {
     SWITCHES.iter().find(|row| row.host_id == host_id && row.tiers.contains(&tier))
 }
+
+/// How one engine is told, for one project only, that a server is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectSwitchKind {
+    /// `projects[<real path>].disabledMcpServers` in `~/.claude.json`.
+    ClaudeProjectList,
+    /// A server's `enabled` key in the repo's own `.codex/config.toml`.
+    CodexProjectFile,
+    /// The `mcp.excluded` list in the repo's own `.gemini/settings.json`.
+    GeminiProjectExcluded,
+}
+
+/// One engine's confirmed per-project switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectSwitchRow {
+    pub host_id: &'static str,
+    pub kind: ProjectSwitchKind,
+    /// The item tiers the override reaches.
+    pub tiers: &'static [ScopeTier],
+    /// Engine version and date its own listing confirmed it.
+    pub confirmed: &'static str,
+}
+
+/// Every engine with a per-project switch its own listing has confirmed.
+///
+/// A row lands with the writer that uses it, so a row never claims a switch
+/// Hanger cannot yet make. Claude Code's, Codex's and Gemini CLI's are here.
+pub const PROJECT_SWITCHES: &[ProjectSwitchRow] = &[
+    ProjectSwitchRow {
+        host_id: "claude-code",
+        kind: ProjectSwitchKind::ClaudeProjectList,
+        tiers: &[ScopeTier::User],
+        confirmed: "claude 2.1.332, 2026-11-28, throwaway HOME; /mcp disable read from its source and a live write, mcp get and Undo checked, 2026-11-28",
+    },
+    ProjectSwitchRow {
+        host_id: "codex",
+        kind: ProjectSwitchKind::CodexProjectFile,
+        tiers: &[ScopeTier::Global, ScopeTier::Project],
+        confirmed: "codex-cli 0.172.0, 2026-11-28, throwaway HOME",
+    },
+    ProjectSwitchRow {
+        host_id: "gemini",
+        kind: ProjectSwitchKind::GeminiProjectExcluded,
+        tiers: &[ScopeTier::Global, ScopeTier::Project],
+        confirmed: "gemini 0.56.0, 2026-11-28, throwaway HOME",
+    },
+];
+
+/// The row that switches `host_id`'s servers at `tier` for one project.
+pub fn project_switch_for(host_id: &str, tier: ScopeTier) -> Option<&'static ProjectSwitchRow> {
+    PROJECT_SWITCHES.iter().find(|row| row.host_id == host_id && row.tiers.contains(&tier))
+}

@@ -743,17 +743,37 @@ async fn claude_cli_for(engine_id: &str) -> mcp::switch::ops::ClaudeCli {
 ///
 /// Reads config files and the probe cache. Starts nothing: a server nobody
 /// has asked yet comes back unmeasured. An id that is no engine's gives an
-/// empty context. `(async)` for the reason `get_mcp_servers` gives: the body
-/// reads files, and a plain sync command runs on the main thread.
-#[tauri::command(async)]
-fn get_engine_context(
+/// empty context. `project` is a linked repository's path as
+/// `get_linked_directories` gives it: the context is then that repository's,
+/// and one that is not linked is `Err("not_found")`. `async` for the reason
+/// `get_mcp_servers` gives: the body reads files, and a plain sync command
+/// runs on the main thread.
+#[tauri::command]
+async fn get_engine_context(
     app: AppHandle,
     engine_id: String,
+    project: Option<String>,
 ) -> Result<mcp::switch::context::EngineContext, String> {
     let db_path = get_db_path(&app);
-    Ok(mcp::switch::ops::context_for(&switch_places(&app), &engine_id, |launch| {
-        mcp::switch::ops::cached_measure(&db_path, launch)
-    }))
+    let places = switch_places(&app);
+    let probe = |launch: &str| mcp::switch::ops::cached_measure(&db_path, launch);
+    Ok(match known_project(&app, project)? {
+        Some(project) => mcp::switch::ops::context_in(&places, &engine_id, &project, probe).await,
+        None => mcp::switch::ops::context_for(&places, &engine_id, probe),
+    })
+}
+
+/// The linked repository `project` names, if one was named. A path that is
+/// none of the linked ones is `"not_found"`, never an echo of the path.
+fn known_project(
+    app: &AppHandle,
+    project: Option<String>,
+) -> Result<Option<mcp::switch::project::KnownProject>, String> {
+    let Some(candidate) = project else { return Ok(None) };
+    let roots = get_store(app)?.get_linked_directories().map_err(|e| e.to_string())?;
+    mcp::switch::project::KnownProject::among(&candidate, &roots)
+        .map(Some)
+        .ok_or_else(|| "not_found".to_string())
 }
 
 /// Every engine's MCP context from one discovery pass: what
@@ -761,14 +781,23 @@ fn get_engine_context(
 /// discovery first found each (`mcp::switch::ops::contexts_for`). The
 /// webview's one copy of the contexts is read from this once per scan.
 ///
+/// With `project`, the engines with an item in that repository, as for
+/// `get_engine_context`.
+///
 /// Reads config files and the probe cache, and starts nothing, as
-/// `get_engine_context` does. `(async)` for the same reason.
-#[tauri::command(async)]
-fn get_engine_contexts(app: AppHandle) -> Result<Vec<mcp::switch::context::EngineContext>, String> {
+/// `get_engine_context` does. `async` for the same reason.
+#[tauri::command]
+async fn get_engine_contexts(
+    app: AppHandle,
+    project: Option<String>,
+) -> Result<Vec<mcp::switch::context::EngineContext>, String> {
     let db_path = get_db_path(&app);
-    Ok(mcp::switch::ops::contexts_for(&switch_places(&app), |launch| {
-        mcp::switch::ops::cached_measure(&db_path, launch)
-    }))
+    let places = switch_places(&app);
+    let probe = |launch: &str| mcp::switch::ops::cached_measure(&db_path, launch);
+    Ok(match known_project(&app, project)? {
+        Some(project) => mcp::switch::ops::contexts_in(&places, &project, probe).await,
+        None => mcp::switch::ops::contexts_for(&places, probe),
+    })
 }
 
 /// Switch one MCP server off or on for one engine.
@@ -776,40 +805,53 @@ fn get_engine_contexts(app: AppHandle) -> Result<Vec<mcp::switch::context::Engin
 /// `key` is an item's `key` from that engine's context, and is accepted only
 /// if it still is one (`mcp::switch::ops`, "A key is not a path"). `Err` is a
 /// `SwitchFailure` code such as `"changed_since_read"`, and nothing else: no
-/// path, no text from a file, nothing a command printed.
+/// path, no text from a file, nothing a command printed. With `project`, `key`
+/// is an item of that repository's context and the reply carries that
+/// context; a path that is not a linked repository is `"not_found"`.
 #[tauri::command]
 async fn set_mcp_server_enabled(
     app: AppHandle,
     engine_id: String,
     key: String,
     enabled: bool,
+    project: Option<String>,
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
+    let known = known_project(&app, project)?;
     let cli = claude_cli_for(&engine_id).await;
-    mcp::switch::ops::set_enabled_for(&switch_places(&app), &cli, &engine_id, &key, enabled, |launch| {
+    let target = match &known {
+        Some(project) => mcp::switch::ops::Target::InProject { project, key: &key },
+        None => mcp::switch::ops::Target::Machine { key: &key },
+    };
+    let reply = mcp::switch::ops::set_enabled_at(&switch_places(&app), &cli, &engine_id, target, enabled, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
-    .await
-    .map_err(|failure| failure.code().to_string())
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// Take back one switch, by the `receipt_id` its reply carried. The reply to
 /// this carries a receipt id of its own, which undoes the Undo.
 ///
-/// `Err` is a `SwitchFailure` code, as for `set_mcp_server_enabled`.
+/// `Err` is a `SwitchFailure` code, as for `set_mcp_server_enabled`, which
+/// also says what `project` does.
 #[tauri::command]
 async fn undo_mcp_switch(
     app: AppHandle,
     engine_id: String,
     receipt_id: String,
+    project: Option<String>,
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
+    let known = known_project(&app, project)?;
     let cli = claude_cli_for(&engine_id).await;
-    mcp::switch::ops::undo_for(&switch_places(&app), &cli, &engine_id, &receipt_id, |launch| {
+    let reply = mcp::switch::ops::undo_at(&switch_places(&app), &cli, &engine_id, known.as_ref(), &receipt_id, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
-    .await
-    .map_err(|failure| failure.code().to_string())
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// Ask each of one engine's switched-on servers what it provides, one at a
@@ -886,8 +928,9 @@ fn set_skill_enabled(
     key: String,
     enabled: bool,
 ) -> Result<skill_switch::ops::SkillSwitchReply, String> {
-    skill_switch::ops::set_enabled_for(&skill_places(&app), &skill_switch_projects(&app), &key, enabled)
-        .map_err(|failure| failure.code().to_string())
+    let reply = skill_switch::ops::set_enabled_for(&skill_places(&app), &skill_switch_projects(&app), &key, enabled);
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// Take back one skill switch, by the `receipt_id` its reply carried. The
@@ -898,8 +941,9 @@ fn undo_skill_switch(
     app: AppHandle,
     receipt_id: String,
 ) -> Result<skill_switch::ops::SkillSwitchReply, String> {
-    skill_switch::ops::undo_for(&skill_places(&app), &skill_switch_projects(&app), &receipt_id)
-        .map_err(|failure| failure.code().to_string())
+    let reply = skill_switch::ops::undo_for(&skill_places(&app), &skill_switch_projects(&app), &receipt_id);
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
 }
 
 /// The skills Hanger is keeping while they are switched off, with the count
@@ -983,6 +1027,44 @@ async fn undo_profile_load(app: AppHandle, load_id: String) -> Result<profiles::
 
 fn app_data_dir(app: &AppHandle) -> std::path::PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
+}
+
+/// Where proposals, switches and the skill keep live, found as
+/// [`switch_places`] finds them, with the same fallback.
+fn server_places(app: &AppHandle) -> mcp_server::places::ServerPlaces {
+    let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    mcp_server::places::server_places_in(&scanner::get_home_dir(), Path::new("/"), &data_dir)
+}
+
+/// The changes engines have asked for and nobody has decided, each as Hanger
+/// states it, oldest first, with their count.
+///
+/// Also deletes proposal files older than a day, whatever they say, so this
+/// read writes. Starts nothing. `(async)` for the reason `get_mcp_servers`
+/// gives.
+#[tauri::command(async)]
+fn list_mcp_proposals(app: AppHandle) -> Result<mcp_server::approve::PendingProposals, String> {
+    Ok(mcp_server::approve::pending(&server_places(&app), now_ms()))
+}
+
+/// Approve or decline one waiting proposal. An approval runs the same switch
+/// `set_mcp_server_enabled` or `set_skill_enabled` runs. `Err` is a code and
+/// nothing else (`docs/ipc.md`).
+#[tauri::command]
+async fn decide_mcp_proposal(app: AppHandle, id: String, approve: bool) -> Result<mcp_server::proposals::Proposal, String> {
+    let places = server_places(&app);
+    let cli = claude_cli_for(&mcp_server::approve::engine_of(&places, &id, now_ms()).unwrap_or_default()).await;
+    mcp_server::approve::decide(&places, &cli, &skill_switch_projects(&app), &id, approve, &now_ms).await
+}
+
+/// Take back an approved proposal's change, which then reads `undone`. `Err`
+/// is a code and nothing else (`docs/ipc.md`).
+#[tauri::command]
+async fn undo_mcp_proposal(app: AppHandle, id: String) -> Result<mcp_server::proposals::Proposal, String> {
+    let places = server_places(&app);
+    let cli = claude_cli_for(&mcp_server::approve::engine_of(&places, &id, now_ms()).unwrap_or_default()).await;
+    let projects = skill_switch_projects(&app);
+    mcp_server::approve::undo_approved(&places, &cli, &projects, &id, now_ms()).await
 }
 
 /// One MCP registration's launch: `(registration_key, command, args)`, the
@@ -2404,6 +2486,9 @@ pub fn run() {
             preview_profile,
             load_profile,
             undo_profile_load,
+            list_mcp_proposals,
+            decide_mcp_proposal,
+            undo_mcp_proposal,
             get_linked_directories,
             run_scan,
             get_inventory,

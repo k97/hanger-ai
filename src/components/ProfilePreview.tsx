@@ -55,7 +55,7 @@ export interface ProfilePreviewProps {
 
 /**
  * What loading a preset would change, as `preview_profile` worked it out
- * (docs/ipc.md entry 31): the backend's three figures, a line per change and
+ * (docs/ipc.md entry 34): the backend's three figures, a line per change and
  * per skip, the "Turn everything else off" checkbox, and Load and Cancel.
  * Presentational and host-agnostic; the Presets sheet draws it under the
  * preset's row. A group with no entries is not drawn.

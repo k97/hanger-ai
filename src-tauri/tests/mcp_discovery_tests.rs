@@ -315,6 +315,15 @@ args = []
 }
 
 #[test]
+fn a_codex_table_with_neither_command_nor_url_is_an_override() {
+    // Hanger's per-project switch writes `[mcp_servers.beta] enabled = false`;
+    // that stub is an override of a server declared elsewhere, not a server.
+    let body = "[mcp_servers.alpha]\ncommand = \"echo\"\n\n[mcp_servers.beta]\nenabled = false\n";
+    let servers = dialect::parse(body, Dialect::CodexToml, ScopeTier::Global).unwrap();
+    assert_eq!(names(&servers), vec!["alpha"]);
+}
+
+#[test]
 fn codex_toml_captures_env_names_but_never_values() {
     let body = r#"
 [mcp_servers.secretive]
