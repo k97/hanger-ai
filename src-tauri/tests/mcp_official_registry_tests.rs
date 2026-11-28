@@ -60,12 +60,69 @@ fn a_package_wins_over_a_remote() {
     assert!(matches!(to_new_server(&r).unwrap().launch, Launch::Url { .. }));
 }
 
+fn args_of(r: &Value) -> Vec<String> {
+    let Launch::Command { args, .. } = to_new_server(r).unwrap().launch else { panic!() };
+    args
+}
+
 #[test]
-fn a_required_runtime_argument_with_a_value_is_appended() {
+fn a_runtime_argument_goes_to_the_runner_before_the_package() {
+    // Forced edit: this test used to pin the runtime argument after the package.
     let mut r = fixture("record_npm.json");
-    pkg(&mut r)["runtimeArguments"] = json!([{"type":"positional","value":"--stdio","isRequired":true}]);
-    let Launch::Command { args, .. } = to_new_server(&r).unwrap().launch else { panic!() };
-    assert_eq!(args, vec!["-y", "@example/weather-mcp@1.4.2", "--stdio"]);
+    pkg(&mut r)["runtimeArguments"] = json!([{"type":"named","name":"--node-options","value":"--no-warnings"},{"type":"positional","value":"-y"}]);
+    assert_eq!(args_of(&r), vec!["-y", "--node-options", "--no-warnings", "@example/weather-mcp@1.4.2"]);
+    let mut r = fixture("record_pypi.json");
+    pkg(&mut r)["runtimeArguments"] = json!([{"type":"positional","value":"--quiet"}]);
+    assert_eq!(args_of(&r), vec!["--quiet", "mcp-server-time==0.6.2"]);
+}
+
+#[test]
+fn the_real_shape_does_not_repeat_dash_y_and_appends_package_arguments() {
+    let r = fixture("record_args.json");
+    assert_eq!(args_of(&r), vec!["-y", "@example/files-mcp@1.2.29", "--allowed-directories", "/srv/data"]);
+}
+
+#[test]
+fn a_required_package_argument_without_a_value_is_refused_even_with_a_default() {
+    for arg in [json!({"type":"named","name":"port","isRequired":true}), json!({"type":"named","name":"port","isRequired":true,"default":"8089"})] {
+        let mut r = fixture("record_npm.json");
+        pkg(&mut r)["packageArguments"] = json!([arg]);
+        assert_eq!(to_new_server(&r), Err(RegistryRefusal::NeedsRuntimeArgument));
+    }
+}
+
+#[test]
+fn a_package_argument_name_that_starts_with_a_dash_is_used_as_is_and_optional_ones_are_left_out() {
+    let mut r = fixture("record_npm.json");
+    pkg(&mut r)["packageArguments"] = json!([{"type":"named","name":"-p","isRequired":true,"value":"1"},{"type":"positional","value":"x","isRequired":true},{"type":"named","name":"v"}]);
+    assert_eq!(args_of(&r), vec!["-y", "@example/weather-mcp@1.4.2", "-p", "1", "x"]);
+}
+
+#[test]
+fn a_named_argument_with_no_name_is_refused() {
+    let mut r = fixture("record_npm.json");
+    pkg(&mut r)["packageArguments"] = json!([{"type":"named","isRequired":true,"value":"1"}]);
+    assert_eq!(to_new_server(&r), Err(RegistryRefusal::NeedsRuntimeArgument));
+    let mut r = fixture("record_npm.json");
+    pkg(&mut r)["runtimeArguments"] = json!([{"type":"named","value":"1"}]);
+    assert_eq!(to_new_server(&r), Err(RegistryRefusal::NeedsRuntimeArgument));
+}
+
+#[test]
+fn remote_url_problems_are_refused() {
+    let mut r = fixture("record_remote.json");
+    r["server"]["remotes"][0].as_object_mut().unwrap().remove("url");
+    assert_eq!(to_new_server(&r), Err(RegistryRefusal::NothingToRun));
+    let mut r = fixture("record_remote.json");
+    r["server"]["remotes"][0]["url"] = json!("https://{tenant}.example.com/mcp");
+    assert_eq!(to_new_server(&r), Err(RegistryRefusal::NeedsRuntimeArgument));
+}
+
+#[test]
+fn an_oci_package_with_a_remote_maps_the_remote() {
+    let mut r = fixture("record_remote.json");
+    r["server"]["packages"] = json!([{"registryType":"oci","identifier":"example.com/img","version":"1.0.0","transport":{"type":"stdio"}}]);
+    assert!(matches!(to_new_server(&r).unwrap().launch, Launch::Url { .. }));
 }
 
 #[test]

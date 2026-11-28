@@ -1,0 +1,5 @@
+{"server":{"name":"io.github.example/files","description":"Placeholder files server.","version":"1.2.29",
+"packages":[{"registryType":"npm","identifier":"@example/files-mcp","version":"1.2.29","transport":{"type":"stdio"},"runtimeHint":"npx",
+"runtimeArguments":[{"type":"positional","value":"-y"}],
+"packageArguments":[{"description":"placeholder","isRequired":true,"format":"string","type":"named","name":"allowed-directories","value":"/srv/data"},{"description":"placeholder","type":"named","name":"verbose","format":"boolean"}]}]},
+"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active","publishedAt":"2026-01-01T00:00:00Z","isLatest":true}}}

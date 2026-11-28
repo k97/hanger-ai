@@ -100,10 +100,32 @@ fn choose(server: &Value) -> Result<Chosen<'_>, RegistryRefusal> {
     if let Some(p) = of("npm").or_else(|| of("pypi")) {
         return Ok(Chosen::Package(p));
     }
-    if !packages.is_empty() {
-        return Err(RegistryRefusal::UnsupportedPackageType);
+    let remotes = list(server, "remotes");
+    if packages.is_empty() {
+        return remotes.first().map(Chosen::Remote).ok_or(RegistryRefusal::NothingToRun);
     }
-    list(server, "remotes").first().map(Chosen::Remote).ok_or(RegistryRefusal::NothingToRun)
+    // Packages exist but none is npm or pypi: a usable remote still beats refusing.
+    remotes.iter().find(|r| str_at(r, "url").is_some()).map(Chosen::Remote).ok_or(RegistryRefusal::UnsupportedPackageType)
+}
+
+/// Argv tokens for a runtime or package argument list. A required one with no `value`
+/// (a `default` does not count) or a named one with no `name` cannot be written.
+fn arg_tokens(args: &[Value]) -> Result<Vec<String>, RegistryRefusal> {
+    let mut out = Vec::new();
+    for a in args {
+        let Some(value) = str_at(a, "value") else {
+            if flag(a, "isRequired") {
+                return Err(RegistryRefusal::NeedsRuntimeArgument);
+            }
+            continue;
+        };
+        if str_at(a, "type") == Some("named") {
+            let name = str_at(a, "name").ok_or(RegistryRefusal::NeedsRuntimeArgument)?;
+            out.push(if name.starts_with('-') { name.to_string() } else { format!("--{name}") });
+        }
+        out.push(value.to_string());
+    }
+    Ok(out)
 }
 
 fn env_var_name(name: &str) -> String {
@@ -127,18 +149,17 @@ pub fn to_new_server(record: &Value) -> Result<NewServer, RegistryRefusal> {
             if p["transport"]["type"].as_str() != Some("stdio") {
                 return Err(RegistryRefusal::NotStdio);
             }
-            let (command, mut args) = if str_at(p, "registryType") == Some("npm") {
-                ("npx", vec!["-y".to_string(), format!("{ident}@{version}")])
-            } else {
-                ("uvx", vec![format!("{ident}=={version}")])
-            };
-            for a in list(p, "runtimeArguments").iter().filter(|a| flag(a, "isRequired")) {
-                let Some(value) = str_at(a, "value") else { return Err(RegistryRefusal::NeedsRuntimeArgument) };
-                if str_at(a, "type") == Some("named") {
-                    args.extend(str_at(a, "name").map(str::to_string));
-                }
-                args.push(value.to_string());
+            let npm = str_at(p, "registryType") == Some("npm");
+            let mut runtime = list(p, "runtimeArguments").to_vec();
+            if npm {
+                // npx gets its own `-y` below; a registry-supplied one is not repeated.
+                runtime.retain(|a| !(str_at(a, "type") == Some("positional") && str_at(a, "value") == Some("-y")));
             }
+            let mut args: Vec<String> = if npm { vec!["-y".into()] } else { vec![] };
+            args.extend(arg_tokens(&runtime)?);
+            args.push(if npm { format!("{ident}@{version}") } else { format!("{ident}=={version}") });
+            args.extend(arg_tokens(list(p, "packageArguments"))?);
+            let command = if npm { "npx" } else { "uvx" };
             let env = list(p, "environmentVariables")
                 .iter()
                 .filter(|e| flag(e, "isRequired") || flag(e, "isSecret"))
@@ -159,7 +180,10 @@ pub fn to_new_server(record: &Value) -> Result<NewServer, RegistryRefusal> {
                 .filter_map(|h| str_at(h, "name"))
                 .map(|n| HeaderRef { name: n.into(), var: env_var_name(n), scheme: HeaderScheme::Raw })
                 .collect();
-            let url = str_at(r, "url").unwrap_or("").to_string();
+            let url = str_at(r, "url").ok_or(RegistryRefusal::NothingToRun)?.to_string();
+            if url.contains('{') {
+                return Err(RegistryRefusal::NeedsRuntimeArgument);
+            }
             Ok(NewServer { name, launch: Launch::Url { url, transport }, env: vec![], headers })
         }
     }
