@@ -9,6 +9,7 @@
 //! telemetry and touches nothing Tauri. Every string an engine sees is in
 //! `strings`, signed off in `docs/plans/2026-11-27-hanger-mcp-server-naming-brief.md`.
 
+pub mod agent;
 pub mod approve;
 pub mod limit;
 pub mod places;
@@ -38,18 +39,33 @@ pub fn run_from_args(args: &[String]) -> Option<ExitCode> {
     if args.get(1).map(String::as_str) != Some("mcp") {
         return None;
     }
+    let places = places::server_places(&crate::scanner::get_home_dir());
+    // `mcp --agent <run-id>`: Hanger's own agent. A bad run id or an unreadable scope never serves.
+    let agent = if args.get(2).map(String::as_str) == Some("--agent") {
+        match args.get(3).and_then(|id| agent::Agent::open(&places.agent_runs, id)) {
+            Some(agent) => Some(Arc::new(agent)),
+            None => return Some(ExitCode::FAILURE),
+        }
+    } else {
+        None
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(_) => return Some(ExitCode::FAILURE),
     };
-    Some(runtime.block_on(serve_stdio()))
+    Some(runtime.block_on(serve(places, agent)))
 }
 
 /// Serve the tools on stdin and stdout until stdin closes.
 pub async fn serve_stdio() -> ExitCode {
+    serve(places::server_places(&crate::scanner::get_home_dir()), None).await
+}
+
+async fn serve(places: ServerPlaces, agent: Option<Arc<agent::Agent>>) -> ExitCode {
     let server = HangerServer {
-        places: Arc::new(places::server_places(&crate::scanner::get_home_dir())),
+        places: Arc::new(places),
         limit: Arc::new(Mutex::new(RateLimit::new(30, Duration::from_secs(10)))),
+        agent,
     };
     let Ok(running) = server.serve(rmcp::transport::stdio()).await else {
         return ExitCode::FAILURE;
@@ -64,6 +80,8 @@ pub async fn serve_stdio() -> ExitCode {
 struct HangerServer {
     places: Arc<ServerPlaces>,
     limit: Arc<Mutex<RateLimit>>,
+    /// Set in agent mode, which dispatches through `agent::AGENT_SPECS`.
+    agent: Option<Arc<agent::Agent>>,
 }
 
 /// One tool: its strings, the arguments it takes, and what it runs. The
@@ -261,7 +279,7 @@ impl ServerHandler for HangerServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("hanger", env!("CARGO_PKG_VERSION")))
-            .with_instructions(strings::INSTRUCTIONS)
+            .with_instructions(if self.agent.is_some() { strings::AGENT_INSTRUCTIONS } else { strings::INSTRUCTIONS })
     }
 
     async fn list_tools(
@@ -269,10 +287,20 @@ impl ServerHandler for HangerServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let tools = TOOLS
-            .iter()
+        let in_agent_order: Vec<&Spec> = match self.agent {
+            Some(_) => agent::AGENT_TOOLS.iter().filter_map(|(n, _)| TOOLS.iter().find(|t| t.text.0 == *n)).collect(),
+            None => TOOLS.iter().collect(),
+        };
+        let tools = in_agent_order
+            .into_iter()
             .map(|t| {
                 let (name, title, description, _) = t.text;
+                // Agent mode drops out-of-scope matches from these two and says so.
+                if self.agent.is_some() && matches!(name, "find_assets" | "findings") {
+                    return Tool::new(name, format!("{description} {}", strings::AGENT_SCOPE_NOTE), t.schema())
+                        .with_title(title)
+                        .with_raw_output_schema(Arc::new(agent::outside_scope_schema()));
+                }
                 Tool::new(name, description, t.schema()).with_title(title)
             })
             .collect();
@@ -284,7 +312,7 @@ impl ServerHandler for HangerServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let Some(spec) = TOOLS.iter().find(|t| t.text.0 == request.name) else {
+        let Some(spec) = TOOLS.iter().find(|t| t.text.0 == request.name && (self.agent.is_none() || agent::offers(t.text.0))) else {
             // The spec keeps an unknown tool a protocol error (round 34).
             let message = format!("Unknown tool: {}", tools::public_name(&request.name));
             return Err(ErrorData::invalid_params(message, None));
@@ -304,8 +332,11 @@ impl ServerHandler for HangerServer {
         // so only a measured one is kept (`engine_of_client`).
         let client = context.peer.peer_info().map(|i| i.client_info.name.clone()).or_else(|| context.meta.client_info().map(|i| i.name));
         let asked_by = client.as_deref().and_then(proposals::engine_of_client);
-        let (places, run) = (self.places.clone(), spec.run);
-        let answer = tokio::task::spawn_blocking(move || run(&places, &args, asked_by))
+        let (places, run, agent, name) = (self.places.clone(), spec.run, self.agent.clone(), spec.text.0);
+        let answer = tokio::task::spawn_blocking(move || match agent {
+            Some(agent) => agent.run(name, &places, &args, asked_by),
+            None => run(&places, &args, asked_by),
+        })
             .await
             .unwrap_or(Err(Refusal::Unreadable));
         Ok(CallToolResponse::Complete(match answer {

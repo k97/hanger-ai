@@ -104,6 +104,17 @@ pub const PROPOSAL_FILED: &str = "Nothing has changed yet. The change is waiting
 /// An agent run's cap: `proposals::MAX_WAITING_PER_RUN` proposals waiting (a test pins the number).
 pub const AGENT_WAITING_FULL: &str = "2 proposals from this run are already waiting. Wait for the person using this Mac to answer one, or answer without this one. get_proposal says where each stands.";
 
+/// Agent mode's own `instructions`: in-scope answers and read proposals are what differs.
+pub const AGENT_INSTRUCTIONS: &str = "Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. engine_context and reach answer for what this run was asked about. For anything else they file a read proposal, which the person using this Mac approves or declines in Hanger's window. The propose tools file proposals the same way, and Hanger makes a change only after the person approves it.";
+pub const AGENT_OUTSIDE_SCOPE_COUNT: &str = "How many matches were left out because they sit outside what this run was asked about. The other counts in this reply don't include them.";
+/// Appended to the `find_assets` and `findings` descriptions in agent mode.
+pub const AGENT_SCOPE_NOTE: &str = "Matches outside what this run was asked about are left out, and outside_scope_count says how many.";
+pub const AGENT_READ_WAITING: &str = "That is outside what this run was asked about, so Hanger filed it as a proposal. The person using this Mac hasn't answered yet. Check it with get_proposal. Once it says applied, call this tool again and Hanger will answer. Meanwhile, answer from what you have.";
+pub const AGENT_READ_DECLINED: &str = "The person using this Mac declined that read. Answer without it.";
+pub const AGENT_READ_EXPIRED: &str = "That read expired before the person answered it. Answer without it, or ask again.";
+/// Replaces `PROPOSAL_FILED` in agent mode: Hanger is open in a run, so it doesn't say to open it.
+pub const AGENT_PROPOSAL_FILED: &str = "Nothing has changed yet. The change is waiting in Hanger's window for the person using this Mac to approve or decline. The proposal expires in 10 minutes.";
+
 pub const INSTRUCTIONS: &str = "Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. The propose tools change nothing themselves. Each one files a proposal that the person using this Mac approves or declines in Hanger's window, and only then does Hanger make the change. Nothing here writes an engine's config.";
 
 /// One line for the five add refusals that differ only in their code: what the source holds, or what the engine's

@@ -109,3 +109,31 @@ the key it uses.
 Hanger's server is then one more MCP server in that engine's config. After
 the next scan it shows up in Hanger's MCP servers list like any other, and
 for an engine Hanger can switch, you can switch it off there.
+
+## Agent mode
+
+`<app> mcp --agent <run-id>` is the same server narrowed to one run of
+Hanger's own agent. Only Hanger launches it, from the config it writes for
+that run; you never add it to an engine. The run id is lowercase hex and `-`,
+and the server exits without serving if the id is malformed or the run's
+`scope.json` (under Hanger's data folder, `agent/runs/<run-id>/`) is missing.
+
+The scope is what the run was asked about: the whole machine, one engine, or
+one asset. Inside it `engine_context` and `reach` answer as they do above.
+Outside it they file a read proposal, which you approve or decline in
+Hanger's window; the call waits up to two minutes for your answer, and an
+approved read is answered for the rest of the run. `find_assets` and
+`findings` are always answered, minus what sits outside the scope, with
+`outside_scope_count` saying how many were left out and every other count
+recomputed over what stays. A scope names an asset by its real key, and an id
+that two assets share is never answered from scope.
+
+A model may ask for what Q10 allows, and only that: switch a server or skill
+on or off, undo, add or remove a server (by Registry id or by copying an
+existing entry), and load a preset. It may not ask to restore an old copy or
+to install or update skills and plugins. The table is `AGENT_TOOLS` in
+`src-tauri/src/mcp_server/agent.rs`, and
+`src-tauri/tests/agent_mode_tests.rs` calls each tool to check which verb it
+files. A run may have two proposals waiting at once; a third is refused with
+`waiting_full` while the user's own engines keep the other slots of the five.
+Agent mode writes nothing but proposal files and the run's own `filed` list.
