@@ -1216,3 +1216,34 @@ prove it. Antigravity CLI's user-scope row is in the same state.
 user-scope entry's reference expanded (the probe's `seen` file reads the
 variable's value), and the row's `env_refs` flips to true in the same commit
 as its test.
+
+## T41 — A failed "Add to" read shows an empty list with no message
+
+From P3's final review (2026-11-28). When `get_mcp_add_targets` fails, the
+Add server form renders an empty "Add to" list and says nothing, which reads
+as "no engine can take a server" (`ui-copy.md`: empty is a finding).
+
+**Done when:** a failed read shows a line saying Hanger couldn't read the
+engines, pinned by a test.
+
+## T42 — A bare `$NAME` value is a secret at scan and a reference on copy
+
+From P3's `stage-gate --dev` (2026-11-28). The scanner's plaintext-secret
+check flags a value like `$GITHUB_TOKEN`, while the copy and add path treats
+it as a reference to a variable. One of them is wrong for each engine, and
+which depends on whether that engine expands a bare `$NAME` (Claude Code and
+Gemini expand `${NAME}`). The gate asked for a ruling before release.
+
+**Done when:** each engine's expansion of a bare `$NAME` is checked against
+its docs or a throwaway-home run, and both paths follow one rule per engine,
+pinned by tests.
+
+## T43 — Repository rows' header and URL flags are unproven
+
+P3's repository live runs (2026-11-28) proved variable references only. The
+Codex and Gemini CLI repository rows keep `header_refs` and `urls` false
+until a throwaway-home run adds a URL server with a header reference at
+repository scope and the engine's own listing shows it.
+
+**Done when:** that run passes per engine and flips the flags in the same
+commit as its test.
