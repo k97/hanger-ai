@@ -5,6 +5,7 @@ import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
 import { cn } from "../lib/utils";
 import type { PlannedSwitch, ProfilePlan } from "../types/profiles";
 import {
+  codeOf,
   EVERYTHING_ELSE_OFF,
   EVERYTHING_ELSE_OFF_HINT,
   NOTHING_TO_CHANGE,
@@ -164,7 +165,7 @@ export default function ProfilePreviewSheet({
       } catch (err) {
         if (!live) return;
         setShown(null);
-        setError(profileErrorLine(typeof err === "string" ? err : ""));
+        setError(profileErrorLine(codeOf(err)));
       }
     })();
     return () => {

@@ -113,7 +113,7 @@ interface SearchPaletteProps {
    *  listed by it. */
   actionsFor?: (query: string) => PaletteAction[];
   /** Actions that need no scan, asked on every change from the first open:
-   *  today, Recent changes, which reads Hanger's own receipts. Listed after
+   *  Recent changes and Presets, which read Hanger's own files. Listed after
    *  `actionsFor`'s. */
   scanFreeActionsFor?: (query: string) => PaletteAction[];
   /** Waiting proposals: the backend's `count`, and what Review does. While
@@ -264,9 +264,9 @@ export function SearchPalettePanel({
   const actionGroups = [...new Set(shownActions.map((action) => action.group ?? "Switch"))]
     .sort((a, b) => Number(b === leadHeading) - Number(a === leadHeading))
     .map((heading) => ({
-    heading,
-    rows: shownActions.filter((action) => (action.group ?? "Switch") === heading),
-  }));
+      heading,
+      rows: shownActions.filter((action) => (action.group ?? "Switch") === heading),
+    }));
   const switchGroup = actionGroups.map(({ heading, rows }, i) => (
     <Command.Group key={`actions:${heading}`} aria-label={heading}>
       <div

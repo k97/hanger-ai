@@ -166,7 +166,13 @@ impl SwitchPlaces {
     /// `switch/backups` and `switch/stash`.
     pub fn under(home: PathBuf, system: PathBuf, data_dir: &Path) -> SwitchPlaces {
         let switch = data_dir.join("switch");
-        SwitchPlaces { home, system, backups: switch.join("backups"), stash: switch.join("stash"), data_dir: data_dir.to_path_buf() }
+        SwitchPlaces {
+            home,
+            system,
+            backups: switch.join("backups"),
+            stash: switch.join("stash"),
+            data_dir: data_dir.to_path_buf(),
+        }
     }
 }
 

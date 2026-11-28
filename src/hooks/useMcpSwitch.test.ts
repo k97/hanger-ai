@@ -414,7 +414,7 @@ describe("useMcpSwitch", () => {
       skipped: SKIPPED,
       skipped_count: 2,
     };
-    const LOAD = { name: "Mixed", everythingElseOff: false, profileLabel: "Mixed", changes: CHANGES };
+    const LOAD = { name: "Mixed", everythingElseOff: false, changes: CHANGES };
     const GEMINI_WRITE = failureLine("write_failed", { engine: "Gemini CLI", server: "gamma" });
 
     function setupWithContext() {

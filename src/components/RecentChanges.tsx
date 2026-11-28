@@ -13,6 +13,7 @@ import {
   NO_RECENT_CHANGES,
   RECENT_CHANGES_HEADING,
   RECENT_COVERAGE_LINE,
+  codeOf,
   failureLine,
   keyRestoreLine,
   recentChangeLine,
@@ -22,7 +23,6 @@ import {
 } from "../utils/switchCopy";
 
 /** The backend rejects with a failure code and nothing else. */
-const codeOf = (err: unknown) => (typeof err === "string" ? err : "");
 
 /**
  * A mini button that may be unavailable. Unavailable is `aria-disabled`, not

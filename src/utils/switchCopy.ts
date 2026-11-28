@@ -591,3 +591,11 @@ export function profileLoadNotice(
   if (reply.load_id === null) parts.push(LOAD_NOT_RECORDED);
   return { failed: false, line: parts.join(" ") };
 }
+
+/**
+ * The backend rejects with a failure code and nothing else; anything that is
+ * not a string gets the fallback line rather than its text.
+ */
+export function codeOf(err: unknown): string {
+  return typeof err === "string" ? err : "";
+}

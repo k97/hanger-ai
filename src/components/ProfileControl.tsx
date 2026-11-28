@@ -12,6 +12,7 @@ import type { ProfileLoadRequest } from "../hooks/useMcpSwitch";
 import type { ProfileSummary } from "../types/profiles";
 import { timeAgo } from "../utils/timeAgo";
 import {
+  codeOf,
   LOAD_PRESET,
   NO_PRESETS,
   PRESETS_HEADING,
@@ -28,7 +29,6 @@ import {
 } from "../utils/switchCopy";
 
 /** The backend rejects with a `ProfileError` code and nothing else. */
-const codeOf = (err: unknown) => (typeof err === "string" ? err : "");
 
 /**
  * The overview card's preset menu (Gate L2 of
@@ -318,7 +318,7 @@ export default function PresetsSheet({
             name={name}
             onCancel={close}
             onLoad={(everythingElseOff, changes) => {
-              void onLoad({ name, everythingElseOff, profileLabel: name, changes }).then((started) => started && close());
+              void onLoad({ name, everythingElseOff, changes }).then((started) => started && close());
             }}
           />
         )}

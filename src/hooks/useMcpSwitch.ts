@@ -6,6 +6,7 @@ import type { SkillSwitchReply } from "../types/skillSwitch";
 import type { PlannedSwitch, ProfileLoad } from "../types/profiles";
 import type { Preview, Proposal } from "../types/mcpProposals";
 import {
+  codeOf,
   failureLine,
   groupSwitchedLine,
   linksNotRestoredLine,
@@ -96,7 +97,6 @@ const PROFILES = "profiles";
 export interface ProfileLoadRequest {
   name: string;
   everythingElseOff: boolean;
-  profileLabel: string;
   changes: readonly PlannedSwitch[];
 }
 
@@ -197,14 +197,6 @@ interface LastGroup {
  */
 export function busyKeyOf(engineId: string, key: string): string {
   return `${engineId}\u0000${key}`;
-}
-
-/**
- * The backend rejects with a failure code and nothing else; anything that is
- * not a string gets the fallback line rather than its text.
- */
-function codeOf(err: unknown): string {
-  return typeof err === "string" ? err : "";
 }
 
 /** The notice line after a skill switch or its Undo. */
@@ -447,8 +439,8 @@ export function useMcpSwitch({
         const reply = await invoke<ProfileLoad>("load_profile", { name: a.name, everythingElseOff: a.everythingElseOff });
         for (const ctx of reply.contexts) onContextRef.current?.(ctx);
         groupRef.current = null;
-        lastRef.current = { kind: "profile", profileLabel: a.profileLabel, busyKeys: keys, undone: false };
-        showProfile(a.profileLabel, reply, false);
+        lastRef.current = { kind: "profile", profileLabel: a.name, busyKeys: keys, undone: false };
+        showProfile(a.name, reply, false);
         if (reply.landed_count > 0) onChangedRef.current();
       } catch (err) {
         show({ kind: "failed", line: profileErrorLine(codeOf(err)) });
@@ -458,7 +450,7 @@ export function useMcpSwitch({
       return true;
     },
     [holdAll, releaseAll, show, showProfile]
-);
+  );
 
   const decideProposal = useCallback(
     async (p: Preview, approve: boolean): Promise<void> => {

@@ -127,6 +127,9 @@ import {
 } from "./utils/reviewIssues";
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
+/** The screens that are a sheet with no source list and no inspector column. */
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets"]);
+
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
 
 // --- Types ---
@@ -395,9 +398,7 @@ export default function App() {
   const inspectorRenders =
     inspectorOpen &&
     selectedSidebarItem !== "discovery" &&
-    selectedSidebarItem !== "linkmap" &&
-    selectedSidebarItem !== "recent" &&
-    selectedSidebarItem !== "presets" &&
+    !SHEET_SCREENS.has(selectedSidebarItem) &&
     selectedSidebarItem !== "design" &&
     (selectedSidebarItem === "review" || inventory !== null);
   // Expanded puts <main> at display:none, and the Collapse control lives in
@@ -2013,8 +2014,7 @@ export default function App() {
   /* The screens with no source list: the link map, Recent changes and
      Presets (Gates L1, Option C, and L2 of
      docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
-  const noSourceList =
-    selectedSidebarItem === "linkmap" || selectedSidebarItem === "recent" || selectedSidebarItem === "presets";
+  const noSourceList = SHEET_SCREENS.has(selectedSidebarItem);
   const mainLeads = noSourceList || sidebarCollapsed;
   const asideLeads = inspectorExpanded && sidebarCollapsed;
   /* Which column ends the window — the lead, mirrored: the inspector
@@ -2295,7 +2295,7 @@ export default function App() {
                   </button>
                 </Tooltip>
               </>
-            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && selectedSidebarItem !== "recent" && selectedSidebarItem !== "presets" && !inspectorOpen && (
+            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && !SHEET_SCREENS.has(selectedSidebarItem) && !inspectorOpen && (
               // Open, this same control moves into the inspector column's own
               // cap — one toggle, always at the window's trailing edge,
               // rather than a second button appearing beside it.

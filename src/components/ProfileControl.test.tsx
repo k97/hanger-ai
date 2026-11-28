@@ -170,7 +170,7 @@ describe("PresetsSheet", () => {
     const preview = within(row).getByRole("region", { name: "Load Coding" });
     fireEvent.click(within(preview).getByRole("button", { name: "Load" }));
     await waitFor(() =>
-      expect(onLoad).toHaveBeenCalledWith({ name: "Coding", everythingElseOff: false, profileLabel: "Coding", changes: plan.changes })
+      expect(onLoad).toHaveBeenCalledWith({ name: "Coding", everythingElseOff: false, changes: plan.changes })
     );
     await waitFor(() => expect(within(row).queryByText("Load Coding")).toBeNull());
   });

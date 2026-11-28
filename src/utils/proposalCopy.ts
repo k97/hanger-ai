@@ -11,6 +11,7 @@
  */
 
 import type { Change, PendingProposals, Preview } from "../types/mcpProposals";
+import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
 
 export const REVIEW = "Review";
@@ -29,15 +30,6 @@ function asker(p: Preview): string {
 
 function engineOf(p: Preview): string {
   return p.target.kind === "server" ? `for ${p.target.engine_name}` : "for every engine";
-}
-
-/** "1 server" or "3 servers", of the backend's count. */
-function serversOf(n: number): string {
-  return n === 1 ? "1 server" : `${n} servers`;
-}
-
-function changesOf(n: number): string {
-  return n === 1 ? "1 change" : `${n} changes`;
 }
 
 // A preset's failure never names an engine or a server: the proposal's status
@@ -117,8 +109,8 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
     line:
       p.target.kind === "profile"
         ? p.undo
-          ? `Hanger will take back ${changesOf(p.target.change_count)} the ${p.name} preset made:`
-          : `Hanger will switch ${serversOf(p.target.change_count)} to match the ${p.name} preset:`
+          ? `Hanger will take back ${countNoun(p.target.change_count, "change", "changes")} the ${p.name} preset made:`
+          : `Hanger will switch ${countNoun(p.target.change_count, "server", "servers")} to match the ${p.name} preset:`
         : `Hanger will change ${fileOf(p)}:`,
     code: c.lines,
   }),

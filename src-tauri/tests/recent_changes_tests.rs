@@ -318,7 +318,7 @@ fn a_command_receipt_from_another_tool_has_no_engine() {
 }
 
 #[test]
-fn a_command_receipt_with_no_reverse_is_not_undoable() {
+fn every_vendor_row_is_not_undoable_until_p5_lands() {
     let b = bench(".codex/config.toml", MARKED_CODEX);
     command_receipt(&b, "00000000-0000-4000-8000-0000000000c2", "claude-code · add · github", &[], None);
     let c = recent::list(&b.places, &b.skills).changes.remove(0);
