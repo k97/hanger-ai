@@ -90,6 +90,7 @@ import { StateFilter } from "./utils/linkStateCounts";
 import { registrationKey } from "./utils/mcpRegistration";
 import { provenanceOf, type OriginWire } from "./utils/assetProvenance";
 import { buildDetailAsset } from "./utils/detailAsset";
+import { annotatedKey } from "./utils/agentKeys";
 import {
   INSPECTOR_MIN_WIDTH,
   MAIN_MIN_WIDTH,
@@ -2930,7 +2931,7 @@ export default function App() {
         actionsFor={paletteActions}
         scanFreeActionsFor={goToActions}
         hitActionFor={(hit) =>
-          hasAnnotation(hit.id)
+          annotatedKey(hasAnnotation, hit.id)
             ? askAboutAction(hit, (h) => {
                 openSearchHit(h);
                 setPendingAgentAsk(true);
@@ -3219,7 +3220,8 @@ export default function App() {
         onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
         waiting={
           <>
-            <ProposalPill pending={waitingProposals} onReview={reviewProposals} reviewLabel={REVIEW} />
+            {/* The band lists what the pill counts; stacked over it the pill sat across the pane's own text. */}
+            {!bandInNotice && <ProposalPill pending={waitingProposals} onReview={reviewProposals} reviewLabel={REVIEW} />}
             {bandInNotice && waitingProposals && (
               <div className="pointer-events-auto w-full max-w-xl max-h-[50vh] overflow-y-auto scroll-thin p-2 bg-page border border-line rounded-plane shadow-overlay">
                 <ProposalBand

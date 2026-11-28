@@ -10,6 +10,7 @@ import {
 } from "./icons";
 import { Inventory } from "../App";
 import AssetDetail from "./AssetDetail";
+import { annotatedKey } from "../utils/agentKeys";
 import AgentPanel, { type AgentPanelHost } from "./AgentPanel";
 import type { AssetAnnotationView } from "../utils/listRowCopy";
 import McpServerDetail, { type RegistrationSwitch } from "./McpServerDetail";
@@ -804,7 +805,7 @@ export default function Flyout({
      registration's key (`Tool.id`, the `config_path:name` the annotations use),
      any other asset's is its path. */
   const annotated = (id: string) => agentAnnotated?.(id) ?? true;
-  const agentAssetId = mcpView ? (mcpView.registrations.find((r) => annotated(r.key)) ?? mcpView.registrations[0])?.key : targetAsset?.path;
+  const agentAssetId = mcpView ? (mcpView.registrations.find((r) => annotated(r.key)) ?? mcpView.registrations[0])?.key : (targetAsset ? (annotatedKey(annotated, targetAsset.path) ?? targetAsset.path) : undefined);
   const agent =
     agentHost && targetAsset && agentAssetId && annotated(agentAssetId) ? (
       <AgentPanel subject={{ kind: "asset", asset_id: agentAssetId }} subjectName={targetAsset.name} {...agentHost} />

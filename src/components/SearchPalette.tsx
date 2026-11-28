@@ -437,13 +437,18 @@ export default function SearchPalette({
     reviewWaiting && reviewWaiting.count > 0 && REVIEW_WAITING_ACTION.toLowerCase().includes(q.toLowerCase())
       ? [{ id: "review-waiting", label: REVIEW_WAITING_ACTION, onRun: reviewWaiting.onRun }]
       : [];
-  const scanFree = (scanFreeActionsFor ? scanFreeActionsFor(q) : []).map((action) =>
-    q !== "" && action.label.trim().toLowerCase() === q.toLowerCase() ? { ...action, lead: true } : action,
+  const scanFreeRaw = scanFreeActionsFor ? scanFreeActionsFor(q) : [];
+  const hitAction = scannedAt !== null && hitActionFor && hits?.[0] ? hitActionFor(hits[0]) : null;
+  const others = (scannedAt !== null && actionsFor ? actionsFor(q).length : 0) + (scannedAt !== null ? review.length : 0) + (hitAction ? 1 : 0);
+  // One scan-free row and nothing else (no hit, no switch) is the row Enter runs, as an exact title is.
+  const lone = q !== "" && others === 0 && scanFreeRaw.length === 1 && !hits?.length;
+  const scanFree = scanFreeRaw.map((action) =>
+    q !== "" && (lone || action.label.trim().toLowerCase() === q.toLowerCase()) ? { ...action, lead: true } : action,
   );
   const actions = [
     ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
     ...(scannedAt !== null ? review : []),
-    ...(scannedAt !== null && hitActionFor && hits?.[0] ? [hitActionFor(hits[0])].filter((a) => a !== null) : []),
+    ...(hitAction ? [hitAction] : []),
     ...scanFree,
   ];
 

@@ -92,6 +92,13 @@ fn init_then_tool_then_result_parse_to_events() {
 }
 
 #[test]
+fn the_screenshot_fixture_parses_like_one_tool() {
+    let (evs, fin) = events(include_str!("fixtures/agent/screenshot_answer.jsonl"));
+    assert!(matches!(fin, AgentEvent::Finished { outcome: Outcome::Answered, .. }), "{fin:?}");
+    assert_eq!(evs.len(), 2, "{evs:?}");
+}
+
+#[test]
 fn a_tool_outside_agent_tools_is_refused() {
     for name in ["mcp__other__x", "mcp__hanger__ping", "Bash"] {
         let line = format!(

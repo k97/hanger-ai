@@ -127,4 +127,19 @@ describe("Review on the waiting pill", () => {
     expect(within(aside).getByRole("tab", { name: "Content" }).getAttribute("aria-selected")).toBe("true");
     unmount();
   });
+
+  it("draws the pill and the band as one: with the band under the notice, the pill steps aside", async () => {
+    // Class-contract only: happy-dom lays nothing out, so that the band no longer
+    // leaves a pill over the pane's text is for the retake; this pins that the two never stack.
+    const { unmount } = render(<App />);
+    await screen.findByTestId("icon-rail");
+    eventListeners["scan://complete"]({ payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } } });
+
+    expect(await screen.findByTestId("proposal-pill")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+
+    await waitFor(() => expect(screen.getByTestId("proposal-band")).toBeTruthy());
+    expect(screen.queryByTestId("proposal-pill")).toBeNull();
+    unmount();
+  });
 });

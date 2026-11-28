@@ -38,6 +38,8 @@ The shell Hanger asks for the key and the PATH is your login shell run with `HOM
 `$ISO/.zshrc` / `$ISO/.zshenv` control both. For each state, write those two files, then
 launch (A2):
 
+For the answered frames, replay `src-tauri/tests/fixtures/agent/screenshot_answer.jsonl` instead of `one_tool.jsonl`: two real paragraphs (about 540 characters, one 109-character unbroken path word to exercise wrapping) and an asset, an engine (`claude-code`) and a proposal block. The asset id is made up, so on a machine run it draws "Not available now" unless the iso store holds it; the proposal block is dropped by the backend unless the run filed that proposal (the fake claude files none), so expect two paragraphs, the asset and the engine.
+
 | State (the options page's strip) | `$ISO/.zshenv` | `$ISO/.zshrc` | `$ISO/bin` |
 |---|---|---|---|
 | engine not picked | any | none | none |
