@@ -18,6 +18,25 @@
 //! cargo test --test mcp_entry_live live_antigravity  -- --ignored --nocapture
 //! ```
 //!
+//! The repository-scope checks (Task 17a, Answer Q2) run the same way, in a
+//! throwaway git repo the test makes under `HOME`; their evidence goes under
+//! `<base>/codex-project/` and `<base>/gemini-project/`:
+//!
+//! ```text
+//! CODEX_HOME=$HOME/.codex cargo test --test mcp_entry_live live_codex_project  -- --ignored --nocapture
+//! cargo test --test mcp_entry_live live_gemini_project -- --ignored --nocapture
+//! ```
+//!
+//! Each does the untracked case (add into the repo's own file through the
+//! candidate `Project` row, the engine's listing run with the repo as its
+//! working directory, remove, Undo) and then the tracked case (the file is
+//! committed; an add and a remove must both be `ReadOnly` with the bytes
+//! unchanged). A pass: the test ends green, `config-after-add.txt` holds the
+//! entry, the `list-after-add-*.txt` listing names `hanger-live-check`,
+//! `config-after-remove.txt` lacks it, and `tracked-*.txt` records the two
+//! refusals. Gemini CLI lists a server of an untrusted folder as Disabled, as
+//! the user-scope run showed; trusting the folder is out of scope here.
+//!
 //! For Codex set `CODEX_HOME=$HOME/.codex`: the evidence reads the config through
 //! it. Every engine CLI the harness runs (the listings) gets a cleared
 //! environment with only `HOME` (the guarded one), `PATH`, `TMPDIR`, `LANG`,
@@ -47,7 +66,8 @@ use std::process::Command;
 
 use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
 use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
-use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchPlaces, SwitchReply};
+use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces, SwitchReply};
+use tauri_app_lib::mcp::switch::project::KnownProject;
 
 const NAME: &str = "hanger-live-check";
 const URL_NAME: &str = "hanger-live-url";
@@ -77,6 +97,25 @@ const AGY_ROW: EntryRow = EntryRow {
     host_id: "antigravity",
     tier: ScopeTier::Global,
     file: Some(".gemini/config/mcp_config.json"),
+    env_refs: true,
+    header_refs: false,
+    urls: false,
+    confirmed: "live check candidate",
+};
+
+const CODEX_PROJECT_ROW: EntryRow = EntryRow {
+    host_id: "codex",
+    tier: ScopeTier::Project,
+    file: Some(".codex/config.toml"),
+    env_refs: true,
+    header_refs: true,
+    urls: true,
+    confirmed: "live check candidate",
+};
+const GEMINI_PROJECT_ROW: EntryRow = EntryRow {
+    host_id: "gemini",
+    tier: ScopeTier::Project,
+    file: Some(".gemini/settings.json"),
     env_refs: true,
     header_refs: false,
     urls: false,
@@ -189,11 +228,19 @@ impl Live {
 
     /// Runs the engine's own CLI and records stdout, stderr and the exit code.
     fn list(&self, label: &str, bin: &str, args: &[&str]) {
+        self.list_at(label, bin, args, None);
+    }
+
+    /// `list`, run from `cwd` when given.
+    fn list_at(&self, label: &str, bin: &str, args: &[&str], cwd: Option<&Path>) {
         let program = std::env::split_paths(&self.path_env).map(|d| d.join(bin)).find(|p| p.is_file());
         let text = match program {
             None => format!("`{bin}` is not on PATH\n"),
             Some(program) => match {
                 let mut cmd = Command::new(&program);
+                if let Some(cwd) = cwd {
+                    cmd.current_dir(cwd);
+                }
                 cmd.args(args).env_clear().env("HOME", &self.home).env("PATH", &self.path_env).env("HANGER_LIVE_VAR", "live-ok").env("HANGER_LIVE_TOKEN", "live-token");
                 for var in ["TMPDIR", "LANG"] {
                     if let Ok(v) = std::env::var(var) {
@@ -247,6 +294,69 @@ impl Live {
     fn copy_receipts(&self) {
         copy_tree(&self.places.backups, &self.evidence.join("receipts/backups"));
         copy_tree(&self.places.commands, &self.evidence.join("receipts/commands"));
+    }
+
+    /// The repo's own file, in a throwaway git repo under `HOME`: add through
+    /// `row`, list from the repo, remove, Undo; then commit the file and see an
+    /// add and a remove refused with the bytes unchanged. `engine` is the id.
+    async fn run_project(self, engine: &str, row: EntryRow, lists: &[(&str, &str, &[&str])]) {
+        let repo = self.home.join("hanger-live-repo");
+        fs::create_dir_all(&repo).unwrap();
+        let repo = fs::canonicalize(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        let spelled = repo.to_string_lossy().into_owned();
+        let project = KnownProject::among(&spelled, std::slice::from_ref(&spelled)).expect("the repo is a known root");
+        let rows = [row];
+        let file = repo.join(row.file.expect("a project row has a file"));
+        let probe = |_: &str| None;
+        let has = |name: &str| fs::read_to_string(&file).map(|t| t.contains(name)).unwrap_or(false);
+        let key_var = if engine == "codex" { "HANGER_LIVE_VAR" } else { "HANGER_PROBE_KEY" };
+
+        let added = ops::add_at_with(&rows, &self.places, &self.cli, engine, Some(&project), self.server(key_var, "HANGER_LIVE_VAR"), probe)
+            .await
+            .unwrap_or_else(|f| panic!("project add: {f:?}"));
+        assert!(has(NAME), "the repo's file lacks the entry after the add");
+        self.note("config-after-add.txt", &fs::read_to_string(&file).unwrap());
+        self.note("receipt-ids.txt", &format!("add: {:?}\n", added.receipt_id));
+        for (label, bin, args) in lists {
+            self.list_at(&format!("list-after-add-{label}"), bin, args, Some(&repo));
+        }
+
+        let key = Self::key_of(&added, NAME);
+        let removed = ops::remove_at_with(&rows, &self.places, &self.cli, engine, Some(&project), &key, probe)
+            .await
+            .unwrap_or_else(|f| panic!("project remove: {f:?}"));
+        assert!(!has(NAME), "the entry is still in the repo's file after the remove");
+        self.note("config-after-remove.txt", &fs::read_to_string(&file).unwrap_or_default());
+        for (label, bin, args) in lists {
+            self.list_at(&format!("list-after-remove-{label}"), bin, args, Some(&repo));
+        }
+        let receipt = removed.receipt_id.clone().expect("remove has a receipt");
+        ops::undo_at_with(&rows, &self.places, &self.cli, engine, Some(&project), &receipt, probe)
+            .await
+            .unwrap_or_else(|f| panic!("project undo: {f:?}"));
+        assert!(has(NAME), "the Undo did not put the entry back");
+        self.note("config-after-undo.txt", &fs::read_to_string(&file).unwrap());
+
+        // The tracked case: the user commits the file.
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "tracked"]);
+        let before = fs::read(&file).unwrap();
+        let mut other = self.server(key_var, "HANGER_LIVE_VAR");
+        other.name = "hanger-live-other".to_string();
+        let refused_add = ops::add_at_with(&rows, &self.places, &self.cli, engine, Some(&project), other, probe).await;
+        let refused_remove = ops::remove_at_with(&rows, &self.places, &self.cli, engine, Some(&project), &key, probe).await;
+        self.note(
+            "tracked-refusals.txt",
+            &format!("add: {:?}\nremove: {:?}\n", refused_add.as_ref().err(), refused_remove.as_ref().err()),
+        );
+        assert_eq!(refused_add.err(), Some(SwitchFailure::ReadOnly), "an add into a tracked file");
+        assert_eq!(refused_remove.err(), Some(SwitchFailure::ReadOnly), "a remove from a tracked file");
+        assert_eq!(fs::read(&file).unwrap(), before, "a refused write changed the tracked file");
+        self.note("tracked-config.txt", &fs::read_to_string(&file).unwrap());
+
+        self.copy_receipts();
+        println!("evidence: {}", self.evidence.display());
     }
 
     /// add, list, remove, list, undo (the remove's receipt), then, where asked,
@@ -304,6 +414,21 @@ fn url_get(engine: &str) -> Vec<&'static str> {
     if engine == "codex" { vec!["mcp", "get", URL_NAME, "--json"] } else { vec!["mcp", "get", URL_NAME] }
 }
 
+/// `git` in `dir`, with no inherited repository variable and an identity of its own.
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args(["-c", "user.email=live@example.invalid", "-c", "user.name=live", "-C"])
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .status()
+        .expect("git did not run")
+        .success();
+    assert!(ok, "git {args:?} failed");
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     let Ok(entries) = fs::read_dir(from) else { return };
     fs::create_dir_all(to).unwrap();
@@ -353,6 +478,23 @@ async fn live_gemini() {
     fs::create_dir_all(live.home.join(".gemini")).unwrap();
     let server = live.server("HANGER_PROBE_KEY", "HANGER_LIVE_VAR");
     live.run(GEMINI_ROW, server, &[("gemini", "gemini", &["mcp", "list"])], false).await;
+}
+
+#[tokio::test]
+#[ignore = "live: run by hand against the real codex CLI in a throwaway HOME"]
+async fn live_codex_project() {
+    let live = Live::start("codex-project", Some("CODEX_HOME"));
+    fs::create_dir_all(live.home.join(".codex")).unwrap();
+    let lists: &[(&str, &str, &[&str])] = &[("codex", "codex", &["mcp", "list"]), ("codex-get", "codex", &["mcp", "get", NAME, "--json"])];
+    live.run_project("codex", CODEX_PROJECT_ROW, lists).await;
+}
+
+#[tokio::test]
+#[ignore = "live: run by hand against the real gemini CLI in a throwaway HOME"]
+async fn live_gemini_project() {
+    let live = Live::start("gemini-project", None);
+    fs::create_dir_all(live.home.join(".gemini")).unwrap();
+    live.run_project("gemini", GEMINI_PROJECT_ROW, &[("gemini", "gemini", &["mcp", "list"])]).await;
 }
 
 #[tokio::test]

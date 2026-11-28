@@ -851,7 +851,8 @@ where
     undo_at_with(rows, places, cli, engine_id, None, receipt_id, probe_of).await
 }
 
-async fn undo_at_with<P>(
+#[doc(hidden)]
+pub async fn undo_at_with<P>(
     rows: &[EntryRow],
     places: &SwitchPlaces,
     cli: &ClaudeCli,
@@ -1363,6 +1364,23 @@ pub(crate) fn entry_row<'r>(rows: &'r [EntryRow], engine_id: &str) -> Option<&'r
     rows.iter().find(|row| row.host_id == engine_id && row.tier == tier)
 }
 
+/// The row for a write at the machine (`None`) or in a repository
+/// (`Some`: the engine's `Project` row; Claude Code has none, its project
+/// scope being out of the vendor-command ruling).
+fn entry_row_for<'r>(rows: &'r [EntryRow], engine_id: &str, project: Option<&KnownProject>) -> Option<&'r EntryRow> {
+    match project {
+        None => entry_row(rows, engine_id),
+        Some(_) => rows.iter().find(|row| row.host_id == engine_id && row.tier == ScopeTier::Project),
+    }
+}
+
+/// A `Project` row's file under the repository, and its dialect.
+fn entry_target_in(project: &KnownProject, row: &EntryRow) -> Option<(PathBuf, Dialect)> {
+    let rel = row.file?;
+    let source = SOURCES.iter().find(|s| s.host_id == row.host_id && s.tier == row.tier && s.path == rel)?;
+    Some((project.real_path().join(rel), source.dialect))
+}
+
 /// The file a row writes and the dialect it is in, resolved as discovery
 /// resolves the same `SOURCES` path (`CODEX_HOME` and the like honoured).
 /// `None` for a row with no file, or whose file is no `SOURCES` path.
@@ -1461,11 +1479,17 @@ fn merge_literals(host_id: &str, entry: &mut serde_json::Value, literals: &Liter
     }
 }
 
-fn entry_reply<P>(places: &SwitchPlaces, engine_id: &str, receipt_id: String, probe_of: P) -> SwitchReply
+async fn entry_reply<P>(
+    places: &SwitchPlaces,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    receipt_id: String,
+    probe_of: P,
+) -> SwitchReply
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    SwitchReply { context: context_for(places, engine_id, probe_of), receipt_id: Some(receipt_id), undoable: true }
+    SwitchReply { context: reply_context(places, engine_id, project, probe_of).await, receipt_id: Some(receipt_id), undoable: true }
 }
 
 /// The file's text, or `None` when it is not there.
@@ -1505,7 +1529,23 @@ pub async fn add_for<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    add_for_with(ENTRY_WRITES, places, cli, engine_id, server, probe_of).await
+    add_at_with(ENTRY_WRITES, places, cli, engine_id, None, server, probe_of).await
+}
+
+/// `add_for`, in the repository `project` names when there is one: the file
+/// is the engine's own in that repo, written only when git does not track it.
+pub async fn add_at<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    add_at_with(ENTRY_WRITES, places, cli, engine_id, project, server, probe_of).await
 }
 
 /// `add_for`, with the engines' entry rows supplied.
@@ -1521,14 +1561,33 @@ pub async fn add_for_with<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    write_new(rows, places, cli, engine_id, server, Literals::default(), probe_of).await
+    add_at_with(rows, places, cli, engine_id, None, server, probe_of).await
 }
 
+/// `add_at`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn add_at_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    write_new(rows, places, cli, engine_id, project, server, Literals::default(), probe_of).await
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn write_new<P>(
     rows: &[EntryRow],
     places: &SwitchPlaces,
     cli: &ClaudeCli,
     engine_id: &str,
+    project: Option<&KnownProject>,
     server: NewServer,
     literals: Literals,
     probe_of: P,
@@ -1537,7 +1596,7 @@ where
     P: FnMut(&str) -> Option<Measured>,
 {
     entry::check(&server)?;
-    let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
+    let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
     let mut rendered = entry::render(engine_id, &server)?;
     if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
         return Err(SwitchFailure::RefsUnconfirmed);
@@ -1551,7 +1610,17 @@ where
     // After `render`, so a value never enters a `NewServer` or a reply.
     merge_literals(engine_id, &mut rendered, &literals);
 
-    let receipt_id = if uses_claude_cli(engine_id) {
+    let receipt_id = if let Some(project) = project {
+        let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        let what = format!("{engine_id} · {} · add · in project", server.name);
+        let edit = |body: Option<&str>| Ok(Some(entries::add_server(body, dialect, &server.name, &rendered)?));
+        let receipt = write_project_file(
+            places, engine_id, project.real_path(), &path, entry_format(dialect), &what,
+            Seams { before_write: &|| {} }, edit, |_, _| true,
+        )
+        .await?;
+        receipt.ok_or(SwitchFailure::WriteFailed)?
+    } else if uses_claude_cli(engine_id) {
         let program = cli.program.as_deref().ok_or(SwitchFailure::CliNotFound)?;
         let config = engine_base(&places.home, CLAUDE_CONFIG);
         let text = serde_json::to_string(&rendered).map_err(|_| SwitchFailure::WriteFailed)?;
@@ -1568,7 +1637,7 @@ where
             apply::safe_replace(&path, body.as_deref(), &next, entry_format(dialect), &places.backups, &what)?;
         format!("{FILE}{}", receipt.id)
     };
-    Ok(entry_reply(places, engine_id, receipt_id, probe_of))
+    Ok(entry_reply(places, engine_id, project, receipt_id, probe_of).await)
 }
 
 /// Remove a server from one engine by the key of its context, as a switch
@@ -1585,7 +1654,23 @@ pub async fn remove_for<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    remove_for_with(ENTRY_WRITES, places, cli, engine_id, key, probe_of).await
+    remove_at_with(ENTRY_WRITES, places, cli, engine_id, None, key, probe_of).await
+}
+
+/// `remove_for`, in the repository `project` names when there is one: the key
+/// is one of that repository's context, and its file is never one git tracks.
+pub async fn remove_at<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    key: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    remove_at_with(ENTRY_WRITES, places, cli, engine_id, project, key, probe_of).await
 }
 
 /// `remove_for`, with the engines' entry rows supplied.
@@ -1601,7 +1686,46 @@ pub async fn remove_for_with<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
+    remove_at_with(rows, places, cli, engine_id, None, key, probe_of).await
+}
+
+/// `remove_at`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn remove_at_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    key: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
+    if let Some(project) = project {
+        let view = project_look(places, project).await;
+        let context = project_context_of(&view, engine_id, |_| None);
+        if !context.items.iter().any(|item| item.key == key) {
+            return Err(if is_another_engines(&view.seen, engine_id, key) { SwitchFailure::WrongEngine } else { SwitchFailure::NotFound });
+        }
+        let reg = view.repo.registrations.iter().find(|reg| reg.host_id == engine_id && key_of(reg) == key).ok_or(SwitchFailure::NotFound)?;
+        let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        if real_path(Path::new(&reg.config_path)) != real_path(&path) {
+            return Err(SwitchFailure::ReadOnly);
+        }
+        let name = reg.server.name.as_str();
+        let what = format!("{engine_id} · {name} · remove · in project");
+        let edit = |body: Option<&str>| Ok(Some(entries::remove_server(body.ok_or(SwitchFailure::NotFound)?, dialect, name)?));
+        let receipt = write_project_file(
+            places, engine_id, project.real_path(), &path, entry_format(dialect), &what,
+            Seams { before_write: &|| {} }, edit, |_, _| true,
+        )
+        .await?;
+        let receipt_id = receipt.ok_or(SwitchFailure::WriteFailed)?;
+        return Ok(entry_reply(places, engine_id, Some(project), receipt_id, probe_of).await);
+    }
     let seen = look(places);
     let reg = registration_for(&seen, engine_id, key)?;
     let name = reg.server.name.as_str();
@@ -1632,7 +1756,7 @@ where
         let receipt = apply::safe_replace(&path, Some(&body), &next, entry_format(dialect), &places.backups, &what)?;
         format!("{FILE}{}", receipt.id)
     };
-    Ok(entry_reply(places, engine_id, receipt_id, probe_of))
+    Ok(entry_reply(places, engine_id, None, receipt_id, probe_of).await)
 }
 
 /// Copy one server of the machine to another engine, by the source's key.
@@ -1672,7 +1796,7 @@ where
     if let Some(name) = name {
         server.name = name;
     }
-    write_new(rows, places, cli, engine_id, server, literals, probe_of).await
+    write_new(rows, places, cli, engine_id, None, server, literals, probe_of).await
 }
 
 /// Undo one `apply` receipt, if the file it names is one this engine's

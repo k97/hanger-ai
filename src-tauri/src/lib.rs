@@ -925,15 +925,20 @@ fn check_mcp_server_entry(server: mcp::switch::entry::NewServer) -> Vec<mcp::fin
 }
 
 /// Declare a new server for one engine. `Err` is a `SwitchFailure` code.
+/// With `project` (a linked repository; no match is `"not_found"`), the server
+/// goes in that repository's own Codex or Gemini CLI file, and only when git
+/// does not track it.
 #[tauri::command]
 async fn add_mcp_server(
     app: AppHandle,
     engine_id: String,
     server: mcp::switch::entry::NewServer,
+    project: Option<String>,
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
+    let known = known_project(&app, project)?;
     let cli = claude_cli_for(&engine_id).await;
-    let reply = mcp::switch::ops::add_for(&switch_places(&app), &cli, &engine_id, server, |launch| {
+    let reply = mcp::switch::ops::add_at(&switch_places(&app), &cli, &engine_id, known.as_ref(), server, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
     .await;
@@ -942,16 +947,18 @@ async fn add_mcp_server(
 }
 
 /// Remove one declared server (`key` as for `set_mcp_server_enabled`) from one
-/// engine. `Err` is a `SwitchFailure` code.
+/// engine. `Err` is a `SwitchFailure` code. `project` is as for `add_mcp_server`.
 #[tauri::command]
 async fn remove_mcp_server(
     app: AppHandle,
     engine_id: String,
     key: String,
+    project: Option<String>,
 ) -> Result<mcp::switch::ops::SwitchReply, String> {
     let db_path = get_db_path(&app);
+    let known = known_project(&app, project)?;
     let cli = claude_cli_for(&engine_id).await;
-    let reply = mcp::switch::ops::remove_for(&switch_places(&app), &cli, &engine_id, &key, |launch| {
+    let reply = mcp::switch::ops::remove_at(&switch_places(&app), &cli, &engine_id, known.as_ref(), &key, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
     .await;

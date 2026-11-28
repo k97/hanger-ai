@@ -5412,6 +5412,7 @@ mod entry_writes {
     use tauri_app_lib::mcp::findings::Check;
     use tauri_app_lib::mcp::registry::EntryRow;
     use tauri_app_lib::mcp::switch::entry::{EnvRef, Launch, NewServer};
+    use tauri_app_lib::mcp::switch::project::KnownProject;
 
     const CODEX_ROW: EntryRow =
         EntryRow { host_id: "codex", tier: ScopeTier::Global, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
@@ -5690,6 +5691,155 @@ mod entry_writes {
         // Another engine's id is not this one's to undo.
         let other = ops::undo_for_with(ALL, &places, &no_cli(), "codex", &receipt, |_| None).await;
         assert_eq!(failure(other), SwitchFailure::NotUndoable);
+    }
+
+    // -- a repository's own file (Answer Q2): written only when git does not track it --
+
+    const CODEX_PROJECT_ROW: EntryRow =
+        EntryRow { host_id: "codex", tier: ScopeTier::Project, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    const GEMINI_PROJECT_ROW: EntryRow =
+        EntryRow { host_id: "gemini", tier: ScopeTier::Project, file: Some(".gemini/settings.json"), env_refs: false, header_refs: false, urls: false, confirmed: "test" };
+    const PROJECT_ROWS: &[EntryRow] = &[CODEX_PROJECT_ROW, GEMINI_PROJECT_ROW, CLAUDE_ROW];
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.email=t@example.invalid", "-c", "user.name=t", "-C"])
+            .arg(dir)
+            .args(args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .status()
+            .expect("these tests need git on the search path")
+            .success();
+        assert!(ok, "git {args:?} failed");
+    }
+
+    /// A machine with a real git repo, linked as the one known project.
+    fn repo_machine() -> (Machine, KnownProject) {
+        let m = machine(&[]);
+        fs::create_dir_all(m.repo()).unwrap();
+        git_in(&m.repo(), &["init", "-q"]);
+        let spelled = m.repo().to_string_lossy().into_owned();
+        let project = KnownProject::among(&spelled, std::slice::from_ref(&spelled)).expect("a known root");
+        (m, project)
+    }
+
+    /// Commit `body` as the repo's `rel` file.
+    fn track(m: &Machine, rel: &str, body: &str) -> PathBuf {
+        let file = m.repo().join(rel);
+        m.put(&file, body);
+        git_in(&m.repo(), &["add", rel]);
+        git_in(&m.repo(), &["commit", "-q", "-m", "tracked"]);
+        file
+    }
+
+    async fn add_in(m: &Machine, project: &KnownProject, engine: &str, server: NewServer) -> Result<SwitchReply, SwitchFailure> {
+        ops::add_at_with(PROJECT_ROWS, &m.places(), &no_cli(), engine, Some(project), server, |_| None).await
+    }
+
+    async fn remove_in(m: &Machine, project: &KnownProject, engine: &str, key: &str) -> Result<SwitchReply, SwitchFailure> {
+        ops::remove_at_with(PROJECT_ROWS, &m.places(), &no_cli(), engine, Some(project), key, |_| None).await
+    }
+
+    async fn undo_in(m: &Machine, project: &KnownProject, engine: &str, receipt: &str) -> Result<SwitchReply, SwitchFailure> {
+        ops::undo_at_with(PROJECT_ROWS, &m.places(), &no_cli(), engine, Some(project), receipt, |_| None).await
+    }
+
+    async fn key_in_project(m: &Machine, project: &KnownProject, engine: &str) -> String {
+        let context = ops::context_in(&m.places(), engine, project, |_| None).await;
+        context.items.iter().find(|item| item.name == "weather").expect("weather is declared in the repo").key.clone()
+    }
+
+    #[tokio::test]
+    async fn a_project_add_writes_an_untracked_file() {
+        for (engine, rel) in [("codex", ".codex/config.toml"), ("gemini", ".gemini/settings.json")] {
+            let (m, project) = repo_machine();
+            let file = m.repo().join(rel);
+            assert!(!file.exists());
+
+            let reply = add_in(&m, &project, engine, plain()).await.unwrap();
+
+            assert!(read(&file).contains("weather"), "{engine}: {}", read(&file));
+            assert!(reply.context.items.iter().any(|item| item.name == "weather"), "{engine}: the reply is the project's context");
+            // The machine's own file is not touched.
+            assert!(!m.home().join(rel).exists(), "{engine}");
+
+            undo_in(&m, &project, engine, &receipt_of(&reply)).await.unwrap();
+            assert!(!file.exists(), "{engine}: undoing a creation removes the file");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_project_remove_works_on_an_untracked_file() {
+        let (m, project) = repo_machine();
+        let file = m.repo().join(".codex/config.toml");
+        m.put(&file, "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
+        let key = key_in_project(&m, &project, "codex").await;
+
+        let reply = remove_in(&m, &project, "codex", &key).await.unwrap();
+
+        assert!(!read(&file).contains("weather"));
+        undo_in(&m, &project, "codex", &receipt_of(&reply)).await.unwrap();
+        assert!(read(&file).contains("weather"));
+    }
+
+    #[tokio::test]
+    async fn a_project_add_refuses_a_tracked_file() {
+        for (engine, rel, body) in [("codex", ".codex/config.toml", "model = \"x\"\n"), ("gemini", ".gemini/settings.json", "{}\n")] {
+            let (m, project) = repo_machine();
+            let file = track(&m, rel, body);
+            let before = fs::read(&file).unwrap();
+
+            let refused = failure(add_in(&m, &project, engine, plain()).await);
+
+            assert_eq!(refused, SwitchFailure::ReadOnly, "{engine}");
+            assert_eq!(fs::read(&file).unwrap(), before, "{engine}: the bytes are unchanged");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_project_remove_by_key_refuses_a_tracked_file() {
+        let (m, project) = repo_machine();
+        let file = track(&m, ".codex/config.toml", "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
+        let key = key_in_project(&m, &project, "codex").await;
+        let before = fs::read(&file).unwrap();
+
+        let refused = failure(remove_in(&m, &project, "codex", &key).await);
+
+        assert_eq!(refused, SwitchFailure::ReadOnly);
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn a_project_undo_refuses_a_file_committed_since() {
+        let (m, project) = repo_machine();
+        let reply = add_in(&m, &project, "codex", plain()).await.unwrap();
+        git_in(&m.repo(), &["add", ".codex/config.toml"]);
+        git_in(&m.repo(), &["commit", "-q", "-m", "now tracked"]);
+        let file = m.repo().join(".codex/config.toml");
+        let before = fs::read(&file).unwrap();
+
+        let refused = failure(undo_in(&m, &project, "codex", &receipt_of(&reply)).await);
+
+        assert_eq!(refused, SwitchFailure::ReadOnly);
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn a_project_add_for_claude_code_is_refused() {
+        let (m, project) = repo_machine();
+        let refused = failure(add_in(&m, &project, "claude-code", plain()).await);
+        assert_eq!(refused, SwitchFailure::NoEntryWrite);
+        assert!(!m.repo().join(".mcp.json").exists());
+    }
+
+    #[tokio::test]
+    async fn the_real_table_has_no_project_row_yet() {
+        let (m, project) = repo_machine();
+        let reply = ops::add_at(&m.places(), &no_cli(), "codex", Some(&project), plain(), |_| None).await;
+        assert_eq!(failure(reply), SwitchFailure::NoEntryWrite);
+        assert!(!m.repo().join(".codex/config.toml").exists());
     }
 }
 

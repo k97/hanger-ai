@@ -796,9 +796,10 @@ Declares a new server for one engine, in that engine's own config, and records a
 - **Arguments:**
   - `engineId`: `string`
   - `server`: `NewServer`
+  - `project`: `string | null` (optional): a linked repository's path. The server goes in that repository's own Codex or Gemini CLI file, only when git does not track it; an unlinked path is `not_found`, a tracked file `read_only`, Claude Code `no_entry_write`. No engine's `Project` row is in `ENTRY_WRITES` yet, so every project add answers `no_entry_write` until the live check lands them.
 - **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `var_refused`, `bearer_not_authorization`, `name_refused`.
 
-Never carries a path, a value from a file, or text a command printed. Takes no `project` yet.
+Never carries a path, a value from a file, or text a command printed.
 
 ## 34. remove_mcp_server
 
@@ -808,6 +809,7 @@ Removes one declared server from one engine's config, keeping a backup so Undo c
 - **Arguments:**
   - `engineId`: `string`
   - `key`: `string` (as `set_mcp_server_enabled`'s)
+  - `project`: `string | null` (optional), as for `add_mcp_server`; the key is then one of that repository's context.
 - **Response:** `SwitchReply` or `string`. `Err` is a `SwitchFailure` code (`no_entry_write`, `not_found`, `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, ...).
 
-Never carries a path or a value. Takes no `project` yet.
+Never carries a path or a value.
