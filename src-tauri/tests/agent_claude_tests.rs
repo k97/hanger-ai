@@ -309,3 +309,55 @@ fn an_answered_event_serializes_with_validated_blocks_only() {
     let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }] } };
     assert_eq!(serde_json::to_value(&ev).unwrap(), serde_json::json!({"kind":"answered","answer":{"blocks":[{"kind":"asset","asset_id":"/a"}]}}));
 }
+
+#[test]
+fn implausible_ids_are_dropped_even_in_machine_scope() {
+    let raw = serde_json::json!({"blocks": [
+        {"kind": "text", "text": "keep"},
+        {"kind": "asset", "asset_id": "x".repeat(1_000_000)},
+        {"kind": "asset", "asset_id": "x".repeat(513)},
+        {"kind": "asset", "asset_id": "line\nbreak"},
+        {"kind": "engine", "engine_id": "gpt\u{202e}"},
+        {"kind": "engine", "engine_id": "zero\u{200b}width"},
+        {"kind": "asset", "asset_id": ""},
+        {"kind": "asset", "asset_id": "y".repeat(512)},
+    ]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Text { text: "keep".into() }, Block::Asset { asset_id: "y".repeat(512) }]);
+    assert!(ANSWER_SCHEMA.matches(r#""maxLength":512"#).count() >= 3);
+}
+
+#[test]
+fn format_characters_are_stripped_from_text() {
+    let raw = serde_json::json!({"blocks": [{"kind": "text", "text": "a\u{202e}b\u{200b}c\nd"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Text { text: "abc\nd".into() }]);
+}
+
+#[test]
+fn structured_output_is_the_one_tool_name_allowed_beyond_hangers() {
+    let mut state = ParseState::default();
+    assert!(parse_line(&assistant(&[("tool_use", "StructuredOutput")]), &mut state).is_empty());
+    let mut state = ParseState::default();
+    let evs = parse_line(&assistant(&[("tool_use", "StructuredOutput"), ("tool_use", "mcp__hanger__list_engines")]), &mut state);
+    assert_eq!(evs, [AgentEvent::ToolCalled { tool: "list_engines".into() }]);
+    for blocks in [
+        vec![("tool_use", "StructuredOutputX")],
+        vec![("tool_use", "structuredoutput")],
+        vec![("tool_use", "Bash")],
+        vec![("tool_use", "StructuredOutput"), ("tool_use", "Bash")],
+    ] {
+        let mut state = ParseState::default();
+        assert_eq!(parse_line(&assistant(&blocks), &mut state), [unexpected()], "{blocks:?}");
+    }
+}
+
+#[test]
+fn a_capped_run_with_a_valid_answer_is_not_answered() {
+    for sub in ["error_max_turns", "error_max_budget_usd"] {
+        let line = format!(r#"{{"type":"result","subtype":"{sub}","is_error":false,"structured_output":{{"blocks":[{{"kind":"text","text":"hi"}}]}},"num_turns":12}}"#);
+        let mut state = ParseState::default();
+        let evs = parse_line(&line, &mut state);
+        assert!(matches!(evs.as_slice(), [AgentEvent::Finished { outcome, .. }] if *outcome != Outcome::Answered), "{sub}");
+    }
+}

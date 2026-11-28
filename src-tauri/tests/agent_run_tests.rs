@@ -569,3 +569,15 @@ async fn a_run_that_did_not_answer_never_sends_answered() {
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
     assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Cancelled, .. })));
 }
+
+#[tokio::test]
+async fn a_capped_run_with_a_valid_answer_sends_no_answered() {
+    for (sub, want) in [("error_max_turns", Outcome::TurnsReached), ("error_max_budget_usd", Outcome::BudgetReached)] {
+        let path = with_answer(r#"{"blocks":[{"kind":"text","text":"hi"}]}"#);
+        fs::write(&path, fs::read_to_string(&path).unwrap().replace(r#""subtype":"success","is_error":false"#, &format!(r#""subtype":"{sub}","is_error":false"#))).unwrap();
+        let b = bench(Opts { body: format!("cat '{path}'"), ..Opts::default() });
+        let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })), "{sub}");
+        assert_eq!(record.outcome, Some(want), "{sub}");
+    }
+}

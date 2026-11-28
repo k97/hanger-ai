@@ -113,6 +113,9 @@ pub fn parse_line(line: &str, state: &mut ParseState) -> Vec<AgentEvent> {
             let names: Vec<&str> = v.pointer("/message/content").and_then(|c| c.as_array()).into_iter().flatten()
                 .filter(|c| c.get("type").and_then(|t| t.as_str()).is_some_and(|t| t.ends_with("tool_use")))
                 .map(|c| c.get("name").and_then(|n| n.as_str()).unwrap_or(""))
+                // With --json-schema the answer likely arrives as a synthetic tool call of this exact
+                // name. Unverified until the keyed live run; if Claude never emits it this is inert.
+                .filter(|n| *n != "StructuredOutput")
                 .collect();
             let tools: Vec<&str> = names.iter()
                 .filter_map(|n| n.strip_prefix(TOOL_PREFIX).filter(|t| AGENT_TOOLS.iter().any(|(k, _)| k == t)))
