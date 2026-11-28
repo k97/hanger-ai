@@ -28,7 +28,7 @@ pub struct SettingsFile {
 }
 
 /// Nothing at the path is `Missing`; a dangling symlink there is `Unreadable`
-/// (orchestrator ruling R-E, 2026-11-28: a broken link is a fault the user can fix).
+/// (2026-11-28, `4a06597`: a broken link is a fault the user can fix).
 pub fn inspect(path: &Path) -> SettingsFile {
     let (health, modified_ms) = match std::fs::metadata(path) {
         // `metadata` follows links, so a broken link also reads NotFound; a link
