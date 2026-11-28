@@ -173,20 +173,28 @@ impl Agent {
     /// Runs `file` (one of P1's filing functions) unless this run already has
     /// two proposals waiting, and records the id it filed.
     fn file(&self, p: &ServerPlaces, file: impl FnOnce() -> Result<Value, Refusal>) -> Result<(Value, String), Refusal> {
-        let _one_at_a_time = locked(&self.filing);
+        let guard = locked(&self.filing);
+        self.file_held(&guard, p, file)
+    }
+
+    /// `file` for a caller that already holds the filing guard.
+    fn file_held(&self, _held: &std::sync::MutexGuard<'_, ()>, p: &ServerPlaces, file: impl FnOnce() -> Result<Value, Refusal>) -> Result<(Value, String), Refusal> {
         if self.waiting_here(p) >= MAX_WAITING_PER_RUN {
             return Err(Refusal::WaitingFull);
         }
         let value = file()?;
         let id = value["result"]["id"].as_str().ok_or(Refusal::Unreadable)?.to_string();
-        // A failed append leaves the proposal waiting for the person, uncounted; the model is told nothing was filed.
-        OpenOptions::new()
+        let recorded = OpenOptions::new()
             .append(true)
             .create(true)
             .mode(0o600)
             .open(&self.filed)
-            .and_then(|mut f| f.write_all(format!("{id}\n").as_bytes()))
-            .map_err(|_| Refusal::NotSaved)?;
+            .and_then(|mut f| f.write_all(format!("{id}\n").as_bytes()));
+        if recorded.is_err() {
+            // An id the cap cannot see is a proposal the person could still approve, so it goes.
+            let _ = fs::remove_file(p.proposals.join(format!("{id}.json")));
+            return Err(Refusal::NotSaved);
+        }
         Ok((value, id))
     }
 
@@ -203,13 +211,10 @@ impl Agent {
             ReadTool::EngineContext => to_value(tools::engine_context(p, id)),
             ReadTool::Reach => to_value(tools::reach(p, id)),
         };
-        if self.scope.machine {
-            return answer();
-        }
         let (spelling, inside) = match tool {
-            ReadTool::EngineContext => (id.to_string(), self.scope.engine_ids.contains(id)),
+            ReadTool::EngineContext => (id.to_string(), self.scope.machine || self.scope.engine_ids.contains(id)),
             ReadTool::Reach => {
-                // The id is resolved against the live data: exactly one asset may carry it, and its real key is what the scope holds.
+                // The id is resolved against the live data, whatever the scope: exactly one asset may carry it, and its real key is what the scope holds.
                 let mut real = tools::reach_targets(p, id)?;
                 match real.len() {
                     0 => return Err(Refusal::NotFound),
@@ -223,8 +228,10 @@ impl Agent {
             return answer();
         }
         // An earlier ask of this run, so a repeat call joins it and an approval after the wait is honoured.
+        // Looked up under the filing guard, so two identical calls cannot both file.
         let ask = Ask::Read { tool, id: spelling };
         let now = now_ms();
+        let held = locked(&self.filing);
         let prior = self
             .filed_ids()
             .iter()
@@ -237,8 +244,9 @@ impl Agent {
             }
             Some(pr) if pr.status == Status::Declined => return outcome(p, &pr.id, "declined", strings::AGENT_READ_DECLINED),
             Some(pr) => pr.id,
-            None => self.file(p, || to_value(proposals::propose_read(p, tool, id, by, now)))?.1,
+            None => self.file_held(&held, p, || to_value(proposals::propose_read(p, tool, id, by, now)))?.1,
         };
+        drop(held);
         self.wait(p, key, &proposal_id, answer)
     }
 

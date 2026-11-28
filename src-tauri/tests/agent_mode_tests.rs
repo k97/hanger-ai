@@ -650,3 +650,34 @@ fn agent_mode_replies_pass_the_same_boundary() {
         assert!(!text.contains(&home_text), "the raw home left the server: {text}");
     }
 }
+
+#[test]
+fn a_failed_filed_append_leaves_no_proposal_behind() {
+    let (_dir, home) = fixture();
+    machine(&home);
+    // A folder where the list should be makes the append fail.
+    fs::create_dir_all(filed_path(&runs(&home), RUN)).unwrap();
+    let mut s = Session::agent(&home, 1000);
+    let r = s.call("propose_skill_switch", json!({ "asset_id": "~/.agents/skills/demo", "state": "off" }));
+    assert_eq!(error_text(&r), "Hanger couldn't save the proposal, so nothing was filed. Try again in a moment.");
+    assert!(proposal_files(&home).is_empty(), "{:?}", proposal_files(&home));
+}
+
+#[test]
+fn a_machine_scope_does_not_answer_an_id_two_assets_share() {
+    let (_dir, home) = fixture();
+    let (long_a, long_b) = (format!("{}A", "x".repeat(130)), format!("{}B", "x".repeat(130)));
+    let config = home.join(".codex/config.toml");
+    fs::write(&config, format!("[mcp_servers.{long_a}]\ncommand = \"x\"\n\n[mcp_servers.{long_b}]\ncommand = \"x\"\n")).unwrap();
+    let store = PreferencesStore::new(&data_dir_for(&home).join("hanger.db")).unwrap();
+    let root = store.upsert_root("engine_global", home.join(".codex").to_str().unwrap(), None, ".codex", 1).unwrap();
+    for n in [&long_a, &long_b] {
+        store.upsert_asset(root, None, "tool", "global", n, &format!("{}:{n}", config.display()), None, None, "ok", None, 1, 1).unwrap();
+    }
+    machine(&home);
+    let mut s = Session::agent(&home, 300);
+    let r = s.call("reach", json!({ "asset_id": format!("~/.codex/config.toml:{}…", "x".repeat(127)) }));
+    assert_eq!(error_text(&r), "That id matches more than one item, so Hanger won't guess. Ask the person to make this change in Hanger.");
+    let none = s.call("reach", json!({ "asset_id": "~/.agents/skills/nope" }));
+    assert_eq!(none["result"]["isError"], true, "{none}");
+}
