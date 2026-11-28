@@ -1274,3 +1274,15 @@ the rail screen.
 
 **Done when:** an engine inspector exists and carries the same Agent tab,
 scoped to that engine.
+
+## T46 — A run interrupted by a quit or crash leaves its run files behind
+
+From P8's pruning task (2026-11-29). When Hanger quits or crashes mid-run,
+the exit hook kills the run's process group, but the run never finishes. Its
+`mcp-config.json`, which holds the real home path, and its `scope.json` stay
+in `agent/runs/<id>/`, beside a record with no outcome. Round 55 asked for
+those files to go once a run ends.
+
+**Done when:** a best-effort sweep at startup removes those two files from
+every run folder except a live run's, and marks the orphaned record as
+interrupted, pinned by a test.

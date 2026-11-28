@@ -875,3 +875,11 @@ Decided as drafted, with three corrections to the plan, each a ruling:
 - The "signed in with a subscription" line shows only when P7's `parse_auth` says subscription; which `authMethod` value that is stays unmeasured (a live-check item).
 
 Cost if wrong: strings in `src-tauri/src/mcp_server/strings.rs` and the surface's copy file; the one wire-code change (`waiting_full`) is agent-mode only.
+
+## P8 addendum (track B): the panel's new lines, signed (round 55)
+
+The lines the Agent panel added after the naming draft, listed in `docs/plans/2026-11-28-decisions-round-55.md` section 1: "Hanger couldn't check whether the agent can run.", "Check again", "Not available now", "Question", "Hanger couldn't save that choice.", "Answered. {n} turns.", and the six start-error lines (no scan record, unknown engine, no scan yet, store unreadable, run files couldn't be written, Hanger's own binary missing). They live in `src/utils/agentCopy.ts`, marked new.
+
+### Answers (Karthik, 2026-11-29, round 55)
+
+Stand as written. Recorded by track B on the coordinator's word.
