@@ -341,3 +341,90 @@ Ruled by track S's controller under the standing order, 2026-11-28, after Task 1
 Cost if wrong: strings only.
 - **A load whose record couldn't be saved** (`load_id` is `None` and `landed` is not empty): **Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.** Shown in place of the load notice's Undo. The switches did happen, and each has its own receipt in Recent changes. Ruled by the coordinator under the standing order, 2026-11-28. Cost if wrong: one line.
 - **The card's preset menu** (Gate L2, the card-layout round's item 6): **Save preset…**, **Load preset…**, **Recent changes**. The round's provisional "Save profile…/Load profile…" take this section's signed noun. The preview's own sheet is titled **Presets**, crumb "My machine › Presets", with a "Go to" palette item **Presets**. Decided by track R under the standing order, 2026-11-28. Cost if wrong: four strings.
+
+## P5, `gh skill` and the skill budget (track K)
+
+Task 6 of `docs/plans/2026-11-28-slice5-skills-plugins-plan.md`, run by track K's controller under Karthik's standing order of 2026-11-28 (decide at the gate, record the call, keep going). It names what Task 8 (the skill surface) and Task 13 (the card's Skills figure) render, and gives provisional names for 5c's Plugins pane, which wave 2 builds. Every string had a `/humanizer` pass: no em dashes, straight quotes, plain verbs, sentence case, no filler. The app's nouns come first: "skill", "engine", "the global store", "switch ... on/off", Hanger's "keep", and the failure voice in `src/utils/switchCopy.ts`. `{name}`, `{query}` and `{engine}` come from the replies; figures are the backend's `count`, never counted in the webview.
+
+### Brief
+
+- **The verbs are gh's own: Search, Preview, Install, Update.** `gh skill --help` (gh 2.102.0, run 2026-11-28) lists `install`, `list`, `preview`, `publish`, `search` and `update`. Claude Code's CLI uses the same verbs for plugins (`claude plugin install`, `update`, `uninstall`, `enable`, `disable`; `claude plugin --help`, 2.1.332). VS Code's Extensions view and Raycast's Store also say Install and Update; that is from memory, not fetched. A person who has used any of these reads the buttons without help. No new noun is needed for "a skill from GitHub": it lands in the global store and is a skill like any other.
+- **Where skills come from is named once, as "GitHub".** gh searches GitHub repositories, so the field says so. "Marketplace" would be wrong here: gh has none.
+- **Undo after an install switches the skill off (round 44 Q5).** gh has no uninstall. The line says what really happens: the skill goes into Hanger's keep and can be switched back on. "Uninstall" would promise a deletion that doesn't happen.
+- **Turn on and Turn off for a plugin, not Enable and Disable.** P2 ruled "Turn off here" for a server, and the rest of the app says on and off. Claude Code's own words are enable and disable; the copy says on and off and the code keeps the CLI's verbs.
+- **The card's Skills figure is what Claude Code loads, capped (round 44 Q7), and the inspector's per-skill "always on" figure is not.** The card sums the listing the way Claude Code caps it: each description cut to 1,536 characters, the whole listing held to 1% of the model's context window. The inspector shows one skill's uncapped text. So the two can disagree, and the note under the card's row says why when it matters. When the model isn't in Hanger's table (round 45 Q1), the figure is the plain sum, marked "at most".
+
+### The skill surface (Task 8)
+
+- Search field placeholder: **Search skills on GitHub**
+- Pending (a search in flight): **Searching GitHub**
+- Empty, only after a search answered: **No skills on GitHub match "{query}".**
+- Result row: **{name}** · **{repo}** · **{stars} stars** ("star" for 1, through `prose.ts`), with the description under it.
+- Buttons: **Preview**, **Install**. Preview opens the skill's own text, as gh shows it.
+- Preview heading: **{name} from {repo}**
+- Preview warning, one line above the text: **Skills from GitHub aren't checked by GitHub or by Hanger. Read it before you install it.** (gh prints its own version of this after every install.)
+- After an install, one line plus **Undo**: **Installed {name} in the global store.**
+- After an install that landed where Hanger can't switch it (`read_only` set), no Undo: **Installed {name}, but Hanger can't switch it, so this can't be undone here.**
+- Undo's tooltip: **Switches {name} off. Hanger keeps it, so you can switch it back on.**
+- After that Undo, the KeptSkill line P4 ruled: **{name} is off for every engine. Hanger keeps the skill.**
+
+### Update, on a store skill's inspector (Task 8)
+
+- Button: **Update**
+- After an update that changed the skill, plus **Undo** when the reply carries a receipt: **Updated {name}.**
+- After an update that changed nothing: **{name} is already up to date.**
+- Update with no Undo (no earlier version to go back to): **Updated {name}. This update can't be undone.**
+- No Update button, and this line in its place, for a pinned skill: **{name} is pinned to one version, so gh won't update it.**
+- For a skill gh has no source for: **gh doesn't know where {name} came from, so it can't update it.**
+
+### The four `GhStatus` states
+
+- `ready`: nothing drawn.
+- `not_installed`: **Install the GitHub CLI (gh) to find and install skills.**
+- `no_skill_command`: **This version of gh has no skill command. Update gh to get it.**
+- `not_signed_in`: **Sign in to gh to search GitHub. Run gh auth login in Terminal.** Installed skills still list; only search and install need the sign-in.
+
+### `VendorFailure` lines
+
+- `not_installed`: **Hanger couldn't find gh on this machine.**
+- `refused_value`: **Hanger won't pass that to gh. Use letters, numbers, dots, dashes and underscores, and don't start with a dash.**
+- `not_run`: **gh didn't finish in time. Check the skill before you try again.** (A write that timed out may have landed in part, so this line doesn't claim nothing changed.)
+- `cli_refused`: **gh didn't make the change.**
+- `unparseable`: **Hanger couldn't read gh's answer.**
+- `already_there`: **A skill called {name} is already in the global store, or Hanger is keeping one that's switched off.**
+- `not_undoable`: **This can't be undone now.**
+- `not_user_scope` (5c): **This plugin is set up for one project. Change it in Claude Code.**
+- `marketplace_in_use` (5c): **Plugins from this marketplace are still installed. Uninstall them first.**
+
+### The card's Skills row (Task 13)
+
+Placed by `docs/plans/2026-11-28-card-layout-round.md` (row P5b): the figure takes the Skills row's value cell for Claude Code only.
+
+- Figure, model known: **≈ {tokens}** in the card's existing `compactTokens` form, as the MCP row reads ("≈ 13.6k").
+- Figure, model not in Hanger's table: **at most ≈ {tokens}**
+- Note under the row when `over_cap`, with the drifted dot: **Over Claude Code's listing limit, so it leaves some descriptions out.**
+- Settings that don't parse (`estimated_tokens` null), and every other engine: **Not measured**, unchanged.
+- Tooltip on the figure: **What Claude Code lists for your skills at the start of a session. Skill bodies load only when a skill is used.**
+
+### Plugins (5c, provisional; wave 2 confirms them at its layout gate)
+
+- Pane or tab name: **Plugins**. Its second group: **Marketplaces**.
+- Plugin buttons: **Install**, **Update**, **Uninstall**, and a **Turn on** / **Turn off** switch.
+- Update's confirmation (round 44 Q6): **Updates can't be undone. Update {name}?** with **Update** and **Cancel**, inline.
+- Uninstall, inline confirm: **Uninstall {name}? Hanger keeps its data, so installing it again brings that back.** with **Uninstall** and **Cancel**.
+- `hasUserConfig`: **Needs setup in Claude Code**
+- Marketplace buttons: **Add marketplace**, **Remove**. Add field placeholder: **owner/repo or https:// address**
+- Hooks and cache rows: **Hooks file** and **Plugin cache**, each with the existing **Open in editor**.
+
+### Calls made
+
+- **gh's verbs, unchanged.** Why: above. Cost if wrong: strings only.
+- **"Search skills on GitHub", not "Get skills" or "Browse".** It says what is searched. Cost: strings only.
+- **The preview warning is Hanger's own words.** gh's notice says skills "may contain prompt injections, hidden instructions, or malicious scripts"; Hanger's line is shorter and puts the action first. Cost: less detail than gh gives.
+- **`not_run` doesn't say "nothing was changed".** `run_capture` kills gh on timeout, which can leave a partial install. A line claiming no change would be false in that case.
+- **"at most" for an unknown model, per round 45 Q1**, carried by a new `at_most` field on `SkillBudget` (track K's ruling R4). Cost: one field.
+- **The update refusals get their own lines.** The backend answers all three as `not_undoable`; Task 8 picks the line from the skill's own `pinned` and `source_url`, which the list already carries, so no new code is needed.
+
+### Answers (Gate N, decided by track K under the standing order, 2026-11-28)
+
+Karthik's standing order of 2026-11-28 puts this gate's call with the track. Decided as drafted above. The Plugins strings stay provisional until 5c's layout gate in wave 2. Karthik may overrule any line, and Task 8 and Task 13 then build to his answer.
