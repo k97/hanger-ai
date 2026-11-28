@@ -1,0 +1,161 @@
+//! Claude's argv and stream parser. Fixtures are the spike's stream shapes with
+//! every text value replaced by "<text>"; nothing here is a real key or answer.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::time::Duration;
+
+use tauri_app_lib::agent::claude::{claude_argv, AGENT_SYSTEM_PROMPT, parse_line, write_mcp_config, AgentEvent, Outcome, ParseState};
+use tauri_app_lib::agent::key::{spawn_auth, SpawnAuth};
+
+const ONE_TOOL: &str = include_str!("fixtures/agent/one_tool.jsonl");
+const NO_KEY: &str = include_str!("fixtures/agent/no_key.jsonl");
+
+async fn key_auth(dir: &Path) -> SpawnAuth {
+    let shell = dir.join("fakeshell");
+    std::fs::write(&shell, "#!/bin/sh\nprintf '__HANGER_KEY_START__sk-ant-test-0000__HANGER_KEY_END__'\n").unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    spawn_auth(&shell, Duration::from_secs(5)).await.1.expect("fake shell gives a key")
+}
+
+fn events(stream: &str) -> (Vec<AgentEvent>, AgentEvent) {
+    let mut state = ParseState::default();
+    let evs = stream.lines().filter_map(|l| parse_line(l, &mut state)).collect();
+    (evs, state.finish())
+}
+
+#[tokio::test]
+async fn claude_argv_is_exactly_this() {
+    let tmp = tempfile::tempdir().unwrap();
+    let auth = key_auth(tmp.path()).await;
+    let cfg = Path::new("/run/abc/mcp-config.json");
+    let want: Vec<String> = [
+        "--bare", "-p", "--tools", "", "--strict-mcp-config", "--mcp-config", "/run/abc/mcp-config.json",
+        "--allowedTools", "mcp__hanger__*", "--append-system-prompt", AGENT_SYSTEM_PROMPT,
+        "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+        "--max-turns", "12", "--max-budget-usd", "0.50",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    assert_eq!(claude_argv(cfg, &auth), want);
+}
+
+#[tokio::test]
+async fn the_mcp_config_is_a_0600_file_and_no_home_is_in_argv() {
+    let tmp = tempfile::tempdir().unwrap();
+    let auth = key_auth(tmp.path()).await;
+    let run = tmp.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    let home = Path::new("/Users/someone-real");
+    let cfg = write_mcp_config(&run, Path::new("/Applications/Hanger.app/exe"), "run-1", home).unwrap();
+    assert_eq!(cfg, run.join("mcp-config.json"));
+    assert_eq!(std::fs::metadata(&cfg).unwrap().permissions().mode() & 0o777, 0o600);
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"mcpServers":{"hanger":{"command":"/Applications/Hanger.app/exe","args":["mcp","--agent","run-1"],"env":{"HOME":"/Users/someone-real"}}}})
+    );
+    assert!(write_mcp_config(Path::new("relative/run"), Path::new("/x"), "r", home).is_err());
+    let argv = claude_argv(&cfg, &auth).join("\u{0}");
+    assert!(!argv.contains("/Users/someone-real") && !argv.contains('{'));
+}
+
+#[tokio::test]
+async fn the_key_never_rides_in_argv() {
+    let tmp = tempfile::tempdir().unwrap();
+    let auth = key_auth(tmp.path()).await;
+    let argv = claude_argv(Path::new("/run/abc/mcp-config.json"), &auth);
+    assert!(argv.iter().all(|a| !a.contains("sk-ant") && a != "--settings" && !a.contains("apiKeyHelper")));
+}
+
+#[test]
+fn init_then_tool_then_result_parse_to_events() {
+    let (evs, fin) = events(ONE_TOOL);
+    assert_eq!(
+        evs,
+        vec![
+            AgentEvent::ToolCalled { tool: "list_engines".into() },
+            AgentEvent::Finished { outcome: Outcome::Answered, turns: Some(2), cost_usd_estimate: Some(0.0123) },
+        ]
+    );
+    assert_eq!(fin, evs[1]);
+}
+
+#[test]
+fn a_tool_outside_agent_tools_is_refused() {
+    for name in ["mcp__other__x", "mcp__hanger__ping", "Bash"] {
+        let line = format!(
+            r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","name":"{name}","input":{{}}}}]}}}}"#
+        );
+        let mut state = ParseState::default();
+        assert_eq!(
+            parse_line(&line, &mut state),
+            Some(AgentEvent::Finished { outcome: Outcome::Failed { code: "unexpected_tool".into() }, turns: None, cost_usd_estimate: None }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_result_after_an_unexpected_tool_does_not_rewrite_the_outcome() {
+    let mut state = ParseState::default();
+    parse_line(r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}"#, &mut state);
+    assert_eq!(parse_line(r#"{"type":"result","subtype":"success","is_error":false}"#, &mut state), None);
+    assert!(matches!(state.finish(), AgentEvent::Finished { outcome: Outcome::Failed { code }, .. } if code == "unexpected_tool"));
+}
+
+#[test]
+fn budget_and_turn_caps_are_outcomes() {
+    for (subtype, want) in [("error_max_budget_usd", Outcome::BudgetReached), ("error_max_turns", Outcome::TurnsReached)] {
+        let mut state = ParseState::default();
+        let line = format!(r#"{{"type":"result","subtype":"{subtype}","is_error":true,"num_turns":12,"total_cost_usd":0.5}}"#);
+        assert_eq!(
+            parse_line(&line, &mut state),
+            Some(AgentEvent::Finished { outcome: want, turns: Some(12), cost_usd_estimate: Some(0.5) })
+        );
+    }
+}
+
+#[test]
+fn an_errored_result_with_subtype_success_is_failed_not_answered() {
+    let (evs, fin) = events(NO_KEY);
+    assert_eq!(
+        evs,
+        vec![AgentEvent::Finished { outcome: Outcome::Failed { code: "authentication_failed".into() }, turns: Some(1), cost_usd_estimate: Some(0.0) }]
+    );
+    assert_eq!(fin, evs[0]);
+}
+
+#[test]
+fn a_failure_code_is_whitelisted_never_copied_from_the_stream() {
+    let mut state = ParseState::default();
+    let line = r#"{"type":"result","subtype":"success","is_error":true,"terminal_reason":"MODEL-SAYS-SECRET"}"#;
+    assert!(matches!(parse_line(line, &mut state), Some(AgentEvent::Finished { outcome: Outcome::Failed { code }, .. }) if code == "failed"));
+    let mut state = ParseState::default();
+    let line = r#"{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error"}"#;
+    assert!(matches!(parse_line(line, &mut state), Some(AgentEvent::Finished { outcome: Outcome::Failed { code }, .. }) if code == "api_error"));
+}
+
+#[test]
+fn unknown_events_and_noise_are_skipped() {
+    let mut state = ParseState::default();
+    for line in [r#"{"type":"stream_event"}"#, "not json", ""] {
+        assert_eq!(parse_line(line, &mut state), None, "{line:?}");
+    }
+}
+
+#[test]
+fn a_stream_without_result_is_unreadable() {
+    let (evs, fin) = events(&ONE_TOOL.lines().take(4).collect::<Vec<_>>().join("\n"));
+    assert_eq!(evs.len(), 1);
+    assert!(matches!(fin, AgentEvent::Finished { outcome: Outcome::Failed { code }, .. } if code == "unreadable_stream"));
+}
+
+#[test]
+fn no_event_carries_model_text() {
+    let (evs, fin) = events(&ONE_TOOL.replace("<text>", "MODEL-SAYS-SECRET"));
+    let all = serde_json::to_string(&(evs, fin)).unwrap();
+    assert!(!all.contains("MODEL-SAYS-SECRET"));
+    assert!(all.contains(r#""kind":"tool_called""#) && all.contains(r#""kind":"finished""#), "{all}");
+}

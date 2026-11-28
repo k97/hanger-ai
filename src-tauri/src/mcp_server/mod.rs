@@ -14,7 +14,7 @@ pub mod approve;
 pub mod limit;
 pub mod places;
 pub mod proposals;
-mod strings;
+pub(crate) mod strings;
 pub mod tools;
 
 use std::process::ExitCode;

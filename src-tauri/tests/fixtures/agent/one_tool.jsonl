@@ -1,0 +1,6 @@
+{"type":"system","subtype":"ui_invalidate"}
+{"type":"system","subtype":"init","tools":["mcp__hanger__list_engines"],"mcp_servers":[{"name":"hanger","status":"connected","source":"dynamic"}],"permissionMode":"default","apiKeySource":"ANTHROPIC_API_KEY","claude_code_version":"2.1.332","session_id":"<id>"}
+{"type":"assistant","message":{"role":"assistant","model":"<model>","content":[{"type":"text","text":"<text>"},{"type":"tool_use","id":"toolu_1","name":"mcp__hanger__list_engines","input":{"note":"<text>"}}]},"session_id":"<id>"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"<text>"}]}]},"session_id":"<id>"}
+{"type":"assistant","message":{"role":"assistant","model":"<model>","content":[{"type":"text","text":"<text>"}]},"session_id":"<id>"}
+{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","result":"<text>","num_turns":2,"permission_denials":[],"total_cost_usd":0.0123,"session_id":"<id>"}
