@@ -430,3 +430,11 @@ Placed by `docs/plans/2026-11-28-card-layout-round.md` (row P5b): the figure tak
 Karthik's standing order of 2026-11-28 puts this gate's call with the track. Decided as drafted above. The Plugins strings stay provisional until 5c's layout gate in wave 2. Karthik may overrule any line, and Task 8 and Task 13 then build to his answer.
 - **The Presets sheet with none saved** (once `list_profiles` has answered with none; nothing is drawn before it answers): **No presets yet. Save which servers are on and off now to make one.** "Empty is a finding" (`ui-copy.md`). Drafted by the coordinator under the standing order; humanizer pass by track R tightened "the servers' current states" to the app's own "on and off". 2026-11-28. Cost if wrong: one line.
 - **An Undo of a load that took nothing back** (`landed_count` 0, no failure, on the Undo's reply): **Nothing was left to take back.** "{preset} already matches" is a load's line, and it says the wrong thing about a preset the person has just undone. Drafted by the coordinator under the standing order, 2026-11-28. Cost if wrong: one line.
+
+## P5 addendum (track K): the line after an update's Undo
+
+Task 8 needed one line the P5 section didn't cover: what shows after Undo takes an update back (gh reinstalls the version the skill had before). Decided by track K under the standing order, with a `/humanizer` pass:
+
+- After an update's Undo: **{name} is back to its earlier version.**
+
+It says what is true afterwards, as the KeptSkill line does, rather than naming the action ("Undid the update"). Cost if wrong: one string.
