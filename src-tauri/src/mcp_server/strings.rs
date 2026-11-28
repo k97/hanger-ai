@@ -103,6 +103,10 @@ pub const PROPOSAL_FILED: &str = "Nothing has changed yet. The change is waiting
 
 pub const INSTRUCTIONS: &str = "Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. The propose tools change nothing themselves. Each one files a proposal that the person using this Mac approves or declines in Hanger's window, and only then does Hanger make the change. Nothing here writes an engine's config.";
 
+/// One line for the five add refusals that differ only in their code: what the source holds, or what the engine's
+/// row has not confirmed, means Hanger cannot write this entry there. The code says which.
+const ADD_NOT_POSSIBLE: &str = "Hanger can't add that server to that engine as it stands. The person can try it in Hanger, which says why.";
+
 pub fn refusal(r: Refusal) -> &'static str {
     match r {
         Refusal::NotScannedYet => "Hanger hasn't finished a scan on this Mac yet. Open Hanger, let it scan, then ask again.",
@@ -123,6 +127,11 @@ pub fn refusal(r: Refusal) -> &'static str {
         Refusal::SecretInEntry => "That server's entry holds a secret in plain text, so Hanger won't copy it. The person can add the server in Hanger.",
         Refusal::NoEntryWrite => "Hanger doesn't add or remove servers for that engine. The person can see which engines it does in Hanger.",
         Refusal::NotExactVersion => "That isn't an exact version. Hanger takes one like 1.4.2, not latest or a range.",
+        Refusal::UrlHasCredentials
+        | Refusal::UrlHasQuery
+        | Refusal::LaunchMismatch
+        | Refusal::RefsUnconfirmed
+        | Refusal::UrlUnconfirmed => ADD_NOT_POSSIBLE,
         Refusal::SlowDown => "More than 30 calls in 10 seconds. Wait a few seconds, then try again.",
     }
 }

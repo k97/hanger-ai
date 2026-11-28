@@ -1408,6 +1408,25 @@ fi
             assert!(f.files().is_empty());
         }
 
+        /// Each refusal the target can never take is its own code at propose, not `not_found`, and files nothing.
+        #[test]
+        fn an_add_the_target_can_never_take_is_refused_at_propose_with_its_own_code() {
+            let f = marked();
+            let codex = f.home.join(".codex/config.toml");
+            let cases = [
+                ("url = \"https://x.example/mcp?region=eu\"", "antigravity", "url_has_query"),
+                ("url = \"https://u:p@x.example/mcp\"", "antigravity", "url_has_credentials"),
+                ("url = \"https://x.example/mcp\"", "antigravity", "url_unconfirmed"),
+                ("url = \"https://x.example/mcp\"\nenv_vars = [\"A_VAR\"]", "claude-code", "launch_mismatch"),
+                ("command = \"x\"\nenv_vars = [\"A_VAR\"]", "gemini", "refs_unconfirmed"),
+            ];
+            for (body, target, code) in cases {
+                write(codex.clone(), &format!("[mcp_servers.remote]\n{body}\n"));
+                assert_eq!(f.one(json!(["add", target, "~/.codex/config.toml:remote"])), err(code), "{target} {code}");
+            }
+            assert!(f.files().is_empty());
+        }
+
         #[test]
         fn an_engine_hanger_does_not_write_is_refused_at_propose() {
             let f = with_fetcher();

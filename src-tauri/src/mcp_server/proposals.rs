@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::mcp::findings::is_exact_version;
 use crate::mcp::registry::ENTRY_WRITES;
 use crate::mcp::switch::context::{ContextItem, ItemState, STASH_KEY};
-use crate::mcp::switch::ops::{context_for, contexts_for, entry_for_key, entry_row, SwitchFailure};
+use crate::mcp::switch::ops::{context_for, contexts_for, dry_copy, entry_for_key, entry_row, SwitchFailure};
 use crate::mcp_server::places::ServerPlaces;
 use crate::profiles;
 use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
@@ -233,12 +233,22 @@ pub fn propose_add(
         1 => keys.remove(0),
         _ => return Err(Refusal::Ambiguous),
     };
-    // Reads the source and runs the secret check: a refusal files nothing.
-    entry_for_key(&p.switch, &key).map_err(|failure| match failure {
-        SwitchFailure::SecretInEntry => Refusal::SecretInEntry,
-        SwitchFailure::ReadOnly => Refusal::ReadOnly,
-        _ => Refusal::NotFound,
-    })?;
+    // Reads the source, runs the secret check, then works the add out against the target as the card will show it:
+    // what the target can never take is refused here, with its own code, and files nothing.
+    let own = |failure: SwitchFailure| match failure {
+        SwitchFailure::SecretInEntry => Some(Refusal::SecretInEntry),
+        SwitchFailure::ReadOnly => Some(Refusal::ReadOnly),
+        SwitchFailure::UrlHasCredentials => Some(Refusal::UrlHasCredentials),
+        SwitchFailure::UrlHasQuery => Some(Refusal::UrlHasQuery),
+        SwitchFailure::LaunchMismatch => Some(Refusal::LaunchMismatch),
+        SwitchFailure::RefsUnconfirmed => Some(Refusal::RefsUnconfirmed),
+        SwitchFailure::UrlUnconfirmed => Some(Refusal::UrlUnconfirmed),
+        _ => None,
+    };
+    entry_for_key(&p.switch, &key).map_err(|failure| own(failure).unwrap_or(Refusal::NotFound))?;
+    if let Some(refusal) = dry_copy(&p.switch, engine_id, &key).err().and_then(own) {
+        return Err(refusal);
+    }
     file(p, Ask::Add { engine_id: engine_id.to_string(), from_key: key }, asked_by, as_of_ms, now_ms)
 }
 

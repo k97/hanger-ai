@@ -261,3 +261,22 @@ fn a_generic_last_segment_gives_way_to_the_name_before_it() {
         assert_eq!(suggested_name(name), key, "{name}");
     }
 }
+
+/// A runtime argument can name another package (`npx --package other@latest`), which `unpinned_finding` reads in place of
+/// the one the record pinned. The pin must hold for what actually runs.
+#[test]
+fn a_runtime_argument_that_repoints_the_package_is_not_exact() {
+    for (name, value) in [("--package", "other@latest"), ("--package", "other"), ("-p", "other@^1.0.0")] {
+        let mut r = fixture("record_npm.json");
+        pkg(&mut r)["runtimeArguments"] = json!([{"type":"named","name":name,"value":value}]);
+        assert_eq!(to_new_server(&r).unwrap_err(), RegistryRefusal::NotExactVersion, "{name} {value}");
+    }
+    // A runtime argument that leaves the package alone, and a pinned re-point, are still accepted.
+    let mut r = fixture("record_npm.json");
+    pkg(&mut r)["runtimeArguments"] = json!([{"type":"named","name":"--package","value":"other@2.0.0"}]);
+    assert!(to_new_server(&r).is_ok());
+    let mut r = fixture("record_npm.json");
+    pkg(&mut r)["registryType"] = json!("pypi");
+    pkg(&mut r)["runtimeArguments"] = json!([{"type":"named","name":"--from","value":"other"}]);
+    assert_eq!(to_new_server(&r).unwrap_err(), RegistryRefusal::NotExactVersion);
+}

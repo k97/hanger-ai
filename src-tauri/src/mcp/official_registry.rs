@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::mcp::findings::is_exact_version;
+use crate::mcp::findings::{is_exact_version, unpinned_finding};
 use crate::mcp::switch::entry::{name_is_refused, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
 
 pub const REGISTRY_BASE: &str = "https://registry.modelcontextprotocol.io/v0.1";
@@ -179,6 +179,10 @@ pub fn to_new_server(record: &Value) -> Result<NewServer, RegistryRefusal> {
             args.push(if npm { format!("{ident}@{version}") } else { format!("{ident}=={version}") });
             args.extend(arg_tokens(list(p, "packageArguments"))?);
             let command = if npm { "npx" } else { "uvx" };
+            // A runtime argument such as `--package` can re-point what runs; the pin must hold for it.
+            if unpinned_finding(command, &args).is_some() {
+                return Err(RegistryRefusal::NotExactVersion);
+            }
             let env = list(p, "environmentVariables")
                 .iter()
                 .filter(|e| flag(e, "isRequired") || flag(e, "isSecret"))

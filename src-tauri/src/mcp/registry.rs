@@ -88,11 +88,6 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
     },
 ];
 
-/// The row that writes `host_id`'s entries at `tier`, or `None`.
-pub fn entry_write_for(host_id: &str, tier: ScopeTier) -> Option<&'static EntryRow> {
-    ENTRY_WRITES.iter().find(|row| row.host_id == host_id && row.tier == tier)
-}
-
 /// Which of the three upstream MCP scopes a source populates.
 ///
 /// `Global` is Hanger's machine-wide tier. `User` and `Local` are Claude
