@@ -101,6 +101,9 @@ pub const GET_PROPOSAL: ToolText = (
 /// Added to every `propose_*` reply.
 pub const PROPOSAL_FILED: &str = "Nothing has changed yet. The change is waiting in Hanger's window for the person using this Mac to approve or decline. If Hanger isn't open, ask them to open it. The proposal expires in 10 minutes.";
 
+/// An agent run's cap: `proposals::MAX_WAITING_PER_RUN` proposals waiting (a test pins the number).
+pub const AGENT_WAITING_FULL: &str = "2 proposals from this run are already waiting. Wait for the person using this Mac to answer one, or answer without this one. get_proposal says where each stands.";
+
 pub const INSTRUCTIONS: &str = "Answers about the AI engines on this Mac and their skills, rules, subagents and MCP servers, from Hanger's store and the engines' config files. Most answers come from Hanger's last scan, and every reply carries as_of_ms, the time that scan finished. Paths start with ~/. The propose tools change nothing themselves. Each one files a proposal that the person using this Mac approves or declines in Hanger's window, and only then does Hanger make the change. Nothing here writes an engine's config.";
 
 /// One line for the five add refusals that differ only in their code: what the source holds, or what the engine's
@@ -132,6 +135,15 @@ pub fn refusal(r: Refusal) -> &'static str {
         | Refusal::LaunchMismatch
         | Refusal::RefsUnconfirmed
         | Refusal::UrlUnconfirmed => ADD_NOT_POSSIBLE,
+        Refusal::WaitingFull => AGENT_WAITING_FULL,
         Refusal::SlowDown => "More than 30 calls in 10 seconds. Wait a few seconds, then try again.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_run_cap_string_quotes_the_cap() {
+        assert!(super::AGENT_WAITING_FULL.starts_with(&format!("{} proposals", crate::mcp_server::proposals::MAX_WAITING_PER_RUN)));
     }
 }

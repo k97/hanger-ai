@@ -38,6 +38,8 @@ pub enum Refusal {
     ReadOnly,
     AlreadySo,
     QueueFull,
+    /// An agent run already has `MAX_WAITING_PER_RUN` proposals waiting.
+    WaitingFull,
     NotUndoable,
     NotSaved,
     /// A preset every one of whose entries Hanger skips.
@@ -69,6 +71,7 @@ impl Refusal {
             Self::ReadOnly => "read_only",
             Self::AlreadySo => "already_so",
             Self::QueueFull => "queue_full",
+            Self::WaitingFull => "waiting_full",
             Self::NotUndoable => "not_undoable",
             Self::NotSaved => "not_saved",
             Self::SecretInEntry => "secret_in_entry",

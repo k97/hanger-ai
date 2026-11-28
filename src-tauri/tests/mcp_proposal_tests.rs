@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 use tauri_app_lib::mcp_server::proposals::{
-    engine_of_client, load, save, sweep, waiting, Ask, Proposal, Status, FORGET_AFTER_MS,
+    engine_of_client, load, save, sweep, waiting, Ask, Proposal, ReadTool, Status, FORGET_AFTER_MS,
 };
 
 fn id(n: u128) -> String {
@@ -55,6 +55,14 @@ fn the_ask_wire_shape_is_pinned() {
         (
             Ask::AddFromRegistry { engine_id: "codex".into(), registry_name: "io.github.example/weather".into(), version: "1.4.2".into() },
             json!({"verb":"add_from_registry","engine_id":"codex","registry_name":"io.github.example/weather","version":"1.4.2"}),
+        ),
+        (
+            Ask::Read { tool: ReadTool::EngineContext, id: "gemini".into() },
+            json!({"verb":"read","tool":"engine_context","id":"gemini"}),
+        ),
+        (
+            Ask::Read { tool: ReadTool::Reach, id: "~/.agents/skills/demo".into() },
+            json!({"verb":"read","tool":"reach","id":"~/.agents/skills/demo"}),
         ),
     ];
     for (ask, wire) in asks {
@@ -303,6 +311,12 @@ mod filing {
                 "registry_add" => serde_json::to_value(pr::propose_registry_add(&p, &s(&c[1]), &s(&c[2]), &s(&c[3]), None, NOW)),
                 "undo" => serde_json::to_value(pr::propose_undo(&p, &s(&c[1]), None, NOW)),
                 "profile" => serde_json::to_value(pr::propose_profile(&p, &s(&c[1]), c[2].as_bool().unwrap(), None, NOW)),
+                "read" => {
+                    let tool = if s(&c[1]) == "reach" { pr::ReadTool::Reach } else { pr::ReadTool::EngineContext };
+                    serde_json::to_value(pr::propose_read(&p, tool, &s(&c[2]), None, NOW))
+                }
+                // The non-agent server's own read: it must never file.
+                "engine_context" => serde_json::to_value(tauri_app_lib::mcp_server::tools::engine_context(&p, &s(&c[1])).map(|f| f.result.engine_id)),
                 "get" => serde_json::to_value(pr::get_proposal(&p, &s(&c[1]), NOW)),
                 "skill_off" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), false).is_ok())),
                 "skill_on" => Ok(json!(set_enabled_for(&p.skills, &[], &s(&c[1]), true).ok().and_then(|r| r.receipt_id))),
@@ -522,6 +536,58 @@ mod filing {
         }
         assert_eq!(f.one(json!(["server", "codex", "~/.codex/config.toml:github", false])), err("queue_full"));
         assert_eq!(f.files().len(), 5);
+    }
+
+    #[test]
+    fn a_read_proposal_names_a_tool_and_an_id_only() {
+        let f = marked();
+        assert!(f.one(json!(["read", "engine_context", "codex"]))["Ok"].is_object());
+        assert_eq!(serde_json::to_value(f.only_proposal().ask).unwrap(), json!({"verb":"read","tool":"engine_context","id":"codex"}));
+    }
+
+    #[test]
+    fn a_read_proposal_for_an_unknown_id_is_not_found_and_writes_nothing() {
+        let f = marked();
+        assert_eq!(f.one(json!(["read", "engine_context", "no-such-engine"])), err("not_found"));
+        assert_eq!(f.one(json!(["read", "reach", "~/.agents/skills/nope"])), err("not_found"));
+        assert!(f.files().is_empty(), "{:?}", f.files());
+    }
+
+    #[test]
+    fn a_read_refuses_before_the_first_scan() {
+        let f = bare();
+        PreferencesStore::new(&f.db).unwrap();
+        assert_eq!(f.one(json!(["read", "engine_context", "codex"])), err("not_scanned_yet"));
+    }
+
+    #[test]
+    fn approving_a_read_writes_no_engine_file() {
+        let f = marked();
+        let config = f.home.join(".codex/config.toml");
+        let before = fs::read(&config).unwrap();
+        let id = f.one(json!(["read", "engine_context", "codex"]))["Ok"]["result"]["id"].as_str().unwrap().to_string();
+        f.one(json!(["decide", id, true]));
+        assert_eq!(fs::read(&config).unwrap(), before);
+        assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: None, stopped_at: None });
+    }
+
+    #[test]
+    fn a_read_preview_is_nothing_with_hangers_own_name() {
+        let f = marked();
+        f.one(json!(["read", "engine_context", "codex"]));
+        let p = only_preview(&f);
+        assert_eq!(p["change"], json!({ "type": "nothing" }));
+        assert_eq!(p["to"], Value::Null);
+        assert_eq!(p["target"], json!({ "kind": "read", "tool": "engine_context", "engine_id": "codex" }));
+        assert_eq!(p["name"], "Codex");
+    }
+
+    #[test]
+    fn the_user_facing_server_never_files_a_read() {
+        let f = marked();
+        assert!(f.one(json!(["engine_context", "codex"]))["Ok"].is_string());
+        assert_eq!(f.one(json!(["engine_context", "no-such-engine"])), err("not_found"));
+        assert!(f.files().is_empty(), "{:?}", f.files());
     }
 
     #[test]
@@ -1787,4 +1853,11 @@ fn the_apps_switch_commands_invalidate_the_previews() {
         let body = &body[..body.find("\n}\n").expect("the fn ends")];
         assert!(body.contains("approve::invalidate_previews();"), "{command} does not call invalidate_previews():\n{body}");
     }
+}
+
+#[test]
+fn waiting_full_is_its_own_code() {
+    use tauri_app_lib::mcp_server::tools::Refusal;
+    assert_eq!(Refusal::WaitingFull.code(), "waiting_full");
+    assert_ne!(Refusal::WaitingFull.code(), Refusal::SlowDown.code());
 }

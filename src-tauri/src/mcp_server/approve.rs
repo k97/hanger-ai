@@ -30,7 +30,7 @@ use crate::mcp::switch::entry::NewServer;
 use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_flag_differs, uses_claude_cli, written_for, ClaudeCli, DryAdd, SwitchFailure};
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
-use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, Status, EXPIRES_AFTER_MS};
+use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
 use crate::mcp_server::tools::{public_key, public_name};
 use crate::preferences::sanitise_path;
 use crate::profiles;
@@ -72,6 +72,8 @@ pub enum PreviewTarget {
     Skill,
     /// `profile` is the saved profile's name; the counts are the plan's, from the backend.
     Profile { profile: String, change_count: usize, skipped_count: usize },
+    /// `engine_id` is set for `engine_context` only.
+    Read { tool: ReadTool, engine_id: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -257,6 +259,10 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         Ask::ApplyProfile { profile, everything_else_off } => {
             let (name, target, change) = profile_plan(p, profile, *everything_else_off);
             (name, None, target, change)
+        }
+        Ask::Read { tool: ReadTool::EngineContext, id } => (engine_display_name(id), None, PreviewTarget::Read { tool: ReadTool::EngineContext, engine_id: Some(id.clone()) }, Change::Nothing),
+        Ask::Read { tool: ReadTool::Reach, id } => {
+            (id.rsplit('/').next().unwrap_or_default().to_string(), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
         }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
@@ -661,6 +667,8 @@ pub async fn decide(
     let ran = match &found.ask {
         _ if !approve => Ok(None),
         Ask::Undo { of } => undo_proposal(p, cli, projects, of, now_ms).await,
+        // Approving lets the run read; nothing outside the queue is written.
+        Ask::Read { .. } => Ok(None),
         // The person approves what the preview showed: a preset re-saved since writes nothing.
         Ask::ApplyProfile { profile, everything_else_off } if shown_differs(p, &found, profile, *everything_else_off) => {
             Err(SwitchFailure::ChangedSinceRead.code().to_string())
@@ -776,7 +784,7 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
                 .map_err(|failure| failure.code().to_string())
         }
         Ask::ApplyProfile { .. } => Err(NOT_UNDOABLE.into()),
-        Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
+        Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
     }
 }
 
@@ -854,7 +862,7 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
             // A load taken back only in part is not taken back: the proposal stays applied.
             undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
         }
-        Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
+        Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
     }
 }
 
