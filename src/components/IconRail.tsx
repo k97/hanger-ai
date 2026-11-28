@@ -1,14 +1,15 @@
-import { ClockIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ClockIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "review" | "recent" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
   onSelectReview: () => void;
   onSelectRecent: () => void;
+  onSelectPresets: () => void;
   /** Opens the search palette; ⌘K does the same. An action, not a place —
    *  it never reads as current. */
   onOpenSearch: () => void;
@@ -39,6 +40,7 @@ export default function IconRail({
   onSelectLinkMap,
   onSelectReview,
   onSelectRecent,
+  onSelectPresets,
   onOpenSearch,
   onSelectDesign,
   onOpenSettings,
@@ -124,6 +126,17 @@ export default function IconRail({
           className={active === "recent" ? railBtnActiveClass : railBtnClass}
         >
           <ClockIcon size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>
+
+      <Tooltip label="Presets">
+        <button
+          aria-label="Presets"
+          aria-current={active === "presets" ? "true" : undefined}
+          onClick={onSelectPresets}
+          className={active === "presets" ? railBtnActiveClass : railBtnClass}
+        >
+          <AdjustmentsHorizontalIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 

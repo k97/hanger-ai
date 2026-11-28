@@ -68,6 +68,7 @@ import {
   DocumentIcon,
   EllipsisVerticalIcon,
   ExclamationTriangleIcon,
+  AdjustmentsHorizontalIcon,
   ClockIcon,
   FolderClockIcon,
   FolderIcon,
@@ -448,6 +449,7 @@ const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
+  { name: "AdjustmentsHorizontalIcon", Icon: AdjustmentsHorizontalIcon },
   { name: "SwatchIcon", Icon: SwatchIcon },
   { name: "Cog6ToothIcon", Icon: Cog6ToothIcon },
 ];

@@ -2198,6 +2198,8 @@ export default function App() {
               ? "linkmap"
               : selectedSidebarItem === "recent"
               ? "recent"
+              : selectedSidebarItem === "presets"
+              ? "presets"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2213,6 +2215,7 @@ export default function App() {
             invoke("set_preference", { key: "selected_sidebar_item", value: "review" }).catch(() => {});
           }}
           onSelectRecent={() => openSheet("recent")}
+          onSelectPresets={() => openSheet("presets")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable

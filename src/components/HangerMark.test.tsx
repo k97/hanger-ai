@@ -70,6 +70,7 @@ describe("the rail's brand mark", () => {
         onSelectLinkMap={() => {}}
         onSelectReview={() => {}}
         onSelectRecent={() => {}}
+        onSelectPresets={() => {}}
         onOpenSearch={() => {}}
         onOpenSettings={() => {}}
       />
@@ -101,11 +102,12 @@ describe("the rail's brand mark", () => {
         onSelectLinkMap={() => {}}
         onSelectReview={() => {}}
         onSelectRecent={() => {}}
+        onSelectPresets={() => {}}
         onOpenSearch={() => {}}
         onOpenSettings={() => {}}
       />
     );
-    expect(screen.getAllByRole("button")).toHaveLength(7);
+    expect(screen.getAllByRole("button")).toHaveLength(8);
 
     fireEvent.click(screen.getByLabelText("Hanger"));
     expect(onSelectMachine).toHaveBeenCalledTimes(1);
