@@ -1,0 +1,7 @@
+{"t": "2026-11-28T13:34:32.838+00:00", "pid": 13446, "ev": "start", "set": "A"}
+{"t": "2026-11-28T13:34:32.838+00:00", "pid": 13446, "ev": "recv", "method": "initialize", "id": 0, "protocol": "2025-11-25", "client": "gemini-cli-mcp-client 0.71.1"}
+{"t": "2026-11-28T13:34:32.838+00:00", "pid": 13446, "ev": "reply", "id": 0}
+{"t": "2026-11-28T13:34:32.854+00:00", "pid": 13446, "ev": "recv", "method": "notifications/initialized", "id": null}
+{"t": "2026-11-28T13:34:32.854+00:00", "pid": 13446, "ev": "recv", "method": "tools/list", "id": 1}
+{"t": "2026-11-28T13:34:32.854+00:00", "pid": 13446, "ev": "reply", "id": 1, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:34:56.484+00:00", "pid": 13446, "ev": "eof"}

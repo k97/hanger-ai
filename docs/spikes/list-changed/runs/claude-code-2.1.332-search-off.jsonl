@@ -1,0 +1,50 @@
+{"t": "2026-11-28T13:08:38.840+00:00", "pid": 80176, "ev": "start", "set": "A"}
+{"t": "2026-11-28T13:08:38.840+00:00", "pid": 80176, "ev": "recv", "method": "server/discover", "id": "server-discover-probe-1", "protocol": "2026-07-28"}
+{"t": "2026-11-28T13:08:38.840+00:00", "pid": 80176, "ev": "reply", "id": "server-discover-probe-1"}
+{"t": "2026-11-28T13:08:38.841+00:00", "pid": 80176, "ev": "recv", "method": "initialize", "id": 0, "protocol": "2025-11-25", "client": "claude-code 2.1.332"}
+{"t": "2026-11-28T13:08:38.841+00:00", "pid": 80176, "ev": "reply", "id": 0}
+{"t": "2026-11-28T13:08:38.845+00:00", "pid": 80176, "ev": "recv", "method": "notifications/initialized", "id": null}
+{"t": "2026-11-28T13:08:38.845+00:00", "pid": 80176, "ev": "recv", "method": "tools/list", "id": 1}
+{"t": "2026-11-28T13:08:38.845+00:00", "pid": 80176, "ev": "reply", "id": 1, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:09:27.279+00:00", "pid": 80176, "ev": "recv", "method": "tools/call", "id": 2, "tool": "spike_alpha", "offered": true}
+{"t": "2026-11-28T13:09:27.279+00:00", "pid": 80176, "ev": "reply", "id": 2}
+{"t": "2026-11-28T13:10:34.281+00:00", "pid": 80176, "ev": "flip", "to": "B"}
+{"t": "2026-11-28T13:10:34.281+00:00", "pid": 80176, "ev": "send", "method": "notifications/tools/list_changed", "sub": null}
+{"t": "2026-11-28T13:10:34.284+00:00", "pid": 80176, "ev": "recv", "method": "tools/list", "id": 3}
+{"t": "2026-11-28T13:10:34.284+00:00", "pid": 80176, "ev": "reply", "id": 3, "tools": ["spike_alpha", "spike_beta"]}
+{"t": "2026-11-28T13:11:21.941+00:00", "pid": 80176, "ev": "recv", "method": "tools/call", "id": 4, "tool": "spike_beta", "offered": true}
+{"t": "2026-11-28T13:11:21.941+00:00", "pid": 80176, "ev": "reply", "id": 4}
+{"t": "2026-11-28T13:11:47.139+00:00", "pid": 80176, "ev": "flip", "to": "A"}
+{"t": "2026-11-28T13:11:47.139+00:00", "pid": 80176, "ev": "send", "method": "notifications/tools/list_changed", "sub": null}
+{"t": "2026-11-28T13:11:47.141+00:00", "pid": 80176, "ev": "recv", "method": "tools/list", "id": 5}
+{"t": "2026-11-28T13:11:47.141+00:00", "pid": 80176, "ev": "reply", "id": 5, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:14:12.445+00:00", "pid": 80176, "ev": "recv", "method": "tools/call", "id": 6, "tool": "spike_alpha", "offered": true}
+{"t": "2026-11-28T13:14:12.445+00:00", "pid": 80176, "ev": "reply", "id": 6}
+{"t": "2026-11-28T13:16:09.377+00:00", "pid": 84184, "ev": "start", "set": "A"}
+{"t": "2026-11-28T13:16:09.377+00:00", "pid": 84184, "ev": "recv", "method": "server/discover", "id": "server-discover-probe-1", "protocol": "2026-07-28"}
+{"t": "2026-11-28T13:16:09.377+00:00", "pid": 84184, "ev": "reply", "id": "server-discover-probe-1"}
+{"t": "2026-11-28T13:16:09.378+00:00", "pid": 84184, "ev": "recv", "method": "initialize", "id": 0, "protocol": "2025-11-25", "client": "claude-code 2.1.332"}
+{"t": "2026-11-28T13:16:09.378+00:00", "pid": 84184, "ev": "reply", "id": 0}
+{"t": "2026-11-28T13:16:09.379+00:00", "pid": 84184, "ev": "recv", "method": "notifications/initialized", "id": null}
+{"t": "2026-11-28T13:16:09.379+00:00", "pid": 84184, "ev": "recv", "method": "tools/list", "id": 1}
+{"t": "2026-11-28T13:16:09.379+00:00", "pid": 84184, "ev": "reply", "id": 1, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:16:22.505+00:00", "pid": 84184, "ev": "recv", "method": "tools/call", "id": 2, "tool": "spike_alpha", "offered": true}
+{"t": "2026-11-28T13:16:22.506+00:00", "pid": 84184, "ev": "reply", "id": 2}
+{"t": "2026-11-28T13:20:19.350+00:00", "pid": 87770, "ev": "start", "set": "A"}
+{"t": "2026-11-28T13:20:19.350+00:00", "pid": 87770, "ev": "recv", "method": "server/discover", "id": "server-discover-probe-1", "protocol": "2026-07-28"}
+{"t": "2026-11-28T13:20:19.350+00:00", "pid": 87770, "ev": "reply", "id": "server-discover-probe-1"}
+{"t": "2026-11-28T13:20:19.351+00:00", "pid": 87770, "ev": "recv", "method": "initialize", "id": 0, "protocol": "2025-11-25", "client": "claude-code 2.1.332"}
+{"t": "2026-11-28T13:20:19.351+00:00", "pid": 87770, "ev": "reply", "id": 0}
+{"t": "2026-11-28T13:20:19.352+00:00", "pid": 87770, "ev": "recv", "method": "notifications/initialized", "id": null}
+{"t": "2026-11-28T13:20:19.352+00:00", "pid": 87770, "ev": "recv", "method": "tools/list", "id": 1}
+{"t": "2026-11-28T13:20:19.352+00:00", "pid": 87770, "ev": "reply", "id": 1, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:23:01.747+00:00", "pid": 91435, "ev": "start", "set": "A"}
+{"t": "2026-11-28T13:23:01.748+00:00", "pid": 91435, "ev": "recv", "method": "server/discover", "id": "server-discover-probe-1", "protocol": "2026-07-28"}
+{"t": "2026-11-28T13:23:01.748+00:00", "pid": 91435, "ev": "reply", "id": "server-discover-probe-1"}
+{"t": "2026-11-28T13:23:01.749+00:00", "pid": 91435, "ev": "recv", "method": "initialize", "id": 0, "protocol": "2025-11-25", "client": "claude-code 2.1.332"}
+{"t": "2026-11-28T13:23:01.750+00:00", "pid": 91435, "ev": "reply", "id": 0}
+{"t": "2026-11-28T13:23:01.754+00:00", "pid": 91435, "ev": "recv", "method": "notifications/initialized", "id": null}
+{"t": "2026-11-28T13:23:01.754+00:00", "pid": 91435, "ev": "recv", "method": "tools/list", "id": 1}
+{"t": "2026-11-28T13:23:01.754+00:00", "pid": 91435, "ev": "reply", "id": 1, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:23:32.336+00:00", "pid": 91435, "ev": "recv", "method": "tools/call", "id": 2, "tool": "spike_alpha", "offered": true}
+{"t": "2026-11-28T13:23:32.336+00:00", "pid": 91435, "ev": "reply", "id": 2}

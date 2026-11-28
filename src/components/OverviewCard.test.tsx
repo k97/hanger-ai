@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
+import { quietLineClass } from "./typeRoles";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import OverviewCard, { type OverviewCardProps } from "./OverviewCard";
 import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
-import { engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import { appliesTitle, engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
 import { compactTokens } from "../utils/overviewCopy";
 import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
@@ -650,5 +651,51 @@ describe("OverviewCard · Status", () => {
   it("draws no Status in All engines", () => {
     renderStatus(null as unknown as string, reply());
     expect(screen.queryByTestId("engine-status")).toBeNull();
+  });
+});
+
+/* The applies line (Task 10; item 4 of docs/plans/2026-11-28-card-layout-round.md):
+   one quiet line under the kinds rows, above Status. happy-dom lays nothing out,
+   so the position is pinned as DOM order and the ink as a class contract only. */
+describe("OverviewCard · applies line", () => {
+  const withApplies = (applies: string | null): EngineContext => ({ ...CODEX, applies });
+  const renderApplies = (applies: string | null) =>
+    renderStatus("codex", reply(), { engines: [CLAUDE_AI, withApplies(applies), CLAUDE_CODE] });
+
+  it("reads the next-session line after the kinds and before Status", () => {
+    renderApplies("next_session");
+    const line = screen.getByTestId("overview-applies");
+    expect(line.textContent).toBe("Switches take effect next session.");
+    expect(line.getAttribute("title")).toBe(appliesTitle("next_session", "Codex"));
+    expect(line.getAttribute("title")).toContain("Codex");
+    // Class contract only (happy-dom paints nothing): the line wears the quiet-line role, not a copy of it.
+    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(quietLineClass.split(/\s+/)));
+    expect(quietLineClass).toContain("text-ink-2");
+    const kinds = screen.getByTestId("overview-kinds");
+    const status = screen.getByTestId("engine-status");
+    expect(kinds.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("reads the next-turn line", () => {
+    renderApplies("next_turn");
+    const line = screen.getByTestId("overview-applies");
+    expect(line.textContent).toBe("Switches take effect next turn.");
+    expect(line.getAttribute("title")).toBe("A switch reaches Codex on its next turn.");
+  });
+
+  it("draws nothing for no code", () => {
+    renderApplies(null);
+    expect(screen.queryByTestId("overview-applies")).toBeNull();
+  });
+
+  it("draws nothing with no engine picked, even when a context carries a code", () => {
+    render(<OverviewCard {...props({ engines: [CLAUDE_AI, withApplies("next_session"), CLAUDE_CODE] })} />);
+    expect(screen.queryByTestId("overview-applies")).toBeNull();
+  });
+
+  it("draws nothing for a code with no line", () => {
+    renderApplies("after_reload");
+    expect(screen.queryByTestId("overview-applies")).toBeNull();
   });
 });

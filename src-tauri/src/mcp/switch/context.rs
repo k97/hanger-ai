@@ -199,8 +199,9 @@ pub struct EngineContext {
     pub engine_key: Option<String>,
     /// The registry's display name, or the id where the registry has none.
     pub engine_name: String,
-    /// When a switch takes effect. `None` for every engine: nothing has been
-    /// observed yet (ruling 19 in the plan).
+    /// When a switch takes effect, as observed per engine (engine matrix,
+    /// "When a change applies"). `None` for an engine not yet measured, and
+    /// always `None` in a project context.
     pub applies: Option<String>,
     /// Whether the engine is switched by server name alone
     /// (`SwitchKind::GeminiEnablementFile`), so one switch covers every
@@ -293,7 +294,7 @@ where
         }
         items.extend(kept_items(host_id, stashed, None));
     }
-    assemble(host_id, items, tally.tokens, None, can_add_servers_with(ENTRY_WRITES, host_id))
+    assemble(host_id, items, tally.tokens, applies_for(host_id), can_add_servers_with(ENTRY_WRITES, host_id))
 }
 
 /// One linked repository as an engine's context sees it: the discovery pass
@@ -567,9 +568,25 @@ impl<P: FnMut(&str) -> Option<Measured>> Tally<P> {
     }
 }
 
+/// When a change to this engine's config takes effect, the slower of Hanger's
+/// off and on. A fact about the engine's CLI, so it keys on the host alone.
+fn applies_for(host_id: &str) -> Option<String> {
+    let code = match host_id {
+        // `claude-code 2.1.332`, `2026-11-28`, engine matrix → When a change applies
+        "claude-code" => "next_session",
+        // `codex-cli 0.172.0`, `2026-11-28`, engine matrix → When a change applies
+        "codex" => "next_session",
+        // `agy 1.5.18`, `2026-11-28`, engine matrix → When a change applies
+        "antigravity" => "next_turn",
+        // Gemini is unmeasured (needs sign-in); the other hosts were never run.
+        _ => return None,
+    };
+    Some(code.to_string())
+}
+
 /// The one place an `EngineContext` is built, so the machine context and a
 /// project context cannot disagree on what the counts mean. `applies` is
-/// `None` in both for now.
+/// `applies_for(host)` for the machine and `None` for a project.
 fn assemble(
     host_id: &str,
     items: Vec<ContextItem>,

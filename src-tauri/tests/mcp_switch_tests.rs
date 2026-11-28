@@ -3608,18 +3608,35 @@ fn an_unknown_host_id_is_an_empty_context() {
 }
 
 #[test]
-fn no_engine_says_when_a_change_applies_yet() {
+fn each_engine_says_when_a_change_applies_as_observed() {
+    use serde_json::{json, Value};
     let machine = machine(&[(".codex/config.toml", CTX_CODEX), (".gemini/settings.json", CTX_GEMINI_HOME)]);
     let found = machine.found();
+    // The engine matrix, "When a change applies": the slower of Hanger's off and on.
+    // Gemini is unmeasured (needs sign-in), so it is absent and must read Null.
+    let expected: &[(&str, Value)] = &[
+        ("claude-code", json!("next_session")),
+        ("codex", json!("next_session")),
+        ("antigravity", json!("next_turn")),
+    ];
     assert!(!registry::HOSTS.is_empty());
     for host in registry::HOSTS {
         let context = machine.context(host.id, &found, &no_probes());
-        assert_eq!(context.applies, None, "{}", host.id);
+        let want = expected.iter().find(|(id, _)| *id == host.id).map(|(_, v)| v.clone()).unwrap_or(Value::Null);
+        let got = serde_json::to_value(&context.applies).unwrap();
+        assert_eq!(got, want, "{}", host.id);
+        if !got.is_null() {
+            assert!(["next_turn", "after_reload", "next_session"].contains(&got.as_str().unwrap()), "{}", host.id);
+        }
         assert_eq!(context.engine_name, host.display_name);
     }
-    // Present in what the webview receives, and null.
+    for id in ["gemini", "cursor", "zed", "claude-ai"] {
+        let context = machine.context(id, &found, &no_probes());
+        assert_eq!(serde_json::to_value(&context.applies).unwrap(), Value::Null, "{id}");
+    }
+    // Present in what the webview receives.
     let codex = serde_json::to_value(machine.context("codex", &found, &no_probes())).unwrap();
-    assert_eq!(codex.get("applies"), Some(&serde_json::Value::Null));
+    assert_eq!(codex.get("applies"), Some(&json!("next_session")));
 }
 
 #[test]
@@ -5982,6 +5999,15 @@ mod entry_writes {
     async fn key_in_project(m: &Machine, project: &KnownProject, engine: &str) -> String {
         let context = ops::context_in(&m.places(), engine, project, |_| None).await;
         context.items.iter().find(|item| item.name == "weather").expect("weather is declared in the repo").key.clone()
+    }
+
+    #[tokio::test]
+    async fn a_project_context_never_says_when_a_change_applies() {
+        for engine in ["claude-code", "codex", "antigravity"] {
+            let (m, project) = repo_machine();
+            let context = ops::context_in(&m.places(), engine, &project, |_| None).await;
+            assert_eq!(serde_json::to_value(&context.applies).unwrap(), serde_json::Value::Null, "{engine}");
+        }
     }
 
     #[tokio::test]

@@ -5,13 +5,13 @@ import FindingPopover from "./FindingPopover";
 import { LinkStateLegend, type StripReview } from "./SummaryStrip";
 import { useScanStampText } from "./ScanStamp";
 import { ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
-import { captionClass, monoLabelClass } from "./typeRoles";
+import { captionClass, monoLabelClass, quietLineClass } from "./typeRoles";
 import { miniBtnClass } from "./miniButton";
 import type { EngineContext } from "../types/engineContext";
 import type { EngineStatus } from "../types/engineStatus";
 import type { SkillBudget } from "../types/skillBudget";
 import type { StateCounts, StateFilter } from "../utils/linkStateCounts";
-import { engineBandFigures, engineStripHeadline, measuredBudget, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
+import { appliesLine, appliesTitle, engineBandFigures, engineStripHeadline, measuredBudget, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
 import {
   ALL_ENGINES,
   COPY_COMMAND,
@@ -418,6 +418,8 @@ function EngineSection({
 }) {
   const headline = engineStripHeadline(ctx, ctx.engine_name);
   const tokens = measuredBudget(ctx);
+  const applies = appliesLine(ctx.applies);
+  const appliesFull = appliesTitle(ctx.applies, ctx.engine_name);
   return (
     <section aria-labelledby={headId} className={`${SECTION} ${divided ? "border-t border-line" : ""}`}>
       <SectionHead id={headId} name={ctx.engine_name} caption={engineBandFigures(ctx).secondary} />
@@ -485,6 +487,11 @@ function EngineSection({
           );
         })}
       </div>
+      {applies && (
+        <p data-testid="overview-applies" title={appliesFull ?? undefined} className={`px-2.5 pt-1 ${quietLineClass}`}>
+          {applies}
+        </p>
+      )}
       {status && (
         <StatusBlock
           key={status.engine_id}
