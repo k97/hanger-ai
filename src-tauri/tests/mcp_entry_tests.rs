@@ -1,7 +1,7 @@
 //! The neutral new-server entry: names only, never a value.
 
 use tauri_app_lib::mcp::switch::entry::{
-    check, name_is_refused, render, EntryError, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer,
+    check, from_entry, literals_of, name_is_refused, render, EntryError, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer,
     UrlTransport,
 };
 use serde_json::json;
@@ -295,4 +295,98 @@ fn a_map_key_that_is_missing_is_created() {
     let got = add_server(Some("{\"other\": 1}\n"), Dialect::McpServers, "b", &json!({"command":"y"})).unwrap();
     assert_eq!(names(&got, Dialect::McpServers), vec!["b"]);
     assert!(got.contains("\"other\": 1"));
+}
+
+fn ghp() -> String {
+    format!("ghp_{}", "a".repeat(36))
+}
+fn sk() -> String {
+    format!("sk-{}", "a".repeat(40))
+}
+
+#[test]
+fn from_entry_keeps_references() {
+    let e = json!({"command":"npx","args":["-y","p@1.0.0"],"env":{"K":"${V}","L":"$W"}});
+    let got = from_entry(&e, Dialect::McpServers).unwrap();
+    assert_eq!(got.name, "");
+    assert_eq!(got.env, vec![EnvRef { key: "K".into(), var: "V".into() }, EnvRef { key: "L".into(), var: "W".into() }]);
+    assert_eq!(got.launch, Launch::Command { command: "npx".into(), args: vec!["-y".into(), "p@1.0.0".into()] });
+}
+
+#[test]
+fn from_entry_reads_codex_references() {
+    let e = json!({"url":"https://x.example/mcp","bearer_token_env_var":"B","env_http_headers":{"X-Id":"I"},"env_vars":["T"]});
+    let got = from_entry(&e, Dialect::CodexToml).unwrap();
+    assert_eq!(got.env, vec![EnvRef { key: "T".into(), var: "T".into() }]);
+    assert_eq!(
+        got.headers,
+        vec![
+            HeaderRef { name: "Authorization".into(), var: "B".into(), scheme: HeaderScheme::Bearer },
+            HeaderRef { name: "X-Id".into(), var: "I".into(), scheme: HeaderScheme::Raw },
+        ]
+    );
+    assert_eq!(got.launch, Launch::Url { url: "https://x.example/mcp".into(), transport: UrlTransport::StreamableHttp });
+}
+
+#[test]
+fn from_entry_reads_json_headers() {
+    let e = json!({"type":"sse","url":"https://x.example/mcp","headers":{
+        "authorization":"bearer ${T}","X-Key":"${K}","X-Other":"Bearer ${Z}","X-Lit":"abc"}});
+    let got = from_entry(&e, Dialect::McpServers).unwrap();
+    assert_eq!(got.launch, Launch::Url { url: "https://x.example/mcp".into(), transport: UrlTransport::Sse });
+    assert_eq!(got.headers.len(), 2);
+    assert!(got.headers.contains(&HeaderRef { name: "authorization".into(), var: "T".into(), scheme: HeaderScheme::Bearer }));
+    assert!(got.headers.contains(&HeaderRef { name: "X-Key".into(), var: "K".into(), scheme: HeaderScheme::Raw }));
+    let lits = literals_of(&e, Dialect::McpServers).unwrap();
+    assert_eq!(lits.headers.len(), 2); // X-Other (Bearer off Authorization) and X-Lit
+}
+
+#[test]
+fn a_literal_is_left_out_of_the_new_server() {
+    let e = json!({"command":"x","env":{"LOG_LEVEL":"debug"}});
+    let got = from_entry(&e, Dialect::McpServers).unwrap();
+    assert!(got.env.is_empty());
+    assert!(!serde_json::to_string(&got).unwrap().contains("debug"));
+    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().env, vec![("LOG_LEVEL".to_string(), "debug".to_string())]);
+}
+
+#[test]
+fn a_codex_env_table_is_literal() {
+    let e = json!({"command":"x","env":{"K":"${V}"}});
+    assert!(from_entry(&e, Dialect::CodexToml).unwrap().env.is_empty());
+    assert_eq!(literals_of(&e, Dialect::CodexToml).unwrap().env.len(), 1);
+}
+
+#[test]
+fn a_secret_looking_argument_is_refused() {
+    for args in [json!(["--api-key", sk()]), json!(["--key", ghp()]), json!(["--token", "abcdefgh"])] {
+        let e = json!({"command":"x","args":args});
+        assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+        assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    }
+}
+
+#[test]
+fn a_secret_in_a_url_is_refused() {
+    let e = json!({"url": format!("https://x.example/mcp?api_key={}", sk())});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    let e = json!({"url": format!("https://x.example/mcp?t={}", ghp())});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    let e = json!({"url":"https://user:pass@x.example/mcp"});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::UrlHasCredentials);
+}
+
+#[test]
+fn a_literal_the_detector_flags_is_refused() {
+    let e = json!({"command":"x","env":{"GITHUB_TOKEN": ghp()}});
+    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert!(!serde_json::to_string(&from_entry(&e, Dialect::McpServers).unwrap()).unwrap().contains("ghp_"));
+}
+
+#[test]
+fn other_dialects_and_empty_entries_are_refused() {
+    let e = json!({"command":"x"});
+    assert_eq!(from_entry(&e, Dialect::VsCodeServers).unwrap_err(), EntryError::UnsupportedHost);
+    assert_eq!(literals_of(&e, Dialect::ZedContextServers).unwrap_err(), EntryError::UnsupportedHost);
+    assert_eq!(from_entry(&json!({"env":{}}), Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch);
 }

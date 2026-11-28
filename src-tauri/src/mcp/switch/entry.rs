@@ -2,6 +2,7 @@
 //! never a literal env or header value, so nothing secret crosses IPC.
 
 use serde::{Deserialize, Serialize};
+use crate::mcp::registry::Dialect;
 use serde_json::{json, Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,4 +179,120 @@ pub fn render(host_id: &str, server: &NewServer) -> Result<Value, EntryError> {
         }
     }
     Ok(Value::Object(o))
+}
+
+/// Backend-only and never serialised: the source's literal env and header
+/// values the detector finds nothing in. It derives no `Serialize` on purpose.
+#[derive(Debug, Default)]
+pub struct Literals {
+    pub env: Vec<(String, String)>,
+    pub headers: Vec<(String, String)>,
+}
+
+/// `${NAME}` or `$NAME`, with NAME a valid variable spelling.
+fn reference(v: &str) -> Option<&str> {
+    let name = match v.strip_prefix("${") {
+        Some(rest) => rest.strip_suffix('}')?,
+        None => v.strip_prefix('$')?,
+    };
+    var_is_valid(name).then_some(name)
+}
+
+fn strings(v: Option<&Value>) -> impl Iterator<Item = (&str, &str)> {
+    v.and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| v.as_str().map(|s| (k.as_str(), s)))
+}
+
+/// Refuse what must never be copied: URL credentials, then any secret the
+/// launch's arguments or URL carry. Returns the launch.
+fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
+    let args: Vec<String> =
+        entry.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
+    let command = entry.get("command").and_then(Value::as_str);
+    let url = entry.get("url").and_then(Value::as_str);
+    if let Some(u) = url {
+        if let Ok(parsed) = reqwest::Url::parse(u) {
+            if !parsed.username().is_empty() || parsed.password().is_some() {
+                return Err(EntryError::UrlHasCredentials);
+            }
+        }
+    }
+    let pairs = crate::mcp::findings::launch_pairs(&args, url);
+    let flagged = !crate::mcp::findings::secret_findings(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_empty();
+    let plain = std::iter::once(command.unwrap_or("")).filter(|c| !c.is_empty()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+    if flagged || crate::mcp::redact::redact_launch(command.unwrap_or(""), &args) != plain {
+        return Err(EntryError::SecretInEntry);
+    }
+    let launch = match (command, url) {
+        (Some(c), _) => Launch::Command { command: c.into(), args },
+        (None, Some(u)) => {
+            let sse = entry.get("type").and_then(Value::as_str) == Some("sse");
+            Launch::Url { url: u.into(), transport: if sse { UrlTransport::Sse } else { UrlTransport::StreamableHttp } }
+        }
+        // Neither a command nor a URL: nothing to launch.
+        (None, None) => return Err(EntryError::LaunchMismatch),
+    };
+    Ok(launch)
+}
+
+/// The entry's references and its literal values, split.
+fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), EntryError> {
+    let codex = match dialect {
+        Dialect::McpServers => false,
+        Dialect::CodexToml => true,
+        _ => return Err(EntryError::UnsupportedHost),
+    };
+    let launch = read_launch(entry)?;
+    let (mut env, mut headers, mut lits) = (vec![], vec![], Literals::default());
+    if codex {
+        for v in entry.get("env_vars").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            env.push(EnvRef { key: v.into(), var: v.into() });
+        }
+        if let Some(b) = entry.get("bearer_token_env_var").and_then(Value::as_str) {
+            headers.push(HeaderRef { name: "Authorization".into(), var: b.into(), scheme: HeaderScheme::Bearer });
+        }
+        for (n, v) in strings(entry.get("env_http_headers")) {
+            headers.push(HeaderRef { name: n.into(), var: v.into(), scheme: HeaderScheme::Raw });
+        }
+        // Codex does not expand references in `env` or `http_headers`.
+        lits.env.extend(strings(entry.get("env")).map(|(k, v)| (k.into(), v.into())));
+        lits.headers.extend(strings(entry.get("http_headers")).map(|(k, v)| (k.into(), v.into())));
+    } else {
+        for (k, v) in strings(entry.get("env")) {
+            match reference(v) {
+                Some(var) => env.push(EnvRef { key: k.into(), var: var.into() }),
+                None => lits.env.push((k.into(), v.into())),
+            }
+        }
+        for (n, v) in strings(entry.get("headers")) {
+            let bearer = n.eq_ignore_ascii_case("authorization")
+                && v.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("bearer "))
+                && reference(v[7..].trim()).is_some();
+            let parsed = if bearer { reference(v[7..].trim()).map(|r| (r, HeaderScheme::Bearer)) } else { reference(v).map(|r| (r, HeaderScheme::Raw)) };
+            match parsed {
+                Some((var, scheme)) => headers.push(HeaderRef { name: n.into(), var: var.into(), scheme }),
+                None => lits.headers.push((n.into(), v.into())),
+            }
+        }
+    }
+    Ok((NewServer { name: String::new(), launch, env, headers }, lits))
+}
+
+/// An existing entry as a copy source: references kept, literals dropped.
+/// `name` is empty for the caller to fill, so this does not call `check`.
+pub fn from_entry(entry: &Value, dialect: Dialect) -> Result<NewServer, EntryError> {
+    split(entry, dialect).map(|(s, _)| s)
+}
+
+/// The literal env and header values `from_entry` dropped, once the detector
+/// finds nothing in them.
+pub fn literals_of(entry: &Value, dialect: Dialect) -> Result<Literals, EntryError> {
+    let (_, lits) = split(entry, dialect)?;
+    let pairs = lits.env.iter().chain(&lits.headers).map(|(k, v)| (k.as_str(), v.as_str()));
+    if !crate::mcp::findings::secret_findings(pairs).is_empty() {
+        return Err(EntryError::SecretInEntry);
+    }
+    Ok(lits)
 }
