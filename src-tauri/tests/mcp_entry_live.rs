@@ -31,11 +31,21 @@
 //! candidate `Project` row, the engine's listing run with the repo as its
 //! working directory, remove, Undo) and then the tracked case (the file is
 //! committed; an add and a remove must both be `ReadOnly` with the bytes
-//! unchanged). A pass: the test ends green, `config-after-add.txt` holds the
-//! entry, the `list-after-add-*.txt` listing names `hanger-live-check`,
-//! `config-after-remove.txt` lacks it, and `tracked-*.txt` records the two
-//! refusals. Gemini CLI lists a server of an untrusted folder as Disabled, as
-//! the user-scope run showed; trusting the folder is out of scope here.
+//! unchanged). The engines read a repository's file only where they trust the
+//! repository, and Hanger refuses a write elsewhere (`NeedsTrust`). So the
+//! harness, never Hanger, first writes that trust into the throwaway config:
+//! Codex's `[projects."<repo>"] trust_level = "trusted"` in
+//! `$CODEX_HOME/config.toml`, Gemini's `$HOME/.gemini/trustedFolders.json`.
+//! A pass: the test ends green, `config-after-add.txt` holds the entry, the
+//! `list-after-add-*.txt` listing names `hanger-live-check` (Gemini: and not
+//! Disabled), `config-after-remove.txt` lacks it, and `tracked-*.txt` records
+//! the two refusals.
+//!
+//! The `_untrusted` variants (`live_codex_project_untrusted`,
+//! `live_gemini_project_untrusted`; same commands, same environment) use a
+//! second throwaway repo with no trust written. A pass: the add is refused
+//! `NeedsTrust`, the repo has no project file, and `refusal.txt` says so,
+//! under `<base>/<engine>-project-untrusted/`.
 //!
 //! For Codex set `CODEX_HOME=$HOME/.codex`: the evidence reads the config through
 //! it. Every engine CLI the harness runs (the listings) gets a cleared
@@ -296,17 +306,43 @@ impl Live {
         copy_tree(&self.places.commands, &self.evidence.join("receipts/commands"));
     }
 
+    /// What the engine's own config says when it trusts `repo`, written into the
+    /// throwaway home only (Hanger never writes trust).
+    fn trust(&self, engine: &str, repo: &Path) {
+        if engine == "codex" {
+            let dir = self.config_env.as_ref().map(|(_, d)| d.clone()).expect("Codex needs CODEX_HOME");
+            let file = dir.join("config.toml");
+            let mut text = fs::read_to_string(&file).unwrap_or_default();
+            text.push_str(&format!("\n[projects.\"{}\"]\ntrust_level = \"trusted\"\n", repo.display()));
+            fs::write(&file, text).unwrap();
+        } else {
+            let file = self.home.join(".gemini/trustedFolders.json");
+            fs::write(&file, serde_json::json!({ repo.to_string_lossy(): "TRUST_FOLDER" }).to_string()).unwrap();
+        }
+    }
+
     /// The repo's own file, in a throwaway git repo under `HOME`: add through
     /// `row`, list from the repo, remove, Undo; then commit the file and see an
     /// add and a remove refused with the bytes unchanged. `engine` is the id.
-    async fn run_project(self, engine: &str, row: EntryRow, lists: &[(&str, &str, &[&str])]) {
-        let repo = self.home.join("hanger-live-repo");
+    async fn run_project(self, engine: &str, row: EntryRow, lists: &[(&str, &str, &[&str])], trusted: bool) {
+        let repo = self.home.join(if trusted { "hanger-live-repo" } else { "hanger-live-repo-untrusted" });
         fs::create_dir_all(&repo).unwrap();
         let repo = fs::canonicalize(&repo).unwrap();
         git(&repo, &["init", "-q"]);
         let spelled = repo.to_string_lossy().into_owned();
         let project = KnownProject::among(&spelled, std::slice::from_ref(&spelled)).expect("the repo is a known root");
         let rows = [row];
+        if trusted {
+            self.trust(engine, &repo);
+        } else {
+            let file = repo.join(row.file.expect("a project row has a file"));
+            let refused = ops::add_at_with(&rows, &self.places, &self.cli, engine, Some(&project), self.server("HANGER_LIVE_VAR", "HANGER_LIVE_VAR"), |_| None).await;
+            self.note("refusal.txt", &format!("add: {:?}\nproject file exists: {}\n", refused.as_ref().err(), file.exists()));
+            assert_eq!(refused.err(), Some(SwitchFailure::NeedsTrust), "an add into a repo the engine does not trust");
+            assert!(!file.exists(), "a refused add wrote the repo's file");
+            println!("evidence: {}", self.evidence.display());
+            return;
+        }
         let file = repo.join(row.file.expect("a project row has a file"));
         let probe = |_: &str| None;
         let has = |name: &str| fs::read_to_string(&file).map(|t| t.contains(name)).unwrap_or(false);
@@ -486,7 +522,15 @@ async fn live_codex_project() {
     let live = Live::start("codex-project", Some("CODEX_HOME"));
     fs::create_dir_all(live.home.join(".codex")).unwrap();
     let lists: &[(&str, &str, &[&str])] = &[("codex", "codex", &["mcp", "list"]), ("codex-get", "codex", &["mcp", "get", NAME, "--json"])];
-    live.run_project("codex", CODEX_PROJECT_ROW, lists).await;
+    live.run_project("codex", CODEX_PROJECT_ROW, lists, true).await;
+}
+
+#[tokio::test]
+#[ignore = "live: run by hand against the real codex CLI in a throwaway HOME"]
+async fn live_codex_project_untrusted() {
+    let live = Live::start("codex-project-untrusted", Some("CODEX_HOME"));
+    fs::create_dir_all(live.home.join(".codex")).unwrap();
+    live.run_project("codex", CODEX_PROJECT_ROW, &[], false).await;
 }
 
 #[tokio::test]
@@ -494,7 +538,15 @@ async fn live_codex_project() {
 async fn live_gemini_project() {
     let live = Live::start("gemini-project", None);
     fs::create_dir_all(live.home.join(".gemini")).unwrap();
-    live.run_project("gemini", GEMINI_PROJECT_ROW, &[("gemini", "gemini", &["mcp", "list"])]).await;
+    live.run_project("gemini", GEMINI_PROJECT_ROW, &[("gemini", "gemini", &["mcp", "list"])], true).await;
+}
+
+#[tokio::test]
+#[ignore = "live: run by hand against the real gemini CLI in a throwaway HOME"]
+async fn live_gemini_project_untrusted() {
+    let live = Live::start("gemini-project-untrusted", None);
+    fs::create_dir_all(live.home.join(".gemini")).unwrap();
+    live.run_project("gemini", GEMINI_PROJECT_ROW, &[], false).await;
 }
 
 #[tokio::test]

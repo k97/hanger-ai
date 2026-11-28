@@ -5747,6 +5747,21 @@ mod entry_writes {
         file
     }
 
+    /// What the engine's own config says when it trusts the repo (the shapes `codex_trusts` and `gemini_trusts` read).
+    fn trust(m: &Machine, engine: &str) {
+        let repo = m.repo();
+        match engine {
+            "codex" => m.put(
+                &m.home().join(".codex/config.toml"),
+                &format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", repo.display()),
+            ),
+            _ => m.put(
+                &m.home().join(".gemini/trustedFolders.json"),
+                &serde_json::json!({ repo.to_string_lossy(): "TRUST_FOLDER" }).to_string(),
+            ),
+        }
+    }
+
     async fn add_in(m: &Machine, project: &KnownProject, engine: &str, server: NewServer) -> Result<SwitchReply, SwitchFailure> {
         ops::add_at_with(PROJECT_ROWS, &m.places(), &no_cli(), engine, Some(project), server, |_| None).await
     }
@@ -5768,6 +5783,7 @@ mod entry_writes {
     async fn a_project_add_writes_an_untracked_file() {
         for (engine, rel) in [("codex", ".codex/config.toml"), ("gemini", ".gemini/settings.json")] {
             let (m, project) = repo_machine();
+            trust(&m, engine);
             let file = m.repo().join(rel);
             assert!(!file.exists());
 
@@ -5776,7 +5792,7 @@ mod entry_writes {
             assert!(read(&file).contains("weather"), "{engine}: {}", read(&file));
             assert!(reply.context.items.iter().any(|item| item.name == "weather"), "{engine}: the reply is the project's context");
             // The machine's own file is not touched.
-            assert!(!m.home().join(rel).exists(), "{engine}");
+            assert!(!fs::read_to_string(m.home().join(rel)).unwrap_or_default().contains("weather"), "{engine}");
 
             undo_in(&m, &project, engine, &receipt_of(&reply)).await.unwrap();
             assert!(!file.exists(), "{engine}: undoing a creation removes the file");
@@ -5789,6 +5805,7 @@ mod entry_writes {
     #[tokio::test]
     async fn a_project_remove_works_on_an_untracked_file() {
         let (m, project) = repo_machine();
+        trust(&m, "codex");
         let file = m.repo().join(".codex/config.toml");
         m.put(&file, "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
         let key = key_in_project(&m, &project, "codex").await;
@@ -5832,6 +5849,7 @@ mod entry_writes {
     async fn a_project_add_refuses_a_tracked_file() {
         for (engine, rel, body) in [("codex", ".codex/config.toml", "model = \"x\"\n"), ("gemini", ".gemini/settings.json", "{}\n")] {
             let (m, project) = repo_machine();
+            trust(&m, engine);
             let file = track(&m, rel, body);
             let before = fs::read(&file).unwrap();
 
@@ -5845,6 +5863,7 @@ mod entry_writes {
     #[tokio::test]
     async fn a_project_remove_by_key_refuses_a_tracked_file() {
         let (m, project) = repo_machine();
+        trust(&m, "codex");
         let file = track(&m, ".codex/config.toml", "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
         let key = key_in_project(&m, &project, "codex").await;
         let before = fs::read(&file).unwrap();
@@ -5858,6 +5877,7 @@ mod entry_writes {
     #[tokio::test]
     async fn a_project_undo_refuses_a_file_committed_since() {
         let (m, project) = repo_machine();
+        trust(&m, "codex");
         let reply = add_in(&m, &project, "codex", plain()).await.unwrap();
         git_in(&m.repo(), &["add", ".codex/config.toml"]);
         git_in(&m.repo(), &["commit", "-q", "-m", "now tracked"]);
@@ -5868,6 +5888,32 @@ mod entry_writes {
 
         assert_eq!(refused, SwitchFailure::ReadOnly);
         assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn a_project_add_is_refused_where_the_engine_does_not_trust_the_repo() {
+        for (engine, rel) in [("codex", ".codex/config.toml"), ("gemini", ".gemini/settings.json")] {
+            let (m, project) = repo_machine();
+            let refused = failure(add_in(&m, &project, engine, plain()).await);
+            assert_eq!(refused, SwitchFailure::NeedsTrust, "{engine}");
+            assert!(!m.repo().join(rel).exists(), "{engine}: nothing was written");
+            // Trusted: the same add is written.
+            trust(&m, engine);
+            add_in(&m, &project, engine, plain()).await.unwrap();
+            assert!(read(&m.repo().join(rel)).contains("weather"), "{engine}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_project_remove_is_refused_where_the_engine_does_not_trust_the_repo() {
+        let (m, project) = repo_machine();
+        let file = m.repo().join(".codex/config.toml");
+        m.put(&file, "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
+        let key = key_in_project(&m, &project, "codex").await;
+        let before = fs::read(&file).unwrap();
+
+        assert_eq!(failure(remove_in(&m, &project, "codex", &key).await), SwitchFailure::NeedsTrust);
+        assert_eq!(fs::read(&file).unwrap(), before, "bytes unchanged");
     }
 
     #[tokio::test]

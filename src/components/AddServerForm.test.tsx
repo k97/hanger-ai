@@ -257,5 +257,14 @@ describe("AddServerForm", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       expect(await screen.findByText(readOnlyLine("repo_file_tracked", { engine: "Codex", server: "files" }))).toBeTruthy();
     });
+
+    it("a needs_trust refusal at repository scope says the engine does not trust the folder", async () => {
+      addResult = "needs_trust";
+      renderForm({ repository: REPO });
+      fireEvent.click(screen.getByRole("radio", { name: "This repository" }));
+      fill();
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(await screen.findByText(readOnlyLine("needs_trust", { engine: "Codex", server: "files" }))).toBeTruthy();
+    });
   });
 });

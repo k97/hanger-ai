@@ -332,6 +332,9 @@ pub enum SwitchFailure {
     LaunchMismatch,
     /// A URL with a user name or password in it.
     UrlHasCredentials,
+    /// A repository add or remove for an engine that does not trust the
+    /// repository: it would not read the file, so nothing was written.
+    NeedsTrust,
     /// A variable name that is not a shell variable's spelling.
     VarRefused,
     /// A `Bearer` header on anything but `Authorization`.
@@ -365,6 +368,7 @@ impl SwitchFailure {
             SwitchFailure::SourceHasValues => "source_has_values",
             SwitchFailure::LaunchMismatch => "launch_mismatch",
             SwitchFailure::UrlHasCredentials => "url_has_credentials",
+            SwitchFailure::NeedsTrust => "needs_trust",
             SwitchFailure::VarRefused => "var_refused",
             SwitchFailure::BearerNotAuthorization => "bearer_not_authorization",
         }
@@ -577,6 +581,23 @@ fn project_file_kind(engine_id: &str) -> Option<ProjectSwitchKind> {
         .map(|row| row.kind)
 }
 
+/// Whether the engine reads this repository's own file: Codex and Gemini do
+/// only in a folder they trust; any other engine is not asked.
+fn engine_trusts(places: &SwitchPlaces, engine_id: &str, project: &KnownProject) -> bool {
+    let real = project.real_path();
+    match engine_id {
+        "codex" => {
+            let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
+            codex_trusts(config.as_deref(), real, project.spelled())
+        }
+        "gemini" => {
+            let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();
+            gemini_trusts(folders.as_deref(), real)
+        }
+        _ => true,
+    }
+}
+
 /// `async` because the git check waits on a child process.
 async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
     let real = project.real_path();
@@ -592,16 +613,7 @@ async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectL
             continue;
         }
         refused.extend(project_file_refused(places, host, real).await);
-        let trusted = match kind {
-            ProjectSwitchKind::CodexProjectFile => {
-                let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
-                codex_trusts(config.as_deref(), real, project.spelled())
-            }
-            _ => {
-                let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();
-                gemini_trusts(folders.as_deref(), real)
-            }
-        };
+        let trusted = engine_trusts(places, host, project);
         if trusted {
             trusted_by.push(host);
         }
@@ -1679,6 +1691,9 @@ where
 
     let receipt_id = if let Some(project) = project {
         let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        if !engine_trusts(places, engine_id, project) {
+            return Err(SwitchFailure::NeedsTrust);
+        }
         refuse_if_tracked(project, &path).await?;
         let what = format!("{engine_id} · {} · add · in project", server.name);
         let edit = |body: Option<&str>| Ok(Some(entries::add_server(body, dialect, &server.name, &rendered)?));
@@ -1773,6 +1788,9 @@ where
 {
     let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
     if let Some(project) = project {
+        if !engine_trusts(places, engine_id, project) {
+            return Err(SwitchFailure::NeedsTrust);
+        }
         let view = project_look(places, project).await;
         let context = project_context_of(&view, engine_id, |_| None);
         if !context.items.iter().any(|item| item.key == key) {

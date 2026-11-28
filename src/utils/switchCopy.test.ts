@@ -423,7 +423,7 @@ describe("add, remove and Registry lines", () => {
   const codes = [
     "no_entry_write", "refs_unconfirmed", "env_rename_unsupported", "url_unconfirmed",
     "url_transport_unsupported", "secret_in_entry", "source_has_values", "launch_mismatch",
-    "url_has_credentials", "var_refused", "bearer_not_authorization",
+    "url_has_credentials", "var_refused", "bearer_not_authorization", "needs_trust",
   ];
   it("has a line for every new failure code", () => {
     for (const c of codes) {
