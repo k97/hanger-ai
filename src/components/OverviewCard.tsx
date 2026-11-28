@@ -4,19 +4,42 @@ import BrandIcon from "./BrandIcon";
 import FindingPopover from "./FindingPopover";
 import { LinkStateLegend, type StripReview } from "./SummaryStrip";
 import { useScanStampText } from "./ScanStamp";
-import { ExclamationTriangleIcon, RotateCcwIcon } from "./icons";
+import { ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
+import { captionClass, monoLabelClass } from "./typeRoles";
 import { miniBtnClass } from "./miniButton";
 import type { EngineContext } from "../types/engineContext";
+import type { EngineStatus } from "../types/engineStatus";
 import type { StateCounts, StateFilter } from "../utils/linkStateCounts";
 import { engineBandFigures, engineStripHeadline, measuredBudget, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
 import {
   ALL_ENGINES,
+  COPY_COMMAND,
   ENGINES_CAPTION,
   ENGINES_HEAD,
   ENGINE_COUNTS_HEAD,
+  NOT_FOUND_TOOLTIP,
+  OPEN_IN_EDITOR,
+  REFRESH,
+  REFRESHING,
+  SETTINGS_MISSING,
+  SETTINGS_UNREADABLE,
+  STATUS_SETTINGS,
+  STATUS_SIGN_IN,
+  STATUS_VERSION,
   STORE_HEAD,
+  UPDATE_MARK,
+  changedTooltip,
+  checkedTooltip,
   engineRowValue,
+  notReportedTooltip,
+  refreshTooltip,
+  signInLine,
+  statusLine,
+  updateNoCommand,
+  updateState,
+  versionValue,
   rankEngines,
+  showsUpdate,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
 
@@ -99,6 +122,15 @@ export interface OverviewCardProps {
   review: StripReview | null;
   /** `scannedAt` in epoch ms, `null` before the first scan. */
   scan: { scannedAt: number | null; scanning: boolean; onRescan: () => void };
+  /** `get_engine_status`' engines; `null` before the first answer, which
+   *  draws no Status (pending is not a finding). Absent on a repository. */
+  statuses?: EngineStatus[] | null;
+  /** The reply's `checks_on`. */
+  checksOn?: boolean;
+  onRefreshStatus?: () => void;
+  statusRefreshing?: boolean;
+  /** A settings file's path, to open in the chosen editor. */
+  onOpenSettings?: (path: string) => void;
 }
 
 /* T3 Code's card, in Hanger's tokens (Task 2 of
@@ -112,6 +144,8 @@ const ROW =
 const ENGINE_GRID = "grid grid-cols-[14px_minmax(0,1fr)_auto]";
 const KIND_ROW =
   "w-full h-6 grid grid-cols-[96px_minmax(48px,1fr)_88px] items-center gap-3 px-2.5 rounded-control text-left text-small cursor-pointer transition-colors duration-hover ease-spring";
+const STATUS_ROW =
+  "w-full h-6 flex items-center gap-1.5 px-2.5 rounded-control text-left text-small cursor-pointer transition-colors duration-hover ease-spring hover:bg-plane-2";
 const VALUE = "text-right text-small tabular whitespace-nowrap";
 const ACTION_ROW =
   "w-full h-8 flex items-center gap-2.5 px-2.5 rounded-control text-left text-base-app text-ink-1 cursor-pointer transition-[background-color,transform] duration-hover ease-spring hover:bg-plane-2 active:scale-[0.97] disabled:cursor-default disabled:opacity-50";
@@ -180,6 +214,11 @@ export default function OverviewCard({
   engineFigures,
   review,
   scan,
+  statuses = null,
+  checksOn = true,
+  onRefreshStatus,
+  statusRefreshing = false,
+  onOpenSettings,
 }: OverviewCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const reviewRef = useRef<HTMLSpanElement>(null);
@@ -246,6 +285,7 @@ export default function OverviewCard({
               const selected = ctx.engine_id === selectedEngineId;
               const value = engineRowValue(ctx);
               const measured = measuredBudget(ctx) !== null;
+              const hasUpdate = statuses?.some((st) => st.engine_id === ctx.engine_id && showsUpdate(st, checksOn)) ?? false;
               return (
                 <button
                   key={ctx.engine_id}
@@ -256,8 +296,11 @@ export default function OverviewCard({
                   className={`${ROW} ${ENGINE_GRID} ${rowTone(selected)}`}
                 >
                   <MarkCell engineKey={ctx.engine_id} engineName={ctx.engine_name} />
-                  <span data-cell="name" className={`truncate text-ink-1 ${selected ? "font-medium" : ""}`}>
-                    {ctx.engine_name}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span data-cell="name" className={`truncate text-ink-1 ${selected ? "font-medium" : ""}`}>
+                      {ctx.engine_name}
+                    </span>
+                    {hasUpdate && <UpdateMark />}
                   </span>
                   <span data-cell="value" className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}>
                     {value}
@@ -277,6 +320,11 @@ export default function OverviewCard({
           measureCaptionId={measureCaptionId}
           divided={hasEngines}
           footer={engineCounts ? undefined : presetMenu}
+          status={statuses?.find((st) => st.engine_id === chosen.engine_id) ?? null}
+          checksOn={checksOn}
+          onRefresh={onRefreshStatus}
+          refreshing={statusRefreshing}
+          onOpenSettings={onOpenSettings}
         />
       ) : (
         <section aria-labelledby={secondHeadId} className={`${SECTION} ${hasEngines ? "border-t border-line" : ""}`}>
@@ -340,6 +388,11 @@ function EngineSection({
   measureCaptionId,
   divided,
   footer,
+  status,
+  checksOn,
+  onRefresh,
+  refreshing,
+  onOpenSettings,
 }: {
   headId: string;
   ctx: EngineContext;
@@ -347,6 +400,11 @@ function EngineSection({
   measureCaptionId: string;
   divided: boolean;
   footer?: ReactNode;
+  status: EngineStatus | null;
+  checksOn: boolean;
+  onRefresh?: () => void;
+  refreshing: boolean;
+  onOpenSettings?: (path: string) => void;
 }) {
   const headline = engineStripHeadline(ctx, ctx.engine_name);
   const tokens = measuredBudget(ctx);
@@ -400,7 +458,145 @@ function EngineSection({
           </button>
         ))}
       </div>
+      {status && (
+        <StatusBlock
+          key={status.engine_id}
+          status={status}
+          checksOn={checksOn}
+          onRefresh={onRefresh}
+          refreshing={refreshing}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
       {footer && <div className="flex justify-end px-2.5 pt-2">{footer}</div>}
     </section>
+  );
+}
+
+/** The update dot, after a name or the chevron; the caller gates it. */
+function UpdateMark() {
+  return <span role="img" aria-label={UPDATE_MARK} title={UPDATE_MARK} className="size-1.5 shrink-0 rounded-pill bg-fill" />;
+}
+
+/** One key and value row of the open Status block. */
+function StatusRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 px-2.5 py-1">
+      <span className={captionClass}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** The Status line (T19; docs/plans/2026-11-28-card-layout-round.md, item 5
+ *  of the picked engine's section): closed by default, one row reading the
+ *  version and its update state. Opened it shows Version, Sign-in and
+ *  Settings, and Refresh at the foot. Open or closed is this component's
+ *  own state, closed on mount; `EngineSection` keys it by engine, so a new
+ *  pick closes it again. */
+function StatusBlock({
+  status,
+  checksOn,
+  onRefresh,
+  refreshing,
+  onOpenSettings,
+}: {
+  status: EngineStatus;
+  checksOn: boolean;
+  onRefresh?: () => void;
+  refreshing: boolean;
+  onOpenSettings?: (path: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
+  const state = updateState(status, checksOn);
+  const { latest } = status;
+  const showCommand = status.installed && checksOn && status.update_available && latest !== null;
+  return (
+    <div data-testid="engine-status" className="mt-1 border-t border-line pt-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={STATUS_ROW}
+      >
+        <Chevron size={12} aria-hidden="true" className="text-ink-3 shrink-0" />
+        <span className="truncate text-ink-2">{statusLine(status, checksOn)}</span>
+        {showsUpdate(status, checksOn) && <UpdateMark />}
+      </button>
+      {open && (
+        <div>
+          <StatusRow label={STATUS_VERSION}>
+            <span className="text-base-app text-ink-1" title={status.installed ? undefined : NOT_FOUND_TOOLTIP}>
+              {versionValue(status)}
+            </span>
+            {state !== null && !(showCommand && status.update_command === null) && (
+              <span className="text-small text-ink-2" title={status.checked_at_ms === null ? undefined : checkedTooltip(status.checked_at_ms)}>
+                {state}
+              </span>
+            )}
+            {showCommand &&
+              (status.update_command === null ? (
+                <span className="text-small text-ink-2">{updateNoCommand(latest)}</span>
+              ) : (
+                <span className="flex items-start gap-1.5">
+                  <code className={`${monoLabelClass} min-w-0 flex-1 break-all rounded-control bg-plane-2 px-2 py-1`}>{status.update_command}</code>
+                  <button
+                    type="button"
+                    aria-label={COPY_COMMAND}
+                    title={COPY_COMMAND}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(status.update_command ?? "").catch(() => {});
+                    }}
+                    className="shrink-0 rounded-control p-1 text-ink-3 cursor-pointer hover:bg-plane-2 hover:text-ink-2"
+                  >
+                    <Square2StackIcon size={14} aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+          </StatusRow>
+          <StatusRow label={STATUS_SIGN_IN}>
+            <span
+              className="text-base-app text-ink-1"
+              title={status.auth.state === "not_reported" ? notReportedTooltip(status.engine_name) : undefined}
+            >
+              {signInLine(status.auth)}
+            </span>
+          </StatusRow>
+          <StatusRow label={STATUS_SETTINGS}>
+            {status.settings.map((f) => (
+              <span key={f.path} className="flex flex-col gap-0.5">
+                <span className={`${monoLabelClass} break-all`}>{f.path}</span>
+                {f.health === "ok" && (
+                  <button
+                    type="button"
+                    title={changedTooltip(f)}
+                    onClick={() => onOpenSettings?.(f.path)}
+                    className="self-start text-small text-ink-2 cursor-pointer underline-offset-2 hover:text-ink-1 hover:underline"
+                  >
+                    {OPEN_IN_EDITOR}
+                  </button>
+                )}
+                {f.health === "missing" && <span className="text-small text-ink-3">{SETTINGS_MISSING}</span>}
+                {f.health === "unreadable" && <span className="text-small text-ink-3">{SETTINGS_UNREADABLE}</span>}
+              </span>
+            ))}
+          </StatusRow>
+          {onRefresh && (
+            <div className="px-2.5 pt-1">
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                title={refreshTooltip(checksOn)}
+                className={`${miniBtnClass} active:scale-[0.97] disabled:cursor-default disabled:opacity-50`}
+              >
+                {refreshing ? REFRESHING : REFRESH}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

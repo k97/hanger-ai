@@ -12,8 +12,8 @@ use tokio::process::Command;
 
 /// What a program that ran to completion printed.
 ///
-/// There is no stderr field: stderr is discarded at spawn, and is never
-/// returned or logged.
+/// There is no stderr field: `run_capture` discards stderr at spawn. A caller
+/// that needs it uses `run_capture_both`. Neither stream is ever logged.
 pub struct Captured {
     /// Whether the program exited with status 0. `false` means it ran and
     /// refused, which a caller must be able to tell from "did not run".
@@ -49,6 +49,39 @@ pub async fn run_capture(
     envs: &[(&str, &str)],
     timeout: Duration,
 ) -> Option<Captured> {
+    let both = capture(program, args, stdin, envs, timeout, false).await?;
+    Some(Captured { ok: both.ok, stdout: both.stdout })
+}
+
+/// What a program that ran to completion printed, on each stream.
+pub struct CapturedBoth {
+    pub ok: bool,
+    pub stdout: String,
+    /// Everything written to stderr, with invalid UTF-8 replaced. Codex writes
+    /// its sign-in status here. Never log it or send it over IPC.
+    pub stderr: String,
+}
+
+/// `run_capture` that keeps stderr too. Same parameters, same `None` cases,
+/// same timeout and kill behaviour.
+pub async fn run_capture_both(
+    program: &Path,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    envs: &[(&str, &str)],
+    timeout: Duration,
+) -> Option<CapturedBoth> {
+    capture(program, args, stdin, envs, timeout, true).await
+}
+
+async fn capture(
+    program: &Path,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    envs: &[(&str, &str)],
+    timeout: Duration,
+    keep_stderr: bool,
+) -> Option<CapturedBoth> {
     if !program.is_absolute() {
         return None;
     }
@@ -58,13 +91,14 @@ pub async fn run_capture(
         .envs(envs.iter().copied())
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if keep_stderr { Stdio::piped() } else { Stdio::null() })
         .kill_on_drop(true)
         .spawn()
         .ok()?;
 
     let input = child.stdin.take();
     let output = child.stdout.take();
+    let errput = child.stderr.take();
 
     // The child is owned outside the timed future, as in `mcp::probe::probe`:
     // a timeout drops that future without running any more of it, so the kill
@@ -72,6 +106,14 @@ pub async fn run_capture(
     let exchange = async {
         let mut output = output?;
         let mut printed = Vec::new();
+        let mut complained = Vec::new();
+        // Read beside stdout: a program that fills one pipe while this waits on
+        // the other would block both.
+        let drain = async {
+            if let Some(mut pipe) = errput {
+                let _ = pipe.read_to_end(&mut complained).await;
+            }
+        };
         // Written and read at once. A program that prints more than a pipe
         // holds before it has read its input would otherwise block both sides.
         let feed = async {
@@ -82,17 +124,18 @@ pub async fn run_capture(
                 let _ = pipe.shutdown().await;
             }
         };
-        let (_, read) = tokio::join!(feed, output.read_to_end(&mut printed));
+        let (_, _, read) = tokio::join!(feed, drain, output.read_to_end(&mut printed));
         read.ok()?;
-        Some(printed)
+        Some((printed, complained))
     };
 
     let finished = tokio::time::timeout(timeout, async {
-        let printed = exchange.await?;
+        let (printed, complained) = exchange.await?;
         let status = child.wait().await.ok()?;
-        Some(Captured {
+        Some(CapturedBoth {
             ok: status.success(),
             stdout: String::from_utf8_lossy(&printed).into_owned(),
+            stderr: String::from_utf8_lossy(&complained).into_owned(),
         })
     })
     .await;

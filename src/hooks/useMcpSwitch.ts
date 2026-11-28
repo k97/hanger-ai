@@ -91,7 +91,7 @@ function receiptEngineOf(p: Preview): string {
 /** A preset's load has no one engine; its receipt sits under this one. */
 const PROFILES = "profiles";
 
-/** Loading a saved preset (docs/ipc.md entry 35). `changes` are the
+/** Loading a saved preset (docs/ipc.md entry 36). `changes` are the
  *  preview's planned switches: their busy keys are held while it runs. */
 export interface ProfileLoadRequest {
   name: string;

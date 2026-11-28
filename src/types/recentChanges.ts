@@ -1,6 +1,6 @@
 /**
  * Mirrors `recent::RecentChange`, `RecentChanges` and `RecentReply`
- * (src-tauri/src/recent.rs; docs/ipc.md entries 28 to 30), by hand and
+ * (src-tauri/src/recent.rs; docs/ipc.md entries 29 to 31), by hand and
  * narrowed: the id's prefix follows the source, because it decides which
  * command takes it (`file:` goes to `undo_recent_change` and
  * `restore_backup`, a kept server's `kept:` to `undo_mcp_switch`, a kept

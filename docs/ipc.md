@@ -718,7 +718,35 @@ Anything but an approved proposal that changed something, and is not itself an U
 
 ---
 
-## 28. get_recent_changes
+## 28. get_engine_status
+
+Returns one status per engine CLI (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode): whether it is installed, its version, how it was installed, whether it is signed in, the newest published version and whether it is behind, and whether its settings file opens. Runs each installed CLI's `--version`, and its sign-in command where it has one (Gemini CLI and Antigravity have none), at most 5 seconds each, all at once. Starts nothing else and reads no credential file.
+
+The newest version comes from one GET per installed CLI that has an npm package (Antigravity has none, so it is never asked) to `registry.npmjs.org` (the package's dist-tags), made by a background check at launch and every six hours but never more than once a day per CLI. With `force_check` it asks now. Setting the `engine_update_checks` preference to `"off"` stops every such request; the reply then carries whatever was cached and `checks_on: false`.
+
+- **Command Name:** `get_engine_status`
+- **Arguments:**
+  - `forceCheck`: `boolean` (ask npm now instead of using a cache under a day old; ignored when checks are off)
+- **Response:** `EngineStatusReply`. `Err` is a fixed message, never a path or a command's output.
+
+### EngineStatusReply Schema
+- `checks_on`: `boolean` (`false` when `engine_update_checks` is `"off"`)
+- `engines`: `EngineStatus[]` (one per CLI, in table order)
+
+### EngineStatus Schema
+- `engine_id`, `engine_name`: `string`
+- `installed`: `boolean`
+- `version`: `string | null` (`null` when not installed or the command gave no version)
+- `install_method`: `{ kind: "native" | "npm" | "bun" | "other" } | { kind: "homebrew", name: string } | null` (`null` when not installed)
+- `channel`: `"latest" | "stable"` (only Claude Code can be `stable`)
+- `latest`: `string | null`, `checked_at_ms`: `number | null` (the cached tag for that channel, and when npm was asked)
+- `update_available`: `boolean`, `update_command`: `string | null` (`null` whenever `update_available` is false)
+- `auth`: `{ state: "signed_in", method: string | null } | { state: "signed_out" } | { state: "not_reported" }`. Only a coarse state and a short method token: never an email, organisation or key fragment.
+- `settings`: `{ path: string, health: "missing" | "ok" | "unreadable", modified_ms: number | null }[]`
+
+---
+
+## 29. get_recent_changes
 
 Returns every write Hanger made to an engine's configuration, with the servers and skills it keeps switched off, newest first. Reads the backups folder, the stash, the keep and the command receipts folder. Writes nothing. A receipt's description never crosses: engine, name and direction are parsed from it here.
 
@@ -769,7 +797,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 
 ---
 
-## 29. undo_recent_change
+## 30. undo_recent_change
 
 Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only a receipt in Hanger's own backups folder named for its contents; any other id is refused. Kept entries are undone through `undo_mcp_switch` and `undo_skill_switch`.
 
@@ -784,7 +812,7 @@ Takes back one file or key write. Only a `file:<uuid>` id is accepted, and only 
 
 ---
 
-## 30. restore_backup
+## 31. restore_backup
 
 Puts back the copy a file write kept, as a write of its own, so it has a receipt and can be undone. Later edits to that file are overwritten. A key write has no restore. Only a `file:<uuid>` id is accepted.
 
@@ -795,7 +823,7 @@ Puts back the copy a file write kept, as a write of its own, so it has a receipt
 
 ---
 
-## 31. list_profiles
+## 32. list_profiles
 
 Every saved profile (a named file of which switchable MCP servers are on or off), by name. Files that do not parse are left out.
 
@@ -810,7 +838,7 @@ Every saved profile (a named file of which switchable MCP servers are on or off)
 
 ---
 
-## 32. save_profile
+## 33. save_profile
 
 Saves the on or off state of every switchable server, per engine, under `name`. The file holds names and booleans, never a launch or a config value. A name that differs from a saved one only in case counts as the same name.
 
@@ -822,7 +850,7 @@ Saves the on or off state of every switchable server, per engine, under `name`. 
 
 ---
 
-## 33. delete_profile
+## 34. delete_profile
 
 Deletes one saved profile.
 
@@ -833,7 +861,7 @@ Deletes one saved profile.
 
 ---
 
-## 34. preview_profile
+## 35. preview_profile
 
 What loading a saved profile would change now, worked out against the machine's config files at the moment of asking. Writes nothing. Project-scope servers are ignored, and a profile never adds a server.
 
@@ -865,7 +893,7 @@ What loading a saved profile would change now, worked out against the machine's 
 
 ---
 
-## 35. load_profile
+## 36. load_profile
 
 Loads a saved profile. It plans again at load time (the preview is not trusted), then runs each change through the same switch as `set_mcp_server_enabled`, one at a time, and stops at the first that fails. What landed is recorded, so one `undo_profile_load` takes it all back. A failed switch is reported in the reply, not as `Err`.
 
@@ -899,7 +927,7 @@ Loads a saved profile. It plans again at load time (the preview is not trusted),
 
 ---
 
-## 36. undo_profile_load
+## 37. undo_profile_load
 
 Takes back a load, or the Undo of one: each landed switch through the same Undo as `undo_mcp_switch`, last first, stopping at the first that fails. The reply's own `load_id` undoes the Undo, which loads the profile's changes again. Only `profile-load:<uuid>` with the uuid in canonical lowercase form, naming a record Hanger wrote, is accepted; anything else touches no file.
 

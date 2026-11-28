@@ -27,6 +27,7 @@ import { groupLabelClass } from "./typeRoles";
 import type { StripReview } from "./SummaryStrip";
 import OverviewCard, { type EngineStripFigures } from "./OverviewCard";
 import { PresetMenu } from "./ProfileControl";
+import type { EngineStatusReply } from "../types/engineStatus";
 import OverviewHost from "./OverviewHost";
 import { DOCKED_LANE_CLEARANCE, laneBoxClass, shouldDockOverview } from "../utils/overviewLayout";
 import NotLoadedGroup, { notLoadedHead, type NotLoadedRow } from "./NotLoadedGroup";
@@ -184,6 +185,12 @@ interface ProfilePaneProps {
   switcher?: McpSwitch;
   /** A tile switch's reply context, for App to take in place of its copy. */
   onEngineContext?: (ctx: EngineContext) => void;
+  /** `get_engine_status`' reply, for the overview card's Status rows;
+   *  `null` before the first answer. */
+  engineStatus?: EngineStatusReply | null;
+  onRefreshEngineStatus?: () => void;
+  engineStatusRefreshing?: boolean;
+  onOpenSettingsFile?: (path: string) => void;
   /** Where App lets this pane put the overview card's button (the
    *  amendment to docs/plans/2026-11-26-overview-card.md: portals, not a
    *  lifted hook). `cap` is an empty slot in the content cap's trailing
@@ -479,6 +486,10 @@ export default function ProfilePane({
   engineContexts = null,
   switcher,
   onEngineContext,
+  engineStatus = null,
+  onRefreshEngineStatus,
+  engineStatusRefreshing = false,
+  onOpenSettingsFile,
   overviewSlots,
   inspectorOpen = false,
   overviewHidden = false,
@@ -1339,6 +1350,11 @@ export default function ProfilePane({
       }
       review={(mcpMode ? mcpReview : assetReview) ?? null}
       scan={{ scannedAt: scannedAt ? scannedAt.getTime() : null, scanning: loading, onRescan: () => onRescan?.() }}
+      statuses={engineStatus?.engines ?? null}
+      checksOn={engineStatus?.checks_on}
+      onRefreshStatus={onRefreshEngineStatus}
+      statusRefreshing={engineStatusRefreshing}
+      onOpenSettings={onOpenSettingsFile}
     />
   );
 

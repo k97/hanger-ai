@@ -1120,7 +1120,7 @@ described in §9.
 **`RecentChanges`** (`RecentChanges.tsx`, props at `interface
 RecentChangesProps`) — `changes`, `onUndo`, `onRestore`. Every write Hanger
 made to an engine's configuration, with the servers and skills it keeps off,
-newest first (`get_recent_changes`, docs/ipc.md entry 28). Its sheet,
+newest first (`get_recent_changes`, docs/ipc.md entry 29). Its sheet,
 `RecentChangesSheet`, reads and writes through `useRecentChanges` and is the
 `selectedSidebarItem` value `recent`: no source list and no rail item, the
 link map's precedent, so `<main>` leads with both sheet corners (App's
@@ -1180,7 +1180,7 @@ the field focused, on its list, or Recent changes. Pinned by
 **`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
 ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,
 `onToggleEverythingElseOff`, `stale`, `onLoad`, `onCancel`. What loading a
-preset would change (`preview_profile`, docs/ipc.md entry 34), on a
+preset would change (`preview_profile`, docs/ipc.md entry 35), on a
 `bg-plane rounded-soft` ground at lane width under the preset's row: an h4
 "Load {name}", then "{change_count} will change" with a line per change,
 "{already_count} already set that way", and "{skipped_count} Hanger will
@@ -1853,6 +1853,20 @@ size at normal weight.
   its value). Phase 1 measures MCP alone, so that kind's bar fills its
   track and ends in the tick, and the other three are bare, reading "Not
   measured".
+- **The Status line** (T19, item 5 of the picked engine's section in
+  `docs/plans/2026-11-28-card-layout-round.md`), given `statuses`; `null`
+  draws nothing, since pending is not a finding. One closed row under the
+  kinds: a chevron and `statusLine`'s version with its update state. Opened
+  (the block's own state, closed on mount, keyed by engine so a new pick
+  closes it) it lists Version, Sign-in and Settings, and Refresh at the foot
+  with `onRefreshStatus`, disabled while `statusRefreshing`. An update shows
+  its command as code with a copy button; a settings file offers
+  `onOpenSettings(path)`. The rows are local functions, not components. An
+  engine row with an update carries a `bg-fill` dot after its name, outside
+  the truncated name, and the closed Status line carries the same dot beside
+  its text, both labelled "Update available" and drawn only when update
+  checks are on (`showsUpdate`: the backend still reports a cached
+  `update_available` with checks off). A repository draws none of it.
 - **A repository's figures** (Task 5 of
   `docs/plans/2026-11-27-repo-view-parity.md`, layout A). Given
   `engineCounts`, the first section is headed "By engine" with no caption

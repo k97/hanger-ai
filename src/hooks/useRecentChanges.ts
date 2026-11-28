@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { RecentChange, RecentChanges, RecentReply } from "../types/recentChanges";
 
 /**
- * The Recent changes list and its two writes (docs/ipc.md entries 28 to 30).
+ * The Recent changes list and its two writes (docs/ipc.md entries 29 to 31).
  *
  * Undo goes to whichever command holds the row's receipt: a file or key
  * write's `file:` id to `undo_recent_change`, a kept server's to

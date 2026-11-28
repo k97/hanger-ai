@@ -451,3 +451,51 @@ fn proposal_previews_never_carry_a_config_value() {
         }
     }
 }
+
+#[tokio::test]
+async fn engine_status_never_carries_an_email_or_key_fragment() {
+    use std::os::unix::fs::PermissionsExt;
+    use tauri_app_lib::engine_status::status::{gather, EngineStatusReply};
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fakes = [
+        ("claude", r#"case "$1" in auth) echo '{"loggedIn":true,"authMethod":"claude.ai","email":"someone@example.com","orgName":"Acme"}';; *) echo '2.1.332 (Claude Code)';; esac"#),
+        ("codex", r#"case "$1" in login) echo 'Logged in using an API key - sk-proj-***ABCD';; *) echo 'codex-cli 0.171.0';; esac"#),
+    ];
+    for (name, body) in fakes {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:/bin:/usr/bin", bin.display());
+    let engines = gather(t.path(), &path, std::time::Duration::from_secs(2), |_| None).await;
+    let json = serde_json::to_string(&EngineStatusReply { engines, checks_on: true }).unwrap();
+    assert!(json.contains("claude.ai") && json.contains("api_key"), "the fakes did not run: {json}");
+    for leak in ["someone@example.com", "Acme", "sk-proj", "ABCD"] {
+        assert!(!json.contains(leak), "{leak} leaked into {json}");
+    }
+}
+
+// Guards that no raw stream text reaches the serialised reply: nothing in
+// `EngineStatus` carries free text, so this fails if someone adds such a field
+// and fills it from stderr. It does not prove stderr is dropped after parsing.
+#[tokio::test]
+async fn engine_status_never_carries_stderr_text_beyond_the_state() {
+    use std::os::unix::fs::PermissionsExt;
+    use tauri_app_lib::engine_status::status::{gather, EngineStatusReply};
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let body = r#"case "$1" in login) echo 'Logged in using ChatGPT - someone@example.com Acme sk-proj-***ABCD' >&2;; *) echo 'codex-cli 0.172.0';; esac"#;
+    let p = bin.join("codex");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/bin:/usr/bin", bin.display());
+    let engines = gather(t.path(), &path, std::time::Duration::from_secs(2), |_| None).await;
+    let json = serde_json::to_string(&EngineStatusReply { engines, checks_on: true }).unwrap();
+    assert!(json.contains("chatgpt"), "the fake did not run: {json}");
+    for leak in ["someone@example.com", "Acme", "sk-proj", "ABCD"] {
+        assert!(!json.contains(leak), "{leak} leaked into {json}");
+    }
+}
