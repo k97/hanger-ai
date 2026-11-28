@@ -15,6 +15,7 @@ import { originRow, type OriginRowView } from "../utils/assetProvenance";
 import type { UnderlineTab } from "../components/UnderlineTabs";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
+import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import type { AllEnginesState } from "../utils/switchTargets";
@@ -383,3 +384,25 @@ export const SAMPLE_SEARCH_HITS: SearchHit[] = [
     rank: -1,
   },
 ];
+
+/** Find on GitHub's answer, the preview's text and an installed gh skill, for
+ *  the specimens: plain samples, gh is never called from the page. */
+export const SAMPLE_GH_HIT: GhSearchHit = {
+  name: "sample-skill",
+  repo: "sample-owner/sample-repo",
+  description: "A sample description of what the skill does, long enough to wrap onto a second line in the list.",
+  stars: 42,
+};
+export const SAMPLE_GH_SEARCH: GhSearch = {
+  hits: [SAMPLE_GH_HIT, { ...SAMPLE_GH_HIT, name: "sample-other", repo: "sample-owner/other-repo", stars: 1 }],
+  count: 2,
+};
+export const SAMPLE_GH_PREVIEW = "---\nname: sample-skill\ndescription: A sample skill.\n---\n\n# Sample\n";
+export const SAMPLE_GH_SKILL: GhSkill = {
+  name: "sample-skill",
+  path: "/sample/skills/sample-skill",
+  source_url: "https://github.com/sample-owner/sample-repo",
+  version: "v1.0.0",
+  pinned: false,
+  switch: null,
+};

@@ -44,7 +44,13 @@ export function SwitchNoticePill({
     <div data-testid="switch-notice" className={pillClass}>
       <span className="min-w-0 py-1">{notice.line}</span>
       {undoable && (
-        <button type="button" onClick={onUndo} disabled={notice.pending} className={undoClass}>
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={notice.pending}
+          title={notice.kind === "done" ? notice.undoTip : undefined}
+          className={undoClass}
+        >
           {undoLabel}
         </button>
       )}

@@ -100,6 +100,11 @@ import type { KeptSkills } from "./types/skillSwitch";
 import { paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, switchRequestFor, switchableNamed } from "./utils/switchTargets";
 import { useMcpSwitch } from "./hooks/useMcpSwitch";
+import { useGhSkills } from "./hooks/useGhSkills";
+import GhSkillFinder, { ghHitKey } from "./components/GhSkillFinder";
+import GhSkillPreview from "./components/GhSkillPreview";
+import GhSkillUpdate from "./components/GhSkillUpdate";
+import type { GhSearchHit } from "./types/vendorCli";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
@@ -1108,6 +1113,26 @@ export default function App() {
     onContext: recordContext,
   });
 
+  // `gh skill`: the store's gh-installed skills, search, preview, install,
+  // update and Undo. Every write rescans once through the same `onChanged`
+  // a switch uses, and the kept list follows an install's Undo.
+  const ghSkills = useGhSkills({
+    onChanged: () => {
+      triggerScan();
+      void refreshKeptSkills();
+    },
+    scannedAt: lastScanAt,
+  });
+  // One notice at a time: whichever wrote last replaces the other.
+  useEffect(() => {
+    if (ghSkills.notice) mcpSwitch.dismiss();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghSkills.notice]);
+  useEffect(() => {
+    if (mcpSwitch.notice) ghSkills.dismiss();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mcpSwitch.notice]);
+
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
   // declares an MCP server, then one whose servers Hanger is keeping off and
@@ -1172,6 +1197,9 @@ export default function App() {
   // `selectedAsset`. Resolved against the latest `keptOff`: once the server
   // is switched back on and the list no longer holds it, nothing is selected.
   const [selectedKeptKey, setSelectedKeptKey] = useState<string | null>(null);
+  // A skill found on GitHub, in the inspector: no inventory asset either, so
+  // it is a selection of its own, cleared wherever a kept one is.
+  const [selectedGhHit, setSelectedGhHit] = useState<GhSearchHit | null>(null);
   const selectedKept = selectedKeptKey
     ? keptOff?.servers.find((s) => s.key === selectedKeptKey) ?? null
     : null;
@@ -1360,6 +1388,7 @@ export default function App() {
   ) => {
     setSelectionOrigin(origin);
     setSelectedKeptKey(null);
+    setSelectedGhHit(null);
     // Tapping a row means "inspect this" — open the panel straight away
     // rather than requiring the toolbar toggle first.
     if (!inspectorOpen) {
@@ -1422,6 +1451,7 @@ export default function App() {
       setSelectedAsset(null);
       setSelectedBubble(null);
       setSelectedKeptKey(null);
+      setSelectedGhHit(null);
     }
     setSelectedSidebarItem(item);
   };
@@ -1444,7 +1474,21 @@ export default function App() {
   const selectKept = (key: string) => {
     setSelectedAsset(null);
     setSelectedBubble(null);
+    setSelectedGhHit(null);
     setSelectedKeptKey(key);
+    if (!inspectorOpen) {
+      setInspectorOpen(true);
+      invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
+    }
+  };
+
+  /** A result of Find on GitHub in the inspector: a selection like a kept
+   *  skill's, opening the inspector as a row tap does. */
+  const selectGhHit = (hit: GhSearchHit) => {
+    setSelectedAsset(null);
+    setSelectedBubble(null);
+    setSelectedKeptKey(null);
+    setSelectedGhHit(hit);
     if (!inspectorOpen) {
       setInspectorOpen(true);
       invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
@@ -1468,7 +1512,8 @@ export default function App() {
      window, the overview popover (Base UI's) in the bubble phase on
      document, and this one in the bubble phase on window, the last stop a
      key event makes. */
-  const inspectorHasSubject = selectedAsset !== null || selectedBubble !== null || selectedKeptKey !== null;
+  const inspectorHasSubject =
+    selectedAsset !== null || selectedBubble !== null || selectedKeptKey !== null || selectedGhHit !== null;
   useEffect(() => {
     const onRepo = selectedSidebarItem.startsWith("/") || selectedSidebarItem.startsWith("~");
     if (!(isGlobalItem(selectedSidebarItem) || onRepo) || !inspectorOpen || !inspectorHasSubject) return;
@@ -1479,6 +1524,7 @@ export default function App() {
       setSelectedAsset(null);
       setSelectedBubble(null);
       setSelectedKeptKey(null);
+      setSelectedGhHit(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1751,18 +1797,25 @@ export default function App() {
    * kind and place and offers nothing to open, copy, reveal or link. */
   /* A kept skill is a skill on Global with no folder in the store: the same,
    * with its own kind. */
+  // The listed gh skill whose folder is the selected store skill's, which is
+  // what earns the inspector an Update (or the line for why not).
+  const ghSkillOfSelected = selectedAsset
+    ? ghSkills.skills.find((s) => s.path === selectedAsset.path) ?? null
+    : null;
   const capAsset: InspectorCapAsset | null =
     selectedAsset && selectedAsset.category !== "Agents"
       ? { category: selectedAsset.category }
       : selectedKept
       ? { category: "Tools" }
-      : selectedKeptSkill
+      : selectedKeptSkill || selectedGhHit
       ? { category: "Skills" }
       : null;
   const capPlace = selectedAsset
     ? provenanceOf(selectedAsset, inventory).place
     : selectedKept || selectedKeptSkill
     ? "Global"
+    : selectedGhHit
+    ? "GitHub"
     : "";
 
   // The document AssetDetail actually read, once known — a skill's own path
@@ -2226,6 +2279,15 @@ export default function App() {
               keptSkills={keptSkills}
               onOpenKeptSkill={selectKept}
               selectedKeptSkillKey={selectedKeptSkill?.key ?? null}
+              ghFinder={
+                <GhSkillFinder
+                  status={ghSkills.status}
+                  failure={ghSkills.failure}
+                  search={ghSkills.search}
+                  selectedKey={selectedGhHit ? ghHitKey(selectedGhHit) : null}
+                  onPreview={selectGhHit}
+                />
+              }
               engineContexts={listedContexts}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
@@ -2513,6 +2575,26 @@ export default function App() {
                 onOpenEngine={openEngine}
                 keptServer={selectedKept}
                 keptSkill={selectedKeptSkill}
+                ghHit={selectedGhHit}
+                ghBody={
+                  selectedGhHit && (
+                    <GhSkillPreview
+                      hit={selectedGhHit}
+                      preview={ghSkills.preview}
+                      installing={ghSkills.busy}
+                      onInstall={() => void ghSkills.install(selectedGhHit.repo, selectedGhHit.name)}
+                    />
+                  )
+                }
+                skillUpdate={
+                  selectedAsset?.category === "Skills" && ghSkillOfSelected ? (
+                    <GhSkillUpdate
+                      skill={ghSkillOfSelected}
+                      pending={ghSkills.busy}
+                      onUpdate={() => void ghSkills.update(ghSkillOfSelected.name)}
+                    />
+                  ) : null
+                }
                 /* A store skill switched off from its header: its kept
                    panel takes the skill's place in the inspector. */
                 onSkillKept={selectKept}
@@ -2774,11 +2856,13 @@ export default function App() {
           child of the root, never inside <main>, which is `hidden` while the
           inspector is expanded. It positions itself (fixed, bottom centre). */}
       <SwitchNotice
-        notice={mcpSwitch.notice}
+        notice={ghSkills.notice ?? mcpSwitch.notice}
         onUndo={() => {
-          void mcpSwitch.undo().then(recordContext);
+          const g = ghSkills.notice;
+          if (!g) void mcpSwitch.undo().then(recordContext);
+          else if (g.kind === "done" && g.receiptId) void ghSkills.undo(g.receiptId);
         }}
-        onDismiss={mcpSwitch.dismiss}
+        onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
       />
     </div>
     </SelectionOriginContext.Provider>

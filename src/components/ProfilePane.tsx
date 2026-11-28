@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import {
@@ -172,6 +172,8 @@ interface ProfilePaneProps {
   onOpenKeptSkill?: (key: string) => void;
   /** The kept skill the inspector is showing, whose row reads as selected. */
   selectedKeptSkillKey?: string | null;
+  /** Find on GitHub, drawn at the head of the Skills group above its rows. */
+  ghFinder?: ReactNode;
   /** Each listed engine's context, from App's one copy
    *  (`get_engine_contexts`, primed on mount and refreshed once per scan). With
    *  `switcher`, it makes the MCP servers rows' engine tiles switches (T2 of
@@ -469,6 +471,7 @@ export default function ProfilePane({
   keptSkills = null,
   onOpenKeptSkill,
   selectedKeptSkillKey = null,
+  ghFinder = null,
   engines = null,
   selectedEngine = null,
   onSelectEngine,
@@ -1594,6 +1597,7 @@ export default function ProfilePane({
                   className="mt-2.5 first:mt-0"
                   trailing={viewControlOnSkills ? viewControl : undefined}
                 />
+                {ghFinder}
                 <div className="flex flex-col gap-px">
                   {sortedSkills.map((item, idx) =>
                     listRow(item, "skill", annotationFor(item), `skill-${item.path}-${idx}`, () =>

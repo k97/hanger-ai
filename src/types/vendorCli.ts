@@ -1,0 +1,70 @@
+import type { SkillSwitchInfo } from "./skillSwitch";
+
+/**
+ * The replies of the `gh skill` commands (docs/ipc.md entries 25-30), as
+ * `src-tauri/src/vendor_cli/{mod,gh_skill}.rs` serialises them, narrowed to
+ * what the producer emits: `get_gh_skills` only ever answers `ready` or
+ * `not_signed_in` or one of the two gh-missing states, and every failure
+ * arrives as a bare code string, never as text.
+ */
+
+export type GhStatus = "ready" | "not_installed" | "no_skill_command" | "not_signed_in";
+
+/** `VendorFailure::code()`: what a rejected command carries. */
+export type VendorFailureCode =
+  | "not_installed"
+  | "refused_value"
+  | "not_run"
+  | "cli_refused"
+  | "unparseable"
+  | "already_there"
+  | "not_undoable"
+  | "not_user_scope"
+  | "marketplace_in_use";
+
+export interface GhSkill {
+  name: string;
+  /** The skill's folder, which is how an inspector subject finds its row. */
+  path: string;
+  source_url: string | null;
+  version: string | null;
+  pinned: boolean;
+  switch: SkillSwitchInfo | null;
+}
+
+export interface GhSkills {
+  status: GhStatus;
+  skills: GhSkill[];
+  count: number;
+}
+
+export interface GhSearchHit {
+  name: string;
+  repo: string;
+  description: string;
+  stars: number;
+}
+
+export interface GhSearch {
+  hits: GhSearchHit[];
+  count: number;
+}
+
+export interface GhInstalled {
+  name: string;
+  path: string;
+  /** Set when Hanger cannot switch the skill, so the install has no Undo. */
+  read_only: SkillSwitchInfo["read_only"];
+  receipt_id: string | null;
+}
+
+export interface GhUpdated {
+  name: string;
+  changed: boolean;
+  previous_version: string | null;
+  receipt_id: string | null;
+}
+
+export interface UndoReply {
+  receipt_id: string | null;
+}
