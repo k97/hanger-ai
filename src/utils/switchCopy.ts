@@ -752,6 +752,6 @@ const APPLIES_LINES: Record<AppliesCode, (engine: string) => string> = {
 
 /** The applies line, or null for no code or one with no line. An own-key check, so `"toString"` is not a code. */
 export function appliesLine(code: string | null, engine: string): string | null {
-  if (code === null || !Object.hasOwn(APPLIES_LINES, code)) return null;
+  if (code === null || !Object.prototype.hasOwnProperty.call(APPLIES_LINES, code)) return null;
   return APPLIES_LINES[code as AppliesCode](engine);
 }
