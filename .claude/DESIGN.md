@@ -666,7 +666,9 @@ directory list, icons and favourites), and a stored `selected_sidebar_item` of
 after the link map for one day; it left
 the rail to become a tab in Global (D1 of
 `docs/plans/2026-11-25-ia-engines-into-global.md`), and a stored
-`selected_sidebar_item` of `engines` migrates on load to `global:Engines`.
+`selected_sidebar_item` of `engines` or `discovery` now lands on `profile` (My
+machine) and is written back as such (the cold-start mapping in `App.tsx`'s
+`initializeApp`).
 Fixed 56px column (`w-14`). Buttons are
 32×32 `rounded-soft`, neutral `bg-sidebar-sel` when current (`IconRail.tsx:21-24`).
 The hanger mark at the top is the home button — it fires `onSelectMachine`,

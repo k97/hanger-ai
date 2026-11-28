@@ -1007,7 +1007,7 @@ Takes back one vendor write by the `receipt_id` its reply carried. A gh install 
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
-- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key), `unparseable`. Any other code gets the generic line.
+- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key). `unparseable` is worded ahead for P5c's Gh and Claude arms; today's undo path does not return it. Any other code gets the generic line.
 
 ---
 

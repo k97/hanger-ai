@@ -653,6 +653,7 @@ Tasks 1 to 4, 6 and 7 are backend-only. No screenshot is evidence for them; thei
 
 ## Known limits
 
+- **Stale Discovery preference rows stay.** `discovery_favourites` and `discovery_confirm_open` remain in existing stores, unread; nothing writes to the store to remove them (round 50).
 - **Command receipts are never swept.** Task 3b leaves retention for later (`shortcut:` comment).
 - **Gh and Claude vendor rows have no Undo until P5c adds their arms; SkillSwitch rows do.** Without Undo a row shows the generic "This can't be undone now." tooltip.
 - **Recent changes doesn't cover deploys** (`transactional::write_transactional`'s `.hanger/backups`) or a Claude Code server switched back on, which leaves no entry. Gate N's copy says so.

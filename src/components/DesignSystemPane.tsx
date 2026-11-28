@@ -64,7 +64,6 @@ import {
   CodeBracketIcon,
   Cog6ToothIcon,
   ComputerDesktopIcon,
-  CpuChipIcon,
   Disc3Icon,
   DocumentIcon,
   EllipsisVerticalIcon,
@@ -74,7 +73,6 @@ import {
   FolderIcon,
   FolderSymlinkIcon,
   GaugeIcon,
-  GlobeAltIcon,
   LinkIcon,
   PanelRightIcon,
   RotateCcwIcon,
@@ -254,11 +252,6 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const swatchGridClass = "grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-6 gap-y-3";
-
-/** Holds the palette panel's own query state so typing in the specimen never
- *  touches the page's. Fixture hits never filter — the backend already
- *  ranked them — so the panel's row order and marks stay fixed regardless
- *  of what's typed. */
 
 /** Four sample groups, each with a few rows, in a short scrolling box so the
  *  ticks have somewhere to jump. The ids are the specimen's own: the page
@@ -453,8 +446,6 @@ const ICON_SIZE_BANDS = [12, 13, 14, 16, 20, 24];
 const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
   { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
-  { name: "GlobeAltIcon", Icon: GlobeAltIcon },
-  { name: "CpuChipIcon", Icon: CpuChipIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
   { name: "SwatchIcon", Icon: SwatchIcon },
