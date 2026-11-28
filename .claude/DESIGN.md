@@ -656,10 +656,12 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "discovery" | "review" | "design"`,
+"machine" | "linkmap" | "discovery" | "review" | "recent" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
-`onSelectDiscovery`, `onSelectReview`, `onSelectDesign?`,
-`onOpenSettings`. Engines had an entry after Discovery for one day; it left
+`onSelectDiscovery`, `onSelectReview`, `onSelectRecent`, `onSelectDesign?`,
+`onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
+the same group, with the clock mark (round 50, 2026-11-28): Needs review is
+what is wrong, Recent changes is what Hanger changed. Engines had an entry after Discovery for one day; it left
 the rail to become a tab in Global (D1 of
 `docs/plans/2026-11-25-ia-engines-into-global.md`), and a stored
 `selected_sidebar_item` of `engines` migrates on load to `global:Engines`.
@@ -1126,8 +1128,8 @@ RecentChangesProps`) — `changes`, `onUndo`, `onRestore`. Every write Hanger
 made to an engine's configuration, with the servers and skills it keeps off,
 newest first (`get_recent_changes`, docs/ipc.md entry 29). Its sheet,
 `RecentChangesSheet`, reads and writes through `useRecentChanges` and is the
-`selectedSidebarItem` value `recent`: no source list and no rail item, the
-link map's precedent, so `<main>` leads with both sheet corners (App's
+`selectedSidebarItem` value `recent`: no source list, the link map's
+precedent, with a rail item below Needs review, so `<main>` leads with both sheet corners (App's
 `noSourceList`), the crumb reads "My machine › Recent changes", and ⌘K's
 "Go to" group is the way in, before the first scan too (Gate L1, Option C,
 of `docs/plans/2026-11-28-slice4-recent-profiles-plan.md`; `goToActions`,

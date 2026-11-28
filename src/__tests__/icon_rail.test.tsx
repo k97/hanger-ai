@@ -123,6 +123,28 @@ describe("Icon rail", () => {
     unmount();
   });
 
+  it("Recent changes sits below Needs review, selects `recent`, and persists it", async () => {
+    const { unmount } = render(<App />);
+    const rail = await screen.findByTestId("icon-rail");
+    const labels = Array.from(rail.querySelectorAll("button")).map((b) => b.getAttribute("aria-label") ?? "");
+    const review = labels.findIndex((l) => l.startsWith("Needs review"));
+    expect(review).toBeGreaterThan(-1);
+    expect(labels[review + 1]).toBe("Recent changes");
+
+    const recent = within(rail).getByLabelText("Recent changes");
+    expect(recent.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(recent);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("set_preference", {
+        key: "selected_sidebar_item",
+        value: "recent",
+      });
+    });
+    expect(recent.getAttribute("aria-current")).toBe("true");
+    expect(within(rail).getByLabelText("My machine").getAttribute("aria-current")).toBeNull();
+    unmount();
+  });
+
   it("has no Engines entry: a stored Engines route is Global, which keeps its source list and inspector", async () => {
     // docs/plans/2026-11-25-ia-engines-into-global.md, D1, and the engine
     // lens that replaced the tab (docs/plans/2026-11-25-ia-global-by-engine.md).

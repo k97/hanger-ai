@@ -1259,8 +1259,8 @@ export default function App() {
       .slice(0, 8);
   };
 
-  // Recent changes and Presets have no rail item: ⌘K is their way in (Gate
-  // L1, Option C, and Gate L2 of
+  // Recent changes has a rail item (round 50, 2026-11-28); Presets has none.
+  // ⌘K reaches both (Gate L1, Option C, and Gate L2 of
   // docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the first
   // scan too, since both read Hanger's own files. Found when the label
   // begins with the query or each query word begins a label word.
@@ -2229,6 +2229,8 @@ export default function App() {
               ? "review"
               : selectedSidebarItem === "linkmap"
               ? "linkmap"
+              : selectedSidebarItem === "recent"
+              ? "recent"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2247,6 +2249,7 @@ export default function App() {
             handleSelectSidebarItem("review");
             invoke("set_preference", { key: "selected_sidebar_item", value: "review" }).catch(() => {});
           }}
+          onSelectRecent={() => openSheet("recent")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
