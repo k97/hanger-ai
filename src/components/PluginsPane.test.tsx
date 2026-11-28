@@ -87,6 +87,23 @@ describe("Plugins pane", () => {
     expect(invoke).toHaveBeenCalledWith("change_claude_plugin", { id: BASE.plugins[0].id, verb: "uninstall" });
   });
 
+  it("an opened confirm asks to be scrolled into view", async () => {
+    // happy-dom lays nothing out: this proves the request is made, and only a screenshot proves the result.
+    const spy = vi.fn();
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: spy });
+    try {
+      mount(BASE, { change_claude_plugin: changeOf(BASE) });
+      fireEvent.click(await screen.findByRole("button", { name: "Uninstall" }));
+      const box = screen.getByTestId("confirm");
+      expect(spy).toHaveBeenCalledWith({ block: "nearest" });
+      expect(spy.mock.contexts[0]).toBe(box);
+    } finally {
+      if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("never reaches for a blocking dialog", async () => {
     const confirm = vi.spyOn(window, "confirm");
     mount(BASE, { change_claude_plugin: changeOf(BASE) });

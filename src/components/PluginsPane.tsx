@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import SwitchNotice from "./SwitchNotice";
 import { captionClass, rowValueClass, sectionHeadClass } from "./typeRoles";
@@ -30,8 +30,11 @@ const fillBtn = `${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default
 
 /** An inline question under a row, with its two answers. Never a dialog. */
 function Confirm({ line, verb, busy, onYes, onNo }: { line: string; verb: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // It opens below the fold on a long list.
+  useEffect(() => box.current?.scrollIntoView({ block: "nearest" }), []);
   return (
-    <div data-testid="confirm" className="col-span-2 mt-2 flex flex-col gap-2 px-3 py-2.5 bg-plane rounded-soft">
+    <div ref={box} data-testid="confirm" className="col-span-2 mt-2 flex flex-col gap-2 px-3 py-2.5 bg-plane rounded-soft">
       <p className={cn(captionClass, "text-ink-2")}>{line}</p>
       <div className={miniSetClass}>
         <button type="button" disabled={busy} onClick={onYes} className={fillBtn}>
