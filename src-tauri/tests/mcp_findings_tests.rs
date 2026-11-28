@@ -139,3 +139,28 @@ fn a_url_password_is_found() {
     );
     assert!(!serde_json::to_string(&f).unwrap().contains(&pw));
 }
+
+fn url_findings(url: &str) -> Vec<ConfigFinding> {
+    secret_findings(launch_pairs(&[], Some(url)).iter().map(|(k, v)| (k.as_str(), v.as_str())))
+}
+
+#[test]
+fn a_url_placeholder_password_is_not_a_finding() {
+    for u in ["https://u:${TOKEN}@x.example/mcp", "https://u:changeme@x.example/mcp", "https://u:<password>@x.example/mcp"] {
+        assert!(url_findings(u).is_empty(), "{u}");
+    }
+}
+
+#[test]
+fn a_url_username_alone_is_not_a_secret() {
+    assert!(launch_pairs(&[], Some("https://git@x.example/mcp")).is_empty());
+    assert!(url_findings("https://git@x.example/mcp").is_empty());
+}
+
+#[test]
+fn a_url_password_matching_a_value_pattern_is_named_by_it() {
+    let u = format!("https://u:{}@x.example/mcp", rep("ghp_", "a", 36));
+    let f = url_findings(&u);
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0].pattern, "github-personal-access-token");
+}

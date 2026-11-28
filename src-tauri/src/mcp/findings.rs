@@ -76,6 +76,8 @@ fn is_placeholder(value: &str) -> bool {
 pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<ConfigFinding> {
     let mut out = Vec::new();
     for (key, value) in pairs {
+        // A URL's username is not a secret: judge only the part after the first `:`.
+        let value = if key == "userinfo" { value.split_once(':').map_or(value, |(_, pw)| pw) } else { value };
         let mut names: Vec<&str> = VALUE_PATTERNS.iter().filter(|(_, r)| r.is_match(value)).map(|(n, _)| *n).collect();
         if names.is_empty() && SENSITIVE_KEY.is_match(key) && !is_placeholder(value) {
             names.push("sensitive-key-value");
@@ -106,9 +108,22 @@ pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>
     }
     if let Some(u) = url.and_then(|u| reqwest::Url::parse(u).ok()) {
         out.extend(u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())));
-        if !u.username().is_empty() || u.password().is_some() {
-            out.push(("userinfo".into(), format!("{}:{}", u.username(), u.password().unwrap_or(""))));
+        if let Some(pw) = u.password().filter(|p| !p.is_empty()) {
+            out.push(("userinfo".into(), format!("{}:{}", unescape(u.username()), unescape(pw))));
         }
     }
     out
+}
+
+/// `Url` keeps userinfo percent-encoded (`${X}` becomes `%7BX%7D`), which would hide a placeholder.
+fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
