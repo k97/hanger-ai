@@ -8,6 +8,13 @@ use std::time::Duration;
 use tauri_app_lib::vendor_cli::claude_plugin::{plugins, plugins_with};
 use tauri_app_lib::vendor_cli::{Cli, VendorFailure};
 
+static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Held by every test: `plugins` reads `CLAUDE_CONFIG_DIR`, and one test sets it.
+fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+    ENV.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vendor_cli/claude").join(name)
 }
@@ -39,6 +46,7 @@ fn standard(dir: &Path) -> Cli {
 
 #[tokio::test]
 async fn plugins_parse_the_captured_fixture() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let got = plugins(&standard(tmp.path()), &home(tmp.path())).await.unwrap();
     assert!(got.installed);
@@ -50,6 +58,7 @@ async fn plugins_parse_the_captured_fixture() {
 
 #[tokio::test]
 async fn builtin_plugins_are_left_out() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let got = plugins(&standard(tmp.path()), &home(tmp.path())).await.unwrap();
     assert!(got.plugins.iter().all(|p| !p.id.ends_with("@builtin")));
@@ -57,6 +66,7 @@ async fn builtin_plugins_are_left_out() {
 
 #[tokio::test]
 async fn project_scope_rows_are_dropped() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let list = tmp.path().join("list.json");
     std::fs::write(&list, r#"[{"id":"a@m","version":"1","scope":"project","enabled":true},{"id":"b@m","version":"1","scope":"user","enabled":false}]"#).unwrap();
@@ -67,6 +77,7 @@ async fn project_scope_rows_are_dropped() {
 
 #[tokio::test]
 async fn needs_setup_follows_has_user_config() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let list = tmp.path().join("list.json");
     std::fs::write(&list, r#"[{"id":"a@m","version":"1","scope":"user","enabled":true,"hasUserConfig":true},{"id":"b@m","version":"1","scope":"user","enabled":true}]"#).unwrap();
@@ -76,6 +87,7 @@ async fn needs_setup_follows_has_user_config() {
 
 #[tokio::test]
 async fn hooks_file_is_set_only_when_it_exists() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let cli = standard(tmp.path());
     let install = home(tmp.path()).join(".claude/plugins/cache/claude-plugins-official/explanatory-output-style/1.0.1");
@@ -89,17 +101,27 @@ async fn hooks_file_is_set_only_when_it_exists() {
 
 #[tokio::test]
 async fn cache_dir_is_set_only_when_it_exists() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let cli = standard(tmp.path());
-    assert_eq!(plugins(&cli, &home(tmp.path())).await.unwrap().cache_dir, None);
-    let cache = tauri_app_lib::agents::engine_base(&home(tmp.path()), ".claude").join("plugins/cache");
-    std::fs::create_dir_all(cache.parent().unwrap()).ok();
-    std::fs::create_dir_all(&cache).unwrap();
-    assert_eq!(plugins(&cli, &home(tmp.path())).await.unwrap().cache_dir.as_deref(), Some(cache.to_str().unwrap()));
+    let config = tmp.path().join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let before = std::env::var_os("CLAUDE_CONFIG_DIR");
+    std::env::set_var("CLAUDE_CONFIG_DIR", &config);
+    let none = plugins(&cli, &home(tmp.path())).await.unwrap().cache_dir;
+    std::fs::create_dir_all(config.join("plugins/cache")).unwrap();
+    let some = plugins(&cli, &home(tmp.path())).await.unwrap().cache_dir;
+    match before {
+        Some(v) => std::env::set_var("CLAUDE_CONFIG_DIR", v),
+        None => std::env::remove_var("CLAUDE_CONFIG_DIR"),
+    }
+    assert_eq!(none, None);
+    assert_eq!(some.as_deref(), Some(config.join("plugins/cache").to_str().unwrap()));
 }
 
 #[tokio::test]
 async fn marketplaces_parse_the_captured_fixture() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let got = plugins(&standard(tmp.path()), &home(tmp.path())).await.unwrap();
     assert_eq!(got.marketplace_count, 1);
@@ -109,6 +131,7 @@ async fn marketplaces_parse_the_captured_fixture() {
 
 #[tokio::test]
 async fn an_empty_marketplace_list_is_empty() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let cli = fake(tmp.path(), &fixture("plugin-list.json"), &fixture("marketplace-list-empty.json"), 0);
     let got = plugins(&cli, &home(tmp.path())).await.unwrap();
@@ -117,6 +140,7 @@ async fn an_empty_marketplace_list_is_empty() {
 
 #[tokio::test]
 async fn no_program_is_not_installed() {
+    let _env = env_lock();
     let claude = Cli { program: None, path_env: String::new() };
     let got = plugins(&claude, Path::new("/nonexistent")).await.unwrap();
     assert!(!got.installed);
@@ -125,6 +149,7 @@ async fn no_program_is_not_installed() {
 
 #[tokio::test]
 async fn a_failing_list_is_an_error_not_an_empty_list() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let cli = fake(tmp.path(), &fixture("plugin-list.json"), &fixture("marketplace-list.json"), 1);
     assert_eq!(plugins_with(&cli, &home(tmp.path()), Duration::from_secs(5)).await, Err(VendorFailure::CliRefused));
@@ -132,6 +157,7 @@ async fn a_failing_list_is_an_error_not_an_empty_list() {
 
 #[tokio::test]
 async fn unreadable_output_is_unparseable() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let junk = tmp.path().join("junk.json");
     std::fs::write(&junk, "not json").unwrap();
@@ -141,6 +167,7 @@ async fn unreadable_output_is_unparseable() {
 
 #[tokio::test]
 async fn an_unknown_field_does_not_cross() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let list = tmp.path().join("list.json");
     std::fs::write(&list, r#"[{"id":"a@m","version":"1","scope":"user","enabled":true,"secret":"x"}]"#).unwrap();
@@ -152,6 +179,7 @@ async fn an_unknown_field_does_not_cross() {
 
 #[tokio::test]
 async fn a_marketplace_source_names_where_it_lives() {
+    let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let cli = fake(tmp.path(), &fixture("plugin-list.json"), &fixture("marketplace-list-shapes.json"), 0);
     let got = plugins(&cli, &home(tmp.path())).await.unwrap();
