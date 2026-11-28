@@ -29,13 +29,16 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+// Engines whose machine context says a Project row exists for them.
+let inProject: string[] = [];
+
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
   engine_key: engine_id.replace(/-/g, "_"),
   engine_name,
   applies: null,
   switches_by_name: false,
-  can_add_servers: false,
+  can_add_servers: false, can_add_servers_in_project: inProject.includes(engine_id),
   items: [],
   on_count: 0,
   off_count: 0,
@@ -88,6 +91,7 @@ const REPO_TOOL = {
 
 beforeEach(() => {
   cleanup();
+  inProject = [];
   eventListeners = {};
   mockPreferences = {
     onboarding_complete: "true",
@@ -128,7 +132,8 @@ describe("the Add server action", () => {
     expect(within(pane).queryByText("Save in")).toBeNull();
   });
 
-  it("from a repository's view, the same form carries Save in and its own refusals", async () => {
+  it("from a repository's view, the same form carries Save in and offers an engine that has a Project row", async () => {
+    inProject = ["codex"];
     mockPreferences.selected_sidebar_item = "/Users/demo/repo";
     render(<App />);
     await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
@@ -148,9 +153,9 @@ describe("the Add server action", () => {
     expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
     expect((within(pane).getByRole("radio", { name: "Your user settings" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
-    // No Project row yet: every engine is refused at repository scope.
+    // Codex's Project row exists; the others have none. The repository holds no server of any engine.
     for (const id of IDS) {
-      expect((within(pane).getByRole("radio", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(true);
+      expect((within(pane).getByRole("radio", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(id !== "codex");
     }
   });
 

@@ -67,7 +67,7 @@ const claude = (betaState: "on" | "off"): EngineContext => ({
   engine_key: "claude_code",
   engine_name: "Claude Code",
   applies: null,
-  switches_by_name: false, can_add_servers: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [
     item({ state: betaState }),
     item({ key: ALPHA_KEY, name: "alpha", tier: "project", config_path: `${ROOT}/.mcp.json` }),
@@ -86,7 +86,7 @@ const codex: EngineContext = {
   engine_key: "codex",
   engine_name: "Codex",
   applies: null,
-  switches_by_name: false, can_add_servers: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [
     item({
       key: "/home/user/.codex/config.toml:gamma",

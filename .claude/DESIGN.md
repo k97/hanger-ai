@@ -1555,9 +1555,10 @@ button, in its MCP servers head and in its MCP servers category empty state,
 which hands App the repository path and its engine contexts) the form adds a
 **Save in** field above "Add to": radios "Your user settings" (the default,
 today's behaviour, no `project` sent) and "This repository". With the second,
-"Add to" lists the same engines refused unless that repository's context says
-`can_add_servers` (a `Project` row in `ENTRY_WRITES`; none yet, so all four
-read refused, Claude Code always), and submit sends `project`. A `read_only`
+"Add to" lists the same engines, built live from App's machine contexts and
+refused unless the engine's `can_add_servers_in_project` is true (a `Project`
+row in `ENTRY_WRITES`, whatever the repository holds), so refusal follows each
+engine's Project row (Claude Code has none), and submit sends `project`. A `read_only`
 refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save
 in. Gap against the naming line: the option is not switched off beforehand
 for a tracked file (no per-engine flag exists); only the refusal says so. Not yet seen in the running app: the 384px

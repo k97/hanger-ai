@@ -72,7 +72,7 @@ const CONTEXT: EngineContext = {
   engine_key: "claude_code",
   engine_name: "Engine K",
   applies: null,
-  switches_by_name: false, can_add_servers: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [],
   on_count: 1,
   off_count: 0,

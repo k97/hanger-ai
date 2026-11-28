@@ -61,7 +61,7 @@ const codex = (items: ContextItem[]): EngineContext => ({
   engine_name: "Codex",
   applies: null,
   switches_by_name: false,
-  can_add_servers: true,
+  can_add_servers: true, can_add_servers_in_project: false,
   items,
   on_count: items.length,
   off_count: 0,
@@ -94,7 +94,7 @@ function Harness({
   canAdd?: boolean;
 }) {
   const switcher = useMcpSwitch({ onChanged: () => {} });
-  const [held, setHeld] = useState([{ ...codex([item({})]), can_add_servers: canAdd }]);
+  const [held, setHeld] = useState([{ ...codex([item({})]), can_add_servers: canAdd , can_add_servers_in_project: false}]);
   return (
     <>
       <Flyout

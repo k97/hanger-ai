@@ -93,6 +93,8 @@ export interface EngineContext {
    * `ENTRY_WRITES` row exists for it. Read it; compare no engine id.
    */
   can_add_servers: boolean;
+  /** Whether a Project row lets Hanger add to this engine's own file in a repository: engine-level, whatever the repository holds. */
+  can_add_servers_in_project: boolean;
   items: ContextItem[];
   /** Items that are on. `on_count + off_count` is the number of items. */
   on_count: number;

@@ -78,7 +78,7 @@ import type { LinkGraph } from "./utils/linkMapLayout";
 import SidebarScanModal from "./components/SidebarScanModal";
 import Flyout from "./components/Flyout";
 import AddServerPane from "./components/AddServerPane";
-import type { AddEngine, AddRepository } from "./components/AddServerForm";
+import type { AddEngine } from "./components/AddServerForm";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
 import { SelectionOriginContext, type SelectionOrigin } from "./components/selectionOrigin";
@@ -1145,7 +1145,7 @@ export default function App() {
   // column's place until a row is picked, the screen changes or it is
   // cancelled. The first-cut engines, in the order the form lists them
   // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
-  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: AddRepository } | null>(null);
+  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
   const addEngines: AddEngine[] = ADD_ENGINE_IDS.flatMap((id) => {
     const ctx = engineContexts?.find((c) => c.engine_id === id);
     return ctx
@@ -1159,6 +1159,14 @@ export default function App() {
         ]
       : [];
   });
+
+  // "This repository" offers the engines the Global form lists, each refused
+  // unless the machine's context says a Project row exists
+  // (`can_add_servers_in_project`), read live so a rescan updates an open form.
+  const addEnginesInRepository: AddEngine[] = addEngines.map((e) => ({
+    ...e,
+    refused: engineContexts?.find((c) => c.engine_id === e.id)?.can_add_servers_in_project ? undefined : "no_entry_write",
+  }));
 
   // App's switch state; the repository view runs its own for "Turn off
   // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
@@ -1554,13 +1562,9 @@ export default function App() {
     revealInspector();
   };
 
-  /** From a repository's view: the same form, with "Save in". A repository's engine is refused unless its own context says Hanger can add there. */
-  const openAddPaneIn = (path: string, contexts: EngineContext[] | null) => {
-    const engines = addEngines.map((e) => ({
-      ...e,
-      refused: contexts?.find((c) => c.engine_id === e.id)?.can_add_servers ? undefined : "no_entry_write",
-    }));
-    setAddPane({ repository: { path, engines } });
+  /** From a repository's view: the same form, with "Save in". */
+  const openAddPaneIn = (path: string) => {
+    setAddPane({ repository: { path } });
     revealInspector();
   };
 
@@ -2647,7 +2651,7 @@ export default function App() {
               <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 <AddServerPane
                   engines={addEngines}
-                  repository={addPane.repository}
+                  repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
                   copyFrom={addPane.copyFrom}
                   onAdded={(reply, engine, server, project) => {
                     mcpSwitch.announceEntry({

@@ -94,7 +94,7 @@ const contextOf = (engineId: string, items: ContextItem[]): EngineContext => ({
   engine_key: engineId.replace(/-/g, "_"),
   engine_name: NAMES[engineId] ?? engineId,
   applies: null,
-  switches_by_name: false, can_add_servers: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items,
   on_count: 0,
   off_count: 0,

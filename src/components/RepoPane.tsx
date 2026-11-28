@@ -82,8 +82,8 @@ interface RepoPaneProps {
   onRefresh: () => void;
   onSelectAsset: (asset: { id?: string; name: string; category: "Skills" | "Agents" | "Tools" | "Rules" | "Subagents"; path: string }) => void;
   onLinkFromProfile: (repoPath: string) => void;
-  /** Opens the Add server column on this repository, with its engine contexts (`null` until they are read). */
-  onAddServer?: (repoPath: string, contexts: EngineContext[] | null) => void;
+  /** Opens the Add server column on this repository. */
+  onAddServer?: (repoPath: string) => void;
   /** Every linked root, used to subtract candidates that are already linked. */
   linkedRepos?: string[];
   onPromoteCandidates?: (candidates: string[]) => void;
@@ -170,7 +170,7 @@ export default function RepoPane({
   );
   const hereSwitch = useMcpSwitch({ onChanged: onRefresh });
   const addServerButton = onAddServer && (
-    <button type="button" className={miniBtnClass} onClick={() => onAddServer(repoPath, projectContexts)}>
+    <button type="button" className={miniBtnClass} onClick={() => onAddServer(repoPath)}>
       <PlusIcon size={12} aria-hidden="true" />
       Add server
     </button>

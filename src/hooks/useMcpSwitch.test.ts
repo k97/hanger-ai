@@ -19,7 +19,7 @@ const CONTEXT: EngineContext = {
   engine_key: "codex",
   engine_name: "Codex",
   applies: null,
-  switches_by_name: false, can_add_servers: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [
     {
       key: "/Users/demo/.codex/config.toml:alpha",

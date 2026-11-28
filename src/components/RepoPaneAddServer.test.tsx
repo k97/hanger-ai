@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import RepoPane from "./RepoPane";
 import type { Inventory, CategoryCounts } from "../App";
 import type { EngineContext } from "../types/engineContext";
 
-/** The repository view's Add server action (Task 17b): it hands App the repository and its engine contexts. */
+/** The repository view's Add server action (Task 17b): it hands App the repository. */
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => invoke(cmd, args) }));
@@ -37,7 +37,7 @@ const codex: EngineContext = {
   engine_name: "Codex",
   applies: null,
   switches_by_name: false,
-  can_add_servers: true,
+  can_add_servers: true, can_add_servers_in_project: false,
   items: [],
   on_count: 0,
   off_count: 0,
@@ -64,15 +64,11 @@ function renderPane(over: Partial<React.ComponentProps<typeof RepoPane>> = {}) {
 }
 
 describe("Add server on a repository's MCP servers list", () => {
-  it("sends the repository and its contexts to the caller", async () => {
+  it("sends the repository to the caller", async () => {
     const onAddServer = vi.fn();
     renderPane({ onAddServer });
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_engine_contexts", { project: ROOT }));
-    // Contexts land after the click's first render; wait until they are the ones handed over.
-    await waitFor(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Add server" }));
-      expect(onAddServer).toHaveBeenLastCalledWith(ROOT, [codex]);
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    expect(onAddServer).toHaveBeenCalledWith(ROOT);
   });
 
   it("draws no action without a handler", async () => {

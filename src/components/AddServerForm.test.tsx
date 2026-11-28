@@ -240,6 +240,15 @@ describe("AddServerForm", () => {
       expect(onAdded.mock.calls[0][3]).toBe("/work/repo");
     });
 
+    it("reads the repository's engines live: a context update enables a refused choice", () => {
+      const { rerender } = render(<AddServerForm engines={ENGINES} repository={REPO} onAdded={vi.fn()} onCancel={vi.fn()} />);
+      fireEvent.click(screen.getByRole("radio", { name: "This repository" }));
+      expect(screen.getByRole("radio", { name: "Gemini CLI" })).toHaveProperty("disabled", true);
+      const updated = REPO.engines.map((e) => (e.id === "gemini-cli" ? { ...e, refused: undefined } : e));
+      rerender(<AddServerForm engines={ENGINES} repository={{ ...REPO, engines: updated }} onAdded={vi.fn()} onCancel={vi.fn()} />);
+      expect(screen.getByRole("radio", { name: "Gemini CLI" })).toHaveProperty("disabled", false);
+    });
+
     it("a read_only refusal at repository scope says git tracks the file", async () => {
       addResult = "read_only";
       renderForm({ repository: REPO });

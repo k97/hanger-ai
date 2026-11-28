@@ -209,7 +209,7 @@ const SAMPLE_ENGINE_CONTEXT: EngineContext = {
   engine_key: "claude_code",
   engine_name: "Claude Code",
   applies: null,
-  switches_by_name: false, can_add_servers: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [],
   on_count: 6,
   off_count: 1,
