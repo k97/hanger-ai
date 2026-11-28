@@ -1149,3 +1149,17 @@ main at `8ea0236`; P5 didn't introduce it.
 
 **Done when:** a kinds row fits 264px (shrink a fixed column or the gap) and
 a screenshot shows its values aligned with the engine rows' values.
+
+## T35 — The overview card's headline counts MCP servers only
+
+Karthik, round 49 Q2 (2026-11-28). On Claude Code's card the headline
+("≈ 9,013 tokens every session") is the MCP servers alone, while the Skills
+row under it (≈ 7.5k, from P5b) is also loaded every session. The headline
+should hold everything Hanger measures: MCP servers plus skills, summed in
+Rust (`invariants.md`: counts come from the backend), with the Skills part
+marked as an estimate. A follow-up after wave 1, so P5's merge stays as
+reviewed.
+
+**Done when:** the headline is a backend-summed figure including the skills
+estimate, an engine with no skills figure keeps its MCP-only headline, and a
+screenshot shows both.
