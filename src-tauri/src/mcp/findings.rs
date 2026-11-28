@@ -3,7 +3,7 @@
 //!
 //! `secret_findings` takes `(key, value)` pairs; `launch_pairs` makes them
 //! from args and a URL (`--flag value`, `--flag=value`, query pairs, URL
-//! userinfo as `("userinfo", "user:pass")`). A `ConfigFinding` has no field
+//! the URL password as `("userinfo", password)`). A `ConfigFinding` has no field
 //! that could hold a value.
 //!
 //! Ported from mcpick's `src/utils/secrets.ts` at commit 225b5a2: the eight
@@ -51,7 +51,7 @@ static VALUE_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     .collect()
 });
 
-// `userinfo` is the key `launch_pairs` gives a URL's `user:pass`; it is sensitive by name.
+// `userinfo` is the key `launch_pairs` gives a URL's password (never its username); sensitive by name.
 static SENSITIVE_KEY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(TOKEN|SECRET|PASSWORD|API[-_]?KEY|^userinfo$)").expect("static pattern"));
 
@@ -76,8 +76,6 @@ fn is_placeholder(value: &str) -> bool {
 pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<ConfigFinding> {
     let mut out = Vec::new();
     for (key, value) in pairs {
-        // A URL's username is not a secret: judge only the part after the first `:`.
-        let value = if key == "userinfo" { value.split_once(':').map_or(value, |(_, pw)| pw) } else { value };
         let mut names: Vec<&str> = VALUE_PATTERNS.iter().filter(|(_, r)| r.is_match(value)).map(|(n, _)| *n).collect();
         if names.is_empty() && SENSITIVE_KEY.is_match(key) && !is_placeholder(value) {
             names.push("sensitive-key-value");
@@ -109,7 +107,7 @@ pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>
     if let Some(u) = url.and_then(|u| reqwest::Url::parse(u).ok()) {
         out.extend(u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())));
         if let Some(pw) = u.password().filter(|p| !p.is_empty()) {
-            out.push(("userinfo".into(), format!("{}:{}", unescape(u.username()), unescape(pw))));
+            out.push(("userinfo".into(), unescape(pw)));
         }
     }
     out

@@ -110,7 +110,7 @@ fn launch_pairs_reads_flags_and_query() {
         .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     assert_eq!(p, want);
     let p = launch_pairs(&[], Some("https://u:p@x.example/mcp"));
-    assert_eq!(p, vec![("userinfo".to_string(), "u:p".to_string())]);
+    assert_eq!(p, vec![("userinfo".to_string(), "p".to_string())]);
     assert!(launch_pairs(&[], Some("not a url")).is_empty());
 }
 

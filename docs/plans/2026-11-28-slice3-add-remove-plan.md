@@ -86,7 +86,7 @@ pub enum Check { PlaintextSecret, UnpinnedPackage }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigFinding { pub check: Check, pub key: String, pub pattern: String }
 pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<ConfigFinding>;
-pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>; // `--flag value`, `--flag=value`, url query, and url userinfo as ("userinfo", "<user:pass>")
+pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>; // `--flag value`, `--flag=value`, url query, and url userinfo as ("userinfo", "<password>")
 pub fn unpinned_finding(command: &str, args: &[String]) -> Option<ConfigFinding>;
 pub fn is_exact_version(v: &str) -> bool;   // ^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$
 ```
@@ -232,7 +232,7 @@ Each task that adds a test file regenerates the README `tests` region (`~/.bun/b
 **Interfaces:** Produces `Check`, `ConfigFinding`, `secret_findings` and `launch_pairs`.
 
 - [ ] **Step 1: Write the failing tests.** These port mcpick's `src/utils/secrets.ts` (26 cases in `secrets.test.ts`, commit `225b5a2`): the 8 value patterns by their mcpick names, the key-name rule `(TOKEN|SECRET|PASSWORD|API[-_]?KEY)` giving `sensitive-key-value` only when no value pattern matched, and the placeholder skips (`${…}`, `<…>`, `x+`, `changeme`/`placeholder`/…/`none`, `your…`, shorter than 4). Every token is built at runtime. Plus:
-  - `launch_pairs_reads_flags_and_query`: `["--api-key","v1","--token=v2","pos"]` with URL `https://x.example/mcp?api_key=v3&region=eu` gives `[("--api-key","v1"),("--token","v2"),("api_key","v3"),("region","eu")]`. With `https://u:p@x.example/mcp` it adds `("userinfo","u:p")`.
+  - `launch_pairs_reads_flags_and_query`: `["--api-key","v1","--token=v2","pos"]` with URL `https://x.example/mcp?api_key=v3&region=eu` gives `[("--api-key","v1"),("--token","v2"),("api_key","v3"),("region","eu")]`. With `https://u:p@x.example/mcp` it adds `("userinfo","p")`.
   - `a_finding_never_holds_the_value`: the serialised `ConfigFinding` has exactly the keys `check`, `key` and `pattern`, and its JSON does not contain the token.
   - `from_entry` gains the cases: args `["--key", <ghp_ token>]` give `SecretInEntry`, and so does a `url` whose query holds one.
 - [ ] **Step 2: Run** `cargo test --test mcp_findings_tests`. Expected: FAIL, unresolved import `mcp::findings`.
