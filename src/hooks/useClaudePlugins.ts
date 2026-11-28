@@ -5,11 +5,13 @@ import type { PluginChange, PluginVerb, Plugins } from "../types/plugins";
 import type { UndoReply } from "../types/vendorCli";
 import { vendorFailureLine } from "../utils/switchCopy";
 import {
+  PLUGIN_ALREADY_INSTALLED_LINE,
   PLUGIN_UNDONE_LINE,
   marketplaceAddedLine,
   marketplaceRemovedLine,
   pluginDoneLine,
   pluginFailureLine,
+  pluginUpToDateLine,
   splitPluginId,
 } from "../utils/pluginCopy";
 
@@ -97,8 +99,13 @@ export function useClaudePlugins({ onChanged }: { onChanged: () => void }): Clau
   const change = useCallback(
     (id: string, verb: PluginVerb) =>
       write(
-        async () => landed(await invoke<PluginChange>("change_claude_plugin", { id, verb }), pluginDoneLine(verb, splitPluginId(id).name)),
-        pluginFailureLine
+        async () => {
+          const reply = await invoke<PluginChange>("change_claude_plugin", { id, verb });
+          const name = splitPluginId(id).name;
+          landed(reply, verb === "update" && !reply.changed ? pluginUpToDateLine(name) : pluginDoneLine(verb, name));
+        },
+        // `already_there` on an install is the plugin, not a marketplace.
+        (code) => (verb === "install" && code === "already_there" ? PLUGIN_ALREADY_INSTALLED_LINE : pluginFailureLine(code))
       ),
     [write]
   );
@@ -131,7 +138,7 @@ export function useClaudePlugins({ onChanged }: { onChanged: () => void }): Clau
           setNotice({ kind: "done", line: PLUGIN_UNDONE_LINE, receiptEngineId: CLAUDE, receiptId: null, undoable: false, pending: false });
           onChangedRef.current();
         },
-        (code) => vendorFailureLine(typeof code === "string" ? code : "")
+        (code) => vendorFailureLine(typeof code === "string" ? code : "", true)
       ),
     [write, read]
   );

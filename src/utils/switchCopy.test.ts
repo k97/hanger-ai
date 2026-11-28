@@ -437,6 +437,10 @@ describe("a vendor row says its verb (naming round, P5 addendum 4)", () => {
   const tail = "with Claude Code's own command";
   const plugin = "code-simplifier@claude-plugins-official";
 
+  it("a verb that is an Object.prototype name gets the verbless line", () => {
+    expect(recentChangeLine(row("constructor", "x"))).toBe(`Changed x ${tail}`);
+  });
+
   it("each ruled verb has its line, and a plugin drops its marketplace", () => {
     const cases: [string, string, string][] = [
       ["install", plugin, `Installed code-simplifier ${tail}`],

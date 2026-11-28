@@ -102,7 +102,7 @@ function Row({
         change.source === "kept_skill"
           ? skillFailureLine(code, names.server)
           : change.source === "vendor_cli"
-            ? vendorFailureLine(code)
+            ? vendorFailureLine(code, change.engine_id === "claude-code")
             : failureLine(code, names)
     );
   const restore = () => {

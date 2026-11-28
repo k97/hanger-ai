@@ -6,6 +6,7 @@
  * being its repo, URL or path.
  */
 import list from "../../src-tauri/tests/fixtures/vendor_cli/claude/plugin-list.json";
+import update from "../../src-tauri/tests/fixtures/vendor_cli/claude/update.json";
 import market from "../../src-tauri/tests/fixtures/vendor_cli/claude/marketplace-list.json";
 import type { Marketplace, Plugin, PluginChange, Plugins } from "../types/plugins";
 
@@ -50,6 +51,11 @@ export const NOT_INSTALLED: Plugins = { installed: false, plugins: [], count: 0,
 export const changeOf = (plugins: Plugins, over: Partial<PluginChange> = {}): PluginChange => ({
   receipt_id: "cmd:r1",
   undoable: true,
+  changed: true,
   plugins,
   ...over,
 });
+
+/** What `change_claude_plugin` answers when the CLI's own reply says `up_to_date` (update.json): no receipt, nothing changed. */
+export const upToDateOf = (plugins: Plugins): PluginChange =>
+  changeOf(plugins, { receipt_id: null, undoable: false, changed: update.updateOutcome !== "up_to_date" });

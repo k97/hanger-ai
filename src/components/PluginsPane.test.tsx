@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PluginsSheet, { PluginsList } from "./PluginsPane";
-import { NEEDS_SETUP_PLUGIN, NOT_INSTALLED, changeOf, pluginsFromCaptures } from "../__tests__/pluginFixtures";
+import { NEEDS_SETUP_PLUGIN, NOT_INSTALLED, changeOf, pluginsFromCaptures, upToDateOf } from "../__tests__/pluginFixtures";
 import type { Plugins } from "../types/plugins";
 
 const invoke = vi.fn();
@@ -118,6 +118,30 @@ describe("Plugins pane", () => {
     fireEvent.click(within(screen.getByTestId("confirm")).getByRole("button", { name: "Update" }));
     await screen.findByText("Updated explanatory-output-style. This update can't be undone.");
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("an update that found nothing newer says it is up to date, with no Undo", async () => {
+    mount(BASE, { change_claude_plugin: upToDateOf(BASE) });
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    fireEvent.click(within(screen.getByTestId("confirm")).getByRole("button", { name: "Update" }));
+    await screen.findByText("explanatory-output-style is already up to date.");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("an install that is already_there says the plugin is installed", async () => {
+    mount(BASE, { change_claude_plugin: new Error("already_there") });
+    fireEvent.change(await screen.findByPlaceholderText("plugin@marketplace"), { target: { value: "frontend-design@claude-plugins-official" } });
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByText("That plugin is already installed.")).toBeTruthy();
+    expect(screen.queryByText("That marketplace is already added.")).toBeNull();
+  });
+
+  it("an Undo that times out shows the pane's not_run line, not 'Nothing was changed'", async () => {
+    mount(BASE, { change_claude_plugin: changeOf(BASE), undo_vendor_change: new Error("not_run") });
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Claude Code didn't finish in time. Check the plugin list before you try again.")).toBeTruthy();
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull();
   });
 
   it("a refused marketplace removal says marketplace_in_use's line", async () => {

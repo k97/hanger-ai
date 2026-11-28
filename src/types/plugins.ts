@@ -30,6 +30,8 @@ export interface Plugins {
 export interface PluginChange {
   receipt_id: string | null;
   undoable: boolean;
+  /** False for an update that found nothing newer, and for a plugin already in the state asked for. */
+  changed: boolean;
   plugins: Plugins;
 }
 

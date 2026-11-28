@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { useClaudePlugins } from "./useClaudePlugins";
-import { changeOf, pluginsFromCaptures } from "../__tests__/pluginFixtures";
+import { changeOf, pluginsFromCaptures, upToDateOf } from "../__tests__/pluginFixtures";
 
 /** What the pane's one hook does: reads on mount, writes one at a time, asks
  *  for one rescan after each write that lands, keeps the notice and its receipt. */
@@ -111,6 +111,30 @@ describe("useClaudePlugins", () => {
     expect(cmds().filter((c) => c === "get_claude_plugins")).toHaveLength(2);
     expect(onChanged).toHaveBeenCalledTimes(2);
     expect(result.current.notice).toMatchObject({ kind: "done", undoable: false, receiptId: null, line: "That change is undone." });
+  });
+
+  it("an update that found nothing newer says so and offers no Undo", async () => {
+    backend({ get_claude_plugins: { ok: PLUGINS }, change_claude_plugin: { ok: upToDateOf(PLUGINS) } });
+    const { result } = mount();
+    await waitFor(() => expect(result.current.plugins).not.toBeNull());
+    await act(() => result.current.change(ID, "update"));
+    expect(result.current.notice).toMatchObject({ kind: "done", line: "explanatory-output-style is already up to date.", undoable: false, receiptId: null });
+  });
+
+  it("an install refused as already_there says the plugin is installed, not the marketplace", async () => {
+    backend({ get_claude_plugins: { ok: PLUGINS }, change_claude_plugin: { err: "already_there" } });
+    const { result } = mount();
+    await waitFor(() => expect(result.current.plugins).not.toBeNull());
+    await act(() => result.current.change(ID, "install"));
+    expect(result.current.notice).toEqual({ kind: "failed", line: "That plugin is already installed." });
+  });
+
+  it("an Undo failing outside track R's four gets the pane's line for that code", async () => {
+    backend({ get_claude_plugins: { ok: PLUGINS }, undo_vendor_change: { err: "not_run" } });
+    const { result } = mount();
+    await waitFor(() => expect(result.current.plugins).not.toBeNull());
+    await act(() => result.current.undo("cmd:r1"));
+    expect(result.current.notice).toEqual({ kind: "failed", line: "Claude Code didn't finish in time. Check the plugin list before you try again." });
   });
 
   it("a failed Undo uses the four ruled vendor lines", async () => {

@@ -48,6 +48,8 @@ export function pluginDoneLine(verb: PluginVerb, name: string): string {
 }
 export const marketplaceAddedLine = (name: string) => `Added the ${name} marketplace.`;
 export const marketplaceRemovedLine = (name: string) => `Removed the ${name} marketplace.`;
+export const pluginUpToDateLine = (name: string) => `${name} is already up to date.`;
+export const PLUGIN_ALREADY_INSTALLED_LINE = "That plugin is already installed.";
 export const PLUGIN_UNDONE_LINE = "That change is undone.";
 
 const FAILURE_LINES: Record<VendorFailureCode, string> = {
