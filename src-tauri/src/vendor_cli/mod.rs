@@ -124,8 +124,10 @@ pub fn can_undo(receipt: &CommandReceipt) -> bool {
 /// receipt is `NotUndoable`: a gh update cannot be reversed without pinning.
 pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoReply, VendorFailure> {
     let args = &receipt.reverse_args;
-    if args.is_empty() {
-        return Err(VendorFailure::NotUndoable);
+    if !can_undo(receipt) {
+        // A skill switch with a reverse that is not one `skill:` key is a bad value, not a missing reverse.
+        let bad_value = receipt.program == ReverseProgram::SkillSwitch && !args.is_empty();
+        return Err(if bad_value { VendorFailure::RefusedValue } else { VendorFailure::NotUndoable });
     }
     let _write = WRITES.lock().await;
     match receipt.program {
