@@ -404,5 +404,5 @@ export const SAMPLE_GH_SKILL: GhSkill = {
   source_url: "https://github.com/sample-owner/sample-repo",
   version: "v1.0.0",
   pinned: false,
-  switch: null,
+  switch: { key: "skill:sample-skill", read_only: null },
 };

@@ -33,4 +33,10 @@ describe("GhSkillUpdate", () => {
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(screen.getByText("gh doesn't know where h1-sample came from, so it can't update it.")).toBeTruthy();
   });
+
+  it("a listed skill whose folder is not in the store shows nothing", () => {
+    const { container } = render(<GhSkillUpdate skill={{ ...LOCAL_SKILL, switch: null }} onUpdate={vi.fn()} pending={false} />);
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(container.textContent).toBe("");
+  });
 });
