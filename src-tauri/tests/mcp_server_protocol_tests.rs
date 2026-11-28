@@ -418,7 +418,7 @@ fn a_session_leaves_no_temp_folder_behind() {
 fn reach_answers_for_a_server_by_the_id_find_assets_gave() {
     let (_dir, home) = home_with_data();
     let config = home.join(".codex/config.toml").to_string_lossy().to_string();
-    let tool = Tool {
+    let tool = Tool { findings: vec![],
         id: format!("{config}:alpha"),
         name: "alpha".to_string(),
         command: "alpha-server".to_string(),

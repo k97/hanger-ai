@@ -9,6 +9,7 @@
 //! removing the serde attribute fails here rather than shipping.
 
 use tauri_app_lib::domain::{Scope, Tool};
+use tauri_app_lib::mcp::findings::{Check, ConfigFinding};
 
 fn tool_with_a_credential() -> Tool {
     Tool {
@@ -42,6 +43,11 @@ fn tool_with_a_credential() -> Tool {
         link_state: None,
         origin: None,
         origin_blocked: None,
+        findings: vec![ConfigFinding {
+            check: Check::PlaintextSecret,
+            key: "X_TOKEN".to_string(),
+            pattern: "api-key-sk".to_string(),
+        }],
     }
 }
 
@@ -450,4 +456,13 @@ fn proposal_previews_never_carry_a_config_value() {
             assert!(!text.contains(raw.as_str()), "the raw home reached the webview: {text}");
         }
     }
+}
+
+#[test]
+fn a_serialised_tool_carries_findings_and_no_value() {
+    let json = serde_json::to_string(&tool_with_a_credential()).expect("serialise");
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["findings"][0]["key"], "X_TOKEN");
+    assert_eq!(v["findings"][0]["pattern"], "api-key-sk");
+    assert!(!json.contains("REDACT_ME_1"), "a credential reached the IPC payload: {json}");
 }

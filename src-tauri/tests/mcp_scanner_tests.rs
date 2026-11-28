@@ -213,7 +213,7 @@ fn real_home_profile_inventory() {
 fn merging_scans_keeps_every_server_not_one_per_config_file() {
     use tauri_app_lib::domain::{Inventory, Scope, Tool};
 
-    let tool = |name: &str, path: &str| Tool {
+    let tool = |name: &str, path: &str| Tool { findings: vec![],
         id: format!("{}-{}", path, name),
         name: name.to_string(),
         command: "node".to_string(),
@@ -263,7 +263,7 @@ fn a_tool_carries_a_redacted_launch_for_display() {
     use tauri_app_lib::mcp::registry::ScopeTier;
 
     let reg = Registration {
-        server: McpServer {
+        server: McpServer { findings: vec![],
             name: "protected".to_string(),
             command: "npx".to_string(),
             args: vec![
@@ -310,7 +310,7 @@ fn a_tool_carries_the_registrations_bridged_flag() {
     use tauri_app_lib::mcp::registry::ScopeTier;
 
     let reg_of = |bridged: bool| Registration {
-        server: McpServer {
+        server: McpServer { findings: vec![],
             name: "notion".to_string(),
             command: String::new(),
             args: vec![],

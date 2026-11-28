@@ -244,3 +244,70 @@ fn exact_versions() {
         assert!(!is_exact_version(v), "{v}");
     }
 }
+
+// Task 9: findings at the parse boundary.
+
+use tauri_app_lib::mcp::dialect::parse;
+use tauri_app_lib::mcp::registry::{Dialect, ScopeTier};
+use tauri_app_lib::mcp::switch::edit::entries::add_server;
+use tauri_app_lib::mcp::switch::entry::{render, EnvRef, Launch, NewServer};
+
+fn token() -> String {
+    format!("ghp_{}", "a".repeat(36))
+}
+
+fn secret(key: &str) -> ConfigFinding {
+    ConfigFinding { check: Check::PlaintextSecret, key: key.into(), pattern: "github-personal-access-token".into() }
+}
+
+#[test]
+fn parse_flags_a_plaintext_env_value() {
+    let body = format!(r#"{{"mcpServers":{{"a":{{"command":"x","env":{{"GITHUB_TOKEN":"{}"}}}}}}}}"#, token());
+    let servers = parse(&body, Dialect::McpServers, ScopeTier::Global).unwrap();
+    assert_eq!(servers[0].findings, vec![secret("GITHUB_TOKEN")]);
+}
+
+#[test]
+fn parse_flags_headers_and_codex_tables() {
+    let t = token();
+    let json = format!(r#"{{"mcpServers":{{"a":{{"url":"https://h.example/mcp","headers":{{"X-Auth":"{t}"}}}}}}}}"#);
+    let s = parse(&json, Dialect::McpServers, ScopeTier::Global).unwrap();
+    assert_eq!(s[0].findings, vec![secret("X-Auth")]);
+
+    let oc = format!(r#"{{"mcp":{{"a":{{"type":"local","command":["x"],"environment":{{"GH":"{t}"}}}}}}}}"#);
+    let s = parse(&oc, Dialect::OpenCodeMcp, ScopeTier::Global).unwrap();
+    assert_eq!(s[0].findings, vec![secret("GH")]);
+
+    let toml = format!("[mcp_servers.a]\ncommand = \"x\"\nenv = {{ GH = \"{t}\" }}\n[mcp_servers.b]\nurl = \"https://h.example/mcp\"\nhttp_headers = {{ X-Auth = \"{t}\" }}\n");
+    let s = parse(&toml, Dialect::CodexToml, ScopeTier::Global).unwrap();
+    let find = |n: &str| s.iter().find(|x| x.name == n).unwrap().findings.clone();
+    assert_eq!(find("a"), vec![secret("GH")]);
+    assert_eq!(find("b"), vec![secret("X-Auth")]);
+}
+
+#[test]
+fn a_file_hanger_wrote_raises_no_secret_finding() {
+    for (host, dialect) in [("claude-code", Dialect::McpServers), ("gemini", Dialect::McpServers), ("codex", Dialect::CodexToml)] {
+        let ns = NewServer {
+            name: "gh".into(),
+            launch: Launch::Command { command: "npx".into(), args: vec!["-y".into(), "@modelcontextprotocol/server-github@2025.4.8".into()] },
+            env: vec![EnvRef { key: "GITHUB_TOKEN".into(), var: "GITHUB_TOKEN".into() }],
+            headers: vec![],
+        };
+        let entry = render(host, &ns).unwrap();
+        let body = add_server(None, dialect, "gh", &entry).unwrap();
+        let s = parse(&body, dialect, ScopeTier::Global).unwrap();
+        assert!(!s.is_empty(), "{host}: nothing parsed");
+        assert!(s.iter().all(|x| x.findings.iter().all(|f| f.check != Check::PlaintextSecret)), "{host}");
+    }
+}
+
+#[test]
+fn parse_flags_an_unpinned_launch() {
+    let body = r#"{"mcpServers":{"a":{"command":"npx","args":["-y","pkg"]}}}"#;
+    let s = parse(body, Dialect::McpServers, ScopeTier::Global).unwrap();
+    assert_eq!(
+        s[0].findings,
+        vec![ConfigFinding { check: Check::UnpinnedPackage, key: "npx".into(), pattern: "unpinned-version".into() }]
+    );
+}

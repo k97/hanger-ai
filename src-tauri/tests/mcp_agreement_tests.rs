@@ -16,7 +16,7 @@ fn stdio_reg(name: &str, command: &str, args: &[&str]) -> Registration {
 
 fn stdio_reg_in(name: &str, host_id: &'static str, command: &str, args: &[&str]) -> Registration {
     Registration {
-        server: McpServer {
+        server: McpServer { findings: vec![],
             name: name.to_string(),
             command: command.to_string(),
             args: v(args),
@@ -34,7 +34,7 @@ fn stdio_reg_in(name: &str, host_id: &'static str, command: &str, args: &[&str])
 
 fn http_reg(name: &str, url: &str) -> Registration {
     Registration {
-        server: McpServer {
+        server: McpServer { findings: vec![],
             name: name.to_string(),
             command: String::new(),
             args: Vec::new(),

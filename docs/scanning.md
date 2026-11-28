@@ -110,7 +110,7 @@ Config files from different engines are unified into the single `Tool` domain ty
 ## 7. Secret Hygiene
 
 To guarantee security in developer environments, Hanger enforces the following absolute constraints:
-- **No Value Storage:** Environment variable *values*, API keys, tokens, or headers are never captured in memory or written to domain structs.
+- **No Value Storage:** Environment and header *values*, API keys and tokens are read once, at the parse boundary, to be matched against secret patterns. Only the key and the pattern name are kept. No value is held in a domain struct, the store, a log or an IPC reply.
 - **Environment Names:** Only variable *names* (keys) are read to support env-presence checklists.
 - **URL Credentials Masking:** Embedded URL credentials (e.g. `username:password` userinfo) and query parameters (e.g., `?api_key=123`) are stripped from stored transport endpoints.
 - **Log and Error Protection:** Under no circumstances will a credentials string or user-specific secret appear in logs, error payloads, panic backtraces, or database stores.

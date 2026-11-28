@@ -9,6 +9,7 @@
 //! struct. URL userinfo and query strings are stripped before storage.
 
 use sha2::{Digest, Sha256};
+use crate::mcp::findings::{launch_pairs, secret_findings, unpinned_finding, ConfigFinding};
 
 pub use crate::mcp::registry::{Dialect, ScopeTier};
 
@@ -26,7 +27,8 @@ pub struct McpServer {
     pub args: Vec<String>,
     /// `"stdio"`, `"unknown"`, or a sanitised URL for remote transports.
     pub transport: String,
-    /// Environment variable NAMES only. Values are never read.
+    /// Environment variable NAMES only. The values are read once, in
+    /// `findings_of`, to be matched against secret patterns, and are never kept.
     pub env_keys: Vec<String>,
     /// Set only for ClaudeJson at ScopeTier::Local — the repo the server is
     /// keyed to. `None` for every other dialect and tier.
@@ -58,6 +60,10 @@ pub struct McpServer {
     /// still be right for one. The two derivations agree because both now
     /// hash the url `unwrap_bridge` returns before either sanitises it.
     pub url_fingerprint: Option<String>,
+    /// What the parse boundary found in the entry's env, header and launch
+    /// values: check, key and pattern name only. The values are matched here
+    /// and dropped; nothing downstream can recover one.
+    pub findings: Vec<ConfigFinding>,
 }
 
 /// Hex SHA-256 of a URL, for equality comparison only.
@@ -156,6 +162,21 @@ fn basename(token: &str) -> &str {
     token.rsplit('/').next().unwrap_or(token)
 }
 
+/// Match the entry's string env, header and launch values against the secret
+/// and unpinned-launch checks, then drop the values. Non-strings are skipped.
+fn findings_of(
+    pairs: Vec<(&str, &str)>,
+    command: &str,
+    args: &[String],
+    url: Option<&str>,
+) -> Vec<ConfigFinding> {
+    let launch = launch_pairs(args, url);
+    let all = pairs.into_iter().chain(launch.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let mut out = secret_findings(all);
+    out.extend(unpinned_finding(command, args));
+    out
+}
+
 fn env_keys_json(entry: &serde_json::Value) -> Vec<String> {
     entry
         .get("env")
@@ -198,6 +219,12 @@ fn server_from_json(name: &str, entry: &serde_json::Value) -> McpServer {
     let args = args_json(entry);
     let bridge = unwrap_bridge(&command, &args);
     let url = entry.get("url").and_then(|v| v.as_str());
+    let pairs: Vec<(&str, &str)> = ["env", "environment", "headers"]
+        .iter()
+        .filter_map(|k| entry.get(*k).and_then(|v| v.as_object()))
+        .flat_map(|m| m.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))))
+        .collect();
+    let findings = findings_of(pairs, &command, &args, bridge.as_deref().or(url));
     McpServer {
         name: name.to_string(),
         transport: match &bridge {
@@ -216,6 +243,7 @@ fn server_from_json(name: &str, entry: &serde_json::Value) -> McpServer {
         args,
         env_keys: env_keys_json(entry),
         project_root: None,
+        findings,
     }
 }
 
@@ -535,6 +563,12 @@ fn servers_from_toml_table(table: &toml::value::Table, out: &mut Vec<McpServer>)
             })
             .unwrap_or_default();
         let bridge = unwrap_bridge(&command, &args);
+        let pairs: Vec<(&str, &str)> = ["env", "http_headers"]
+            .iter()
+            .filter_map(|k| entry.get(*k).and_then(|v| v.as_table()))
+            .flat_map(|t| t.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))))
+            .collect();
+        let findings = findings_of(pairs, &command, &args, bridge.as_deref().or(url));
         out.push(McpServer {
             name: name.clone(),
             transport: match &bridge {
@@ -552,6 +586,7 @@ fn servers_from_toml_table(table: &toml::value::Table, out: &mut Vec<McpServer>)
             args,
             env_keys,
             project_root: None,
+            findings,
         });
     }
 }
@@ -616,6 +651,7 @@ fn parse_claude_ai_connectors(body: &str) -> Result<Vec<McpServer>, String> {
                     project_root: None,
                     bridged: false,
                     url_fingerprint: None,
+                    findings: Vec::new(),
                 })
                 .collect()
         })

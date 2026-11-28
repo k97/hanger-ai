@@ -99,6 +99,10 @@ pub struct Tool {
     pub origin: Option<crate::provenance::Origin>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin_blocked: Option<bool>,
+    /// Config findings from the parse boundary: key and pattern name, never a
+    /// value. In memory and over IPC only; the store has no column for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<crate::mcp::findings::ConfigFinding>,
 }
 
 impl Tool {
@@ -419,7 +423,7 @@ mod tests {
             origin: None,
             origin_blocked: None,
         };
-        let tool = Tool {
+        let tool = Tool { findings: vec![],
             id: "t1".into(),
             name: "test-tool".into(),
             command: "".into(),
