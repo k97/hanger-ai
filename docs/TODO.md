@@ -1137,3 +1137,15 @@ only the plain on switch doesn't.
 
 **Done when:** switching on removes the key when the backup before the off
 switch had none, or the ruling that `enabled = true` is fine is recorded here.
+
+## T34 — The overview card's kinds rows run past the card's right padding
+
+Found 2026-11-28 by track K's screenshots (`k-13-02`). `KIND_ROW` uses fixed
+columns (`grid-cols-[96px_minmax(48px,1fr)_88px] gap-3 px-2.5`), so each
+kinds row is at least 276px wide, but the 280px card's `px-2` section leaves
+264px. Every kinds value cell ("≈ 9,013", "≈ 7.5k", "Not measured") sits
+about 12px past the right padding the engine rows keep. It was already on
+main at `8ea0236`; P5 didn't introduce it.
+
+**Done when:** a kinds row fits 264px (shrink a fixed column or the gap) and
+a screenshot shows its values aligned with the engine rows' values.
