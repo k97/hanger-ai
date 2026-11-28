@@ -911,3 +911,14 @@ Why these: "keeps its servers" was dropped because after a switch-on an open ses
 ### Answers (decided by track S6 under the standing order, 2026-11-28)
 
 Both lines stand as in the last column. Karthik may overrule any of them. Cost if wrong: two strings in `src/utils/switchCopy.ts` and their test.
+
+### P6 addendum (track S6): the visible applies line is shortened, the full sentence moves to the tooltip
+
+Decided by the coordinator under the standing order, 2026-11-29, after the Task 10 screenshots: the lines above wrapped at the card's 262px (three lines for Codex and Claude Code, two for Antigravity), and the card-layout round rules the line one line, as it did for the over-cap note. **This replaces the earlier lines as the visible text; they are kept as the tooltip.**
+
+| Code | Visible line (new) | Tooltip (the earlier line) |
+|---|---|---|
+| `next_session` | "Switches take effect next session." | "A switch reaches {engine} in its next session. Sessions already open aren't changed." |
+| `next_turn` | "Switches take effect next turn." | "A switch reaches {engine} on its next turn." |
+
+The card already names the engine, so the visible line does not. Both are true of the matrix as before. Cost if wrong: strings only, in `src/utils/switchCopy.ts` and its tests.
