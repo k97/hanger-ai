@@ -96,11 +96,9 @@ export default function AddServerForm({ engines, initial, onAdded, onCancel, api
   const [kind, setKind] = useState<"command" | "url">(initial?.launch.kind ?? "command");
   const [command, setCommand] = useState(initial?.launch.kind === "command" ? initial.launch.command : "");
   const [argsText, setArgsText] = useState(() => {
-    // A NewServer's arguments are the form's own, not a registration row's raw ones (no-launch-args-in-ipc).
+    // A NewServer's arguments are the form's own, not a registration row's raw ones (allowlisted in no-launch-args-in-ipc).
     const launch = initial?.launch;
-    if (launch?.kind !== "command") return "";
-    const { args } = launch;
-    return args.join("\n");
+    return launch?.kind === "command" ? launch.args.join("\n") : "";
   });
   const [url, setUrl] = useState(initial?.launch.kind === "url" ? initial.launch.url : "");
   // The form has no control for the transport: it keeps what the entry said, and the backend answers SSE.
