@@ -11,6 +11,7 @@ const base = {
   onSelectRecent: vi.fn(),
   onSelectPresets: vi.fn(),
   onSelectPlugins: vi.fn(),
+  onSelectAgent: vi.fn(),
   onOpenSearch: vi.fn(),
   onOpenSettings: vi.fn(),
 };
@@ -63,5 +64,30 @@ describe("IconRail Plugins entry", () => {
     render(<IconRail {...base} onSelectPlugins={onSelectPlugins} active="machine" />);
     fireEvent.click(screen.getByLabelText("Plugins"));
     expect(onSelectPlugins).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("IconRail Agent entry", () => {
+  it("is a place, directly after Plugins and above the divider", () => {
+    render(<IconRail {...base} active="machine" />);
+    const buttons = Array.from(screen.getByTestId("icon-rail").querySelectorAll("button"));
+    expect(buttons.indexOf(screen.getByLabelText("Agent") as HTMLButtonElement)).toBe(
+      buttons.indexOf(screen.getByLabelText("Plugins") as HTMLButtonElement) + 1
+    );
+  });
+
+  it("is current only when active is agent", () => {
+    const { rerender } = render(<IconRail {...base} active="machine" />);
+    expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBeNull();
+    rerender(<IconRail {...base} active="agent" />);
+    expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("calls its handler on click", () => {
+    const onSelectAgent = vi.fn();
+    render(<IconRail {...base} onSelectAgent={onSelectAgent} active="machine" />);
+    fireEvent.click(screen.getByLabelText("Agent"));
+    expect(onSelectAgent).toHaveBeenCalledTimes(1);
   });
 });

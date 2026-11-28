@@ -28,6 +28,8 @@ pub struct ServerPlaces {
     pub skills: SkillPlaces,
     /// Where change proposals wait for the user (`proposals.rs`).
     pub proposals: PathBuf,
+    /// One folder per agent run, holding its scope and the ids it filed (`agent.rs`).
+    pub agent_runs: PathBuf,
     /// The official MCP Registry's base URL; tests point it at a local stub.
     pub registry_base: String,
 }
@@ -53,6 +55,7 @@ pub fn server_places_in(home: &Path, system: &Path, data_dir: &Path) -> ServerPl
         switch: SwitchPlaces::under(home.to_path_buf(), system.to_path_buf(), data_dir),
         skills,
         proposals: proposals_dir(data_dir),
+        agent_runs: data_dir.join("agent").join("runs"),
         registry_base: crate::mcp::official_registry::REGISTRY_BASE.to_string(),
     }
 }

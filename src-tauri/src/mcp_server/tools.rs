@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 use serde::Serialize;
 
-use crate::annotations::asset_annotations_on;
+use crate::annotations::{asset_annotations_on, AssetAnnotation};
 use crate::domain::{AssetCounts, RegistrationKey};
 use crate::mcp::switch::context::{EngineContext, Measured};
 use crate::mcp::switch::ops::{cached_measure_on, context_for, contexts_for};
@@ -38,6 +38,8 @@ pub enum Refusal {
     ReadOnly,
     AlreadySo,
     QueueFull,
+    /// An agent run already has `MAX_WAITING_PER_RUN` proposals waiting.
+    WaitingFull,
     NotUndoable,
     NotSaved,
     /// A preset every one of whose entries Hanger skips.
@@ -69,6 +71,7 @@ impl Refusal {
             Self::ReadOnly => "read_only",
             Self::AlreadySo => "already_so",
             Self::QueueFull => "queue_full",
+            Self::WaitingFull => "waiting_full",
             Self::NotUndoable => "not_undoable",
             Self::NotSaved => "not_saved",
             Self::SecretInEntry => "secret_in_entry",
@@ -131,7 +134,7 @@ fn public_path(value: &str) -> String {
 /// fit to leave: the path through `public_path`, the server name after the
 /// first `:` (the split `annotations.rs` makes) through `public_name`.
 // shortcut: two names in one config sharing their first 127 characters share one id, and `reach` answers for the first; disambiguate if a real config ever does that.
-pub(crate) fn public_key(value: &str) -> String {
+pub fn public_key(value: &str) -> String {
     match value.split_once(':') {
         Some((path, name)) if path.starts_with('/') => {
             RegistrationKey::new(&public_path(path), &public_name(name)).as_str().to_string()
@@ -148,7 +151,7 @@ pub(crate) fn scanned(p: &ServerPlaces) -> Result<(Connection, i64), Refusal> {
 }
 
 /// One read under the deadline. The readers' own error text is dropped.
-fn read<T, E>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T, Refusal> {
+pub(crate) fn read<T, E>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T, Refusal> {
     Ok(with_read_deadline(conn, READ_DEADLINE, |c| f(c).map_err(|_| StoreUnavailable::Unreadable))?)
 }
 
@@ -236,25 +239,49 @@ pub struct FoundAssets {
     pub total: usize,
 }
 
+fn found_asset(h: crate::search::SearchHit) -> FoundAsset {
+    FoundAsset {
+        kind: h.kind,
+        id: public_key(&h.id),
+        path: public_path(&h.path),
+        name: public_name(&h.name),
+        server: h.server.as_deref().map(public_name),
+        place: public_path(&h.place),
+    }
+}
+
 pub fn find_assets(p: &ServerPlaces, query: &str, limit: usize) -> Result<Fresh<FoundAssets>, Refusal> {
     let (conn, as_of_ms) = scanned(p)?;
     if !(1..=50).contains(&limit) {
         return Err(Refusal::BadArgument);
     }
     let found = read(&conn, |c| search_on(c, query, limit))?;
-    let assets = found
-        .hits
-        .into_iter()
-        .map(|h| FoundAsset {
-            kind: h.kind,
-            id: public_key(&h.id),
-            path: public_path(&h.path),
-            name: public_name(&h.name),
-            server: h.server.as_deref().map(public_name),
-            place: public_path(&h.place),
-        })
-        .collect();
+    let assets = found.hits.into_iter().map(found_asset).collect();
     Ok(Fresh { as_of_ms, result: FoundAssets { assets, total: found.total } })
+}
+
+/// A reply plus what an agent run's scope left out of it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Scoped<T> {
+    #[serde(flatten)]
+    pub inner: T,
+    pub outside_scope_count: usize,
+}
+
+/// `find_assets` for an agent run: only hits whose real id `keep` accepts, with `total` recounted over them.
+// shortcut: the search is read at its 50-hit cap, so a query with more than 50 matches counts only the in-scope ones among those 50; page the search if a run ever needs more.
+pub fn find_assets_in(p: &ServerPlaces, query: &str, limit: usize, keep: &dyn Fn(&str) -> bool) -> Result<Fresh<Scoped<FoundAssets>>, Refusal> {
+    let (conn, as_of_ms) = scanned(p)?;
+    if !(1..=50).contains(&limit) {
+        return Err(Refusal::BadArgument);
+    }
+    let found = read(&conn, |c| search_on(c, query, 50))?;
+    let seen = found.hits.len();
+    let kept: Vec<_> = found.hits.into_iter().filter(|h| keep(&h.id)).collect();
+    let outside_scope_count = seen - kept.len();
+    let total = kept.len();
+    let assets = kept.into_iter().take(limit).map(found_asset).collect();
+    Ok(Fresh { as_of_ms, result: Scoped { inner: FoundAssets { assets, total }, outside_scope_count } })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -281,19 +308,30 @@ pub struct Reach {
     pub beyond: Option<Beyond>,
 }
 
-pub fn reach(p: &ServerPlaces, asset_id: &str) -> Result<Fresh<Reach>, Refusal> {
-    let (conn, as_of_ms) = scanned(p)?;
+/// The annotations `asset_id` names. A path outside the home sanitises to its
+/// basename, which many share, so a sanitised id matches only when it kept its folders.
+pub(crate) fn named_by<'a>(annotations: &'a [AssetAnnotation], asset_id: &str) -> Vec<&'a AssetAnnotation> {
     let wanted = public_key(asset_id);
-    let annotations = read(&conn, asset_annotations_on)?;
-    // Matched on the full sanitised path only when it kept its folders: a
-    // path outside the home sanitises to its basename, which many share.
-    let found = annotations
-        .into_iter()
-        .find(|a| {
+    annotations
+        .iter()
+        .filter(|a| {
             let public = public_key(&a.asset_path);
             a.asset_path == asset_id || (public.starts_with("~/") && public == wanted)
         })
-        .ok_or(Refusal::NotFound)?;
+        .collect()
+}
+
+/// The real paths `reach` would answer for under `asset_id`: more than one means two assets share the id.
+pub(crate) fn reach_targets(p: &ServerPlaces, asset_id: &str) -> Result<Vec<String>, Refusal> {
+    let (conn, _) = scanned(p)?;
+    let annotations = read(&conn, asset_annotations_on)?;
+    Ok(named_by(&annotations, asset_id).into_iter().map(|a| a.asset_path.clone()).collect())
+}
+
+pub fn reach(p: &ServerPlaces, asset_id: &str) -> Result<Fresh<Reach>, Refusal> {
+    let (conn, as_of_ms) = scanned(p)?;
+    let annotations = read(&conn, asset_annotations_on)?;
+    let found = named_by(&annotations, asset_id).into_iter().next().ok_or(Refusal::NotFound)?.clone();
     Ok(Fresh {
         as_of_ms,
         result: Reach {
@@ -340,7 +378,20 @@ fn rows(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<(String, String, S
 }
 
 pub fn findings(p: &ServerPlaces) -> Result<Fresh<Findings>, Refusal> {
+    findings_in(p, &|_| true).map(|f| Fresh { as_of_ms: f.as_of_ms, result: f.result.inner })
+}
+
+/// `findings` for an agent run: only the assets whose real path `keep` accepts, each `*_count` recounted over what stays.
+pub fn findings_in(p: &ServerPlaces, keep: &dyn Fn(&str) -> bool) -> Result<Fresh<Scoped<Findings>>, Refusal> {
     let (conn, as_of_ms) = scanned(p)?;
+    let outside = std::cell::Cell::new(0usize);
+    let kept = |path: &str| {
+        let inside = keep(path);
+        if !inside {
+            outside.set(outside.get() + 1);
+        }
+        inside
+    };
     let finding = |(category, name, path): (String, String, String)| Finding {
         category,
         name: public_name(&name),
@@ -350,6 +401,7 @@ pub fn findings(p: &ServerPlaces) -> Result<Fresh<Findings>, Refusal> {
         rows(c, "SELECT category, name, abs_path FROM assets WHERE parse_status = 'failed' AND category != 'agent' ORDER BY abs_path")
     })?
     .into_iter()
+    .filter(|(_, _, path)| kept(path))
     .map(finding)
     .collect();
     let named: HashMap<String, (String, String)> = read(&conn, |c| rows(c, "SELECT category, name, abs_path FROM assets"))?
@@ -360,7 +412,7 @@ pub fn findings(p: &ServerPlaces) -> Result<Fresh<Findings>, Refusal> {
     let of_mechanism = |word: &str| -> Vec<Finding> {
         annotations
             .iter()
-            .filter(|a| a.mechanism == word)
+            .filter(|a| a.mechanism == word && kept(&a.asset_path))
             .map(|a| {
                 let (category, name) = named.get(&a.asset_path).cloned().unwrap_or_default();
                 finding((category, name, a.asset_path.clone()))
@@ -369,15 +421,13 @@ pub fn findings(p: &ServerPlaces) -> Result<Fresh<Findings>, Refusal> {
     };
     let broken_global = of_mechanism("broken");
     let drifted_global = of_mechanism("drift");
-    Ok(Fresh {
-        as_of_ms,
-        result: Findings {
-            broken_global_count: broken_global.len(),
-            drifted_global_count: drifted_global.len(),
-            unparsed_count: unparsed.len(),
-            broken_global,
-            drifted_global,
-            unparsed,
-        },
-    })
+    let inner = Findings {
+        broken_global_count: broken_global.len(),
+        drifted_global_count: drifted_global.len(),
+        unparsed_count: unparsed.len(),
+        broken_global,
+        drifted_global,
+        unparsed,
+    };
+    Ok(Fresh { as_of_ms, result: Scoped { inner, outside_scope_count: outside.get() } })
 }

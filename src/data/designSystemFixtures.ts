@@ -13,6 +13,8 @@ import type { ScanStatus } from "../hooks/useScanStatus";
 import type { AssetFindings, ReviewIssue } from "../utils/reviewIssues";
 import { originRow, type OriginRowView } from "../utils/assetProvenance";
 import type { UnderlineTab } from "../components/UnderlineTabs";
+import type { AgentReadiness, StartErrorCode } from "../types/agent";
+import type { RunState } from "../hooks/useAgentRun";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
 import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
@@ -528,3 +530,92 @@ export const SAMPLE_PLUGINS_NOT_INSTALLED: Plugins = {
   marketplace_count: 0,
   cache_dir: null,
 };
+
+/** The Agent panel, one specimen per state of an ask. The ids in the answer
+ *  resolve through `SAMPLE_AGENT_ASSETS`; the last two are unknown on purpose. */
+const AGENT_READY: AgentReadiness = {
+  engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false,
+};
+const AGENT_UNREACHED = { installed: false, version: null, version_ok: false, key: "none", signed_in_with_subscription: false, busy: false } as const;
+const AGENT_QUESTION = "Which engines read writing-great-skills?";
+export const SAMPLE_AGENT_ASSETS: Record<string, { name: string; kind: "skill" | "rule" | "subagent" | "server" }> = {
+  "agent-sample-skill": { name: "writing-great-skills", kind: "skill" },
+};
+export const sampleAgentEngine = (id: string) => (id === "claude-code" ? { name: "Claude Code" } : null);
+export const SAMPLE_AGENT_PENDING: PendingProposals = { proposals: [SAMPLE_PROPOSALS[0]], count: 1 };
+export const SAMPLE_AGENT_STATES: {
+  label: string;
+  readiness: AgentReadiness | null;
+  readinessFailed?: boolean;
+  pickFailed?: boolean;
+  run?: RunState;
+  startError?: StartErrorCode;
+  question?: string;
+}[] = [
+  { label: "No engine picked", readiness: { engine_id: null, ...AGENT_UNREACHED } },
+  { label: "Not installed", readiness: { engine_id: "claude-code", ...AGENT_UNREACHED } },
+  { label: "Needs an update", readiness: { ...AGENT_READY, version: "2.0.1", version_ok: false } },
+  { label: "No key", readiness: { ...AGENT_READY, key: "none" } },
+  { label: "No key, signed in with a subscription", readiness: { ...AGENT_READY, key: "none", signed_in_with_subscription: true } },
+  { label: "Readiness failed", readiness: AGENT_READY, readinessFailed: true },
+  { label: "Setting the engine failed", readiness: { engine_id: null, ...AGENT_UNREACHED }, pickFailed: true },
+  { label: "Ready", readiness: AGENT_READY, question: AGENT_QUESTION },
+  { label: "Another run is live", readiness: { ...AGENT_READY, busy: true } },
+  // Built, not typed: one character over the backend's 2000.
+  { label: "Question too long", readiness: AGENT_READY, startError: "question_too_long", question: "x".repeat(2001) },
+  { label: "Question empty", readiness: AGENT_READY, startError: "empty_question" },
+  { label: "Refused as busy", readiness: AGENT_READY, startError: "busy", question: AGENT_QUESTION },
+  {
+    label: "Running",
+    readiness: AGENT_READY,
+    question: AGENT_QUESTION,
+    run: { phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null },
+  },
+  {
+    label: "A change waits for approval",
+    readiness: AGENT_READY,
+    question: AGENT_QUESTION,
+    run: { phase: "running", runId: "r", toolCalls: ["propose_server_switch"], filedProposalIds: [SAMPLE_PROPOSALS[0].id], answer: null },
+  },
+  {
+    label: "Answered",
+    readiness: AGENT_READY,
+    question: AGENT_QUESTION,
+    run: {
+      phase: "finished",
+      outcome: { kind: "answered" },
+      turns: 3,
+      costUsdEstimate: 0.04,
+      filedProposalIds: [],
+      answer: {
+        blocks: [
+          { kind: "text", text: "Two engines read it, through the shared skills folder." },
+          { kind: "asset", asset_id: "agent-sample-skill" },
+          { kind: "engine", engine_id: "claude-code" },
+          { kind: "asset", asset_id: "agent-sample-gone" },
+        ],
+      },
+    },
+  },
+  {
+    label: "Answered, with a change",
+    readiness: AGENT_READY,
+    question: AGENT_QUESTION,
+    run: {
+      phase: "finished",
+      outcome: { kind: "answered" },
+      turns: 5,
+      costUsdEstimate: 0.08,
+      filedProposalIds: [],
+      answer: { blocks: [{ kind: "text", text: "I asked to read the engine's servers." }, { kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }] },
+    },
+  },
+  { label: "Budget reached", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "budget_reached" }, turns: 9, costUsdEstimate: 0.5, filedProposalIds: [], answer: null } },
+  { label: "Turns reached", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "turns_reached" }, turns: 12, costUsdEstimate: 0.3, filedProposalIds: [], answer: null } },
+  { label: "Cancelled", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "cancelled" }, turns: 1, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+  { label: "Timed out", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "timed_out" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+  { label: "Failed, unexpected tool", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unexpected_tool" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+  { label: "Failed, unreadable stream", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+  { label: "Failed, unreadable answer", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unreadable_answer" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+  { label: "Failed, any other code", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "spawn_failed" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+];

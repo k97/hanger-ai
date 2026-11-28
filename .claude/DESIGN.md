@@ -654,9 +654,10 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
+`onSelectAgent`,
 `onSelectDesign?`,
 `onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
@@ -1198,6 +1199,27 @@ and Plugin cache rows that exist only when the path does. The default export
 reads `get_claude_plugins` when it mounts, never on a scan, and draws its notice
 through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 `useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
+
+**The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
+is one `AgentPanel` mounted in two places. The rail entry "Agent" (`SparklesIcon`,
+directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
+`aria-current` when current) opens `selectedSidebarItem` `agent`, a sheet screen like
+Plugins (`SHEET_SCREENS`, both top corners through `sheetClass`, crumb "My machine ›
+Agent", tenth telemetry screen name) whose panel is about "My machine"
+(`Subject::Machine`). The inspector gains an Agent tab beside Content and Details on
+`AssetDetail` and `McpServerDetail`: `Flyout` owns the tab (`"agent"` joins `"primary"`
+and `"details"`, so it persists across assets the way they do) and builds the subject,
+`Subject::Asset` with the asset's path, or an MCP server's first annotated registration
+key. The tab is drawn only where the backend has an annotation for that key
+(`agentAnnotated`, from `get_asset_annotations`; `scope_for` refuses an asset with none, and
+annotations cover only engine-global roots), so a project asset has no Agent tab.
+`AgentTabPanel` mounts the panel on the first visit and keeps it, hidden, so a live run
+is not cancelled by a glance at Details and readiness is not asked again. ⌘K offers
+"Ask about {name}" (caption "Opens the Agent tab") for the top hit when that hit is
+annotated, and "Ask about my
+machine" (found by the Go to rule, before any scan). An engine has no inspector, so
+there is no engine Agent tab yet. Pinned by `FlyoutAgentTab.test.tsx`,
+`SearchPaletteAsk.test.tsx` and `agent_rail_route.test.tsx`.
 
 **`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
 ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,
@@ -2630,6 +2652,36 @@ goes down `useMcpSwitch.decideProposal`, so the same notice then carries Undo
 (`undo_mcp_proposal`). Both components take their button labels as props so
 the Design system page shows them under Composites with sample labels (the
 `SwitchNoticePill` split).
+
+**`AgentPanel`** (`AgentPanel.tsx`) — the one panel Hanger's agent is asked
+through; option C mounts it twice (the inspector's Agent tab at 384px, the
+rail's Agent screen at 640px), so width is the host's and no prop carries it.
+`AgentPanelView` draws a state it is given (the Design system specimen, one
+per state) and the default export wires it to `useAgentRun(subject)` and
+`set_preference`. Top to bottom: **About** and the host's `subjectName`
+(`rowLabelClass`, `sectionHeadClass`); **Run with**, a radio per
+`AGENT_ENGINES` entry with nothing checked until the person picks (no default;
+picking sets `agent_engine`, then readiness is asked again); the readiness line
+(`captionClass`: not installed, needs an update, no key, no key with a
+subscription sign-in, ready, busy, or "couldn't check" with **Check again**,
+which beats a stale ready); the question field (`bg-page`, `border-line-2`,
+`rounded-control`, no `maxLength`: the backend's `question_too_long` line is the
+cap, drawn in `text-state-warning`); **Ask** as `miniBtnFillClass`, disabled
+unless the agent is ready, or **Cancel** while a run is live. A run shows
+"Working" and each tool by `toolTitle` (Hanger's titles from `strings.rs`, never
+the raw id), then its outcome line in `captionClass` (a failure in the warning
+ink). Proposals the run filed (`filedProposalIds`, kept past `finished` so a
+cancelled run's stay visible) draw the existing `ProposalBand`, fed by the
+host's pending list and decision. An answer is `rowProseClass` text with
+`whitespace-pre-wrap`, never parsed; an asset reference is a `ListRow` with no
+reach, an engine an `EngineLabel`, a proposal its `askLine`, but only while that proposal still waits in
+the host's pending list (a decided one reads "Not available now", as does any id
+the host's resolvers cannot resolve). The readiness, progress, refused-start and
+outcome lines share one `role="status"` `aria-live="polite"` region, and one
+button serves Ask and Cancel (`aria-disabled` while there is nothing to cancel,
+so keyboard focus stays on it).
+Its own strings are `agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Layout claims (the two widths, truncation,
+wrapping) are not provable in happy-dom and go to the screenshots stage.
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;

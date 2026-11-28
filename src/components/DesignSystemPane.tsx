@@ -57,6 +57,7 @@ import { PresetMenu, ProfileControl } from "./ProfileControl";
 import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
+import { AgentPanelView } from "./AgentPanel";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
 import HeaderSwitch from "./HeaderSwitch";
@@ -75,6 +76,7 @@ import {
   ExclamationTriangleIcon,
   AdjustmentsHorizontalIcon,
   PuzzlePieceIcon,
+  SparklesIcon,
   ClockIcon,
   FolderClockIcon,
   FolderIcon,
@@ -123,6 +125,10 @@ import {
   SAMPLE_SWITCH_NOTICES,
   SAMPLE_PENDING,
   SAMPLE_PROPOSALS,
+  SAMPLE_AGENT_STATES,
+  SAMPLE_AGENT_ASSETS,
+  SAMPLE_AGENT_PENDING,
+  sampleAgentEngine,
   SAMPLE_ALL_ENGINES_HEADERS,
   SAMPLE_SKILL_HEADERS,
   SAMPLE_KEPT_SKILLS,
@@ -456,6 +462,7 @@ const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
   { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
   { name: "PuzzlePieceIcon", Icon: PuzzlePieceIcon },
+  { name: "SparklesIcon", Icon: SparklesIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
   { name: "AdjustmentsHorizontalIcon", Icon: AdjustmentsHorizontalIcon },
@@ -1631,6 +1638,35 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="ProposalBand" file="ProposalBand.tsx" note="the approval band, at the top of the item's own inspector or under the pill: each waiting change, oldest first and at most five, headed by the pill's line, then what Hanger would change (lines and commands verbatim, in mono) and Approve and Decline. Sample proposals; the buttons do nothing">
             <div className="max-w-[384px]">
               <ProposalBand proposals={SAMPLE_PROPOSALS} onDecide={() => {}} isBusy={() => false} approveLabel="Sample approve" declineLabel="Sample decline" />
+            </div>
+          </Specimen>
+
+          <Specimen name="AgentPanel" file="AgentPanel.tsx" note="the Agent tab's and the Agent screen's one panel, once per state of an ask, at the inspector's 384px: the subject, the engine picker (nothing chosen until a person picks), the readiness line, the question and Ask or Cancel, then what the run did. Tool calls read by Hanger's titles; an answer's text is plain and its references draw from backend names, an id the backend no longer knows reads as unavailable. Sample data; the buttons do nothing">
+            <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(384px, 384px))" }}>
+              {SAMPLE_AGENT_STATES.map((s) => (
+                <div key={s.label} className="flex flex-col gap-2">
+                  <span className="font-flex text-micro text-ink-3">{s.label}</span>
+                  <AgentPanelView
+                    subjectName="writing-great-skills"
+                    resolveAsset={(id) => SAMPLE_AGENT_ASSETS[id] ?? null}
+                    resolveEngine={sampleAgentEngine}
+                    pending={SAMPLE_AGENT_PENDING}
+                    onDecide={() => {}}
+                    isBusy={() => false}
+                    readiness={s.readiness}
+                    readinessFailed={s.readinessFailed ?? false}
+                    pickFailed={s.pickFailed ?? false}
+                    run={s.run ?? { phase: "idle" }}
+                    startError={s.startError ?? null}
+                    question={s.question ?? ""}
+                    onQuestion={() => {}}
+                    onAsk={() => {}}
+                    onCancel={() => {}}
+                    onPick={() => {}}
+                    onCheckAgain={() => {}}
+                  />
+                </div>
+              ))}
             </div>
           </Specimen>
         </Section>

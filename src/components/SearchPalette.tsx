@@ -116,6 +116,9 @@ interface SearchPaletteProps {
    *  Recent changes and Presets, which read Hanger's own files. Listed after
    *  `actionsFor`'s. */
   scanFreeActionsFor?: (query: string) => PaletteAction[];
+  /** An action for the top-ranked hit ("Ask about {name}"); none when there
+   *  are no hits, or when the callback returns null. */
+  hitActionFor?: (hit: SearchHit) => PaletteAction | null;
   /** Waiting proposals: the backend's `count`, and what Review does. While
    *  `count` is above 0 the Switch group ends with "Review waiting changes",
    *  for an empty query or one its words hold (Gate N). */
@@ -373,6 +376,7 @@ export default function SearchPalette({
   onPick,
   actionsFor,
   scanFreeActionsFor,
+  hitActionFor,
   reviewWaiting,
 }: SearchPaletteProps) {
   const [query, setQuery] = useState("");
@@ -433,12 +437,19 @@ export default function SearchPalette({
     reviewWaiting && reviewWaiting.count > 0 && REVIEW_WAITING_ACTION.toLowerCase().includes(q.toLowerCase())
       ? [{ id: "review-waiting", label: REVIEW_WAITING_ACTION, onRun: reviewWaiting.onRun }]
       : [];
-  const scanFree = (scanFreeActionsFor ? scanFreeActionsFor(q) : []).map((action) =>
-    q !== "" && action.label.trim().toLowerCase() === q.toLowerCase() ? { ...action, lead: true } : action,
+  const scanFreeRaw = scanFreeActionsFor ? scanFreeActionsFor(q) : [];
+  const hitAction = scannedAt !== null && hitActionFor && hits?.[0] ? hitActionFor(hits[0]) : null;
+  const switches = scannedAt !== null && actionsFor ? actionsFor(q) : [];
+  const nothingElse = switches.length === 0 && (scannedAt === null || review.length === 0) && !hitAction;
+  // One scan-free row and nothing else, once the search has answered empty, is the row Enter runs, as an exact title is.
+  const lone = q !== "" && nothingElse && scanFreeRaw.length === 1 && hits !== null && hits.length === 0;
+  const scanFree = scanFreeRaw.map((action) =>
+    q !== "" && (lone || action.label.trim().toLowerCase() === q.toLowerCase()) ? { ...action, lead: true } : action,
   );
   const actions = [
-    ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
+    ...switches,
     ...(scannedAt !== null ? review : []),
+    ...(hitAction ? [hitAction] : []),
     ...scanFree,
   ];
 

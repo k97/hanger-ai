@@ -15,7 +15,7 @@ use crate::mcp::switch::context::{ContextItem, ItemState, STASH_KEY};
 use crate::mcp::switch::ops::{context_for, contexts_for, dry_copy, entry_for_key, entry_row, SwitchFailure};
 use crate::mcp_server::places::ServerPlaces;
 use crate::profiles;
-use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
+use crate::mcp_server::tools::{engine_context, measure, public_key, reach, scanned, Fresh, Refusal};
 use crate::skill_switch::ops::{is_store_name, kept_for, switch_info_for};
 
 use crate::skill_switch::keep::is_id;
@@ -53,7 +53,20 @@ pub enum Ask {
     Remove { engine_id: String, key: String },
     /// `registry_name` and `version` are the Registry's own identifiers; the entry is fetched at approval.
     AddFromRegistry { engine_id: String, registry_name: String, version: String },
+    /// A read outside an agent run's scope: `id` is the engine id or the asset path Hanger resolved.
+    Read { tool: ReadTool, id: String },
 }
+
+/// The read tools an agent run may ask the person to allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadTool {
+    EngineContext,
+    Reach,
+}
+
+/// Waiting proposals one agent run may hold; the filing note in `strings::AGENT_WAITING_FULL` quotes it.
+pub const MAX_WAITING_PER_RUN: usize = 2;
 
 /// `Expired` is derived on read and never written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,6 +310,16 @@ pub fn propose_registry_add(
     writes_entries(engine_id)?;
     let ask = Ask::AddFromRegistry { engine_id: engine_id.to_string(), registry_name: registry_name.to_string(), version: version.to_string() };
     file(p, ask, asked_by, as_of_ms, now_ms)
+}
+
+/// Files nothing unless the read tool's own lookup answers for `id`; the stored id is Hanger's spelling of it.
+pub fn propose_read(p: &ServerPlaces, tool: ReadTool, id: &str, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let id = match tool {
+        ReadTool::EngineContext => engine_context(p, id)?.result.engine_id,
+        ReadTool::Reach => reach(p, id)?.result.asset_path,
+    };
+    file(p, Ask::Read { tool, id }, asked_by, as_of_ms, now_ms)
 }
 
 pub fn propose_skill(

@@ -1151,3 +1151,59 @@ The engines the add form offers under "Add to": every first-cut engine (Claude C
 - **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). It cannot fail.
 
 Reads folders and writes nothing.
+
+---
+
+## 56. get_agent_readiness
+
+Whether Hanger's agent can run now. It reads the `agent_engine` preference (unset until the person picks one, and there is no default), resolves that engine's CLI on the login shell's PATH, runs `--version` and the sign-in command (5 seconds each), and asks the login shell once whether `ANTHROPIC_API_KEY` is set (a script that prints a marker when it is non-empty and never the value, so a readiness check holds no key; `start_agent_run` is what reads the value). It reads no credential file and starts no run. `claude --version` and `claude auth status` run in the person's real home, with only `CLAUDE_CODE_CHILD_SESSION` cleared (a throwaway home would always read as signed out); Hanger itself reads no credential file.
+
+- **Command Name:** `get_agent_readiness`
+- **Arguments:** none.
+- **Response:** `AgentReadiness`, or `Err("no_executable")` when Hanger cannot find its own executable.
+
+### AgentReadiness Schema
+- `engine_id`: `string | null` (`null` when no engine is picked or the pick is not one Hanger can run; every field below is then empty)
+- `installed`: `boolean`
+- `version`: `string | null`, `version_ok`: `boolean` (at least the oldest Claude Code Hanger has proved, `MIN_CLAUDE`)
+- `key`: `"shell" | "none"`. Where the key comes from, never the key. Hanger reads no settings file and runs no key helper.
+- `signed_in_with_subscription`: `boolean` (signed in with a method that is not an API key or the Console; which `authMethod` values count is unmeasured, so a sign-in with no readable method is `false`)
+- `busy`: `boolean` (a run is live; one at a time)
+
+---
+
+## 57. start_agent_run
+
+Starts one headless Claude Code run that can read Hanger's sanitised view of the harness and file proposals, and returns its id. The run gets its own folder under `<data>/agent/runs/<id>/` (0700; files 0600) with an empty working directory, and its environment is exactly `PATH`, `HOME` (that folder) and the key. The question goes to the child on stdin and is kept only as a SHA-256 in `record.json`. When the run ends, after `record.json` is written, its `mcp-config.json` and `scope.json` are deleted (the config holds the real home path); the record and the rest of the folder stay. Events arrive on `on_event`, a Tauri `Channel`, not an `app.emit` event.
+
+- **Command Name:** `start_agent_run`
+- **Arguments:**
+  - `subject`: `{ kind: "machine" } | { kind: "engine", engine_id: string } | { kind: "asset", asset_id: string }`
+  - `question`: `string` (1 to 2000 characters)
+  - `onEvent`: `Channel<AgentEvent>`
+- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`, `not_installed`, `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`, `no_executable` (Hanger cannot find its own executable). An asset subject needs an annotation (`get_asset_annotations`; engine-global roots only), so the inspector draws the Agent tab only for an annotated asset. The child's stdin is one line naming the subject by its public id (`This question is about the whole machine.`, `... the engine {id}.` or `... {~/-style id}.`), a blank line, then the question; the record's hash is of the question alone. When the app quits, the live run's process group is killed (`RunEvent::Exit`).
+
+### AgentEvent Schema
+Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then, when the run answered, one `answered { answer }`; then one `finished { outcome, turns, cost_usd_estimate }`. `answer` is `{ blocks }`, each block tagged by `kind`: `text { text }`, `asset { asset_id }`, `engine { engine_id }` or `proposal { proposal_id }`. Hanger validates it in Rust: text has control and format characters (except newline) removed and is capped at 4,000 characters in all; an asset id is the public id the tools gave the model, mapped back to the one real key in the run's scope (a machine run: in the store's annotations) and dropped if no key or more than one has it, an engine id is kept only if it is in the run's scope (an engine key such as `claude_code` is mapped to its registry id), a proposal id only if the run filed it; ids are 1 to 512 characters with nothing invisible or control, and blocks carry ids and never names. An answer that fails that check, or has no block left after it, ends the run as `failed { code: "unreadable_answer" }` with no `answered` event. `outcome` is tagged by `kind`: `answered`, `budget_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. No event but `answered` carries model text, and none carries a key, a path or a config value.
+
+---
+
+## 58. cancel_agent_run
+
+Interrupts the live run. Proposals it already filed stay in the queue until they expire.
+
+- **Command Name:** `cancel_agent_run`
+- **Arguments:**
+  - `runId`: `string`
+- **Response:** `null`. `Err` is `"not_running"` when `runId` is not the live run. The run then ends with a `finished` event whose outcome is `cancelled`.
+
+---
+
+## 59. resolve_asset_keys
+
+Maps inventory paths to the key their annotation carries. A row's path is the spelling the walk found; `get_asset_annotations` keys an asset by the stored, canonicalised path, and the two differ wherever a symlink sits between them. The webview asks once per inventory and reads annotations through the answer.
+
+- **Command Name:** `resolve_asset_keys`
+- **Arguments:**
+  - `paths`: `string[]` (a skill's folder, a rule's or subagent's file, or a `config_path:name` registration key)
+- **Response:** `{ [path: string]: string }`, holding only the paths the store has an asset under. A path equal to its key is included.

@@ -111,4 +111,16 @@ describe("ProposalBand", () => {
     expect(items.map((li) => li.textContent?.includes("switch s0"))[0]).toBe(true);
     expect(screen.queryByText(/switch s5 /)).toBeNull();
   });
+
+  it("draws a read with the read lines and still offers Approve and Decline", () => {
+    band([
+      preview(
+        { type: "nothing" },
+        { asked_by: null, to: null, name: "Engine X", target: { kind: "read", tool: "engine_context", engine_id: "x" } }
+      ),
+    ]);
+    expect(screen.getByText("Hanger's agent asks to read Engine X's MCP servers")).toBeTruthy();
+    expect(screen.getByText("Hanger changes nothing. Approving lets the agent read this for the rest of this run.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+  });
 });

@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod agents;
 pub mod annotations;
 pub mod dev_icon;
@@ -822,6 +823,49 @@ fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
     mcp::switch::ops::add_targets(&detected)
 }
 
+/// Where an agent run happens: Hanger's places, the login shell and its PATH.
+async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> {
+    Ok(agent::run::RunConfig {
+        places: server_places(app),
+        app_exe: std::env::current_exe().map_err(|_| "no_executable".to_string())?,
+        shell: engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref()),
+        path_env: engine_status::resolve::search_path().await,
+        timeout: agent::run::RUN_TIMEOUT,
+    })
+}
+
+/// Whether Hanger's agent can run: the engine the person picked, whether it is
+/// installed and new enough, where its key comes from, and whether a run is
+/// live. Never carries the key. Asks the login shell for the key, so it takes
+/// a moment.
+#[tauri::command]
+async fn get_agent_readiness(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::run::AgentReadiness, String> {
+    Ok(agent::run::readiness(&agent_config(&app).await?, runs.inner()).await)
+}
+
+/// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
+#[tauri::command]
+async fn start_agent_run(
+    app: AppHandle,
+    runs: tauri::State<'_, agent::run::Runs>,
+    subject: agent::run::Subject,
+    question: String,
+    on_event: tauri::ipc::Channel<agent::claude::AgentEvent>,
+) -> Result<String, String> {
+    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question).await?;
+    let run_id = prepared.run_id().to_string();
+    tauri::async_runtime::spawn(async move {
+        prepared.run(move |event| drop(on_event.send(event))).await;
+    });
+    Ok(run_id)
+}
+
+/// Stops the live run, if it is `run_id`. Proposals it filed stay in the queue.
+#[tauri::command]
+fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) -> Result<(), String> {
+    if runs.cancel(&run_id) { Ok(()) } else { Err("not_running".to_string()) }
+}
+
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
 /// the newest published version and settings health.
 ///
@@ -1571,6 +1615,14 @@ fn link_graph(app: AppHandle, focus_asset_id: Option<i64>) -> Result<linkmap::Li
 #[tauri::command]
 fn get_asset_annotations(app: AppHandle) -> Result<Vec<annotations::AssetAnnotation>, String> {
     annotations::asset_annotations(&get_db_path(&app))
+}
+
+/// For each inventory path the store holds an asset under, the key its annotation carries. A row's
+/// path is the spelling the walk found; the annotation's is the stored, canonicalised one, and
+/// they differ wherever a symlink sits in between. Paths the store does not hold are left out.
+#[tauri::command(async)]
+fn resolve_asset_keys(app: AppHandle, paths: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    preferences::resolve_asset_keys_at(&get_db_path(&app), paths)
 }
 
 /// Claude Code's skill-listing budget, one entry. Other engines' listing
@@ -2635,6 +2687,7 @@ pub fn run() {
     builder
         .manage(ScanManager::default())
         .manage(McpLaunches::default())
+        .manage(agent::run::Runs::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2741,6 +2794,9 @@ pub fn run() {
             get_engine_contexts,
             get_mcp_add_targets,
             get_engine_status,
+            get_agent_readiness,
+            start_agent_run,
+            cancel_agent_run,
             set_mcp_server_enabled,
             undo_mcp_switch,
             search_mcp_registry,
@@ -2787,6 +2843,7 @@ pub fn run() {
             get_tree_counts,
             link_graph,
             get_asset_annotations,
+            resolve_asset_keys,
             get_skill_budgets,
             deploy_asset,
             check_deploy_target,
@@ -2817,7 +2874,16 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
+            // tao exits the process with `std::process::exit`, so no destructor runs and
+            // an agent run's `claude` child and its server would outlive the app. Not
+            // unit testable (it needs a live event loop); `kill_live_group` is tested. `Exit`
+            // only: an `ExitRequested` the app prevents would have killed a run for nothing.
+            tauri::RunEvent::Exit => {
+                use tauri::Manager;
+                app.state::<agent::run::Runs>().kill_live_group();
+            }
+
             // Tauri sets the dev Dock icon from bundle.icon while converting the
             // runtime's Ready event, so ours has to land after that — setup() is
             // too early and gets overwritten. See src/dev_icon.rs.

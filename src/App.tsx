@@ -53,6 +53,8 @@ import SearchPalette, { type PaletteAction, type SearchHit } from "./components/
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
+import AgentPanel from "./components/AgentPanel";
+import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -88,6 +90,7 @@ import { StateFilter } from "./utils/linkStateCounts";
 import { registrationKey } from "./utils/mcpRegistration";
 import { provenanceOf, type OriginWire } from "./utils/assetProvenance";
 import { buildDetailAsset } from "./utils/detailAsset";
+import { annotatedKey } from "./utils/agentKeys";
 import {
   INSPECTOR_MIN_WIDTH,
   MAIN_MIN_WIDTH,
@@ -133,7 +136,7 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "agent"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -461,6 +464,29 @@ export default function App() {
   // Per-asset annotations (mechanism, reach, beyond-the-store) arrive
   // computed from the backend and are rendered verbatim (dispatch item 8).
   const [annotations, setAnnotations] = useState<AssetAnnotationView[] | null>(null);
+  // A row's path is the walk's spelling; an annotation is keyed by the stored, canonicalised one, and
+  // a symlink between them made every exact match miss. The backend joins them (`resolve_asset_keys`).
+  // Only the match sites read the join; `annotations` stays exactly the backend's list, since the
+  // legend counts it.
+  const [rowKeys, setRowKeys] = useState<Record<string, string>>({});
+  const annotationKey = (path: string | undefined) => (path === undefined ? undefined : rowKeys[path] ?? path);
+  useEffect(() => {
+    if (!inventory) return;
+    const paths = [...inventory.skills, ...inventory.rules, ...inventory.subagents].map((x) => x.path);
+    if (paths.length === 0) return;
+    let live = true;
+    (async () => {
+      try {
+        const keys = await invoke<Record<string, string> | null>("resolve_asset_keys", { paths });
+        if (live) setRowKeys(keys ?? {});
+      } catch {
+        /* no join: the rows read as they did, by exact path */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [inventory, annotations]);
   const refreshAnnotations = async () => {
     try {
       setAnnotations(await invoke<AssetAnnotationView[]>("get_asset_annotations"));
@@ -1224,6 +1250,35 @@ export default function App() {
   };
   const proposalBusy = (id: string) => mcpSwitch.busyKeys.has(busyKeyOf("proposals", id));
 
+  // What the Agent panel draws names with and decides through: the inventory
+  // and engine list this component already holds and the one proposals poll
+  // above. Ids in an answer are the backend's store keys.
+  const agentHost = {
+    resolveAsset: (id: string) => {
+      const tool = inventory?.tools.find((t) => t.id === id);
+      if (tool) return { name: tool.name, kind: "server" as const };
+      const file: [{ name: string; path: string }[] | undefined, "skill" | "rule" | "subagent"][] = [
+        [inventory?.skills, "skill"],
+        [inventory?.rules, "rule"],
+        [inventory?.subagents, "subagent"],
+      ];
+      for (const [list, kind] of file) {
+        const hit = list?.find((a) => a.path === id);
+        if (hit) return { name: hit.name, kind };
+      }
+      return null;
+    },
+    resolveEngine: (id: string) => {
+      const e = engineContexts?.find((c) => c.engine_id === id);
+      return e ? { name: e.engine_name } : null;
+    },
+    pending: waitingProposals,
+    onDecide: decideProposal,
+    isBusy: proposalBusy,
+  };
+  // "Ask about {name}" in ⌘K: the pick's own route to the asset, then the Agent tab.
+  const [pendingAgentAsk, setPendingAgentAsk] = useState(false);
+
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
   // declares an MCP server, then one whose servers Hanger is keeping off and
@@ -1281,7 +1336,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets" | "plugins") => {
+  const openSheet = (item: "recent" | "presets" | "plugins" | "agent") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -1295,7 +1350,11 @@ export default function App() {
       { item: "recent" as const, label: RECENT_CHANGES_HEADING },
       { item: "presets" as const, label: PRESETS_HEADING },
     ];
-    return sheets
+    const ask = askAboutMachineAction(query, () => {
+      setSearchOpen(false);
+      openSheet("agent");
+    });
+    const goTo = sheets
       .filter((sheet) => goToFinds(query, sheet.label))
       .map((sheet) => ({
         id: `goto:${sheet.item}`,
@@ -1307,6 +1366,7 @@ export default function App() {
           openSheet(sheet.item);
         },
       }));
+    return [...goTo, ...ask];
   };
 
   /* The category ProfilePane is actually showing. It comes from the sidebar
@@ -1708,6 +1768,10 @@ export default function App() {
 
   /** A palette hit: go where it lives, then open it, exactly as a row
    *  click would. A tool hit opens its server; the detail lists the tools. */
+  /** A run about an asset needs the backend's annotation for it (agent/run.rs `scope_for`), so
+   *  the Agent tab and the palette's "Ask about" are offered only where one exists. */
+  const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === annotationKey(assetId)) ?? false;
+
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
     const target = landAsPick(hit.place);
@@ -2095,6 +2159,8 @@ export default function App() {
       ? ["My machine", "Presets"]
       : selectedSidebarItem === "plugins"
       ? ["My machine", "Plugins"]
+      : selectedSidebarItem === "agent"
+      ? ["My machine", "Agent"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2268,6 +2334,8 @@ export default function App() {
               ? "presets"
               : selectedSidebarItem === "plugins"
               ? "plugins"
+              : selectedSidebarItem === "agent"
+              ? "agent"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2288,6 +2356,7 @@ export default function App() {
             openSheet("presets");
           }}
           onSelectPlugins={() => openSheet("plugins")}
+          onSelectAgent={() => openSheet("agent")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
@@ -2437,6 +2506,7 @@ export default function App() {
             <ProfilePane
               inventory={inventory}
               annotations={annotations}
+              rowKeys={rowKeys}
               assetCounts={assetCounts}
               selectedCategory={
                 selectedSidebarItem.includes(":")
@@ -2581,6 +2651,14 @@ export default function App() {
                 ghSkills.dismiss();
               }}
             />
+          )}
+
+          {selectedSidebarItem === "agent" && (
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              <div className="px-12 pt-5 pb-4 max-w-[640px]">
+                <AgentPanel subject={{ kind: "machine" }} subjectName="My machine" {...agentHost} />
+              </div>
+            </div>
           )}
 
           {selectedSidebarItem === "review" && (
@@ -2798,7 +2876,7 @@ export default function App() {
                    omitted — a tool's `path` is its config file, not an asset
                    path, so it will not match and should not. */
                 annotation={
-                  annotations?.find((a) => a.asset_path === selectedAsset?.path) ?? null
+                  annotations?.find((a) => a.asset_path === annotationKey(selectedAsset?.path)) ?? null
                 }
                 mcpProcesses={mcpProcesses}
                 initialDeployingAsset={linkingAsset}
@@ -2821,6 +2899,10 @@ export default function App() {
                    forgotten between screens; this is the screen. */
                 screen={selectedSidebarItem}
                 landingNonce={landingNonce}
+                agentHost={agentHost}
+                agentAnnotated={hasAnnotation}
+                agentAsk={pendingAgentAsk}
+                onAgentAskHandled={() => setPendingAgentAsk(false)}
                 /* The MCP server panel's switches go through the one switch
                    state, and read App's one copy of the contexts. */
                 switcher={mcpSwitch}
@@ -2872,6 +2954,14 @@ export default function App() {
         onPick={openSearchHit}
         actionsFor={paletteActions}
         scanFreeActionsFor={goToActions}
+        hitActionFor={(hit) =>
+          annotatedKey(hasAnnotation, hit.id)
+            ? askAboutAction(hit, (h) => {
+                openSearchHit(h);
+                setPendingAgentAsk(true);
+              })
+            : null
+        }
         reviewWaiting={{
           count: waitingCount,
           onRun: () => {
@@ -3154,7 +3244,8 @@ export default function App() {
         onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
         waiting={
           <>
-            <ProposalPill pending={waitingProposals} onReview={reviewProposals} reviewLabel={REVIEW} />
+            {/* The band lists what the pill counts; stacked over it the pill sat across the pane's own text. */}
+            {!bandInNotice && <ProposalPill pending={waitingProposals} onReview={reviewProposals} reviewLabel={REVIEW} />}
             {bandInNotice && waitingProposals && (
               <div className="pointer-events-auto w-full max-w-xl max-h-[50vh] overflow-y-auto scroll-thin p-2 bg-page border border-line rounded-plane shadow-overlay">
                 <ProposalBand

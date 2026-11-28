@@ -737,6 +737,25 @@ impl PreferencesStore {
         out
     }
 
+    /// The stored `abs_path` of the asset a path names, in any spelling: the key an annotation
+    /// carries. A registration key (`config_path:name`) resolves its file part and keeps the name.
+    pub fn asset_key_for(conn: &Connection, path: &str) -> Option<String> {
+        let held = |key: &str| -> Option<String> {
+            conn.prepare_cached("SELECT abs_path FROM assets WHERE abs_path = ?1")
+                .ok()?
+                .query_row(params![key], |r| r.get::<_, String>(0))
+                .optional()
+                .ok()
+                .flatten()
+        };
+        // As itself first: a folder named `a:b` is a path, not the registration `a` + `b`.
+        if let Some(found) = Self::path_variants(path).into_iter().find_map(|v| held(&v)) {
+            return Some(found);
+        }
+        let (file, name) = path.split_once(':').filter(|(f, n)| f.starts_with('/') && !n.contains('/'))?;
+        Self::path_variants(file).into_iter().find_map(|v| held(&format!("{v}:{name}")))
+    }
+
     /// Asset lookup by any variant of its source path. Read-only.
     fn find_asset_id_by_path(conn: &Connection, source_path: &str) -> Result<Option<i64>, rusqlite::Error> {
         for variant in Self::path_variants(source_path) {
@@ -1970,4 +1989,16 @@ pub fn link_dests_under(conn: &Connection, folder: &str) -> Result<Vec<String>, 
         .query_map(params![folder], |row| row.get::<_, String>(0))
         .map_err(|_| SanitisedError("Failed to read link rows".to_string()))?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|_| SanitisedError("Failed to read link rows".to_string()))
+}
+
+/// `PreferencesStore::asset_key_for`, for callers that hold only a connection.
+pub fn asset_key_for(conn: &Connection, path: &str) -> Option<String> {
+    PreferencesStore::asset_key_for(conn, path)
+}
+
+/// `asset_key_for` over many paths, read-only against the store at `db_path`: the paths the store holds
+/// an asset under, each with its key. The `resolve_asset_keys` command's body.
+pub fn resolve_asset_keys_at(db_path: &Path, paths: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    Ok(paths.into_iter().filter_map(|p| asset_key_for(&conn, &p).map(|k| (p, k))).collect())
 }

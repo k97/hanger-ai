@@ -71,8 +71,17 @@ function putsIn(p: Preview): boolean {
   return (p.entry === "add") !== p.undo;
 }
 
-/** The pill's line for one waiting proposal, and the band's head. */
+/** What a read is for, in the agent's words: the tail of its ask and of its grant. */
+function readWhat(p: Preview): string {
+  return p.target.kind === "read" && p.target.tool === "reach"
+    ? `which engines reach ${p.name}`
+    : `${p.name}'s MCP servers`;
+}
+
+/** The pill's line for one waiting proposal, and the band's head. A read has
+ *  no `clientInfo` to quote, so it is the agent's own (naming draft, Task 3). */
 export function askLine(p: Preview): string {
+  if (p.target.kind === "read") return `Hanger's agent asks to read ${readWhat(p)}`;
   if (p.target.kind === "profile") {
     return p.undo ? `${asker(p)} asks to take back the ${p.name} preset` : `${asker(p)} asks to load the ${p.name} preset`;
   }
@@ -151,7 +160,13 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
         : `Hanger will move ${p.name} out of the global store into its keep.`,
     code: [],
   }),
-  nothing: () => ({ line: "It's already that way. Approving changes nothing.", code: [] }),
+  nothing: (_, p) => ({
+    line:
+      p.target.kind === "read"
+        ? "Hanger changes nothing. Approving lets the agent read this for the rest of this run."
+        : "It's already that way. Approving changes nothing.",
+    code: [],
+  }),
   unavailable: (c, p) => ({ line: `Hanger can't make this change now. ${switchLine(c.code, p)}`, code: [] }),
 };
 
@@ -195,6 +210,7 @@ const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
  *  preset load's `stopped_at`. */
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
+  if (p.target.kind === "read") return `Hanger's agent can read ${readWhat(p)} for the rest of this run.`;
   if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);
@@ -211,6 +227,8 @@ export function proposalUndoneLine(p: Preview): string {
   const backOn = p.to !== "on";
   if (p.target.kind === "profile") return `Took back the ${p.name} preset.`;
   if (p.target.kind === "skill") return skillSwitchedLine(backOn ? "back_on" : "off", p.name, 0);
+  // A read is never undone (`approve.rs` NOT_UNDOABLE); its grant line is the only one it has.
+  if (p.target.kind === "read") return approvedLine(p);
   const names = { engine: p.target.engine_name, server: p.name, file: p.target.config_path };
   return switchedLine(backOn ? "undo_on" : "undo_off", names);
 }
