@@ -5119,3 +5119,219 @@ async fn contexts_for_matches_context_for_per_engine() {
         assert!(ops::context_for(&places, host.id, probe).items.is_empty(), "{} has items and is not listed", host.id);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Claude Code, added and removed through its own command, each write with a
+// receipt holding its reverse: `vendor::claude_add`, `claude_remove`,
+// `claude_reverse`. The fake is the one above.
+// ---------------------------------------------------------------------------
+
+use tauri_app_lib::mcp::switch::apply::{self as receipts_api, CommandReceipt, ReverseProgram};
+
+impl Stage {
+    fn receipts(&self) -> PathBuf {
+        receipts_api::command_receipts_dir(&self.root.join("data"))
+    }
+
+    fn removed_folder(&self) -> PathBuf {
+        self.kept_folder().join("removed")
+    }
+
+    async fn add(&self, name: &str, entry: &str) -> Result<CommandReceipt, SwitchError> {
+        vendor::claude_add(&self.config, name, entry, &self.stash, &self.receipts(), &self.cli, CHILD_PATH).await
+    }
+
+    async fn remove(&self, name: &str) -> Result<CommandReceipt, SwitchError> {
+        vendor::claude_remove(&self.config, name, &self.stash, &self.receipts(), &self.cli, CHILD_PATH).await
+    }
+
+    async fn reverse(&self, receipt: &CommandReceipt) -> Result<CommandReceipt, SwitchError> {
+        vendor::claude_reverse(&self.config, receipt, &self.stash, &self.receipts(), &self.cli, CHILD_PATH).await
+    }
+
+    fn receipt_count(&self) -> usize {
+        names_in(&self.receipts()).len()
+    }
+}
+
+fn weather_argv(verb: &[&str]) -> Vec<String> {
+    verb.iter().map(|s| s.to_string()).collect()
+}
+
+#[tokio::test]
+async fn claude_add_runs_add_json_with_the_entry_on_stdin() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.adds("weather", &[]));
+
+    stage.add("weather", BETA).await.expect("added");
+
+    assert_eq!(stage.entry("weather"), Some(json(BETA)));
+    assert_eq!(stage.calls(), ["trial add-json", "real add-json"]);
+    // The trial's argv and the real one's, back to back.
+    let one = ["mcp", "add-json", "weather", "-", "--scope", "user"];
+    assert_eq!(stage.argv(), [one, one].concat());
+    assert_eq!(json(&stage.stdin()), json(BETA));
+    assert!(!stage.argv().iter().any(|arg| arg.contains(KEPT_ENV_VALUE) || arg.contains(KEPT_COMMAND)));
+}
+
+#[tokio::test]
+async fn claude_add_refuses_a_declared_name() {
+    let before = claude_json(&[("weather", BETA)]);
+    let stage = stage(&before);
+    stage.fake(&stage.adds("weather", &[]));
+
+    assert_eq!(stage.add("weather", BETA).await, Err(SwitchError::AlreadyThere));
+
+    assert!(!stage.ran(), "{:?}", stage.calls());
+    assert_eq!(stage.config_text(), before);
+    assert_eq!(stage.receipt_count(), 0);
+}
+
+#[tokio::test]
+async fn claude_add_refuses_an_entry_add_json_would_change() {
+    let before = claude_json(&[]);
+    let stage = stage(&before);
+    let mut without = json(EPSILON);
+    without.as_object_mut().unwrap().remove("description").unwrap();
+    stage.fake_with_trial(&stage.writes_instead(EPSILON_AS_WRITTEN_BACK), &stage.adds("epsilon", &[]));
+
+    assert_eq!(stage.add("epsilon", EPSILON).await, Err(SwitchError::WouldNotComeBack));
+
+    assert_eq!(stage.config_text(), before, "the real config was changed");
+    assert_eq!(stage.calls(), ["trial add-json"]);
+    assert_eq!(stage.receipt_count(), 0);
+}
+
+#[tokio::test]
+async fn claude_add_records_its_reverse() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.adds("weather", &[]));
+
+    let made = stage.add("weather", BETA).await.expect("added");
+
+    let loaded = receipts_api::load_command(&stage.receipts(), &made.id).expect("the receipt is on disk");
+    assert_eq!(loaded, made);
+    assert!(loaded.id.starts_with("cmd:"));
+    assert_eq!(loaded.program, ReverseProgram::Claude);
+    assert_eq!(loaded.what, "claude-code · add · weather");
+    assert_eq!(loaded.reverse_args, weather_argv(&["mcp", "remove", "weather", "--scope", "user"]));
+    assert_eq!(loaded.reverse_stdin_stash, None);
+    let text = fs::read_to_string(stage.receipts().join(format!("{}.json", &made.id[4..]))).unwrap();
+    assert!(!text.contains(KEPT_ENV_VALUE) && !text.contains(KEPT_COMMAND));
+}
+
+#[tokio::test]
+async fn a_failed_add_takes_its_receipt_back() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake("exit 1");
+
+    assert_eq!(stage.add("weather", BETA).await, Err(SwitchError::CliFailed));
+
+    assert_eq!(stage.receipt_count(), 0, "a receipt for a write that never happened would make Undo remove nothing");
+}
+
+/// `weather` declared, the remove fake in place.
+async fn with_weather_removed() -> (Stage, CommandReceipt) {
+    let stage = stage(&claude_json(&[("weather", BETA)]));
+    stage.fake(&stage.removes(&claude_json(&[])));
+    let made = stage.remove("weather").await.expect("removed");
+    (stage, made)
+}
+
+#[tokio::test]
+async fn claude_remove_keeps_the_entry_in_the_stash_and_not_in_the_receipt() {
+    let (stage, made) = with_weather_removed().await;
+
+    assert_eq!(stage.entry("weather"), None);
+    assert_eq!(vendor::claude_stashed(&stage.stash), vec![], "a removed server is not one kept off");
+    assert_eq!(made.program, ReverseProgram::Claude);
+    assert_eq!(made.what, "claude-code · remove · weather");
+    assert_eq!(made.reverse_args, weather_argv(&["mcp", "add-json", "weather", "-", "--scope", "user"]));
+    let id = made.reverse_stdin_stash.clone().expect("a stash id");
+    let record = stage.removed_folder().join(format!("{id}.json"));
+    assert_eq!(json(&fs::read_to_string(&record).unwrap())["entry"], json(BETA));
+    let receipt_text = fs::read_to_string(stage.receipts().join(format!("{}.json", &made.id[4..]))).unwrap();
+    for marker in [KEPT_COMMAND, KEPT_ARG, KEPT_ENV_VALUE, "ZED_SETTING"] {
+        assert!(!receipt_text.contains(marker), "the receipt holds {marker}");
+    }
+    assert_eq!(stage.calls(), ["trial add-json", "real remove"]);
+}
+
+#[tokio::test]
+async fn a_failed_remove_takes_its_receipt_and_stash_record_back() {
+    let stage = stage(&claude_json(&[("weather", BETA)]));
+    stage.fake("exit 1");
+
+    assert_eq!(stage.remove("weather").await, Err(SwitchError::CliFailed));
+
+    assert_eq!(stage.receipt_count(), 0);
+    assert_eq!(names_in(&stage.removed_folder()), Vec::<String>::new());
+    assert_eq!(stage.remove("absent").await, Err(SwitchError::NotFound));
+}
+
+#[tokio::test]
+async fn reversing_a_remove_gives_the_entry_back() {
+    let (stage, made) = with_weather_removed().await;
+    stage.fake(&stage.adds("weather", &[]));
+
+    let back = stage.reverse(&made).await.expect("reversed");
+
+    assert_eq!(stage.entry("weather"), Some(json(BETA)));
+    assert_eq!(back.what, "claude-code · add · weather");
+    assert_eq!(back.reverse_args, weather_argv(&["mcp", "remove", "weather", "--scope", "user"]));
+    assert_eq!(back.reverse_stdin_stash, None);
+    assert!(receipts_api::load_command(&stage.receipts(), &back.id).is_some());
+}
+
+#[tokio::test]
+async fn reversing_an_add_removes_it() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.adds("weather", &[]));
+    let made = stage.add("weather", BETA).await.expect("added");
+    stage.fake(&stage.removes(&claude_json(&[])));
+
+    let back = stage.reverse(&made).await.expect("reversed");
+
+    assert_eq!(stage.entry("weather"), None);
+    assert_eq!(back.what, "claude-code · remove · weather");
+    assert_eq!(back.reverse_args, weather_argv(&["mcp", "add-json", "weather", "-", "--scope", "user"]));
+    let id = back.reverse_stdin_stash.expect("its own stash record");
+    let record = stage.removed_folder().join(format!("{id}.json"));
+    assert_eq!(json(&fs::read_to_string(record).unwrap())["entry"], json(BETA));
+}
+
+#[tokio::test]
+async fn claude_reverse_refuses_what_it_cannot_run() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake("exit 0");
+    let base = CommandReceipt {
+        id: "cmd:00000000-0000-4000-8000-000000000001".to_string(),
+        at_ms: 1,
+        what: "x".to_string(),
+        program: ReverseProgram::Claude,
+        reverse_args: weather_argv(&["mcp", "remove", "weather", "--scope", "user"]),
+        reverse_stdin_stash: None,
+    };
+    let other_program = CommandReceipt { program: ReverseProgram::Gh, ..base.clone() };
+    let other_args = CommandReceipt { reverse_args: weather_argv(&["mcp", "list"]), ..base.clone() };
+    let bad_id = CommandReceipt {
+        reverse_args: weather_argv(&["mcp", "add-json", "weather", "-", "--scope", "user"]),
+        reverse_stdin_stash: Some("../../etc/passwd".to_string()),
+        ..base
+    };
+    for receipt in [other_program, other_args, bad_id] {
+        assert_eq!(stage.reverse(&receipt).await, Err(SwitchError::NotFound));
+    }
+    assert!(!stage.ran());
+}
+
+#[tokio::test]
+async fn stash_records_and_receipts_are_0600_in_0700_folders() {
+    let (stage, made) = with_weather_removed().await;
+    let id = made.reverse_stdin_stash.clone().unwrap();
+
+    assert_eq!(mode_of(&stage.removed_folder()), 0o700);
+    assert_eq!(mode_of(&stage.removed_folder().join(format!("{id}.json"))), 0o600);
+    assert_eq!(mode_of(&stage.receipts()), 0o700);
+    assert_eq!(mode_of(&stage.receipts().join(format!("{}.json", &made.id[4..]))), 0o600);
+}

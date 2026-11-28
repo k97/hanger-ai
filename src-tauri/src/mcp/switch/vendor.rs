@@ -17,12 +17,37 @@
 //! argument, where any user of the machine can read it in the process table.
 //! An entry's `env` can hold a credential, so here it goes on stdin.
 //!
-//! **This module never writes `.claude.json`.** It reads that file, to find
-//! the entry and to see what a command did to it; only the `claude` CLI
-//! changes it here. User scope only: the root `mcpServers` map, never a
-//! project's. The one other write to that file is `ops`' per-project switch,
-//! which changes one key, `projects[<path>].disabledMcpServers`, through
-//! `apply::set_member`.
+//! Hanger writes `.claude.json` in two ways and no other. This module never
+//! writes it itself: it reads the file, to find the entry and to see what a
+//! command did to it, and only the `claude` CLI changes it here (user scope:
+//! the root `mcpServers` map, never a project's). The other way is `ops`'
+//! per-project switch, which changes one key,
+//! `projects[<path>].disabledMcpServers`, through `apply::set_member`.
+//!
+//! # Add, remove and their receipts
+//!
+//! The same commands, run for the user rather than as a switch. Each write
+//! records an `apply::CommandReceipt` (`program: Claude`) holding the
+//! command that takes it back, written and synced before the command runs:
+//!
+//! | Call | Command | Receipt's reverse |
+//! |---|---|---|
+//! | `claude_add` | `mcp add-json <name> - --scope user`, entry on stdin, after the pre-flight | `mcp remove <name> --scope user` |
+//! | `claude_remove` | `mcp remove <name> --scope user`, after the pre-flight and a stash record | `mcp add-json <name> - --scope user`, `reverse_stdin_stash` naming the record |
+//! | `claude_reverse` | the receipt's reverse, through `claude_add` or `claude_remove` | its own receipt, whose reverse is the original write |
+//!
+//! A remove's entry is kept in `<stash>/claude-code/removed/<uuid>.json`
+//! (0600, in 0700 folders); the receipt holds the uuid and none of the entry.
+//! `claude_stashed` reads only the files directly in `claude-code/`, so a
+//! removed server is never listed as one kept off. `claude_add` refuses a
+//! declared name (`AlreadyThere`) and an entry the pre-flight shows
+//! `add-json` would change (`WouldNotComeBack`); `claude_remove` of an
+//! undeclared name is `NotFound`. As everywhere here, the file decides: when
+//! it does not show the write, the receipt (and a remove's stash record) is
+//! deleted again, so no Undo is offered for a change that did not happen, and
+//! the answer is `CliFailed`. When the file shows a different entry, they stay
+//! and the answer is `NotVerified`. A remove's stash record is not deleted
+//! after its reverse gives the entry back.
 //!
 //! # The kept entry is the only copy
 //!
@@ -199,6 +224,7 @@ use serde::Serialize;
 use crate::engine_status::run::run_capture;
 use crate::mcp::dialect::{self, strip_jsonc};
 use crate::mcp::registry::{Dialect, ScopeTier};
+use crate::mcp::switch::apply::{self, CommandReceipt, ReverseProgram};
 
 /// Why a switch did not happen, or could not be confirmed.
 ///
@@ -255,6 +281,9 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 const HOST_FOLDER: &str = "claude-code";
 /// How a pre-flight's scratch folder is named, before its uuid.
 const SCRATCH_PREFIX: &str = ".preflight-";
+/// Under `HOST_FOLDER`: the entries `claude_remove` took out. A subfolder, so
+/// `claude_stashed`, which reads files directly in `HOST_FOLDER`, never lists them.
+const REMOVED_FOLDER: &str = "removed";
 const SCOPE: &str = "user";
 const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
@@ -263,6 +292,7 @@ const STASH_NOT_ABSOLUTE: &str = "the stash folder's path is not absolute";
 const STASH_NOT_UTF8: &str = "the stash folder's path is not valid UTF-8";
 const NO_STASH_FOLDER: &str = "the stash folder could not be made";
 const NO_SCRATCH_FOLDER: &str = "the scratch folder for the trial run could not be made";
+const NO_RECEIPT: &str = "the receipt could not be written, so nothing was changed";
 const NOT_KEPT: &str = "the server's entry could not be kept, so it was not removed";
 const NOT_DELETED: &str = "the server is declared again, and its kept copy could not be deleted";
 
@@ -393,6 +423,177 @@ pub async fn claude_on_within(
         }
         Read::Absent => Err(SwitchError::CliFailed),
         Read::Found(_) | Read::Unreadable => Err(SwitchError::NotVerified),
+    }
+}
+
+/// Add: `claude mcp add-json <name> - --scope user`, the entry on stdin, with
+/// a receipt whose reverse is the remove.
+///
+/// A name the file declares is `AlreadyThere` and nothing runs. The
+/// pre-flight shows the entry would be written back as given, else
+/// `WouldNotComeBack`, with the real file untouched and no receipt. The
+/// receipt is written and synced before the command. If the file then does
+/// not show the entry, the receipt is deleted again (a receipt for a write
+/// that never happened would make Undo remove nothing), and the answer is
+/// `CliFailed`; an entry that is there but different keeps the receipt.
+pub async fn claude_add(
+    config: &Path,
+    name: &str,
+    entry_json: &str,
+    stash: &Path,
+    receipts: &Path,
+    cli: &Path,
+    path_env: &str,
+) -> Result<CommandReceipt, SwitchError> {
+    if is_refused(name) {
+        return Err(SwitchError::NameRefused);
+    }
+    // A machine that has never run Claude Code has no file yet.
+    match read_entry(config, name) {
+        Read::Found(_) => return Err(SwitchError::AlreadyThere),
+        Read::Unreadable if config.exists() => return Err(SwitchError::NotVerified),
+        _ => {}
+    }
+    let text = strip_jsonc(entry_json);
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| SwitchError::WouldNotComeBack)?;
+    if !value.is_object() {
+        return Err(SwitchError::WouldNotComeBack);
+    }
+    let entry = Entry { text, value };
+    let folder = stash_folder(stash)?;
+    comes_back(&folder, name, &entry, cli, path_env, CLI_TIMEOUT).await?;
+
+    let receipt = command_receipt(
+        format!("{HOST_FOLDER} · add · {name}"),
+        ["mcp", "remove", name, "--scope", SCOPE],
+        None,
+    );
+    write_receipt(receipts, &receipt)?;
+
+    let _ = run_capture(cli, &add_json(name), Some(entry.text.as_bytes()), &[("PATH", path_env)], CLI_TIMEOUT).await;
+
+    match read_entry(config, name) {
+        Read::Found(now) if now.value == entry.value => Ok(receipt),
+        Read::Absent => {
+            drop_receipt(receipts, &receipt);
+            Err(SwitchError::CliFailed)
+        }
+        Read::Found(_) | Read::Unreadable => Err(SwitchError::NotVerified),
+    }
+}
+
+/// Remove: `claude mcp remove <name> --scope user`, with a receipt whose
+/// reverse is the `add-json` of the entry.
+///
+/// The entry goes to a stash record, `<stash>/claude-code/removed/<uuid>.json`,
+/// and the receipt names that record, never the entry. Both are synced before
+/// the command, after a pre-flight has shown the entry would come back. If
+/// the file still holds the entry afterwards, the record and the receipt are
+/// deleted again (the server is still declared, so there is nothing to undo).
+pub async fn claude_remove(
+    config: &Path,
+    name: &str,
+    stash: &Path,
+    receipts: &Path,
+    cli: &Path,
+    path_env: &str,
+) -> Result<CommandReceipt, SwitchError> {
+    if is_refused(name) {
+        return Err(SwitchError::NameRefused);
+    }
+    let entry = match read_entry(config, name) {
+        Read::Found(entry) if entry.value.is_object() => entry,
+        _ => return Err(SwitchError::NotFound),
+    };
+    let folder = stash_folder(stash)?;
+    comes_back(&folder, name, &entry, cli, path_env, CLI_TIMEOUT).await?;
+    let removed = folder.join(REMOVED_FOLDER);
+    DirBuilder::new()
+        .recursive(true)
+        .mode(PRIVATE_FOLDER)
+        .create(&removed)
+        .map_err(|error| SwitchError::StashFailed(note(NO_STASH_FOLDER, &error)))?;
+    let kept = Kept { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), at_ms: now_ms(), entry };
+    let record = keep(&removed, &kept)?;
+
+    let receipt = command_receipt(
+        format!("{HOST_FOLDER} · remove · {name}"),
+        ["mcp", "add-json", name, "-", "--scope", SCOPE],
+        Some(kept.id.clone()),
+    );
+    if let Err(error) = write_receipt(receipts, &receipt) {
+        let _ = fs::remove_file(&record);
+        return Err(error);
+    }
+
+    let _ = run_capture(cli, &["mcp", "remove", name, "--scope", SCOPE], None, &[("PATH", path_env)], CLI_TIMEOUT).await;
+
+    match read_entry(config, name) {
+        Read::Absent => Ok(receipt),
+        Read::Found(now) if now.value == kept.entry.value => {
+            let _ = fs::remove_file(&record);
+            drop_receipt(receipts, &receipt);
+            Err(SwitchError::CliFailed)
+        }
+        Read::Found(_) | Read::Unreadable => Err(SwitchError::NotVerified),
+    }
+}
+
+/// Run a Claude Code receipt's reverse and record the reverse's own receipt,
+/// whose reverse is the original write.
+///
+/// A receipt that is not `ReverseProgram::Claude`, whose args are neither
+/// `mcp remove <name> --scope user` nor `mcp add-json <name> - --scope user`
+/// with a stash id, or whose stash record is missing or names another
+/// server, is `NotFound` and nothing runs. The stash id is checked as a uuid
+/// before any file is opened. The stash record of a remove stays after its
+/// reverse; nothing deletes it.
+pub async fn claude_reverse(
+    config: &Path,
+    receipt: &CommandReceipt,
+    stash: &Path,
+    receipts: &Path,
+    cli: &Path,
+    path_env: &str,
+) -> Result<CommandReceipt, SwitchError> {
+    if receipt.program != ReverseProgram::Claude {
+        return Err(SwitchError::NotFound);
+    }
+    let args: Vec<&str> = receipt.reverse_args.iter().map(String::as_str).collect();
+    match (args.as_slice(), &receipt.reverse_stdin_stash) {
+        (["mcp", "remove", name, "--scope", SCOPE], None) => {
+            claude_remove(config, name, stash, receipts, cli, path_env).await
+        }
+        (["mcp", "add-json", name, "-", "--scope", SCOPE], Some(id)) => {
+            let kept = load(&stash.join(HOST_FOLDER).join(REMOVED_FOLDER), id).ok_or(SwitchError::NotFound)?;
+            if kept.name != *name {
+                return Err(SwitchError::NotFound);
+            }
+            claude_add(config, name, &kept.entry.text, stash, receipts, cli, path_env).await
+        }
+        _ => Err(SwitchError::NotFound),
+    }
+}
+
+fn command_receipt<const N: usize>(what: String, reverse: [&str; N], stash_id: Option<String>) -> CommandReceipt {
+    CommandReceipt {
+        id: format!("cmd:{}", uuid::Uuid::new_v4()),
+        at_ms: now_ms(),
+        what,
+        program: ReverseProgram::Claude,
+        reverse_args: reverse.iter().map(|arg| arg.to_string()).collect(),
+        reverse_stdin_stash: stash_id,
+    }
+}
+
+fn write_receipt(receipts: &Path, receipt: &CommandReceipt) -> Result<(), SwitchError> {
+    apply::record_command(receipts, receipt).map_err(|_| SwitchError::StashFailed(NO_RECEIPT.to_string()))
+}
+
+/// Delete a receipt whose write did not happen. Its id is `cmd:<uuid>`, made here.
+fn drop_receipt(receipts: &Path, receipt: &CommandReceipt) {
+    if let Some(uuid) = receipt.id.strip_prefix("cmd:") {
+        let _ = fs::remove_file(receipts.join(format!("{uuid}.json")));
     }
 }
 
