@@ -1,0 +1,29 @@
+{"t": "2026-11-28T13:35:33.374+00:00", "pid": 14421, "ev": "start", "set": "A"}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "recv", "method": "server/discover", "id": 1, "protocol": "2026-07-28"}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "reply", "id": 1}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "recv", "method": "initialize", "id": 2, "protocol": "2025-11-25", "client": "antigravity-client v1.0.0"}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "reply", "id": 2}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "recv", "method": "notifications/initialized", "id": null}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "recv", "method": "tools/list", "id": 3}
+{"t": "2026-11-28T13:35:33.375+00:00", "pid": 14421, "ev": "reply", "id": 3, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:35:50.162+00:00", "pid": 14421, "ev": "recv", "method": "notifications/roots/list_changed", "id": null}
+{"t": "2026-11-28T13:36:07.490+00:00", "pid": 14421, "ev": "recv", "method": "notifications/roots/list_changed", "id": null}
+{"t": "2026-11-28T13:36:28.480+00:00", "pid": 14421, "ev": "recv", "method": "tools/call", "id": 4, "tool": "spike_alpha", "offered": true}
+{"t": "2026-11-28T13:36:28.480+00:00", "pid": 14421, "ev": "reply", "id": 4}
+{"t": "2026-11-28T13:38:40.416+00:00", "pid": 14421, "ev": "flip", "to": "B"}
+{"t": "2026-11-28T13:38:40.416+00:00", "pid": 14421, "ev": "send", "method": "notifications/tools/list_changed", "sub": null}
+{"t": "2026-11-28T13:38:40.418+00:00", "pid": 14421, "ev": "recv", "method": "tools/list", "id": 5}
+{"t": "2026-11-28T13:38:40.418+00:00", "pid": 14421, "ev": "reply", "id": 5, "tools": ["spike_alpha", "spike_beta"]}
+{"t": "2026-11-28T13:38:46.237+00:00", "pid": 14421, "ev": "recv", "method": "notifications/roots/list_changed", "id": null}
+{"t": "2026-11-28T13:39:01.524+00:00", "pid": 14421, "ev": "recv", "method": "tools/call", "id": 6, "tool": "spike_beta", "offered": true}
+{"t": "2026-11-28T13:39:01.524+00:00", "pid": 14421, "ev": "reply", "id": 6}
+{"t": "2026-11-28T13:41:13.538+00:00", "pid": 14421, "ev": "flip", "to": "A"}
+{"t": "2026-11-28T13:41:13.539+00:00", "pid": 14421, "ev": "send", "method": "notifications/tools/list_changed", "sub": null}
+{"t": "2026-11-28T13:41:13.539+00:00", "pid": 14421, "ev": "recv", "method": "tools/list", "id": 7}
+{"t": "2026-11-28T13:41:13.540+00:00", "pid": 14421, "ev": "reply", "id": 7, "tools": ["spike_alpha"]}
+{"t": "2026-11-28T13:41:19.323+00:00", "pid": 14421, "ev": "recv", "method": "notifications/roots/list_changed", "id": null}
+{"t": "2026-11-28T13:43:56.758+00:00", "pid": 14421, "ev": "recv", "method": "notifications/roots/list_changed", "id": null}
+{"t": "2026-11-28T13:46:28.252+00:00", "pid": 14421, "ev": "recv", "method": "notifications/roots/list_changed", "id": null}
+{"t": "2026-11-28T13:46:43.746+00:00", "pid": 14421, "ev": "recv", "method": "tools/call", "id": 8, "tool": "spike_alpha", "offered": true}
+{"t": "2026-11-28T13:46:43.746+00:00", "pid": 14421, "ev": "reply", "id": 8}
+{"t": "2026-11-28T13:48:57.355+00:00", "pid": 14421, "ev": "eof"}
