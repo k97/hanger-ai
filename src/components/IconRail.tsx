@@ -1,9 +1,9 @@
-import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon, SparklesIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
@@ -11,6 +11,7 @@ interface IconRailProps {
   onSelectRecent: () => void;
   onSelectPresets: () => void;
   onSelectPlugins: () => void;
+  onSelectAgent: () => void;
   /** Opens the search palette; ⌘K does the same. An action, not a place —
    *  it never reads as current. */
   onOpenSearch: () => void;
@@ -43,6 +44,7 @@ export default function IconRail({
   onSelectRecent,
   onSelectPresets,
   onSelectPlugins,
+  onSelectAgent,
   onOpenSearch,
   onSelectDesign,
   onOpenSettings,
@@ -113,6 +115,20 @@ export default function IconRail({
           className={active === "plugins" ? railBtnActiveClass : railBtnClass}
         >
           <PuzzlePieceIcon size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>
+
+      {/* The agent's own screen, about the whole machine (option C of
+          docs/plans/2026-11-28-phaseB-surface-layout.md): a place, so it
+          sits with the others, directly after Plugins. */}
+      <Tooltip label="Agent">
+        <button
+          aria-label="Agent"
+          aria-current={active === "agent" ? "true" : undefined}
+          onClick={onSelectAgent}
+          className={active === "agent" ? railBtnActiveClass : railBtnClass}
+        >
+          <SparklesIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 

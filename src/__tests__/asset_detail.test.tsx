@@ -14,7 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
  *  goes through this thin stand-in for Flyout instead of the panel
  *  directly — same props, its own `tab` state fed back from `onTabChange`. */
 function Harness(props: ComponentProps<typeof AssetDetail>) {
-  const [tab, setTab] = useState<"primary" | "details">("primary");
+  const [tab, setTab] = useState<"primary" | "details" | "agent">("primary");
   return <AssetDetail {...props} tab={props.tab ?? tab} onTabChange={props.onTabChange ?? setTab} />;
 }
 

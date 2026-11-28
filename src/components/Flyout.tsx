@@ -10,6 +10,7 @@ import {
 } from "./icons";
 import { Inventory } from "../App";
 import AssetDetail from "./AssetDetail";
+import AgentPanel, { type AgentPanelHost } from "./AgentPanel";
 import type { AssetAnnotationView } from "../utils/listRowCopy";
 import McpServerDetail, { type RegistrationSwitch } from "./McpServerDetail";
 import LayerSwitch from "./LayerSwitch";
@@ -64,6 +65,12 @@ interface RuleMerge {
 }
 
 interface FlyoutProps {
+  /** What the Agent tab needs from App (resolvers, the approval surface's
+   *  proposals); absent draws no Agent tab. */
+  agentHost?: Omit<AgentPanelHost, "subjectName">;
+  /** Ticks when ⌘K's "Ask about {name}" is picked: the inspector opens on the
+   *  Agent tab, after a pick's own landing on the primary one. */
+  agentNonce?: number;
   selectedBubble?: { type: "project" | "agent"; id: string; name: string } | null;
   selectedAsset?: FlatAssetItem | { name: string; category: string; path: string; source_path?: string; is_symlink?: boolean; details?: string; scopeBadge?: string; version?: string } | null;
   initialDeployingAsset?: FlatAssetItem | null;
@@ -270,6 +277,8 @@ function KeptServerDetail({
 }
 
 export default function Flyout({
+  agentHost,
+  agentNonce,
   selectedBubble,
   selectedAsset,
   initialDeployingAsset,
@@ -313,7 +322,7 @@ export default function Flyout({
      Cleared on a screen change, and only there. App clears `selectedAsset`
      at the same moment (App.tsx, `handleSelectSidebarItem`), so the panel
      unmounts and the next one seeds from a memory this has already reset. */
-  const [inspectorTab, setInspectorTab] = useState<"primary" | "details">("primary");
+  const [inspectorTab, setInspectorTab] = useState<"primary" | "details" | "agent">("primary");
   useEffect(() => {
     setInspectorTab("primary");
   }, [screen]);
@@ -328,6 +337,12 @@ export default function Flyout({
   useEffect(() => {
     if (landingNonce) setInspectorTab("primary");
   }, [landingNonce]);
+
+  // Declared after the landing effect on purpose: a pick that ticks both lands
+  // on Agent.
+  useEffect(() => {
+    if (agentNonce) setInspectorTab("agent");
+  }, [agentNonce]);
 
   useEffect(() => {
     setLinking(initialDeployingAsset ?? null);
@@ -773,6 +788,15 @@ export default function Flyout({
       ? buildMcpServerView(inventory?.tools, targetAsset.name, mcpProcesses ?? [])
       : null;
 
+  /* The Agent tab's subject is a store key: an MCP server's is its first
+     registration's key (`Tool.id`, the `config_path:name` the annotations use),
+     any other asset's is its path. */
+  const agentAssetId = mcpView ? mcpView.registrations[0]?.key : targetAsset?.path;
+  const agent =
+    agentHost && targetAsset && agentAssetId ? (
+      <AgentPanel subject={{ kind: "asset", asset_id: agentAssetId }} subjectName={targetAsset.name} {...agentHost} />
+    ) : undefined;
+
   /* A registration's item, matched on the key both sides mint from
      `RegistrationKey` -- never on tier: the panel calls `~/.claude.json`
      "global" where its engine says "user", and two files of one engine can
@@ -1117,6 +1141,7 @@ export default function Flyout({
           declined={mcpDeclined}
           tab={inspectorTab}
           onTabChange={setInspectorTab}
+          agent={agent}
           onOpenConfig={onOpenConfig}
           switches={registrationSwitches}
           onSwitch={(key) => void switchRegistration(key)}
@@ -1157,6 +1182,7 @@ export default function Flyout({
           onDocumentPath={onAssetDocumentPath}
           tab={inspectorTab}
           onTabChange={setInspectorTab}
+          agent={agent}
         />
       ) : selectedBubble ? (
         /* Regular flyout content list for bubble scope */

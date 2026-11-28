@@ -343,7 +343,7 @@ describe("⌘K's Switch actions", () => {
       // Exact, in any case: the server is drawn first and is the default.
       openPalette();
       await type(" ALPHA ");
-      await waitFor(() => expect(groupOrder()).toEqual(["MCP servers", "Switch"]));
+      await waitFor(() => expect(groupOrder()).toEqual(["MCP servers", "Switch", "Actions"]));
       await waitFor(() => expect(selectedKind()).toBe("server"));
       fireEvent.keyDown(input(), { key: "Enter" });
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
@@ -364,7 +364,7 @@ describe("⌘K's Switch actions", () => {
       // A partial match: Switch last, the server still the default.
       openPalette();
       await type("alph");
-      await waitFor(() => expect(groupOrder()).toEqual(["MCP servers", "Switch"]));
+      await waitFor(() => expect(groupOrder()).toEqual(["MCP servers", "Switch", "Actions"]));
       await waitFor(() => expect(selectedKind()).toBe("server"));
     } finally {
       vi.mocked(invoke).mockImplementation(base);

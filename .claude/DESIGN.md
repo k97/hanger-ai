@@ -654,9 +654,10 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
+`onSelectAgent`,
 `onSelectDesign?`,
 `onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
@@ -1194,6 +1195,23 @@ and Plugin cache rows that exist only when the path does. The default export
 reads `get_claude_plugins` when it mounts, never on a scan, and draws its notice
 through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 `useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
+
+**The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
+is one `AgentPanel` mounted in two places. The rail entry "Agent" (`SparklesIcon`,
+directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
+`aria-current` when current) opens `selectedSidebarItem` `agent`, a sheet screen like
+Plugins (`SHEET_SCREENS`, both top corners through `sheetClass`, crumb "My machine ›
+Agent", tenth telemetry screen name) whose panel is about "My machine"
+(`Subject::Machine`). The inspector gains an Agent tab beside Content and Details on
+`AssetDetail` and `McpServerDetail`: `Flyout` owns the tab (`"agent"` joins `"primary"`
+and `"details"`, so it persists across assets the way they do) and builds the subject,
+`Subject::Asset` with the asset's path, or an MCP server's first registration key.
+`AgentTabPanel` mounts the panel on the first visit and keeps it, hidden, so a live run
+is not cancelled by a glance at Details and readiness is not asked again. ⌘K offers
+"Ask about {name}" (caption "Opens the Agent tab") for the top hit and "Ask about my
+machine" (found by the Go to rule, before any scan). An engine has no inspector, so
+there is no engine Agent tab yet. Pinned by `FlyoutAgentTab.test.tsx`,
+`SearchPaletteAsk.test.tsx` and `agent_rail_route.test.tsx`.
 
 **`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
 ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,

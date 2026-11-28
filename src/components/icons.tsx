@@ -67,6 +67,7 @@ import {
   PencilSquareIcon as HeroPencilSquare,
   PlusIcon as HeroPlus,
   ServerIcon as HeroServer,
+  SparklesIcon as HeroSparkles,
   ShieldCheckIcon as HeroShieldCheck,
   SignalIcon as HeroSignal,
   Square2StackIcon as HeroSquare2Stack,
@@ -183,6 +184,7 @@ export const PlusIcon = sized(HeroPlus, 0.93);
 export const ServerIcon = sized(HeroServer);
 export const ShieldCheckIcon = sized(HeroShieldCheck, 1.09);
 export const SignalIcon = sized(HeroSignal);
+export const SparklesIcon = sized(HeroSparkles);
 export const Square2StackIcon = sized(HeroSquare2Stack, 1.2);
 export const SunIcon = sized(HeroSun, 1.11);
 // Not measured against a lucide twin — the rail had no design-system entry

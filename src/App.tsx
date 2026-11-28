@@ -53,6 +53,8 @@ import SearchPalette, { type PaletteAction, type SearchHit } from "./components/
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
+import AgentPanel from "./components/AgentPanel";
+import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -133,7 +135,7 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "agent"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -1224,6 +1226,35 @@ export default function App() {
   };
   const proposalBusy = (id: string) => mcpSwitch.busyKeys.has(busyKeyOf("proposals", id));
 
+  // What the Agent panel draws names with and decides through: the inventory
+  // and engine list this component already holds and the one proposals poll
+  // above. Ids in an answer are the backend's store keys.
+  const agentHost = {
+    resolveAsset: (id: string) => {
+      const tool = inventory?.tools.find((t) => t.id === id);
+      if (tool) return { name: tool.name, kind: "server" as const };
+      const file: [{ name: string; path: string }[] | undefined, "skill" | "rule" | "subagent"][] = [
+        [inventory?.skills, "skill"],
+        [inventory?.rules, "rule"],
+        [inventory?.subagents, "subagent"],
+      ];
+      for (const [list, kind] of file) {
+        const hit = list?.find((a) => a.path === id);
+        if (hit) return { name: hit.name, kind };
+      }
+      return null;
+    },
+    resolveEngine: (id: string) => {
+      const e = engineContexts?.find((c) => c.engine_id === id);
+      return e ? { name: e.engine_name } : null;
+    },
+    pending: waitingProposals,
+    onDecide: decideProposal,
+    isBusy: proposalBusy,
+  };
+  // "Ask about {name}" in ⌘K: the pick's own route to the asset, then the Agent tab.
+  const [agentNonce, setAgentNonce] = useState(0);
+
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
   // declares an MCP server, then one whose servers Hanger is keeping off and
@@ -1281,7 +1312,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets" | "plugins") => {
+  const openSheet = (item: "recent" | "presets" | "plugins" | "agent") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -1295,7 +1326,11 @@ export default function App() {
       { item: "recent" as const, label: RECENT_CHANGES_HEADING },
       { item: "presets" as const, label: PRESETS_HEADING },
     ];
-    return sheets
+    const ask = askAboutMachineAction(query, () => {
+      setSearchOpen(false);
+      openSheet("agent");
+    });
+    const goTo = sheets
       .filter((sheet) => goToFinds(query, sheet.label))
       .map((sheet) => ({
         id: `goto:${sheet.item}`,
@@ -1307,6 +1342,7 @@ export default function App() {
           openSheet(sheet.item);
         },
       }));
+    return [...goTo, ...ask];
   };
 
   /* The category ProfilePane is actually showing. It comes from the sidebar
@@ -2095,6 +2131,8 @@ export default function App() {
       ? ["My machine", "Presets"]
       : selectedSidebarItem === "plugins"
       ? ["My machine", "Plugins"]
+      : selectedSidebarItem === "agent"
+      ? ["My machine", "Agent"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2268,6 +2306,8 @@ export default function App() {
               ? "presets"
               : selectedSidebarItem === "plugins"
               ? "plugins"
+              : selectedSidebarItem === "agent"
+              ? "agent"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2288,6 +2328,7 @@ export default function App() {
             openSheet("presets");
           }}
           onSelectPlugins={() => openSheet("plugins")}
+          onSelectAgent={() => openSheet("agent")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
@@ -2583,6 +2624,14 @@ export default function App() {
             />
           )}
 
+          {selectedSidebarItem === "agent" && (
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              <div className="px-12 pt-5 pb-4 max-w-[640px]">
+                <AgentPanel subject={{ kind: "machine" }} subjectName="My machine" {...agentHost} />
+              </div>
+            </div>
+          )}
+
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane
               issues={review.issues}
@@ -2821,6 +2870,8 @@ export default function App() {
                    forgotten between screens; this is the screen. */
                 screen={selectedSidebarItem}
                 landingNonce={landingNonce}
+                agentHost={agentHost}
+                agentNonce={agentNonce}
                 /* The MCP server panel's switches go through the one switch
                    state, and read App's one copy of the contexts. */
                 switcher={mcpSwitch}
@@ -2872,6 +2923,12 @@ export default function App() {
         onPick={openSearchHit}
         actionsFor={paletteActions}
         scanFreeActionsFor={goToActions}
+        hitActionFor={(hit) =>
+          askAboutAction(hit, (h) => {
+            openSearchHit(h);
+            setAgentNonce((n) => n + 1);
+          })
+        }
         reviewWaiting={{
           count: waitingCount,
           onRun: () => {

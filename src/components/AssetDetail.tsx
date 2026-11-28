@@ -18,6 +18,7 @@ import {
   TagIcon,
 } from "./icons";
 import InfoPopover from "./InfoPopover";
+import { AgentTabPanel } from "./AgentPanel";
 import Tooltip from "./Tooltip";
 import OriginValue from "./OriginValue";
 import MarkdownDoc from "./MarkdownDoc";
@@ -118,9 +119,11 @@ interface AssetDetailProps {
    *  Flyout can make by re-rendering this prop, since nothing here re-reads
    *  it once mounted. "primary" is this panel's first tab, Content. This
    *  panel only reports a user-driven switch back up, through `onTabChange`. */
-  tab?: "primary" | "details";
+  tab?: "primary" | "details" | "agent";
   /** The user moved to another tab. */
-  onTabChange?: (tab: "primary" | "details") => void;
+  onTabChange?: (tab: "primary" | "details" | "agent") => void;
+  /** The Agent tab's body, mounted by `Flyout`; absent draws no such tab. */
+  agent?: ReactNode;
 }
 
 /**
@@ -159,14 +162,14 @@ function basenameOf(path: string): string {
  * line, the meta grid — exists to answer the questions the document itself
  * cannot: where the file sits and what else on the machine depends on it.
  */
-export default function AssetDetail({ asset, inventory, onDocumentPath, annotation, tab: tabProp, onTabChange }: AssetDetailProps) {
+export default function AssetDetail({ asset, inventory, onDocumentPath, annotation, tab: tabProp, onTabChange, agent }: AssetDetailProps) {
   // Flyout's own value, not a local copy: stays where the user last was
   // across a plain asset switch (moving down a table with Details open keeps
   // answering it), and lands back on Content for a search-palette pick,
   // because both of those are Flyout's calls to make, not this panel's.
-  const tab: "content" | "details" = tabProp === "details" ? "details" : "content";
-  const changeTab = (next: "content" | "details") => {
-    onTabChange?.(next === "details" ? "details" : "primary");
+  const tab: "content" | "details" | "agent" = tabProp === "details" ? "details" : tabProp === "agent" && agent ? "agent" : "content";
+  const changeTab = (next: "content" | "details" | "agent") => {
+    onTabChange?.(next === "content" ? "primary" : next);
   };
   const [view, setView] = useState<"preview" | "source">("preview");
   // Whether the Origin row's delivery-facts disclosure is open. Reset with
@@ -424,9 +427,9 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
           into Details > Identity's Path row, below. */}
       {kind !== "none" && (
         <UnderlineTabs
-          tabs={[{ id: "content", label: "Content" }, { id: "details", label: "Details" }]}
+          tabs={[{ id: "content", label: "Content" }, { id: "details", label: "Details" }, ...(agent ? [{ id: "agent", label: "Agent" }] : [])]}
           active={tab}
-          onChange={(id) => changeTab(id as "content" | "details")}
+          onChange={(id) => changeTab(id as "content" | "details" | "agent")}
           ariaLabel="Inspector view"
         />
       )}
@@ -723,6 +726,7 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
             )}
           </div>
         )}
+        {agent && <AgentTabPanel active={tab === "agent"}>{agent}</AgentTabPanel>}
       </div>
     </div>
   );

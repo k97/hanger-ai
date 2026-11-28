@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import EngineLabel from "./EngineLabel";
 import ListRow, { type ListRowKind } from "./ListRow";
@@ -272,5 +272,22 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
       onPick={pick}
       onCheckAgain={() => void refreshReadiness()}
     />
+  );
+}
+
+/**
+ * The inspector's Agent tab body. Mounted on the first visit and then kept, only
+ * hidden: unmounting would cancel a live run and ask readiness again (a login
+ * shell) every time a person glanced at Details.
+ */
+export function AgentTabPanel({ active, children }: { active: boolean; children: ReactNode }) {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (active) setSeen(true);
+  }, [active]);
+  return (
+    <div role="tabpanel" id="panel-agent" aria-labelledby="tab-agent" hidden={!active} className="px-[18px] py-3.5">
+      {(seen || active) && children}
+    </div>
   );
 }

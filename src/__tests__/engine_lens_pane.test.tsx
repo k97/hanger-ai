@@ -416,7 +416,7 @@ describe("the inspector's measure control", () => {
     envKeys: [],
   };
   function Harness(p: Partial<ComponentProps<typeof McpServerDetail>>) {
-    const [tab, setTab] = useState<"primary" | "details">("primary");
+    const [tab, setTab] = useState<"primary" | "details" | "agent">("primary");
     return <McpServerDetail server={server} onOpenConfig={() => {}} tab={tab} onTabChange={setTab} {...p} />;
   }
 

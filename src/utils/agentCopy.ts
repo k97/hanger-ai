@@ -92,3 +92,8 @@ export const TOOL_TITLES: Record<string, string> = {
   get_proposal: "Where a proposal stands",
 };
 export const toolTitle = (tool: string) => TOOL_TITLES[tool] ?? "Reading Hanger";
+
+// Signed by Karthik, 2026-11-28 (docs/plans/2026-11-28-phaseB-surface-layout.md).
+export const ASK_ABOUT_MACHINE = "Ask about my machine";
+export const OPENS_AGENT_TAB = "Opens the Agent tab";
+export const askAboutLine = (name: string) => `Ask about ${name}`;

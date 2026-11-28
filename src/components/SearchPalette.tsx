@@ -116,6 +116,9 @@ interface SearchPaletteProps {
    *  Recent changes and Presets, which read Hanger's own files. Listed after
    *  `actionsFor`'s. */
   scanFreeActionsFor?: (query: string) => PaletteAction[];
+  /** An action for the top-ranked hit ("Ask about {name}"); none when there
+   *  are no hits. */
+  hitActionFor?: (hit: SearchHit) => PaletteAction;
   /** Waiting proposals: the backend's `count`, and what Review does. While
    *  `count` is above 0 the Switch group ends with "Review waiting changes",
    *  for an empty query or one its words hold (Gate N). */
@@ -373,6 +376,7 @@ export default function SearchPalette({
   onPick,
   actionsFor,
   scanFreeActionsFor,
+  hitActionFor,
   reviewWaiting,
 }: SearchPaletteProps) {
   const [query, setQuery] = useState("");
@@ -439,6 +443,7 @@ export default function SearchPalette({
   const actions = [
     ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
     ...(scannedAt !== null ? review : []),
+    ...(scannedAt !== null && hitActionFor && hits?.[0] ? [hitActionFor(hits[0])] : []),
     ...scanFree,
   ];
 
