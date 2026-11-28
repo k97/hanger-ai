@@ -21,7 +21,26 @@ import { join } from "node:path";
  * before the dot, which silently missed `matches[0].args` — the exact line this
  * guard was written to prevent. It would have shipped green.
  */
-const OFFENDER = /(?<!\.)\.\s*args\b/;
+const OFFENDERS: RegExp[] = [
+  /(?<!\.)\.\s*args\b/,
+  // A bracketed read: row["args"].
+  /\[\s*["']args["']\s*\]/,
+  // A destructure: const { args } = row, const { a, args: x } = row, ({ args }) => ...
+  /\{[^{}]*(?<![.\w])args\b[^{}]*\}\s*(=(?!=)|\)\s*=>|[:)]\s*[\w<{(])/,
+];
+
+/**
+ * A reasoned exception, matched on file and trimmed line text. A stale entry
+ * fails, like `no-frontend-counting.test.ts`'s.
+ */
+const ALLOWLIST: { file: string; line: string; reason: string }[] = [
+  {
+    file: "src/components/AddServerForm.tsx",
+    line: 'return launch?.kind === "command" ? launch.args.join("\\n") : "";',
+    reason:
+      "NewServer.launch.args is serialised (entry.rs NewServer derives Serialize); the guard protects Tool.args, which is skip_serializing",
+  },
+];
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -36,13 +55,21 @@ function sources(dir: string, out: string[] = []): string[] {
 }
 
 describe("raw launch arguments never reach the frontend", () => {
+  const hits: { file: string; line: string; text: string }[] = [];
+  for (const file of sources("src")) {
+    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      if (OFFENDERS.some((re) => re.test(line))) hits.push({ file, line: String(i + 1), text: line.trim() });
+    });
+  }
+  const allowed = (h: { file: string; text: string }) =>
+    ALLOWLIST.some((a) => a.file === h.file && a.line === h.text);
+
   it("no source reads .args off a tool or registration row", () => {
-    const hits: string[] = [];
-    for (const file of sources("src")) {
-      readFileSync(file, "utf8").split("\n").forEach((line, i) => {
-        if (OFFENDER.test(line)) hits.push(`${file}:${i + 1}: ${line.trim()}`);
-      });
-    }
-    expect(hits).toEqual([]);
+    expect(hits.filter((h) => !allowed(h)).map((h) => `${h.file}:${h.line}: ${h.text}`)).toEqual([]);
+  });
+
+  it("every allowlist entry still matches a line", () => {
+    const stale = ALLOWLIST.filter((a) => !hits.some((h) => h.file === a.file && h.text === a.line));
+    expect(stale.map((a) => `${a.file}: ${a.line}`)).toEqual([]);
   });
 });

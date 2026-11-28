@@ -33,6 +33,7 @@ fn fresh_dir(name: &str) -> PathBuf {
 
 fn tool_at(config_path: &str, name: &str) -> Tool {
     Tool {
+        findings: vec![],
         id: String::new(),
         name: name.into(),
         command: "npx".into(),

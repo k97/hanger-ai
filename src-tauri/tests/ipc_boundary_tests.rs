@@ -9,6 +9,7 @@
 //! removing the serde attribute fails here rather than shipping.
 
 use tauri_app_lib::domain::{Scope, Tool};
+use tauri_app_lib::mcp::findings::{Check, ConfigFinding};
 
 fn tool_with_a_credential() -> Tool {
     Tool {
@@ -42,6 +43,11 @@ fn tool_with_a_credential() -> Tool {
         link_state: None,
         origin: None,
         origin_blocked: None,
+        findings: vec![ConfigFinding {
+            check: Check::PlaintextSecret,
+            key: "X_TOKEN".to_string(),
+            pattern: "api-key-sk".to_string(),
+        }],
     }
 }
 
@@ -103,6 +109,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use tauri_app_lib::domain::RegistrationKey;
 use tauri_app_lib::mcp::dialect::McpServer;
 use tauri_app_lib::mcp::discover;
 use tauri_app_lib::mcp::probe::cache_key;
@@ -148,7 +155,7 @@ fn switch_bench(home_file: &str, body: &str) -> SwitchBench {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, body).unwrap();
     let switch = root.join("data").join("switch");
-    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), data_dir: root.join("data") };
+    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), commands: root.join("data").join("commands"), data_dir: root.join("data") };
     SwitchBench { _dir: dir, root, places }
 }
 
@@ -452,6 +459,53 @@ fn proposal_previews_never_carry_a_config_value() {
     }
 }
 
+#[test]
+fn a_serialised_tool_carries_findings_and_no_value() {
+    let json = serde_json::to_string(&tool_with_a_credential()).expect("serialise");
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["findings"][0]["key"], "X_TOKEN");
+    assert_eq!(v["findings"][0]["pattern"], "api-key-sk");
+    assert!(!json.contains("REDACT_ME_1"), "a credential reached the IPC payload: {json}");
+}
+
+/// A source entry holding the four switch markers, copied, added to and
+/// removed from: no marker reaches a reply, and the form's `NewServer` holds
+/// references only, so the env name and value of a literal are not in it.
+/// (A `NewServer` does carry the launch command and arguments: the form shows
+/// them, and `context` is where those stay out.)
+#[tokio::test]
+async fn entry_replies_never_carry_a_config_value() {
+    use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+    let row = |host_id, file| EntryRow { host_id, tier: ScopeTier::Global, file: Some(file), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    let rows = [row("codex", ".codex/config.toml"), row("gemini", ".gemini/settings.json")];
+
+    let bench = switch_bench(".claude.json", MARKED_CLAUDE);
+    fs::create_dir_all(bench.file(".codex")).unwrap();
+    fs::create_dir_all(bench.file(".gemini")).unwrap();
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let claude_key = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "alpha").to_string();
+
+    let form = ops::entry_for_key(&bench.places, &claude_key).unwrap();
+    let wire = serde_json::to_string(&form).unwrap();
+    for marker in [SWITCH_ENV_NAME, SWITCH_ENV_VALUE] {
+        assert!(!wire.contains(marker), "{marker} reached the form: {wire}");
+    }
+
+    let copied = ops::copy_for_with(&rows, &bench.places, &cli, "codex", &claude_key, Some("copied".to_string()), |_| None).await.unwrap();
+    // The copy did carry the literal, file to file, and the reply says nothing of it.
+    assert!(fs::read_to_string(bench.file(".codex/config.toml")).unwrap().contains(SWITCH_ENV_VALUE));
+    let added = ops::add_for_with(&rows, &bench.places, &cli, "gemini", form, |_| None).await.unwrap();
+    let copied_key = RegistrationKey::new(&bench.file(".codex/config.toml").to_string_lossy(), "copied").to_string();
+    let removed = ops::remove_for_with(&rows, &bench.places, &cli, "codex", &copied_key, |_| None).await.unwrap();
+
+    for reply in [copied, added, removed] {
+        let wire = serde_json::to_string(&reply).unwrap();
+        for marker in SWITCH_MARKERS {
+            assert!(!wire.contains(marker), "{marker} reached a reply: {wire}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn engine_status_never_carries_an_email_or_key_fragment() {
     use std::os::unix::fs::PermissionsExt;
@@ -497,5 +551,81 @@ async fn engine_status_never_carries_stderr_text_beyond_the_state() {
     assert!(json.contains("chatgpt"), "the fake did not run: {json}");
     for leak in ["someone@example.com", "Acme", "sk-proj", "ABCD"] {
         assert!(!json.contains(leak), "{leak} leaked into {json}");
+    }
+}
+
+/// `get_mcp_server_entry` is `ops::entry_fill_for_key`. The form it fills carries
+/// the launch command and arguments (the form shows them) and the NAMES of the
+/// literals a copy carries, never a value.
+#[test]
+fn registry_and_entry_commands_carry_no_value() {
+    let bench = switch_bench(".claude.json", MARKED_CLAUDE);
+    let key = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "alpha").to_string();
+    let form = ops::entry_fill_for_key(&bench.places, &key).unwrap();
+    let wire = serde_json::to_string(&form).unwrap();
+    assert!(wire.contains(SWITCH_COMMAND) && wire.contains(SWITCH_ARG), "the form lost the launch: {wire}");
+    // The reply names the literal a copy carries, and never holds its value.
+    assert_eq!(form.literal_keys, [SWITCH_ENV_NAME]);
+    assert!(!wire.contains(SWITCH_ENV_VALUE), "{SWITCH_ENV_VALUE} reached the form: {wire}");
+    let server_only = serde_json::to_string(&form.server).unwrap();
+    assert!(!server_only.contains(SWITCH_ENV_NAME), "the literal's name sits in the server, not beside it: {server_only}");
+}
+
+/// `known_project` is every project-taking command's lookup, so an error text
+/// leaving it would leave them all: its only `to_string()` is the literal code.
+/// A text guard like the one below; it panics when the function is not found.
+#[test]
+fn known_project_fails_with_a_code_and_nothing_else() {
+    let lib = include_str!("../src/lib.rs");
+    let start = lib.find("fn known_project(").expect("known_project not found in lib.rs");
+    let rest = &lib[start..];
+    let body: String = rest[..rest.find("\n}\n").expect("known_project has no end")]
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!body.contains("format!"), "known_project formats an error: {body}");
+    assert!(body.contains("\"not_found\".to_string()"), "known_project sends no code: {body}");
+    for (at, _) in body.match_indices("to_string()") {
+        assert!(body[..at].ends_with("\"not_found\"."), "known_project turns something other than its code into text: {body}");
+    }
+}
+
+/// A text guard over `src/lib.rs`, not a call of the commands (a
+/// `#[tauri::command]` cannot be called without an app). For each of the six
+/// add, remove, copy and Registry commands it reads the body, up to the next
+/// `#[tauri::command]` or top-level `fn`, and asserts that no error leaves it
+/// as anything but `.code().to_string()`, and that the two writers call
+/// `invalidate_previews()`. It cannot see an error converted in a helper a
+/// body calls, nor a call that is present but dead; whole comment lines are skipped, so a commented-out call is red.
+/// Its limits: a `/* ... */` block comment, a trailing `// ...` comment and a string literal holding
+/// `format!`, `to_string()` or `invalidate_previews()` are all read as code; and a command declared with
+/// an attribute argument (`#[tauri::command(async)]`) is not a boundary, so the body of the one before
+/// it would run on into it. It panics when a command cannot be found, so a rename cannot disarm it.
+#[test]
+fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
+    let lib = include_str!("../src/lib.rs");
+    let six = ["search_mcp_registry", "get_mcp_registry_entry", "get_mcp_server_entry", "check_mcp_server_entry", "add_mcp_server", "remove_mcp_server"];
+    for name in six {
+        let start = ["async fn ", "fn "].iter().find_map(|k| lib.find(&format!("{k}{name}("))).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
+        let rest = &lib[start..];
+        let end = rest[1..].find("#[tauri::command]").map(|n| n + 1).unwrap_or(rest.len());
+        let body = &rest[..end];
+        let body = body.lines().take_while(|l| !l.starts_with("fn ") || l.contains(name)).filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        assert!(body.contains("{"), "{name} has no body");
+        assert!(!body.contains("format!"), "{name} formats an error: {body}");
+        for (at, _) in body.match_indices("to_string()") {
+            assert!(body[..at].ends_with(".code()."), "{name} turns something other than a code into text: {body}");
+        }
+        if name != "check_mcp_server_entry" && name != "get_mcp_server_entry" {
+            assert!(body.contains(".code().to_string()"), "{name} sends no code: {body}");
+        }
+        if name == "add_mcp_server" || name == "remove_mcp_server" {
+            assert!(body.contains("invalidate_previews()"), "{name} does not invalidate previews");
+        }
+    }
+    let handler = &lib[lib.find("generate_handler!").expect("generate_handler!")..];
+    for name in six {
+        assert!(handler.contains(&format!("{name},")), "{name} is not registered");
     }
 }

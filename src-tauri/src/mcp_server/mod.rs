@@ -45,7 +45,7 @@ pub fn run_from_args(args: &[String]) -> Option<ExitCode> {
     Some(runtime.block_on(serve_stdio()))
 }
 
-/// Serve the ten tools on stdin and stdout until stdin closes.
+/// Serve the tools on stdin and stdout until stdin closes.
 pub async fn serve_stdio() -> ExitCode {
     let server = HangerServer {
         places: Arc::new(places::server_places(&crate::scanner::get_home_dir())),
@@ -89,8 +89,8 @@ fn text_arg(args: &JsonObject, key: &str) -> String {
     args.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The ten tools, in the order `tools/list` returns them: five that read, five that propose.
-const TOOLS: [Spec; 10] = [
+/// The thirteen tools, in the order `tools/list` returns them: the ten of phase 2, then three that propose adding and removing a server.
+const TOOLS: [Spec; 13] = [
     Spec { text: strings::LIST_ENGINES, required: &[], limit: false, flags: &[], choices: &[], run: |p, _, _| to_value(tools::list_engines(p)) },
     Spec {
         text: strings::ENGINE_CONTEXT,
@@ -166,6 +166,33 @@ const TOOLS: [Spec; 10] = [
         flags: &[],
         choices: &[],
         run: |p, a, _| to_value(proposals::get_proposal(p, &text_arg(a, "proposal_id"), now_ms())),
+    },
+    Spec {
+        text: strings::PROPOSE_SERVER_ADD,
+        required: &["engine_id", "from_key"],
+        limit: false,
+        flags: &[],
+        choices: &[],
+        run: |p, a, by| filed(proposals::propose_add(p, &text_arg(a, "engine_id"), &text_arg(a, "from_key"), by, now_ms())),
+    },
+    Spec {
+        text: strings::PROPOSE_SERVER_REMOVE,
+        required: &["engine_id", "key"],
+        limit: false,
+        flags: &[],
+        choices: &[],
+        run: |p, a, by| filed(proposals::propose_remove(p, &text_arg(a, "engine_id"), &text_arg(a, "key"), by, now_ms())),
+    },
+    Spec {
+        text: strings::PROPOSE_REGISTRY_ADD,
+        required: &["engine_id", "registry_name", "version"],
+        limit: false,
+        flags: &[],
+        choices: &[],
+        run: |p, a, by| {
+            let (engine_id, name, version) = (text_arg(a, "engine_id"), text_arg(a, "registry_name"), text_arg(a, "version"));
+            filed(proposals::propose_registry_add(p, &engine_id, &name, &version, by, now_ms()))
+        },
     },
 ];
 

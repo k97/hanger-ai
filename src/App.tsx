@@ -52,6 +52,7 @@ import IconRail from "./components/IconRail";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./components/SearchPalette";
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
+import PluginsSheet from "./components/PluginsPane";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -76,6 +77,8 @@ import ScanStamp from "./components/ScanStamp";
 import type { LinkGraph } from "./utils/linkMapLayout";
 import SidebarScanModal from "./components/SidebarScanModal";
 import Flyout from "./components/Flyout";
+import AddServerPane from "./components/AddServerPane";
+import type { AddEngine } from "./components/AddServerForm";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
 import { SelectionOriginContext, type SelectionOrigin } from "./components/selectionOrigin";
@@ -94,7 +97,7 @@ import {
 import { unaccountedProcesses, type ProcessMatch } from "./utils/mcpServerView";
 import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
-import type { EngineContext, KeptOff } from "./types/engineContext";
+import type { AddTarget, EngineContext, KeptOff } from "./types/engineContext";
 import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
 import { PRESETS_HEADING, RECENT_CHANGES_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
@@ -130,7 +133,7 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -180,6 +183,8 @@ export interface Tool {
   parse_status?: string;
   parse_error?: string;
   link_state?: "linked" | "drifted" | "foreign" | "broken" | null;
+  /** Launch findings from the scanner; absent when there are none. */
+  findings?: { check: "plaintext_secret" | "unpinned_package"; key: string; pattern: string }[];
 }
 
 export interface Rule {
@@ -816,6 +821,7 @@ export default function App() {
             await refreshKeptOff();
             await refreshKeptSkills();
             await refreshEngineContexts();
+            await refreshAddTargets();
             await refreshEngineStatus();
           })(),
           refreshSkillBudgets(),
@@ -1128,6 +1134,43 @@ export default function App() {
     );
   };
 
+  // The inspector column's add form: "Add server" from the MCP servers list
+  // head, or "Copy to…" from a registration row (`copyFrom`). It takes the
+  // column's place until a row is picked, the screen changes or it is
+  // cancelled. The first-cut engines, in the order the form lists them
+  // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
+  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
+  // The form's "Add to" list is `get_mcp_add_targets`, not the contexts: those
+  // exist only for an engine that already declares a server, so a fresh
+  // machine could not add its first. Read when the column opens and once per
+  // scan, beside the contexts; a read that fails keeps what was there.
+  const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
+  const refreshAddTargets = async () => {
+    try {
+      const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
+      if (Array.isArray(reply)) setAddTargets(reply);
+    } catch {
+      // The targets stay as they were.
+    }
+  };
+  const addColumnOpen = addPane !== null;
+  useEffect(() => {
+    if (addColumnOpen) void refreshAddTargets();
+  }, [addColumnOpen]);
+  const addEngines: AddEngine[] = addTargets.map((t) => ({
+    id: t.engine_id,
+    name: t.engine_name,
+    engineKey: t.engine_key,
+    refused: t.can_add ? undefined : "no_entry_write",
+  }));
+
+  // "This repository" offers the same engines, each refused unless a Project
+  // row exists (`can_add_in_project`).
+  const addEnginesInRepository: AddEngine[] = addTargets.map((t, i) => ({
+    ...addEngines[i],
+    refused: t.can_add_in_project ? undefined : "no_entry_write",
+  }));
+
   // App's switch state; the repository view runs its own for "Turn off
   // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
   // as unlink and deploy do, so the MCP servers list and its counts stay
@@ -1230,7 +1273,7 @@ export default function App() {
       .slice(0, 8);
   };
 
-  // Recent changes has a rail item (round 50, 2026-11-28); Presets has none.
+  // Recent changes and Presets have rail items (round 50, 2026-11-28).
   // ⌘K reaches both (Gate L1, Option C, and Gate L2 of
   // docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the first
   // scan too, since both read Hanger's own files. Found when the label
@@ -1238,7 +1281,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets") => {
+  const openSheet = (item: "recent" | "presets" | "plugins") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -1579,6 +1622,25 @@ export default function App() {
     }
   };
 
+  /** Opens the inspector on the add form (a copy when `copyFrom` is given). */
+  const openAddPane = (copyFrom?: { key: string; name: string }) => {
+    setAddPane({ copyFrom });
+    revealInspector();
+  };
+
+  /** From a repository's view: the same form, with "Save in". */
+  const openAddPaneIn = (path: string) => {
+    setAddPane({ repository: { path } });
+    revealInspector();
+  };
+
+  const revealInspector = () => {
+    if (!inspectorOpen) {
+      setInspectorOpen(true);
+      invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
+    }
+  };
+
   /** A result of Find on GitHub in the inspector: a selection like a kept
    *  skill's, opening the inspector as a row tap does. */
   const selectGhHit = (hit: GhSearchHit) => {
@@ -1586,11 +1648,13 @@ export default function App() {
     setSelectedBubble(null);
     setSelectedKeptKey(null);
     setSelectedGhHit(hit);
-    if (!inspectorOpen) {
-      setInspectorOpen(true);
-      invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
-    }
+    revealInspector();
   };
+
+  // A row picked, or another screen, ends the form: the column goes back to a subject.
+  useEffect(() => {
+    setAddPane(null);
+  }, [selectedAsset, selectedKeptKey, selectedBubble, selectedSidebarItem]);
 
   /** The docked overview card's button: hide or show it, saved. */
   const toggleOverviewHidden = () => {
@@ -2029,6 +2093,8 @@ export default function App() {
       ? ["My machine", "Recent changes"]
       : selectedSidebarItem === "presets"
       ? ["My machine", "Presets"]
+      : selectedSidebarItem === "plugins"
+      ? ["My machine", "Plugins"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2198,6 +2264,10 @@ export default function App() {
               ? "linkmap"
               : selectedSidebarItem === "recent"
               ? "recent"
+              : selectedSidebarItem === "presets"
+              ? "presets"
+              : selectedSidebarItem === "plugins"
+              ? "plugins"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2213,6 +2283,11 @@ export default function App() {
             invoke("set_preference", { key: "selected_sidebar_item", value: "review" }).catch(() => {});
           }}
           onSelectRecent={() => openSheet("recent")}
+          onSelectPresets={() => {
+            setPresetsFocusSave(false);
+            openSheet("presets");
+          }}
+          onSelectPlugins={() => openSheet("plugins")}
           onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
@@ -2423,6 +2498,7 @@ export default function App() {
               skillBudgets={skillBudgets}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
+              onAddServer={() => openAddPane()}
               engineStatus={engineStatus}
               onRefreshEngineStatus={forceEngineStatus}
               engineStatusRefreshing={engineStatusRefreshing}
@@ -2496,6 +2572,17 @@ export default function App() {
             <PresetsSheet focusSave={presetsFocusSave} onLoad={mcpSwitch.loadProfile} />
           )}
 
+          {selectedSidebarItem === "plugins" && (
+            <PluginsSheet
+              onChanged={triggerScan}
+              otherNotice={ghSkills.notice !== null || mcpSwitch.notice !== null}
+              onNotice={() => {
+                mcpSwitch.dismiss();
+                ghSkills.dismiss();
+              }}
+            />
+          )}
+
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane
               issues={review.issues}
@@ -2531,6 +2618,7 @@ export default function App() {
                  together; a tab change within one repository does not. */
               key={repoPaneRoot}
               repoPath={repoPaneRoot}
+              onAddServer={openAddPaneIn}
               selectedCategory={
                 selectedSidebarItem.includes(":")
                   ? (selectedSidebarItem.split(":")[1] as any)
@@ -2626,7 +2714,8 @@ export default function App() {
               those controls (windowDrag.ts). */}
           <div onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className="relative h-9 shrink-0">
             <InspectorCap
-              asset={capAsset}
+              asset={addPane ? null : capAsset}
+              title={addPane ? "Add server" : undefined}
               place={capPlace}
               findings={assetFindings ?? { issues: [], count: 0, severity: "warning" }}
               inspectorExpanded={inspectorExpanded}
@@ -2667,7 +2756,29 @@ export default function App() {
                 />
               </div>
             )}
-            {selectedSidebarItem === "review" ? (
+            {addPane ? (
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
+                <AddServerPane
+                  engines={addEngines}
+                  repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
+                  copyFrom={addPane.copyFrom}
+                  onAdded={(reply, engine, server, project) => {
+                    mcpSwitch.announceEntry({
+                      kind: addPane.copyFrom ? "copied" : "added",
+                      engineId: engine.id,
+                      engineName: engine.name,
+                      serverName: server.name,
+                      reply,
+                      project,
+                    });
+                    // A repository's context is not the machine's: the rescan rereads it.
+                    if (project === undefined) recordContext(reply.context);
+                    setAddPane(null);
+                  }}
+                  onCancel={() => setAddPane(null)}
+                />
+              </div>
+            ) : selectedSidebarItem === "review" ? (
               <ReviewInspector
                 issue={selectedIssue}
                 position={selectedIssue ? reviewShown.indexOf(selectedIssue) + 1 : 0}
@@ -2746,6 +2857,7 @@ export default function App() {
                    panel takes the skill's place in the inspector. */
                 onSkillKept={selectKept}
                 onEngineContext={recordContext}
+                onCopyServer={openAddPane}
                 onShowDeclared={showDeclared}
               />
             )}

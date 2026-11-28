@@ -10,6 +10,7 @@ import {
   InboxIcon,
   ZapOffIcon,
   PlugZapIcon,
+  PlusIcon,
 } from "./icons";
 import CategoryFilterCards, { CategoryType, TAB_LABELS } from "./CategoryFilterCards";
 import ListRow, { type ListRowKind } from "./ListRow";
@@ -164,6 +165,9 @@ interface ProfilePaneProps {
   /** A kept server's row opens it in the inspector, by its `stash:` key (T4
    *  of docs/plans/2026-11-25-ia-engines-into-global.md). */
   onOpenKeptOff?: (key: string) => void;
+  /** The "Add server" action in the MCP servers head: opens the inspector on
+   *  the add form. Absent, no action is drawn. */
+  onAddServer?: () => void;
   /** The kept server the inspector is showing, whose row reads as selected. */
   selectedKeptKey?: string | null;
   /** The skills Hanger is keeping while they are switched off
@@ -481,6 +485,7 @@ export default function ProfilePane({
   onServerSortChange,
   keptOff = null,
   onOpenKeptOff,
+  onAddServer,
   selectedKeptKey = null,
   keptSkills = null,
   onOpenKeptSkill,
@@ -1564,6 +1569,12 @@ export default function ProfilePane({
                 <McpNoEnginesEmptyState registryEngineNames={knownEngineNames} locations={knownEngineLocations} />
               )
             ) : null}
+            {selectedCategory === "Tools" && !narrowed && onAddServer && (
+              <button type="button" className={`${miniBtnClass} mt-3`} onClick={onAddServer}>
+                <PlusIcon size={12} aria-hidden="true" />
+                Add server
+              </button>
+            )}
           </EmptyState>
         )
       ) : selectedCategory === null && isAllEmpty && narrowed ? (
@@ -1687,7 +1698,17 @@ export default function ProfilePane({
                   label="MCP servers"
                   figure={toolsHeadFigure}
                   className="mt-2.5 first:mt-0"
-                  trailing={viewControlOnSkills ? undefined : viewControl}
+                  trailing={
+                    <>
+                      {onAddServer && (
+                        <button type="button" className={miniBtnClass} onClick={onAddServer}>
+                          <PlusIcon size={12} aria-hidden="true" />
+                          Add server
+                        </button>
+                      )}
+                      {viewControlOnSkills ? undefined : viewControl}
+                    </>
+                  }
                 />
                 <div className="flex flex-col gap-px">
                   {sortedTools.map((item, idx) =>

@@ -42,7 +42,7 @@ fn bin() -> Bin {
     Bin { _dir: dir, path }
 }
 
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 13] = [
     "list_engines",
     "engine_context",
     "find_assets",
@@ -53,6 +53,9 @@ const TOOLS: [&str; 10] = [
     "propose_undo",
     "propose_preset_load",
     "get_proposal",
+    "propose_server_add",
+    "propose_server_remove",
+    "propose_registry_add",
 ];
 
 fn scanned_home() -> (tempfile::TempDir, PathBuf) {
@@ -420,6 +423,7 @@ fn reach_answers_for_a_server_by_the_id_find_assets_gave() {
     let (_dir, home) = home_with_data();
     let config = home.join(".codex/config.toml").to_string_lossy().to_string();
     let tool = Tool {
+        findings: vec![],
         id: format!("{config}:alpha"),
         name: "alpha".to_string(),
         command: "alpha-server".to_string(),

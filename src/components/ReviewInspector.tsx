@@ -18,6 +18,8 @@ const EYEBROW: Record<IssueKind, string> = {
   drifted: "Drifted copy",
   duplicate: "Duplicate",
   parse: "Won't parse",
+  secret: "Plaintext secret",
+  unpinned: "Unpinned package",
   signed_out: "Not signed in",
   settings_unreadable: "Can't open",
 };
@@ -27,6 +29,8 @@ const STATE_LINE: Record<IssueKind, (issue: ReviewIssue) => string> = {
   drifted: () => "The copy no longer matches the source it came from",
   duplicate: () => "The same asset exists in more than one place",
   parse: () => "The front matter could not be read",
+  secret: (issue) => `${issue.problem} ${issue.fix}`,
+  unpinned: (issue) => `${issue.problem} ${issue.fix}`,
   signed_out: (issue) => `${issue.name}'s own status command says it isn't signed in.`,
   settings_unreadable: () => "Something is at this path, but Hanger can't open it.",
 };
@@ -36,6 +40,8 @@ const STATE_INK: Record<IssueKind, string> = {
   drifted: "text-state-warning",
   duplicate: "text-ink-2",
   parse: "text-ink-2",
+  secret: "text-state-warning",
+  unpinned: "text-ink-2",
   signed_out: "text-state-warning",
   settings_unreadable: "text-state-danger",
 };
@@ -95,7 +101,7 @@ export default function ReviewInspector({
         value: issue.sourcePath,
       });
     }
-    if (issue.detail) {
+    if (issue.detail && issue.kind === "parse") {
       pairs.push({ key: "Parser said", value: issue.detail });
     }
   }
@@ -121,7 +127,7 @@ export default function ReviewInspector({
             className={`w-2 h-2 rounded-pill shrink-0 ${
               issue.kind === "broken" || issue.kind === "settings_unreadable"
                 ? "bg-state-danger"
-                : issue.kind === "drifted" || issue.kind === "signed_out"
+                : issue.kind === "drifted" || issue.kind === "signed_out" || issue.kind === "secret"
                 ? "bg-state-warning"
                 : "border-2 border-line-2"
             }`}

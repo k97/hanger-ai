@@ -44,7 +44,7 @@ fn bench(home_file: &str, body: &str) -> Bench {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, body).unwrap();
     let switch = root.join("data").join("switch");
-    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), data_dir: root.join("data") };
+    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), commands: root.join("data").join("commands"), data_dir: root.join("data") };
     let skills = SkillPlaces::under(root.join("home"), &root.join("data"));
     Bench { _dir: dir, root, places, skills }
 }
@@ -305,12 +305,26 @@ fn a_claude_command_receipt_is_listed_without_an_undo() {
     assert_eq!(c.engine_id.as_deref(), Some("claude-code"));
     assert_eq!(c.name.as_deref(), Some("github"));
     assert_eq!((c.direction, c.via), (Direction::Unknown, Via::Switch));
-    assert!(!c.undoable, "no Claude receipt is undoable until 5c");
+    assert!(!c.undoable, "a Claude MCP receipt has no Undo until P3");
     assert!(!c.restorable);
     let text = serde_json::to_string(&list).unwrap();
     for leak in ["add-json", "--scope", "stash-secret-id", " · "] {
         assert!(!text.contains(leak), "{leak} reached Recent changes: {text}");
     }
+}
+
+#[test]
+fn a_vendor_row_carries_its_verb_and_every_other_row_none() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    command_receipt(&b, "00000000-0000-4000-8000-0000000000f1", "claude-code · disable · x@m", &["x"], None);
+    let list = recent::list(&b.places, &b.skills);
+    assert_eq!(list.changes[0].verb.as_deref(), Some("disable"));
+    assert_eq!(list.changes[0].name.as_deref(), Some("x@m"));
+    let file = bench(".codex/config.toml", MARKED_CODEX);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(codex_beta_off(&file));
+    let rows = recent::list(&file.places, &file.skills).changes;
+    assert!(!rows.is_empty() && rows.iter().all(|c| c.verb.is_none()));
 }
 
 #[test]
@@ -325,13 +339,15 @@ fn a_command_receipt_from_another_tool_has_no_engine() {
 fn a_vendor_row_is_undoable_exactly_when_vendor_cli_would_take_it_back() {
     use apply::ReverseProgram::{Claude, Gh, SkillSwitch};
     let b = bench(".codex/config.toml", MARKED_CODEX);
-    let cases: [(&str, apply::ReverseProgram, &[&str], bool); 6] = [
+    let cases: [(&str, apply::ReverseProgram, &[&str], bool); 8] = [
         ("c1", SkillSwitch, &["skill:pdf"], true),
         ("c2", SkillSwitch, &[], false),
         ("c3", SkillSwitch, &["--not-a-skill"], false),
         ("c4", Gh, &["skill", "uninstall", "pdf"], false),
         ("c5", Claude, &["mcp", "remove", "github"], false),
         ("c6", Claude, &[], false),
+        ("c7", Claude, &["plugin", "disable", "a@m", "--scope", "user", "--json"], true),
+        ("c8", Claude, &["plugin", "update", "a@m", "--scope", "user", "--json"], false),
     ];
     for (n, program, args, _) in &cases {
         command_receipt_by(&b, &format!("00000000-0000-4000-8000-0000000000{n}"), 4_000_000_000_000, "gh skill · install · pdf", *program, args, None);

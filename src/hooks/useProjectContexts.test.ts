@@ -21,7 +21,7 @@ const ctx = (engine_id: string, state: "on" | "off"): EngineContext => ({
   engine_key: engine_id.replace("-", "_"),
   engine_name: engine_id,
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [
     {
       key: `/home/user/.claude.json:${engine_id}-beta`,

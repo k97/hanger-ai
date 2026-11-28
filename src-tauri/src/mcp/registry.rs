@@ -14,6 +14,80 @@ pub enum HostKind {
     McpHost,
 }
 
+/// One engine's confirmed way of adding and removing a server entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryRow {
+    pub host_id: &'static str,
+    pub tier: ScopeTier,
+    /// A `SOURCES` path for `host_id` at `tier`, relative to the home. `None`:
+    /// the engine's own command writes (Claude Code).
+    pub file: Option<&'static str>,
+    /// Whether the engine expands a variable reference in an env value.
+    pub env_refs: bool,
+    /// Whether it expands one in a header value.
+    pub header_refs: bool,
+    /// Whether it reads a URL entry in this shape.
+    pub urls: bool,
+    /// Engine version and date its live check confirmed the row.
+    pub confirmed: &'static str,
+}
+
+/// Every engine whose add and remove its own live check has confirmed.
+///
+/// A host with no row is not written to: Hanger shows its servers and offers
+/// no add, copy or remove. A row lands with its live check, and raises the
+/// floor in `src/__tests__/brand-coverage.test.ts` in the same commit.
+/// Each bool is true only where that engine's live check showed it; the
+/// evidence lives in the gitignored `docs/evidence`.
+pub const ENTRY_WRITES: &[EntryRow] = &[
+    EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "claude 2.1.332, 2026-11-28" },
+    EntryRow {
+        host_id: "codex",
+        tier: ScopeTier::Global,
+        file: Some(".codex/config.toml"),
+        env_refs: true,
+        header_refs: true,
+        urls: true,
+        confirmed: "codex-cli 0.172.0, 2026-11-28",
+    },
+    EntryRow {
+        host_id: "gemini",
+        tier: ScopeTier::Global,
+        file: Some(".gemini/settings.json"),
+        env_refs: false,
+        header_refs: false,
+        urls: false,
+        confirmed: "gemini 0.56.0, 2026-11-28; env_refs unproven (untrusted folder, server not started)",
+    },
+    EntryRow {
+        host_id: "codex",
+        tier: ScopeTier::Project,
+        file: Some(".codex/config.toml"),
+        env_refs: true,
+        header_refs: false,
+        urls: false,
+        confirmed: "codex-cli 0.172.0, 2026-11-28; repository scope, trusted repo",
+    },
+    EntryRow {
+        host_id: "gemini",
+        tier: ScopeTier::Project,
+        file: Some(".gemini/settings.json"),
+        env_refs: true,
+        header_refs: false,
+        urls: false,
+        confirmed: "gemini 0.56.0, 2026-11-28; repository scope, trusted folder; reference expanded",
+    },
+    EntryRow {
+        host_id: "antigravity",
+        tier: ScopeTier::Global,
+        file: Some(".gemini/config/mcp_config.json"),
+        env_refs: false,
+        header_refs: false,
+        urls: false,
+        confirmed: "agy 1.5.18, 2026-11-28; env_refs unproven (mcp list does not start servers)",
+    },
+];
+
 /// Which of the three upstream MCP scopes a source populates.
 ///
 /// `Global` is Hanger's machine-wide tier. `User` and `Local` are Claude

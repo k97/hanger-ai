@@ -504,7 +504,7 @@ const findingsDerivation: ReviewDerivation = {
       copies: ["/repo-a/.mcp.json", "/repo-b/.mcp.json"],
     },
   ],
-  counts: { broken: 2, drifted: 1, duplicate: 1, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 1, total: 4 },
+  counts: { broken: 2, drifted: 1, duplicate: 1, parse: 0, secret: 0, unpinned: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 1, total: 4 },
   places: [],
 };
 
@@ -602,7 +602,7 @@ const serverFindingsDerivation: ReviewDerivation = {
       copies: ["~/.claude.json", "/repo-y/.mcp.json"],
     },
   ],
-  counts: { broken: 1, drifted: 0, duplicate: 2, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 2, total: 3 },
+  counts: { broken: 1, drifted: 0, duplicate: 2, parse: 0, secret: 0, unpinned: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 2, total: 3 },
   places: [],
 };
 
@@ -666,7 +666,7 @@ const suffixDerivation: ReviewDerivation = {
       crossRepo: false,
     },
   ],
-  counts: { broken: 1, drifted: 0, duplicate: 0, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 1 },
+  counts: { broken: 1, drifted: 0, duplicate: 0, parse: 0, secret: 0, unpinned: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 1 },
   places: [],
 };
 
@@ -790,5 +790,68 @@ describe("deriveReviewIssues — engine status", () => {
   it("answers as it did without engines when none are passed", () => {
     expect(deriveReviewIssues(EMPTY, null)).toEqual(deriveReviewIssues(EMPTY));
     expect(deriveReviewIssues(EMPTY, undefined)).toEqual(deriveReviewIssues(EMPTY));
+  });
+});
+
+describe("deriveReviewIssues — MCP findings", () => {
+  const withFindings = (findings?: unknown[], over: object = {}): Inventory => ({
+    ...EMPTY,
+    tools: [
+      {
+        id: "t1", name: "gh", command: "npx", transport: "stdio",
+        config_path: "/repo/.mcp.json", scope: project("/repo"), owning_agent: "claude",
+        ...(findings ? { findings } : {}), ...over,
+      } as unknown as Inventory["tools"][number],
+    ],
+  });
+
+  it("a_tool_with_a_secret_finding_is_one_secret_issue", () => {
+    const { issues, counts } = deriveReviewIssues(
+      withFindings([
+        { check: "plaintext_secret", key: "GITHUB_TOKEN", pattern: "github-personal-access-token" },
+        { check: "plaintext_secret", key: "API_KEY", pattern: "sensitive-key-value" },
+      ])
+    );
+    expect(issues.length).toBe(1);
+    expect(issues[0].kind).toBe("secret");
+    expect(issues[0].category).toBe("Tools");
+    expect(issues[0].detail).toContain("GITHUB_TOKEN");
+    expect(issues[0].detail).toContain("a GitHub personal access token");
+    expect(issues[0].detail).toContain("API_KEY");
+    expect(issues[0].problem).toContain("GITHUB_TOKEN holds what looks like a GitHub personal access token in plain text.");
+    expect(issues[0].problem).toContain("API_KEY is named like a secret and holds a literal value.");
+    expect(counts.secret).toBe(1);
+    expect(counts.total).toBe(1);
+  });
+
+  it("an_unpinned_finding_is_an_unpinned_issue", () => {
+    const { issues, counts } = deriveReviewIssues(
+      withFindings([{ check: "unpinned_package", key: "npx", pattern: "latest-tag" }])
+    );
+    expect(issues.length).toBe(1);
+    expect(issues[0].kind).toBe("unpinned");
+    expect(issues[0].problem).toBe("npx asks for the latest tag, which moves with every release.");
+    expect(counts.unpinned).toBe(1);
+  });
+
+  it("a_tool_with_no_findings_adds_no_issue", () => {
+    expect(deriveReviewIssues(withFindings()).issues).toEqual([]);
+    expect(deriveReviewIssues(withFindings([])).issues).toEqual([]);
+  });
+
+  it("a_parse_failure_still_outranks", () => {
+    const inv: Inventory = {
+      ...EMPTY,
+      tools: [
+        ...withFindings([
+          { check: "unpinned_package", key: "npx", pattern: "unpinned-version" },
+        ], { name: "z-unpinned", id: "u" }).tools,
+        ...withFindings([
+          { check: "plaintext_secret", key: "K", pattern: "jwt" },
+        ], { name: "z-secret", id: "s" }).tools,
+        ...withFindings(undefined, { name: "z-parse", id: "p", parse_status: "failed" }).tools,
+      ],
+    };
+    expect(deriveReviewIssues(inv).issues.map((i) => i.kind)).toEqual(["parse", "secret", "unpinned"]);
   });
 });

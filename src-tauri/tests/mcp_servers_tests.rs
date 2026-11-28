@@ -12,6 +12,7 @@ fn v(xs: &[&str]) -> Vec<String> {
 fn stdio_reg_in(name: &str, host_id: &'static str, command: &str, args: &[&str]) -> Registration {
     Registration {
         server: McpServer {
+            findings: vec![],
             name: name.to_string(),
             command: command.to_string(),
             args: v(args),
@@ -34,6 +35,7 @@ fn stdio_reg_in(name: &str, host_id: &'static str, command: &str, args: &[&str])
 fn local_reg(name: &str, host_id: &'static str, command: &str, project_root: &str) -> Registration {
     Registration {
         server: McpServer {
+            findings: vec![],
             name: name.to_string(),
             command: command.to_string(),
             args: Vec::new(),
@@ -52,6 +54,7 @@ fn local_reg(name: &str, host_id: &'static str, command: &str, project_root: &st
 fn http_reg(name: &str, url: &str) -> Registration {
     Registration {
         server: McpServer {
+            findings: vec![],
             name: name.to_string(),
             command: String::new(),
             args: Vec::new(),

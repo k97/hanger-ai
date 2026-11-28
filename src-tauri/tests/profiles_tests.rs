@@ -136,6 +136,8 @@ fn context(engine: &str, items: Vec<ContextItem>) -> EngineContext {
         off_count: 0,
         measured_on_count: 0,
         on_tokens_measured: 0,
+        can_add_servers: false,
+        can_add_servers_in_project: false,
     }
 }
 

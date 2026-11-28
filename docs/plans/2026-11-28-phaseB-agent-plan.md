@@ -438,6 +438,8 @@ Q10's list doesn't name a read, and `Ask` can only grow. **Round 44 Q3** asks wh
   - failed.
 
   The research's pick to include is a tab in the selected engine's or asset's inspector, started from ⌘K. Also include a Global (machine) entry point.
+
+  Every option that gives the agent a screen of its own also gives it an icon-rail entry (Karthik, 2026-11-28: "whatever new highlevel screens you add, like Recent Changes, bring it on the sidebar menu"; the IA is iterated later).
 - [ ] **Step 2:** Run every string through `/humanizer`, checked against Task 3's signed-off names. Any string new since Task 3 gets a naming brief entry.
 - [ ] **Step 3: Stop.** Karthik picks, often a hybrid, and signs off the strings. Record his choice in `docs/plans/2026-11-28-phaseB-surface-layout.md` and commit it, along with the moved prototypes.
 

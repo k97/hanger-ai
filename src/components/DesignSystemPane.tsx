@@ -25,6 +25,10 @@ import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "./ui/toolt
 import UnderlineTabs from "./UnderlineTabs";
 import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl";
 import OverflowMenu from "./OverflowMenu";
+import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
+import AddServerPane from "./AddServerPane";
+import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
+import type { NewServer, RegistrySearch as RegistryAnswer } from "../types/newServer";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import { Separator } from "./ui/separator";
@@ -48,6 +52,7 @@ import GhSkillUpdate from "./GhSkillUpdate";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
 import { RecentChanges } from "./RecentChanges";
+import { PluginsList } from "./PluginsPane";
 import { PresetMenu, ProfileControl } from "./ProfileControl";
 import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
@@ -68,6 +73,8 @@ import {
   DocumentIcon,
   EllipsisVerticalIcon,
   ExclamationTriangleIcon,
+  AdjustmentsHorizontalIcon,
+  PuzzlePieceIcon,
   ClockIcon,
   FolderClockIcon,
   FolderIcon,
@@ -122,6 +129,8 @@ import {
   SAMPLE_KEPT_SKILLS_SELECTED,
   SAMPLE_KEPT_SKILL_DETAILS,
   SAMPLE_RECENT_CHANGES,
+  SAMPLE_PLUGINS,
+  SAMPLE_PLUGINS_NOT_INSTALLED,
   SAMPLE_PRESETS,
   SAMPLE_PRESET_PLAN,
   SAMPLE_GH_HIT,
@@ -446,8 +455,10 @@ const ICON_SIZE_BANDS = [12, 13, 14, 16, 20, 24];
 const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
   { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
+  { name: "PuzzlePieceIcon", Icon: PuzzlePieceIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
+  { name: "AdjustmentsHorizontalIcon", Icon: AdjustmentsHorizontalIcon },
   { name: "SwatchIcon", Icon: SwatchIcon },
   { name: "Cog6ToothIcon", Icon: Cog6ToothIcon },
 ];
@@ -462,6 +473,54 @@ const ICON_ROSTER = Object.entries(Icons)
 // The pill pair, once hoisted in DiscoveryPane.tsx (removed, round 50); the cap
 // button and field as hoisted in App.tsx. Repeated here rather than exported — one place should
 // own them, and that place does not exist yet (recorded in DESIGN.md).
+const ADD_ENGINES: AddEngine[] = [
+  { id: "sample-a", name: "Sample engine", engineKey: "claude_code" },
+  { id: "sample-b", name: "Second sample", engineKey: "codex" },
+  { id: "sample-c", name: "Sample not yet written", engineKey: "gemini_cli", refused: "no_entry_write" },
+];
+
+const SAMPLE_NEW_SERVER: NewServer = {
+  name: "files",
+  launch: { kind: "command", command: "npx", args: ["-y", "@acme/files"] },
+  env: [{ key: "ACME_TOKEN", var: "ACME_TOKEN" }],
+  headers: [],
+};
+
+// A specimen makes no IPC call: the stubs answer what the commands would.
+const SAMPLE_ADD_API: AddServerApi = {
+  check: async () => [{ check: "unpinned_package", key: "npx", pattern: "unpinned-version" }],
+  add: () => Promise.reject("no_entry_write"),
+};
+
+const SAMPLE_REGISTRY_ANSWER: RegistryAnswer = {
+  results: [
+    {
+      registry_name: "io.acme/files",
+      version: "1.2.3",
+      description: "Reads and writes files in a folder you choose.",
+      repository_url: "https://github.com/acme/files",
+      published_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+      kind: "npm",
+      refused: null,
+    },
+    {
+      registry_name: "io.acme/old",
+      version: "0.4.0",
+      description: "An earlier server.",
+      repository_url: null,
+      published_at: null,
+      kind: "npm",
+      refused: "not_active",
+    },
+  ],
+  next_cursor: null,
+};
+
+const SAMPLE_REGISTRY_API: RegistryApi = {
+  search: async () => SAMPLE_REGISTRY_ANSWER,
+  entry: async () => SAMPLE_NEW_SERVER,
+};
+
 const primaryPillClass =
   "h-[30px] px-4 rounded-pill border border-transparent bg-fill text-on-fill text-small font-medium cursor-pointer transition-transform duration-press ease-spring active:scale-[0.96]";
 const secondaryPillClass =
@@ -977,6 +1036,40 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
+          <Specimen name="AddServerForm" file="AddServerForm.tsx" note="the inspector column's form for adding a server; the engine that can't be written yet shows its reason in secondary ink and its choice is off, and the unpinned warning is the check's answer before anything is written">
+            <div className="max-w-[352px]">
+              <AddServerForm
+                engines={ADD_ENGINES}
+                initial={SAMPLE_NEW_SERVER}
+                api={SAMPLE_ADD_API}
+                onAdded={() => {}}
+                onCancel={() => {}}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="RegistrySearch" file="RegistrySearch.tsx" note="the top of the same column; a version Hanger can't add has its reason where the button would be">
+            <div className="max-w-[352px]">
+              <RegistrySearch
+                onFill={() => {}}
+                api={SAMPLE_REGISTRY_API}
+                initial={{ query: "files", answer: SAMPLE_REGISTRY_ANSWER }}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the Registry search above the form, under a cap that carries the one head">
+            <div className="max-w-[384px]">
+              <AddServerPane
+                engines={ADD_ENGINES}
+                api={SAMPLE_ADD_API}
+                registryApi={SAMPLE_REGISTRY_API}
+                onAdded={() => {}}
+                onCancel={() => {}}
+              />
+            </div>
+          </Specimen>
+
           <Specimen name="LayerSwitch" file="LayerSwitch.tsx" note="press it; the button is named for its subject and carries aria-pressed, the track only draws the state">
             <LayerSwitchSpecimen />
           </Specimen>
@@ -1483,6 +1576,17 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="RecentChanges" file="RecentChanges.tsx" note="the Recent changes sheet's list, reached from ⌘K: the backend's count in the heading, one row per write Hanger made with the server or skill it kept off, newest first. Undo on every row; Restore on file and key writes, where a key write's says why it can't, and it writes only from the warning it opens. What is unavailable says why on hover. Sample rows; the buttons do nothing">
             <div className="border border-line rounded-plane">
               <RecentChanges changes={SAMPLE_RECENT_CHANGES} onUndo={async () => {}} onRestore={async () => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen name="PluginsList" file="PluginsPane.tsx" note="the Plugins screen's list: the engine's plugins with Turn on or Turn off, Update and Uninstall (each of the last two asks inline first), a setup line where a plugin has settings only the engine can ask for, Marketplaces with Add marketplace and Remove, and the Hooks file and Plugin cache rows with Open in editor. The figures are the backend's. Sample plugins; the buttons do nothing, and a missing engine draws one line">
+            <div className="flex flex-col gap-4">
+              <div className="border border-line rounded-plane">
+                <PluginsList plugins={SAMPLE_PLUGINS} busy={false} onChange={() => {}} onInstall={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
+              </div>
+              <div className="border border-line rounded-plane">
+                <PluginsList plugins={SAMPLE_PLUGINS_NOT_INSTALLED} busy={false} onChange={() => {}} onInstall={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
+              </div>
             </div>
           </Specimen>
 

@@ -131,7 +131,17 @@ that tells the truth from the `tauri dev` app:
   rebuilds as a test dependency and `tauri dev` reacts. The frontend
   cold-starts, so the palette pick is gone too. Run the gate before or
   after a capture sequence, never alongside, and re-read pid and window id
-  after any cargo run.
+  after any cargo run. The same holds for any edit in the worktree a live
+  check runs from: `src-tauri` rebuilds and relaunches, `src` hot-reloads.
+- **A fake home that leaves `HOME` alone still writes the real store.**
+  `HANGER_TEST_HOME` and `CLAUDE_CONFIG_DIR` move what Hanger scans, not
+  where it records it: the store sits under the app data directory, which
+  follows `HOME`. With reaping off, the fake rows stay — round 49 deleted
+  three skills (`k-a`, `k-b`, `k-c`) by hand. Move `HOME` itself to a
+  throwaway, exporting `CARGO_HOME`, `RUSTUP_HOME` and the absolute bun
+  path first, since the toolchains live under the real one. Read the real
+  store's mtime and per-kind counts (`shared-asset-machinery.md`) before
+  and after; both must match.
 - Webview console: `~/Library/Logs/com.rkarthik.hanger/Hanger AI.log`.
 - **Mutation cycles kill the dev server. Run them in a detached worktree.**
   Planting a defect, running a test and reverting takes seconds, so Vite's

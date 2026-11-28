@@ -765,6 +765,7 @@ pub fn tool_from_registration(
         link_state: None,
         origin: resolved.origin,
         origin_blocked: resolved.blocked.then_some(true),
+        findings: reg.server.findings.clone(),
     };
     // Identity comes from the domain, not from a format! repeated per call site.
     tool.id = tool.registration_key().to_string();
@@ -2372,6 +2373,7 @@ impl DirectoryScanner {
                                 link_state: None,
                         origin: resolved.origin,
                         origin_blocked: resolved.blocked.then_some(true),
+                        findings: Vec::new(),
                     });
                     if let (Some(store), Some(r_id)) = (&store_opt, project_root_id) {
                         let _ = store.upsert_asset(

@@ -73,6 +73,7 @@ fn subagent(path: &Path, name: &str, body: &str) -> Subagent {
 
 fn server(config_path: &str, name: &str, args: Vec<&str>, launch_display: &str) -> Tool {
     Tool {
+        findings: vec![],
         id: format!("{config_path}:{name}"),
         name: name.to_string(),
         command: "npx".to_string(),

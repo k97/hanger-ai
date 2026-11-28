@@ -9,6 +9,9 @@ import {
   stateLabel,
   readOnlyLine,
   failureLine,
+  addFailureLine,
+  registryRefusalLine,
+  registryErrorLine,
   isSwitchFailure,
   switchedLine,
   mechanismLine,
@@ -21,8 +24,10 @@ import {
   engineBandFigures,
   runsOnVendorServersOnly,
   VENDOR_SERVERS_LINE,
+  recentChangeLine,
 } from "./switchCopy";
 import type { ContextItem, EngineContext } from "../types/engineContext";
+import type { RecentChange } from "../types/recentChanges";
 
 // Every expected string below is copied from
 // docs/plans/2026-11-24-context-control-naming-brief.md, or from the "New
@@ -278,7 +283,7 @@ describe("an engine whose servers all run on the vendor's servers", () => {
     engine_key: "claude_ai",
     engine_name: "Engine A",
     applies: null,
-    switches_by_name: false,
+    switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
     items,
     on_count: 2,
     off_count: 0,
@@ -413,5 +418,95 @@ describe("the skill switch's copy", () => {
     );
     expect(backInStoreLine("figma")).toBe("There's a skill named figma in the global store again.");
     expect(INTERRUPTED_LINE).toBe("Hanger stopped partway through switching this off. Switch it on to put it back.");
+  });
+});
+
+describe("add, remove and Registry lines", () => {
+  const codes = [
+    "no_entry_write", "refs_unconfirmed", "env_rename_unsupported", "url_unconfirmed",
+    "url_transport_unsupported", "secret_in_entry", "source_has_values", "launch_mismatch",
+    "url_has_credentials", "url_has_query", "var_refused", "bearer_not_authorization", "needs_trust",
+  ];
+  it("has a line for every new failure code", () => {
+    for (const c of codes) {
+      expect(isSwitchFailure(c)).toBe(true);
+      expect(failureLine(c, noFile)).not.toBe("");
+      expect(failureLine(c, noFile)).not.toContain("couldn't make that change");
+    }
+  });
+  it("gives an add its own already_there line", () => {
+    expect(addFailureLine("already_there", noFile)).toBe(
+      "github is already declared for Engine X. Hanger changed nothing."
+    );
+    expect(addFailureLine("already_there", noFile)).not.toBe(failureLine("already_there", noFile));
+    expect(addFailureLine("write_failed", noFile)).toBe(failureLine("write_failed", noFile));
+  });
+  it("has a line for every Registry refusal and error", () => {
+    for (const c of ["not_active", "not_exact_version", "unsupported_package_type", "not_stdio", "needs_runtime_argument", "nothing_to_run"]) {
+      expect(registryRefusalLine(c)).not.toBe("");
+    }
+    for (const c of ["registry_unreachable", "registry_bad_status", "registry_unparseable"]) {
+      expect(registryErrorLine(c)).not.toBe("");
+    }
+  });
+  it("routes codes to the right line", () => {
+    expect(registryRefusalLine("registry_unreachable")).toBe(registryErrorLine("registry_unreachable"));
+    const generic = "Hanger couldn't make that change. Nothing was changed.";
+    expect(registryRefusalLine("nope")).toBe(generic);
+    expect(registryErrorLine("nope")).toBe(generic);
+  });
+});
+
+describe("a vendor row says its verb (naming round, P5 addendum 4)", () => {
+  const row = (verb: string | null, name: string, engine: string | null = "Claude Code"): RecentChange => ({
+    id: "cmd:x",
+    source: "vendor_cli",
+    at_ms: 1,
+    engine_id: engine ? "claude-code" : null,
+    engine_name: engine,
+    name,
+    direction: "unknown",
+    via: "switch",
+    path: "",
+    project: null,
+    verb,
+    undoable: false,
+    restorable: false,
+  });
+  const tail = "with Claude Code's own command";
+  const plugin = "code-simplifier@claude-plugins-official";
+
+  it("a verb that is an Object.prototype name gets the verbless line", () => {
+    expect(recentChangeLine(row("constructor", "x"))).toBe(`Changed x ${tail}`);
+  });
+
+  it("each ruled verb has its line, and a plugin drops its marketplace", () => {
+    const cases: [string, string, string][] = [
+      ["install", plugin, `Installed code-simplifier ${tail}`],
+      ["uninstall", plugin, `Uninstalled code-simplifier ${tail}`],
+      ["enable", plugin, `Turned on code-simplifier ${tail}`],
+      ["disable", plugin, `Turned off code-simplifier ${tail}`],
+      ["update", plugin, `Updated code-simplifier ${tail}`],
+      ["marketplace-add", "claude-plugins-official", `Added the claude-plugins-official marketplace ${tail}`],
+      ["marketplace-remove", "claude-plugins-official", `Removed the claude-plugins-official marketplace ${tail}`],
+    ];
+    for (const [verb, name, line] of cases) expect(recentChangeLine(row(verb, name))).toBe(line);
+  });
+
+  it("a disable and its undo-mirror no longer read alike", () => {
+    expect(recentChangeLine(row("disable", plugin))).not.toBe(recentChangeLine(row("enable", plugin)));
+  });
+
+  it("a marketplace name keeps an @ it carries", () => {
+    expect(recentChangeLine(row("marketplace-add", "owner/repo@v2"))).toBe(`Added the owner/repo@v2 marketplace ${tail}`);
+  });
+
+  it("gh's verbs use the same lines with the vendor tail", () => {
+    expect(recentChangeLine(row("install", "pdf", null))).toBe("Installed pdf with a vendor's own command");
+  });
+
+  it("an unknown verb or none gives track R's line", () => {
+    expect(recentChangeLine(row("frobnicate", plugin))).toBe(`Changed ${plugin} ${tail}`);
+    expect(recentChangeLine(row(null, "github"))).toBe(`Changed github ${tail}`);
   });
 });

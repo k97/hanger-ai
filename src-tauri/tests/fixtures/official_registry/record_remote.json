@@ -1,0 +1,3 @@
+{"server":{"name":"io.github.example/hosted","description":"Placeholder hosted server.","version":"1.0.0",
+"remotes":[{"type":"streamable-http","url":"https://api.example.com/mcp","headers":[{"name":"Authorization","description":"placeholder","isRequired":true,"isSecret":true},{"name":"X-Region","description":"placeholder"}]}]},
+"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active","publishedAt":"2026-01-01T00:00:00Z","isLatest":true}}}

@@ -76,7 +76,7 @@ const CODEX: EngineContext = {
   engine_key: "codex",
   engine_name: "Engine C",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [
     item({ key: key(CODEX_FILE, "alpha"), name: "alpha", estimated_tokens: 9000, tool_count: 12 }),
     item({ key: key(CODEX_FILE, "beta"), name: "beta", estimated_tokens: 3400, tool_count: 5 }),
@@ -94,7 +94,7 @@ const CLAUDE: EngineContext = {
   engine_key: "claude_code",
   engine_name: "Engine K",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [
     item({ key: key(CLAUDE_FILE, "spades"), name: "spades", tier: "user", config_path: "~/.claude.json", estimated_tokens: 800, tool_count: 2 }),
     item({ key: STASH, name: "kappa", tier: "user", config_path: "", state: "off" }),
@@ -445,7 +445,7 @@ const DESK: EngineContext = {
   engine_key: "claude_desktop",
   engine_name: "Engine D",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [item({ key: key(DESKTOP_FILE, "desk"), name: "desk" })],
   on_count: 1,
   off_count: 0,

@@ -610,7 +610,7 @@ pub fn discover_machine_at(home: &Path, system: &Path) -> DiscoveryResult {
 /// `.claude.json`) has an empty remainder here — `engine_base` already
 /// returned its complete path — so the caller must special-case the empty
 /// remainder rather than handing it to `resolve_paths`.
-fn home_base_for(home: &Path, rel: &str) -> (PathBuf, String) {
+pub(crate) fn home_base_for(home: &Path, rel: &str) -> (PathBuf, String) {
     let (first, rest) = match rel.split_once('/') {
         Some((f, r)) => (f, r.to_string()),
         None => (rel, String::new()),

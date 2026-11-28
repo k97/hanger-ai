@@ -125,7 +125,7 @@ describe("Needs review — repo-level and cross-repo in one list", () => {
     expect(screen.queryByText("agent-browser")).toBeNull();
   });
 
-  const clean = { broken: 0, drifted: 0, duplicate: 0, parse: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 0 };
+  const clean = { broken: 0, drifted: 0, duplicate: 0, parse: 0, secret: 0, unpinned: 0, signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 0 };
 
   it("says plainly when the machine is clean — after a scan has actually looked", () => {
     renderPane({ issues: [], counts: clean, scannedAt: new Date() });

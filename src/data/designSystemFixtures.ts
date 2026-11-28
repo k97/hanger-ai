@@ -16,6 +16,7 @@ import type { UnderlineTab } from "../components/UnderlineTabs";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
 import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
+import type { Plugins } from "../types/plugins";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import type { PendingProposals, Preview } from "../types/mcpProposals";
@@ -212,7 +213,7 @@ const SAMPLE_ENGINE_CONTEXT: EngineContext = {
   engine_key: "claude_code",
   engine_name: "Claude Code",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false, can_add_servers_in_project: false,
   items: [],
   on_count: 6,
   off_count: 1,
@@ -440,18 +441,19 @@ export const SAMPLE_SEARCH_HITS: SearchHit[] = [
 
 /** Recent changes, one row per shape `recent::list` sends: a file write that
  *  can be restored, a key write under a project (never restorable), a kept
- *  server, a kept skill, a row that can't be undone, a restore and a vendor CLI write (Claude receipts have no Undo until 5c). Sample
- *  servers and paths; the count is a literal, as the backend's would be. */
+ *  server, a kept skill, a row that can't be undone, a restore and a vendor
+ *  CLI write (Claude MCP receipts have no Undo until P3). Sample servers and
+ *  paths; the count is a literal, as the backend's would be. */
 const SAMPLE_RECENT_AT = Date.now();
 export const SAMPLE_RECENT_CHANGES: RecentChanges = {
   changes: [
-    { id: "file:sample-1", source: "key", at_ms: SAMPLE_RECENT_AT - 20_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-server", direction: "off", via: "switch", path: "~/.claude.json", project: "~/Projects/sample-repo", undoable: true, restorable: false },
-    { id: "kept:sample-2", source: "kept_server", at_ms: SAMPLE_RECENT_AT - 4 * 60_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-kept-server", direction: "off", via: "switch", path: "", project: null, undoable: true, restorable: false },
-    { id: "file:sample-3", source: "file", at_ms: SAMPLE_RECENT_AT - 12 * 60_000, engine_id: "gemini", engine_name: "Gemini CLI", name: "sample-other", direction: "off", via: "switch", path: "~/.gemini/settings.json", project: null, undoable: true, restorable: true },
-    { id: "kept:sample-4", source: "kept_skill", at_ms: SAMPLE_RECENT_AT - 2 * 3_600_000, engine_id: null, engine_name: null, name: "sample-kept-skill", direction: "off", via: "switch", path: "", project: null, undoable: true, restorable: false },
-    { id: "file:sample-5", source: "file", at_ms: SAMPLE_RECENT_AT - 3 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "off", via: "switch", path: "~/.codex/config.toml", project: null, undoable: false, restorable: true },
-    { id: "file:sample-6", source: "file", at_ms: SAMPLE_RECENT_AT - 5 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "unknown", via: "restore", path: "~/.codex/config.toml", project: null, undoable: true, restorable: true },
-    { id: "cmd:sample-7", source: "vendor_cli", at_ms: SAMPLE_RECENT_AT - 6 * 3_600_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-command-server", direction: "unknown", via: "switch", path: "", project: null, undoable: false, restorable: false },
+    { id: "file:sample-1", source: "key", at_ms: SAMPLE_RECENT_AT - 20_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-server", direction: "off", via: "switch", path: "~/.claude.json", project: "~/Projects/sample-repo", verb: null, undoable: true, restorable: false },
+    { id: "kept:sample-2", source: "kept_server", at_ms: SAMPLE_RECENT_AT - 4 * 60_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-kept-server", direction: "off", via: "switch", path: "", project: null, verb: null, undoable: true, restorable: false },
+    { id: "file:sample-3", source: "file", at_ms: SAMPLE_RECENT_AT - 12 * 60_000, engine_id: "gemini", engine_name: "Gemini CLI", name: "sample-other", direction: "off", via: "switch", path: "~/.gemini/settings.json", project: null, verb: null, undoable: true, restorable: true },
+    { id: "kept:sample-4", source: "kept_skill", at_ms: SAMPLE_RECENT_AT - 2 * 3_600_000, engine_id: null, engine_name: null, name: "sample-kept-skill", direction: "off", via: "switch", path: "", project: null, verb: null, undoable: true, restorable: false },
+    { id: "file:sample-5", source: "file", at_ms: SAMPLE_RECENT_AT - 3 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "off", via: "switch", path: "~/.codex/config.toml", project: null, verb: null, undoable: false, restorable: true },
+    { id: "file:sample-6", source: "file", at_ms: SAMPLE_RECENT_AT - 5 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "unknown", via: "restore", path: "~/.codex/config.toml", project: null, verb: null, undoable: true, restorable: true },
+    { id: "cmd:sample-7", source: "vendor_cli", at_ms: SAMPLE_RECENT_AT - 6 * 3_600_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-command-server", direction: "unknown", via: "switch", path: "", project: null, verb: null, undoable: false, restorable: false },
   ],
   count: 7,
 };
@@ -502,4 +504,27 @@ export const SAMPLE_GH_SKILL: GhSkill = {
   version: "v1.0.0",
   pinned: false,
   switch: { key: "skill:sample-skill", read_only: null },
+};
+
+/** Claude Code's plugins as the Plugins pane draws them: one on, one off and
+ *  needing setup, a marketplace, and both file rows. Sample names. */
+export const SAMPLE_PLUGINS: Plugins = {
+  installed: true,
+  plugins: [
+    { id: "sample-output-style@sample-marketplace", version: "1.0.1", enabled: true, needs_setup: false, hooks_file: "~/.claude/plugins/cache/sample-marketplace/sample-output-style/1.0.1/hooks/hooks.json" },
+    { id: "sample-review@sample-marketplace", version: "1.2.0", enabled: false, needs_setup: true, hooks_file: null },
+  ],
+  count: 2,
+  marketplaces: [{ name: "sample-marketplace", source: "sample-owner/sample-marketplace" }],
+  marketplace_count: 1,
+  cache_dir: "~/.claude/plugins/cache",
+};
+
+export const SAMPLE_PLUGINS_NOT_INSTALLED: Plugins = {
+  installed: false,
+  plugins: [],
+  count: 0,
+  marketplaces: [],
+  marketplace_count: 0,
+  cache_dir: null,
 };

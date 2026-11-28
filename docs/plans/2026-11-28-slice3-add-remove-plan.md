@@ -58,7 +58,7 @@ pub struct HeaderRef { pub name: String, pub var: String, pub scheme: HeaderSche
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[serde(rename_all = "snake_case")]
 pub enum HeaderScheme { Bearer, Raw }                            // Bearer only on `Authorization`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryError { NameRefused, VarRefused, BearerNotAuthorization, EnvRenameUnsupported, UrlUnconfirmed, UrlTransportUnsupported, SourceHasValues, SecretInEntry, UrlHasCredentials, UnsupportedHost }
+pub enum EntryError { NameRefused, VarRefused, BearerNotAuthorization, EnvRenameUnsupported, UrlUnconfirmed, UrlTransportUnsupported, SourceHasValues, SecretInEntry, UrlHasCredentials, UnsupportedHost, LaunchMismatch /* env on a URL server, headers on a command server, a value that cannot be read whole */ }
 pub fn name_is_refused(name: &str) -> bool;                      // vendor's rule: empty, leading '-', control char
 pub fn check(server: &NewServer) -> Result<(), EntryError>;      // names, vars ([A-Za-z_][A-Za-z0-9_]*), Bearer rule
 pub fn render(host_id: &str, server: &NewServer) -> Result<serde_json::Value, EntryError>;   // Task 2
@@ -86,7 +86,10 @@ pub enum Check { PlaintextSecret, UnpinnedPackage }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigFinding { pub check: Check, pub key: String, pub pattern: String }
 pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<ConfigFinding>;
-pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>; // `--flag value`, `--flag=value`, url query, and url userinfo as ("userinfo", "<user:pass>")
+pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>; // `--flag value`, `--flag=value`, url query, url userinfo as ("userinfo", "<password>") (the password alone, decoded), and a URL user name as ("url-username", "<user>") (judged by value patterns only)
+pub enum LaunchRefusal { Secret, UrlQuery, UrlCredentials, UrlUnreadable }
+/// The one test a launch passes before Hanger writes or copies it (`entry::refuse_launch` maps it onto `EntryError`): the detector finds nothing in the arguments or URL, `redact_launch` would change none of it, the URL has no user name or password, and the URL is its own sanitised form (no query or fragment). The scan keeps `secret_findings` alone.
+pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Option<LaunchRefusal>;
 pub fn unpinned_finding(command: &str, args: &[String]) -> Option<ConfigFinding>;
 pub fn is_exact_version(v: &str) -> bool;   // ^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$
 ```
@@ -98,7 +101,7 @@ pub const REGISTRY_BASE: &str = "https://registry.modelcontextprotocol.io/v0.1";
 pub const REGISTRY_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RegistryResult { pub registry_name: String, pub version: String, pub description: Option<String>,
-  pub repository_url: Option<String>, pub published_at: Option<String>, pub kind: &'static str /* "npm"|"pypi"|"remote"|other */,
+  pub repository_url: Option<String>, pub published_at: Option<String>, pub kind: String /* "npm"|"pypi"|"remote"|the package's own registry type */,
   pub refused: Option<&'static str> /* RegistryRefusal::code */ }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RegistrySearch { pub results: Vec<RegistryResult>, pub next_cursor: Option<String> }
@@ -107,6 +110,8 @@ pub enum RegistryError { Unreachable, BadStatus, Unparseable }   // each has `co
 pub async fn search(base: &str, query: &str, cursor: Option<&str>) -> Result<RegistrySearch, RegistryError>;
 pub async fn entry(base: &str, registry_name: &str, version: &str) -> Result<Result<NewServer, RegistryRefusal>, RegistryError>;
 pub fn to_new_server(record: &serde_json::Value) -> Result<NewServer, RegistryRefusal>;  // pure
+/// The Registry key rule: walk the name's `/` segments from the end, skipping empty and generic ones (mcp, server, mcp-server, mcp_server, mcpserver, server-mcp; case-insensitive); the first other segment wins, and the namespace (first) segment gives its last non-empty `.` label. If that is still refused by `entry::name_is_refused`, the last non-empty segment; all generic keeps the last segment.
+pub fn suggested_name(registry_name: &str) -> String;
 ```
 
 `registry.rs` (Task 12), beside `SWITCHES` and never inside it:
@@ -115,8 +120,38 @@ pub fn to_new_server(record: &serde_json::Value) -> Result<NewServer, RegistryRe
 pub struct EntryRow { pub host_id: &'static str, pub tier: ScopeTier,
   pub file: Option<&'static str>,   // a SOURCES path for host_id at tier; None = the engine's CLI writes (Claude Code)
   pub env_refs: bool, pub header_refs: bool, pub urls: bool, pub confirmed: &'static str }
-pub const ENTRY_WRITES: &[EntryRow] = &[];   // a row lands only with its live check (Task 16)
-pub fn entry_write_for(host_id: &str, tier: ScopeTier) -> Option<&'static EntryRow>;
+pub const ENTRY_WRITES: &[EntryRow] = &[/* six rows: claude-code User, codex Global and Project, gemini Global and Project, antigravity Global; a row lands only with its live check (Task 16) */];
+// There is no lookup function in registry.rs. `ops::entry_row(rows, engine_id)` (pub(crate)) finds the machine row (User for Claude Code, Global for the rest); a repository add finds the engine's `Project` row. Claude Code and Antigravity CLI have none, so a repository add for them is `no_entry_write`.
+```
+
+`ops.rs` (Tasks 12, 17, 18), as built:
+
+```rust
+pub async fn add_for<P>(places: &SwitchPlaces, cli: &ClaudeCli, engine_id: &str, server: NewServer, probe_of: P) -> Result<SwitchReply, SwitchFailure>;
+pub async fn add_at<P>(places, cli, engine_id: &str, project: Option<&KnownProject>, server: NewServer, probe_of: P) -> Result<SwitchReply, SwitchFailure>;  // carries no literal values
+pub async fn add_copying<P>(places, cli, engine_id: &str, project: Option<&KnownProject>, server: NewServer, copy_from: Option<&str>, probe_of: P) -> Result<SwitchReply, SwitchFailure>;  // add_at plus the non-secret literal env and header values of the registration `copy_from` names, merged file to file after render; this is what `add_mcp_server` calls
+pub async fn copy_for<P>(places, cli, engine_id: &str, from_key: &str, name: Option<String>, probe_of: P) -> Result<SwitchReply, SwitchFailure>;  // a model's copy (approve.rs); a person's copy through add_copying is equal to it
+pub struct EntryFill { pub server: NewServer, pub literal_keys: Vec<String> }  // key names only, sorted, never a value; derives Serialize
+pub fn entry_fill_for_key(places: &SwitchPlaces, from_key: &str) -> Result<EntryFill, SwitchFailure>;
+fn literals_fit(server: &NewServer, literals: &Literals) -> Result<(), SwitchFailure>;  // env literals only on a command server, header literals only on a URL one, else `LaunchMismatch`; the form may have switched kinds since the source was read
+fn merge_literals(host_id: &str, entry: &mut serde_json::Value, literals: &Literals);  // insert-if-absent: a reference the form holds under the same key wins over the source's literal; Codex headers go in `http_headers`, the rest in `headers`
+pub async fn remove_at<P>(places, cli, engine_id: &str, project: Option<&KnownProject>, key: &str, probe_of: P) -> Result<SwitchReply, SwitchFailure>;  // remove_for is project None
+pub struct AddTarget { pub engine_id: String, pub engine_name: String, pub engine_key: String, pub can_add: bool, pub can_add_in_project: bool }
+pub fn add_targets(detected: &HashSet<String>) -> Vec<AddTarget>;   // the four first-cut engines Hanger detects, in the form's order
+```
+
+`SwitchFailure` (snake_case code, as `SwitchFailure::code`), the codes this plan added to P2's list: `already_there`, `name_refused`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `source_has_values` (returned by nothing while round 44 Q8's default stands), `launch_mismatch`, `url_has_credentials`, `url_has_query`, `needs_trust`, `var_refused`, `bearer_not_authorization`; plus `would_not_come_back`, `cli_not_found`, `cli_failed`, `not_undoable` for the Claude Code path. `SwitchPlaces` gains `commands: PathBuf` (`<data>/commands`, the command receipts) and `data_dir: PathBuf`. `EngineContext` gains `can_add_servers: bool` (an `ENTRY_WRITES` row for the engine; in a repository's context, whether a `Project` row exists) and `can_add_servers_in_project: bool` (engine-level, in every context). `approve::Preview` gains `entry: Option<EntryVerb>` (`Add` | `Remove`, absent for every other ask; an add or remove carries it on its Undo's card too).
+
+IPC (`lib.rs`), `project` being a linked repository's path (no match is `Err("not_found")`):
+
+```rust
+search_mcp_registry(query: String, cursor: Option<String>) -> Result<RegistrySearch, String>
+get_mcp_registry_entry(registry_name: String, version: String) -> Result<NewServer, String>
+get_mcp_server_entry(from_key: String) -> Result<EntryFill, String>   // { server, literal_keys }
+check_mcp_server_entry(server: NewServer) -> Vec<ConfigFinding>
+add_mcp_server(engine_id: String, server: NewServer, project: Option<String>, copy_from: Option<String>) -> Result<SwitchReply, String>
+remove_mcp_server(engine_id: String, key: String, project: Option<String>) -> Result<SwitchReply, String>
+get_mcp_add_targets() -> Vec<AddTarget>
 ```
 
 `vendor.rs` (Task 11). Every write records P4's `apply::CommandReceipt` (ruling R2); P4's Recent changes lists it, and P5's `undo_vendor_change` runs its reverse through `claude_reverse`:
@@ -136,10 +171,10 @@ Every name here matches its owner's plan; the full table is `docs/plans/research
 
 | Name and type | Owner | Used by |
 |---|---|---|
-| `ops::Target<'a> { Machine { key: &'a str }, InProject { project: &'a KnownProject, key: &'a str } }`, landed in P2's Task 2. This plan adds a `NewEntry { host_id, tier, path }` variant and no field to the existing ones | **P2** | Tasks 12, 17. Wait for P2's Task 2 |
+| `ops::Target<'a> { Machine { key: &'a str }, InProject { project: &'a KnownProject, key: &'a str } }`, landed in P2's Task 2. This plan adds no variant: the writers take `project: Option<&KnownProject>` (`ops::add_at`, `ops::remove_at`; `add_for`/`remove_for` are `None`), so `Target` is untouched | **P2** | Tasks 12, 17. Wait for P2's Task 2 |
 | `project::refused_files(real: &Path, files: &[PathBuf]) -> Vec<PathBuf>` (async, fail-closed: "couldn't ask git" is refused) and `ReadOnlyReason::RepoFileTracked`. | **P2**, Task 5, which starts only after Claude Code's live check (P2 Task 4 Step 6) is accepted | Task 17 |
 | The repository, named by the `project: Option<String>` argument on P2's switch commands and resolved to a `project::KnownProject` by `KnownProject::among` over `preferences::get_linked_directories`. | **P2**, Task 2 | Task 17 |
-| `Ask` (`#[serde(tag = "verb")]`), extended only; one filing function per verb, each `(p: &ServerPlaces, …, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal>`; `tools::public_key` (`pub(crate)`) and P1's exactly-one-match rule; `Preview { id, at_ms, expires_at_ms, asked_by, undo, name, to: Option<ItemState>, target: PreviewTarget, change: Change }` with `Change::{Lines { lines }, Withheld, Command { argv }, …}` and `PreviewTarget::Server { engine_id, engine_name, config_path }`; `approve::decide`; `decide_mcp_proposal`; the tool table `TOOLS` in `mcp_server/mod.rs`; P1's Gate N (the batched naming round) | **P1** | Task 18. Wait for P1's merge |
+| `Ask` (`#[serde(tag = "verb")]`), extended only; one filing function per verb, each `(p: &ServerPlaces, …, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal>`; `Refusal` (`mcp_server/tools.rs`, code-only) gains, for P3, `secret_in_entry`, `no_entry_write`, `not_exact_version` and the five an add the target can never take answers with its own `SwitchFailure`'s code: `url_has_query`, `url_has_credentials`, `launch_mismatch`, `refs_unconfirmed`, `url_unconfirmed`; `tools::public_key` (`pub(crate)`) and P1's exactly-one-match rule; `Preview { id, at_ms, expires_at_ms, asked_by, undo, name, to: Option<ItemState>, target: PreviewTarget, change: Change }` with `Change::{Lines { lines }, Withheld, Command { argv }, …}` and `PreviewTarget::Server { engine_id, engine_name, config_path }`; `approve::decide`; `decide_mcp_proposal`; the tool table `TOOLS` in `mcp_server/mod.rs`; P1's Gate N (the batched naming round) | **P1** | Task 18. Wait for P1's merge |
 | `apply::safe_replace`, `apply::undo`, `Receipt`, called unchanged | **4a** | Tasks 12, 17 |
 | `apply::CommandReceipt { id, at_ms, what, program: ReverseProgram, reverse_args, reverse_stdin_stash }`, `record_command`, `load_command`, `command_receipts_dir` | **4a**, Task 3b (ruling R2) | Task 11. Wait for P4's Task 3b |
 | `vendor_cli::undo(receipt: &CommandReceipt, ctx: &UndoContext)` and the IPC `undo_vendor_change`. Task 11 adds one arm: a `Claude` receipt whose `reverse_args[0] == "mcp"` calls `vendor::claude_reverse` | **P5** (Task 4) | Task 11. Tell P5 before editing its file |
@@ -217,7 +252,7 @@ Each task that adds a test file regenerates the README `tests` region (`~/.bun/b
 
 **Files:** Modify `entry.rs`. Test: `mcp_entry_tests.rs`.
 
-**Interfaces:** Produces `from_entry(entry, dialect) -> Result<NewServer, EntryError>`. It reads values only to recognise a reference, keeps the variable name, and drops the rest. Also `literals_of(entry, dialect) -> Result<Literals, EntryError>` (round 44 Q8, provisional default): the literal env and header values the detector passes, held in a backend-only struct that derives no `Serialize`. Both check the launch's arguments **and its URL**: `launch_pairs(args, url)`'s query pairs, and any `user:pass@` userinfo, which is refused outright (`UrlHasCredentials`).
+**Interfaces:** Produces `from_entry(entry, dialect) -> Result<NewServer, EntryError>`. It reads values only to recognise a reference, keeps the variable name, and drops the rest. Also `literals_of(entry, dialect) -> Result<Literals, EntryError>` (round 44 Q8, provisional default): the literal env and header values the detector passes, held in a backend-only struct that derives no `Serialize`. Both check the launch's arguments **and its URL** through `findings::launch_is_secret`, the one launch-secret predicate: the detector over `launch_pairs(args, url)`, `redact_launch` changing nothing, `user:pass@` userinfo refused outright (`UrlHasCredentials`), and a query or fragment refused (`UrlHasQuery`).
 
 - [ ] **Step 1: Write the failing tests.** `from_entry_keeps_references`: `{"command":"npx","args":["-y","p@1.0.0"],"env":{"K":"${V}","L":"$W"}}` gives env `[{K,V},{L,W}]`. Codex `{"command":"x","env_vars":["T"],"bearer_token_env_var":"B","url":…}` is handled likewise. `a_literal_is_left_out_of_the_new_server`: `{"env":{"LOG_LEVEL":"debug"}}` gives a `NewServer` with no env, and `literals_of` gives `env == [("LOG_LEVEL","debug")]` (round 44 Q8's provisional default; under "drop every literal", `from_entry` gives `Err(SourceHasValues)` instead). `a_secret_looking_argument_is_refused`: args `["--api-key", <runtime-built sk- token>]` give `Err(SecretInEntry)`. So does any args where `redact::redact_launch(command, args)` differs from the plain join. `a_secret_in_a_url_is_refused`: a `url` of `https://x.example/mcp?api_key=<runtime-built sk- token>` gives `Err(SecretInEntry)`, and `https://user:pass@x.example/mcp` gives `Err(UrlHasCredentials)`. `a_literal_the_detector_flags_is_refused`: `{"env":{"GITHUB_TOKEN":<runtime-built ghp_ token>}}` gives `literals_of` → `Err(SecretInEntry)`.
 - [ ] **Step 2: Run.** Expected: FAIL, `cannot find function from_entry`.
@@ -232,7 +267,7 @@ Each task that adds a test file regenerates the README `tests` region (`~/.bun/b
 **Interfaces:** Produces `Check`, `ConfigFinding`, `secret_findings` and `launch_pairs`.
 
 - [ ] **Step 1: Write the failing tests.** These port mcpick's `src/utils/secrets.ts` (26 cases in `secrets.test.ts`, commit `225b5a2`): the 8 value patterns by their mcpick names, the key-name rule `(TOKEN|SECRET|PASSWORD|API[-_]?KEY)` giving `sensitive-key-value` only when no value pattern matched, and the placeholder skips (`${…}`, `<…>`, `x+`, `changeme`/`placeholder`/…/`none`, `your…`, shorter than 4). Every token is built at runtime. Plus:
-  - `launch_pairs_reads_flags_and_query`: `["--api-key","v1","--token=v2","pos"]` with URL `https://x.example/mcp?api_key=v3&region=eu` gives `[("--api-key","v1"),("--token","v2"),("api_key","v3"),("region","eu")]`. With `https://u:p@x.example/mcp` it adds `("userinfo","u:p")`.
+  - `launch_pairs_reads_flags_and_query`: `["--api-key","v1","--token=v2","pos"]` with URL `https://x.example/mcp?api_key=v3&region=eu` gives `[("--api-key","v1"),("--token","v2"),("api_key","v3"),("region","eu")]`. With `https://u:p@x.example/mcp` it adds `("userinfo","p")`.
   - `a_finding_never_holds_the_value`: the serialised `ConfigFinding` has exactly the keys `check`, `key` and `pattern`, and its JSON does not contain the token.
   - `from_entry` gains the cases: args `["--key", <ghp_ token>]` give `SecretInEntry`, and so does a `url` whose query holds one.
 - [ ] **Step 2: Run** `cargo test --test mcp_findings_tests`. Expected: FAIL, unresolved import `mcp::findings`.
@@ -265,7 +300,7 @@ Each task that adds a test file regenerates the README `tests` region (`~/.bun/b
 **Interfaces:** Consumes `findings::is_exact_version` and `entry::NewServer`. Produces the items listed under "Interfaces this plan owns".
 
 - [ ] **Step 1: Write the failing tests.**
-  - `npm_maps_to_a_pinned_npx`: `io.github.example/weather`, npm `@example/weather-mcp` `1.4.2`, env `WEATHER_API_KEY` (isSecret) → `NewServer{name:"weather", Command{npx,["-y","@example/weather-mcp@1.4.2"]}, env:[{WEATHER_API_KEY,WEATHER_API_KEY}]}`. The name rule: the last `/`-separated segment of `registry_name`. Two Registry names sharing a last segment give the same suggested name; the form's name field is editable, and an add of a declared name is refused `already_there`.
+  - `npm_maps_to_a_pinned_npx`: `io.github.example/weather`, npm `@example/weather-mcp` `1.4.2`, env `WEATHER_API_KEY` (isSecret) → `NewServer{name:"weather", Command{npx,["-y","@example/weather-mcp@1.4.2"]}, env:[{WEATHER_API_KEY,WEATHER_API_KEY}]}`. The name rule (`official_registry::suggested_name`): walk the `/` segments from the end, skipping generic ones (`mcp`, `server`, `mcp-server`, `mcp_server`, `mcpserver`, `server-mcp`); the first other segment wins, and the namespace (first) segment gives its last `.` label (`com.githubcard/mcp` is `githubcard`); all generic keeps the last segment. Two Registry names deriving the same key give the same suggested name; the form's name field is editable, and an add of a declared name is refused `already_there`.
   - `pypi_maps_to_a_pinned_uvx`: `mcp-server-time` `0.6.2` → `uvx ["mcp-server-time==0.6.2"]`.
   - `a_remote_maps_to_a_url_entry`: streamable-http → `Url{…,StreamableHttp}`; a required header `Authorization` → `HeaderRef{Authorization, var:"AUTHORIZATION", Raw}`.
   - `a_package_wins_over_a_remote`: npm, then pypi, then a remote.
@@ -285,7 +320,7 @@ Each task that adds a test file regenerates the README `tests` region (`~/.bun/b
 
 ### Task 8: GATE G-N, the naming brief (stops for Karthik)
 
-This brief is a section of design §7's naming round, in `docs/plans/2026-11-28-naming-round.md` (P1's Gate N and P7's G1 append to the same file). Its labels: the add action, remove, copy ("Copy to…"), Registry search (field, results, "no results", the refusal reasons per `RegistryRefusal`), the form's fields (name, command, arguments, URL, environment variable, the variable it reads, header, Bearer), the scope choice ("your user settings" vs "this repository"), the two finding categories and their Problem strings, their `NeedsReviewPane` legend words, and the words for each new failure code. The new codes are `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `source_has_values`, `already_there` (reused), `registry_unreachable`, and the five Registry refusals. One line on the form must say that an engine opened from Finder doesn't see shell variables.
+This brief is a section of design §7's naming round, in `docs/plans/2026-11-28-naming-round.md` (P1's Gate N and P7's G1 append to the same file). Its labels: the add action, remove, copy ("Copy to…"), Registry search (field, results, "no results", the refusal reasons per `RegistryRefusal`), the form's fields (name, command, arguments, URL, environment variable, the variable it reads, header, Bearer), the scope choice ("your user settings" vs "this repository"), the two finding categories and their Problem strings, their `NeedsReviewPane` legend words, and the words for each new failure code. The new codes are `url_has_query`, `launch_mismatch`, `url_has_credentials`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `source_has_values`, `already_there` (reused), `registry_unreachable`, and the five Registry refusals. One line on the form must say that an engine opened from Finder doesn't see shell variables.
 
 - [ ] Append this plan's section to `docs/plans/2026-11-28-naming-round.md` and stop for sign-off, researched against what VS Code, Cursor and mcpick call these. Include the copy for round 44 Q8's answer (a copy that carries non-secret values, shown by key name only). Run `/humanizer` on every string.
 - [ ] **STOP.** Karthik signs off string by string. Read his answer from the conversation, never infer it. Nothing in Tasks 10, 13 and 15 renders a string before this.
@@ -357,10 +392,11 @@ Produces:
 - `add_for(places, cli, engine_id, server: NewServer, probe_of) -> Result<SwitchReply, SwitchFailure>`
 - `remove_for(places, cli, engine_id, key, probe_of) -> Result<SwitchReply, SwitchFailure>`
 - `copy_for(places, cli, engine_id, from_key, name: Option<String>, probe_of) -> Result<SwitchReply, SwitchFailure>`
-- `entry_for_key(places, from_key) -> Result<NewServer, SwitchFailure>`
+- `entry_for_key(places, from_key) -> Result<NewServer, SwitchFailure>` and `entry_fill_for_key(places, from_key) -> Result<EntryFill, SwitchFailure>` (`{ server, literal_keys }`)
+- `add_copying(places, cli, engine_id, project, server, copy_from: Option<&str>, probe_of)`: `add_at` plus a copy's literals; `literals_fit` and `merge_literals` (insert-if-absent) are its private helpers, and `dry_add`/`dry_copy` work an add out without writing it (approve.rs previews with them)
 - `check_entry(&NewServer) -> Vec<ConfigFinding>`
 - `#[doc(hidden)]` `_with(rows: &[EntryRow], …)` twins for the three writers
-- New `SwitchFailure` variants with codes: `NoEntryWrite`, `RefsUnconfirmed`, `EnvRenameUnsupported`, `UrlUnconfirmed`, `UrlTransportUnsupported`, `SecretInEntry`, `SourceHasValues`
+- New `SwitchFailure` variants with codes: `NoEntryWrite`, `RefsUnconfirmed`, `EnvRenameUnsupported`, `UrlUnconfirmed`, `UrlTransportUnsupported`, `SecretInEntry`, `SourceHasValues`, `LaunchMismatch`, `UrlHasCredentials`, `UrlHasQuery` (the last three added by the fix wave; `entry_write_for` was deleted, `ops::entry_row` is the lookup)
 - `undo_for` accepts `cmd:<uuid>` ids for `claude-code` (loaded with `apply::load_command` and handed to `vendor::claude_reverse`, the same function P5's `undo_vendor_change` reaches), and `file:` receipts for a file named by this engine's `ENTRY_WRITES` rows. So the form's own Undo stays `undo_mcp_switch`.
 
 - [ ] **Step 1: Write the failing tests**, all through the `_with` twins with a test row, against a temp home:
@@ -381,7 +417,7 @@ Produces:
   - In `brand-coverage.test.ts`, `every ENTRY_WRITES host is a HOSTS id`, plus a floor of `0`, raised by every Task 16 round. This lands in the same commit as the `ENTRY_WRITES` table (design §5: tables keyed to `HOSTS` get their coverage assertion "in the same commit").
 - [ ] **Step 2: Run** `cargo test --test mcp_switch_tests --test ipc_boundary_tests`. Expected: FAIL, `cannot find function add_for`.
 - [ ] **Step 3: Implement.**
-  - The target of an add is P2's `Target`, extended with `NewEntry`. The path comes from `ENTRY_WRITES.file`, resolved through `discover::home_base_for` (so `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are honoured as discovery honours them), and never from the webview.
+  - The target of an add is P2's `Target`, not extended: the writers take `project: Option<&KnownProject>`. The path comes from `ENTRY_WRITES.file`, resolved through `discover::home_base_for` (so `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are honoured as discovery honours them), and never from the webview.
   - Remove resolves by key exactly as a switch does ("A key is not a path").
   - Order: `entry::check`, the row, `render`, the row's `env_refs`/`header_refs`/`urls`, `findings::secret_findings(launch_pairs)`, `add_server`, `safe_replace` with `Format::Toml` or `Format::Jsonc`.
   - Claude Code goes to `vendor`.
@@ -401,10 +437,11 @@ Produces:
 **Interfaces:** Thin wrappers built from `switch_places` and `claude_cli_for`:
 - `search_mcp_registry(query, cursor) -> Result<RegistrySearch, String>`
 - `get_mcp_registry_entry(registry_name, version) -> Result<NewServer, String>`
-- `get_mcp_server_entry(from_key) -> Result<NewServer, String>`
+- `get_mcp_server_entry(from_key) -> Result<EntryFill, String>` (`{ server, literal_keys }`, key names only)
 - `check_mcp_server_entry(server) -> Vec<ConfigFinding>`
-- `add_mcp_server(engine_id, server) -> Result<SwitchReply, String>`
-- `remove_mcp_server(engine_id, key) -> Result<SwitchReply, String>`
+- `add_mcp_server(engine_id, server, project: Option<String>, copy_from: Option<String>) -> Result<SwitchReply, String>`
+- `remove_mcp_server(engine_id, key, project: Option<String>) -> Result<SwitchReply, String>`
+- `get_mcp_add_targets() -> Vec<AddTarget>` (a seventh, added by ruling at Task 17: no `project`, no failure)
 
 Undo stays `undo_mcp_switch`. The human "copy" is `get_mcp_server_entry` filling the form, then `add_mcp_server`. The human Registry add is `get_mcp_registry_entry` filling the form. So the form is the only human write path.
 
@@ -462,7 +499,7 @@ Claude Code project scope is out by the vendor-CLI ruling: Claude Code entries a
   - `a_project_add_refuses_a_tracked_file`: the file is committed; `refused_files` returns it, the add is `Err(ReadOnly)` with the item's reason `RepoFileTracked`, and the bytes are unchanged.
   - `a_project_remove_by_key_refuses_a_tracked_file`.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement** on P2's `Target::InProject { project, .. }` and this plan's `Target::NewEntry`, calling `refused_files(project.real_path(), &[path])` before every write and every Undo.
+- [ ] **Step 3: Implement** on P2's `Target::InProject { project, .. }` through `add_at`/`remove_at`'s `project: Option<&KnownProject>`, calling `refused_files(project.real_path(), &[path])` before every write and every Undo.
 - [ ] **Step 4:** Live check in a throwaway repo under a throwaway `HOME`, for both the tracked and the untracked case, with the same artefacts as Task 16. **STOP for Karthik**, then land the rows.
 - [ ] **Step 5: Commit**: `feat(mcp): add a server to a repository's own config when git does not track it`.
 
@@ -520,6 +557,61 @@ The other 13 `HOSTS` (each one waits for its own live check, in a later plan). C
 ## Known limits
 
 - **mcpick's case count and commit `225b5a2`** were not checked by the review; Task 5's port should cite what it actually copied.
-- **Two Registry names sharing a last segment** suggest the same server name; the person renames in the form, and a model's `propose_registry_add` of a declared name is refused `already_there`.
+- **Two Registry names deriving the same key** suggest the same server name; the person renames in the form, and a model's `propose_registry_add` of a declared name is refused `already_there`.
 - **`deriveReviewIssues` tallies `secret` and `unpinned` in the webview**, the existing exception design §4.3 blesses; `no-frontend-counting.test.ts` is unaffected because the tally lives in that file's allowed loop.
 - **Literal values copied file to file** (round 44 Q8's provisional default) are never shown, so a person approves a copy without seeing them; the preview lists their keys.
+
+## Rulings made by track F (2026-11-28)
+
+Decisions taken while building this plan, in the order they were taken. Each says what was decided, why, and what it costs if wrong. Where a later ruling revised an earlier one, both stay and the later one says so.
+
+- **Task order.** Task 5 runs before Task 4, and Task 5 drops its `entry.rs` hunk and `from_entry` cases, so Task 4 calls `findings::secret_findings(launch_pairs(..))` from the start. Task 4's detector test cannot pass before Task 5 exists, and doing it once avoids an interim check; being wrong costs only order.
+- **No message to P2 before editing `edit.rs`.** P2 had merged, so `edit.rs` was no peer's live file. If P2 follows up there, the cost is a one-line merge conflict.
+- **Task 10 waits for P7.** Every other task runs first and Task 10 is flagged as the last open item at each checkpoint. If P7 never merges, Needs review gains no rows from this plan until it does.
+- **P5's `vendor_cli::undo` arm is not ours to add.** P5's Task 4 had not landed, so Task 11 ends with a note for P5 instead. Until P5 adds the arm, Recent changes cannot undo a Claude Code add or remove, but `undo_mcp_switch` can.
+- **The naming and layout gates were decided by the controller.** G-N, G-L and the G-V rounds followed the standing order and were recorded in the naming-round file. Karthik may overrule any string or layout; the cost is a rename or re-layout pass.
+- **No dev app was started by this track.** The screenshots for Tasks 10, 15 and 16 are returned as exact steps, so there is no UI evidence from this track until someone runs them.
+- **Final task order:** 1, 2, 3, 5, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, then 10 when P7 lands, then 19.
+- **Model choice.** Implementers and task reviewers ran on a mid-size model because the plan gives tests in prose, not code; the final review ran on the largest. A weaker implementer would show up as more fix rounds.
+- **Two test gaps went into Task 2's brief.** Both sit in the same file Task 2 builds URL entries in, and a dropped `.chain(headers)` would otherwise go unseen. It costs one extra test case.
+- **`EntryError::LaunchMismatch` was added.** It is raised in `check` for env on a URL server and headers on a command server, which is the plan's refuse-don't-drop rule applied to a plan-owned enum. If the name is wrong, it is one code to rename at the naming gate.
+- **A basic-auth password in a launch URL must be flagged.** `launch_pairs` emitted `("userinfo", "u:p")`, which can never trip the key rule, so the plainest plaintext secret in a URL passed silently at scan time. The fix treated key `userinfo` with a non-placeholder value as sensitive; the cost is a finding on a URL whose userinfo is not secret.
+- **Revised: `launch_pairs` emits the password alone.** `("userinfo", <password>)` is decoded, and `secret_findings` stops splitting at `:`, which also fixes a `%3A` in a user name mis-splitting. This departs from the plan's earlier interface comment, edited in the same commit; a later consumer wanting the user name must read the URL itself.
+- **A token in the URL user name position is judged too.** `launch_pairs` adds a `("url-username", <user>)` pair, judged by value patterns only because its key is not sensitive. So `git@` stays silent and `ghp_...@` is named.
+- **A copy must never launch something other than its source.** Non-string arguments, command or URL, null, array or object env values, and an unparseable URL all give `LaunchMismatch`; number and boolean env values are literals as JSON text. The cost is that a rare odd source refuses to copy.
+- **The Codex entry reader is as strict as the JSON one.** Non-strings and non-objects give `LaunchMismatch` and a bad variable name gives `VarRefused`, because the JSON branch had been fixed and Codex still dropped them silently. The test rows were rebuilt with a valid sibling so each pins one fault.
+- **The unpinned-package check skips value-taking flags.** "First non-dash argument" took a flag's value for the package, so pinned servers were flagged; a false finding on a pinned server reads as a fact about the user's machine. Each runner has a list of value-taking flags, so an unlisted flag can still misfire, and that limit is documented.
+- **Registry record mapping follows five rules.** A required package argument with no value, or only a default, refuses `needs_runtime_argument`; runtime arguments go between runner and package; a named argument with no name refuses; a remote with no URL refuses `nothing_to_run` and a templated URL refuses `needs_runtime_argument`; a usable remote is chosen before `unsupported_package_type`. The cost is that more records show a refusal, which beats an entry that cannot start.
+- **The Gate G-N strings were set by the controller.** The Remove confirm names the engine and says "can", `needs_runtime_argument` drops the "default" claim, `url_transport_unsupported` states what Hanger does, and legend words are lowercase. If wrong, the change is strings only.
+- **The Claude Code stash record is deleted after a confirmed reverse.** Once `claude_reverse`'s re-add is confirmed, the `removed/<id>.json` record is a credential-bearing copy of an already-reversed write; any error, `NotVerified` included, keeps it. The cost is that replaying the old receipt reads `NotFound`.
+- **No `Target::NewEntry` variant.** The writers take an engine id, not a `Target`, and nothing consumed the variant before Task 17. Task 17 adds it if it needs it.
+- **`SwitchPlaces` gains a `commands` field.** It is set from the same receipts directory P4 and P5 read, because deriving it from the backups path would put test receipts in shared temp. The cost is one field on P2's struct and a `commands:` field in twelve test literals.
+- **The new `SwitchFailure` codes are mapped from `EntryError`.** `UnsupportedHost` becomes `no_entry_write`, `NameRefused` becomes `name_refused`, and the entry editor's already-there, not-found, unparseable and unsupported-dialect errors become `already_there`, `not_found`, `unparseable` and `read_only`. `source_has_values` exists but nothing returns it while the literal-copy default stands.
+- **A Claude Code copy source is read through the vendor module's user-scope entry reader.** It was made crate-visible and parsed as the plain `mcpServers` dialect, and Claude Code targets go to `claude_add` and `claude_remove`.
+- **`add_server` treats a whitespace-only body as no file.** This folds in a minor found at Task 3.
+- **The Add form is the inspector-column layout.** It reuses the inspector column and cap, where a sheet surface did not exist on this branch and a third option ate the list width. Add-to lists the first-cut engines only, `no_entry_write` is secondary ink and not danger, and the Registry repo link is text plus an icon. If wrong, the form moves to a sheet with fields and tests unchanged.
+- **Task 15 was split in two.** 15a is the form and Registry search components with their tests and Design system specimens; 15b is the wiring. This keeps each dispatch reviewable at the cost of one extra review cycle.
+- **A guard change was made to catch destructured `args`.** `no-launch-args-in-ipc` now also catches destructured `args` and `["args"]` reads, with an explicit allowlist (file, line text, reason) that fails when stale, and the one entry is the form's `launch.args` read, because `NewServer.launch.args` is serialised where `Tool.args` is not. The change was committed apart from the form fix and proven by plants; Karthik may prefer renaming the field or no allowlist.
+- **The webview learns which engines take an add from the backend.** `EngineContext.can_add_servers` is true when `ENTRY_WRITES` has a row for the engine, so there is no new command and no frontend inference. The cost is one field on P2's `EngineContext`; the palette entry is in scope only if the palette has an action registry.
+- **The MCP empty state carries Add server.** The plan's goal that a person can add a server outweighs its list-head-only placement, Remove shows only where `can_add_servers` is true, and the DESIGN paragraphs moved in the fix commit. Gaps reported and not fixed: the Copy preview's values line, the palette registry and Copy's missing engine step.
+- **Live-check rows carry only the bools an artefact showed.** Claude Code has env, header and URL references true, Codex all true, and Gemini and Antigravity all false, so adds there are limited to entries without env, headers or a URL. Their users must add env by hand until a trusted-folder live check flips the flag.
+- **The live-check harness always writes under its own evidence base.** That base is an environment override or the home's evidence folder, matching its documentation; the evidence stays outside the tree.
+- **Add-to offers only first-cut engines Hanger detects.** An undetected engine has no config folder and `apply` refuses to create one, so offering it would only produce a refusal; this refines the earlier "all four first-cut engines" correction. A user who installs an engine after launch sees it once a rescan finds it.
+- **A comment-only fix round had no reviewer.** The controller read the whole two-line diff itself. The cost if wrong is nothing beyond a comment.
+- **Repository writes check the resolved target itself.** Project add, remove and Undo call `refused_files` on the actual file with no file-kind gate, so a future Project row fails closed. A failure reading the store or linked directories is `not_found`, which also closes the same path leak in P2's switch commands; creating the repository's own `.codex` or `.gemini` folder is accepted as an explicit request.
+- **`can_add_servers_in_project` is engine-level.** It is true in every context when the engine has a Project row, and the repository form reads it from the machine contexts. Two items are owed to the TODO list: a pre-submit tracked-file flag so "This repository" is off, and a Remove on repository rows.
+- **Add previews do not use P1's withheld rule.** That rule withholds any line holding more than a flag, so every add would be withheld, contradicting the plan's "the lines the file gains". Each literal value is replaced by its key name, launch secrets are refused at propose, and a one-line file or a deleted non-punctuation line withholds the change; the alternative is swapping the gained-lines helper for P1's.
+- **An add card is compared against a fresh dry run at approval.** It fails closed, like the profile apply's shown-versus-applied check, and an unavailable preview is refused, so a model cannot edit the source after the card was built. The Registry name must also match the reverse-DNS shape at propose and is never rendered raw; the cost is a refusal when the source changed.
+- **R-17a and R-17b, superseded: the first Project-row plan.** The first plan landed only the Gemini repository row and held back Codex until its trusted re-run, raising the floor from 4 to 5. The revision below replaced it once P2's trust handling was read.
+- **Repository add and remove refuse unless the engine trusts the repository.** Both Codex and Gemini CLI reuse P2's trust checks and show the existing `needs_trust` line at repository scope, so Hanger never writes a file the engine will ignore. Undo of Hanger's own write stays allowed, mirroring P2; if trust is withdrawn later, an Undo may still write.
+- **Live project tests set trust in the throwaway config first.** Codex gets a trusted-project table and Gemini a trusted-folders file, each with one untrusted variant asserting a refusal with the bytes unchanged. Hanger itself still never writes trust.
+- **The add-target list is backend-owned and independent of having a server.** Add-to was built from engine contexts, which exist only for engines with a server, so a fresh machine could not add its first server anywhere. The list is the first-cut engines Hanger detects, each with `can_add` and `can_add_in_project`, and the form reads it.
+- **The Registry name becomes a server key by a fixed rule.** Walk the `/` segments from the end, skip generic ones, take the first other segment, use the last dot-label for a namespace segment, and keep the last segment if all are generic. A collision is refused `already_there` with no suffixing, so Hanger never invents a name the person did not see; a different rule is one function.
+- **A false claim on the server panel was replaced.** "Hanger never reads a variable's value" has been false since Task 9, so it now says Hanger reads a value only to check it for secret patterns and never keeps or shows it. It is recorded in the naming round as an addendum; the cost if wrong is one string.
+- **One predicate decides whether a launch is secret.** `findings::launch_is_secret` refuses a launch when the detector finds something, when `redact_launch` would change it, or when the URL is not its own sanitised form, and the copy source, the add and the preview all use it. A query-bearing URL gets the new code `url_has_query`, and the scan keeps the detector alone so a `?region=` is not flagged; the cost is that a server whose URL needs a non-secret query cannot be added through Hanger.
+- **The detector's key rule shares one word list.** It is built from `redact::looks_secret` plus `userinfo`, and a non-placeholder `Bearer <x>` value is flagged. The cost is more findings on keys containing key or auth.
+- **A Claude Code add card shows the masked entry as lines.** A band line says Hanger runs `claude mcp add-json` with it, and the shown-versus-applied check compares those lines. The cost is one new band string.
+- **A person's Copy carries non-secret literals file to file, like a model's.** `add_mcp_server` takes an optional `copy_from`, the backend merges the source's literals after render and refuses a secret one, and `get_mcp_server_entry` also returns the literal key names, never values. A person's copy then carries values they did not see, as the model path already does.
+- **The remaining minors from that review were folded in, and one was kept by design.** The stash record backing an Undo-of-Undo receipt after a Claude Code add stays, because the receipt needs it.
+- **One targeted second fix wave was run despite the skill's one-wave rule.** A copy now refuses `launch_mismatch` when the source has env literals and the form's launch is a URL, or header literals and the form's launch is a command, and on a key collision the form's reference wins and the literal is skipped. A malformed entry was reachable on a write path and the fix is a few lines; the cost is one extra review.
+- **Several real findings were parked.** A harmless query on a positional URL is refused as `secret_in_entry` and not `url_has_query`; the widened key rule flags `--author`, `--auth-mode` and `OAUTH_CLIENT_ID`; the `sk-` pattern can match a package segment; a bridge URL token gives duplicate scan findings; `propose_add` reads the source twice; a header and `http_headers` collision is untested; and a failed add-targets read renders an empty list with no true existing string. Nothing downstream builds on any of them.

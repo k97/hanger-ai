@@ -1,6 +1,7 @@
 import { scopeRoot, type Scope } from "./scopeAccess";
 import { registrationKey } from "./mcpRegistration";
-import type { Inventory } from "../App";
+import { joinNames } from "./prose";
+import type { Inventory, Tool } from "../App";
 import type { EngineStatus } from "../types/engineStatus";
 
 /**
@@ -24,6 +25,8 @@ import type { EngineStatus } from "../types/engineStatus";
 
 export type IssueKind =
   | "broken" | "drifted" | "duplicate" | "parse"
+  // MCP findings (P3): the scanner flags a server's launch, not its file.
+  | "secret" | "unpinned"
   // Engine status (T19): an engine, not an asset, has the problem.
   | "signed_out" | "settings_unreadable";
 
@@ -40,6 +43,8 @@ export interface ReviewIssue {
   path: string;
   /** What a symlinked asset points at — the provenance the inspector explains. */
   sourcePath?: string;
+  /** The fix, for the kinds that carry one (secret, unpinned). */
+  fix?: string;
   /** The parser's own words, or the note explaining a consolidation. */
   detail?: string;
   /** Where the row says the problem lives. */
@@ -59,6 +64,8 @@ export interface ReviewCounts {
   drifted: number;
   duplicate: number;
   parse: number;
+  secret: number;
+  unpinned: number;
   signed_out: number;
   settings_unreadable: number;
   crossRepo: number;
@@ -101,6 +108,7 @@ interface Candidate {
   drifted?: boolean;
   isSymlink?: boolean;
   sourcePath?: string;
+  findings?: McpFinding[];
 }
 
 const SEVERITY: Record<IssueKind, number> = {
@@ -108,9 +116,39 @@ const SEVERITY: Record<IssueKind, number> = {
   drifted: 1,
   parse: 2,
   settings_unreadable: 3,
-  duplicate: 4,
-  signed_out: 5,
+  secret: 4,
+  unpinned: 5,
+  duplicate: 6,
+  signed_out: 7,
 };
+
+type McpFinding = NonNullable<Tool["findings"]>[number];
+
+// Webview names for the detector slugs; the table grows with mcp/findings.rs.
+const SECRET_NAME: Record<string, string> = {
+  "github-personal-access-token": "a GitHub personal access token",
+  "github-fine-grained-token": "a GitHub fine-grained token",
+  "gitlab-personal-access-token": "a GitLab personal access token",
+  "api-key-sk": "a secret API key",
+  "slack-token": "a Slack token",
+  "aws-access-key-id": "an AWS access key ID",
+  jwt: "a JSON web token",
+  "private-key": "a private key",
+};
+const secretName = (pattern: string) => SECRET_NAME[pattern] ?? "a secret";
+
+function secretProblem(f: McpFinding): string {
+  if (f.pattern === "sensitive-key-value") return `${f.key} is named like a secret and holds a literal value.`;
+  if (f.key === "userinfo") return "The URL carries a password in plain text.";
+  if (f.key === "url-username") return `The URL's username is ${secretName(f.pattern)}.`;
+  return `${f.key} holds what looks like ${secretName(f.pattern)} in plain text.`;
+}
+
+function unpinnedProblem(f: McpFinding): string {
+  return f.pattern === "latest-tag"
+    ? `${f.key} asks for the latest tag, which moves with every release.`
+    : `${f.key} runs a package with no exact version, so each start can fetch a different release.`;
+}
 
 function basename(path: string): string {
   const parts = path.split("/").filter(Boolean);
@@ -170,6 +208,7 @@ function candidates(inventory: Inventory): Candidate[] {
       name: t.name, category: "Tools", path: t.config_path, root: rootOf(t.scope),
       linkState: t.link_state, parseStatus: t.parse_status, parseError: t.parse_error,
       drifted: t.drifted, isSymlink: t.is_symlink, sourcePath: t.source_path,
+      findings: t.findings,
     // `path` stays the config file — it is what the row shows. Identity is
     // separate and belongs to the backend, which is the whole point.
     }, registrationKey(t));
@@ -193,7 +232,7 @@ function candidates(inventory: Inventory): Candidate[] {
 }
 
 /** A fault belongs to one asset. Duplication is a relationship, never a fault. */
-type Fault = Exclude<IssueKind, "duplicate" | "signed_out" | "settings_unreadable">;
+type Fault = Exclude<IssueKind, "duplicate" | "signed_out" | "settings_unreadable" | "secret" | "unpinned">;
 
 /** The single-asset problem, if this asset has one. */
 function faultOf(candidate: Candidate): Fault | null {
@@ -236,7 +275,7 @@ export function deriveReviewIssues(
   engines?: EngineStatus[] | null
 ): ReviewDerivation {
   const counts: ReviewCounts = {
-    broken: 0, drifted: 0, duplicate: 0, parse: 0,
+    broken: 0, drifted: 0, duplicate: 0, parse: 0, secret: 0, unpinned: 0,
     signed_out: 0, settings_unreadable: 0, crossRepo: 0, total: 0,
   };
   if (!inventory && !engines) return { issues: [], counts, places: [] };
@@ -305,6 +344,29 @@ export function deriveReviewIssues(
       crossRepo,
       siblings: siblings.length > 0 ? siblings : undefined,
     });
+  }
+
+  // One issue per server per kind, however many findings it carries.
+  for (const candidate of all) {
+    for (const check of ["plaintext_secret", "unpinned_package"] as const) {
+      const found = (candidate.findings ?? []).filter((f) => f.check === check);
+      if (found.length === 0) continue;
+      const secret = check === "plaintext_secret";
+      const kind = secret ? "secret" : "unpinned";
+      issues.push({
+        id: `${candidate.category}:${kind}:${candidate.identity}`,
+        name: candidate.name,
+        category: candidate.category,
+        kind,
+        problem: found.map(secret ? secretProblem : unpinnedProblem).join(" "),
+        fix: secret ? "Move it into a shell variable and refer to the variable." : "Pin an exact version.",
+        path: candidate.path,
+        detail: joinNames(found.map((f) => (secret ? `${f.key} (${secretName(f.pattern)})` : `${f.key} (${f.pattern})`))),
+        whereLabel: placeLabel(candidate.root),
+        whereKeys: [placeKey(candidate.root)],
+        crossRepo: false,
+      });
+    }
   }
 
   for (const [key, group] of byName) {
