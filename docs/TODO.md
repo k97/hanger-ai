@@ -1247,3 +1247,14 @@ repository scope and the engine's own listing shows it.
 
 **Done when:** that run passes per engine and flips the flags in the same
 commit as its test.
+
+## T44 — A plugin write's already-installed and already-on checks race the lock
+
+P5c's ruling R43, parked by its final review (2026-11-28). Before a plugin
+install, or a turn on or off, Hanger reads Claude Code's plugin list to see
+whether the change is already true, and it does that before taking the write
+lock. Two Hanger windows writing within milliseconds could turn a real change
+into a no-op, or record an Undo of Hanger's own concurrent write.
+
+**Done when:** the check runs under the same write lock as the command, pinned
+by a test that interleaves two writers.
