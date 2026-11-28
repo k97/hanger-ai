@@ -152,7 +152,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
         ReverseProgram::Claude => {
             let write = claude_plugin::Write::parse_reverse(args).ok_or(VendorFailure::RefusedValue)?;
             prepare_receipts(&ctx.receipts)?;
-            let (receipt_id, _) = claude_plugin::apply(&ctx.claude, &ctx.receipts, &write).await?;
+            let (receipt_id, ..) = claude_plugin::apply(&ctx.claude, &ctx.receipts, &write).await?;
             Ok(UndoReply { receipt_id })
         }
         ReverseProgram::Gh => Err(VendorFailure::NotUndoable),

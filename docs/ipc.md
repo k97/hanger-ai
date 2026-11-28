@@ -1009,7 +1009,7 @@ Takes back one vendor write by the `receipt_id` its reply carried. A gh install 
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
-- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key, or a Claude plugin reverse that is not one of the six forms). `unparseable` is worded ahead for P5c's Gh and Claude arms; today's undo path does not return it. Any other code gets the generic line.
+- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key, or a Claude plugin reverse that is not one of the six forms), `unparseable` (a Claude Undo whose CLI answer Hanger could not read; the Gh arm never returns it). A Claude Undo can also fail `not_run`, `cli_refused`, `not_user_scope`, `marketplace_in_use` or `not_installed`; for those the Plugins pane and a Claude row in Recent changes show the Plugins pane's line for that code. A non-Claude row gets the generic line for any other code.
 
 ---
 
@@ -1025,7 +1025,7 @@ Claude Code's skill-listing budget: the skills it reaches through user-level roo
 
 ## 45. get_claude_plugins
 
-Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Claude Code (ids ending `@builtin`) are left out. `hooks_file` is `<installPath>/hooks/hooks.json` when that file exists; `cache_dir` is `<~/.claude>/plugins/cache` when it exists. Marketplace `source` is where it lives: the repo (`owner/name`) for a GitHub marketplace, the URL for a git one, the path for a directory, otherwise the CLI's own type word. `claude plugin list` rewrites `~/.claude.json`, so call this when the pane opens, never on scan. Without `claude` installed the reply is `installed: false` with empty lists.
+Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Claude Code (ids ending `@builtin`) are left out. `hooks_file` is `<installPath>/hooks/hooks.json` when that file exists; `cache_dir` is `<~/.claude>/plugins/cache` when it exists. Marketplace `source` is where it lives: the repo (`owner/name`) for a GitHub marketplace, the URL for a git one (without any `user:token@` in it), the path for a directory, otherwise the CLI's own type word. `claude plugin list` rewrites `~/.claude.json`, so call this when the pane opens, never on scan. Without `claude` installed the reply is `installed: false` with empty lists.
 
 - **Command Name:** `get_claude_plugins`
 - **Arguments:** none
@@ -1035,19 +1035,19 @@ Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Clau
 
 ## 46. change_claude_plugin
 
-Installs, updates, turns on or off, or uninstalls one Claude Code plugin at user scope, with `claude plugin <verb> <id> --scope user --json` (uninstall adds `--keep-data`; nothing passes `-y`, `--prune` or a config flag). Keeps a receipt whose reverse is the mirror write (install and uninstall, enable and disable). An update has no reverse, and an update that finds nothing new keeps no receipt. The reply re-reads the plugins.
+Installs, updates, turns on or off, or uninstalls one Claude Code plugin at user scope, with `claude plugin <verb> <id> --scope user --json` (uninstall adds `--keep-data`; nothing passes `-y`, `--prune` or a config flag). Keeps a receipt whose reverse is the mirror write (install and uninstall, enable and disable). An update has no reverse, and an update that finds nothing new keeps no receipt. Install of an id already listed at user scope is `already_there`, refused before `claude` runs, so an Undo can never uninstall a plugin Hanger did not install. Enable of an enabled plugin, or disable of a disabled one, runs nothing and keeps no receipt. The reply re-reads the plugins.
 
 - **Command Name:** `change_claude_plugin`
 - **Arguments:**
   - `id`: `string` (`name@marketplace`, each part `[A-Za-z0-9_.-]`, not starting with `-`)
   - `verb`: `"install" | "uninstall" | "update" | "enable" | "disable"`
-- **Response:** `PluginChange` (`receipt_id`: `string | null`, `undoable`: `boolean`, `plugins`: `Plugins` as in `get_claude_plugins`) or `string` (a `VendorFailure` code: `refused_value`, `not_installed`, `not_user_scope` for an id listed only at another scope, `cli_refused`, `unparseable`). A refusal carries no CLI text.
+- **Response:** `PluginChange` (`receipt_id`: `string | null`, `undoable`: `boolean`, `changed`: `boolean`, `plugins`: `Plugins` as in `get_claude_plugins`) or `string` (a `VendorFailure` code: `refused_value`, `not_installed`, `not_user_scope` for an id listed only at another scope, `already_there` for an install of a listed plugin, `not_run`, `cli_refused`, `unparseable`). A refusal carries no CLI text. `changed` is false for an update that found nothing newer and for an enable or disable that found the plugin already so; `add_plugin_marketplace` and `remove_plugin_marketplace` reply the same struct, with `changed` true.
 
 ---
 
 ## 47. add_plugin_marketplace
 
-Adds a marketplace at user scope with `claude plugin marketplace add <source> --scope user --json`. The receipt's reverse removes the marketplace that appeared in `marketplace list` after the add and not before; if the result line names another one, the list difference wins. Adding one that was already listed keeps a receipt with no reverse. Once the CLI run has succeeded the receipt is kept even if a later read fails; that read's code is then the reply.
+Adds a marketplace at user scope with `claude plugin marketplace add <source> --scope user --json`. The receipt's reverse removes the marketplace that appeared in `marketplace list` after the add and not before; if the result line names another one, the list difference wins. The receipt's `what` names the new marketplace from that difference, else the source. Adding one that was already listed keeps a receipt with no reverse. Once the CLI run has succeeded the receipt is kept even if a later read fails; that read's code is then the reply.
 
 - **Command Name:** `add_plugin_marketplace`
 - **Arguments:**

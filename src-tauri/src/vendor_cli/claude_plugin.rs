@@ -124,13 +124,23 @@ async fn marketplaces_with(claude: &Cli, timeout: Duration) -> Result<Vec<Market
         .map(|m| {
             let place = match m.source.as_str() {
                 "github" => m.repo,
-                "git" => m.url,
+                "git" => m.url.map(without_userinfo),
                 "directory" => m.path,
                 _ => None,
             };
             Marketplace { source: place.unwrap_or(m.source), name: m.name }
         })
         .collect())
+}
+
+/// `https://user:token@host/x` -> `https://host/x`: a credential must not cross IPC.
+fn without_userinfo(url: String) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url };
+    let end = rest.find('/').unwrap_or(rest.len());
+    match rest[..end].rfind('@') {
+        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+        None => url,
+    }
 }
 
 // ---- writes ----
@@ -151,6 +161,9 @@ pub enum PluginVerb {
 pub struct PluginChange {
     pub receipt_id: Option<String>,
     pub undoable: bool,
+    /// False when nothing changed: an update that found nothing newer, or a
+    /// plugin already in the state asked for.
+    pub changed: bool,
     pub plugins: Plugins,
 }
 
@@ -262,6 +275,8 @@ struct ListedId {
     id: String,
     #[serde(default)]
     scope: String,
+    #[serde(default)]
+    enabled: bool,
 }
 
 async fn listed_ids(claude: &Cli) -> Result<Vec<ListedId>, VendorFailure> {
@@ -273,8 +288,9 @@ async fn listed_ids(claude: &Cli) -> Result<Vec<ListedId>, VendorFailure> {
 /// validated the value, and has made the receipts folder. The receipt's
 /// reverse is the write's mirror, so an Undo that runs through here records
 /// the original write as its own reverse.
-pub(crate) async fn apply(claude: &Cli, receipts: &Path, write: &Write) -> Result<(Option<String>, bool), VendorFailure> {
-    let (mut reverse, mut known_before) = (None, Vec::new());
+/// Returns the receipt id, whether it is undoable, and whether anything changed.
+pub(crate) async fn apply(claude: &Cli, receipts: &Path, write: &Write) -> Result<(Option<String>, bool, bool), VendorFailure> {
+    let (mut reverse, mut known_before, mut what) = (None, Vec::new(), write.what());
     match write {
         Write::Install(id) | Write::Uninstall(id) | Write::Update(id) | Write::Enable(id) | Write::Disable(id) => {
             let rows: Vec<ListedId> = listed_ids(claude).await?.into_iter().filter(|r| &r.id == id).collect();
@@ -314,25 +330,28 @@ pub(crate) async fn apply(claude: &Cli, receipts: &Path, write: &Write) -> Resul
         let after = match marketplaces_with(claude, TIMEOUT).await {
             Ok(rows) => rows,
             Err(code) => {
-                record(receipts, write.what(), ReverseProgram::Claude, Vec::new());
+                record(receipts, what, ReverseProgram::Claude, Vec::new());
                 return Err(code);
             }
         };
         let fresh: Vec<&String> = after.iter().map(|m| &m.name).filter(|n| !known_before.contains(n)).collect();
         // The list difference is what changed on disk; the result line's own `marketplace` is informational.
         reverse = match fresh[..] {
-            [name] => Some(Write::Remove(name.clone())).filter(Write::valid),
+            [name] => {
+                what = format!("claude-code · marketplace-add · {name}");
+                Some(Write::Remove(name.clone())).filter(Write::valid)
+            }
             _ => None,
         };
     }
     let changed = done.update_outcome.as_deref() != Some("up_to_date");
     if matches!(write, Write::Update(_)) && !changed {
-        return Ok((None, false));
+        return Ok((None, false, false));
     }
     let reverse_args = reverse.as_ref().map(Write::argv).unwrap_or_default();
     let undoable = !reverse_args.is_empty();
-    let receipt_id = record(receipts, write.what(), ReverseProgram::Claude, reverse_args);
-    Ok((receipt_id.clone(), undoable && receipt_id.is_some()))
+    let receipt_id = record(receipts, what, ReverseProgram::Claude, reverse_args);
+    Ok((receipt_id.clone(), undoable && receipt_id.is_some(), true))
 }
 
 async fn write_and_reread(claude: &Cli, home: &Path, receipts: &Path, write: Write) -> Result<PluginChange, VendorFailure> {
@@ -340,11 +359,11 @@ async fn write_and_reread(claude: &Cli, home: &Path, receipts: &Path, write: Wri
         return Err(VendorFailure::RefusedValue);
     }
     prepare_receipts(receipts)?;
-    let (receipt_id, undoable) = {
+    let (receipt_id, undoable, changed) = {
         let _write = WRITES.lock().await;
         apply(claude, receipts, &write).await?
     };
-    Ok(PluginChange { receipt_id, undoable, plugins: plugins(claude, home).await? })
+    Ok(PluginChange { receipt_id, undoable, changed, plugins: plugins(claude, home).await? })
 }
 
 /// Install, update, enable, disable or uninstall one user-scope plugin. An
@@ -358,7 +377,26 @@ pub async fn change_plugin(claude: &Cli, home: &Path, receipts: &Path, verb: Plu
         PluginVerb::Enable => Write::Enable(id),
         PluginVerb::Disable => Write::Disable(id),
     };
+    // A plugin already in the state asked for: nothing to run, and no receipt an Undo could turn against a plugin Hanger never changed.
+    if write.valid() {
+        let user_row = listed_ids(claude).await?.into_iter().find(|r| r.id == id_of(&write) && r.scope == "user");
+        match (&write, user_row) {
+            (Write::Install(_), Some(_)) => return Err(VendorFailure::AlreadyThere),
+            (Write::Enable(_), Some(r)) if r.enabled => return unchanged(claude, home).await,
+            (Write::Disable(_), Some(r)) if !r.enabled => return unchanged(claude, home).await,
+            _ => {}
+        }
+    }
     write_and_reread(claude, home, receipts, write).await
+}
+
+fn id_of(write: &Write) -> &str {
+    let (Write::Install(v) | Write::Uninstall(v) | Write::Update(v) | Write::Enable(v) | Write::Disable(v) | Write::Add(v) | Write::Remove(v)) = write;
+    v
+}
+
+async fn unchanged(claude: &Cli, home: &Path) -> Result<PluginChange, VendorFailure> {
+    Ok(PluginChange { receipt_id: None, undoable: false, changed: false, plugins: plugins(claude, home).await? })
 }
 
 pub async fn add_marketplace(claude: &Cli, home: &Path, receipts: &Path, source: &str) -> Result<PluginChange, VendorFailure> {

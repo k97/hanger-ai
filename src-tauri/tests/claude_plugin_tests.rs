@@ -272,6 +272,15 @@ fn ctx(claude: Cli, dir: &Path) -> UndoContext {
     }
 }
 
+/// `list-out.json` holds `ID` at user scope, on or off, or nothing (`None`).
+fn listed(dir: &Path, enabled: Option<bool>) {
+    let body = match enabled {
+        Some(on) => format!(r#"[{{"id":"{ID}","version":"1.0.1","scope":"user","enabled":{on}}}]"#),
+        None => "[]".to_string(),
+    };
+    std::fs::write(dir.join("list-out.json"), body).unwrap();
+}
+
 async fn change(c: &Cli, dir: &Path, verb: PluginVerb, id: &str) -> Result<tauri_app_lib::vendor_cli::claude_plugin::PluginChange, VendorFailure> {
     change_plugin(c, &home(dir), &cmds(dir), verb, id).await
 }
@@ -281,6 +290,7 @@ async fn install_runs_the_exact_argv_and_never_yes() {
     let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
+    listed(tmp.path(), None);
     change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap();
     assert_eq!(writes(tmp.path()), [format!("plugin install {ID} --scope user --json")]);
     let all = log(tmp.path());
@@ -303,7 +313,8 @@ async fn enable_and_disable_and_update_run_the_exact_argv() {
     let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
-    for verb in [PluginVerb::Enable, PluginVerb::Disable, PluginVerb::Update] {
+    for (verb, on) in [(PluginVerb::Enable, false), (PluginVerb::Disable, true), (PluginVerb::Update, true)] {
+        listed(tmp.path(), Some(on));
         change(&c, tmp.path(), verb, ID).await.unwrap();
     }
     assert_eq!(
@@ -322,12 +333,13 @@ async fn each_verb_records_its_reverse() {
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
     let cases = [
-        (PluginVerb::Install, format!("plugin uninstall {ID} --scope user --keep-data --json")),
-        (PluginVerb::Uninstall, format!("plugin install {ID} --scope user --json")),
-        (PluginVerb::Enable, format!("plugin disable {ID} --scope user --json")),
-        (PluginVerb::Disable, format!("plugin enable {ID} --scope user --json")),
+        (PluginVerb::Install, None, format!("plugin uninstall {ID} --scope user --keep-data --json")),
+        (PluginVerb::Uninstall, Some(true), format!("plugin install {ID} --scope user --json")),
+        (PluginVerb::Enable, Some(false), format!("plugin disable {ID} --scope user --json")),
+        (PluginVerb::Disable, Some(true), format!("plugin enable {ID} --scope user --json")),
     ];
-    for (verb, reverse) in cases {
+    for (verb, state, reverse) in cases {
+        listed(tmp.path(), state);
         let got = change(&c, tmp.path(), verb, ID).await.unwrap();
         assert!(got.undoable);
         let r = receipt(tmp.path(), &got.receipt_id);
@@ -397,6 +409,7 @@ async fn a_refused_install_is_cli_refused() {
     let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
+    listed(tmp.path(), None);
     let line = r#"{"command":"install","outcome":"error","shownCommand":"claude plugin install x --secret-token abc","message":"SECRET-TEXT"}"#;
     std::fs::write(tmp.path().join("out-install"), line).unwrap();
     std::fs::write(tmp.path().join("exit-code"), "1").unwrap();
@@ -420,6 +433,7 @@ async fn a_result_that_is_not_json_is_unparseable() {
     let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
+    listed(tmp.path(), Some(false));
     std::fs::write(tmp.path().join("out-enable"), "done").unwrap();
     assert_eq!(change(&c, tmp.path(), PluginVerb::Enable, ID).await.unwrap_err(), VendorFailure::Unparseable);
 }
@@ -510,6 +524,7 @@ async fn undo_of_an_install_uninstalls() {
     let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
+    listed(tmp.path(), None);
     let got = change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap();
     let r = receipt(tmp.path(), &got.receipt_id);
     let reply = undo(&r, &ctx(c, tmp.path())).await.unwrap();
@@ -647,6 +662,7 @@ async fn an_install_whose_reread_fails_still_keeps_its_receipt() {
     let _env = env_lock();
     let tmp = tempfile::tempdir().unwrap();
     let c = writer(tmp.path());
+    listed(tmp.path(), None);
     fail_reads_after_write(tmp.path());
     assert!(change(&c, tmp.path(), PluginVerb::Install, ID).await.is_err());
     assert_eq!(receipt_count(tmp.path()), 1);
@@ -676,4 +692,70 @@ async fn a_refused_undo_is_cli_refused_and_records_no_mirror() {
     let r = claude_receipt(&["plugin", "disable", ID, "--scope", "user", "--json"]);
     assert_eq!(undo(&r, &ctx(c, tmp.path())).await.unwrap_err(), VendorFailure::CliRefused);
     assert_eq!(receipt_count(tmp.path()), 0);
+}
+
+// ---- final review: R38 to R42 ----
+
+#[tokio::test]
+async fn installing_a_listed_plugin_is_already_there_and_runs_nothing() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path()); // the fixture lists ID at user scope
+    assert_eq!(change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap_err(), VendorFailure::AlreadyThere);
+    assert!(writes(tmp.path()).is_empty());
+    assert_eq!(receipt_count(tmp.path()), 0);
+}
+
+#[tokio::test]
+async fn a_plugin_already_in_the_asked_state_runs_nothing_and_records_nothing() {
+    let _env = env_lock();
+    for (verb, on) in [(PluginVerb::Enable, true), (PluginVerb::Disable, false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = writer(tmp.path());
+        listed(tmp.path(), Some(on));
+        let got = change(&c, tmp.path(), verb, ID).await.unwrap();
+        assert_eq!((got.receipt_id, got.undoable, got.changed), (None, false, false));
+        assert_eq!(got.plugins.count, 1);
+        assert!(writes(tmp.path()).is_empty());
+        assert_eq!(receipt_count(tmp.path()), 0);
+    }
+}
+
+#[tokio::test]
+async fn changed_is_false_only_for_an_update_that_found_nothing_and_a_no_op() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    assert!(!change(&c, tmp.path(), PluginVerb::Update, ID).await.unwrap().changed); // update.json is up_to_date
+    std::fs::write(tmp.path().join("out-update"), r#"{"command":"update","outcome":"ok","pluginId":"x@y","updateOutcome":"updated"}"#).unwrap();
+    assert!(change(&c, tmp.path(), PluginVerb::Update, ID).await.unwrap().changed);
+    assert!(change(&c, tmp.path(), PluginVerb::Disable, ID).await.unwrap().changed);
+}
+
+#[tokio::test]
+async fn a_git_marketplace_url_crosses_without_its_credentials() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let row = r#"[{"name":"m","source":"git","url":"https://user:token@example.com/x/y.git"},{"name":"n","source":"git","url":"https://example.com/a@b/c.git"}]"#;
+    std::fs::write(tmp.path().join("market.json"), row).unwrap();
+    let cli = fake(tmp.path(), &fixture("plugin-list.json"), &tmp.path().join("market.json"), 0);
+    let got = plugins(&cli, &home(tmp.path())).await.unwrap();
+    assert_eq!(got.marketplaces[0].source, "https://example.com/x/y.git");
+    assert_eq!(got.marketplaces[1].source, "https://example.com/a@b/c.git");
+}
+
+#[tokio::test]
+async fn an_add_receipt_names_the_new_marketplace_when_the_list_shows_it() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("market-out.json"), "[]").unwrap();
+    std::fs::copy(fixture("marketplace-list.json"), tmp.path().join("market-after.json")).unwrap();
+    let got = add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "o/r").await.unwrap();
+    assert_eq!(receipt(tmp.path(), &got.receipt_id).what, "claude-code · marketplace-add · claude-plugins-official");
+    // No difference to read (already listed): the source names it.
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let got = add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "o/r").await.unwrap();
+    assert_eq!(receipt(tmp.path(), &got.receipt_id).what, "claude-code · marketplace-add · o/r");
 }
