@@ -7,7 +7,7 @@ import AgentPanel, { AgentPanelView } from "./AgentPanel";
 import type { AgentReadiness, Subject } from "../types/agent";
 import type { PendingProposals, Preview } from "../types/mcpProposals";
 import * as copy from "../utils/agentCopy";
-import { SAMPLE_AGENT_STATES } from "../data/designSystemFixtures";
+import { SAMPLE_AGENT_STATES, SAMPLE_AGENT_ASSETS, SAMPLE_AGENT_PENDING, sampleAgentEngine } from "../data/designSystemFixtures";
 
 // A unit-level mock of the Tauri API: logic only, not UI evidence.
 const invoke = vi.fn();
@@ -281,18 +281,135 @@ describe("the answer", () => {
 });
 
 describe("the specimen's states", () => {
-  it("draws every sample state without a raw id and covers every outcome", () => {
+  // Each state is paired with the string only it can draw, so a state drawn as another fails.
+  const EXPECT: Record<string, string> = {
+    "No engine picked": copy.AGENT_PICKER_EMPTY,
+    "Not installed": copy.notInstalledLine("Claude Code"),
+    "Needs an update": copy.needsUpdateLine("Claude Code", "2.0.1"),
+    "No key": copy.NO_KEY_LINE,
+    "No key, signed in with a subscription": copy.subscriptionLine("Claude Code"),
+    "Readiness failed": copy.READINESS_FAILED_LINE,
+    "Setting the engine failed": copy.PICK_FAILED_LINE,
+    Ready: copy.readyLine("Claude Code"),
+    "Another run is live": copy.AGENT_BUSY_LINE,
+    "Question too long": copy.QUESTION_TOO_LONG_LINE,
+    "Question empty": copy.EMPTY_QUESTION_LINE,
+    "Refused as busy": copy.AGENT_BUSY_LINE,
+    Running: "Find skills, rules, subagents and servers",
+    "A change waits for approval": "Hanger will change ~/.codex/config.toml:",
+    Answered: "Two engines read it, through the shared skills folder.",
+    "Answered, with a change": "I asked to read the engine's servers.",
+    "Budget reached": copy.budgetReachedLine,
+    "Turns reached": copy.turnsReachedLine,
+    Cancelled: copy.CANCELLED_LINE,
+    "Timed out": copy.TIMED_OUT_LINE,
+    "Failed, unexpected tool": copy.failedLine("unexpected_tool", "Claude Code"),
+    "Failed, unreadable stream": copy.failedLine("unreadable_stream", "Claude Code"),
+    "Failed, unreadable answer": copy.failedLine("unreadable_answer", "Claude Code"),
+    "Failed, any other code": copy.FAILED_LINE,
+  };
+  const draw = (s: (typeof SAMPLE_AGENT_STATES)[number]) =>
+    render(
+      <AgentPanelView {...base} pending={SAMPLE_AGENT_PENDING} resolveAsset={(id) => SAMPLE_AGENT_ASSETS[id] ?? null}
+        resolveEngine={sampleAgentEngine} readiness={s.readiness} readinessFailed={s.readinessFailed ?? false}
+        run={s.run ?? { phase: "idle" }} startError={s.startError ?? null} pickFailed={s.pickFailed ?? false}
+        question={s.question ?? ""} onQuestion={() => {}} onAsk={() => {}} onCancel={() => {}}
+        onPick={() => {}} onCheckAgain={() => {}} />,
+    );
+
+  it("every state draws its own line, and the samples are exactly the expected set", () => {
+    expect(SAMPLE_AGENT_STATES.map((s) => s.label).sort()).toEqual(Object.keys(EXPECT).sort());
     for (const s of SAMPLE_AGENT_STATES) {
-      const { container, unmount } = render(
-        <AgentPanelView {...base} readiness={s.readiness} readinessFailed={s.readinessFailed ?? false} run={s.run ?? { phase: "idle" }}
-          startError={s.startError ?? null} question={s.question ?? ""} onQuestion={() => {}} onAsk={() => {}} onCancel={() => {}}
-          onPick={() => {}} onCheckAgain={() => {}} />,
-      );
+      const { container, unmount } = draw(s);
+      expect(container.textContent, s.label).toContain(EXPECT[s.label]);
       expect(container.textContent, s.label).not.toContain("agent-sample-gone");
       unmount();
     }
-    const kinds = SAMPLE_AGENT_STATES.map((s) => (s.run?.phase === "finished" ? s.run.outcome.kind : null));
-    for (const k of ["answered", "budget_reached", "turns_reached", "cancelled", "timed_out", "failed"]) expect(kinds).toContain(k);
+  });
+
+  it("the answer's proposal reference draws the waiting change's ask line, with no band", () => {
+    const { container } = draw(SAMPLE_AGENT_STATES.find((s) => s.label === "Answered, with a change")!);
+    expect(container.textContent).toContain("Claude Code asks to switch chrome-devtools off for Codex");
+    expect(screen.queryByTestId("proposal-band")).toBeNull();
+  });
+
+  it("a state does not draw another state's line", () => {
+    const only = SAMPLE_AGENT_STATES.find((s) => s.label === "Cancelled")!;
+    const { container } = draw(only);
+    expect(container.textContent).not.toContain(copy.TIMED_OUT_LINE);
+    expect(container.textContent).not.toContain(copy.budgetReachedLine);
+  });
+
+  it("the too-long sample really is over the backend's cap", () => {
+    const s = SAMPLE_AGENT_STATES.find((x) => x.label === "Question too long")!;
+    expect((s.question ?? "").length > copy.QUESTION_CAP).toBe(true);
+  });
+});
+
+describe("announcing", () => {
+  it("keeps one status region, before the run and after it", async () => {
+    await mount();
+    const region = screen.getByRole("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.textContent).toContain(copy.readyLine("Claude Code"));
+    await runStarted();
+    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, cost_usd_estimate: null });
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toContain(copy.CANCELLED_LINE);
+  });
+
+  it("announces a refused start in the region", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_agent_readiness") return READY;
+      if (cmd === "start_agent_run") throw "empty_question";
+      return null;
+    });
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await flush();
+    expect(screen.getByRole("status").textContent).toContain(copy.EMPTY_QUESTION_LINE);
+  });
+
+  it("keeps keyboard focus on one button through Ask, Cancel and the finish", async () => {
+    await mount();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Q" } });
+    const button = screen.getByRole("button", { name: "Ask" });
+    button.focus();
+    fireEvent.click(button);
+    await flush();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(button);
+    emit({ kind: "started", run_id: "run-1" });
+    expect(document.activeElement).toBe(button);
+    expect(button.textContent).toBe("Cancel");
+  });
+
+  it("Cancel is inert after one click", async () => {
+    await mount();
+    await runStarted();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    fireEvent.click(cancel);
+    fireEvent.click(cancel);
+    await flush();
+    expect(invoke.mock.calls.filter(([c]) => c === "cancel_agent_run")).toHaveLength(1);
+    expect(cancel.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("shows a line when the engine choice could not be saved", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_agent_readiness") return { engine_id: null, ...UNREACHED };
+      if (cmd === "set_preference") throw "nope";
+      return null;
+    });
+    await mount();
+    fireEvent.click(screen.getByRole("radio", { name: "Claude Code" }));
+    await flush();
+    expect(screen.getByRole("status").textContent).toContain(copy.PICK_FAILED_LINE);
+  });
+
+  it("keeps the turn count when the cost is unknown", () => {
+    expect(copy.answeredLine(4, null)).toBe("Answered. 4 turns.");
+    expect(copy.answeredLine(null, 0.1)).toBe("Answered.");
   });
 });
 

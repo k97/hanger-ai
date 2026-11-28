@@ -2636,9 +2636,13 @@ ink). Proposals the run filed (`filedProposalIds`, kept past `finished` so a
 cancelled run's stay visible) draw the existing `ProposalBand`, fed by the
 host's pending list and decision. An answer is `rowProseClass` text with
 `whitespace-pre-wrap`, never parsed; an asset reference is a `ListRow` with no
-reach, an engine an `EngineLabel`, a proposal its `askLine`; names come from the
-host's resolvers, and an id they cannot resolve reads "Not available now".
-Every string is `agentCopy.ts`'s. Layout claims (the two widths, truncation,
+reach, an engine an `EngineLabel`, a proposal its `askLine`, but only while that proposal still waits in
+the host's pending list (a decided one reads "Not available now", as does any id
+the host's resolvers cannot resolve). The readiness, progress, refused-start and
+outcome lines share one `role="status"` `aria-live="polite"` region, and one
+button serves Ask and Cancel (`aria-disabled` while there is nothing to cancel,
+so keyboard focus stays on it).
+Its own strings are `agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Layout claims (the two widths, truncation,
 wrapping) are not provable in happy-dom and go to the screenshots stage.
 
 A group from the header's switch for every engine sets one notice for all

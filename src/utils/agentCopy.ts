@@ -41,15 +41,19 @@ export const QUESTION_TOO_LONG_LINE = `Questions can be up to ${QUESTION_CAP} ch
 
 /** New. A readiness answer that never came; "Check again" asks once more. */
 export const READINESS_FAILED_LINE = "Hanger couldn't check whether the agent can run.";
+/** New. `set_preference` refused the engine pick. */
+export const PICK_FAILED_LINE = "Hanger couldn't save that choice.";
 export const CHECK_AGAIN = "Check again";
 /** New. A reference in an answer that the backend no longer knows. */
 export const UNAVAILABLE_LINE = "Not available now";
 
 export const AGENT_RUNNING = "Working";
-export const answeredLine = (turns: number | null, costUsd: number | null) =>
-  turns === null || costUsd === null
-    ? "Answered."
-    : `Answered. ${turns} ${turns === 1 ? "turn" : "turns"}, about $${costUsd.toFixed(2)}.`;
+/** The "turns only" form is new: the draft's bare "Answered." dropped a count the stream did give. */
+export const answeredLine = (turns: number | null, costUsd: number | null) => {
+  if (turns === null) return "Answered.";
+  const n = `${turns} ${turns === 1 ? "turn" : "turns"}`;
+  return costUsd === null ? `Answered. ${n}.` : `Answered. ${n}, about $${costUsd.toFixed(2)}.`;
+};
 export const budgetReachedLine = `Stopped at the ${MAX_BUDGET} budget before it finished.`;
 export const turnsReachedLine = `Stopped after ${MAX_TURNS} turns before it finished.`;
 export const CANCELLED_LINE = "Cancelled. Anything it filed stays waiting until you decide on it or it expires.";

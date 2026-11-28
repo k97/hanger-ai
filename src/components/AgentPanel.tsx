@@ -49,19 +49,24 @@ export interface AgentPanelViewProps extends AgentPanelHost {
   onCancel: () => void;
   onPick: (engineId: string) => void;
   onCheckAgain: () => void;
+  /** `set_preference` refused the pick. */
+  pickFailed?: boolean;
+  /** Cancel was clicked and the run has not finished yet. */
+  cancelling?: boolean;
 }
 
 const fieldClass =
   "w-full px-2.5 rounded-control border border-line-2 bg-page text-base-app text-ink-1 font-sans placeholder:text-ink-3";
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
-function readinessLine(r: AgentReadiness): string | null {
-  if (r.engine_id === null) return copy.AGENT_PICKER_EMPTY;
+/** The line and whether Ask may run, from one walk, so they cannot disagree. */
+function readinessState(r: AgentReadiness): { line: string; ready: boolean } {
+  if (r.engine_id === null) return { line: copy.AGENT_PICKER_EMPTY, ready: false };
   const engine = copy.engineName(r.engine_id);
-  if (!r.installed) return copy.notInstalledLine(engine);
-  if (!r.version_ok) return copy.needsUpdateLine(engine, r.version);
-  if (r.key === "none") return r.signed_in_with_subscription ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE;
-  return r.busy ? copy.AGENT_BUSY_LINE : copy.readyLine(engine);
+  if (!r.installed) return { line: copy.notInstalledLine(engine), ready: false };
+  if (!r.version_ok) return { line: copy.needsUpdateLine(engine, r.version), ready: false };
+  if (r.key === "none") return { line: r.signed_in_with_subscription ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE, ready: false };
+  return r.busy ? { line: copy.AGENT_BUSY_LINE, ready: false } : { line: copy.readyLine(engine), ready: true };
 }
 
 function startErrorLine(code: StartErrorCode): string | null {
@@ -129,8 +134,9 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   const engine = picked ? copy.engineName(picked) : copy.engineName(copy.AGENT_ENGINES[0].id);
   const live = run.phase === "starting" || run.phase === "running";
   // A failed ask beats a stale answer: `readiness` may still hold the last good one.
-  const line = readinessFailed ? copy.READINESS_FAILED_LINE : readiness ? readinessLine(readiness) : null;
-  const ready = !readinessFailed && readiness !== null && readiness.installed && readiness.version_ok && readiness.key === "shell" && !readiness.busy;
+  const state = readiness ? readinessState(readiness) : null;
+  const line = readinessFailed ? copy.READINESS_FAILED_LINE : (state?.line ?? null);
+  const ready = !readinessFailed && state !== null && state.ready;
   const errLine = startError ? startErrorLine(startError) : null;
   const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
   const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
@@ -155,15 +161,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         ))}
       </fieldset>
 
-      {line && <p className={captionClass}>{line}</p>}
-      {readinessFailed && (
-        <div className={miniSetClass}>
-          <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
-            {copy.CHECK_AGAIN}
-          </button>
-        </div>
-      )}
-
       <label className="flex flex-col gap-1">
         <span className={rowLabelClass}>{copy.AGENT_QUESTION_LABEL}</span>
         <textarea
@@ -175,39 +172,45 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           onChange={(e) => props.onQuestion(e.target.value)}
         />
       </label>
-      {errLine && <p className={warnClass}>{errLine}</p>}
 
       <div className={miniSetClass}>
-        {live ? (
-          <button type="button" className={miniBtnClass} disabled={run.phase !== "running"} onClick={props.onCancel}>
-            {copy.AGENT_CANCEL}
-          </button>
-        ) : (
-          <button type="button" className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`} disabled={!ready} onClick={props.onAsk}>
-            {copy.AGENT_ASK}
-          </button>
-        )}
+        {/* One button through Ask, Cancel and the finish, so keyboard focus stays on it; aria-disabled
+            (not disabled) while there is nothing to cancel yet, as a disabled button drops focus. */}
+        <button
+          type="button"
+          className={`${live ? miniBtnClass : miniBtnFillClass} disabled:opacity-50 disabled:cursor-default aria-disabled:opacity-50 aria-disabled:cursor-default`}
+          disabled={!live && !ready}
+          aria-disabled={live && (run.phase !== "running" || props.cancelling === true) ? true : undefined}
+          onClick={live ? (run.phase === "running" && !props.cancelling ? props.onCancel : undefined) : props.onAsk}
+        >
+          {live ? copy.AGENT_CANCEL : copy.AGENT_ASK}
+        </button>
       </div>
 
-      {live && (
-        <div className="flex flex-col gap-1" aria-live="polite">
-          <span className={sectionHeadClass}>{copy.AGENT_RUNNING}</span>
-          {run.phase === "running" && (
-            <ul className="flex flex-col gap-0.5">
-              {run.toolCalls.map((t, i) => (
-                <li key={i} className={captionClass}>
-                  {copy.toolTitle(t)}
-                </li>
-              ))}
-            </ul>
-          )}
+      {/* The one live region: readiness, progress, a refused start and the outcome are all announced from here. */}
+      <div role="status" aria-live="polite" className="flex flex-col gap-1">
+        {line && <p className={captionClass}>{line}</p>}
+        {props.pickFailed && <p className={warnClass}>{copy.PICK_FAILED_LINE}</p>}
+        {live && <span className={sectionHeadClass}>{copy.AGENT_RUNNING}</span>}
+        {run.phase === "running" &&
+          run.toolCalls.map((t, i) => (
+            <p key={i} className={captionClass}>
+              {copy.toolTitle(t)}
+            </p>
+          ))}
+        {errLine && <p className={warnClass}>{errLine}</p>}
+        {run.phase === "finished" && (
+          <p className={run.outcome.kind === "failed" ? warnClass : captionClass}>
+            {outcomeLine(run.outcome, run.turns, run.costUsdEstimate, engine)}
+          </p>
+        )}
+      </div>
+      {readinessFailed && (
+        <div className={miniSetClass}>
+          <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
+            {copy.CHECK_AGAIN}
+          </button>
         </div>
-      )}
-
-      {run.phase === "finished" && (
-        <p className={run.outcome.kind === "failed" ? warnClass : captionClass}>
-          {outcomeLine(run.outcome, run.turns, run.costUsdEstimate, engine)}
-        </p>
       )}
 
       <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
@@ -232,6 +235,10 @@ export function AgentPanelView(props: AgentPanelViewProps) {
 export default function AgentPanel({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
   const { readiness, readinessFailed, refreshReadiness, run, startError, start, cancel } = useAgentRun(subject);
   const [question, setQuestion] = useState("");
+  const [pickFailed, setPickFailed] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => setCancelling(false), [run.phase]);
 
   // The readiness line a refused start names is already on screen; asking again
   // makes it current.
@@ -240,8 +247,9 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
   }, [startError, refreshReadiness]);
 
   const pick = (engineId: string) => {
+    setPickFailed(false);
     invoke("set_preference", { key: "agent_engine", value: engineId })
-      .catch(() => {})
+      .catch(() => setPickFailed(true))
       .finally(() => void refreshReadiness());
   };
 
@@ -255,7 +263,12 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
       question={question}
       onQuestion={setQuestion}
       onAsk={() => void start(question)}
-      onCancel={() => void cancel()}
+      onCancel={() => {
+        setCancelling(true);
+        void cancel();
+      }}
+      cancelling={cancelling}
+      pickFailed={pickFailed}
       onPick={pick}
       onCheckAgain={() => void refreshReadiness()}
     />
