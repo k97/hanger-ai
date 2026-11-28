@@ -18,13 +18,28 @@
 //! cargo test --test mcp_entry_live live_antigravity  -- --ignored --nocapture
 //! ```
 //!
+//! For Codex set `CODEX_HOME=$HOME/.codex`: the evidence reads the config through
+//! it. Every engine CLI the harness runs (the listings) gets a cleared
+//! environment with only `HOME` (the guarded one), `PATH`, `TMPDIR`, `LANG`,
+//! `HANGER_LIVE_VAR`, `HANGER_LIVE_TOKEN` and, for Claude Code and Codex, the
+//! guarded `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, so an exported override such as
+//! `GEMINI_CLI_HOME` or `XDG_*` cannot send it to a real config. Hanger's own
+//! ops path is unchanged: `vendor` replaces only `PATH` for the `claude` it runs,
+//! so that child sees the inherited environment, including `HOME` and the guarded
+//! `CLAUDE_CONFIG_DIR`; export nothing else that points at a real config.
+//! Each engine's `seen` file lives in `hanger-live-scratch/<engine>/` and is
+//! deleted before the add.
+//!
 //! (`cargo` itself needs the real `CARGO_HOME`/`RUSTUP_HOME` when `HOME` is
 //! moved: export them first.) `HANGER_LIVE_EVIDENCE` names the evidence folder;
 //! the default is `<HOME>/evidence/<engine>/`. The folder path is printed last.
+//! `HANGER_LIVE_EVIDENCE` is the one place written outside `HOME`.
 //!
 //! What the tests assert is only what Hanger's code controls: each ops call
 //! returned `Ok` and the config shows or lacks the entry. The engine's own
-//! listing is recorded, not asserted: its format is the engine's.
+//! listing is recorded, not asserted: its format is the engine's. The URL entry
+//! (`127.0.0.1:9`) proves the reference spelling is stored and listed back, not
+//! that a header expands: nothing answers on that port.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -105,26 +120,30 @@ struct Live {
     places: SwitchPlaces,
     cli: ClaudeCli,
     path_env: String,
+    /// The guarded `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, passed on to listings.
+    config_env: Option<(String, PathBuf)>,
 }
 
 impl Live {
     fn start(engine: &'static str, config_dir_var: Option<&str>) -> Live {
         let home_text = std::env::var("HOME").expect("HOME is not set");
         let home = guard_home(&home_text, std::env::var(OPT_IN).ok().as_deref(), std::env::var("TMPDIR").ok().as_deref()).unwrap_or_else(|e| panic!("{e}"));
+        let mut config_env = None;
         if let Some(var) = config_dir_var {
-            let dir = guard_inside(var, std::env::var(var).ok(), &home);
-            assert!(dir.is_some(), "{var} must be set, inside HOME={}", home.display());
-            fs::create_dir_all(dir.unwrap()).unwrap();
+            let dir = guard_inside(var, std::env::var(var).ok(), &home).unwrap_or_else(|| panic!("{var} must be set, inside HOME={}", home.display()));
+            fs::create_dir_all(&dir).unwrap();
+            config_env = Some((var.to_string(), dir));
         }
         let evidence = std::env::var("HANGER_LIVE_EVIDENCE").map(PathBuf::from).unwrap_or_else(|_| home.join("evidence").join(engine));
-        let scratch = home.join("hanger-live-scratch");
+        let scratch = home.join("hanger-live-scratch").join(engine);
         for dir in [&evidence, &scratch, &home.join("hanger-live-data")] {
             fs::create_dir_all(dir).unwrap();
         }
+        let _ = fs::remove_file(scratch.join("seen"));
         let path_env = std::env::var("PATH").unwrap_or_default();
         let program = std::env::split_paths(&path_env).map(|d| d.join("claude")).find(|p| p.is_file());
         let places = SwitchPlaces::under(home.clone(), home.join("hanger-live-system"), &home.join("hanger-live-data"));
-        Live { engine, home, evidence, scratch, places, cli: ClaudeCli { program, path_env: path_env.clone() }, path_env }
+        Live { engine, home, evidence, scratch, places, cli: ClaudeCli { program, path_env: path_env.clone() }, path_env, config_env }
     }
 
     fn note(&self, file: &str, text: &str) {
@@ -133,20 +152,39 @@ impl Live {
         fs::write(path, text).unwrap();
     }
 
-    /// The config text for the evidence: the whole file, except Claude Code's,
-    /// where only the server's own entry leaves `.claude.json`.
-    fn config_text(&self, row: &EntryRow, name: &str) -> String {
+    /// The config text for the evidence (Claude Code's: only the server's own
+    /// entry leaves `.claude.json`) and whether the file exists and has the
+    /// entry. `None`: no config file, which is not the same as "lacks it".
+    fn config_text(&self, row: &EntryRow, name: &str) -> (String, Option<bool>) {
         if let Some(rel) = row.file {
-            return fs::read_to_string(self.home.join(rel)).unwrap_or_else(|e| format!("(unreadable: {e})"));
+            let file = match &self.config_env {
+                Some((_, dir)) => dir.join(Path::new(rel).file_name().unwrap()),
+                None => self.home.join(rel),
+            };
+            return match fs::read_to_string(&file) {
+                Ok(text) => {
+                    let has = text.contains(name);
+                    (text, Some(has))
+                }
+                Err(e) => (format!("(unreadable {}: {e})", file.display()), None),
+            };
         }
-        let dir = std::env::var("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|_| self.home.clone());
-        let file = [dir.join(".claude.json"), self.home.join(".claude.json")].into_iter().find(|p| p.is_file());
-        let Some(file) = file else { return "(no .claude.json)".to_string() };
+        let dir = self.config_env.as_ref().map(|(_, d)| d.clone()).unwrap_or_else(|| self.home.clone());
+        let Some(file) = [dir.join(".claude.json"), self.home.join(".claude.json")].into_iter().find(|p| p.is_file()) else {
+            return ("(no .claude.json)".to_string(), None);
+        };
         let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap_or(serde_json::Value::Null);
         match json.get("mcpServers").and_then(|m| m.get(name)) {
-            Some(entry) => format!("{}\n", serde_json::to_string_pretty(entry).unwrap()),
-            None => format!("(no mcpServers.{name} in {})", file.display()),
+            Some(entry) => (format!("{}\n", serde_json::to_string_pretty(entry).unwrap()), Some(true)),
+            None => (format!("(no mcpServers.{name} in {})", file.display()), Some(false)),
         }
+    }
+
+    /// Records the config under `file` and asserts the entry is there or not.
+    fn check(&self, row: &EntryRow, name: &str, file: &str, want: bool) {
+        let (text, has) = self.config_text(row, name);
+        self.note(file, &text);
+        assert_eq!(has, Some(want), "{file}: the config must exist and {} `{name}`: {text}", if want { "hold" } else { "lack" });
     }
 
     /// Runs the engine's own CLI and records stdout, stderr and the exit code.
@@ -154,7 +192,19 @@ impl Live {
         let program = std::env::split_paths(&self.path_env).map(|d| d.join(bin)).find(|p| p.is_file());
         let text = match program {
             None => format!("`{bin}` is not on PATH\n"),
-            Some(program) => match Command::new(&program).args(args).env("HANGER_LIVE_VAR", "live-ok").output() {
+            Some(program) => match {
+                let mut cmd = Command::new(&program);
+                cmd.args(args).env_clear().env("HOME", &self.home).env("PATH", &self.path_env).env("HANGER_LIVE_VAR", "live-ok").env("HANGER_LIVE_TOKEN", "live-token");
+                for var in ["TMPDIR", "LANG"] {
+                    if let Ok(v) = std::env::var(var) {
+                        cmd.env(var, v);
+                    }
+                }
+                if let Some((var, dir)) = &self.config_env {
+                    cmd.env(var, dir);
+                }
+                cmd.output()
+            } {
                 Ok(out) => format!(
                     "$ {bin} {}\nexit: {:?}\n--- stdout\n{}\n--- stderr\n{}\n",
                     args.join(" "),
@@ -209,9 +259,7 @@ impl Live {
         let added = ops::add_for_with(&rows, &self.places, &self.cli, e, server, probe).await.unwrap_or_else(|f| panic!("add: {f:?}"));
         let add_receipt = added.receipt_id.clone();
         self.note("receipt-ids.txt", &format!("add: {add_receipt:?}\n"));
-        let after_add = self.config_text(&row, NAME);
-        self.note("config-after-add.txt", &after_add);
-        assert!(after_add.contains(NAME) && !after_add.starts_with("(no "), "the config lacks the entry after add: {after_add}");
+        self.check(&row, NAME, "config-after-add.txt", true);
         for (label, bin, args) in lists {
             self.list(&format!("list-after-add-{label}"), bin, args);
         }
@@ -221,9 +269,7 @@ impl Live {
 
         let key = Self::key_of(&added, NAME);
         let removed = ops::remove_for_with(&rows, &self.places, &self.cli, e, &key, probe).await.unwrap_or_else(|f| panic!("remove: {f:?}"));
-        let after_remove = self.config_text(&row, NAME);
-        self.note("config-after-remove.txt", &after_remove);
-        assert!(!after_remove.contains(NAME) || after_remove.starts_with("(no "), "the entry survived remove: {after_remove}");
+        self.check(&row, NAME, "config-after-remove.txt", false);
         for (label, bin, args) in lists {
             self.list(&format!("list-after-remove-{label}"), bin, args);
         }
@@ -231,21 +277,19 @@ impl Live {
         let remove_receipt = removed.receipt_id.clone().expect("remove has a receipt");
         self.note("receipt-ids.txt", &format!("add: {add_receipt:?}\nremove: {remove_receipt:?}\n"));
         ops::undo_for_with(&rows, &self.places, &self.cli, e, &remove_receipt, probe).await.unwrap_or_else(|f| panic!("undo: {f:?}"));
-        let after_undo = self.config_text(&row, NAME);
-        self.note("config-after-undo.txt", &after_undo);
-        assert!(after_undo.contains(NAME) && !after_undo.starts_with("(no "), "undoing the remove did not bring the entry back: {after_undo}");
+        self.check(&row, NAME, "config-after-undo.txt", true);
 
         if url {
             let added = ops::add_for_with(&rows, &self.places, &self.cli, e, Self::url_server(), probe).await.unwrap_or_else(|f| panic!("url add: {f:?}"));
-            let text = self.config_text(&row, URL_NAME);
-            self.note("config-url-after-add.txt", &text);
-            assert!(text.contains("127.0.0.1:9"), "the URL entry is not in the config: {text}");
+            self.check(&row, URL_NAME, "config-url-after-add.txt", true);
+            assert!(self.config_text(&row, URL_NAME).0.contains("127.0.0.1:9"), "the URL is not in the config");
             for (label, bin, args) in lists {
                 self.list(&format!("list-url-{label}"), bin, args);
             }
             self.list("get-url", lists[0].1, &url_get(e));
             let key = Self::key_of(&added, URL_NAME);
             ops::remove_for_with(&rows, &self.places, &self.cli, e, &key, probe).await.unwrap_or_else(|f| panic!("url remove: {f:?}"));
+            self.check(&row, URL_NAME, "config-url-after-remove.txt", false);
         }
 
         self.copy_receipts();
@@ -329,6 +373,12 @@ fn a_real_looking_home_is_refused_even_with_the_opt_in() {
     assert!(guard_home("/tmp", Some("1"), None).is_err(), "the temp root itself is not a home");
     assert!(guard_home("/tmp/../Users/x", Some("1"), None).is_err());
     assert!(guard_home("relative/tmp/x", Some("1"), None).is_err());
+}
+
+#[test]
+fn a_root_or_empty_tmpdir_does_not_make_a_real_home_pass() {
+    assert!(guard_home("/Users/x", Some("1"), Some("/")).is_err());
+    assert!(guard_home("/Users/x", Some("1"), Some("")).is_err());
 }
 
 #[test]
