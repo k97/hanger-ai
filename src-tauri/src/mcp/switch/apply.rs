@@ -86,6 +86,16 @@
 //! whether the list still holds what the write left, and writes the opposite.
 //! A project with no entry in the file is refused on an add, not created.
 //!
+//! # Command receipts
+//!
+//! A write made through a vendor's own CLI (Q6) is recorded as a
+//! `CommandReceipt`: what was done, and the argv that takes it back. It holds
+//! ids and argv only, never a config value. Where the reverse needs the entry
+//! that was removed (Claude Code's `add-json`), the receipt names a stash
+//! record; the entry stays in the stash and is never in a receipt. This module
+//! runs no command. Receipts live as `<uuid>.json` in `<data>/commands`, and a
+//! file counts only when its name and its own `id` agree.
+//!
 //! # Known limits
 //!
 //! - Two Hanger writes to one file at the same moment are not serialised.
@@ -168,6 +178,34 @@ pub struct Receipt {
     pub what: String,
 }
 
+/// Which program runs a receipt's reverse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReverseProgram {
+    Gh,
+    Claude,
+    SkillSwitch,
+}
+
+/// A write made through a vendor's own CLI (Q6): what was done, and the
+/// command that takes it back. Ids and argv only, never a config value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandReceipt {
+    /// "cmd:<uuid>".
+    pub id: String,
+    pub at_ms: i64,
+    /// "<engine_id or tool> · <verb> · <name>", ids only, e.g.
+    /// "claude-code · remove · github", "gh skill · install · pdf".
+    pub what: String,
+    pub program: ReverseProgram,
+    /// argv after the program. Empty: this write has no Undo.
+    pub reverse_args: Vec<String>,
+    /// A stash record whose kept entry goes on the reverse's stdin (a Claude
+    /// Code remove's `add-json`). The entry itself stays in the stash, one of
+    /// the anti-goal's two named places, and is never in a receipt.
+    pub reverse_stdin_stash: Option<String>,
+}
+
 /// One string in a JSON list, at a path of object keys from the root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyEdit {
@@ -236,6 +274,7 @@ const NOT_PUT_BACK: &str =
     "the file did not read back as written, and the original could not be put back; a copy of it is in the backups folder";
 const NO_PARENT: &str = "the object the list belongs in is not in the file";
 const NOT_A_LIST: &str = "the key does not hold a list of names";
+const NO_COMMAND_RECEIPT: &str = "the command receipt could not be written";
 const NO_SUCH_RECEIPT: &str = "no receipt has that id";
 const MOVED_ON: &str = "the file no longer holds what that write left";
 const BACKUP_GONE: &str = "the backup for that write is no longer there";
@@ -576,6 +615,68 @@ struct Original {
     bytes: Vec<u8>,
     /// Its permission bits.
     mode: u32,
+}
+
+/// `<data>/commands`.
+pub fn command_receipts_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("commands")
+}
+
+// shortcut: command receipts are never swept; add KEPT_AT_LEAST_MS's rule when <data>/commands grows past a few hundred files.
+
+/// The uuid in a `cmd:<uuid>` id, or `None`. The uuid names a file, so this is
+/// the trust boundary: it is canonical text or nothing.
+fn command_uuid(id: &str) -> Option<String> {
+    let uuid = uuid::Uuid::parse_str(id.strip_prefix("cmd:")?).ok()?;
+    let canonical = uuid.hyphenated().to_string();
+    (id == format!("cmd:{canonical}")).then_some(canonical)
+}
+
+/// Writes `<dir>/<uuid>.json`, 0600 in a 0700 folder, temp file and rename.
+/// Callers record before they reply. A relative `dir`, or an id that is not
+/// `cmd:<uuid>`, is refused and nothing is written. The 0700 mode is for a
+/// folder this call creates; one that already exists keeps its own.
+pub fn record_command(dir: &Path, receipt: &CommandReceipt) -> Result<(), ApplyError> {
+    if !dir.is_absolute() {
+        return Err(ApplyError::Write(PATH_NOT_ABSOLUTE.to_string()));
+    }
+    let Some(uuid) = command_uuid(&receipt.id) else {
+        return Err(ApplyError::Write(NO_COMMAND_RECEIPT.to_string()));
+    };
+    let bytes = serde_json::to_vec_pretty(receipt)
+        .map_err(|_| ApplyError::Write(NO_COMMAND_RECEIPT.to_string()))?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(PRIVATE_FOLDER)
+        .create(dir)
+        .map_err(|error| ApplyError::Backup(note(NO_COMMAND_RECEIPT, &error)))?;
+    write_atomic(&dir.join(format!("{uuid}.json")), &bytes, PRIVATE_FILE)
+        .map_err(|error| ApplyError::Write(note(NO_COMMAND_RECEIPT, &error)))
+}
+
+/// `None` unless `id` is `cmd:<uuid>` with a uuid that parses, checked before
+/// any filesystem call, and the file's own `id` is that id.
+pub fn load_command(dir: &Path, id: &str) -> Option<CommandReceipt> {
+    let uuid = command_uuid(id)?;
+    let receipt: CommandReceipt =
+        serde_json::from_slice(&fs::read(dir.join(format!("{uuid}.json"))).ok()?).ok()?;
+    (receipt.id == id).then_some(receipt)
+}
+
+/// Every receipt, newest first, equal times by id. Skips files that don't
+/// parse, names that aren't `<uuid>.json`, and files whose `id` isn't their name.
+pub fn command_receipts(dir: &Path) -> Vec<CommandReceipt> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut found: Vec<CommandReceipt> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let uuid = name.strip_suffix(".json")?;
+            load_command(dir, &format!("cmd:{uuid}"))
+        })
+        .collect();
+    found.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| a.id.cmp(&b.id)));
+    found
 }
 
 /// Read the real file, and refuse unless it holds exactly `expected`.

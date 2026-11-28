@@ -60,3 +60,8 @@ export function categoryNoun(category: CategoryType, form: "one" | "many" = "man
 export function abbreviateHome(path: string): string {
   return path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
 }
+
+/** "1 star", "342 stars": a GitHub star count from gh's own answer. */
+export function starsLine(stars: number): string {
+  return `${stars} ${stars === 1 ? "star" : "stars"}`;
+}

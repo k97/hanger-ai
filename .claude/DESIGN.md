@@ -1035,7 +1035,11 @@ Surfaces and controls, below) since Task 7 of
 With All engines the card's second section is the store, its total and the
 link-state legend; with an engine picked it is that engine's budget, from
 `switchCopy.ts` → `engineStripHeadline` and `engineBandFigures`, with MCP
-servers measured and the other three kinds "Not measured" in Phase 1. The
+servers measured and the other three kinds "Not measured" in Phase 1, except
+the Skills row's value cell for the engine `get_skill_budgets` answers for
+(`OverviewCard.tsx`, `overviewCopy.ts` → `skillsFigure`): "≈ n", or "at most ≈ n",
+with a `bg-state-warning` dot and a one-line note under the row when over the
+listing cap; its bar stays bare. The
 MCP mode the MCP servers tab had — "MCP servers · ‹n› tool descriptions
 across ‹m› engines" — went with the engine lens
 (`docs/plans/2026-11-25-ia-global-by-engine.md`); only its review pill

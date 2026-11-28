@@ -48,6 +48,8 @@ export type SwitchNoticeState =
       undoable: boolean;
       /** An Undo of this receipt is in flight. */
       pending: boolean;
+      /** The Undo button's tooltip, where its words need saying (`gh skill`). */
+      undoTip?: string;
     }
   | { kind: "failed"; line: string };
 

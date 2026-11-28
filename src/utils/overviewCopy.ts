@@ -10,6 +10,7 @@
 import type { EngineContext } from "../types/engineContext";
 import type { AuthState, EngineStatus, SettingsFile } from "../types/engineStatus";
 import { measuredBudget, NOT_MEASURED_FIGURE } from "./switchCopy";
+import type { SkillBudget } from "../types/skillBudget";
 
 /** The first section's head and its caption. Every figure under it is an
  *  engine's `on_tokens_measured`. */
@@ -72,6 +73,19 @@ export function rankEngines(engines: EngineContext[]): EngineContext[] {
     return a.engine_name.localeCompare(b.engine_name);
   });
 }
+
+/** The Skills row's figure for an engine: Claude Code's listing budget, or
+ *  "Not measured". A missing figure is checked first, before `at_most` and
+ *  `over_cap` are read. */
+export function skillsFigure(budget: SkillBudget | undefined): { value: string; measured: boolean; overCap: boolean } {
+  if (!budget || budget.estimated_tokens === null) return { value: NOT_MEASURED_FIGURE, measured: false, overCap: false };
+  const figure = `≈ ${compactTokens(budget.estimated_tokens)}`;
+  return { value: budget.at_most ? `at most ${figure}` : figure, measured: true, overCap: budget.over_cap };
+}
+
+export const SKILLS_FIGURE_TITLE =
+  "What Claude Code lists for your skills at the start of a session. Skill bodies load only when a skill is used.";
+export const SKILLS_OVER_CAP_NOTE = "Some descriptions are left out.";
 
 /* The Status rows (T19, docs/plans/2026-11-28-naming-round.md, "P7"). The
    engine's name is `EngineStatus.engine_name` from the backend, never typed

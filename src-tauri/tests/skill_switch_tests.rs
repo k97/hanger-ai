@@ -1061,3 +1061,42 @@ fn a_rescan_after_off_drops_the_skill_from_search_and_on_brings_it_back() {
     search::index_inventory(&w.places.db_path, &inventory).unwrap();
     assert_eq!(skill_hits(&w, "zebrafish").len(), 1, "on and a rescan bring it back");
 }
+
+// ---------------------------------------------------------------------------
+// Slice 5, Task 1: where an install may land
+// ---------------------------------------------------------------------------
+
+#[test]
+fn install_slot_answers_the_store_path_for_a_free_name() {
+    let w = world(&[]);
+    assert_eq!(ops::install_slot(&w.places, "pdf"), Ok(w.places.store.join("pdf")));
+}
+
+#[test]
+fn install_slot_refuses_a_name_in_the_store() {
+    let w = world(&["pdf"]);
+    assert_eq!(ops::install_slot(&w.places, "pdf"), Err(SkillSwitchFailure::AlreadyThere));
+}
+
+#[test]
+fn install_slot_refuses_a_name_hanger_is_keeping() {
+    let w = world(&["pdf"]);
+    off(&w, &[], "pdf");
+    assert!(!w.skill("pdf").exists(), "the store no longer holds it");
+    assert_eq!(ops::install_slot(&w.places, "pdf"), Err(SkillSwitchFailure::AlreadyThere));
+}
+
+#[test]
+fn install_slot_refuses_bad_names() {
+    let w = world(&[]);
+    for name in ["", "a/b", ".hidden", "..", "-x"] {
+        assert_eq!(ops::install_slot(&w.places, name), Err(SkillSwitchFailure::NameRefused), "{name:?}");
+    }
+}
+
+#[test]
+fn the_three_consumed_signatures_are_pinned() {
+    let _: fn(&SkillPlaces, &[PathBuf], &str, bool) -> Result<SkillSwitchReply, SkillSwitchFailure> = ops::set_enabled_for;
+    let _: fn(&SkillPlaces, &[PathBuf], &str) -> Result<SkillSwitchReply, SkillSwitchFailure> = ops::undo_for;
+    let _: fn(&SkillPlaces, &Path) -> Option<SkillSwitchInfo> = ops::switch_info_for;
+}
