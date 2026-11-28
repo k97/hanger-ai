@@ -1264,3 +1264,13 @@ into a no-op, or record an Undo of Hanger's own concurrent write.
 
 **Done when:** the check runs under the same write lock as the command, pinned
 by a test that interleaves two writers.
+
+## T45 — Engines have no Agent tab
+
+Karthik, round 55 Q4 (2026-11-29). P8 builds option C, an Agent tab in the
+inspector plus an Agent screen on the rail. Assets have an inspector and get
+the tab. Engines have no inspector, so for now you ask about an engine from
+the rail screen.
+
+**Done when:** an engine inspector exists and carries the same Agent tab,
+scoped to that engine.
