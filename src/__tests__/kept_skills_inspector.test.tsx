@@ -71,7 +71,7 @@ const OPENCODE: EngineContext = {
   engine_key: "opencode",
   engine_name: "Engine O",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false,
   items: [
     {
       key: LINT,

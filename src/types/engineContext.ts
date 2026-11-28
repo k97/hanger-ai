@@ -88,6 +88,11 @@ export interface EngineContext {
    * server it declares under that name.
    */
   switches_by_name: boolean;
+  /**
+   * Hanger can add, copy and remove this engine's servers: an
+   * `ENTRY_WRITES` row exists for it. Read it; compare no engine id.
+   */
+  can_add_servers: boolean;
   items: ContextItem[];
   /** Items that are on. `on_count + off_count` is the number of items. */
   on_count: number;

@@ -17,7 +17,7 @@ function engine(id: string, name: string, tokens: number, counts: { on: number; 
     engine_key: id.replace(/-/g, "_"),
     engine_name: name,
     applies: null,
-    switches_by_name: false,
+    switches_by_name: false, can_add_servers: false,
     items: [],
     on_count: counts.on,
     off_count: counts.off ?? 0,

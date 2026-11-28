@@ -77,6 +77,8 @@ import ScanStamp from "./components/ScanStamp";
 import type { LinkGraph } from "./utils/linkMapLayout";
 import SidebarScanModal from "./components/SidebarScanModal";
 import Flyout from "./components/Flyout";
+import AddServerPane from "./components/AddServerPane";
+import type { AddEngine } from "./components/AddServerForm";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
 import { SelectionOriginContext, type SelectionOrigin } from "./components/selectionOrigin";
@@ -125,6 +127,9 @@ import {
 } from "./utils/reviewIssues";
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
+/** The first-cut engines the add form lists (`registry::HOSTS` ids), in order. Whether Hanger can write one is the context's `can_add_servers`. */
+const ADD_ENGINE_IDS = ["claude-code", "codex", "gemini", "antigravity"] as const;
+
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
 
 // --- Types ---
@@ -1135,6 +1140,26 @@ export default function App() {
     );
   };
 
+  // The inspector column's add form: "Add server" from the MCP servers list
+  // head, or "Copy to…" from a registration row (`copyFrom`). It takes the
+  // column's place until a row is picked, the screen changes or it is
+  // cancelled. The first-cut engines, in the order the form lists them
+  // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
+  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string } } | null>(null);
+  const addEngines: AddEngine[] = ADD_ENGINE_IDS.flatMap((id) => {
+    const ctx = engineContexts?.find((c) => c.engine_id === id);
+    return ctx
+      ? [
+          {
+            id,
+            name: ctx.engine_name,
+            engineKey: ctx.engine_key,
+            refused: ctx.can_add_servers ? undefined : "no_entry_write",
+          },
+        ]
+      : [];
+  });
+
   // App's switch state; the repository view runs its own for "Turn off
   // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
   // as unlink and deploy do, so the MCP servers list and its counts stay
@@ -1522,6 +1547,20 @@ export default function App() {
       invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
     }
   };
+
+  /** Opens the inspector on the add form (a copy when `copyFrom` is given). */
+  const openAddPane = (copyFrom?: { key: string; name: string }) => {
+    setAddPane({ copyFrom });
+    if (!inspectorOpen) {
+      setInspectorOpen(true);
+      invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
+    }
+  };
+
+  // A row picked, or another screen, ends the form: the column goes back to a subject.
+  useEffect(() => {
+    setAddPane(null);
+  }, [selectedAsset, selectedKeptKey, selectedBubble, selectedSidebarItem]);
 
   /** The docked overview card's button: hide or show it, saved. */
   const toggleOverviewHidden = () => {
@@ -2342,6 +2381,7 @@ export default function App() {
               engineContexts={listedContexts}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
+              onAddServer={() => openAddPane()}
               engineStatus={engineStatus}
               onRefreshEngineStatus={forceEngineStatus}
               engineStatusRefreshing={engineStatusRefreshing}
@@ -2546,7 +2586,8 @@ export default function App() {
               those controls (windowDrag.ts). */}
           <div onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className="relative h-9 shrink-0">
             <InspectorCap
-              asset={capAsset}
+              asset={addPane ? null : capAsset}
+              title={addPane ? "Add server" : undefined}
               place={capPlace}
               findings={assetFindings ?? { issues: [], count: 0, severity: "warning" }}
               inspectorExpanded={inspectorExpanded}
@@ -2587,7 +2628,26 @@ export default function App() {
                 />
               </div>
             )}
-            {selectedSidebarItem === "review" ? (
+            {addPane ? (
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
+                <AddServerPane
+                  engines={addEngines}
+                  copyFrom={addPane.copyFrom}
+                  onAdded={(reply, engine, server) => {
+                    mcpSwitch.announceEntry({
+                      kind: addPane.copyFrom ? "copied" : "added",
+                      engineId: engine.id,
+                      engineName: engine.name,
+                      serverName: server.name,
+                      reply,
+                    });
+                    recordContext(reply.context);
+                    setAddPane(null);
+                  }}
+                  onCancel={() => setAddPane(null)}
+                />
+              </div>
+            ) : selectedSidebarItem === "review" ? (
               <ReviewInspector
                 issue={selectedIssue}
                 position={selectedIssue ? reviewShown.indexOf(selectedIssue) + 1 : 0}
@@ -2645,6 +2705,7 @@ export default function App() {
                    panel takes the skill's place in the inspector. */
                 onSkillKept={selectKept}
                 onEngineContext={recordContext}
+                onCopyServer={openAddPane}
                 onShowDeclared={showDeclared}
               />
             )}

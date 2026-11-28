@@ -26,6 +26,7 @@ import UnderlineTabs from "./UnderlineTabs";
 import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl";
 import OverflowMenu from "./OverflowMenu";
 import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
+import AddServerPane from "./AddServerPane";
 import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
 import type { NewServer, RegistrySearch as RegistryAnswer } from "../types/newServer";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
@@ -1057,6 +1058,18 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 onFill={() => {}}
                 api={SAMPLE_REGISTRY_API}
                 initial={{ query: "files", answer: SAMPLE_REGISTRY_ANSWER }}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the Registry search above the form, under a cap that carries the one head">
+            <div className="max-w-[384px]">
+              <AddServerPane
+                engines={ADD_ENGINES}
+                api={SAMPLE_ADD_API}
+                registryApi={SAMPLE_REGISTRY_API}
+                onAdded={() => {}}
+                onCancel={() => {}}
               />
             </div>
           </Specimen>

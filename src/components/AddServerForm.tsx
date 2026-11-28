@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import DisclosureBanner from "./DisclosureBanner";
 import EngineLabel from "./EngineLabel";
@@ -38,6 +38,10 @@ export interface AddServerFormProps {
   onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer) => void;
   onCancel: () => void;
   api?: AddServerApi;
+  /** The submit button's label; a copy says "Copy". */
+  submitLabel?: string;
+  /** Drawn above the fields, from the engine chosen so far. */
+  preview?: (engine: AddEngine | undefined) => ReactNode;
 }
 
 type HeaderRow = { name: string; var: string; bearer: boolean };
@@ -91,7 +95,15 @@ function build(
   };
 }
 
-export default function AddServerForm({ engines, initial, onAdded, onCancel, api = liveApi }: AddServerFormProps) {
+export default function AddServerForm({
+  engines,
+  initial,
+  onAdded,
+  onCancel,
+  api = liveApi,
+  submitLabel = "Add",
+  preview,
+}: AddServerFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
   const [kind, setKind] = useState<"command" | "url">(initial?.launch.kind ?? "command");
   const [command, setCommand] = useState(initial?.launch.kind === "command" ? initial.launch.command : "");
@@ -188,6 +200,8 @@ export default function AddServerForm({ engines, initial, onAdded, onCancel, api
           </div>
         ))}
       </fieldset>
+
+      {preview?.(engine)}
 
       <label className="flex flex-col gap-1">
         <span className={rowLabelClass}>Name</span>
@@ -318,7 +332,7 @@ export default function AddServerForm({ engines, initial, onAdded, onCancel, api
 
       <div className="flex gap-2">
         <button type="submit" disabled={!canAdd} className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}>
-          Add
+          {submitLabel}
         </button>
         <button type="button" className={miniBtnClass} onClick={onCancel}>
           Cancel

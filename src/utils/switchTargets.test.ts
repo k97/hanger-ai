@@ -28,6 +28,7 @@ const context = (
   engine_name: `Engine ${engine_id}`,
   applies: null,
   switches_by_name,
+  can_add_servers: false,
   items,
   on_count: 0,
   off_count: 0,

@@ -45,7 +45,7 @@ const codex: EngineContext = {
   engine_key: "codex",
   engine_name: "Codex",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false,
   items: [],
   on_count: 0,
   off_count: 0,

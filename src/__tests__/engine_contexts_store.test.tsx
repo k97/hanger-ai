@@ -53,7 +53,7 @@ const codex = (state: "on" | "off"): EngineContext => ({
   engine_key: "codex",
   engine_name: "Engine C",
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false,
   items: [
     {
       key: KEY,

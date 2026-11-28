@@ -24,9 +24,12 @@ import {
 } from "./typeRoles";
 import type { ProbeView, ToolCost } from "../utils/probeView";
 import type { ContextItem } from "../types/engineContext";
-import { readOnlyLine, stateLabel } from "../utils/switchCopy";
+import { readOnlyLine, removeConfirmLine, stateLabel } from "../utils/switchCopy";
+import OverflowMenu, { menuActionClass } from "./OverflowMenu";
+import { DropdownMenuItem } from "./ui/dropdown-menu";
 import LayerSwitch from "./LayerSwitch";
 import {
+  EllipsisVerticalIcon,
   RevealInFileManagerIcon,
   ServerRelayIcon,
   TagIcon,
@@ -212,6 +215,10 @@ interface Props {
   linkedEngines?: readonly string[];
   /** A row's engine name was clicked: pick that engine on Global. */
   onOpenEngine?: (engineId: string) => void;
+  /** Copy to… and Remove, in a registration row's menu. Offered on a row
+   *  with a switch and no read-only reason: only what Hanger can read and
+   *  write. Both take that registration's key. */
+  entryActions?: { onCopy: (registrationKey: string) => void; onRemove: (registrationKey: string) => void };
 }
 
 /** The engine name as a link: a text button, underlined on hover, the idiom
@@ -600,7 +607,10 @@ export default function McpServerDetail({
   onSwitch,
   linkedEngines,
   onOpenEngine,
+  entryActions,
 }: Props) {
+  // The registration whose Remove is asking, inline in its row.
+  const [confirmingRemove, setConfirmingRemove] = useState<string | null>(null);
   // Tools first, Details second: the tool list is what "is this server
   // healthy" reduces to, and it is the only content most opens need. Flyout's
   // own value, not a local copy: a new server keeps whatever tab the last one
@@ -1456,7 +1466,57 @@ export default function McpServerDetail({
                         {stateLabel(sw.item.state)}
                       </span>
                     ))}
+                  {sw && sw.item.read_only === null && entryActions && (
+                    <OverflowMenu
+                      trigger={(triggerProps) => (
+                        <button
+                          type="button"
+                          aria-label={`More actions, ${sw.engineName}, ${reg.configPath}`}
+                          className="shrink-0 p-1 rounded-pill grid place-items-center text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover cursor-pointer"
+                          {...triggerProps}
+                        >
+                          <EllipsisVerticalIcon size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                      ariaLabel={`Actions for ${sw.engineName}, ${reg.configPath}`}
+                      align="right"
+                      className="min-w-[184px] p-1"
+                    >
+                      {() => (
+                        <>
+                          <DropdownMenuItem onClick={() => entryActions.onCopy(reg.key)} className={menuActionClass}>
+                            <span>Copy to…</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setConfirmingRemove(reg.key)} className={menuActionClass}>
+                            <span>Remove</span>
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </OverflowMenu>
+                  )}
                 </span>
+                {sw && entryActions && confirmingRemove === reg.key && (
+                  <div className="flex flex-col gap-1.5 py-1" data-testid="remove-confirm">
+                    <span className={captionClass}>
+                      {removeConfirmLine({ server: sw.item.name, engine: sw.engineName })}
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className={miniBtnClass}
+                        onClick={() => {
+                          setConfirmingRemove(null);
+                          entryActions.onRemove(reg.key);
+                        }}
+                      >
+                        Remove
+                      </button>
+                      <button type="button" className={miniBtnClass} onClick={() => setConfirmingRemove(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className={`${monoLabelClass} truncate flex-1`}>
                     {reg.configPath}

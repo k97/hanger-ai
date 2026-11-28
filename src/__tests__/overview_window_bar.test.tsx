@@ -44,7 +44,7 @@ const contextOf = (engineId: string, engineName: string, tokens: number): Engine
   engine_key: engineId.replace(/-/g, "_"),
   engine_name: engineName,
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false,
   items: [],
   on_count: 1,
   off_count: 0,

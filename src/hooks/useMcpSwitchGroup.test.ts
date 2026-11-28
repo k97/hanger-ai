@@ -20,7 +20,7 @@ const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_key: engine_id.replace(/-/g, "_"),
   engine_name,
   applies: null,
-  switches_by_name: false,
+  switches_by_name: false, can_add_servers: false,
   items: [],
   on_count: 0,
   off_count: 0,

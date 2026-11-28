@@ -121,6 +121,8 @@ interface FlyoutProps {
   keptServer?: KeptOffServer | null;
   /** A switch's reply context, for App's one copy to take. */
   onEngineContext?: (ctx: EngineContext) => void;
+  /** "Copy to…" on a registration row: App opens the add form on that entry. */
+  onCopyServer?: (from: { key: string; name: string }) => void;
   /** "Show it" on a kept server some config file still declares: opens that
    *  declared server's own inspector. Absent when App found no such server
    *  in the inventory; the line then stands alone. */
@@ -280,6 +282,7 @@ export default function Flyout({
   onOpenEngine,
   keptServer = null,
   onEngineContext,
+  onCopyServer,
   onShowDeclared,
   onSkillKept,
   keptSkill = null,
@@ -796,6 +799,21 @@ export default function Flyout({
     if (next) onEngineContext?.(next);
   };
 
+  /* Remove sends the engine's own key for that registration; the reply's
+     context replaces that engine's in App's copy, as a switch's does. Copy
+     hands App the key to read the entry from. */
+  const removeRegistration = async (registrationKey: string) => {
+    const sw = registrationSwitches[registrationKey];
+    if (!sw || !switcher) return;
+    const next = await switcher.removeServer({
+      engineId: sw.engineId,
+      engineName: sw.engineName,
+      key: sw.item.key,
+      serverName: sw.item.name,
+    });
+    if (next) onEngineContext?.(next);
+  };
+
 
   /* The switch in the header that covers every engine
      (docs/plans/2026-11-25-decisions-round-5.md): every item of the server's
@@ -1087,6 +1105,17 @@ export default function Flyout({
           onOpenConfig={onOpenConfig}
           switches={registrationSwitches}
           onSwitch={(key) => void switchRegistration(key)}
+          entryActions={
+            switcher && onCopyServer
+              ? {
+                  onCopy: (key) => {
+                    const sw = registrationSwitches[key];
+                    if (sw) onCopyServer({ key: sw.item.key, name: sw.item.name });
+                  },
+                  onRemove: (key) => void removeRegistration(key),
+                }
+              : undefined
+          }
           linkedEngines={linkedEngines}
           onOpenEngine={onOpenEngine}
         />

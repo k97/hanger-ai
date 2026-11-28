@@ -141,6 +141,33 @@ export function addFailureLine(code: string, n: Names): string {
     : failureLine(code, n);
 }
 
+/**
+ * The notice after an add, a copy or a remove, and after its Undo
+ * (docs/plans/2026-11-28-naming-round.md, "P3"). An Undo of an add or a copy
+ * removes the server; an Undo of a remove puts it back.
+ */
+export function entryLine(kind: "added" | "copied" | "removed" | "undo_added" | "undo_removed", n: Names): string {
+  switch (kind) {
+    case "added":
+      return `${n.server} is added to ${n.engine}.`;
+    case "copied":
+      return `${n.server} is copied to ${n.engine}.`;
+    case "removed":
+    case "undo_added":
+      return `${n.server} is removed from ${n.engine}.`;
+    case "undo_removed":
+      return `${n.server} is back in ${n.engine}.`;
+  }
+}
+
+export function removeConfirmLine(n: Names): string {
+  return `Remove ${n.server} from ${n.engine}? Hanger keeps a copy first, so Undo can put it back.`;
+}
+
+export function copyPreviewLine(n: Names): string {
+  return `Copies ${n.server}'s command, arguments and URL to ${n.engine}.`;
+}
+
 const REGISTRY_REFUSAL_LINES: Record<RegistryRefusalCode, string> = {
   not_active: "The Registry marks this version as deprecated or deleted.",
   not_exact_version:

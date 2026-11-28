@@ -85,6 +85,7 @@ const context = (engine_id: string, engine_name: string, items: ContextItem[], s
   engine_name,
   applies: null,
   switches_by_name,
+  can_add_servers: false,
   items,
   on_count: 0,
   off_count: 0,

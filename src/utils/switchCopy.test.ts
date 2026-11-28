@@ -281,7 +281,7 @@ describe("an engine whose servers all run on the vendor's servers", () => {
     engine_key: "claude_ai",
     engine_name: "Engine A",
     applies: null,
-    switches_by_name: false,
+    switches_by_name: false, can_add_servers: false,
     items,
     on_count: 2,
     off_count: 0,

@@ -38,6 +38,7 @@ const ctx = (engine_id: string, engine_name: string, items: ContextItem[], switc
   engine_name,
   applies: null,
   switches_by_name,
+  can_add_servers: false,
   items,
   on_count: 0,
   off_count: 0,
