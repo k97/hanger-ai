@@ -45,6 +45,7 @@ import EmptyState from "./EmptyState";
 import { annotationStateCounts, linkStateCounts, matchesStateFilter, StateFilter } from "../utils/linkStateCounts";
 import { categoryNoun, joinNames, joinNamesTruncated } from "../utils/prose";
 import type { EngineContext, EngineListEntry, KeptOff } from "../types/engineContext";
+import type { SkillBudget } from "../types/skillBudget";
 import type { EngineReachInfo, TileSwitch } from "./EngineReachTiles";
 import { busyKeyOf, type McpSwitch } from "../hooks/useMcpSwitch";
 import { switchRequestFor, tileTarget, type SwitchTarget } from "../utils/switchTargets";
@@ -181,6 +182,8 @@ interface ProfilePaneProps {
    *  replies land: every tile stays display only. The picked engine's is
    *  what its MCP rows are filtered by. */
   engineContexts?: EngineContext[] | null;
+  /** `get_skill_budgets`, for the overview card's Skills row. */
+  skillBudgets?: SkillBudget[];
   /** App's one switch state (`useMcpSwitch`). */
   switcher?: McpSwitch;
   /** A tile switch's reply context, for App to take in place of its copy. */
@@ -476,6 +479,7 @@ export default function ProfilePane({
   selectedEngine = null,
   onSelectEngine,
   engineContexts = null,
+  skillBudgets,
   switcher,
   onEngineContext,
   overviewSlots,
@@ -1326,6 +1330,7 @@ export default function ProfilePane({
       storeTotal={globalAssetsTotal}
       linkLegend={{ counts: legendCounts, active: stateFilter, onFilter: (f) => onStateFilterChange?.(f) }}
       engineFigures={engineFigures ?? null}
+      skillBudgets={skillBudgets}
       review={(mcpMode ? mcpReview : assetReview) ?? null}
       scan={{ scannedAt: scannedAt ? scannedAt.getTime() : null, scanning: loading, onRescan: () => onRescan?.() }}
     />

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import GelMeter from "./GelMeter";
 import BrandIcon from "./BrandIcon";
 import FindingPopover from "./FindingPopover";
@@ -7,6 +7,7 @@ import { useScanStampText } from "./ScanStamp";
 import { ExclamationTriangleIcon, RotateCcwIcon } from "./icons";
 import { miniBtnClass } from "./miniButton";
 import type { EngineContext } from "../types/engineContext";
+import type { SkillBudget } from "../types/skillBudget";
 import type { StateCounts, StateFilter } from "../utils/linkStateCounts";
 import { engineBandFigures, engineStripHeadline, measuredBudget, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
 import {
@@ -17,6 +18,9 @@ import {
   STORE_HEAD,
   engineRowValue,
   rankEngines,
+  skillsFigure,
+  SKILLS_FIGURE_TITLE,
+  SKILLS_OVER_CAP_NOTE,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
 
@@ -91,6 +95,8 @@ export interface OverviewCardProps {
   /** The chosen engine's kinds and Measure all, as the strip's engine mode
    *  takes them; `null` with All engines. */
   engineFigures: EngineStripFigures | null;
+  /** `get_skill_budgets`; one engine has an entry today. */
+  skillBudgets?: SkillBudget[];
   review: StripReview | null;
   /** `scannedAt` in epoch ms, `null` before the first scan. */
   scan: { scannedAt: number | null; scanning: boolean; onRescan: () => void };
@@ -172,6 +178,7 @@ export default function OverviewCard({
   pending = false,
   linkLegend,
   engineFigures,
+  skillBudgets,
   review,
   scan,
 }: OverviewCardProps) {
@@ -268,6 +275,7 @@ export default function OverviewCard({
           headId={secondHeadId}
           ctx={chosen}
           figures={engineFigures}
+          skillBudget={skillBudgets?.find((b) => b.engine_id === chosen.engine_id)}
           measureCaptionId={measureCaptionId}
           divided={hasEngines}
         />
@@ -330,12 +338,14 @@ function EngineSection({
   headId,
   ctx,
   figures,
+  skillBudget,
   measureCaptionId,
   divided,
 }: {
   headId: string;
   ctx: EngineContext;
   figures: EngineStripFigures;
+  skillBudget?: SkillBudget;
   measureCaptionId: string;
   divided: boolean;
 }) {
@@ -372,24 +382,41 @@ function EngineSection({
         )}
       </div>
       <div data-testid="overview-kinds">
-        {figures.segments.map((seg) => (
-          <button
-            key={seg.key}
-            type="button"
-            data-kind={seg.key}
-            aria-pressed={seg.pressed}
-            onClick={seg.onSelect}
-            className={`${KIND_ROW} ${seg.pressed ? "bg-tint" : "hover:bg-plane-2"}`}
-          >
-            <span data-cell="name" className={`truncate ${seg.pressed ? "text-ink-1 font-medium" : "text-ink-2"}`}>
-              {seg.label}
-            </span>
-            <KindBar label={`${seg.label}: ${seg.value}`} value={seg.measured ? tokens : null} />
-            <span data-cell="value" className={`${VALUE} ${seg.measured ? "text-ink-2" : "text-ink-3"}`}>
-              {seg.value}
-            </span>
-          </button>
-        ))}
+        {figures.segments.map((seg) => {
+          // The Skills value cell only, for an engine with a budget; its bar stays unmeasured.
+          const skills = seg.key === "Skills" ? skillsFigure(skillBudget) : null;
+          const value = skills?.measured ? skills.value : seg.value;
+          const measured = skills?.measured ? true : seg.measured;
+          return (
+            <Fragment key={seg.key}>
+              <button
+                type="button"
+                data-kind={seg.key}
+                aria-pressed={seg.pressed}
+                onClick={seg.onSelect}
+                className={`${KIND_ROW} ${seg.pressed ? "bg-tint" : "hover:bg-plane-2"}`}
+              >
+                <span data-cell="name" className={`truncate ${seg.pressed ? "text-ink-1 font-medium" : "text-ink-2"}`}>
+                  {seg.label}
+                </span>
+                <KindBar label={`${seg.label}: ${value}`} value={seg.key === "Skills" ? null : seg.measured ? tokens : null} />
+                <span
+                  data-cell="value"
+                  title={skills?.measured ? SKILLS_FIGURE_TITLE : undefined}
+                  className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}
+                >
+                  {value}
+                </span>
+              </button>
+              {skills?.overCap && (
+                <p className="flex items-start gap-2 px-2.5 py-1 text-small text-ink-3">
+                  <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-pill bg-state-warning" />
+                  {SKILLS_OVER_CAP_NOTE}
+                </p>
+              )}
+            </Fragment>
+          );
+        })}
       </div>
     </section>
   );

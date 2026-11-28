@@ -96,6 +96,7 @@ import { unaccountedProcesses, type ProcessMatch } from "./utils/mcpServerView";
 import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
 import type { EngineContext, KeptOff } from "./types/engineContext";
+import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
 import { paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, switchRequestFor, switchableNamed } from "./utils/switchTargets";
@@ -838,6 +839,7 @@ export default function App() {
             await refreshKeptSkills();
             await refreshEngineContexts();
           })(),
+          refreshSkillBudgets(),
         ]);
 
         // If onboarding was incomplete, mark it complete now!
@@ -874,6 +876,7 @@ export default function App() {
     // starts. The scan re-reads it on completion; this early read is what lets
     // a docked card list its engines during the scan's initial stages.
     void refreshEngineContexts(true);
+    void refreshSkillBudgets();
     try {
       invoke<{ id: string; name: string }[]>("get_detected_engines")
         .then((engines) => setDetectedEngines(Array.isArray(engines) ? engines : []))
@@ -1081,6 +1084,17 @@ export default function App() {
       }
     } catch {
       // The contexts stay as they were.
+    }
+  };
+  // Claude Code's skill-listing figure for the overview card's Skills row,
+  // read alongside the contexts. A read that fails keeps what was there.
+  const [skillBudgets, setSkillBudgets] = useState<SkillBudget[]>([]);
+  const refreshSkillBudgets = async () => {
+    try {
+      const reply = await invoke<SkillBudget[]>("get_skill_budgets");
+      if (Array.isArray(reply)) setSkillBudgets(reply);
+    } catch {
+      // The budgets stay as they were.
     }
   };
   const recordContext = (ctx: EngineContext | null) => {
@@ -2289,6 +2303,7 @@ export default function App() {
                 />
               }
               engineContexts={listedContexts}
+              skillBudgets={skillBudgets}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
               engines={engineRows}
