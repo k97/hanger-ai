@@ -1156,7 +1156,7 @@ Reads folders and writes nothing.
 
 ## 56. get_agent_readiness
 
-Whether Hanger's agent can run now. It reads the `agent_engine` preference (unset until the person picks one, and there is no default), resolves that engine's CLI on the login shell's PATH, runs `--version` and the sign-in command (5 seconds each), and asks the login shell once whether `ANTHROPIC_API_KEY` is set. It reads no credential file and starts no run.
+Whether Hanger's agent can run now. It reads the `agent_engine` preference (unset until the person picks one, and there is no default), resolves that engine's CLI on the login shell's PATH, runs `--version` and the sign-in command (5 seconds each), and asks the login shell once whether `ANTHROPIC_API_KEY` is set. It reads no credential file and starts no run. `claude --version` and `claude auth status` run in the person's real home, with only `CLAUDE_CODE_CHILD_SESSION` cleared (a throwaway home would always read as signed out); Hanger itself reads no credential file.
 
 - **Command Name:** `get_agent_readiness`
 - **Arguments:** none.
@@ -1181,7 +1181,7 @@ Starts one headless Claude Code run that can read Hanger's sanitised view of the
   - `subject`: `{ kind: "machine" } | { kind: "engine", engine_id: string } | { kind: "asset", asset_id: string }`
   - `question`: `string` (1 to 2000 characters)
   - `onEvent`: `Channel<AgentEvent>`
-- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`, `not_installed`, `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_scanned_yet`, `store_unreadable`, `not_saved`.
+- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`, `not_installed`, `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`.
 
 ### AgentEvent Schema
 Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then one `finished { outcome, turns, cost_usd_estimate }`. `outcome` is tagged by `kind`: `answered`, `budget_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. No event carries model text, a key, a path or a config value.

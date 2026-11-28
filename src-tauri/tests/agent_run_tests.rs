@@ -91,7 +91,7 @@ fn bench(o: Opts) -> Bench {
     }
     fake_claude(&base.join("bin/claude"), &log, o.version, &o.body);
     let shell = base.join("fakeshell");
-    script(&shell, &format!("printf '__HANGER_KEY_START__%s__HANGER_KEY_END__' '{}'", o.shell_key.unwrap_or("")));
+    script(&shell, &format!("echo ran >> '{}/shell'\nprintf '__HANGER_KEY_START__%s__HANGER_KEY_END__' '{}'", log.display(), o.shell_key.unwrap_or("")));
     let cfg = RunConfig {
         places,
         app_exe: PathBuf::from("/Applications/Hanger AI.app/Contents/MacOS/tauri-app"),
@@ -347,13 +347,13 @@ async fn the_record_holds_hashes_not_text() {
 async fn filed_proposals_reach_the_sink_and_the_record() {
     // The id lands in `filed` two seconds before the stream prints anything, so
     // the watcher, not the end-of-run read, has to be what sends it.
-    let b = bench(Opts { body: format!("echo prop-1 >> \"$HOME/filed\"\nsleep 2\ncat '{ONE_TOOL}'"), ..Opts::default() });
+    let b = bench(Opts { body: format!("echo 0b1c2d3e-0000-4000-8000-0000000000a1 >> \"$HOME/filed\"\nsleep 2\ncat '{ONE_TOOL}'"), ..Opts::default() });
     let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    let filed = events.iter().position(|e| *e == AgentEvent::ProposalFiled { proposal_id: "prop-1".into() }).expect("no ProposalFiled");
+    let filed = events.iter().position(|e| *e == AgentEvent::ProposalFiled { proposal_id: "0b1c2d3e-0000-4000-8000-0000000000a1".into() }).expect("no ProposalFiled");
     let called = events.iter().position(|e| matches!(e, AgentEvent::ToolCalled { .. })).unwrap();
     assert!(filed < called, "the watcher did not run while the child ran: {events:?}");
     assert!(matches!(events.last(), Some(AgentEvent::Finished { .. })));
-    assert_eq!(record.proposal_ids, ["prop-1"]);
+    assert_eq!(record.proposal_ids, ["0b1c2d3e-0000-4000-8000-0000000000a1"]);
 }
 
 #[tokio::test]
@@ -429,7 +429,7 @@ async fn a_question_over_2000_characters_is_refused() {
 
 #[tokio::test]
 async fn run_files_are_0600_in_0700_folders() {
-    let b = bench(Opts { body: format!("echo prop-1 >> \"$HOME/filed\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
+    let b = bench(Opts { body: format!("echo 0b1c2d3e-0000-4000-8000-0000000000a1 >> \"$HOME/filed\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
     let (id, _, _) = go(&b, &Runs::default(), "q").await.unwrap();
     let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let dir = run_dir(&b, &id);
@@ -460,4 +460,38 @@ fn the_agent_code_never_reaches_telemetry() {
             assert!(!text.contains(needle), "{} reaches telemetry ({needle})", file.display());
         }
     }
+}
+
+#[tokio::test]
+async fn a_line_that_is_not_a_uuid_or_not_finished_is_never_emitted() {
+    let good = "0b1c2d3e-0000-4000-8000-0000000000a2";
+    let body = format!("printf 'not-a-uuid\\n../../etc\\n%s\\n%s' '{good}' '0b1c2d3e-0000-4000-8000-0000000000a3' >> \"$HOME/filed\"\ncat '{ONE_TOOL}'");
+    let b = bench(Opts { body, ..Opts::default() });
+    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    // Only the finished uuid line counts; the last line has no newline yet.
+    assert_eq!(record.proposal_ids, [good]);
+    let filed: Vec<_> = events.iter().filter(|e| matches!(e, AgentEvent::ProposalFiled { .. })).collect();
+    assert_eq!(filed, [&AgentEvent::ProposalFiled { proposal_id: good.into() }]);
+}
+
+#[tokio::test]
+async fn a_bad_subject_never_runs_the_key_shell() {
+    let b = bench(Opts::default());
+    let runs = Runs::default();
+    let prep = |s| prepare(&b.cfg, &runs, s, "q");
+    assert_eq!(prep(Subject::Engine { engine_id: "nobody".into() }).await.err().as_deref(), Some("unknown_engine"));
+    assert_eq!(prep(Subject::Asset { asset_id: "/no/such/asset".into() }).await.err().as_deref(), Some("not_found"));
+    assert!(!b.log.join("shell").exists(), "the key shell ran for a subject that was refused");
+    assert!(!runs.is_live(), "a refused start kept the slot");
+}
+
+#[tokio::test]
+async fn finished_goes_out_after_the_slot_is_free() {
+    let b = bench(Opts::default());
+    let runs = Runs::default();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let live_at_finished = Arc::new(Mutex::new(None));
+    let (seen, probe) = (live_at_finished.clone(), runs.clone());
+    prepared.run(move |e| if matches!(e, AgentEvent::Finished { .. }) { *seen.lock().unwrap() = Some(probe.is_live()) }).await;
+    assert_eq!(*live_at_finished.lock().unwrap(), Some(false), "Finished went out while the slot was held");
 }

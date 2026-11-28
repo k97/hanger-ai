@@ -85,7 +85,11 @@ pub fn scope_for(subject: &Subject, p: &ServerPlaces) -> Result<Scope, String> {
         }
         Subject::Asset { asset_id } => {
             scope.asset_ids.insert(asset_id.clone());
-            for a in annotations(p)?.into_iter().filter(|a| a.asset_path == *asset_id) {
+            let found: Vec<_> = annotations(p)?.into_iter().filter(|a| a.asset_path == *asset_id).collect();
+            if found.is_empty() {
+                return Err("not_found".into());
+            }
+            for a in found {
                 let hosts = a.reach.iter().filter(|e| e.reached).filter_map(|e| host_by_engine_key(&e.engine_key));
                 scope.engine_ids.extend(hosts.map(|h| h.id.to_string()));
             }
@@ -310,9 +314,10 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
     let run_id = uuid::Uuid::new_v4().to_string();
     let cancel = CancelToken::new();
     let slot = runs.claim(&run_id, &cancel).ok_or("busy")?;
+    // Before the key shell: a subject that cannot run must not start one.
+    let scope = scope_for(&subject, &cfg.places)?;
     let (key_source, auth) = spawn_auth(&cfg.shell, COMMAND_TIMEOUT).await;
     let auth = auth.ok_or("no_key")?;
-    let scope = scope_for(&subject, &cfg.places)?;
 
     let dir = cfg.places.agent_runs.join(&run_id);
     let built = (|| -> std::io::Result<(Vec<String>, Vec<(String, String)>, RunRecord)> {
@@ -365,8 +370,12 @@ fn forward(record: &mut RunRecord, sink: &mut impl FnMut(AgentEvent), ev: AgentE
 
 /// Ids the agent-mode server appended since last read, each sent once.
 fn emit_filed(filed: &Path, sent: &mut Vec<String>, record: &mut RunRecord, sink: &mut impl FnMut(AgentEvent)) {
-    for id in fs::read_to_string(filed).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()) {
-        if !sent.iter().any(|s| s == id) {
+    let text = fs::read_to_string(filed).unwrap_or_default();
+    // A last line with no newline may be half written; only finished lines count.
+    let whole = text.rsplit_once('\n').map_or("", |(done, _)| done);
+    for id in whole.lines().map(str::trim) {
+        // The ids go to the webview and the record, so only a proposal id's shape passes.
+        if uuid::Uuid::parse_str(id).is_ok() && !sent.iter().any(|s| s == id) {
             sent.push(id.to_string());
             record.proposal_ids.push(id.to_string());
             sink(AgentEvent::ProposalFiled { proposal_id: id.to_string() });
@@ -445,6 +454,8 @@ impl Prepared {
         record.cost_usd_estimate = cost;
         // The audit copy is best effort once the run is over: the answer has been given.
         let _ = save_record(&dir, &record);
+        // The slot goes first, so a client that starts the next run on `Finished` is never `busy`.
+        drop(_slot);
         sink(AgentEvent::Finished { outcome, turns, cost_usd_estimate: cost });
         record
     }

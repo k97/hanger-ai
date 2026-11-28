@@ -824,14 +824,14 @@ fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
 }
 
 /// Where an agent run happens: Hanger's places, the login shell and its PATH.
-async fn agent_config(app: &AppHandle) -> agent::run::RunConfig {
-    agent::run::RunConfig {
+async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> {
+    Ok(agent::run::RunConfig {
         places: server_places(app),
-        app_exe: std::env::current_exe().unwrap_or_default(),
+        app_exe: std::env::current_exe().map_err(|_| "no_executable".to_string())?,
         shell: engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref()),
         path_env: engine_status::resolve::search_path().await,
         timeout: agent::run::RUN_TIMEOUT,
-    }
+    })
 }
 
 /// Whether Hanger's agent can run: the engine the person picked, whether it is
@@ -840,7 +840,7 @@ async fn agent_config(app: &AppHandle) -> agent::run::RunConfig {
 /// a moment.
 #[tauri::command]
 async fn get_agent_readiness(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::run::AgentReadiness, String> {
-    Ok(agent::run::readiness(&agent_config(&app).await, runs.inner()).await)
+    Ok(agent::run::readiness(&agent_config(&app).await?, runs.inner()).await)
 }
 
 /// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
@@ -852,7 +852,7 @@ async fn start_agent_run(
     question: String,
     on_event: tauri::ipc::Channel<agent::claude::AgentEvent>,
 ) -> Result<String, String> {
-    let prepared = agent::run::prepare(&agent_config(&app).await, runs.inner(), subject, &question).await?;
+    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question).await?;
     let run_id = prepared.run_id().to_string();
     tauri::async_runtime::spawn(async move {
         prepared.run(move |event| drop(on_event.send(event))).await;
