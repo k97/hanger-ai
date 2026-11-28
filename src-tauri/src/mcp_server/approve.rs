@@ -220,7 +220,8 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
                 .and_then(|server| switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default()).map_err(|f| f.code().to_string()));
             let (name, path, change) = match dry {
                 Ok(dry) => added("", engine_id, Ok(dry)),
-                Err(code) => (registry_name.clone(), String::new(), unavailable(&code)),
+                // The Registry's last segment: `propose_registry_add` took only its own shape.
+                Err(code) => (registry_name.rsplit('/').next().unwrap_or_default().to_string(), String::new(), unavailable(&code)),
             };
             (name, None, server_target(engine_id, &path), change)
         }
@@ -307,6 +308,19 @@ fn fetch_entry(p: &ServerPlaces, registry_name: &str, version: &str) -> Result<N
     })
     .join()
     .unwrap_or_else(|_| Err(unreachable()))
+}
+
+/// `forward` for an Undo's card. An add or remove is described from what was
+/// stored and where its file is, with no re-read of the source and no network.
+fn stored(p: &ServerPlaces, ask: &Ask) -> Said {
+    let (engine_id, name) = match ask {
+        Ask::Add { engine_id, from_key } => (engine_id, from_key.split_once(':').map_or("", |(_, name)| name)),
+        Ask::Remove { engine_id, key } => (engine_id, key.split_once(':').map_or("", |(_, name)| name)),
+        Ask::AddFromRegistry { engine_id, registry_name, .. } => (engine_id, registry_name.rsplit('/').next().unwrap_or_default()),
+        _ => return forward(p, ask),
+    };
+    let path = switch_ops::entry_path(&p.switch, engine_id).map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+    (name.to_string(), None, server_target(engine_id, &path), Change::Nothing)
 }
 
 fn profile_target(profile: &str, change_count: usize, skipped_count: usize) -> PreviewTarget {
@@ -508,7 +522,7 @@ fn undo_of(p: &ServerPlaces, of: &str, now_ms: i64) -> Said {
     if let Ask::ApplyProfile { profile, .. } = &undone.ask {
         return profile_undo(p, profile, &undone.status);
     }
-    let (mut name, to, mut target, _) = forward(p, &undone.ask);
+    let (mut name, to, mut target, _) = stored(p, &undone.ask);
     let to = to.map(|to| if to == ItemState::On { ItemState::Off } else { ItemState::On });
     let Status::Applied { receipt_id: Some(receipt), .. } = &undone.status else {
         return (name, to, target, not_undoable());
@@ -631,6 +645,10 @@ pub async fn decide(
             stopped_at = stopped;
             receipt
         }),
+        ask @ (Ask::Add { .. } | Ask::Remove { .. } | Ask::AddFromRegistry { .. }) => match shown_holds(p, &found).await {
+            Ok(()) => switch(p, cli, projects, ask).await,
+            Err(code) => Err(code),
+        },
         ask => switch(p, cli, projects, ask).await,
     };
     found.status = match &ran {
@@ -745,6 +763,35 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
 fn shown_differs(p: &ServerPlaces, found: &Proposal, profile: &str, everything_else_off: bool) -> bool {
     let shown = previews().iter().find(|(seen, _)| seen.id == found.id).map(|(_, built)| built.change.clone());
     shown.is_none_or(|shown| shown != profile_plan(p, profile, everything_else_off).2)
+}
+
+/// An add or remove is applied only as the person saw it. The change is worked
+/// out again now (an add's source re-read, the Registry asked again); one the
+/// engine's code would refuse is refused with its code, and one that differs
+/// from the cached preview, or has no cached preview, is `changed_since_read`.
+/// A preview that said `Unavailable` is never approved past.
+async fn shown_holds(p: &ServerPlaces, found: &Proposal) -> Result<(), String> {
+    let fresh = match &found.ask {
+        Ask::Add { engine_id, from_key } => {
+            added(from_key.split_once(':').map_or("", |(_, name)| name), engine_id, switch_ops::dry_copy(&p.switch, engine_id, from_key)).2
+        }
+        Ask::Remove { engine_id, key } => removal(p, engine_id, key).2,
+        Ask::AddFromRegistry { engine_id, registry_name, version } => match official_registry::entry(&p.registry_base, registry_name, version).await {
+            Ok(Ok(server)) => added("", engine_id, switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default())).2,
+            Ok(Err(refusal)) => unavailable(refusal.code()),
+            Err(error) => unavailable(error.code()),
+        },
+        _ => return Ok(()),
+    };
+    if let Change::Unavailable { code } = fresh {
+        return Err(code);
+    }
+    let shown = previews().iter().find(|(seen, _)| seen.id == found.id).map(|(_, built)| built.change.clone());
+    match shown {
+        Some(Change::Unavailable { code }) => Err(code),
+        Some(shown) if shown == fresh => Ok(()),
+        _ => Err(SwitchFailure::ChangedSinceRead.code().to_string()),
+    }
 }
 
 /// A profile load, as `lib.rs`'s `load_profile` runs it: the load's id, and

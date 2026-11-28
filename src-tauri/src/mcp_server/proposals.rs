@@ -258,6 +258,15 @@ pub fn propose_remove(
     file(p, Ask::Remove { engine_id: engine_id.to_string(), key: item.key }, asked_by, as_of_ms, now_ms)
 }
 
+/// The Registry's own spelling: reverse DNS and a path, like `io.github.x/y`.
+/// Anything else, a sentence or a URL included, is not a name.
+fn is_registry_name(name: &str) -> bool {
+    static SHAPE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$").expect("static pattern")
+    });
+    name.len() <= 200 && SHAPE.is_match(name)
+}
+
 /// The Registry's record is fetched at approval, not here: nothing in a filing touches the network.
 pub fn propose_registry_add(
     p: &ServerPlaces,
@@ -271,8 +280,9 @@ pub fn propose_registry_add(
     if !is_exact_version(version) {
         return Err(Refusal::NotExactVersion);
     }
-    if registry_name.is_empty() || registry_name.len() > 200 || registry_name.chars().any(char::is_control) {
-        return Err(Refusal::BadArgument);
+    // `bad_argument` reads as find_assets' argument line, so a bad name is not found.
+    if !is_registry_name(registry_name) {
+        return Err(Refusal::NotFound);
     }
     writes_entries(engine_id)?;
     let ask = Ask::AddFromRegistry { engine_id: engine_id.to_string(), registry_name: registry_name.to_string(), version: version.to_string() };
