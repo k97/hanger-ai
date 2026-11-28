@@ -440,7 +440,7 @@ export const SAMPLE_SEARCH_HITS: SearchHit[] = [
 
 /** Recent changes, one row per shape `recent::list` sends: a file write that
  *  can be restored, a key write under a project (never restorable), a kept
- *  server, a kept skill, a row that can't be undone, a restore and a vendor CLI write. Sample
+ *  server, a kept skill, a row that can't be undone, a restore and a vendor CLI write that can be undone. Sample
  *  servers and paths; the count is a literal, as the backend's would be. */
 const SAMPLE_RECENT_AT = Date.now();
 export const SAMPLE_RECENT_CHANGES: RecentChanges = {
@@ -451,7 +451,7 @@ export const SAMPLE_RECENT_CHANGES: RecentChanges = {
     { id: "kept:sample-4", source: "kept_skill", at_ms: SAMPLE_RECENT_AT - 2 * 3_600_000, engine_id: null, engine_name: null, name: "sample-kept-skill", direction: "off", via: "switch", path: "", project: null, undoable: true, restorable: false },
     { id: "file:sample-5", source: "file", at_ms: SAMPLE_RECENT_AT - 3 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "off", via: "switch", path: "~/.codex/config.toml", project: null, undoable: false, restorable: true },
     { id: "file:sample-6", source: "file", at_ms: SAMPLE_RECENT_AT - 5 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "unknown", via: "restore", path: "~/.codex/config.toml", project: null, undoable: true, restorable: true },
-    { id: "cmd:sample-7", source: "vendor_cli", at_ms: SAMPLE_RECENT_AT - 6 * 3_600_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-command-server", direction: "unknown", via: "switch", path: "", project: null, undoable: false, restorable: false },
+    { id: "cmd:sample-7", source: "vendor_cli", at_ms: SAMPLE_RECENT_AT - 6 * 3_600_000, engine_id: "claude-code", engine_name: "Claude Code", name: "sample-command-server", direction: "unknown", via: "switch", path: "", project: null, undoable: true, restorable: false },
   ],
   count: 7,
 };

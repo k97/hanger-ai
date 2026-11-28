@@ -7,7 +7,8 @@ import type { RecentChange, RecentChanges, RecentReply } from "../types/recentCh
  *
  * Undo goes to whichever command holds the row's receipt: a file or key
  * write's `file:` id to `undo_recent_change`, a kept server's to
- * `undo_mcp_switch`, a kept skill's to `undo_skill_switch`. Restore is
+ * `undo_mcp_switch`, a kept skill's to `undo_skill_switch`, a vendor CLI write's `cmd:` id to
+ * `undo_vendor_change`. Restore is
  * `restore_backup`, for a file write only. A write rejects with the
  * backend's failure code, after the list is read again; a write that lands
  * calls `onChanged`, the callback `useMcpSwitch` takes, so the contexts and
@@ -48,6 +49,9 @@ export function useRecentChanges({
     write(async () => {
       if (c.source === "kept_server") {
         await invoke("undo_mcp_switch", { engineId: c.engine_id, receiptId: c.id });
+        await refresh();
+      } else if (c.source === "vendor_cli") {
+        await invoke("undo_vendor_change", { receiptId: c.id });
         await refresh();
       } else if (c.source === "kept_skill") {
         await invoke("undo_skill_switch", { receiptId: c.id });

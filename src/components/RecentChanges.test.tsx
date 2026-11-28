@@ -196,7 +196,7 @@ describe("Recent changes", () => {
     expect(calls("restore_backup")).toEqual([]);
   });
 
-  it("a_vendor_row_offers_no_undo_yet", async () => {
+  it("a_vendor_row_that_cannot_be_undone_offers_no_undo", async () => {
     list = { changes: [VENDOR_ROW], count: 1 };
     render(<RecentChangesSheet />);
     const line = await screen.findByText("Changed github with Claude Code's own command");
@@ -206,6 +206,19 @@ describe("Recent changes", () => {
     expect(within(row).queryByRole("button", { name: "Restore" })).toBeNull();
     fireEvent.click(undo);
     expect(invoke.mock.calls.filter(([c]) => c !== "get_recent_changes")).toEqual([]);
+  });
+
+  it("a_vendor_row_undoes_through_undo_vendor_change", async () => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const onChanged = vi.fn();
+    render(<RecentChangesSheet onChanged={onChanged} />);
+    const line = await screen.findByText("Changed github with Claude Code's own command");
+    const row = line.closest("li") as HTMLElement;
+    expect(within(row).queryByRole("button", { name: "Restore" })).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(calls("undo_vendor_change")).toEqual([{ receiptId: VENDOR_ROW.id }]);
+    expect(calls("undo_recent_change")).toEqual([]);
   });
 
   it("a_vendor_row_without_an_engine_names_a_vendor", async () => {

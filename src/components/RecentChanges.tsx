@@ -98,7 +98,11 @@ function Row({
     run(
       () => onUndo(change),
       (code) =>
-        change.source === "kept_skill" ? skillFailureLine(code, names.server) : failureLine(code, names)
+        change.source === "kept_skill"
+          ? skillFailureLine(code, names.server)
+          : // undo_vendor_change's codes are VendorFailure's, not SwitchFailure's: three share a name
+            // with a switch line that says something else, so a vendor row gets the generic line.
+            failureLine(change.source === "vendor_cli" ? "" : code, names)
     );
   const restore = () => {
     setWarning(false);

@@ -1141,7 +1141,9 @@ switch's own lines with the full stop dropped, the project after it in ink-2)
 over a caption of `timeAgo` and the path, and a `miniSetClass` set of Undo
 and, for file and key writes, Restore (a key write's is unavailable and its
 tooltip says why). A vendor CLI write (`cmd:` id, `source: "vendor_cli"`) has no
-Restore and an unavailable Undo until `undo_vendor_change` lands; its line is
+Restore, and Undo only when the backend sends `undoable: true` (`vendor_cli::can_undo`:
+a skill-switch receipt with its reverse; Claude and `gh` receipts stay unavailable
+until 5c), which calls `undo_vendor_change`; its line is
 `vendorLine`, "Changed {name} with {engine}'s own command" ("a vendor's" with no
 engine), signed in the naming round's P4 addendum. Restore opens an inline warning on a `bg-plane` ground
 (`restoreWarningLine`, "Restore this copy" filled, "Cancel" outlined) and
