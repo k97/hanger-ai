@@ -1163,3 +1163,15 @@ reviewed.
 **Done when:** the headline is a backend-summed figure including the skills
 estimate, an engine with no skills figure keeps its MCP-only headline, and a
 screenshot shows both.
+
+## T36 — A skill Hanger is keeping offers Install, which is then refused
+
+Found 2026-11-28 by P5's screenshot retakes (`k-9-03a-reinstall-refused.png`).
+After an install's Undo, Hanger keeps the skill switched off. Searching for it
+again offers Install in the inspector, and Install is refused: "A skill called
+brand-guidelines is already in the global store, or Hanger is keeping one
+that's switched off." The refusal is honest, but the button shouldn't be
+offered. The way back is to switch the kept copy on.
+
+**Done when:** a search hit whose name Hanger is keeping offers to switch the
+kept copy back on instead of Install, pinned by a test, with a screenshot.
