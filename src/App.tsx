@@ -2722,6 +2722,7 @@ export default function App() {
                       hit={selectedGhHit}
                       preview={ghSkills.preview}
                       installing={ghSkills.busy}
+                      installed={ghSkills.installedNames.has(selectedGhHit.name)}
                       onInstall={() => void ghSkills.install(selectedGhHit.repo, selectedGhHit.name)}
                     />
                   )

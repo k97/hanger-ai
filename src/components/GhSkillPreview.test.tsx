@@ -51,4 +51,16 @@ describe("GhSkillPreview", () => {
     await waitFor(() => expect(screen.getByTestId("gh-preview-failure")).toBeTruthy());
     expect(screen.getByTestId("gh-preview-failure").textContent).not.toMatch(/raw|Users|Error/);
   });
+
+  it("an installed hit says so in place of Install", () => {
+    render(<GhSkillPreview hit={PDF_HIT} preview={vi.fn(async () => TEXT)} onInstall={vi.fn()} installing={false} installed />);
+    expect(screen.getByText("pdf is installed in the global store.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  });
+
+  it("a hit not installed still offers Install", () => {
+    render(<GhSkillPreview hit={PDF_HIT} preview={vi.fn(async () => TEXT)} onInstall={vi.fn()} installing={false} installed={false} />);
+    expect(screen.getByRole("button", { name: "Install" })).toBeTruthy();
+    expect(screen.queryByText(/is installed in the global store/)).toBeNull();
+  });
 });

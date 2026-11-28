@@ -38,6 +38,7 @@ export function ghFailureLine(code: unknown, name = ""): string {
   return FAILURE_LINES[known ? (code as VendorFailureCode) : "cli_refused"](name);
 }
 
+export const ghInstalledInStoreLine = (name: string) => `${name} is installed in the global store.`;
 export const ghInstalledLine = (name: string) => `Installed ${name} in the global store.`;
 export const ghInstalledReadOnlyLine = (name: string) =>
   `Installed ${name}, but Hanger can't switch it, so this can't be undone here.`;

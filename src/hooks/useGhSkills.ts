@@ -40,6 +40,8 @@ export interface GhSkillsApi {
   skills: GhSkill[];
   /** The backend's `count`, never the length of `skills`. */
   count: number;
+  /** Names in the store: listed with a switch, or installed this session. */
+  installedNames: ReadonlySet<string>;
   /** The ruled line for a `get_gh_skills` that errs; `null` otherwise. */
   failure: string | null;
   notice: SwitchNoticeState | null;
@@ -65,6 +67,8 @@ export function useGhSkills({
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<SwitchNoticeState | null>(null);
   const [busy, setBusy] = useState(false);
+  // Installed this session; the list catches up on the rescan.
+  const [justInstalled, setJustInstalled] = useState<readonly string[]>([]);
   const busyRef = useRef(false);
   // The last install, so its Undo can name the skill.
   const lastRef = useRef<string | null>(null);
@@ -112,6 +116,7 @@ export function useGhSkills({
         async () => {
           const reply = await invoke<GhInstalled>("install_gh_skill", { repo, skill });
           lastRef.current = reply.name;
+          setJustInstalled((names) => [...names, reply.name]);
           const undoable = reply.read_only === null && reply.receipt_id !== null;
           setNotice({
             kind: "done",
@@ -196,6 +201,10 @@ export function useGhSkills({
     status: listing?.status ?? null,
     skills: listing?.skills ?? [],
     count: listing?.count ?? 0,
+    installedNames: new Set([
+      ...(listing?.skills ?? []).filter((s) => s.switch !== null).map((s) => s.name),
+      ...justInstalled,
+    ]),
     failure,
     notice,
     busy,

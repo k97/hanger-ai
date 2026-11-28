@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { miniBtnFillClass } from "./miniButton";
 import { captionClass, rowMonoClass, sectionHeadClass } from "./typeRoles";
-import { GH_PREVIEW_WARNING, ghFailureLine } from "../utils/ghSkillCopy";
+import { GH_PREVIEW_WARNING, ghFailureLine, ghInstalledInStoreLine } from "../utils/ghSkillCopy";
 import type { GhSearchHit } from "../types/vendorCli";
 
 /**
@@ -14,12 +14,15 @@ export default function GhSkillPreview({
   preview,
   onInstall,
   installing,
+  installed = false,
 }: {
   hit: GhSearchHit;
   preview: (repo: string, skill: string) => Promise<string>;
   onInstall: () => void;
   /** An install, or another gh write, is running. */
   installing: boolean;
+  /** The hit's folder is already in the global store. */
+  installed?: boolean;
 }) {
   const [answer, setAnswer] = useState<{ text: string } | { failure: string } | null>(null);
 
@@ -39,14 +42,18 @@ export default function GhSkillPreview({
     <div className="flex-1 min-h-0 overflow-y-auto p-[18px] flex flex-col gap-3 font-sans">
       <div className="flex items-center justify-between gap-3">
         <h3 className={`min-w-0 truncate ${sectionHeadClass}`}>{`${hit.name} from ${hit.repo}`}</h3>
-        <button
-          type="button"
-          onClick={onInstall}
-          disabled={installing}
-          className={`${miniBtnFillClass} shrink-0 disabled:opacity-50 disabled:cursor-default`}
-        >
-          Install
-        </button>
+        {installed ? (
+          <span className={`${captionClass} shrink-0`}>{ghInstalledInStoreLine(hit.name)}</span>
+        ) : (
+          <button
+            type="button"
+            onClick={onInstall}
+            disabled={installing}
+            className={`${miniBtnFillClass} shrink-0 disabled:opacity-50 disabled:cursor-default`}
+          >
+            Install
+          </button>
+        )}
       </div>
       <p className={captionClass}>{GH_PREVIEW_WARNING}</p>
       {answer && "failure" in answer && (

@@ -173,4 +173,26 @@ describe("useGhSkills", () => {
       line: "h1-sample is pinned to one version, so gh won't update it.",
     });
   });
+
+  describe("installedNames", () => {
+    it("lists a skill whose folder is in the store, and not one with switch null", async () => {
+      const kept = { ...LOCAL_SKILL, name: "gone", switch: null };
+      backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL, kept]) } });
+      const { result } = mount();
+      await waitFor(() => expect(result.current.status).toBe("ready"));
+      expect(result.current.installedNames.has("h1-sample")).toBe(true);
+      expect(result.current.installedNames.has("gone")).toBe(false);
+    });
+
+    it("names a skill right after install, before the list refreshes", async () => {
+      backend({ get_gh_skills: { ok: skillsOf([]) }, install_gh_skill: { ok: INSTALLED } });
+      const { result } = mount();
+      await waitFor(() => expect(result.current.status).toBe("ready"));
+      expect(result.current.installedNames.has("pdf")).toBe(false);
+      await act(async () => {
+        await result.current.install("SpaceZephyr/myskill", "pdf");
+      });
+      expect(result.current.installedNames.has("pdf")).toBe(true);
+    });
+  });
 });
