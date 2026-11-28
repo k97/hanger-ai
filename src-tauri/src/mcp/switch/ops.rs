@@ -1560,6 +1560,16 @@ pub fn entry_fill_for_key(places: &SwitchPlaces, from_key: &str) -> Result<Entry
     Ok(EntryFill { server, literal_keys })
 }
 
+/// Env values belong on a command server and header values on a URL one; the form may have switched
+/// kinds since the source was read, and `entry::check` has only the references to go on.
+fn literals_fit(server: &NewServer, literals: &Literals) -> Result<(), SwitchFailure> {
+    let url = matches!(server.launch, Launch::Url { .. });
+    if (url && !literals.env.is_empty()) || (!url && !literals.headers.is_empty()) {
+        return Err(SwitchFailure::LaunchMismatch);
+    }
+    Ok(())
+}
+
 /// The source's literals, written into the engine's own spelling of the
 /// rendered entry. Env goes in `env`; headers in `http_headers` for Codex and
 /// `headers` for the rest.
@@ -1573,7 +1583,8 @@ fn merge_literals(host_id: &str, entry: &mut serde_json::Value, literals: &Liter
         let map = object.entry(map_key).or_insert_with(|| serde_json::json!({}));
         if let Some(map) = map.as_object_mut() {
             for (key, value) in pairs {
-                map.insert(key.clone(), serde_json::json!(value));
+                // A reference the form holds under the same key wins over the source's literal.
+                map.entry(key.clone()).or_insert_with(|| serde_json::json!(value));
             }
         }
     }
@@ -1738,6 +1749,7 @@ where
     P: FnMut(&str) -> Option<Measured>,
 {
     entry::check(&server)?;
+    literals_fit(&server, &literals)?;
     let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
     let mut rendered = entry::render(engine_id, &server)?;
     if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
@@ -1963,6 +1975,7 @@ pub struct DryAdd {
 #[doc(hidden)]
 pub fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server: &NewServer, literals: &Literals) -> Result<DryAdd, SwitchFailure> {
     entry::check(server)?;
+    literals_fit(server, literals)?;
     let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
     let mut rendered = entry::render(engine_id, server)?;
     if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {

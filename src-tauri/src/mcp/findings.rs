@@ -144,13 +144,19 @@ pub enum LaunchRefusal {
     UrlQuery,
     /// A user name or password in the URL.
     UrlCredentials,
+    /// A URL that does not parse, so neither check can read it.
+    UrlUnreadable,
 }
 
 /// The one test a launch passes before Hanger writes or copies it: the detector finds nothing in
 /// its arguments or URL, `redact_launch` would change none of it, and the URL is its own sanitised form.
 /// The scan keeps the detector alone (a `?region=` is not a finding there).
 pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Option<LaunchRefusal> {
-    let parsed = url.and_then(|u| reqwest::Url::parse(u).ok());
+    let parsed = match url.map(reqwest::Url::parse) {
+        Some(Err(_)) => return Some(LaunchRefusal::UrlUnreadable),
+        Some(Ok(u)) => Some(u),
+        None => None,
+    };
     if parsed.is_some_and(|u| !u.username().is_empty() || u.password().is_some()) {
         return Some(LaunchRefusal::UrlCredentials);
     }

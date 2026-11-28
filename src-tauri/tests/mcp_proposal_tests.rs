@@ -1593,10 +1593,14 @@ fi
             assert!(!text.contains(&token), "{text}");
             // A copy's literal value reaches the entry's `env` as `merge_literals` writes it; the
             // preview must swap it for its key. This is the input that makes the absence real.
-            let literal = Literals { env: vec![("WEATHER_API_KEY".into(), token.clone())], headers: vec![] };
+            let literal = Literals { env: vec![("WEATHER_REGION".into(), token.clone())], headers: vec![] };
             let text = after(&literal);
-            assert!(text.contains(r#""WEATHER_API_KEY": "WEATHER_API_KEY""#), "{text}");
+            assert!(text.contains(r#""WEATHER_REGION": "WEATHER_REGION""#), "{text}");
             assert!(!text.contains(&token), "{text}");
+            // A literal under the form's own reference key never replaces the reference.
+            let collide = Literals { env: vec![("WEATHER_API_KEY".into(), token.clone())], headers: vec![] };
+            let text = after(&collide);
+            assert!(text.contains(r#""WEATHER_API_KEY": "${WEATHER_API_KEY}""#) && !text.contains(&token), "{text}");
         }
 
         #[test]

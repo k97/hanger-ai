@@ -5708,6 +5708,47 @@ mod entry_writes {
     }
 
     #[tokio::test]
+    async fn add_copying_never_merges_a_value_the_forms_server_cannot_hold() {
+        let source = r#"{"mcpServers": {"github": {"command": "gh-mcp", "env": {"LOG_LEVEL": "debug", "REF": "${REF}"}}}}"#;
+        let m = machine(&[(".claude.json", source)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "github");
+        // Command to URL: the form drops the env refs, so `check` passes; env literals must not land on a URL entry.
+        let result = ops::add_copying_with(&[CODEX_ROW, GEMINI_ROW], &m.places(), &no_cli(), "codex", None, url_server("https://x.example/mcp"), Some(&from), |_| None).await;
+        assert_eq!(failure(result), SwitchFailure::LaunchMismatch);
+        assert!(!m.home().join(".codex/config.toml").exists());
+        // The reverse: header literals on a command entry.
+        let src = r#"{"mcpServers": {"remote": {"url": "https://x.example/mcp", "headers": {"X-Region": "eu"}}}}"#;
+        let m = machine(&[(".claude.json", src)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "remote");
+        let result = ops::add_copying_with(&[GEMINI_ROW], &m.places(), &no_cli(), "gemini", None, plain(), Some(&from), |_| None).await;
+        assert_eq!(failure(result), SwitchFailure::LaunchMismatch);
+        assert!(!m.home().join(".gemini/settings.json").exists());
+    }
+
+    #[tokio::test]
+    async fn a_colliding_key_keeps_the_forms_reference() {
+        let source = r#"{"mcpServers": {"github": {"command": "gh-mcp", "env": {"LOG_LEVEL": "debug"}}}}"#;
+        let m = machine(&[(".claude.json", source)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "github");
+        let server = weather(vec![EnvRef { key: "LOG_LEVEL".into(), var: "MY_LEVEL".into() }], &["serve"]);
+        ops::add_copying_with(&[GEMINI_ROW], &m.places(), &no_cli(), "gemini", None, server, Some(&from), |_| None).await.unwrap();
+        let text = read(&m.home().join(".gemini/settings.json"));
+        assert!(text.contains("${MY_LEVEL}") && !text.contains("debug"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn an_unparseable_url_is_refused_on_add_and_preview() {
+        let m = machine(&[(".codex/config.toml", "model = \"x\"\n")]);
+        let url = format!("x.example/mcp?token=ghp_{}", "a".repeat(36));
+        let server = url_server(&url);
+        assert_eq!(ops::dry_add(&[CODEX_ROW], &m.places(), "codex", &server, &Default::default()).err(), Some(SwitchFailure::LaunchMismatch));
+        assert_eq!(failure(add(&[CODEX_ROW], &m, "codex", server).await), SwitchFailure::LaunchMismatch);
+    }
+
+    #[tokio::test]
     async fn add_copying_refuses_a_secret_literal_and_writes_nothing() {
         let source = format!(r#"{{"mcpServers": {{"github": {{"command": "gh-mcp", "env": {{"GH_TOKEN": "{}"}}}}}}}}"#, a_token());
         let m = machine(&[(".claude.json", &source)]);

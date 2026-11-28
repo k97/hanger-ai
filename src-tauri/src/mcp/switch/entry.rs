@@ -235,6 +235,7 @@ pub fn refuse_launch(command: &str, args: &[String], url: Option<&str>) -> Resul
         Some(LaunchRefusal::Secret) => Err(EntryError::SecretInEntry),
         Some(LaunchRefusal::UrlQuery) => Err(EntryError::UrlHasQuery),
         Some(LaunchRefusal::UrlCredentials) => Err(EntryError::UrlHasCredentials),
+        Some(LaunchRefusal::UrlUnreadable) => Err(EntryError::LaunchMismatch),
     }
 }
 
@@ -259,10 +260,6 @@ fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
     };
     let command = opt_str(entry, "command")?;
     let url = opt_str(entry, "url")?;
-    if let Some(u) = url {
-        // The credential and query checks cannot read a URL that does not parse.
-        reqwest::Url::parse(u).map_err(|_| EntryError::LaunchMismatch)?;
-    }
     refuse_launch(command.unwrap_or(""), &args, url)?;
     let launch = match (command, url) {
         (Some(c), _) => Launch::Command { command: c.into(), args },
