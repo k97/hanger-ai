@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /** P3 Task 15b: the Add server action in Global › MCP servers' list head
  *  opens the inspector column on the Registry search and the add form, under
- *  a cap that reads "Add server". Every engine reads as refused while
- *  `ENTRY_WRITES` is empty (`can_add_servers: false`). */
+ *  a cap that reads "Add server". The test mocks every engine's
+ *  context as refused (`can_add_servers: false`). */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
 import App from "../App";
