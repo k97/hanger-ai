@@ -13,6 +13,7 @@ pub mod provenance;
 pub mod scanner;
 pub mod search;
 pub mod store_read;
+pub mod skill_budget;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
