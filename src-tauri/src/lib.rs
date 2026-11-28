@@ -881,6 +881,81 @@ async fn undo_mcp_switch(
     reply.map_err(|failure| failure.code().to_string())
 }
 
+/// Search the official MCP Registry. `Err` is a `RegistryError` code
+/// (`"registry_unreachable"`, `"registry_bad_status"`, `"registry_unparseable"`)
+/// and nothing else. The only network call these six commands make.
+#[tauri::command]
+async fn search_mcp_registry(
+    query: String,
+    cursor: Option<String>,
+) -> Result<mcp::official_registry::RegistrySearch, String> {
+    mcp::official_registry::search(mcp::official_registry::REGISTRY_BASE, &query, cursor.as_deref())
+        .await
+        .map_err(|error| error.code().to_string())
+}
+
+/// One exact Registry version as the add form's fill. `Err` is a
+/// `RegistryRefusal` code (`"not_exact_version"`, ...) or a `RegistryError` code.
+#[tauri::command]
+async fn get_mcp_registry_entry(
+    registry_name: String,
+    version: String,
+) -> Result<mcp::switch::entry::NewServer, String> {
+    match mcp::official_registry::entry(mcp::official_registry::REGISTRY_BASE, &registry_name, &version).await {
+        Ok(Ok(server)) => Ok(server),
+        Ok(Err(refusal)) => Err(refusal.code().to_string()),
+        Err(error) => Err(error.code().to_string()),
+    }
+}
+
+/// A server of this machine as the add form's fill: its launch and references,
+/// no value. `from_key` is a registration key. `Err` is a `SwitchFailure` code.
+#[tauri::command]
+fn get_mcp_server_entry(app: AppHandle, from_key: String) -> Result<mcp::switch::entry::NewServer, String> {
+    mcp::switch::ops::entry_for_key(&switch_places(&app), &from_key).map_err(|failure| failure.code().to_string())
+}
+
+/// What a filled-in form would raise in Needs review, before it is written.
+#[tauri::command]
+fn check_mcp_server_entry(server: mcp::switch::entry::NewServer) -> Vec<mcp::findings::ConfigFinding> {
+    mcp::switch::ops::check_entry(&server)
+}
+
+/// Declare a new server for one engine. `Err` is a `SwitchFailure` code.
+#[tauri::command]
+async fn add_mcp_server(
+    app: AppHandle,
+    engine_id: String,
+    server: mcp::switch::entry::NewServer,
+) -> Result<mcp::switch::ops::SwitchReply, String> {
+    let db_path = get_db_path(&app);
+    let cli = claude_cli_for(&engine_id).await;
+    let reply = mcp::switch::ops::add_for(&switch_places(&app), &cli, &engine_id, server, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
+}
+
+/// Remove one declared server (`key` as for `set_mcp_server_enabled`) from one
+/// engine. `Err` is a `SwitchFailure` code.
+#[tauri::command]
+async fn remove_mcp_server(
+    app: AppHandle,
+    engine_id: String,
+    key: String,
+) -> Result<mcp::switch::ops::SwitchReply, String> {
+    let db_path = get_db_path(&app);
+    let cli = claude_cli_for(&engine_id).await;
+    let reply = mcp::switch::ops::remove_for(&switch_places(&app), &cli, &engine_id, &key, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
+}
+
 /// Ask each of one engine's switched-on servers what it provides, one at a
 /// time, and return the context with those answers in it.
 ///
@@ -2424,6 +2499,12 @@ pub fn run() {
             get_engine_status,
             set_mcp_server_enabled,
             undo_mcp_switch,
+            search_mcp_registry,
+            get_mcp_registry_entry,
+            get_mcp_server_entry,
+            check_mcp_server_entry,
+            add_mcp_server,
+            remove_mcp_server,
             measure_engine_context,
             get_kept_off_servers,
             get_skill_switch,

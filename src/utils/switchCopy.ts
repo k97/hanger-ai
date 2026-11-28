@@ -15,7 +15,7 @@
  * it has a line here.
  */
 
-import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext } from "../types/engineContext";
+import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext, RegistryRefusalCode, RegistryErrorCode } from "../types/engineContext";
 import type { SkillReadOnly, SkillSwitchFailure } from "../types/skillSwitch";
 import type { AllEnginesState } from "./switchTargets";
 import { joinNames } from "./prose";
@@ -90,6 +90,27 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
   not_found: () => "Hanger can't find that server any more.",
   wrong_engine: (n) => `Hanger can't find that server for ${n.engine}.`,
   name_refused: (n) => `Hanger won't pass this server's name to ${n.engine}'s command.`,
+  // Add, remove and copy: docs/plans/2026-11-28-naming-round.md, "P3".
+  no_entry_write: (n) =>
+    `Hanger can't add or remove ${n.engine} servers yet. It hasn't confirmed how ${n.engine} stores them.`,
+  refs_unconfirmed: (n) =>
+    `Hanger hasn't confirmed how ${n.engine} reads a shell variable in a server's settings. Add this server in ${n.engine} by hand.`,
+  env_rename_unsupported: (n) =>
+    `${n.engine} passes a variable under its own name only. Use the same name for both, or add this server in ${n.engine} by hand.`,
+  url_unconfirmed: (n) =>
+    `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
+  url_transport_unsupported: (n) =>
+    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+  secret_in_entry: () =>
+    "These settings include what looks like a secret. Hanger won't write it. Move the secret into a shell variable and refer to that.",
+  source_has_values: (n) =>
+    `${n.server} holds values Hanger won't carry over. Add it in ${n.engine} by hand.`,
+  launch_mismatch: () =>
+    "These settings don't fit this kind of server, or Hanger can't read all of them. Environment variables go on a command server, headers on a URL server. Nothing was written.",
+  url_has_credentials: () =>
+    "This URL has a username or password in it. Hanger won't write it. Use a header that reads a shell variable instead.",
+  var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",
+  bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
 };
 
 /**
@@ -108,6 +129,47 @@ export function failureLine(code: string, n: Names): string {
   return isSwitchFailure(code)
     ? FAILURE_LINES[code](n)
     : "Hanger couldn't make that change. Nothing was changed.";
+}
+
+/**
+ * The line for an add or copy that did not happen. `already_there` has its
+ * own: the switch line's "kept its copy" is false for an add.
+ */
+export function addFailureLine(code: string, n: Names): string {
+  return code === "already_there"
+    ? `${n.server} is already declared for ${n.engine}. Hanger changed nothing.`
+    : failureLine(code, n);
+}
+
+const REGISTRY_REFUSAL_LINES: Record<RegistryRefusalCode, string> = {
+  not_active: "The Registry marks this version as deprecated or deleted.",
+  not_exact_version:
+    "This listing names a version range or a tag, not an exact version. Hanger won't add whatever that resolves to.",
+  unsupported_package_type: "Hanger adds npm and PyPI packages and remote URLs. This is another package type.",
+  not_stdio: "This package doesn't run as a local command, so Hanger can't add it.",
+  needs_runtime_argument: "This package needs an argument that Hanger's form can't fill in yet.",
+  nothing_to_run: "This listing has no package or URL to run.",
+};
+
+const REGISTRY_ERROR_LINES: Record<RegistryErrorCode, string> = {
+  registry_unreachable: "Hanger couldn't reach the MCP Registry. Check your connection and try again.",
+  registry_bad_status: "The MCP Registry answered with an error. Try again later.",
+  registry_unparseable: "Hanger couldn't read the MCP Registry's answer.",
+};
+
+/** Why a Registry listing has no Add button. */
+export function registryRefusalLine(code: string): string {
+  return Object.prototype.hasOwnProperty.call(REGISTRY_REFUSAL_LINES, code)
+    ? REGISTRY_REFUSAL_LINES[code as RegistryRefusalCode]
+    : registryErrorLine(code);
+}
+
+/** A Registry search or fetch that got no answer. A code the webview does not
+ *  know gets the first line that quotes nothing. */
+export function registryErrorLine(code: string): string {
+  return Object.prototype.hasOwnProperty.call(REGISTRY_ERROR_LINES, code)
+    ? REGISTRY_ERROR_LINES[code as RegistryErrorCode]
+    : "Hanger couldn't read the MCP Registry's answer.";
 }
 
 const SWITCHED_LINES: Record<"off" | "on" | "undo_on" | "undo_off", (n: Names) => string> = {

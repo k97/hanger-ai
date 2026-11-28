@@ -741,3 +741,73 @@ The newest version comes from one GET per installed CLI that has an npm package 
 - `update_available`: `boolean`, `update_command`: `string | null` (`null` whenever `update_available` is false)
 - `auth`: `{ state: "signed_in", method: string | null } | { state: "signed_out" } | { state: "not_reported" }`. Only a coarse state and a short method token: never an email, organisation or key fragment.
 - `settings`: `{ path: string, health: "missing" | "ok" | "unreadable", modified_ms: number | null }[]`
+
+## 29. search_mcp_registry
+
+Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. The one network call among the add, remove and copy commands; nothing else is sent but the query and the cursor.
+
+- **Command Name:** `search_mcp_registry`
+- **Arguments:**
+  - `query`: `string`
+  - `cursor`: `string | null` (a `next_cursor` from an earlier reply)
+- **Response:** `RegistrySearch` (`results: { registry_name, version, description, ... }[]`, `next_cursor: string | null`) or `string`. `Err` is `registry_unreachable`, `registry_bad_status` or `registry_unparseable`, and nothing else.
+
+Never carries a path, an error body from the Registry, or anything read from this machine.
+
+## 30. get_mcp_registry_entry
+
+Fetches one exact Registry version as a `NewServer` for the add form to fill from. Nothing is written.
+
+- **Command Name:** `get_mcp_registry_entry`
+- **Arguments:**
+  - `registryName`: `string`
+  - `version`: `string`
+- **Response:** `NewServer` or `string`. `Err` is a refusal code (`not_active`, `not_exact_version`, `unsupported_package_type`, `not_stdio`, `needs_runtime_argument`, `nothing_to_run`) or an error code as for `search_mcp_registry`.
+
+Never carries a path or anything read from this machine.
+
+## 31. get_mcp_server_entry
+
+Fills the add form from a server declared on this machine, to copy it to another engine. Nothing is written.
+
+- **Command Name:** `get_mcp_server_entry`
+- **Arguments:**
+  - `fromKey`: `string` (a registration key from an engine's context)
+- **Response:** `NewServer` or `string`. `Err` is a `SwitchFailure` code (`not_found`, `read_only`, `unparseable`, ...).
+
+The form holds the launch (command and arguments, or URL and transport) and references to shell variables. It never carries an env or header value; adding the form as it stands adds the references, not the values.
+
+## 32. check_mcp_server_entry
+
+What a filled-in form would raise in Needs review, so the form can say so before anything is written.
+
+- **Command Name:** `check_mcp_server_entry`
+- **Arguments:**
+  - `server`: `NewServer`
+- **Response:** `ConfigFinding[]` (empty when there are none). It cannot fail.
+
+Findings name a pattern and a key, never the value found.
+
+## 33. add_mcp_server
+
+Declares a new server for one engine, in that engine's own config, and records an Undo.
+
+- **Command Name:** `add_mcp_server`
+- **Arguments:**
+  - `engineId`: `string`
+  - `server`: `NewServer`
+- **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `var_refused`, `bearer_not_authorization`, `name_refused`.
+
+Never carries a path, a value from a file, or text a command printed. Takes no `project` yet.
+
+## 34. remove_mcp_server
+
+Removes one declared server from one engine's config, keeping a backup so Undo can put it back.
+
+- **Command Name:** `remove_mcp_server`
+- **Arguments:**
+  - `engineId`: `string`
+  - `key`: `string` (as `set_mcp_server_enabled`'s)
+- **Response:** `SwitchReply` or `string`. `Err` is a `SwitchFailure` code (`no_entry_write`, `not_found`, `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, ...).
+
+Never carries a path or a value. Takes no `project` yet.

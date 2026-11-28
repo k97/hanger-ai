@@ -553,3 +553,39 @@ async fn engine_status_never_carries_stderr_text_beyond_the_state() {
         assert!(!json.contains(leak), "{leak} leaked into {json}");
     }
 }
+
+/// `get_mcp_server_entry` is `ops::entry_for_key`. The form it fills carries
+/// the launch command and arguments (the form shows them) and no env name or
+/// value; a refused source answers with a code and none of the four markers.
+/// The six commands are also registered, which this file reads as text because
+/// a `#[tauri::command]` cannot be called without an app.
+#[test]
+fn registry_and_entry_commands_carry_no_value() {
+    let bench = switch_bench(".claude.json", MARKED_CLAUDE);
+    let key = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "alpha").to_string();
+
+    let form = ops::entry_for_key(&bench.places, &key).unwrap();
+    let wire = serde_json::to_string(&form).unwrap();
+    assert!(wire.contains(SWITCH_COMMAND) && wire.contains(SWITCH_ARG), "the form lost the launch: {wire}");
+    for marker in [SWITCH_ENV_NAME, SWITCH_ENV_VALUE] {
+        assert!(!wire.contains(marker), "{marker} reached the form: {wire}");
+    }
+
+    let ghost = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "ghost").to_string();
+    let refused = ops::entry_for_key(&bench.places, &ghost).unwrap_err();
+    assert_eq!(refused.code(), "not_found");
+    for marker in SWITCH_MARKERS {
+        assert!(!refused.code().contains(marker));
+    }
+
+    // The two Registry commands answer with a code and nothing else.
+    use tauri_app_lib::mcp::official_registry::{RegistryError, RegistryRefusal};
+    assert_eq!(RegistryRefusal::NotExactVersion.code(), "not_exact_version");
+    assert_eq!(RegistryError::Unreachable.code(), "registry_unreachable");
+
+    let lib = include_str!("../src/lib.rs");
+    let handler = &lib[lib.find("generate_handler!").expect("generate_handler!")..];
+    for name in ["search_mcp_registry", "get_mcp_registry_entry", "get_mcp_server_entry", "check_mcp_server_entry", "add_mcp_server", "remove_mcp_server"] {
+        assert!(handler.contains(&format!("{name},")) || handler.contains(&format!("{name}\n")), "{name} is not registered");
+    }
+}

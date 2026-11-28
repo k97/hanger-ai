@@ -164,4 +164,25 @@ export type SwitchFailure =
   | "cli_failed"
   | "already_there"
   | "not_undoable"
-  | "name_refused";
+  | "name_refused"
+  | "no_entry_write"
+  | "refs_unconfirmed"
+  | "env_rename_unsupported"
+  | "url_unconfirmed"
+  | "url_transport_unsupported"
+  | "secret_in_entry"
+  | "source_has_values"
+  | "launch_mismatch"
+  | "url_has_credentials"
+  | "var_refused"
+  | "bearer_not_authorization";
+
+/** What `search_mcp_registry` and `get_mcp_registry_entry` reject with. */
+export type RegistryRefusalCode =
+  | "not_active"
+  | "not_exact_version"
+  | "unsupported_package_type"
+  | "not_stdio"
+  | "needs_runtime_argument"
+  | "nothing_to_run";
+export type RegistryErrorCode = "registry_unreachable" | "registry_bad_status" | "registry_unparseable";
