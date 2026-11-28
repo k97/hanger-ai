@@ -574,3 +574,10 @@ Two strings, after the coordinator's screenshots of K's tip (2026-11-28). Decide
   - Argument line: **Those arguments don't fit propose_preset_load. It takes preset, the name of a preset the person saved in Hanger, and optionally everything_else_off, true or false.**
   - `not_found` refusal, as amended from P1's text so that it covers a preset: **Hanger has nothing under that id, path or name. list_engines, engine_context and find_assets give the ones it knows. A preset goes by the name the person saved it under. A proposal_id is kept for a day.**
   - Cost if wrong: one tool name and four strings.
+- **Failure lines for undoing a vendor-CLI write from Recent changes** (Task 9's Undo through `undo_vendor_change`; `VendorFailure` codes). Decided by track R under the standing order, 2026-11-28, with a humanizer pass. These replace the generic line on vendor rows. They are vendor-specific because the `SwitchFailure` lines of the same name talk about config files and engines, which is wrong for a skill. The undo path can return `not_undoable`, `refused_value` and `already_there` today (`vendor_cli::undo`, SkillSwitch arm); `unparseable` is signed ahead of P5c's Gh and Claude arms.
+  - `already_there`: **A skill with that name is back in the global store, so Hanger left it alone.**
+  - `not_undoable`: **Hanger can't take this one back now. Nothing was changed.**
+  - `refused_value`: **Hanger couldn't read what this change would take back. Nothing was changed.**
+  - `unparseable`: **Hanger couldn't read the tool's reply, so it can't tell whether anything changed.**
+  - Any other code on a vendor row keeps the generic line.
+  - Cost if wrong: four lines.
