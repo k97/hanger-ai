@@ -1650,7 +1650,7 @@ export default function McpServerDetail({
               ))}
             </ListCard>
             <p className={`${captionClass} mt-2`}>
-              Names only. Hanger never reads a variable&rsquo;s value.
+              Names only. Hanger reads a value just to check it for secret patterns, and never keeps or shows it.
             </p>
           </section>
         )}
