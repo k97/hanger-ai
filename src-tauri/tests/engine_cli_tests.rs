@@ -487,14 +487,18 @@ async fn run_capture_both_keeps_each_stream() {
     assert_eq!((got.stdout.as_str(), got.stderr.as_str()), ("out\n", "err\n"));
 }
 
-// An app opened from Finder has only the system PATH; the engines are found
-// through the login shell's PATH, merged the way `search_path` merges it.
+// A CLI found only through the merged login-shell PATH is read for version and
+// sign-in, and the child gets that PATH: `codex` calls `codex-helper` by bare
+// name, so it fails unless `row` passes the merged PATH to the child. This does
+// not call `search_path`; that composition is proved by the Finder-launched
+// live check.
 #[tokio::test]
-async fn a_finder_launch_finds_and_reads_an_engine_through_the_login_shell_path() {
+async fn an_engine_found_only_through_the_merged_login_shell_path_is_read_with_that_path() {
     use tauri_app_lib::engine_status::resolve::{cached_shell_path, merge_paths};
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("npm-prefix/bin");
-    script(&bin.join("codex"), "case \"$1\" in --version) echo 'codex-cli 0.172.0';; login) echo 'Logged in using ChatGPT' >&2;; esac");
+    script(&bin.join("codex-helper"), "case \"$1\" in version) echo 'codex-cli 0.172.0';; status) echo 'Logged in using ChatGPT' >&2;; esac");
+    script(&bin.join("codex"), "case \"$1\" in --version) codex-helper version;; login) codex-helper status;; esac");
     let shell = t.path().join("fakeshell");
     script(&shell, &format!("printf '__HANGER_PATH_START__{}:/usr/bin__HANGER_PATH_END__'", bin.display()));
     let cell = tokio::sync::OnceCell::new();

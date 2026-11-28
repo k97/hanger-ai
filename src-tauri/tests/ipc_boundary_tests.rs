@@ -401,7 +401,9 @@ async fn engine_status_never_carries_an_email_or_key_fragment() {
     }
 }
 
-// Codex writes its status to stderr; that stream is read now, so it must not leak either.
+// Guards that no raw stream text reaches the serialised reply: nothing in
+// `EngineStatus` carries free text, so this fails if someone adds such a field
+// and fills it from stderr. It does not prove stderr is dropped after parsing.
 #[tokio::test]
 async fn engine_status_never_carries_stderr_text_beyond_the_state() {
     use std::os::unix::fs::PermissionsExt;
