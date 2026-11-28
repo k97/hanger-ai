@@ -15,7 +15,7 @@ it hasn't, rather than reporting an empty machine.
 
 ## What it answers
 
-Ten tools: five that read and five that propose. These are the descriptions the engine's model reads:
+Thirteen tools: five that read and eight that propose or report. These are the descriptions the engine's model reads:
 
 - **`list_engines`**: Lists the engines Hanger finds on this Mac. For each engine that declares MCP servers, says how many are on and how many are off, and what the ones Hanger has measured cost in tokens. Engine folders and config files are read when you call this; the asset totals come from Hanger's last scan.
 - **`engine_context`**: Lists one engine's MCP servers: each server's name, its config file, whether it is on, and its tool count and token cost if Hanger has measured it. Reads the engine's config files when you call this. Launch commands, arguments and environment values are left out. Takes an engine_id from list_engines.
@@ -27,6 +27,13 @@ Ten tools: five that read and five that propose. These are the descriptions the 
 - **`propose_undo`**: Asks Hanger to take back a change it made for an earlier proposal. Nothing changes until the person using this Mac approves it in Hanger's window. Takes the proposal_id of a proposal that get_proposal says is applied and undoable. Returns a proposal_id for get_proposal.
 - **`propose_preset_load`**: Asks Hanger to load one of the person's saved presets. A preset switches MCP servers on or off across engines to match how they were when it was saved. Nothing changes until the person using this Mac approves it in Hanger's window. Takes preset, the name the person saved it under, and optionally everything_else_off, true to also switch off every server the preset doesn't name. Returns a proposal_id for get_proposal. propose_undo can take back what it changed.
 - **`get_proposal`**: Says where a proposal stands: waiting, applied, undone, declined, expired or failed. A failed one carries Hanger's failure code. Also says whether the change can be undone. Takes a proposal_id from a propose tool.
+- **`propose_server_add`**: Asks Hanger to copy one MCP server of this Mac to another engine. Nothing changes until the person using this Mac approves it in Hanger's window, where Hanger shows what the engine's config would gain. Secrets are never copied. Takes engine_id from list_engines and from_key, a server's key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.
+- **`propose_server_remove`**: Asks Hanger to remove one MCP server from one engine's config. Nothing changes until the person using this Mac approves it in Hanger's window. Takes engine_id from list_engines and key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.
+- **`propose_registry_add`**: Asks Hanger to add a server from the official MCP Registry to one engine, at one exact version. Nothing changes until the person using this Mac approves it in Hanger's window. Hanger reads the Registry's record again when they approve, and adds nothing if it has since been deprecated. Takes engine_id from list_engines, registry_name as the Registry spells it, and version, like 1.4.2. Returns a proposal_id for get_proposal. propose_undo can take it back.
+
+What the three file: a copy names the source by its key, a removal the server by its key, and a Registry add the Registry's name and an exact version. A proposal holds no entry and no text a model wrote. A copy from a server whose entry holds a secret, and any add or remove for an engine Hanger doesn't write to, is refused when it is filed.
+
+On approval Hanger runs the same add or remove as its own buttons: a copy carries over the source's non-secret literal values file to file, a Registry add fetches the record again and refuses one that is no longer active, and each answers a receipt that Undo takes back. The window shows an add as the lines the file gains (a literal appears by its key name, never its value; a file written on one line is withheld), Claude Code's add and remove as the `claude` command, and a remove from a file only as the server's name and the file. Hanger reads the Registry once for a Registry add's preview, and again at approval.
 
 ## Approving a change
 

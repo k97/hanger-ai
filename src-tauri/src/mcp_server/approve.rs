@@ -21,11 +21,13 @@ use similar::{ChangeTag, TextDiff};
 use crate::agents::engine_base;
 use crate::domain::RegistrationKey;
 use crate::mcp::discover::{discover_machine_at, engine_display_name};
-use crate::mcp::registry::{switch_for, ScopeTier, SwitchKind};
+use crate::mcp::registry::{switch_for, ScopeTier, SwitchKind, ENTRY_WRITES};
 use crate::mcp::switch::apply::{latest_receipts, sha256_hex};
 use crate::mcp::switch::context::{dialect_of, ItemState, STASH_KEY};
 use crate::mcp::switch::edit;
-use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_flag_differs, written_for, ClaudeCli, SwitchFailure};
+use crate::mcp::official_registry;
+use crate::mcp::switch::entry::NewServer;
+use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_flag_differs, uses_claude_cli, written_for, ClaudeCli, DryAdd, SwitchFailure};
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
 use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, Status, EXPIRES_AFTER_MS};
@@ -208,6 +210,24 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
             let (name, change) = skill(p, key, *enabled);
             (name, Some(state(*enabled)), PreviewTarget::Skill, change)
         }
+        Ask::Add { engine_id, from_key } => {
+            let fallback = from_key.split_once(':').map_or("", |(_, name)| name);
+            let (name, path, change) = added(fallback, engine_id, switch_ops::dry_copy(&p.switch, engine_id, from_key));
+            (name, None, server_target(engine_id, &path), change)
+        }
+        Ask::AddFromRegistry { engine_id, registry_name, version } => {
+            let dry = fetch_entry(p, registry_name, version)
+                .and_then(|server| switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default()).map_err(|f| f.code().to_string()));
+            let (name, path, change) = match dry {
+                Ok(dry) => added("", engine_id, Ok(dry)),
+                Err(code) => (registry_name.clone(), String::new(), unavailable(&code)),
+            };
+            (name, None, server_target(engine_id, &path), change)
+        }
+        Ask::Remove { engine_id, key } => {
+            let (name, path, change) = removal(p, engine_id, key);
+            (name, None, server_target(engine_id, &path), change)
+        }
         Ask::ApplyProfile { profile, everything_else_off } => {
             let (name, target, change) = profile_plan(p, profile, *everything_else_off);
             (name, None, target, change)
@@ -215,6 +235,78 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
     }
+}
+
+/// The name, the file and the change of an add that `dry` worked out. A file
+/// host shows the lines its file gains; Claude Code's entry goes on stdin and
+/// none of it is shown. The lines hold no value: `dry_add` put each literal's
+/// key where its value was. A deleted line that is more than punctuation (a
+/// file written on one line) withholds the change, since that line holds
+/// whatever the file already held.
+fn added(fallback: &str, engine_id: &str, dry: Result<DryAdd, SwitchFailure>) -> (String, String, Change) {
+    let dry = match dry {
+        Ok(dry) => dry,
+        Err(failure) => return (fallback.to_string(), String::new(), unavailable(failure.code())),
+    };
+    let path = dry.path.to_string_lossy().into_owned();
+    let change = match &dry.texts {
+        None if uses_claude_cli(engine_id) => add_json(&dry.name),
+        None => Change::Withheld,
+        Some((before, after)) => gained(before, after),
+    };
+    (dry.name, path, change)
+}
+
+fn gained(before: &str, after: &str) -> Change {
+    let mut lines = Vec::new();
+    for change in TextDiff::from_lines(before, after).iter_all_changes() {
+        let line = change.value().trim_end_matches(['\n', '\r']);
+        match change.tag() {
+            ChangeTag::Equal => {}
+            ChangeTag::Insert => lines.push(format!("+ {line}")),
+            ChangeTag::Delete if line.chars().all(|c| c.is_ascii_whitespace() || "{}[],".contains(c)) => lines.push(format!("- {line}")),
+            ChangeTag::Delete => return Change::Withheld,
+        }
+    }
+    if lines.is_empty() {
+        Change::Nothing
+    } else {
+        Change::Lines { lines }
+    }
+}
+
+/// A remove's name, file and change. The removed lines may hold a secret, so
+/// a file host says only the name and the file.
+fn removal(p: &ServerPlaces, engine_id: &str, key: &str) -> (String, String, Change) {
+    let fallback = key.split_once(':').map_or("", |(_, name)| name).to_string();
+    let path = switch_ops::entry_path(&p.switch, engine_id).map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+    let context = context_for(&p.switch, engine_id, |_| None);
+    let Some(item) = context.items.iter().find(|item| item.key == key) else {
+        return (fallback, path, unavailable(SwitchFailure::NotFound.code()));
+    };
+    if item.read_only.is_some() || key.starts_with(STASH_KEY) {
+        return (item.name.clone(), path, unavailable(SwitchFailure::ReadOnly.code()));
+    }
+    let change = if uses_claude_cli(engine_id) { remove(&item.name) } else { Change::Withheld };
+    (item.name.clone(), path, change)
+}
+
+/// The Registry's record at an exact version, as an entry. A thread of its own
+/// because a preview is built on a thread that may already be in a runtime.
+/// `Err` is a refusal's or an error's code.
+fn fetch_entry(p: &ServerPlaces, registry_name: &str, version: &str) -> Result<NewServer, String> {
+    let (base, name, version) = (p.registry_base.clone(), registry_name.to_string(), version.to_string());
+    let unreachable = || official_registry::RegistryError::Unreachable.code().to_string();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| unreachable())?;
+        match runtime.block_on(official_registry::entry(&base, &name, &version)) {
+            Ok(Ok(server)) => Ok(server),
+            Ok(Err(refusal)) => Err(refusal.code().to_string()),
+            Err(error) => Err(error.code().to_string()),
+        }
+    })
+    .join()
+    .unwrap_or_else(|_| Err(unreachable()))
 }
 
 fn profile_target(profile: &str, change_count: usize, skipped_count: usize) -> PreviewTarget {
@@ -431,6 +523,10 @@ fn undo_of(p: &ServerPlaces, of: &str, now_ms: i64) -> Said {
     let change = match &undone.ask {
         Ask::Server { engine_id, .. } => server_undo(p, engine_id, &name, receipt).unwrap_or_else(not_undoable),
         Ask::Skill { .. } if receipt.starts_with("kept:") || receipt.starts_with("restored:") => Change::MoveSkill,
+        // A file's lines are not shown (a remove's may hold a secret); `claude`'s reverse is its own command.
+        Ask::Add { .. } | Ask::AddFromRegistry { .. } | Ask::Remove { .. } if receipt.starts_with("file:") => Change::Withheld,
+        Ask::Add { .. } | Ask::AddFromRegistry { .. } if receipt.starts_with("cmd:") => remove(&name),
+        Ask::Remove { .. } if receipt.starts_with("cmd:") => add_json(&name),
         _ => not_undoable(),
     };
     (name, to, target, change)
@@ -490,7 +586,7 @@ pub fn engine_of(p: &ServerPlaces, id: &str, now_ms: i64) -> Option<String> {
         ask = load(&p.proposals, &of, now_ms)?.ask;
     }
     match ask {
-        Ask::Server { engine_id, .. } => Some(engine_id),
+        Ask::Server { engine_id, .. } | Ask::Add { engine_id, .. } | Ask::Remove { engine_id, .. } | Ask::AddFromRegistry { engine_id, .. } => Some(engine_id),
         Ask::ApplyProfile { .. } => Some("claude-code".to_string()),
         _ => None,
     }
@@ -593,8 +689,10 @@ fn settle(p: &ServerPlaces, proposal: &Proposal) -> Result<(), String> {
 
 /// The record as the webview may see it: a server key with the home as `~`.
 fn fit_to_leave(mut proposal: Proposal) -> Proposal {
-    if let Ask::Server { key, .. } = &mut proposal.ask {
-        *key = public_key(key);
+    match &mut proposal.ask {
+        Ask::Server { key, .. } | Ask::Remove { key, .. } => *key = public_key(key),
+        Ask::Add { from_key, .. } => *from_key = public_key(from_key),
+        _ => {}
     }
     proposal
 }
@@ -611,6 +709,30 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
         Ask::Skill { key, enabled } => skill_ops::set_enabled_for(&p.skills, projects, key, *enabled)
             .map(|reply| reply.receipt_id)
             .map_err(|failure| failure.code().to_string()),
+        Ask::Add { engine_id, from_key } => {
+            switch_ops::copy_for(&p.switch, cli, engine_id, from_key, None, |k| switch_ops::cached_measure(&p.db_path, k))
+                .await
+                .map(|reply| reply.receipt_id)
+                .map_err(|failure| failure.code().to_string())
+        }
+        Ask::Remove { engine_id, key } => {
+            switch_ops::remove_for(&p.switch, cli, engine_id, key, |k| switch_ops::cached_measure(&p.db_path, k))
+                .await
+                .map(|reply| reply.receipt_id)
+                .map_err(|failure| failure.code().to_string())
+        }
+        // The Registry is asked again now: a record that has turned deprecated since the filing is refused.
+        Ask::AddFromRegistry { engine_id, registry_name, version } => {
+            let server = match official_registry::entry(&p.registry_base, registry_name, version).await {
+                Ok(Ok(server)) => server,
+                Ok(Err(refusal)) => return Err(refusal.code().to_string()),
+                Err(error) => return Err(error.code().to_string()),
+            };
+            switch_ops::add_for(&p.switch, cli, engine_id, server, |k| switch_ops::cached_measure(&p.db_path, k))
+                .await
+                .map(|reply| reply.receipt_id)
+                .map_err(|failure| failure.code().to_string())
+        }
         Ask::ApplyProfile { .. } => Err(NOT_UNDOABLE.into()),
         Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
     }
@@ -644,7 +766,7 @@ async fn apply_profile(p: &ServerPlaces, cli: &ClaudeCli, profile: &str, everyth
 /// The Undo of `ask`'s switch, by its receipt. The Undo's own receipt.
 async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &Ask, receipt: &str) -> Result<Option<String>, String> {
     match ask {
-        Ask::Server { engine_id, .. } => {
+        Ask::Server { engine_id, .. } | Ask::Add { engine_id, .. } | Ask::Remove { engine_id, .. } | Ask::AddFromRegistry { engine_id, .. } => {
             switch_ops::undo_for(&p.switch, cli, engine_id, receipt, |k| switch_ops::cached_measure(&p.db_path, k))
                 .await
                 .map(|reply| reply.receipt_id)

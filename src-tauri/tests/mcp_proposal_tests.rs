@@ -44,6 +44,18 @@ fn the_ask_wire_shape_is_pinned() {
             Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false },
             json!({"verb":"apply_profile","profile":"Coding","everything_else_off":false}),
         ),
+        (
+            Ask::Add { engine_id: "codex".into(), from_key: "/h/.claude.json:github".into() },
+            json!({"verb":"add","engine_id":"codex","from_key":"/h/.claude.json:github"}),
+        ),
+        (
+            Ask::Remove { engine_id: "codex".into(), key: "/h/.codex/config.toml:github".into() },
+            json!({"verb":"remove","engine_id":"codex","key":"/h/.codex/config.toml:github"}),
+        ),
+        (
+            Ask::AddFromRegistry { engine_id: "codex".into(), registry_name: "io.github.example/weather".into(), version: "1.4.2".into() },
+            json!({"verb":"add_from_registry","engine_id":"codex","registry_name":"io.github.example/weather","version":"1.4.2"}),
+        ),
     ];
     for (ask, wire) in asks {
         assert_eq!(serde_json::to_value(&ask).unwrap(), wire);
@@ -79,6 +91,21 @@ fn a_proposal_carries_no_free_text() {
     let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
     keys.sort();
     assert_eq!(keys, ["ask", "asked_by", "at_ms", "id", "status"]);
+}
+
+#[test]
+fn an_ask_carries_no_free_text() {
+    let asks = [
+        (Ask::Add { engine_id: "e".into(), from_key: "k".into() }, vec!["engine_id", "from_key", "verb"]),
+        (Ask::Remove { engine_id: "e".into(), key: "k".into() }, vec!["engine_id", "key", "verb"]),
+        (Ask::AddFromRegistry { engine_id: "e".into(), registry_name: "n".into(), version: "1.0.0".into() }, vec!["engine_id", "registry_name", "verb", "version"]),
+    ];
+    for (ask, expected) in asks {
+        let value = serde_json::to_value(&ask).unwrap();
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, expected);
+    }
 }
 
 #[test]
@@ -171,6 +198,8 @@ mod filing {
         home: PathBuf,
         system: PathBuf,
         db: PathBuf,
+        /// A stub Registry's base URL, when a test serves one.
+        registry: String,
     }
 
     fn bare() -> Fixture {
@@ -181,7 +210,7 @@ mod filing {
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&system).unwrap();
         let db = data_dir_for(&home).join("hanger.db");
-        Fixture { _dir: dir, home, system, db }
+        Fixture { _dir: dir, home, system, db, registry: String::new() }
     }
 
     fn write(path: PathBuf, text: &str) {
@@ -214,6 +243,7 @@ mod filing {
                 .env("HANGER_TEST_HOME", &self.home)
                 .env("MCP_TEST_SYSTEM", &self.system)
                 .env("MCP_TEST_CALLS", calls.to_string())
+                .env("MCP_TEST_REGISTRY", &self.registry)
                 .output()
                 .unwrap();
             let stdout = String::from_utf8_lossy(&out.stdout);
@@ -251,7 +281,10 @@ mod filing {
         use tauri_app_lib::skill_switch::ops::{kept_for, set_enabled_for};
         let home = PathBuf::from(std::env::var("HOME").unwrap());
         let system = PathBuf::from(std::env::var("MCP_TEST_SYSTEM").unwrap());
-        let p = server_places_at(&home, &system);
+        let mut p = server_places_at(&home, &system);
+        if let Ok(base) = std::env::var("MCP_TEST_REGISTRY").map(|b| b.to_string()).and_then(|b| if b.is_empty() { Err(std::env::VarError::NotPresent) } else { Ok(b) }) {
+            p.registry_base = base;
+        }
         let calls: Vec<Vec<Value>> = serde_json::from_str(&std::env::var("MCP_TEST_CALLS").unwrap()).unwrap();
         let s = |v: &Value| v.as_str().unwrap().to_string();
         // The fixture's fake `claude`, when it wrote one (`fake_claude`).
@@ -265,6 +298,9 @@ mod filing {
             .map(|c| match s(&c[0]).as_str() {
                 "server" => serde_json::to_value(pr::propose_server(&p, &s(&c[1]), &s(&c[2]), c[3].as_bool().unwrap(), None, NOW)),
                 "skill" => serde_json::to_value(pr::propose_skill(&p, &s(&c[1]), c[2].as_bool().unwrap(), None, NOW)),
+                "add" => serde_json::to_value(pr::propose_add(&p, &s(&c[1]), &s(&c[2]), None, NOW)),
+                "remove" => serde_json::to_value(pr::propose_remove(&p, &s(&c[1]), &s(&c[2]), None, NOW)),
+                "registry_add" => serde_json::to_value(pr::propose_registry_add(&p, &s(&c[1]), &s(&c[2]), &s(&c[3]), None, NOW)),
                 "undo" => serde_json::to_value(pr::propose_undo(&p, &s(&c[1]), None, NOW)),
                 "profile" => serde_json::to_value(pr::propose_profile(&p, &s(&c[1]), c[2].as_bool().unwrap(), None, NOW)),
                 "get" => serde_json::to_value(pr::get_proposal(&p, &s(&c[1]), NOW)),
@@ -1244,6 +1280,259 @@ esac
         let filed = f.one(json!(["undo", id]));
         let undo_id = filed["Ok"]["result"]["id"].as_str().unwrap_or_else(|| panic!("{filed}")).to_string();
         assert_eq!(f.one(json!(["engine_of", undo_id])), "claude-code");
+    }
+
+    // ---- Task 18: the model's add and remove ------------------------------
+
+    mod add_remove {
+        use super::*;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        const FETCHER: &str = "[mcp_servers.fetcher]\ncommand = \"npx\"\nargs = [\"-y\", \"fetch-mcp@1.0.0\"]\n\n[mcp_servers.fetcher.env]\nREGION = \"MARKER_REGION_VALUE\"\n";
+        const CODEX_KEY: &str = "~/.codex/config.toml:fetcher";
+
+        fn real_key(f: &Fixture, file: &str, name: &str) -> String {
+            format!("{}/{file}:{name}", f.home.display())
+        }
+
+        /// The Registry, as a local socket answering every request with the current body.
+        fn registry(body: Value) -> (String, Arc<Mutex<String>>) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}/v0.1", listener.local_addr().unwrap());
+            let current = Arc::new(Mutex::new(body.to_string()));
+            let served = current.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut stream = stream;
+                    let mut buf = [0u8; 8192];
+                    let _ = stream.read(&mut buf);
+                    let body = served.lock().unwrap().clone();
+                    let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = stream.write_all(reply.as_bytes());
+                }
+            });
+            (base, current)
+        }
+
+        fn weather() -> Value {
+            let p = format!("{}/tests/fixtures/official_registry/record_npm.json", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
+        }
+
+        fn with_fetcher() -> Fixture {
+            let f = marked();
+            let codex = f.home.join(".codex/config.toml");
+            let body = fs::read_to_string(&codex).unwrap();
+            write(codex, &format!("{body}\n{FETCHER}"));
+            f
+        }
+
+        /// A `claude` that does what the real one does to `.claude.json`: an
+        /// `add-json` writes the entry from stdin, a `remove` empties the list.
+        fn fake_claude_editing(f: &Fixture) {
+            let root = f.home.parent().unwrap().to_path_buf();
+            let script = format!(
+                "#!/bin/sh
+case \"$CLAUDE_CONFIG_DIR\" in
+  */.preflight-*)
+    {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > \"$CLAUDE_CONFIG_DIR/.claude.json\"
+    exit 0 ;;
+esac
+if [ \"$2\" = add-json ]; then
+  {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > '{config}'
+else
+  printf '{{\"mcpServers\": {{}}}}' > '{config}'
+fi
+",
+                config = f.home.join(".claude.json").to_str().unwrap()
+            );
+            let program = root.join("bin").join("claude");
+            write(program.clone(), &script);
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        #[test]
+        fn a_copy_is_filed_with_the_real_source_key() {
+            let f = with_fetcher();
+            let r = f.one(json!(["add", "antigravity", CODEX_KEY]));
+            assert!(r["Ok"].is_object(), "{r}");
+            assert_eq!(f.only_proposal().ask, Ask::Add { engine_id: "antigravity".into(), from_key: real_key(&f, ".codex/config.toml", "fetcher") });
+            assert_eq!(f.one(json!(["add", "antigravity", "~/.codex/config.toml:nope"])), err("not_found"));
+        }
+
+        #[test]
+        fn a_copy_previews_its_literals_by_key_name_and_writes_them_on_approval() {
+            let f = with_fetcher();
+            let target = f.home.join(".gemini/config/mcp_config.json");
+            write(target.clone(), "{\n  \"mcpServers\": {\n    \"docs\": {\n      \"command\": \"x\"\n    }\n  }\n}\n");
+            let original = fs::read_to_string(&target).unwrap();
+            f.one(json!(["add", "antigravity", CODEX_KEY]));
+            let preview = only_preview(&f);
+            let lines = lines_of(&preview);
+            assert!(lines.iter().all(|l| l.starts_with("+ ") || l.starts_with("- ")), "{lines:?}");
+            let text = preview.to_string();
+            assert!(text.contains("REGION"), "{text}");
+            assert!(!text.contains("MARKER_REGION_VALUE"), "{text}");
+            assert_eq!((preview["to"].clone(), preview["name"].clone()), (Value::Null, json!("fetcher")));
+            assert_eq!(preview["target"]["engine_id"], "antigravity");
+            let id = preview["id"].as_str().unwrap().to_string();
+            let r = f.one(json!(["decide", id, true]));
+            assert!(receipt_of(&r).starts_with("file:"), "{r}");
+            let written = fs::read_to_string(&target).unwrap();
+            assert!(written.contains("MARKER_REGION_VALUE") && written.contains("fetcher"), "{written}");
+            // The in-app Undo takes back a `file:` receipt of an add.
+            let u = f.one(json!(["undo_approved", id]));
+            assert_eq!(u["Ok"]["status"]["state"], "undone", "{u}");
+            assert_eq!(fs::read_to_string(&target).unwrap(), original);
+        }
+
+        #[test]
+        fn an_add_into_a_file_written_on_one_line_is_withheld() {
+            let f = with_fetcher();
+            write(f.home.join(".gemini/config/mcp_config.json"), "{\"mcpServers\":{\"docs\":{\"command\":\"x\",\"env\":{\"T\":\"MARKER_ONE_LINE\"}}}}\n");
+            f.one(json!(["add", "antigravity", CODEX_KEY]));
+            let r = f.one(json!(["pending"]));
+            assert_eq!(r["proposals"][0]["change"], json!({ "type": "withheld" }), "{r}");
+            assert!(!r.to_string().contains("MARKER_ONE_LINE"));
+        }
+
+        #[test]
+        fn an_add_from_a_source_with_a_secret_is_refused_at_propose() {
+            let f = marked();
+            // Built at run time so no token sits in the source.
+            let token = format!("ghp_{}", "aB3dE5gH7j".repeat(4));
+            write(f.home.join(".codex/config.toml"), &format!("[mcp_servers.leaky]\ncommand = \"x\"\n\n[mcp_servers.leaky.env]\nGITHUB_TOKEN = \"{token}\"\n"));
+            assert_eq!(f.one(json!(["add", "antigravity", "~/.codex/config.toml:leaky"])), err("secret_in_entry"));
+            assert!(f.files().is_empty());
+        }
+
+        #[test]
+        fn an_engine_hanger_does_not_write_is_refused_at_propose() {
+            let f = with_fetcher();
+            assert_eq!(f.one(json!(["add", "cursor", CODEX_KEY])), err("no_entry_write"));
+            assert_eq!(f.one(json!(["remove", "cursor", "~/.cursor/mcp.json:fixed"])), err("no_entry_write"));
+            assert_eq!(f.one(json!(["registry_add", "cursor", "io.github.example/weather", "1.4.2"])), err("no_entry_write"));
+            assert!(f.files().is_empty());
+        }
+
+        #[test]
+        fn a_public_id_shared_by_two_servers_is_ambiguous() {
+            let f = marked();
+            let (a, b) = ("a".repeat(127) + "xy", "a".repeat(127) + "yz");
+            write(f.home.join(".codex/config.toml"), &format!("[mcp_servers.{a}]\ncommand = \"x\"\n\n[mcp_servers.{b}]\ncommand = \"x\"\n"));
+            let id = format!("~/.codex/config.toml:{}", public_name(&a));
+            assert_eq!(f.one(json!(["add", "antigravity", id])), err("ambiguous"));
+            assert_eq!(f.one(json!(["remove", "codex", id])), err("ambiguous"));
+            assert!(f.files().is_empty());
+        }
+
+        #[test]
+        fn a_remove_preview_carries_no_entry_text() {
+            let f = with_fetcher();
+            write(f.home.join(".claude.json"), "{\"mcpServers\":{\"cc\":{\"command\":\"MARKER_CMD\",\"args\":[\"MARKER_ARG\"],\"env\":{\"T\":\"MARKER_ENV\"},\"cwd\":\"MARKER_CWD\"}}}");
+            assert!(f.one(json!(["remove", "codex", CODEX_KEY]))["Ok"].is_object());
+            assert!(f.one(json!(["remove", "claude-code", "~/.claude.json:cc"]))["Ok"].is_object());
+            let r = f.one(json!(["pending"]));
+            assert_eq!(r["count"], 2, "{r}");
+            let by_name = |name: &str| r["proposals"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap().clone();
+            assert_eq!(by_name("fetcher")["change"], json!({ "type": "withheld" }));
+            assert_eq!(by_name("cc")["change"], json!({ "type": "command", "argv": ["claude", "mcp", "remove", "cc", "--scope", "user"] }));
+            assert_eq!(by_name("cc")["to"], Value::Null);
+            let text = r.to_string();
+            for marker in ["MARKER_CMD", "MARKER_ARG", "MARKER_ENV", "MARKER_CWD", "MARKER_REGION_VALUE", "fetch-mcp"] {
+                assert!(!text.contains(marker), "{marker} in {text}");
+            }
+        }
+
+        #[test]
+        fn a_remove_is_approved_and_taken_back_through_its_file_receipt() {
+            let f = with_fetcher();
+            let codex = f.home.join(".codex/config.toml");
+            let original = fs::read_to_string(&codex).unwrap();
+            f.one(json!(["remove", "codex", CODEX_KEY]));
+            let id = only_preview(&f)["id"].as_str().unwrap().to_string();
+            assert!(receipt_of(&f.one(json!(["decide", id, true]))).starts_with("file:"));
+            assert!(!fs::read_to_string(&codex).unwrap().contains("fetcher"));
+            let u = f.one(json!(["undo_approved", id]));
+            assert_eq!(u["Ok"]["status"]["state"], "undone", "{u}");
+            assert_eq!(fs::read_to_string(&codex).unwrap(), original);
+        }
+
+        #[test]
+        fn a_claude_code_add_previews_the_command_and_undoes_through_its_cmd_receipt() {
+            let f = with_fetcher();
+            write(f.home.join(".claude.json"), "{\"mcpServers\":{}}");
+            fake_claude_editing(&f);
+            assert!(f.one(json!(["add", "claude-code", CODEX_KEY]))["Ok"].is_object());
+            let p = only_preview(&f);
+            assert_eq!(p["change"], json!({ "type": "command", "argv": ["claude", "mcp", "add-json", "fetcher", "-", "--scope", "user"] }));
+            assert!(!p.to_string().contains("MARKER_REGION_VALUE"));
+            let id = p["id"].as_str().unwrap().to_string();
+            assert!(receipt_of(&f.one(json!(["decide", id, true]))).starts_with("cmd:"));
+            assert!(fs::read_to_string(f.home.join(".claude.json")).unwrap().contains("fetcher"));
+            let u = f.one(json!(["undo_approved", id]));
+            assert_eq!(u["Ok"]["status"]["state"], "undone", "{u}");
+            assert!(!fs::read_to_string(f.home.join(".claude.json")).unwrap().contains("fetcher"));
+        }
+
+        #[test]
+        fn a_registry_add_needs_an_exact_version() {
+            let f = marked();
+            for bad in ["latest", "^1.4.2", "1.4", ""] {
+                assert_eq!(f.one(json!(["registry_add", "codex", "io.github.example/weather", bad])), err("not_exact_version"), "{bad}");
+            }
+            assert_eq!(f.one(json!(["registry_add", "codex", "", "1.4.2"])), err("bad_argument"));
+            assert!(f.files().is_empty());
+            let r = f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            assert!(r["Ok"].is_object(), "{r}");
+            assert_eq!(f.only_proposal().ask, Ask::AddFromRegistry { engine_id: "codex".into(), registry_name: "io.github.example/weather".into(), version: "1.4.2".into() });
+        }
+
+        #[test]
+        fn a_registry_add_is_applied_and_taken_back() {
+            let mut f = marked();
+            let (base, _) = registry(weather());
+            f.registry = base;
+            let codex = f.home.join(".codex/config.toml");
+            let original = fs::read_to_string(&codex).unwrap();
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let p = only_preview(&f);
+            assert_eq!(p["name"], "weather");
+            assert!(lines_of(&p).iter().any(|l| l.contains("@example/weather-mcp@1.4.2")), "{p}");
+            let id = p["id"].as_str().unwrap().to_string();
+            assert!(receipt_of(&f.one(json!(["decide", id, true]))).starts_with("file:"));
+            assert!(fs::read_to_string(&codex).unwrap().contains("@example/weather-mcp@1.4.2"));
+            assert_eq!(f.one(json!(["undo_approved", id]))["Ok"]["status"]["state"], "undone");
+            assert_eq!(fs::read_to_string(&codex).unwrap(), original);
+        }
+
+        #[test]
+        fn a_registry_add_is_revalidated_at_approval() {
+            let mut f = marked();
+            let (base, current) = registry(weather());
+            f.registry = base;
+            let codex = f.home.join(".codex/config.toml");
+            let original = fs::read_to_string(&codex).unwrap();
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let id = only_preview(&f)["id"].as_str().unwrap().to_string();
+            let mut record = weather();
+            record["_meta"]["io.modelcontextprotocol.registry/official"]["status"] = json!("deprecated");
+            *current.lock().unwrap() = record.to_string();
+            assert_eq!(f.one(json!(["decide", id, true])), err("not_active"));
+            assert_eq!(saved(&f, &id).status, Status::Failed { code: "not_active".into() });
+            assert_eq!(fs::read_to_string(&codex).unwrap(), original);
+        }
+
+        #[test]
+        fn a_registry_that_cannot_be_reached_leaves_the_preview_saying_so() {
+            let mut f = marked();
+            f.registry = "http://127.0.0.1:9/v0.1".into();
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let p = only_preview(&f);
+            assert_eq!(p["change"], json!({ "type": "unavailable", "code": "registry_unreachable" }), "{p}");
+        }
     }
 }
 

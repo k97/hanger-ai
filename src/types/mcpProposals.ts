@@ -65,7 +65,10 @@ export type Ask =
   | { verb: "server"; engine_id: string; key: string; enabled: boolean }
   | { verb: "skill"; key: string; enabled: boolean }
   | { verb: "undo"; of: string }
-  | { verb: "apply_profile"; profile: string; everything_else_off: boolean };
+  | { verb: "apply_profile"; profile: string; everything_else_off: boolean }
+  | { verb: "add"; engine_id: string; from_key: string }
+  | { verb: "remove"; engine_id: string; key: string }
+  | { verb: "add_from_registry"; engine_id: string; registry_name: string; version: string };
 
 /**
  * A proposal's state. `stopped_at` is a preset load's: the code of the switch

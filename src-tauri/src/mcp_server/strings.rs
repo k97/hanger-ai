@@ -73,6 +73,24 @@ pub const PROPOSE_PRESET_LOAD: ToolText = (
     "Asks Hanger to load one of the person's saved presets. A preset switches MCP servers on or off across engines to match how they were when it was saved. Nothing changes until the person using this Mac approves it in Hanger's window. Takes preset, the name the person saved it under, and optionally everything_else_off, true to also switch off every server the preset doesn't name. Returns a proposal_id for get_proposal. propose_undo can take back what it changed.",
     "Those arguments don't fit propose_preset_load. It takes preset, the name of a preset the person saved in Hanger, and optionally everything_else_off, true or false.",
 );
+pub const PROPOSE_SERVER_ADD: ToolText = (
+    "propose_server_add",
+    "Ask to copy a server to an engine",
+    "Asks Hanger to copy one MCP server of this Mac to another engine. Nothing changes until the person using this Mac approves it in Hanger's window, where Hanger shows what the engine's config would gain. Secrets are never copied. Takes engine_id from list_engines and from_key, a server's key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.",
+    "Those arguments don't fit propose_server_add. It takes engine_id, an id from list_engines, and from_key, the key of the server to copy, as engine_context returns it.",
+);
+pub const PROPOSE_SERVER_REMOVE: ToolText = (
+    "propose_server_remove",
+    "Ask to remove a server from an engine",
+    "Asks Hanger to remove one MCP server from one engine's config. Nothing changes until the person using this Mac approves it in Hanger's window. Takes engine_id from list_engines and key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.",
+    "Those arguments don't fit propose_server_remove. It takes engine_id, an id from list_engines, and key, as engine_context returns it.",
+);
+pub const PROPOSE_REGISTRY_ADD: ToolText = (
+    "propose_registry_add",
+    "Ask to add a server from the MCP Registry",
+    "Asks Hanger to add a server from the official MCP Registry to one engine, at one exact version. Nothing changes until the person using this Mac approves it in Hanger's window. Hanger reads the Registry's record again when they approve, and adds nothing if it has since been deprecated. Takes engine_id from list_engines, registry_name as the Registry spells it, and version, like 1.4.2. Returns a proposal_id for get_proposal. propose_undo can take it back.",
+    "Those arguments don't fit propose_registry_add. It takes engine_id, an id from list_engines; registry_name, as the Registry spells it; and version, an exact version like 1.4.2.",
+);
 pub const GET_PROPOSAL: ToolText = (
     "get_proposal",
     "Where a proposal stands",
@@ -102,6 +120,9 @@ pub fn refusal(r: Refusal) -> &'static str {
         Refusal::NotUndoable => "That proposal can't be undone. Only an applied proposal that changed something can, and only once.",
         Refusal::NotSaved => "Hanger couldn't save the proposal, so nothing was filed. Try again in a moment.",
         Refusal::NoneSwitchable => "None of that preset's servers can be switched here. The person can see why in Hanger.",
+        Refusal::SecretInEntry => "That server's entry holds a secret in plain text, so Hanger won't copy it. The person can add the server in Hanger.",
+        Refusal::NoEntryWrite => "Hanger doesn't add or remove servers for that engine. The person can see which engines it does in Hanger.",
+        Refusal::NotExactVersion => "That isn't an exact version. Hanger takes one like 1.4.2, not latest or a range.",
         Refusal::SlowDown => "More than 30 calls in 10 seconds. Wait a few seconds, then try again.",
     }
 }

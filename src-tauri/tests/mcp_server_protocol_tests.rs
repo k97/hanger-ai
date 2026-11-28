@@ -42,7 +42,7 @@ fn bin() -> Bin {
     Bin { _dir: dir, path }
 }
 
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 13] = [
     "list_engines",
     "engine_context",
     "find_assets",
@@ -53,6 +53,9 @@ const TOOLS: [&str; 10] = [
     "propose_undo",
     "propose_preset_load",
     "get_proposal",
+    "propose_server_add",
+    "propose_server_remove",
+    "propose_registry_add",
 ];
 
 fn scanned_home() -> (tempfile::TempDir, PathBuf) {

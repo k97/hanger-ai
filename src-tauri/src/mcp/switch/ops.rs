@@ -1829,6 +1829,57 @@ where
     write_new(rows, places, cli, engine_id, None, server, literals, probe_of).await
 }
 
+/// What an add would do at the machine, worked out and not written: the new
+/// entry's name, the file it lands in, and that file's text before and after
+/// (none for Claude Code, whose own command writes).
+pub(crate) struct DryAdd {
+    pub name: String,
+    pub path: PathBuf,
+    pub texts: Option<(String, String)>,
+}
+
+/// `write_new`'s checks and edit, stopping before the write. Every literal
+/// value is replaced by its key, so no value is in what this returns.
+pub(crate) fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server: &NewServer, literals: &Literals) -> Result<DryAdd, SwitchFailure> {
+    entry::check(server)?;
+    let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
+    let mut rendered = entry::render(engine_id, server)?;
+    if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
+        return Err(SwitchFailure::RefsUnconfirmed);
+    }
+    if matches!(server.launch, Launch::Url { .. }) && !row.urls {
+        return Err(SwitchFailure::UrlUnconfirmed);
+    }
+    if !launch_secrets(&server.launch).is_empty() {
+        return Err(SwitchFailure::SecretInEntry);
+    }
+    let by_key = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| (key.clone(), key.clone())).collect();
+    merge_literals(engine_id, &mut rendered, &Literals { env: by_key(&literals.env), headers: by_key(&literals.headers) });
+    if uses_claude_cli(engine_id) {
+        return Ok(DryAdd { name: server.name.clone(), path: engine_base(&places.home, CLAUDE_CONFIG), texts: None });
+    }
+    let (path, dialect) = entry_target(places, row).ok_or(SwitchFailure::NoEntryWrite)?;
+    let body = read_body(&path)?;
+    let next = entries::add_server(body.as_deref(), dialect, &server.name, &rendered)?;
+    Ok(DryAdd { name: server.name.clone(), path, texts: Some((body.unwrap_or_default(), next)) })
+}
+
+/// `dry_add` for a copy of the machine's server `from_key`.
+pub(crate) fn dry_copy(places: &SwitchPlaces, engine_id: &str, from_key: &str) -> Result<DryAdd, SwitchFailure> {
+    let (server, literals) = copy_source(places, from_key)?;
+    dry_add(ENTRY_WRITES, places, engine_id, &server, &literals)
+}
+
+/// The file a remove from `engine_id` edits (Claude Code's is `.claude.json`,
+/// which its own command edits).
+pub(crate) fn entry_path(places: &SwitchPlaces, engine_id: &str) -> Option<PathBuf> {
+    let row = entry_row(ENTRY_WRITES, engine_id)?;
+    if uses_claude_cli(engine_id) {
+        return Some(engine_base(&places.home, CLAUDE_CONFIG));
+    }
+    entry_target(places, row).map(|(path, _)| path)
+}
+
 /// Undo one `apply` receipt, if the file it names is one this engine's
 /// switch writes.
 async fn undo_file(
