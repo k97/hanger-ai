@@ -1018,3 +1018,13 @@ Claude Code's skill-listing budget: the skills it reaches through user-level roo
 - **Command Name:** `get_skill_budgets`
 - **Arguments:** none
 - **Response:** `SkillBudget[]` (`engine_id`: `string`, `skills_counted`: `number`, `estimated_tokens`: `number | null`, `over_cap`: `boolean`, `at_most`: `boolean`)
+
+---
+
+## 45. get_claude_plugins
+
+Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Claude Code (ids ending `@builtin`) are left out. `hooks_file` is `<installPath>/hooks/hooks.json` when that file exists; `cache_dir` is `<~/.claude>/plugins/cache` when it exists. Marketplace `source` is the repo (`owner/name`) for a GitHub marketplace, otherwise the CLI's own source string. `claude plugin list` rewrites `~/.claude.json`, so call this when the pane opens, never on scan. Without `claude` installed the reply is `installed: false` with empty lists.
+
+- **Command Name:** `get_claude_plugins`
+- **Arguments:** none
+- **Response:** `Plugins` (`installed`: `boolean`, `plugins`: `{ id, version, enabled, needs_setup, hooks_file: string | null }[]`, `count`: `number`, `marketplaces`: `{ name, source }[]`, `marketplace_count`: `number`, `cache_dir`: `string | null`) or `string` (a `VendorFailure` code)

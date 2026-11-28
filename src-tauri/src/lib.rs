@@ -1122,6 +1122,18 @@ async fn update_gh_skill(app: AppHandle, name: String) -> Result<vendor_cli::gh_
         .map_err(|f| f.code().to_string())
 }
 
+/// Claude Code's user-scope plugins and marketplaces, with each plugin's hooks
+/// file and the cache folder. `claude plugin list` rewrites `~/.claude.json`,
+/// so nothing calls this on scan: the pane reads it when opened. `Err` is a
+/// `VendorFailure` code.
+#[tauri::command(async)]
+async fn get_claude_plugins() -> Result<vendor_cli::claude_plugin::Plugins, String> {
+    let path_env = engine_status::resolve::search_path().await;
+    let bin = engine_status::clis::cli_for("claude-code").map_or("claude", |c| c.bin);
+    let claude = vendor_cli::Cli { program: engine_status::resolve::resolve_in(bin, &path_env), path_env };
+    vendor_cli::claude_plugin::plugins(&claude, &scanner::get_home_dir()).await.map_err(|f| f.code().to_string())
+}
+
 /// Take back one vendor write, by the receipt id its reply carried. An id
 /// that names no receipt is `not_undoable`. `Err` is a `VendorFailure` code.
 #[tauri::command(async)]
@@ -2613,6 +2625,7 @@ pub fn run() {
             preview_gh_skill,
             install_gh_skill,
             update_gh_skill,
+            get_claude_plugins,
             undo_vendor_change,
             list_mcp_proposals,
             decide_mcp_proposal,

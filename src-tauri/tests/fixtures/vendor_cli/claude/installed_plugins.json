@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "plugins": {
+    "explanatory-output-style@claude-plugins-official": [
+      {
+        "scope": "user",
+        "installPath": "/tmp/hanger-fixture-home/.claude/plugins/cache/claude-plugins-official/explanatory-output-style/1.0.1",
+        "version": "1.0.1",
+        "installedAt": "2026-11-28T05:09:14.530Z",
+        "lastUpdated": "2026-11-28T05:09:14.530Z",
+        "gitCommitSha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      }
+    ]
+  }
+}

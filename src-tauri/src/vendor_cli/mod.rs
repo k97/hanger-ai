@@ -4,6 +4,7 @@
 //! shell; a failure is a code from `VendorFailure` and nothing else; and
 //! neither arguments nor output are logged, here or in a caller.
 
+pub mod claude_plugin;
 pub mod gh_skill;
 
 use std::path::{Path, PathBuf};

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "claude-plugins-official",
+    "source": "github",
+    "repo": "anthropics/claude-plugins-official",
+    "installLocation": "/tmp/hanger-fixture-home/.claude/plugins/marketplaces/claude-plugins-official"
+  }
+]
