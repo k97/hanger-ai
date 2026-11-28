@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowTopRightOnSquareIcon } from "./icons";
@@ -42,34 +42,45 @@ export default function RegistrySearch({ onFill, api = liveApi, initial }: Regis
   const [error, setError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<Record<string, string>>({});
 
+  // Only the latest request may write: an older, slower answer would show the wrong query's rows.
+  const latest = useRef(0);
+  const fetching = useRef(new Set<string>());
+
   async function run(query: string, from: string | null) {
+    const id = ++latest.current;
     setPending(true);
     setError(null);
     try {
       const a = await api.search(query, from);
+      if (id !== latest.current) return;
       setResults((prev) => (from === null ? a.results : [...prev, ...a.results]));
       setNextPage(a.next_cursor);
       setAsked(query);
       setAnswered(true);
     } catch (e) {
-      setError(registryErrorLine(code(e)));
+      if (id === latest.current) setError(registryErrorLine(code(e)));
     } finally {
-      setPending(false);
+      if (id === latest.current) setPending(false);
     }
   }
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const q = text.trim();
-    if (q !== "" && !pending) void run(q, null);
+    if (q !== "") void run(q, null);
   }
 
   async function pick(r: RegistryResult) {
-    setRowError((m) => ({ ...m, [rowKey(r)]: "" }));
+    const k = rowKey(r);
+    if (fetching.current.has(k)) return;
+    fetching.current.add(k);
+    setRowError((m) => ({ ...m, [k]: "" }));
     try {
       onFill(await api.entry(r.registry_name, r.version));
     } catch (e) {
-      setRowError((m) => ({ ...m, [rowKey(r)]: registryRefusalLine(code(e)) }));
+      setRowError((m) => ({ ...m, [k]: registryRefusalLine(code(e)) }));
+    } finally {
+      fetching.current.delete(k);
     }
   }
 

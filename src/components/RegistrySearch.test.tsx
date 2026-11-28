@@ -151,4 +151,32 @@ describe("RegistrySearch", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
     expect(await screen.findByText("This package needs an argument that Hanger's form can't fill in yet.")).toBeTruthy();
   });
+
+  it("fetches an entry once on a double-click", async () => {
+    searches = [{ results: [ok()], next_cursor: null }];
+    const onFill = vi.fn();
+    render(<RegistrySearch onFill={onFill} />);
+    search("files");
+    const add = await screen.findByRole("button", { name: "Add" });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    await waitFor(() => expect(onFill).toHaveBeenCalledTimes(1));
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "get_mcp_registry_entry")).toHaveLength(1);
+  });
+
+  it("drops a search answer that is not the latest request", async () => {
+    let release!: (a: Search) => void;
+    const slow = new Promise<Search>((r) => (release = r));
+    invokeMock.mockImplementation(async (_cmd: string, args?: Record<string, unknown>) =>
+      args?.query === "old" ? slow : { results: [ok({ registry_name: "io.acme/new" })], next_cursor: null },
+    );
+    render(<RegistrySearch onFill={() => {}} />);
+    search("old");
+    search("new");
+    await screen.findByText("io.acme/new");
+    release({ results: [ok({ registry_name: "io.acme/stale" })], next_cursor: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("io.acme/stale")).toBeNull();
+    expect(screen.getByText("io.acme/new")).toBeTruthy();
+  });
 });
