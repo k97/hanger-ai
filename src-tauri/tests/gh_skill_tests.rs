@@ -404,6 +404,7 @@ async fn update_records_the_reinstall_at_the_previous_version() {
     let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
     assert_eq!(r.program, ReverseProgram::Gh);
     assert_eq!(r.reverse_args, ["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "user", "--force"]);
+    assert!(got.undoable);
 }
 
 #[tokio::test]
@@ -415,6 +416,8 @@ async fn update_from_a_local_source_has_no_reverse() {
     let got = update(&gh, &places, &cmds(tmp.path()), "pdf").await.unwrap();
     let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
     assert!(r.reverse_args.is_empty());
+    // The receipt is kept, but there is no way back, and the reply says so.
+    assert!(!got.undoable);
 }
 
 #[tokio::test]

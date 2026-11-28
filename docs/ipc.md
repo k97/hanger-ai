@@ -653,7 +653,7 @@ Updates one store skill with `gh skill update`, limited to the store. Keeps a re
 - **Command Name:** `update_gh_skill`
 - **Arguments:**
   - `name`: `string`
-- **Response:** `GhUpdated` (`name`, `changed`, `previous_version`, `receipt_id`) or `string` (a `VendorFailure` code)
+- **Response:** `GhUpdated` (`name`, `changed`, `previous_version`, `receipt_id`, `undoable`) or `string` (a `VendorFailure` code). `undoable` is true exactly when the kept receipt has a reverse to run; a changed update always records a receipt, and an update from a non-GitHub source or with no earlier version records one that cannot be undone.
 
 ---
 

@@ -211,6 +211,8 @@ pub struct GhUpdated {
     pub changed: bool,
     pub previous_version: Option<String>,
     pub receipt_id: Option<String>,
+    /// The kept receipt has a reverse to run. A receipt is recorded either way.
+    pub undoable: bool,
 }
 
 /// Update one store skill. `--dir` limits `gh` to the store: a bare name would
@@ -238,6 +240,7 @@ pub async fn update(gh: &Cli, places: &SkillPlaces, receipts: &Path, name: &str)
     let after = fingerprint(&folder).map_err(|_| VendorFailure::Unparseable)?;
     let changed = before != after;
     let previous_version = row.version.clone();
+    let mut undoable = false;
     let receipt_id = changed.then(|| {
         let repo = row.source_url.as_deref().and_then(github_repo);
         let reverse = match (repo, &previous_version) {
@@ -246,9 +249,13 @@ pub async fn update(gh: &Cli, places: &SkillPlaces, receipts: &Path, name: &str)
                 .to_vec(),
             _ => Vec::new(),
         };
+        undoable = !reverse.is_empty();
         record(receipts, format!("gh skill · update · {name}"), ReverseProgram::Gh, reverse)
     });
-    Ok(GhUpdated { name: name.to_string(), changed, previous_version, receipt_id: receipt_id.flatten() })
+    let receipt_id = receipt_id.flatten();
+    // A receipt that failed to record cannot be undone either.
+    let undoable = undoable && receipt_id.is_some();
+    Ok(GhUpdated { name: name.to_string(), changed, previous_version, receipt_id, undoable })
 }
 
 /// `owner/repo` from `https://github.com/<owner>/<repo>` (then nothing, `/...`
