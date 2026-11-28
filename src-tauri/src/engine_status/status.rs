@@ -6,12 +6,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::auth::{parse_auth, AuthState};
+use super::auth::{auth_text, parse_auth, AuthState};
 use super::clis::{EngineCli, LatestSource, ENGINE_CLIS};
 use super::install::{claude_channel, install_method, update_command, Channel, InstallMethod};
 use super::latest::LatestCache;
 use super::resolve::resolve_in;
-use super::run::run_capture;
+use super::run::{run_capture, run_capture_both};
 use super::settings::{settings_for, SettingsFile};
 use super::version::{is_newer, parse_version};
 use crate::agents::{engine_base, AGENT_CONFIGS};
@@ -152,6 +152,7 @@ async fn version_of(bin: &PathBuf, envs: &[(&str, &str)], timeout: Duration) -> 
 async fn auth_of(cli: &EngineCli, bin: &PathBuf, envs: &[(&str, &str)], timeout: Duration) -> AuthState {
     let Some((argv, probe)) = cli.auth else { return AuthState::NotReported };
     // A signed-out CLI may say so and exit non-zero, so `ok` is not consulted.
-    let out = run_capture(bin, argv, None, envs, timeout).await;
-    parse_auth(probe, out.as_ref().map(|o| o.stdout.as_str()))
+    // Codex prints its status on stderr, so both streams are kept; `auth_text` picks one.
+    let out = run_capture_both(bin, argv, None, envs, timeout).await;
+    parse_auth(probe, out.as_ref().map(|o| auth_text(&o.stdout, &o.stderr)))
 }

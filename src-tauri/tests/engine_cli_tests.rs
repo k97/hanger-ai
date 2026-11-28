@@ -445,3 +445,66 @@ async fn a_version_command_that_fails_reports_no_version() {
     assert!(e.installed);
     assert_eq!(e.version, None);
 }
+
+// codex 0.172.0 writes `login status` to stderr, leaving stdout empty (G3, row B4c).
+#[tokio::test]
+async fn codex_sign_in_written_to_stderr_is_read() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    script(&bin.join("codex"), "case \"$1\" in --version) echo 'codex-cli 0.172.0';; login) echo 'Logged in using ChatGPT' >&2; exit 0;; esac");
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(2), |_| None).await;
+    let e = all.iter().find(|e| e.engine_id == "codex").unwrap();
+    assert_eq!(e.auth, AuthState::SignedIn { method: Some("chatgpt".into()) });
+}
+
+#[tokio::test]
+async fn codex_signed_out_written_to_stderr_is_signed_out() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    script(&bin.join("codex"), "case \"$1\" in --version) echo 'codex-cli 0.172.0';; login) echo 'Not logged in' >&2; exit 1;; esac");
+    let all = gather(home.path(), &path_with(&bin), Duration::from_secs(2), |_| None).await;
+    let e = all.iter().find(|e| e.engine_id == "codex").unwrap();
+    assert_eq!(e.auth, AuthState::SignedOut);
+}
+
+#[test]
+fn auth_text_prefers_non_blank_stdout_then_stderr() {
+    use tauri_app_lib::engine_status::auth::auth_text;
+    assert_eq!(auth_text("{\"loggedIn\":true}", "warning: update available"), "{\"loggedIn\":true}");
+    assert_eq!(auth_text("", "Logged in using ChatGPT\n"), "Logged in using ChatGPT\n");
+    assert_eq!(auth_text(" \n\t", "Not logged in"), "Not logged in");
+    assert_eq!(parse_auth(AuthProbe::CodexText, Some(auth_text("", ""))), AuthState::NotReported);
+}
+
+#[tokio::test]
+async fn run_capture_both_keeps_each_stream() {
+    use tauri_app_lib::engine_status::run::run_capture_both;
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("two");
+    script(&p, "echo out; echo err >&2; exit 3");
+    let got = run_capture_both(&p, &[], None, &[], Duration::from_secs(2)).await.expect("the script runs");
+    assert!(!got.ok);
+    assert_eq!((got.stdout.as_str(), got.stderr.as_str()), ("out\n", "err\n"));
+}
+
+// An app opened from Finder has only the system PATH; the engines are found
+// through the login shell's PATH, merged the way `search_path` merges it.
+#[tokio::test]
+async fn a_finder_launch_finds_and_reads_an_engine_through_the_login_shell_path() {
+    use tauri_app_lib::engine_status::resolve::{cached_shell_path, merge_paths};
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("npm-prefix/bin");
+    script(&bin.join("codex"), "case \"$1\" in --version) echo 'codex-cli 0.172.0';; login) echo 'Logged in using ChatGPT' >&2;; esac");
+    let shell = t.path().join("fakeshell");
+    script(&shell, &format!("printf '__HANGER_PATH_START__{}:/usr/bin__HANGER_PATH_END__'", bin.display()));
+    let cell = tokio::sync::OnceCell::new();
+    let from_shell = cached_shell_path(&cell, &shell, Duration::from_secs(2)).await;
+    let merged = merge_paths(from_shell.as_deref(), "/usr/bin:/bin");
+
+    let blind = gather(t.path(), "/usr/bin:/bin", Duration::from_secs(2), |_| None).await;
+    assert!(!blind.iter().find(|e| e.engine_id == "codex").unwrap().installed);
+    let all = gather(t.path(), &merged, Duration::from_secs(2), |_| None).await;
+    let e = all.iter().find(|e| e.engine_id == "codex").unwrap();
+    assert_eq!(e.version.as_deref(), Some("0.172.0"));
+    assert_eq!(e.auth, AuthState::SignedIn { method: Some("chatgpt".into()) });
+}

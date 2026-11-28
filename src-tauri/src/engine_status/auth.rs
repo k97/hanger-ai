@@ -22,11 +22,18 @@ struct ClaudeStatus {
     auth_method: Option<String>,
 }
 
-/// `stdout` is `None` when the command produced no result. Callers pass the
-/// stdout of a command that exited non-zero too: a signed-out CLI may say so
-/// and fail.
-pub fn parse_auth(probe: AuthProbe, stdout: Option<&str>) -> AuthState {
-    let Some(out) = stdout else { return AuthState::NotReported };
+/// The text `parse_auth` reads: stdout when it holds any non-whitespace text,
+/// otherwise stderr. Not both joined: Claude's JSON must stay parseable when
+/// the CLI also warns on stderr, and Codex prints its status to stderr alone.
+pub fn auth_text<'a>(stdout: &'a str, stderr: &'a str) -> &'a str {
+    if stdout.trim().is_empty() { stderr } else { stdout }
+}
+
+/// `output` is the status command's output (see `auth_text`), `None` when the
+/// command produced no result. Callers pass the output of a command that
+/// exited non-zero too: a signed-out CLI may say so and fail.
+pub fn parse_auth(probe: AuthProbe, output: Option<&str>) -> AuthState {
+    let Some(out) = output else { return AuthState::NotReported };
     match probe {
         AuthProbe::ClaudeJson => match serde_json::from_str::<ClaudeStatus>(out) {
             Ok(ClaudeStatus { logged_in: Some(true), auth_method }) => AuthState::SignedIn {
