@@ -1128,10 +1128,43 @@ async fn update_gh_skill(app: AppHandle, name: String) -> Result<vendor_cli::gh_
 /// `VendorFailure` code.
 #[tauri::command(async)]
 async fn get_claude_plugins() -> Result<vendor_cli::claude_plugin::Plugins, String> {
+    vendor_cli::claude_plugin::plugins(&claude_plugin_cli().await, &scanner::get_home_dir()).await.map_err(|f| f.code().to_string())
+}
+
+/// `claude` and the `PATH` it runs under, resolved as the engine probes do.
+async fn claude_plugin_cli() -> vendor_cli::Cli {
     let path_env = engine_status::resolve::search_path().await;
     let bin = engine_status::clis::cli_for("claude-code").map_or("claude", |c| c.bin);
-    let claude = vendor_cli::Cli { program: engine_status::resolve::resolve_in(bin, &path_env), path_env };
-    vendor_cli::claude_plugin::plugins(&claude, &scanner::get_home_dir()).await.map_err(|f| f.code().to_string())
+    vendor_cli::Cli { program: engine_status::resolve::resolve_in(bin, &path_env), path_env }
+}
+
+/// Install, update, turn on or off, or uninstall one user-scope Claude Code
+/// plugin, keeping a receipt. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn change_claude_plugin(
+    app: AppHandle,
+    id: String,
+    verb: vendor_cli::claude_plugin::PluginVerb,
+) -> Result<vendor_cli::claude_plugin::PluginChange, String> {
+    vendor_cli::claude_plugin::change_plugin(&claude_plugin_cli().await, &scanner::get_home_dir(), &command_receipts(&app), verb, &id)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// `claude plugin marketplace add`, keeping a receipt. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn add_plugin_marketplace(app: AppHandle, source: String) -> Result<vendor_cli::claude_plugin::PluginChange, String> {
+    vendor_cli::claude_plugin::add_marketplace(&claude_plugin_cli().await, &scanner::get_home_dir(), &command_receipts(&app), &source)
+        .await
+        .map_err(|f| f.code().to_string())
+}
+
+/// `claude plugin marketplace remove`, keeping a receipt. `Err` is a `VendorFailure` code.
+#[tauri::command(async)]
+async fn remove_plugin_marketplace(app: AppHandle, name: String) -> Result<vendor_cli::claude_plugin::PluginChange, String> {
+    vendor_cli::claude_plugin::remove_marketplace(&claude_plugin_cli().await, &scanner::get_home_dir(), &command_receipts(&app), &name)
+        .await
+        .map_err(|f| f.code().to_string())
 }
 
 /// Take back one vendor write, by the receipt id its reply carried. An id
@@ -1143,8 +1176,7 @@ async fn undo_vendor_change(app: AppHandle, receipt_id: String) -> Result<vendor
         .ok_or_else(|| vendor_cli::VendorFailure::NotUndoable.code().to_string())?;
     let ctx = vendor_cli::UndoContext {
         gh: gh_cli().await,
-        // No Claude receipt is undoable until 5c.
-        claude: vendor_cli::Cli { program: None, path_env: String::new() },
+        claude: claude_plugin_cli().await,
         places: skill_places(&app),
         projects: skill_switch_projects(&app),
         receipts,
@@ -2626,6 +2658,9 @@ pub fn run() {
             install_gh_skill,
             update_gh_skill,
             get_claude_plugins,
+            change_claude_plugin,
+            add_plugin_marketplace,
+            remove_plugin_marketplace,
             undo_vendor_change,
             list_mcp_proposals,
             decide_mcp_proposal,

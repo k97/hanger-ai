@@ -108,7 +108,7 @@ graph TD
 
 <!-- hanger:ipc:start -->
 
-The webview reaches the Rust core through 74 Tauri commands and three events.
+The webview reaches the Rust core through 77 Tauri commands and three events.
 
 <!-- hanger:ipc:end -->
 

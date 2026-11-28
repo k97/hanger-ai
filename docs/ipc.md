@@ -1001,13 +1001,13 @@ Updates one store skill with `gh skill update`, limited to the store. Keeps a re
 
 ## 43. undo_vendor_change
 
-Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot, and neither can any Claude receipt until 5c. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
+Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot. A Claude plugin or marketplace receipt can be undone when its reverse is one of the six forms Hanger writes (install, uninstall, enable, disable, marketplace add, marketplace remove); the Undo records the original write as its own reverse. A Claude MCP receipt cannot until P3. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
 
 - **Command Name:** `undo_vendor_change`
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
-- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key). `unparseable` is worded ahead for P5c's Gh and Claude arms; today's undo path does not return it. Any other code gets the generic line.
+- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key, or a Claude plugin reverse that is not one of the six forms). `unparseable` is worded ahead for P5c's Gh and Claude arms; today's undo path does not return it. Any other code gets the generic line.
 
 ---
 
@@ -1028,3 +1028,37 @@ Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Clau
 - **Command Name:** `get_claude_plugins`
 - **Arguments:** none
 - **Response:** `Plugins` (`installed`: `boolean`, `plugins`: `{ id, version, enabled, needs_setup, hooks_file: string | null }[]`, `count`: `number`, `marketplaces`: `{ name, source }[]`, `marketplace_count`: `number`, `cache_dir`: `string | null`) or `string` (a `VendorFailure` code)
+
+---
+
+## 46. change_claude_plugin
+
+Installs, updates, turns on or off, or uninstalls one Claude Code plugin at user scope, with `claude plugin <verb> <id> --scope user --json` (uninstall adds `--keep-data`; nothing passes `-y`, `--prune` or a config flag). Keeps a receipt whose reverse is the mirror write (install and uninstall, enable and disable). An update has no reverse, and an update that finds nothing new keeps no receipt. The reply re-reads the plugins.
+
+- **Command Name:** `change_claude_plugin`
+- **Arguments:**
+  - `id`: `string` (`name@marketplace`, each part `[A-Za-z0-9_.-]`, not starting with `-`)
+  - `verb`: `"install" | "uninstall" | "update" | "enable" | "disable"`
+- **Response:** `PluginChange` (`receipt_id`: `string | null`, `undoable`: `boolean`, `plugins`: `Plugins` as in `get_claude_plugins`) or `string` (a `VendorFailure` code: `refused_value`, `not_installed`, `not_user_scope` for an id listed only at another scope, `cli_refused`, `unparseable`). A refusal carries no CLI text.
+
+---
+
+## 47. add_plugin_marketplace
+
+Adds a marketplace at user scope with `claude plugin marketplace add <source> --scope user --json`. The receipt's reverse removes the marketplace that appeared in `marketplace list` after the add and not before; if the result line names another one, the list difference wins. Adding one that was already listed keeps a receipt with no reverse.
+
+- **Command Name:** `add_plugin_marketplace`
+- **Arguments:**
+  - `source`: `string` (`owner/repo`, or an `https://` URL)
+- **Response:** `PluginChange` or `string` (a `VendorFailure` code, as `change_claude_plugin`)
+
+---
+
+## 48. remove_plugin_marketplace
+
+Removes a marketplace at user scope with `claude plugin marketplace remove <name> --scope user --json`. Refused while any installed plugin's id ends `@<name>`. The receipt's reverse adds the source as listed before the removal, only when `add_plugin_marketplace` would take it (a repo or an `https://` URL); a directory marketplace has no reverse.
+
+- **Command Name:** `remove_plugin_marketplace`
+- **Arguments:**
+  - `name`: `string`
+- **Response:** `PluginChange` or `string` (a `VendorFailure` code; `marketplace_in_use` when a plugin still depends on it)

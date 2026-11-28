@@ -186,3 +186,394 @@ async fn a_marketplace_source_names_where_it_lives() {
     assert_eq!(got.marketplaces[0].source, "https://github.com/anthropics/claude-plugins-official.git");
     assert_eq!(got.marketplaces[1].source, "/tmp/hanger-fixture-root/local-mkt");
 }
+
+// ---- writes: install, update, enable, disable, uninstall, marketplace add and remove ----
+
+use tauri_app_lib::mcp::switch::apply::{load_command, ReverseProgram};
+use tauri_app_lib::skill_switch::ops::SkillPlaces;
+use tauri_app_lib::vendor_cli::claude_plugin::{add_marketplace, change_plugin, remove_marketplace, PluginVerb};
+use tauri_app_lib::vendor_cli::{can_undo, undo, UndoContext};
+
+const ID: &str = "explanatory-output-style@claude-plugins-official";
+
+/// A fake `claude` that logs argv to `args.log`, serves `list-out.json` and
+/// `market-out.json` for the two reads, and answers each write with
+/// `out-<verb>` (`out-add`, `out-remove` for marketplaces). `exit-code`, if
+/// present, is the write's exit status. `market-after.json`, if present, is
+/// copied over `market-out.json` when a marketplace is added.
+fn writer(dir: &Path) -> Cli {
+    for (name, src) in [
+        ("list-out.json", "plugin-list.json"),
+        ("market-out.json", "marketplace-list.json"),
+        ("out-install", "install.json"),
+        ("out-uninstall", "uninstall.json"),
+        ("out-enable", "enable.json"),
+        ("out-disable", "disable.json"),
+        ("out-update", "update.json"),
+        ("out-add", "marketplace-add.json"),
+        ("out-remove", "marketplace-remove.json"),
+    ] {
+        std::fs::copy(fixture(src), dir.join(name)).unwrap();
+    }
+    let d = dir.display();
+    let body = format!(
+        "#!/bin/sh\necho \"$*\" >> \"{d}/args.log\"\n\
+         code() {{ cat \"{d}/$1\"; exit $(cat \"{d}/exit-code\" 2>/dev/null || echo 0); }}\n\
+         case \"$2\" in\n\
+         list) cat \"{d}/list-out.json\";;\n\
+         marketplace) case \"$3\" in\n\
+           list) cat \"{d}/market-out.json\";;\n\
+           add) [ -f \"{d}/market-after.json\" ] && cp \"{d}/market-after.json\" \"{d}/market-out.json\"; code out-add;;\n\
+           remove) code out-remove;;\n\
+         esac;;\n\
+         *) code \"out-$2\";;\nesac\n"
+    );
+    let program = dir.join("claude");
+    std::fs::write(&program, body).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Cli { program: Some(program), path_env: "/usr/bin:/bin".into() }
+}
+
+fn cmds(dir: &Path) -> PathBuf {
+    dir.join("cmds")
+}
+
+fn log(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("args.log")).unwrap_or_default()
+}
+
+fn writes(dir: &Path) -> Vec<String> {
+    log(dir).lines().filter(|l| !l.contains(" list ")).map(String::from).collect()
+}
+
+fn receipt(dir: &Path, id: &Option<String>) -> tauri_app_lib::mcp::switch::apply::CommandReceipt {
+    load_command(&cmds(dir), id.as_deref().expect("a receipt id")).expect("receipt on disk")
+}
+
+fn argv(s: &str) -> Vec<String> {
+    s.split(' ').map(String::from).collect()
+}
+
+fn ctx(claude: Cli, dir: &Path) -> UndoContext {
+    UndoContext {
+        gh: Cli { program: None, path_env: String::new() },
+        claude,
+        places: SkillPlaces::under(home(dir), &dir.join("data")),
+        projects: vec![],
+        receipts: cmds(dir),
+    }
+}
+
+async fn change(c: &Cli, dir: &Path, verb: PluginVerb, id: &str) -> Result<tauri_app_lib::vendor_cli::claude_plugin::PluginChange, VendorFailure> {
+    change_plugin(c, &home(dir), &cmds(dir), verb, id).await
+}
+
+#[tokio::test]
+async fn install_runs_the_exact_argv_and_never_yes() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap();
+    assert_eq!(writes(tmp.path()), [format!("plugin install {ID} --scope user --json")]);
+    let all = log(tmp.path());
+    for banned in [" -y", "--yes", "--accept-command", "--config", "configure", "--prune"] {
+        assert!(!all.contains(banned), "{banned} in {all}");
+    }
+}
+
+#[tokio::test]
+async fn uninstall_keeps_data() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    change(&c, tmp.path(), PluginVerb::Uninstall, ID).await.unwrap();
+    assert_eq!(writes(tmp.path()), [format!("plugin uninstall {ID} --scope user --keep-data --json")]);
+}
+
+#[tokio::test]
+async fn enable_and_disable_and_update_run_the_exact_argv() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    for verb in [PluginVerb::Enable, PluginVerb::Disable, PluginVerb::Update] {
+        change(&c, tmp.path(), verb, ID).await.unwrap();
+    }
+    assert_eq!(
+        writes(tmp.path()),
+        [
+            format!("plugin enable {ID} --scope user --json"),
+            format!("plugin disable {ID} --scope user --json"),
+            format!("plugin update {ID} --scope user --json"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn each_verb_records_its_reverse() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let cases = [
+        (PluginVerb::Install, format!("plugin uninstall {ID} --scope user --keep-data --json")),
+        (PluginVerb::Uninstall, format!("plugin install {ID} --scope user --json")),
+        (PluginVerb::Enable, format!("plugin disable {ID} --scope user --json")),
+        (PluginVerb::Disable, format!("plugin enable {ID} --scope user --json")),
+    ];
+    for (verb, reverse) in cases {
+        let got = change(&c, tmp.path(), verb, ID).await.unwrap();
+        assert!(got.undoable);
+        let r = receipt(tmp.path(), &got.receipt_id);
+        assert_eq!(r.program, ReverseProgram::Claude);
+        assert_eq!(r.reverse_args, argv(&reverse));
+        assert!(r.what.starts_with("claude-code · ") && r.what.ends_with(&format!(" · {ID}")), "{}", r.what);
+        assert!(!r.what.contains("--"));
+    }
+}
+
+#[tokio::test]
+async fn update_records_no_reverse() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("out-update"), r#"{"command":"update","outcome":"ok","pluginId":"x@y","updateOutcome":"updated","oldVersion":"1","newVersion":"2"}"#).unwrap();
+    let got = change(&c, tmp.path(), PluginVerb::Update, ID).await.unwrap();
+    assert!(!got.undoable);
+    let r = receipt(tmp.path(), &got.receipt_id);
+    assert!(r.reverse_args.is_empty());
+    assert!(!can_undo(&r));
+}
+
+#[tokio::test]
+async fn an_unchanged_update_records_nothing() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let got = change(&c, tmp.path(), PluginVerb::Update, ID).await.unwrap(); // the fixture says up_to_date
+    assert_eq!((got.receipt_id, got.undoable), (None, false));
+}
+
+#[tokio::test]
+async fn the_reply_rereads_the_plugins() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let got = change(&c, tmp.path(), PluginVerb::Disable, ID).await.unwrap();
+    assert_eq!(got.plugins.count, 1);
+    assert_eq!(got.plugins.plugins[0].id, ID);
+}
+
+#[tokio::test]
+async fn a_project_scope_plugin_is_refused() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("list-out.json"), r#"[{"id":"a@m","version":"1","scope":"project","enabled":true}]"#).unwrap();
+    assert_eq!(change(&c, tmp.path(), PluginVerb::Disable, "a@m").await.unwrap_err(), VendorFailure::NotUserScope);
+    assert!(writes(tmp.path()).is_empty());
+}
+
+#[tokio::test]
+async fn a_dash_id_is_refused_without_spawning() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    for bad in ["-x@m", "a@-m", "a@m;x", "noat", "a@m b", "", "@m", "a@", "a@b@c", "../x@m"] {
+        assert_eq!(change(&c, tmp.path(), PluginVerb::Install, bad).await.unwrap_err(), VendorFailure::RefusedValue, "{bad:?}");
+    }
+    assert!(!tmp.path().join("args.log").exists());
+    assert!(!cmds(tmp.path()).exists());
+}
+
+#[tokio::test]
+async fn a_refused_install_is_cli_refused() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let line = r#"{"command":"install","outcome":"error","shownCommand":"claude plugin install x --secret-token abc","message":"SECRET-TEXT"}"#;
+    std::fs::write(tmp.path().join("out-install"), line).unwrap();
+    std::fs::write(tmp.path().join("exit-code"), "1").unwrap();
+    assert_eq!(change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap_err(), VendorFailure::CliRefused);
+    // Exit 0 with an outcome that is not "ok" is a refusal too.
+    std::fs::write(tmp.path().join("exit-code"), "0").unwrap();
+    assert_eq!(change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap_err(), VendorFailure::CliRefused);
+    assert_eq!(std::fs::read_dir(cmds(tmp.path())).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_result_that_is_not_json_is_unparseable() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("out-enable"), "done").unwrap();
+    assert_eq!(change(&c, tmp.path(), PluginVerb::Enable, ID).await.unwrap_err(), VendorFailure::Unparseable);
+}
+
+#[tokio::test]
+async fn remove_refuses_a_marketplace_in_use() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    assert_eq!(remove_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "claude-plugins-official").await.unwrap_err(), VendorFailure::MarketplaceInUse);
+    assert!(writes(tmp.path()).is_empty());
+}
+
+#[tokio::test]
+async fn add_finds_the_new_marketplace_by_list_difference() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("market-out.json"), "[]").unwrap();
+    std::fs::copy(fixture("marketplace-list.json"), tmp.path().join("market-after.json")).unwrap();
+    // The result line names another marketplace; the list difference wins.
+    std::fs::write(tmp.path().join("out-add"), r#"{"command":"marketplace-add","outcome":"ok","marketplace":"something-else","message":"m"}"#).unwrap();
+    let got = add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "anthropics/claude-plugins-official").await.unwrap();
+    assert_eq!(writes(tmp.path()), ["plugin marketplace add anthropics/claude-plugins-official --scope user --json"]);
+    let r = receipt(tmp.path(), &got.receipt_id);
+    assert_eq!(r.reverse_args, argv("plugin marketplace remove claude-plugins-official --scope user --json"));
+    assert_eq!(got.plugins.marketplace_count, 1);
+}
+
+#[tokio::test]
+async fn add_refuses_a_source_that_is_not_a_repo_or_https_url() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    for bad in ["-x", "/tmp/dir", "http://x/y", "git@github.com:a/b", "a/b/c", "https://x y", ""] {
+        assert_eq!(add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), bad).await.unwrap_err(), VendorFailure::RefusedValue, "{bad:?}");
+    }
+    assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn remove_records_an_add_of_the_listed_source() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("list-out.json"), "[]").unwrap();
+    let got = remove_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "claude-plugins-official").await.unwrap();
+    assert_eq!(writes(tmp.path()), ["plugin marketplace remove claude-plugins-official --scope user --json"]);
+    let r = receipt(tmp.path(), &got.receipt_id);
+    assert_eq!(r.reverse_args, argv("plugin marketplace add anthropics/claude-plugins-official --scope user --json"));
+}
+
+#[tokio::test]
+async fn remove_of_a_directory_marketplace_has_no_reverse() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("list-out.json"), "[]").unwrap();
+    std::fs::copy(fixture("marketplace-list-shapes.json"), tmp.path().join("market-out.json")).unwrap();
+    let got = remove_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "local-mkt").await.unwrap();
+    assert!(!got.undoable);
+    assert!(receipt(tmp.path(), &got.receipt_id).reverse_args.is_empty());
+    // A git marketplace's https URL is a valid add source.
+    let got = remove_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "claude-plugins-official").await.unwrap();
+    assert_eq!(
+        receipt(tmp.path(), &got.receipt_id).reverse_args,
+        argv("plugin marketplace add https://github.com/anthropics/claude-plugins-official.git --scope user --json")
+    );
+}
+
+#[tokio::test]
+async fn undo_of_an_install_uninstalls() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let got = change(&c, tmp.path(), PluginVerb::Install, ID).await.unwrap();
+    let r = receipt(tmp.path(), &got.receipt_id);
+    let reply = undo(&r, &ctx(c, tmp.path())).await.unwrap();
+    assert_eq!(writes(tmp.path()).last().unwrap(), &format!("plugin uninstall {ID} --scope user --keep-data --json"));
+    let mirror = receipt(tmp.path(), &reply.receipt_id);
+    assert_eq!(mirror.reverse_args, argv(&format!("plugin install {ID} --scope user --json")));
+}
+
+#[tokio::test]
+async fn undo_of_a_disable_enables_and_records_its_mirror() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    let got = change(&c, tmp.path(), PluginVerb::Disable, ID).await.unwrap();
+    let r = receipt(tmp.path(), &got.receipt_id);
+    let reply = undo(&r, &ctx(c, tmp.path())).await.unwrap();
+    assert_eq!(writes(tmp.path()).last().unwrap(), &format!("plugin enable {ID} --scope user --json"));
+    let mirror = receipt(tmp.path(), &reply.receipt_id);
+    assert_eq!(mirror.reverse_args, argv(&format!("plugin disable {ID} --scope user --json")));
+    assert!(can_undo(&mirror));
+}
+
+#[tokio::test]
+async fn undo_of_an_add_removes_it_and_records_the_add_back() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("list-out.json"), "[]").unwrap();
+    let r = claude_receipt(&["plugin", "marketplace", "remove", "claude-plugins-official", "--scope", "user", "--json"]);
+    let reply = undo(&r, &ctx(c, tmp.path())).await.unwrap();
+    let mirror = receipt(tmp.path(), &reply.receipt_id);
+    assert_eq!(mirror.reverse_args, argv("plugin marketplace add anthropics/claude-plugins-official --scope user --json"));
+}
+
+fn claude_receipt(reverse: &[&str]) -> tauri_app_lib::mcp::switch::apply::CommandReceipt {
+    tauri_app_lib::mcp::switch::apply::CommandReceipt {
+        id: format!("cmd:{}", uuid::Uuid::new_v4()),
+        at_ms: 1,
+        what: "claude-code · x · y".into(),
+        program: ReverseProgram::Claude,
+        reverse_args: reverse.iter().map(|s| s.to_string()).collect(),
+        reverse_stdin_stash: None,
+    }
+}
+
+#[tokio::test]
+async fn can_undo_agrees_with_undo_for_every_claude_shape() {
+    let _env = env_lock();
+    let accepted: Vec<Vec<&str>> = vec![
+        vec!["plugin", "install", ID, "--scope", "user", "--json"],
+        vec!["plugin", "uninstall", ID, "--scope", "user", "--keep-data", "--json"],
+        vec!["plugin", "enable", ID, "--scope", "user", "--json"],
+        vec!["plugin", "disable", ID, "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "add", "owner/repo", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "add", "https://example.com/x.git", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "remove", "some-market", "--scope", "user", "--json"],
+    ];
+    let refused: Vec<Vec<&str>> = vec![
+        vec!["plugin", "update", ID, "--scope", "user", "--json"],
+        vec!["plugin", "install", ID],
+        vec!["plugin", "install", ID, "--scope", "project", "--json"],
+        vec!["plugin", "install", ID, "--scope", "user", "--json", "-y"],
+        vec!["plugin", "install", "-x@m", "--scope", "user", "--json"],
+        vec!["plugin", "install", "a@m;rm", "--scope", "user", "--json"],
+        vec!["plugin", "uninstall", ID, "--scope", "user", "--json"],
+        vec!["plugin", "uninstall", ID, "--scope", "user", "--prune", "--json"],
+        vec!["plugin", "marketplace", "add", "/tmp/dir", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "add", "http://x/y", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "add", "--evil", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "remove", "bad name", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "remove", "-m", "--scope", "user", "--json"],
+        vec!["plugin", "marketplace", "update", "m", "--scope", "user", "--json"],
+        vec!["plugin", "configure", ID],
+        vec!["config", "set"],
+    ];
+    for shape in &accepted {
+        assert!(can_undo(&claude_receipt(shape)), "{shape:?}");
+    }
+    for shape in &refused {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = claude_receipt(shape);
+        assert!(!can_undo(&r), "{shape:?}");
+        assert_eq!(undo(&r, &ctx(writer(tmp.path()), tmp.path())).await.unwrap_err(), VendorFailure::RefusedValue, "{shape:?}");
+        assert!(!tmp.path().join("args.log").exists(), "{shape:?} spawned");
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(undo(&claude_receipt(&[]), &ctx(writer(tmp.path()), tmp.path())).await.unwrap_err(), VendorFailure::NotUndoable);
+}
+
+#[tokio::test]
+async fn an_mcp_claude_receipt_stays_not_undoable() {
+    // Intent: the Claude MCP reverse arrives with P3's `vendor::claude_reverse`, not here.
+    let tmp = tempfile::tempdir().unwrap();
+    let r = claude_receipt(&["mcp", "add-json", "github", "-", "--scope", "user"]);
+    assert!(!can_undo(&r));
+    assert_eq!(undo(&r, &ctx(writer(tmp.path()), tmp.path())).await.unwrap_err(), VendorFailure::NotUndoable);
+    assert!(!tmp.path().join("args.log").exists());
+}

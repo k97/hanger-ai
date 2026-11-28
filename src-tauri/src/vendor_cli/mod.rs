@@ -115,19 +115,28 @@ fn skill_key(args: &[String]) -> Option<&String> {
 pub fn can_undo(receipt: &CommandReceipt) -> bool {
     match receipt.program {
         ReverseProgram::SkillSwitch => skill_key(&receipt.reverse_args).is_some(),
-        ReverseProgram::Claude | ReverseProgram::Gh => false,
+        ReverseProgram::Claude => claude_plugin::Write::parse_reverse(&receipt.reverse_args).is_some(),
+        ReverseProgram::Gh => false,
     }
 }
 
 /// Take a receipt's write back. A `SkillSwitch` failure maps `AlreadyThere` to
 /// `AlreadyThere` and every other one (`NotFound` included) to `NotUndoable`;
-/// its reply's `kept:<uuid>` is this Undo's receipt. Every `Gh` and `Claude`
-/// receipt is `NotUndoable`: a gh update cannot be reversed without pinning.
+/// its reply's `kept:<uuid>` is this Undo's receipt. Every `Gh` receipt is
+/// `NotUndoable`: a gh update cannot be reversed without pinning. A `Claude`
+/// receipt runs one of the six plugin and marketplace reverses Hanger writes
+/// and records the mirror write as its own reverse; any other non-empty
+/// reverse is `RefusedValue`, except an `mcp` one, which stays `NotUndoable`
+/// until P3 adds its arm.
 pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoReply, VendorFailure> {
     let args = &receipt.reverse_args;
     if !can_undo(receipt) {
         // A skill switch with a reverse that is not one `skill:` key is a bad value, not a missing reverse.
-        let bad_value = receipt.program == ReverseProgram::SkillSwitch && !args.is_empty();
+        let bad_value = match receipt.program {
+            ReverseProgram::SkillSwitch => !args.is_empty(),
+            ReverseProgram::Claude => !args.is_empty() && args[0] != "mcp",
+            ReverseProgram::Gh => false,
+        };
         return Err(if bad_value { VendorFailure::RefusedValue } else { VendorFailure::NotUndoable });
     }
     let _write = WRITES.lock().await;
@@ -140,8 +149,13 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
                 Err(_) => Err(VendorFailure::NotUndoable),
             }
         }
-        // Intent: the task that writes Claude receipts adds its own exact shapes here.
-        ReverseProgram::Claude | ReverseProgram::Gh => Err(VendorFailure::NotUndoable),
+        ReverseProgram::Claude => {
+            let write = claude_plugin::Write::parse_reverse(args).ok_or(VendorFailure::RefusedValue)?;
+            prepare_receipts(&ctx.receipts)?;
+            let (receipt_id, _) = claude_plugin::apply(&ctx.claude, &ctx.receipts, &write).await?;
+            Ok(UndoReply { receipt_id })
+        }
+        ReverseProgram::Gh => Err(VendorFailure::NotUndoable),
     }
 }
 

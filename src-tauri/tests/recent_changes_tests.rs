@@ -305,7 +305,7 @@ fn a_claude_command_receipt_is_listed_without_an_undo() {
     assert_eq!(c.engine_id.as_deref(), Some("claude-code"));
     assert_eq!(c.name.as_deref(), Some("github"));
     assert_eq!((c.direction, c.via), (Direction::Unknown, Via::Switch));
-    assert!(!c.undoable, "no Claude receipt is undoable until 5c");
+    assert!(!c.undoable, "a Claude MCP receipt has no Undo until P3");
     assert!(!c.restorable);
     let text = serde_json::to_string(&list).unwrap();
     for leak in ["add-json", "--scope", "stash-secret-id", " · "] {
@@ -325,13 +325,15 @@ fn a_command_receipt_from_another_tool_has_no_engine() {
 fn a_vendor_row_is_undoable_exactly_when_vendor_cli_would_take_it_back() {
     use apply::ReverseProgram::{Claude, Gh, SkillSwitch};
     let b = bench(".codex/config.toml", MARKED_CODEX);
-    let cases: [(&str, apply::ReverseProgram, &[&str], bool); 6] = [
+    let cases: [(&str, apply::ReverseProgram, &[&str], bool); 8] = [
         ("c1", SkillSwitch, &["skill:pdf"], true),
         ("c2", SkillSwitch, &[], false),
         ("c3", SkillSwitch, &["--not-a-skill"], false),
         ("c4", Gh, &["skill", "uninstall", "pdf"], false),
         ("c5", Claude, &["mcp", "remove", "github"], false),
         ("c6", Claude, &[], false),
+        ("c7", Claude, &["plugin", "disable", "a@m", "--scope", "user", "--json"], true),
+        ("c8", Claude, &["plugin", "update", "a@m", "--scope", "user", "--json"], false),
     ];
     for (n, program, args, _) in &cases {
         command_receipt_by(&b, &format!("00000000-0000-4000-8000-0000000000{n}"), 4_000_000_000_000, "gh skill · install · pdf", *program, args, None);

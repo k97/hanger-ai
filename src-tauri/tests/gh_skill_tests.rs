@@ -482,14 +482,14 @@ async fn a_relative_receipts_path_is_refused_before_anything_spawns() {
 }
 
 #[tokio::test]
-async fn undo_of_any_claude_receipt_is_not_undoable() {
+async fn undo_of_a_claude_shape_hanger_does_not_write_is_refused_and_spawns_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
     for args in [&["plugin", "install", "x@y"][..], &["plugin", "marketplace", "add", "evil/x"]] {
         let r = receipt_of(ReverseProgram::Claude, args);
         let mut c = ctx(gh.clone(), &places, tmp.path());
         c.claude = gh.clone();
-        assert_eq!(undo(&r, &c).await.unwrap_err(), VendorFailure::NotUndoable);
+        assert_eq!(undo(&r, &c).await.unwrap_err(), VendorFailure::RefusedValue);
     }
     assert!(!tmp.path().join("args.log").exists());
 }
