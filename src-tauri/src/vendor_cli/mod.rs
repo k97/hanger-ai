@@ -102,55 +102,28 @@ pub struct UndoReply {
 
 /// Take a receipt's write back. A `SkillSwitch` failure maps `AlreadyThere` to
 /// `AlreadyThere` and every other one (`NotFound` included) to `NotUndoable`;
-/// its reply's `kept:<uuid>` is this Undo's receipt. A `Gh` reverse records a
-/// receipt whose own reverse is the original write. Every `Claude` receipt is
-/// `NotUndoable` until 5c.
+/// its reply's `kept:<uuid>` is this Undo's receipt. Every `Gh` and `Claude`
+/// receipt is `NotUndoable`: a gh update cannot be reversed without pinning.
 pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoReply, VendorFailure> {
     let args = &receipt.reverse_args;
     if args.is_empty() {
         return Err(VendorFailure::NotUndoable);
     }
     let _write = WRITES.lock().await;
-    let name = match receipt.program {
+    match receipt.program {
         ReverseProgram::SkillSwitch => {
             let key = match args.as_slice() {
                 [key] if key.strip_prefix("skill:").is_some_and(is_store_name) => key,
                 _ => return Err(VendorFailure::RefusedValue),
             };
-            return match set_enabled_for(&ctx.places, &ctx.projects, key, false) {
+            match set_enabled_for(&ctx.places, &ctx.projects, key, false) {
                 Ok(reply) => Ok(UndoReply { receipt_id: reply.receipt_id }),
                 Err(SkillSwitchFailure::AlreadyThere) => Err(VendorFailure::AlreadyThere),
                 Err(_) => Err(VendorFailure::NotUndoable),
-            };
+            }
         }
         // Intent: the task that writes Claude receipts adds its own exact shapes here.
-        ReverseProgram::Claude => return Err(VendorFailure::NotUndoable),
-        ReverseProgram::Gh => gh_reverse_name(args, &ctx.places.store).ok_or(VendorFailure::RefusedValue)?,
-    };
-    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-    run(&ctx.gh, &argv, Duration::from_secs(180)).await?;
-    // The reverse of a reinstall is the update that undid it; an update's reverse is never kept.
-    let reverse = match (args[1].as_str(), ctx.places.store.to_str()) {
-        ("install", Some(store)) => ["skill", "update", name, "--dir", store].map(String::from).to_vec(),
-        _ => Vec::new(),
-    };
-    Ok(UndoReply { receipt_id: record(&ctx.receipts, format!("{} · undo", receipt.what), receipt.program, reverse) })
-}
-
-/// The skill name, when `args` is exactly one of the two `gh` argvs Hanger writes:
-/// `skill install <repo> <name>@<version> --agent universal --scope user --force`
-/// or `skill update <name> --dir <store>`.
-fn gh_reverse_name<'a>(args: &'a [String], store: &Path) -> Option<&'a str> {
-    let a: Vec<&str> = args.iter().map(String::as_str).collect();
-    match a.as_slice() {
-        ["skill", "install", repo, target, "--agent", "universal", "--scope", "user", "--force"] => {
-            let (name, version) = target.split_once('@')?;
-            (gh_skill::valid_repo(repo) && is_store_name(name) && safe_arg(name) && safe_arg(version)).then_some(name)
-        }
-        ["skill", "update", name, "--dir", dir] => {
-            (is_store_name(name) && safe_arg(name) && Path::new(dir) == store).then_some(name)
-        }
-        _ => None,
+        ReverseProgram::Claude | ReverseProgram::Gh => Err(VendorFailure::NotUndoable),
     }
 }
 

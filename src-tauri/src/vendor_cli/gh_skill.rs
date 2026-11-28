@@ -211,7 +211,8 @@ pub struct GhUpdated {
     pub changed: bool,
     pub previous_version: Option<String>,
     pub receipt_id: Option<String>,
-    /// The kept receipt has a reverse to run. A receipt is recorded either way.
+    /// Always false: gh cannot reinstall an earlier tree without pinning it, so an update's receipt has no
+    /// reverse. Kept so the webview contract does not move.
     pub undoable: bool,
 }
 
@@ -240,30 +241,7 @@ pub async fn update(gh: &Cli, places: &SkillPlaces, receipts: &Path, name: &str)
     let after = fingerprint(&folder).map_err(|_| VendorFailure::Unparseable)?;
     let changed = before != after;
     let previous_version = row.version.clone();
-    let mut undoable = false;
-    let receipt_id = changed.then(|| {
-        let repo = row.source_url.as_deref().and_then(github_repo);
-        let reverse = match (repo, &previous_version) {
-            (Some(repo), Some(v)) => ["skill", "install", &repo, &format!("{name}@{v}"), "--agent", "universal", "--scope", "user", "--force"]
-                .map(String::from)
-                .to_vec(),
-            _ => Vec::new(),
-        };
-        undoable = !reverse.is_empty();
-        record(receipts, format!("gh skill · update · {name}"), ReverseProgram::Gh, reverse)
-    });
-    let receipt_id = receipt_id.flatten();
-    // A receipt that failed to record cannot be undone either.
-    let undoable = undoable && receipt_id.is_some();
-    Ok(GhUpdated { name: name.to_string(), changed, previous_version, receipt_id, undoable })
-}
-
-/// `owner/repo` from `https://github.com/<owner>/<repo>` (then nothing, `/...`
-/// or `.git`); `None` for anything else, a local path included.
-fn github_repo(url: &str) -> Option<String> {
-    let mut parts = url.strip_prefix("https://github.com/")?.split('/');
-    let (owner, repo) = (parts.next()?, parts.next()?);
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
-    let joined = format!("{owner}/{repo}");
-    valid_repo(&joined).then_some(joined)
+    // No reverse: gh records a branch ref as the version, and reinstalling `name@<ref>` pins the skill.
+    let receipt_id = changed.then(|| record(receipts, format!("gh skill · update · {name}"), ReverseProgram::Gh, Vec::new())).flatten();
+    Ok(GhUpdated { name: name.to_string(), changed, previous_version, receipt_id, undoable: false })
 }

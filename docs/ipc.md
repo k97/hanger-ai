@@ -653,13 +653,13 @@ Updates one store skill with `gh skill update`, limited to the store. Keeps a re
 - **Command Name:** `update_gh_skill`
 - **Arguments:**
   - `name`: `string`
-- **Response:** `GhUpdated` (`name`, `changed`, `previous_version`, `receipt_id`, `undoable`) or `string` (a `VendorFailure` code). `undoable` is true exactly when the kept receipt has a reverse to run; a changed update always records a receipt, and an update from a non-GitHub source or with no earlier version records one that cannot be undone.
+- **Response:** `GhUpdated` (`name`, `changed`, `previous_version`, `receipt_id`, `undoable`) or `string` (a `VendorFailure` code). `undoable` is always false: a changed update records a receipt (it appears in Recent changes) with no reverse, because gh records a branch ref as the version and reinstalling `name@<ref>` would pin the skill.
 
 ---
 
 ## 30. undo_vendor_change
 
-Takes back one vendor write by the `receipt_id` its reply carried. A gh install or update can be undone; an id that names no receipt, or a receipt whose write has no reverse (every Claude receipt until 5c), is `not_undoable`. The reply carries a receipt id of its own where the reverse can itself be reversed.
+Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot, and neither can any Claude receipt until 5c. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
 
 - **Command Name:** `undo_vendor_change`
 - **Arguments:**

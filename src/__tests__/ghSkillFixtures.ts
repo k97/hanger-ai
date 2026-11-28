@@ -55,13 +55,14 @@ export const INSTALLED_READ_ONLY: GhInstalled = {
   receipt_id: "cmd:00000000-0000-4000-8000-000000000002",
 };
 
-/** `update` that changed a skill installed at a version. */
+/** `update` that changed a skill installed at a version. The producer always
+ *  answers `undoable: false`: the receipt has no reverse. */
 export const UPDATED: GhUpdated = {
   name: "h1-sample",
   changed: true,
   previous_version: "v1.0.0",
   receipt_id: "cmd:00000000-0000-4000-8000-000000000003",
-  undoable: true,
+  undoable: false,
 };
 
 /** `update` that changed nothing: `changed.then(...)` keeps no receipt. */

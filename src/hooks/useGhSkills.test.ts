@@ -143,14 +143,14 @@ describe("useGhSkills", () => {
     expect(result.current.notice?.line).not.toMatch(/secret|spawn|Error/);
   });
 
-  it("update: changed with an earlier version is undoable, unchanged says so, no version has no Undo", async () => {
+  it("update: a changed update has no Undo, unchanged says so, no version has no Undo", async () => {
     backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL]) }, update_gh_skill: { ok: UPDATED } });
     const { result, onChanged } = mount();
     await act(async () => {
       await result.current.update("h1-sample");
     });
     expect(invoke).toHaveBeenCalledWith("update_gh_skill", { name: "h1-sample" });
-    expect(result.current.notice).toMatchObject({ line: "Updated h1-sample.", receiptId: UPDATED.receipt_id, undoable: true });
+    expect(result.current.notice).toMatchObject({ line: "Updated h1-sample. This update can't be undone.", undoable: false });
     expect(onChanged).toHaveBeenCalledTimes(1);
 
     backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL]) }, update_gh_skill: { ok: UNCHANGED } });

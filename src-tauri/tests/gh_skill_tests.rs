@@ -393,18 +393,17 @@ async fn undo_of_an_install_keeps_the_skill() {
 }
 
 #[tokio::test]
-async fn update_records_the_reinstall_at_the_previous_version() {
+async fn a_changed_update_records_a_receipt_with_no_reverse() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
     seed_pdf(&places);
-    // "v1" is invented: a --from-local install carries no GitHub version, so no
-    // captured list row has one. The reverse is unproven against the producer.
+    // gh records a branch ref as the version, and `install name@ref` pins, so no reverse is built.
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r.git"))).unwrap();
     let got = update(&gh, &places, &cmds(tmp.path()), "pdf").await.unwrap();
     let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
     assert_eq!(r.program, ReverseProgram::Gh);
-    assert_eq!(r.reverse_args, ["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "user", "--force"]);
-    assert!(got.undoable);
+    assert!(r.reverse_args.is_empty());
+    assert!(!got.undoable);
 }
 
 #[tokio::test]
@@ -428,38 +427,6 @@ async fn an_unchanged_update_records_nothing() {
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
     assert_eq!(update(&gh, &places, &cmds(tmp.path()), "pdf").await.unwrap().receipt_id, None);
     assert_eq!(std::fs::read_dir(cmds(tmp.path())).unwrap().count(), 0); // the folder is made first; nothing is in it
-}
-
-#[tokio::test]
-async fn undo_refuses_a_flag_outside_the_allowlist() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let r = receipt_of(ReverseProgram::Gh, &["skill", "install", "o/r", "pdf@v1", "--exec", "x"]);
-    assert_eq!(undo(&r, &ctx(gh, &places, tmp.path())).await.unwrap_err(), VendorFailure::RefusedValue);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
-async fn undo_refuses_an_unknown_verb() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let r = receipt_of(ReverseProgram::Gh, &["skill", "publish", "o/r"]);
-    assert_eq!(undo(&r, &ctx(gh, &places, tmp.path())).await.unwrap_err(), VendorFailure::RefusedValue);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
-async fn undo_of_a_reinstall_runs_it_and_records_the_original_write() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    seed_pdf(&places);
-    let r = receipt_of(ReverseProgram::Gh, &["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "user", "--force"]);
-    let reply = undo(&r, &ctx(gh, &places, tmp.path())).await.unwrap();
-    let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
-    assert!(log.lines().any(|l| l == "skill install o/r pdf@v1 --agent universal --scope user --force"), "{log}");
-    let back = load_command(&cmds(tmp.path()), reply.receipt_id.as_deref().unwrap()).unwrap();
-    assert_eq!(back.program, ReverseProgram::Gh);
-    assert_eq!(back.reverse_args, ["skill", "update", "pdf", "--dir", places.store.to_str().unwrap()]);
 }
 
 #[tokio::test]
@@ -496,27 +463,6 @@ async fn a_relative_receipts_path_is_refused_before_anything_spawns() {
 }
 
 #[tokio::test]
-async fn undo_refuses_every_gh_shape_hanger_does_not_write() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let store = places.store.to_str().unwrap().to_string();
-    let cases: Vec<Vec<&str>> = vec![
-        vec!["skill", "update", "pdf", "--dir", "/elsewhere"],
-        vec!["skill", "update", "pdf"],
-        vec!["skill", "update", "../x", "--dir", &store],
-        vec!["skill", "install", "o/r", "x", "--scope", "project"],
-        vec!["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "project", "--force"],
-        vec!["skill", "install", "o/r", "../x@v1", "--agent", "universal", "--scope", "user", "--force"],
-        vec!["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "user", "--force", "extra"],
-    ];
-    for args in cases {
-        let r = receipt_of(ReverseProgram::Gh, &args);
-        assert_eq!(undo(&r, &ctx(gh.clone(), &places, tmp.path())).await.unwrap_err(), VendorFailure::RefusedValue, "{args:?}");
-    }
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
 async fn undo_of_any_claude_receipt_is_not_undoable() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
@@ -525,6 +471,23 @@ async fn undo_of_any_claude_receipt_is_not_undoable() {
         let mut c = ctx(gh.clone(), &places, tmp.path());
         c.claude = gh.clone();
         assert_eq!(undo(&r, &c).await.unwrap_err(), VendorFailure::NotUndoable);
+    }
+    assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn undo_of_any_gh_receipt_is_not_undoable_and_spawns_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let store = places.store.to_str().unwrap().to_string();
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "user", "--force"],
+        vec!["skill", "update", "pdf", "--dir", &store],
+        vec!["skill", "publish", "o/r"],
+    ];
+    for args in cases {
+        let r = receipt_of(ReverseProgram::Gh, &args);
+        assert_eq!(undo(&r, &ctx(gh.clone(), &places, tmp.path())).await.unwrap_err(), VendorFailure::NotUndoable, "{args:?}");
     }
     assert!(!tmp.path().join("args.log").exists());
 }
