@@ -616,3 +616,29 @@ The approval window's wording for these changes is Track F's Task 15 surface; Ta
 ### Answers (decided by track F under the standing order, 2026-11-28)
 
 Decided as drafted. The tool names keep P1's `propose_*` noun. A Registry name in any other shape is refused as `not_found` rather than `bad_argument`, because `bad_argument` names find_assets' argument line. Cost if wrong: strings in `src-tauri/src/mcp_server/strings.rs` only; the wire codes don't change.
+
+## P3 addendum 2 (track F): the add and remove proposals on the card
+
+Found by the Task 18 live check. Rendered by `src/utils/proposalCopy.ts`, chosen by the preview's `entry` ("add" or "remove"; an Undo card carries the verb of the ask it takes back). `{engine}` is the target's engine name, `{name}` the server's. A copy is an add. Each string had a `/humanizer` pass (plain verbs, no em dashes, no filler).
+
+| Where it renders | Case | String |
+|---|---|---|
+| Pill and band head (`askLine`) | add | {asker} asks to add {name} to {engine} |
+| same | remove | {asker} asks to remove {name} from {engine} |
+| same | Undo of an add | {asker} asks to take {name} back out of {engine} |
+| same | Undo of a remove | {asker} asks to put {name} back in {engine} |
+| Notice after approving (`approvedLine`) | add | {name} is added to {engine}. (P3 section, verbatim) |
+| same | remove | {name} is removed from {engine}. (P3 section, verbatim) |
+| same | approved Undo of an add | {name} is removed from {engine}. |
+| same | approved Undo of a remove | {name} is back in {engine}. (P3 section, verbatim) |
+| Notice after the app's own Undo (`proposalUndoneLine`) | of an add | {name} is removed from {engine}. |
+| same | of a remove | {name} is back in {engine}. |
+| Band change line, `withheld` (`changeCopy`) | remove, or Undo of an add | Hanger will take {name} out of {file}. The lines can hold a secret, so they aren't shown. |
+| same | add | Hanger will add {name} to {file}. The lines can hold a secret, so they aren't shown. |
+| same | Undo of a remove | Hanger will put {name} back in {file}. The lines can hold a secret, so they aren't shown. |
+
+Notes: the add and Undo-of-add rows of the `withheld` line go beyond the ruling's remove case, because the switch's "hold more than the switch" is false for them too (a one-line file withholds an add's lines). A switch's `withheld` line is unchanged. The lines of a shown add (`lines`) read "Hanger will change {file}:", unchanged.
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as drafted, including the `withheld` rows beyond the remove case: the switch's "hold more than the switch" is false for every add and remove card. Cost if wrong: strings in `src/utils/proposalCopy.ts` only.
