@@ -148,35 +148,52 @@ fn spec_version(spec: &str) -> Option<&str> {
     spec.rfind('@').filter(|&i| i > 0).map(|i| &spec[i + 1..])
 }
 
+// Known value-taking flags per runner; an unknown one still falls through, and its value reads as the package.
+const UVX_VALUE_FLAGS: &[&str] = &["--python", "-p", "--with", "--index-url", "--extra-index-url", "--index"];
+const NPX_VALUE_FLAGS: &[&str] = &["--registry", "--cache", "--userconfig"];
+const BUNX_VALUE_FLAGS: &[&str] = &["--registry"];
+const PNPM_VALUE_FLAGS: &[&str] = &["-C", "--dir", "--filter"];
+
 /// Flags a runner (`npx`, `uvx`, `pnpm dlx`, `bunx`) whose package has no exact version. The key is
 /// the runner's basename; the package name is never carried, because args can hold anything.
 pub fn unpinned_finding(command: &str, args: &[String]) -> Option<ConfigFinding> {
-    let runner = command.rsplit('/').next().unwrap_or(command);
-    if !matches!(runner, "npx" | "uvx" | "pnpm" | "bunx") {
-        return None;
-    }
+    let base = command.rsplit(['/', '\\']).next().unwrap_or(command).to_ascii_lowercase();
+    let runner = base.strip_suffix(".cmd").or_else(|| base.strip_suffix(".exe")).unwrap_or(&base);
+    let (value_flags, named): (&[&str], &[&str]) = match runner {
+        "uvx" => (UVX_VALUE_FLAGS, &["--from"]),
+        "npx" => (NPX_VALUE_FLAGS, &["-p", "--package"]),
+        "bunx" => (BUNX_VALUE_FLAGS, &[]),
+        "pnpm" => (PNPM_VALUE_FLAGS, &[]),
+        _ => return None,
+    };
     let mut rest = args.iter().map(String::as_str);
-    let mut from = None;
+    let mut named_spec = None;
     let mut spec = None;
     let mut first = true;
     while let Some(a) = rest.next() {
-        if runner == "uvx" && a == "--from" {
-            from = rest.next();
-        } else if let Some(v) = a.strip_prefix("--from=").filter(|_| runner == "uvx") {
-            from = Some(v);
+        let (flag, inline) = match a.split_once('=') {
+            Some((f, v)) if a.starts_with('-') => (f, Some(v)),
+            _ => (a, None),
+        };
+        if named.contains(&flag) {
+            named_spec = inline.or_else(|| rest.next());
+        } else if value_flags.contains(&flag) {
+            if inline.is_none() {
+                rest.next();
+            }
         } else if a.starts_with('-') {
             continue;
         } else if runner == "pnpm" && first {
             if a != "dlx" {
                 return None;
             }
+            first = false;
         } else {
             spec = Some(a);
             break;
         }
-        first = false;
     }
-    let spec = from.or(spec)?;
+    let spec = named_spec.or(spec)?;
     let pattern = match spec_version(spec) {
         Some(v) if is_exact_version(v) => return None,
         Some("latest") => "latest-tag",

@@ -207,8 +207,15 @@ fn unpinned_cases() {
         ("pnpm", vec!["install"], None),
         ("bunx", vec!["pkg"], u.clone()),
         ("bunx", vec!["pkg@1.0.0"], None),
-        ("/usr/local/bin/npx", vec!["-y", "pkg"], u),
+        ("/usr/local/bin/npx", vec!["-y", "pkg"], u.clone()),
         ("node", vec!["server.js"], None),
+        ("uvx", vec!["--python", "3.12", "pkg==1.0.0"], None),
+        ("uvx", vec!["--with", "dep", "pkg"], u.clone()),
+        ("npx", vec!["--registry", "https://r.example", "pkg@1.2.3"], None),
+        ("npx", vec!["-y", "--package", "pkg@1.2.3", "bin"], None),
+        ("npx", vec!["-y", "-p", "pkg", "bin"], u.clone()),
+        ("pnpm", vec!["-C", "dir", "dlx", "pkg@1.0.0"], None),
+        ("C:\\x\\npx.cmd", vec!["-y", "pkg"], u.clone()),
     ];
     for (c, a, want) in cases {
         assert_eq!(unpinned(c, &a), want, "{c} {a:?}");
