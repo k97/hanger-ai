@@ -665,3 +665,60 @@ Task 17 needed lines the P5 section left open. Decided by track K under the stan
 - An Undo's failure uses track R's four signed vendor lines ("Failure lines for undoing a vendor-CLI write"), unchanged.
 
 Cost if wrong: strings only. "Its data is kept" is true because every uninstall passes `--keep-data`.
+
+## P5 addendum 4 (track K): Recent changes rows for a vendor-CLI write, by verb
+
+The coordinator's screenshot run (2026-11-28) showed a plugin's Turn off and its Undo as two identical Recent changes rows ("Changed code-simplifier@claude-plugins-official with Claude Code's own command"). A command receipt's `what` carries its verb ("<engine or tool> · <verb> · <name>"), so the row now says which. Decided by track K under the standing order, with a `/humanizer` pass. `{tail}` is track R's signed ending, unchanged: "with {engine}'s own command", or "with a vendor's own command" when the receipt names no engine. A plugin's `{name}` drops its `@marketplace` suffix, as the Plugins pane shows it.
+
+- `install`: **Installed {name} {tail}**
+- `uninstall`: **Uninstalled {name} {tail}**
+- `enable`: **Turned on {name} {tail}**
+- `disable`: **Turned off {name} {tail}**
+- `update`: **Updated {name} {tail}**
+- `marketplace-add`: **Added the {name} marketplace {tail}**
+- `marketplace-remove`: **Removed the {name} marketplace {tail}**
+- Any other verb, or none: track R's line, unchanged (**Changed {name} {tail}**).
+
+These apply to `gh skill` receipts too (`install`, `update`), whose tail is "with a vendor's own command". Cost if wrong: strings only.
+
+## P3 addendum 4 (track F, final review)
+
+Drafted in the P3 voice, run through the humanizer rules (plain verbs, no filler, the cause then the way out). For the controller to record in the naming round.
+
+### Failure line
+
+`url_has_query` (an add or copy whose URL ends in a query string or a fragment; sits beside `url_has_credentials`):
+
+**This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.**
+
+Cost if wrong: a server whose URL needs a non-secret query (`?region=eu`) can't be added through Hanger.
+
+### Approval card band
+
+Claude Code's add (and Registry add) shows the entry Hanger hands `claude mcp add-json`, with every value replaced by its key. Band line, above the `+` lines:
+
+**Hanger will run claude mcp add-json to add {server} with this entry:**
+
+Other engines keep **Hanger will change {file}:**.
+
+### Model-facing (not user-visible; recorded because the brief said no others)
+
+Five new `Refusal` codes at propose (`url_has_query`, `url_has_credentials`, `launch_mismatch`, `refs_unconfirmed`, `url_unconfirmed`) share one line in `mcp_server/strings.rs`; an exhaustive match needs a line, and one shared sentence keeps it small:
+
+> Hanger can't add that server to that engine as it stands. The person can try it in Hanger, which says why.
+
+Existing, now true again: the "Also carries the values of {keys}…" line from "### Copy" is shown by the form (P3 addendum 4 adds no wording for it).
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as drafted, including the shared model-facing refusal line. Cost if wrong: strings in `src/utils/switchCopy.ts`, `src/utils/proposalCopy.ts` and `src-tauri/src/mcp_server/strings.rs`; codes unchanged.
+
+## P5 addendum 5 (track K): two lines from 5c's final review
+
+Decided by track K under the standing order, 2026-11-28, with a `/humanizer` pass.
+
+- Install of a plugin that is already installed (Hanger now refuses it before Claude Code runs, so an Undo can never uninstall a plugin Hanger didn't install): **That plugin is already installed.** The marketplace case keeps "That marketplace is already added."
+- An update that found nothing newer reuses the P5 line: **{name} is already up to date.**
+- An Undo of a plugin write that fails with a code outside track R's four signed lines (`not_run`, `cli_refused`, `not_user_scope`, `marketplace_in_use`, `not_installed`) shows the Plugins pane's ruled line for that code (P5 and addendum 3), so a timed-out Undo never claims nothing changed.
+
+Cost if wrong: strings only.
