@@ -744,14 +744,31 @@ export function codeOf(err: unknown): string {
  */
 export type AppliesCode = "next_turn" | "next_session";
 
-const APPLIES_LINES: Record<AppliesCode, (engine: string) => string> = {
-  next_session: (engine) =>
-    `A switch reaches ${engine} in its next session. Sessions already open aren't changed.`,
-  next_turn: (engine) => `A switch reaches ${engine} on its next turn.`,
+/** The visible line fits the card's one line; the title carries the full sentence. */
+const APPLIES_LINES: Record<AppliesCode, { line: string; title: (engine: string) => string }> = {
+  next_session: {
+    line: "Switches take effect next session.",
+    title: (engine) => `A switch reaches ${engine} in its next session. Sessions already open aren't changed.`,
+  },
+  next_turn: {
+    line: "Switches take effect next turn.",
+    title: (engine) => `A switch reaches ${engine} on its next turn.`,
+  },
 };
 
-/** The applies line, or null for no code or one with no line. An own-key check, so `"toString"` is not a code. */
-export function appliesLine(code: string | null, engine: string): string | null {
-  if (code === null || !Object.prototype.hasOwnProperty.call(APPLIES_LINES, code)) return null;
-  return APPLIES_LINES[code as AppliesCode](engine);
+/** An own-key check, so `"toString"` is not a code; null for no code or one with no line. */
+function appliesEntry(code: string | null) {
+  return code !== null && Object.prototype.hasOwnProperty.call(APPLIES_LINES, code)
+    ? APPLIES_LINES[code as AppliesCode]
+    : null;
+}
+
+/** The applies line the card shows, or null for no code or one with no line. */
+export function appliesLine(code: string | null): string | null {
+  return appliesEntry(code)?.line ?? null;
+}
+
+/** The full sentence for the line's tooltip, naming the engine, or null as `appliesLine`. */
+export function appliesTitle(code: string | null, engine: string): string | null {
+  return appliesEntry(code)?.title(engine) ?? null;
 }

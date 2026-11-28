@@ -6,7 +6,7 @@ import OverviewCard, { type OverviewCardProps } from "./OverviewCard";
 import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
-import { appliesLine, engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import { appliesTitle, engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
 import { compactTokens } from "../utils/overviewCopy";
 import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
@@ -665,7 +665,9 @@ describe("OverviewCard · applies line", () => {
   it("reads the next-session line after the kinds and before Status", () => {
     renderApplies("next_session");
     const line = screen.getByTestId("overview-applies");
-    expect(line.textContent).toBe(appliesLine("next_session", "Codex"));
+    expect(line.textContent).toBe("Switches take effect next session.");
+    expect(line.getAttribute("title")).toBe(appliesTitle("next_session", "Codex"));
+    expect(line.getAttribute("title")).toContain("Codex");
     // Class contract only (happy-dom paints nothing): the line wears the quiet-line role, not a copy of it.
     expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(quietLineClass.split(/\s+/)));
     expect(quietLineClass).toContain("text-ink-2");
@@ -677,7 +679,9 @@ describe("OverviewCard · applies line", () => {
 
   it("reads the next-turn line", () => {
     renderApplies("next_turn");
-    expect(screen.getByTestId("overview-applies").textContent).toBe(appliesLine("next_turn", "Codex"));
+    const line = screen.getByTestId("overview-applies");
+    expect(line.textContent).toBe("Switches take effect next turn.");
+    expect(line.getAttribute("title")).toBe("A switch reaches Codex on its next turn.");
   });
 
   it("draws nothing for no code", () => {

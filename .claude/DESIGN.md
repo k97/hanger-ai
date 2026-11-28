@@ -1922,7 +1922,9 @@ size at normal weight.
   `quietLineClass` (`typeRoles.ts`: `font-sans text-small text-ink-2
   leading-caption`, the caption's size one ink up, since `captionClass` is
   ink-3) with `px-2.5 pt-1`, `data-testid="overview-applies"`. Its text is
-  `appliesLine(ctx.applies, ctx.engine_name)` (`switchCopy.ts`); a context
+  `appliesLine(ctx.applies)` (`switchCopy.ts`: "Switches take effect next
+  session." or "…next turn.", short enough for one line), and its `title` is
+  the full sentence from `appliesTitle(ctx.applies, ctx.engine_name)`; a context
   with no code, or a code with no line, draws nothing. It adds no figure. It
   lives in the picked engine's section, so a repository's card never draws it.
 - **The Status line** (T19, item 5 of the picked engine's section in
