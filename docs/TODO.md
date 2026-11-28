@@ -1297,3 +1297,18 @@ claims nothing about when a change applies for Gemini.
 **Done when:** a signed-in Gemini run of the spike sheet records the four
 cells (tool added, tool removed, Hanger off, Hanger on), and the card's
 Gemini line follows from it.
+
+## T48 — Reach picks a root-level CLAUDE.md symlink as a skill's `via_root`
+
+Found by P8's retakes (2026-11-29) and traced to `annotations.rs`; it predates
+phase B, because the annotation dumps match between main `1d42fb59` and P8's tip.
+In a layout where `~/.claude/skills`, `~/.claude/agents` and
+`~/.claude/CLAUDE.md` are all symlinks into `~/.agents`, a skill's and a
+subagent's Reach card ends with a `.claude/CLAUDE.md` path. `annotations.rs`
+picks the one root-level symlink that resolves into the `.agents` store as
+each row's `via_root`. A "Not linked" line on the same card is untraced.
+
+**Done when:** each row's `via_root` is the symlink that actually reaches it
+(the skills or agents root, never `CLAUDE.md`), pinned by
+`reach_iso_layout_tests.rs`, and the card's "Not linked" line is explained or
+fixed.
