@@ -1508,22 +1508,35 @@ fi
             assert_eq!(fs::read_to_string(&codex).unwrap(), original);
         }
 
+        /// A JSON host, where the entry holds `"NAME": "${NAME}"` and a value
+        /// could be written: Codex's `env_vars = ["NAME"]` has no place for one,
+        /// so an absence asserted there could never fail. Gemini's real row
+        /// refuses env (`env_refs` unconfirmed), so the row is supplied.
         #[test]
         fn a_registry_add_previews_a_secret_by_reference_and_never_its_value() {
-            let mut f = marked();
+            use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+            use tauri_app_lib::mcp::switch::entry::{EnvRef, Literals};
+            use tauri_app_lib::mcp::switch::ops::{dry_add, SwitchPlaces};
             // Built at run time so no token sits in the source.
             let token = format!("ghp_{}", "aB3dE5gH7j".repeat(4));
             let mut record = weather();
             record["server"]["packages"][0]["environmentVariables"][0]["default"] = json!(token);
-            let (base, _) = registry(record);
-            f.registry = base;
-            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
-            let p = only_preview(&f);
-            let lines = lines_of(&p);
-            assert!(lines.iter().any(|l| l.contains("WEATHER_API_KEY")), "{lines:?}");
-            // Codex passes a variable by name, so the reference is the key itself.
-            assert!(lines.iter().any(|l| l.contains("env_vars") && l.contains("WEATHER_API_KEY")), "{lines:?}");
-            assert!(!p.to_string().contains(&token), "{p}");
+            let server = tauri_app_lib::mcp::official_registry::to_new_server(&record).unwrap();
+            assert_eq!(server.env, [EnvRef { key: "WEATHER_API_KEY".into(), var: "WEATHER_API_KEY".into() }]);
+            let rows = [EntryRow { host_id: "gemini", tier: ScopeTier::Global, file: Some(".gemini/settings.json"), env_refs: true, header_refs: true, urls: true, confirmed: "" }];
+            let f = bare();
+            let places = SwitchPlaces::under(f.home.clone(), f.system.clone(), &f.home);
+            let after = |literals: &Literals| dry_add(&rows, &places, "gemini", &server, literals).unwrap().texts.unwrap().1;
+
+            let text = after(&Literals::default());
+            assert!(text.contains(r#""WEATHER_API_KEY": "${WEATHER_API_KEY}""#), "{text}");
+            assert!(!text.contains(&token), "{text}");
+            // A copy's literal value reaches the entry's `env` as `merge_literals` writes it; the
+            // preview must swap it for its key. This is the input that makes the absence real.
+            let literal = Literals { env: vec![("WEATHER_API_KEY".into(), token.clone())], headers: vec![] };
+            let text = after(&literal);
+            assert!(text.contains(r#""WEATHER_API_KEY": "WEATHER_API_KEY""#), "{text}");
+            assert!(!text.contains(&token), "{text}");
         }
 
         #[test]

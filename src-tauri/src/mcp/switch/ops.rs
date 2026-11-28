@@ -1871,7 +1871,8 @@ where
 /// What an add would do at the machine, worked out and not written: the new
 /// entry's name, the file it lands in, and that file's text before and after
 /// (none for Claude Code, whose own command writes).
-pub(crate) struct DryAdd {
+#[doc(hidden)]
+pub struct DryAdd {
     pub name: String,
     pub path: PathBuf,
     pub texts: Option<(String, String)>,
@@ -1879,7 +1880,8 @@ pub(crate) struct DryAdd {
 
 /// `write_new`'s checks and edit, stopping before the write. Every literal
 /// value is replaced by its key, so no value is in what this returns.
-pub(crate) fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server: &NewServer, literals: &Literals) -> Result<DryAdd, SwitchFailure> {
+#[doc(hidden)]
+pub fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server: &NewServer, literals: &Literals) -> Result<DryAdd, SwitchFailure> {
     entry::check(server)?;
     let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
     let mut rendered = entry::render(engine_id, server)?;
