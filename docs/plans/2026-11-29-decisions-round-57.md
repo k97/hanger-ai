@@ -42,3 +42,10 @@ app's page text and the engines' own JSON lists, not by screenshots:
 - P8's retakes.
 
 They need you at an unlocked screen for about 15 minutes.
+
+## Answer (Karthik, 2026-11-29)
+
+**"merge P8".** Merged into `main` as `473cbca7`. Gates on the merged tree:
+vitest 2191, cargo test 1710 passed and 0 failed, tsc 0, gitleaks clean ×2.
+The keyed run is a release blocker (TODO T49), and the frames are still owed
+before any push.

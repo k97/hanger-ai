@@ -1312,3 +1312,18 @@ each row's `via_root`. A "Not linked" line on the same card is untraced.
 (the skills or agents root, never `CLAUDE.md`), pinned by
 `reach_iso_layout_tests.rs`, and the card's "Not linked" line is explained or
 fixed.
+
+## T49 — Release blocker: P8's keyed live run (Task 15)
+
+Karthik, round 57 ("merge P8", 2026-11-29). P8 merged without its keyed run,
+because his shell has no `ANTHROPIC_API_KEY` (he signs in to Claude by
+subscription). Before any release that ships the Agent surface, run Part B of
+`docs/plans/2026-11-28-phaseB-screenshot-and-live-steps.md` with a real key.
+It confirms or tightens: the keyed success `terminal_reason`; that the key
+never reaches Hanger's server child; the `StructuredOutput` tool name and
+`structured_output` field; a tool call not denied under Manual mode; the
+130 s `slow` call against `AGENT_WAIT`; sanitised streams; and a run-folder
+grep for the key that never prints it.
+
+**Done when:** that run passes, and every rule it contradicts is fixed with a
+red-first test.
