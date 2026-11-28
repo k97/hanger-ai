@@ -259,6 +259,20 @@ describe("Recent changes", () => {
     expect(within(row).queryByText(/Nothing was changed/)).toBeNull();
   });
 
+  it("a_claude_row_failed_undo_cli_refused_says_the_plugin_panes_line", async () => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_vendor_change") throw "cli_refused";
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findByText("Changed github with Claude Code's own command")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText("Claude Code didn't make the change.")).toBeTruthy();
+    expect(within(row).queryByText(/Nothing was changed/)).toBeNull();
+  });
+
   it("a_row_with_no_claude_engine_keeps_the_generic_line_for_cli_refused", async () => {
     list = { changes: [{ ...VENDOR_ROW, engine_id: "gh", engine_name: "gh", undoable: true }], count: 1 };
     const base = invoke.getMockImplementation()!;
