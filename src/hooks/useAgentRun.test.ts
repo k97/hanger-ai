@@ -84,6 +84,18 @@ describe("readiness", () => {
     expect(result.current.readinessFailed).toBe(true);
   });
 
+  it("clears the stale readiness when a later ask rejects", async () => {
+    const { result } = renderHook(() => useAgentRun(MACHINE));
+    await flush();
+    expect(result.current.readiness).toEqual(READY);
+    backend({ get_agent_readiness: () => Promise.reject("no_executable") });
+    await act(async () => {
+      await result.current.refreshReadiness();
+    });
+    expect(result.current.readiness).toBeNull();
+    expect(result.current.readinessFailed).toBe(true);
+  });
+
   it("drops a slow answer for the subject it has left", async () => {
     let release: (r: AgentReadiness) => void = () => {};
     const slow = new Promise<AgentReadiness>((r) => (release = r));
@@ -179,6 +191,14 @@ describe("start", () => {
     expect(result.current.run).toEqual({ phase: "starting" });
   });
 
+  it("lets only one of two starts in the same tick through", async () => {
+    const { result } = renderHook(() => useAgentRun(MACHINE));
+    await act(async () => {
+      await Promise.all([result.current.start("one"), result.current.start("two")]);
+    });
+    expect(calls("start_agent_run")).toHaveLength(1);
+  });
+
   it("does not start a second run over a live one", async () => {
     const { result } = renderHook(() => useAgentRun(MACHINE));
     await act(async () => {
@@ -188,6 +208,76 @@ describe("start", () => {
       await result.current.start("two");
     });
     expect(calls("start_agent_run")).toHaveLength(1);
+  });
+});
+
+describe("a subject change", () => {
+  const ENGINE: Subject = { kind: "engine", engine_id: "claude-code" };
+  async function runningOn(subject: Subject) {
+    const hook = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: subject } });
+    await flush();
+    await act(async () => {
+      await hook.result.current.start("q");
+    });
+    const old = channel!;
+    act(() => old.onmessage({ kind: "started", run_id: "run-A" }));
+    return { ...hook, old };
+  }
+
+  it("cancels the run in flight, resets the state and the start error, and drops the old channel", async () => {
+    const { result, rerender, old } = await runningOn(MACHINE);
+    rerender({ s: ENGINE });
+    await flush();
+    expect(calls("cancel_agent_run")).toEqual([["cancel_agent_run", { runId: "run-A" }]]);
+    expect(result.current.run).toEqual({ phase: "idle" });
+    expect(result.current.startError).toBeNull();
+    act(() => old.onmessage({ kind: "tool_called", tool: "reach" }));
+    act(() => old.onmessage({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, cost_usd_estimate: null }));
+    expect(result.current.run).toEqual({ phase: "idle" });
+    // The reducer ignores them while idle; only a new run could be hurt by them.
+    await act(async () => {
+      await result.current.start("again");
+    });
+    act(() => old.onmessage({ kind: "started", run_id: "run-A" }));
+    expect(result.current.run).toEqual({ phase: "starting" });
+  });
+
+  it("loses a finished answer for the old subject", async () => {
+    const { result, rerender, old } = await runningOn(MACHINE);
+    act(() => old.onmessage({ kind: "answered", answer: { blocks: [{ kind: "text", text: "A" }] } }));
+    act(() => old.onmessage({ kind: "finished", outcome: { kind: "answered" }, turns: 1, cost_usd_estimate: null }));
+    expect(result.current.run).toMatchObject({ phase: "finished" });
+    rerender({ s: ENGINE });
+    await flush();
+    expect(result.current.run).toEqual({ phase: "idle" });
+    expect(calls("cancel_agent_run")).toHaveLength(0);
+  });
+
+  it("clears a start error", async () => {
+    backend({ start_agent_run: () => Promise.reject("no_key") });
+    const { result, rerender } = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: MACHINE as Subject } });
+    await act(async () => {
+      await result.current.start("q");
+    });
+    expect(result.current.startError).toBe("no_key");
+    rerender({ s: ENGINE });
+    await flush();
+    expect(result.current.startError).toBeNull();
+  });
+});
+
+describe("unmounting", () => {
+  // React 19 shows nothing of a state set after unmount, so "drops later events" cannot be seen from
+  // outside; what can be seen is the cancel, and the live-counter bump is proved by the subject-change tests,
+  // which run the same cleanup.
+  it("cancels the run in flight", async () => {
+    const { result, unmount } = renderHook(() => useAgentRun(MACHINE));
+    await act(async () => {
+      await result.current.start("q");
+    });
+    act(() => channel!.onmessage({ kind: "started", run_id: "run-U" }));
+    unmount();
+    expect(calls("cancel_agent_run")).toEqual([["cancel_agent_run", { runId: "run-U" }]]);
   });
 });
 
@@ -228,6 +318,11 @@ describe("reduceRun", () => {
     expect(reduceRun(idle, { kind: "tool_called", tool: "x" })).toBe(idle);
     expect(reduceRun(idle, { kind: "started", run_id: "r" })).toBe(idle);
     expect(reduceRun(idle, { kind: "finished", outcome: { kind: "cancelled" }, turns: null, cost_usd_estimate: null })).toBe(idle);
+  });
+  it("takes started only from starting", () => {
+    const running: RunState = { phase: "running", runId: "a", toolCalls: ["x"], filedProposalIds: [], answer: null };
+    expect(reduceRun(running, { kind: "started", run_id: "b" })).toBe(running);
+    expect(reduceRun({ phase: "starting" }, { kind: "started", run_id: "b" })).toMatchObject({ phase: "running", runId: "b" });
   });
   it("finishes a run that never reported started, with no answer", () => {
     expect(reduceRun({ phase: "starting" }, { kind: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, cost_usd_estimate: null })).toEqual({

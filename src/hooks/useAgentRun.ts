@@ -51,6 +51,8 @@ export function useAgentRun(subject: Subject) {
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
   const subjectKey = JSON.stringify(subject);
+  const runRef = useRef(run);
+  runRef.current = run;
   const asked = useRef(0);
   const live = useRef(0);
 
@@ -62,7 +64,9 @@ export function useAgentRun(subject: Subject) {
       setReadiness(next);
       setReadinessFailed(next === null);
     } catch {
-      if (mine === asked.current) setReadinessFailed(true);
+      if (mine !== asked.current) return;
+      setReadiness(null);
+      setReadinessFailed(true);
     }
   }, []);
 
@@ -70,24 +74,22 @@ export function useAgentRun(subject: Subject) {
     void refreshReadiness();
     return () => {
       asked.current++;
+      // Also the unmount: the old subject's run is cancelled (what it filed stays waiting until it expires) and
+      // nothing it sends reaches the new subject.
+      const current = runRef.current;
+      if (current.phase === "running") void cancelAgentRun(current.runId).catch(() => {});
+      live.current++;
+      runRef.current = { phase: "idle" };
+      dispatch({ kind: "not_started" });
+      setStartError(null);
     };
   }, [subjectKey, refreshReadiness]);
-
-  // A run in flight is left to finish; its events stop reaching a hook that is gone.
-  useEffect(
-    () => () => {
-      live.current++;
-    },
-    []
-  );
-
-  const runRef = useRef(run);
-  runRef.current = run;
 
   const start = useCallback(async (question: string) => {
     // One run at a time; a second ask would only come back `busy` and reset this one's state.
     if (runRef.current.phase === "starting" || runRef.current.phase === "running") return;
     const mine = ++live.current;
+    runRef.current = { phase: "starting" }; // before the render, so a second call in this tick sees it
     setStartError(null);
     dispatch({ kind: "starting" });
     try {
