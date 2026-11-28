@@ -224,11 +224,14 @@ mod budget {
     fn a_skill_reached_through_two_roots_counts_once() {
         let f = fx("hanger_budget_twice", None);
         let p = skill(&f, "a", "bcd", None);
-        // The same folder again, spelled through the Claude root's symlink.
+        // The same folder again as a project-scope row (project rows keep the
+        // spelling the walk found, so the symlinked path survives as a second row).
         let via = f.base.join("claude/skills/a");
-        let root = f.store.upsert_root("engine_global", f.base.join("claude").to_str().unwrap(), Some(f.claude_engine), ".claude", 1).unwrap();
-        f.store.upsert_asset(root, None, "skill", "global", "a", via.to_str().unwrap(), None, None, "ok", None, 1, 1).unwrap();
+        let root = f.store.upsert_root("project", f.base.join("claude").to_str().unwrap(), Some(f.claude_engine), ".claude", 1).unwrap();
+        f.store.upsert_asset(root, None, "skill", "project", "a", via.to_str().unwrap(), None, None, "ok", None, 1, 1).unwrap();
         assert_ne!(p, via.to_str().unwrap());
+        let rows: i64 = f.store.connect().unwrap().query_row("SELECT count(*) FROM assets WHERE category='skill'", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 2, "the fixture must hold two rows for the dedupe to matter");
         let b = run(&f);
         assert_eq!(b.skills_counted, 1);
     }
