@@ -677,6 +677,10 @@ same as the machine button (ruled 2026-08-15). `onSelectDesign` is optional
 because the entry it renders — the Design system page, below the spacer
 beside Settings — exists in dev builds only; the shell passes it under
 `import.meta.env.DEV` (ruled 2026-08-16, see §9).
+Every new high-level screen gets an entry here when it is built, not only a
+palette item or a menu link; placement stays provisional until the IA is
+reworked (Karthik, round 50, 2026-11-28; applied in
+`docs/plans/2026-11-28-phaseB-agent-plan.md`).
 
 **`SourceListShell`** (`SourceListShell.tsx:4-11`) — `testId`, `width`,
 `setWidth`, `collapsed`, `setCollapsed`, `children`. Owns the second column's

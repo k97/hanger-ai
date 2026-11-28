@@ -190,6 +190,16 @@ time, and they commit to the same branch. `ListAgents` shows the others.
   sweep them (unlike `git commit -- <path>`), so the only move is to wait
   for the holder, never to stash their work.
 
+- **A branch that predates other merges merges `main` in its own worktree
+  first.** Resolve the conflicts there and rerun the gates on that tree,
+  never in the main checkout (`3f724c32` before `147d26e4`, 2026-11-28).
+  README figures are regenerated, never hand-resolved (`readme.md`); two
+  branches each moved the command count from 53 to 56 when the merged
+  figure was 59. In `docs/ipc.md` keep `main`'s numbers, append the
+  branch's entries after them, then grep for `ipc.md entr` (it catches
+  "entry 44" and "entries 38-43") to repoint citations to the entries that
+  moved — `DESIGN.md` and `src/types/` cite by number.
+
 - **`git checkout -- <path>` reverts to HEAD, so it discards uncommitted work
   — including your own.** Reverting a planted mutation this way on 2026-08-30
   deleted a feature written minutes earlier and not yet committed. It was

@@ -21,7 +21,11 @@ Always on. This is the preventive half of the stage-gate reviews;
    from a list became 18 once seen next to the 18 beside it.
 2. **Simplest thing that works.** No speculative abstractions, no
    configurability nobody asked for. A shared component earns its existence
-   with a second real caller, not a hunch that one is coming.
+   with a second real caller, not a hunch that one is coming. The inverse
+   was the cycle's most repeated `--dev` finding (2026-11-28): grep for the
+   helper before writing one (`write_atomic`, `codeOf`, `countNoun`,
+   `app_data_dir` were each redefined beside the original), and name a set
+   of screens once rather than listing them by hand at each use.
 3. **Surgical changes.** Touch only what the request needs, in the file's
    existing patterns. Never edit a test, detector, or allowlist to reach
    green — report the failure and let Karthik decide (`verification.md`,
@@ -29,6 +33,8 @@ Always on. This is the preventive half of the stage-gate reviews;
    A change to a component's shape moves the `DESIGN.md` paragraph that
    cites it, in the same commit — two paragraphs were found describing
    removed markup on 2026-08-29, each citing lines that no longer said it.
+   The same goes for comments about callers or scope ("no Undo until 5c",
+   "No screen calls…"): when the thing they wait on lands, grep for them.
 4. **Goal-driven execution.** Every change pairs with a runnable check; write
    the failing test first wherever one can exist. Deliver the whole ask —
    scaling it down is Karthik's call, not yours — and say plainly what was

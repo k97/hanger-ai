@@ -44,7 +44,10 @@ Nothing else is evidence.
 - A described UI outcome with no screenshot from a running build, regardless
   of whether backend tests pass. "Build succeeds" is not "the UI shows X".
 - A test written after the implementation and passing on first run. Red
-  first, or it did not verify anything.
+  first, or it did not verify anything. Where tasks already went code-first,
+  the recovery is a planted mutation per test in a detached worktree,
+  reverted by inverse edit; slice 5's pass (2026-11-28) found
+  `an_unknown_field_does_not_cross` could not fail until strengthened.
 - A description of a test rather than its output; a summary asserting a
   criterion is met without the artefact; a sign-off, checkmark, or completion
   marker you produced yourself.
@@ -113,6 +116,17 @@ Nothing else is evidence.
   writes `last_scan_completed_ms` has finished one scan; the first Gate G2
   run on 2026-11-27 was spent on that refusal. Before a live proof, run the
   branch's dev app through one scan and read the key from the store.
+- **A process started inside a Claude Code session poisons the `claude` it
+  spawns.** It inherits `CLAUDE_CODE_CHILD_SESSION`, and `claude mcp
+  add-json <name> -` then refuses stdin and writes nothing; `CLAUDECODE` was
+  blamed first and is innocent (TODO T32, `495898e1`, `mcp/switch/vendor.rs`
+  → `NOT_A_SESSION`). Before any live check, scrub `CLAUDECODE` and every
+  `CLAUDE_CODE_*` variable, and keep a deliberate `CLAUDE_CONFIG_DIR`.
+- **A write that succeeded is not proof the engine reads it.** Codex ignores
+  an untrusted repository's `.codex/config.toml`, and Gemini CLI lists an
+  untrusted folder's servers as Disabled (TODO T40; `mcp/switch/project.rs`
+  → `codex_trusts`, `gemini_trusts`). A live check asks the engine's own listing (`gemini mcp list`,
+  `codex mcp list`), run from the target folder, and names its trust state.
 - **A commit SHA you did not resolve is not a citation.** Writing release
   notes on 2026-08-26 this session invented `1e2d5ff` for a changelog entry —
   a plausible-looking hex string for a commit that does not exist. `git
