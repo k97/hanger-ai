@@ -58,7 +58,7 @@ describe("useClaudePlugins", () => {
     expect(cmds().slice(-2)).toEqual(["change_claude_plugin", "start_scan"]);
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(result.current.notice).toMatchObject({ kind: "done", receiptId: "cmd:r1", undoable: true });
-    expect(result.current.notice?.line).toBe(`${said} explanatory-output-style.`);
+    expect(result.current.notice?.line).toBe(`${said} explanatory-output-style.${verb === "uninstall" ? " Its data is kept." : ""}`);
   });
 
   it("update says it can't be undone and offers no Undo when the reply says so", async () => {
@@ -110,7 +110,7 @@ describe("useClaudePlugins", () => {
     expect(invoke).toHaveBeenCalledWith("undo_vendor_change", { receiptId: "cmd:r1" });
     expect(cmds().filter((c) => c === "get_claude_plugins")).toHaveLength(2);
     expect(onChanged).toHaveBeenCalledTimes(2);
-    expect(result.current.notice).toMatchObject({ kind: "done", undoable: false, receiptId: null, line: "Took back that change." });
+    expect(result.current.notice).toMatchObject({ kind: "done", undoable: false, receiptId: null, line: "That change is undone." });
   });
 
   it("a failed Undo uses the four ruled vendor lines", async () => {

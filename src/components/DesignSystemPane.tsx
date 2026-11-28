@@ -1496,10 +1496,10 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="PluginsList" file="PluginsPane.tsx" note="the Plugins screen's list: the engine's plugins with Turn on or Turn off, Update and Uninstall (each of the last two asks inline first), a setup line where a plugin has settings only the engine can ask for, Marketplaces with Add marketplace and Remove, and the Hooks file and Plugin cache rows with Open in editor. The figures are the backend's. Sample plugins; the buttons do nothing, and a missing engine draws one line">
             <div className="flex flex-col gap-4">
               <div className="border border-line rounded-plane">
-                <PluginsList plugins={SAMPLE_PLUGINS} busy={false} onChange={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
+                <PluginsList plugins={SAMPLE_PLUGINS} busy={false} onChange={() => {}} onInstall={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
               </div>
               <div className="border border-line rounded-plane">
-                <PluginsList plugins={SAMPLE_PLUGINS_NOT_INSTALLED} busy={false} onChange={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
+                <PluginsList plugins={SAMPLE_PLUGINS_NOT_INSTALLED} busy={false} onChange={() => {}} onInstall={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />
               </div>
             </div>
           </Specimen>

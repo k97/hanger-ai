@@ -2508,7 +2508,14 @@ export default function App() {
             <PresetsSheet focusSave={presetsFocusSave} onLoad={mcpSwitch.loadProfile} />
           )}
 
-          {selectedSidebarItem === "plugins" && <PluginsSheet onChanged={triggerScan} />}
+          {selectedSidebarItem === "plugins" && <PluginsSheet
+              onChanged={triggerScan}
+              otherNotice={ghSkills.notice !== null || mcpSwitch.notice !== null}
+              onNotice={() => {
+                mcpSwitch.dismiss();
+                ghSkills.dismiss();
+              }}
+            />}
 
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane

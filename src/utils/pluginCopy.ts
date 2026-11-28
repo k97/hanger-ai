@@ -1,8 +1,7 @@
 /**
  * The words of the Plugins pane. The ruled lines are from the naming round
- * (docs/plans/2026-11-28-naming-round.md, P5 "Plugins" and "`VendorFailure`
- * lines"); the ones marked "draft" were not ruled and are listed in the
- * Task 17 report for a ruling. Nothing here counts anything.
+ * (docs/plans/2026-11-28-naming-round.md: P5 "Plugins", "`VendorFailure`
+ * lines" and "P5 addendum 3"). Nothing here counts anything.
  */
 import type { VendorFailureCode } from "../types/vendorCli";
 import type { PluginVerb } from "../types/plugins";
@@ -15,11 +14,12 @@ export const PLUGIN_CACHE_LABEL = "Plugin cache";
 export const NEEDS_SETUP_LINE = "Needs setup in Claude Code";
 export const ADD_MARKETPLACE_PLACEHOLDER = "owner/repo or https:// address";
 
-/** Not ruled (draft): shown when Claude Code is not on the machine. */
-export const CLAUDE_NOT_INSTALLED_LINE = "Install Claude Code to manage its plugins.";
-/** Not ruled (draft): "empty is a finding", drawn only after the list answers. */
-export const NO_PLUGINS_LINE = "No plugins are installed in Claude Code.";
-export const NO_MARKETPLACES_LINE = "No marketplaces are added in Claude Code.";
+export const CLAUDE_NOT_INSTALLED_LINE = "Hanger couldn't find Claude Code on this machine.";
+/** "Empty is a finding": drawn only once the list has answered. */
+export const NO_PLUGINS_LINE = "No plugins are installed.";
+export const NO_MARKETPLACES_LINE = "No marketplaces are added.";
+export const INSTALL_LABEL = "Install a plugin";
+export const INSTALL_PLACEHOLDER = "plugin@marketplace";
 
 export const updateConfirmLine = (name: string) => `Updates can't be undone. Update ${name}?`;
 export const uninstallConfirmLine = (name: string) =>
@@ -31,8 +31,7 @@ export function splitPluginId(id: string): { name: string; marketplace: string |
   return at > 0 ? { name: id.slice(0, at), marketplace: id.slice(at + 1) } : { name: id, marketplace: null };
 }
 
-/** The notice after a write that landed. Only "Turned off" and "Updated" are
- *  from the layout ruling's mock-ups; the rest are drafts. */
+/** The notice after a write that landed. */
 export function pluginDoneLine(verb: PluginVerb, name: string): string {
   switch (verb) {
     case "enable":
@@ -42,20 +41,18 @@ export function pluginDoneLine(verb: PluginVerb, name: string): string {
     case "install":
       return `Installed ${name}.`;
     case "uninstall":
-      return `Uninstalled ${name}.`;
+      return `Uninstalled ${name}. Its data is kept.`;
     case "update":
       return `Updated ${name}. This update can't be undone.`;
   }
 }
 export const marketplaceAddedLine = (name: string) => `Added the ${name} marketplace.`;
 export const marketplaceRemovedLine = (name: string) => `Removed the ${name} marketplace.`;
-/** Draft: after an Undo, which reverses whichever write was last. */
-export const PLUGIN_UNDONE_LINE = "Took back that change.";
+export const PLUGIN_UNDONE_LINE = "That change is undone.";
 
-/** Drafts for the five codes the ruled list words for gh; the other four are ruled. */
 const FAILURE_LINES: Record<VendorFailureCode, string> = {
   not_installed: "Hanger couldn't find Claude Code on this machine.",
-  refused_value: "Hanger won't pass that to Claude Code.",
+  refused_value: "Hanger won't pass that to Claude Code. Use plugin@marketplace, owner/repo, or an https:// address with no password in it.",
   not_run: "Claude Code didn't finish in time. Check the plugin list before you try again.",
   cli_refused: "Claude Code didn't make the change.",
   unparseable: "Hanger couldn't read Claude Code's answer.",

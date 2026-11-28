@@ -11,6 +11,8 @@ import {
   ADD_MARKETPLACE_PLACEHOLDER,
   CLAUDE_NOT_INSTALLED_LINE,
   FILES_HEADING,
+  INSTALL_LABEL,
+  INSTALL_PLACEHOLDER,
   HOOKS_FILE_LABEL,
   MARKETPLACES_HEADING,
   NEEDS_SETUP_LINE,
@@ -114,6 +116,7 @@ export interface PluginsListProps {
   failure?: string | null;
   busy: boolean;
   onChange: (id: string, verb: PluginVerb) => void;
+  onInstall: (id: string) => void;
   onAdd: (source: string) => void;
   onRemove: (name: string) => void;
   onOpen: (path: string) => void;
@@ -125,9 +128,16 @@ export interface PluginsListProps {
  * listing and its writes. The figures are the backend's `count` and
  * `marketplace_count`; a write that needs a second look asks inline.
  */
-export function PluginsList({ plugins, failure, busy, onChange, onAdd, onRemove, onOpen }: PluginsListProps) {
+export function PluginsList({ plugins, failure, busy, onChange, onInstall, onAdd, onRemove, onOpen }: PluginsListProps) {
   const [adding, setAdding] = useState(false);
   const [source, setSource] = useState("");
+  const [installId, setInstallId] = useState("");
+  const install = () => {
+    const id = installId.trim();
+    if (!id) return;
+    onInstall(id);
+    setInstallId("");
+  };
   const submit = () => {
     const value = source.trim();
     if (!value) return;
@@ -160,6 +170,26 @@ export function PluginsList({ plugins, failure, busy, onChange, onAdd, onRemove,
           {PLUGINS_HEADING}
           <span className="font-normal text-ink-3 tabular">{plugins.count}</span>
         </h3>
+        <form
+          data-testid="install-plugin"
+          onSubmit={(e) => {
+            e.preventDefault();
+            install();
+          }}
+          className="flex items-center gap-2 px-2.5 pb-2"
+        >
+          <input
+            type="text"
+            value={installId}
+            onChange={(e) => setInstallId(e.target.value)}
+            placeholder={INSTALL_PLACEHOLDER}
+            aria-label={INSTALL_LABEL}
+            className="flex-1 min-w-0 h-8 px-3 rounded-pill border border-transparent bg-plane text-small text-ink-1 placeholder:text-ink-3 focus:border-line-2 focus:bg-page transition-colors duration-hover font-sans"
+          />
+          <button type="submit" disabled={busy || installId.trim() === ""} className={fillBtn}>
+            Install
+          </button>
+        </form>
         {plugins.count === 0 ? (
           <p className={`${rowValueClass} px-2.5 py-2`}>{NO_PLUGINS_LINE}</p>
         ) : (
@@ -246,8 +276,26 @@ export function PluginsList({ plugins, failure, busy, onChange, onAdd, onRemove,
 /** The screen: the list read when it opens, its writes through
  *  `useClaudePlugins`, and the notice with its Undo. `onChanged` is the app's
  *  one rescan. */
-export default function PluginsSheet({ onChanged }: { onChanged: () => void }) {
+export default function PluginsSheet({
+  onChanged,
+  onNotice,
+  otherNotice,
+}: {
+  onChanged: () => void;
+  /** This pane has a notice: the app drops the others (one at a time). */
+  onNotice: () => void;
+  /** Another notice is up: this pane drops its own. */
+  otherNotice: boolean;
+}) {
   const api = useClaudePlugins({ onChanged });
+  const { notice, dismiss } = api;
+  useEffect(() => {
+    if (notice) onNotice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notice]);
+  useEffect(() => {
+    if (otherNotice) dismiss();
+  }, [otherNotice, dismiss]);
   const [editor, setEditor] = useState<string | null>(null);
   const [openFailure, setOpenFailure] = useState<string | null>(null);
   useEffect(() => {
@@ -269,6 +317,7 @@ export default function PluginsSheet({ onChanged }: { onChanged: () => void }) {
         failure={api.failure}
         busy={api.busy}
         onChange={(id, verb) => void api.change(id, verb)}
+        onInstall={(id) => void api.change(id, "install")}
         onAdd={(source) => void api.addMarketplace(source)}
         onRemove={(name) => void api.removeMarketplace(name)}
         onOpen={(path) => void open(path)}

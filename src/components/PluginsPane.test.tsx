@@ -30,7 +30,7 @@ function backend(listing: Plugins, extra: Record<string, unknown> = {}) {
 const mount = (listing: Plugins, extra: Record<string, unknown> = {}) => {
   backend(listing, extra);
   const onChanged = vi.fn();
-  render(<PluginsSheet onChanged={onChanged} />);
+  render(<PluginsSheet onChanged={onChanged} onNotice={() => {}} otherNotice={false} />);
   return { onChanged };
 };
 const cmds = () => invoke.mock.calls.map((c) => c[0]);
@@ -41,7 +41,7 @@ afterEach(cleanup);
 describe("Plugins pane", () => {
   it("not installed draws the ruled line and nothing to manage", async () => {
     mount(NOT_INSTALLED);
-    expect(await screen.findByText("Install Claude Code to manage its plugins.")).toBeTruthy();
+    expect(await screen.findByText("Hanger couldn't find Claude Code on this machine.")).toBeTruthy();
     expect(screen.queryByText("Marketplaces")).toBeNull();
   });
 
@@ -83,7 +83,7 @@ describe("Plugins pane", () => {
     expect(screen.queryByText(/Hanger keeps its data/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
     fireEvent.click(within(screen.getByTestId("confirm")).getByRole("button", { name: "Uninstall" }));
-    await screen.findByText("Uninstalled explanatory-output-style.");
+    await screen.findByText("Uninstalled explanatory-output-style. Its data is kept.");
     expect(invoke).toHaveBeenCalledWith("change_claude_plugin", { id: BASE.plugins[0].id, verb: "uninstall" });
   });
 
@@ -133,11 +133,50 @@ describe("Plugins pane", () => {
     expect(screen.queryByText("Plugin cache")).toBeNull();
   });
 
+  it("Install sends the typed id with verb install, scans once, and shows Undo", async () => {
+    const { onChanged } = mount(BASE, { change_claude_plugin: changeOf(BASE) });
+    const install = await screen.findByRole("button", { name: "Install" });
+    expect((install as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText("plugin@marketplace"), { target: { value: "frontend-design@claude-plugins-official" } });
+    expect((install as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(install);
+    expect(await screen.findByText("Installed frontend-design.")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("change_claude_plugin", { id: "frontend-design@claude-plugins-official", verb: "install" });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("a refused install renders the ruled failure line", async () => {
+    mount(BASE, { change_claude_plugin: new Error("refused_value") });
+    fireEvent.change(await screen.findByPlaceholderText("plugin@marketplace"), { target: { value: "-x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByText("Hanger won't pass that to Claude Code. Use plugin@marketplace, owner/repo, or an https:// address with no password in it.")).toBeTruthy();
+  });
+
+  it("an Undo that fails renders track R's vendor line, not the plugin failure line", async () => {
+    mount(BASE, { change_claude_plugin: changeOf(BASE), undo_vendor_change: new Error("not_undoable") });
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Hanger can't take this one back now. Nothing was changed.")).toBeTruthy();
+    expect(screen.queryByText("This can't be undone now.")).toBeNull();
+  });
+
+  it("one notice at a time: a notice here asks the app to drop the others, and one arriving elsewhere drops this one", async () => {
+    backend(BASE, { change_claude_plugin: changeOf(BASE) });
+    const onNotice = vi.fn();
+    const { rerender } = render(<PluginsSheet onChanged={() => {}} onNotice={onNotice} otherNotice={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+    await screen.findByText("Turned off explanatory-output-style.");
+    expect(onNotice).toHaveBeenCalled();
+    rerender(<PluginsSheet onChanged={() => {}} onNotice={onNotice} otherNotice={true} />);
+    await waitFor(() => expect(screen.queryByText("Turned off explanatory-output-style.")).toBeNull());
+  });
+
   it("a refused read draws its line as an alert", async () => {
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "get_claude_plugins") throw "unparseable";
     });
-    render(<PluginsSheet onChanged={() => {}} />);
+    render(<PluginsSheet onChanged={() => {}} onNotice={() => {}} otherNotice={false} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Hanger couldn't read Claude Code's answer.");
   });
 });
@@ -146,18 +185,18 @@ describe("Plugins pane, before the backend answers", () => {
   it("draws nothing about an empty list until the list arrives", async () => {
     let release: (p: Plugins) => void = () => {};
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_claude_plugins" ? new Promise<Plugins>((r) => (release = r)) : null));
-    render(<PluginsSheet onChanged={() => {}} />);
-    expect(screen.queryByText("No plugins are installed in Claude Code.")).toBeNull();
-    expect(screen.queryByText("Install Claude Code to manage its plugins.")).toBeNull();
+    render(<PluginsSheet onChanged={() => {}} onNotice={() => {}} otherNotice={false} />);
+    expect(screen.queryByText("No plugins are installed.")).toBeNull();
+    expect(screen.queryByText("Hanger couldn't find Claude Code on this machine.")).toBeNull();
     expect(screen.queryByRole("heading")).toBeNull();
     release({ ...BASE, plugins: [], count: 0 });
-    expect(await screen.findByText("No plugins are installed in Claude Code.")).toBeTruthy();
+    expect(await screen.findByText("No plugins are installed.")).toBeTruthy();
   });
 });
 
 describe("PluginsList", () => {
   it("is host-agnostic: it takes the listing and its writes", () => {
-    render(<PluginsList plugins={BASE} busy={false} onChange={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />);
+    render(<PluginsList plugins={BASE} busy={false} onChange={() => {}} onInstall={() => {}} onAdd={() => {}} onRemove={() => {}} onOpen={() => {}} />);
     expect(screen.getAllByText("claude-plugins-official").length).toBeGreaterThan(0);
   });
 });
