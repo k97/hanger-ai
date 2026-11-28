@@ -527,6 +527,10 @@ pub async fn decide(
     let ran = match &found.ask {
         _ if !approve => Ok(None),
         Ask::Undo { of } => undo_proposal(p, cli, projects, of, now_ms).await,
+        // The person approves what the preview showed: a preset re-saved since writes nothing.
+        Ask::ApplyProfile { profile, everything_else_off } if shown_differs(p, &found, profile, *everything_else_off) => {
+            Err(SwitchFailure::ChangedSinceRead.code().to_string())
+        }
         Ask::ApplyProfile { profile, everything_else_off } => apply_profile(p, cli, profile, *everything_else_off).await.map(|(receipt, stopped)| {
             stopped_at = stopped;
             receipt
@@ -610,6 +614,13 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
         Ask::ApplyProfile { .. } => Err(NOT_UNDOABLE.into()),
         Ask::Undo { .. } => Err(NOT_UNDOABLE.into()),
     }
+}
+
+/// Whether the change Hanger would make now differs from the one a cached
+/// preview of this proposal showed. A proposal never previewed has nothing to differ from.
+fn shown_differs(p: &ServerPlaces, found: &Proposal, profile: &str, everything_else_off: bool) -> bool {
+    let shown = previews().iter().find(|(seen, _)| seen.id == found.id).map(|(_, built)| built.change.clone());
+    shown.is_some_and(|shown| shown != profile_plan(p, profile, everything_else_off).2)
 }
 
 /// A profile load, as `lib.rs`'s `load_profile` runs it: the load's id, and

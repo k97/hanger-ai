@@ -316,6 +316,8 @@ mod filing {
                     Ok(block_on(Box::pin(async { json!(approve::undo_approved(&p, &cli, &[], &id, NOW).await) })))
                 }
                 "engine_of" => Ok(json!(approve::engine_of(&p, &s(&c[1]), NOW))),
+                // A file written from inside the child, so its preview cache is the one kept.
+                "write" => Ok(json!(std::fs::write(s(&c[1]), s(&c[2])).is_ok())),
                 "receipts" => Ok(json!(tauri_app_lib::mcp::switch::apply::latest_receipts(&p.switch.backups).len())),
                 other => panic!("no call {other}"),
             }
@@ -1080,7 +1082,7 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         assert_eq!(preview["undo"], true);
         assert_eq!(preview["name"], "Coding");
         assert_eq!(preview["target"]["kind"], "profile");
-        assert_eq!(lines_of(&preview).len(), 2);
+        assert_eq!(lines_of(&preview), ["Codex · idle · put back", "Codex · github · put back"]);
         let r = f.one(json!(["decide", undo_id, true]));
         receipt_of(&r);
         assert_eq!(fs::read(&config).unwrap(), original);
@@ -1130,6 +1132,49 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Docs".into(), everything_else_off: false });
         assert_eq!(f.one(json!(["decide", id, true])), err("write_failed"));
         assert_eq!(saved(&f, &id).status, Status::Failed { code: "write_failed".into() });
+    }
+
+    #[test]
+    fn a_profile_saved_again_after_the_preview_is_not_loaded() {
+        let f = marked();
+        coding(&f);
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+        let file = data_dir_for(&f.home).join("profiles/Coding.json");
+        let again = json!({ "version": 1, "name": "Coding", "saved_at_ms": 2, "servers": [{ "engine_id": "codex", "name": "github", "on": false }] });
+        let r = f.run(json!([["pending"], ["write", file, again.to_string()], ["decide", id, true]]));
+        assert_eq!(r[2], err("changed_since_read"), "{r:?}");
+        assert_eq!(saved(&f, &id).status, Status::Failed { code: "changed_since_read".into() });
+        assert_eq!(fs::read(&config).unwrap(), original, "a stale approval wrote");
+    }
+
+    #[test]
+    fn a_profile_whose_every_entry_is_skipped_is_none_switchable() {
+        let f = marked();
+        write_profile(&f, "Ghost", json!([{ "engine_id": "codex", "name": "ghost", "on": true }]));
+        assert_eq!(f.one(json!(["profile", "Ghost", false])), err("none_switchable"));
+        assert!(f.files().is_empty());
+    }
+
+    #[test]
+    fn an_undo_that_stops_partway_leaves_the_load_applied() {
+        let f = marked();
+        write_profile(&f, "Mixed", json!([
+            { "engine_id": "codex", "name": "github", "on": false },
+            { "engine_id": "antigravity", "name": "docs", "on": false },
+        ]));
+        let antigravity = f.home.join(".gemini/config/mcp_config.json");
+        let before = fs::read(&antigravity).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Mixed".into(), everything_else_off: false });
+        receipt_of(&f.one(json!(["decide", id, true])));
+        let applied = saved(&f, &id).status;
+        // An Undo walks last-first: Antigravity goes back, then Codex's file cannot be rewritten.
+        let _back = ModeBack(f.home.join(".codex"));
+        fs::set_permissions(f.home.join(".codex"), fs::Permissions::from_mode(0o500)).unwrap();
+        assert_eq!(f.one(json!(["undo_approved", id])), err("write_failed"));
+        assert_eq!(saved(&f, &id).status, applied, "the load must stay applied");
+        assert_eq!(fs::read(&antigravity).unwrap(), before, "the first step of the Undo landed");
     }
 
     #[test]
@@ -1202,7 +1247,7 @@ fn the_withheld_rule_is_an_allowlist() {
 #[test]
 fn the_apps_switch_commands_invalidate_the_previews() {
     const LIB_SRC: &str = include_str!("../src/lib.rs");
-    for command in ["set_mcp_server_enabled", "undo_mcp_switch", "set_skill_enabled", "undo_skill_switch"] {
+    for command in ["set_mcp_server_enabled", "undo_mcp_switch", "set_skill_enabled", "undo_skill_switch", "save_profile", "delete_profile"] {
         let start = LIB_SRC.find(&format!("fn {command}(")).unwrap_or_else(|| panic!("lib.rs has no fn {command}"));
         let body = &LIB_SRC[start..];
         let body = &body[..body.find("\n}\n").expect("the fn ends")];

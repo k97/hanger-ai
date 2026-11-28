@@ -243,7 +243,7 @@ pub fn propose_profile(
     let name = profiles::list(&dir).into_iter().map(|s| s.name).find(|n| n == profile).ok_or(Refusal::NotFound)?;
     let plan = profiles::preview(&p.switch, &dir, &name, everything_else_off).map_err(|_| Refusal::NotFound)?;
     if plan.change_count == 0 {
-        return Err(Refusal::AlreadySo);
+        return Err(if plan.skipped_count > 0 { Refusal::NoneSwitchable } else { Refusal::AlreadySo });
     }
     file(p, Ask::ApplyProfile { profile: name, everything_else_off }, asked_by, as_of_ms, now_ms)
 }

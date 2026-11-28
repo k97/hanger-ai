@@ -982,13 +982,17 @@ fn list_profiles(app: AppHandle) -> Vec<profiles::ProfileSummary> {
 #[tauri::command(async)]
 fn save_profile(app: AppHandle, name: String, replace: bool) -> Result<profiles::ProfileSummary, String> {
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    profiles::save(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, replace, now_ms).map_err(|e| e.code().to_string())
+    let saved = profiles::save(&switch_places(&app), &profiles::profiles_dir(&app_data_dir(&app)), &name, replace, now_ms).map_err(|e| e.code().to_string());
+    mcp_server::approve::invalidate_previews();
+    saved
 }
 
 /// Delete one saved profile. `Err` is a `ProfileError` code.
 #[tauri::command(async)]
 fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
-    profiles::delete(&profiles::profiles_dir(&app_data_dir(&app)), &name).map_err(|e| e.code().to_string())
+    let deleted = profiles::delete(&profiles::profiles_dir(&app_data_dir(&app)), &name).map_err(|e| e.code().to_string());
+    mcp_server::approve::invalidate_previews();
+    deleted
 }
 
 /// What loading the saved profile `name` would change now. Writes nothing. `Err` is a `ProfileError` code.

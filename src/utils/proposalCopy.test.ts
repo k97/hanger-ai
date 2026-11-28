@@ -7,6 +7,7 @@ import {
   approvedLine,
   proposalUndoneLine,
   NOT_SAVED_LINE,
+  undoFailureLine,
 } from "./proposalCopy";
 import type { Change, Preview } from "../types/mcpProposals";
 
@@ -178,10 +179,37 @@ describe("a preset load", () => {
     });
     const one = preset({ target: { kind: "profile", profile: "Coding", change_count: 1, skipped_count: 0 } });
     expect(changeCopy(one).line).toBe("Hanger will switch 1 server to match the Coding preset:");
-    expect(changeCopy(preset({ undo: true })).line).toBe("Hanger will put back 2 servers the Coding preset changed:");
+    expect(changeCopy(preset({ undo: true })).line).toBe("Hanger will take back 2 changes the Coding preset made:");
   });
   it("says what happened", () => {
     expect(approvedLine(preset())).toBe("Loaded the Coding preset.");
     expect(proposalUndoneLine(preset())).toBe("Took back the Coding preset.");
+  });
+  it("reads a load that stopped partway as part of it, without naming an engine", () => {
+    expect(approvedLine(preset(), "write_failed")).toBe(
+      "Loaded part of the Coding preset. One switch failed, so Hanger stopped there."
+    );
+    expect(approvedLine(preset())).toBe("Loaded the Coding preset.");
+  });
+  it("says an Undo that stopped partway put some back, then the code's own line", () => {
+    expect(undoFailureLine("write_failed", preset())).toBe(
+      "Hanger put some of the Coding preset's switches back, then stopped. Take back the rest from Recent changes. Hanger couldn't write the change. The list shows where things stand now."
+    );
+    expect(decideFailureLine("write_failed", preset({ undo: true }))).toBe(undoFailureLine("write_failed", preset()));
+    expect(undoFailureLine("expired", preset())).toBe("This change expired. Ask the engine again.");
+  });
+  it("renders no line with an empty engine or a doubled space, for any code", () => {
+    const codes = [
+      "changed_since_read", "would_not_come_back", "cli_not_found", "cli_failed", "not_verified", "already_there",
+      "not_undoable", "unparseable", "write_failed", "read_only", "not_found", "wrong_engine", "name_refused", "mystery",
+    ];
+    for (const code of codes) {
+      for (const line of [decideFailureLine(code, preset()), decideFailureLine(code, preset({ undo: true })), undoFailureLine(code, preset())]) {
+        expect(line, `${code}: ${line}`).not.toMatch(/ {2}|^'s|\bthe the\b|\bfor \./);
+      }
+    }
+    expect(decideFailureLine("changed_since_read", preset())).toBe(
+      "A config file changed while Hanger was working. Nothing was written. Try again."
+    );
   });
 });

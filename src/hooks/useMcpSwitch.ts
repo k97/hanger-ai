@@ -18,7 +18,7 @@ import {
   stillOnLine,
   switchedLine,
 } from "../utils/switchCopy";
-import { approvedLine, decideFailureLine, NOT_SAVED_LINE, proposalUndoneLine } from "../utils/proposalCopy";
+import { approvedLine, decideFailureLine, NOT_SAVED_LINE, proposalUndoneLine, undoFailureLine } from "../utils/proposalCopy";
 
 /**
  * The one place a server or a skill is switched off or on, and switched back.
@@ -481,7 +481,8 @@ export function useMcpSwitch({
       try {
         const decided = await invoke<Proposal>("decide_mcp_proposal", { id: p.id, approve });
         if (!approve) return;
-        done(approvedLine(p), decided.status.state === "applied" ? decided.status.receipt_id : null);
+        const applied = decided.status.state === "applied" ? decided.status : null;
+        done(approvedLine(p, applied?.stopped_at), applied ? applied.receipt_id : null);
       } catch (err) {
         const code = codeOf(err);
         // The switch ran and the proposal could not be told: done, no Undo.
@@ -593,7 +594,7 @@ export function useMcpSwitch({
       } catch (err) {
         const code = codeOf(err);
         if (code === "not_saved") back(NOT_SAVED_LINE);
-        else show({ kind: "failed", line: decideFailureLine(code, p) });
+        else show({ kind: "failed", line: undoFailureLine(code, p) });
       } finally {
         release(last.busyKey);
       }

@@ -524,6 +524,24 @@ fn state_outside_on_and_off_is_a_tool_error() {
     assert!(!data_dir_for(&home).join("mcp").join("proposals").exists() || fs::read_dir(data_dir_for(&home).join("mcp").join("proposals")).unwrap().next().is_none());
 }
 
+const PROPOSE_PROFILE_ARGS: &str = "Those arguments don't fit propose_profile_load. It takes profile, the name of a preset the person saved in Hanger, and optionally everything_else_off, true or false.";
+
+#[test]
+fn the_profile_tool_takes_a_name_and_an_optional_boolean() {
+    let (_dir, home) = home_with_data();
+    let mut s = Session::initialized(&home);
+    let list = s.request(2, "tools/list", json!({}));
+    let tool = list["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "propose_profile_load").unwrap().clone();
+    let schema = &tool["inputSchema"];
+    assert_eq!(schema["required"], json!(["profile"]), "{tool}");
+    assert_eq!(schema["properties"]["profile"]["type"], "string", "{tool}");
+    assert_eq!(schema["properties"]["everything_else_off"]["type"], "boolean", "{tool}");
+    assert_eq!(schema["additionalProperties"], false, "{tool}");
+    assert_tool_error(&call(&mut s, 3, "propose_profile_load", json!({ "profile": "Coding", "everything_else_off": "yes" })), PROPOSE_PROFILE_ARGS);
+    assert_tool_error(&call(&mut s, 4, "propose_profile_load", json!({ "profile": "Coding", "extra": true })), PROPOSE_PROFILE_ARGS);
+    assert_tool_error(&call(&mut s, 5, "propose_profile_load", json!({ "everything_else_off": true })), PROPOSE_PROFILE_ARGS);
+}
+
 #[test]
 fn a_modern_client_is_named_from_meta_client_info() {
     let (_dir, home) = home_with_data();
