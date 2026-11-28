@@ -43,3 +43,9 @@ go-ahead after this one.
 **Yes, now.** The run starts once Hanger AI is quit and `pgrep` confirms it.
 At 21:24 the release app (pid 31593) was still running, so nothing has
 started.
+
+**Later the same night:** Karthik asked us to drive the sessions ourselves
+("can you drive it yourself with a subagent"), and then, for the other
+engines: "keep going, drive the other engines too". That is his go-ahead for
+Tasks 3 to 5 (Codex, Gemini CLI, Antigravity CLI), each run driven by the P6
+controller through Terminal AppleScript, with Hanger quit throughout.
