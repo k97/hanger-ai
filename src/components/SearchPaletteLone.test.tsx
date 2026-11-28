@@ -31,6 +31,16 @@ describe("⌘K — a lone result is the selected row", () => {
     expect(onMachine).toHaveBeenCalledTimes(1);
   });
 
+  it("selects nothing while the search has not answered, then the lone action once it has", async () => {
+    vi.mocked(invoke).mockImplementation(() => new Promise((r) => setTimeout(() => r({ hits: [], total: 0 }), 500)));
+    render(<SearchPalette open scannedAt={new Date(0)} onClose={() => {}} onPick={() => {}} scanFreeActionsFor={(q) => askAboutMachineAction(q, () => {})} />);
+    fireEvent.change(screen.getByLabelText("Search assets"), { target: { value: "ask about my" } });
+    await screen.findByText("Ask about my machine");
+    expect(document.querySelector("[cmdk-item][data-selected='true']")).toBeNull();
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(document.querySelector("[cmdk-item][data-selected='true']")?.textContent).toContain("Ask about my machine");
+  });
+
   it("does not select an action when asset hits are also listed", async () => {
     await type({ scanFreeActionsFor: (q) => askAboutMachineAction(q, () => {}) }, [hit], "ask about my");
     expect(document.querySelector("[cmdk-item][data-selected='true']")?.textContent).toContain("ask-skill");

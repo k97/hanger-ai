@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -463,7 +463,37 @@ export default function App() {
 
   // Per-asset annotations (mechanism, reach, beyond-the-store) arrive
   // computed from the backend and are rendered verbatim (dispatch item 8).
-  const [annotations, setAnnotations] = useState<AssetAnnotationView[] | null>(null);
+  const [storedAnnotations, setAnnotations] = useState<AssetAnnotationView[] | null>(null);
+  // A row's path is the walk's spelling; an annotation is keyed by the stored, canonicalised one, and
+  // a symlink between them made every exact match miss. The backend joins them (`resolve_asset_keys`);
+  // each row's path then reads its annotation like any other, in the Reach column, the card and Ask.
+  const [rowKeys, setRowKeys] = useState<Record<string, string>>({});
+  const annotations = useMemo(() => {
+    if (!storedAnnotations) return null;
+    const byKey = new Map(storedAnnotations.map((a) => [a.asset_path, a]));
+    const aliased = Object.entries(rowKeys).flatMap(([raw, key]) => {
+      const a = raw !== key ? byKey.get(key) : undefined;
+      return a ? [{ ...a, asset_path: raw }] : [];
+    });
+    return aliased.length ? [...storedAnnotations, ...aliased] : storedAnnotations;
+  }, [storedAnnotations, rowKeys]);
+  useEffect(() => {
+    if (!inventory) return;
+    const paths = [...inventory.skills, ...inventory.rules, ...inventory.subagents].map((x) => x.path);
+    if (paths.length === 0) return;
+    let live = true;
+    (async () => {
+      try {
+        const keys = await invoke<Record<string, string> | null>("resolve_asset_keys", { paths });
+        if (live) setRowKeys(keys ?? {});
+      } catch {
+        /* no join: the rows read as they did, by exact path */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [inventory, storedAnnotations]);
   const refreshAnnotations = async () => {
     try {
       setAnnotations(await invoke<AssetAnnotationView[]>("get_asset_annotations"));
