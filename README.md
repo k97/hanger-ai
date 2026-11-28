@@ -162,7 +162,7 @@ gitleaks detect --source .      # and --no-git -c .gitleaks.toml
 
 <!-- hanger:tests:start -->
 
-199 frontend test files under `src/`, and 61 Rust integration test files under `src-tauri/tests/`.
+200 frontend test files under `src/`, and 61 Rust integration test files under `src-tauri/tests/`.
 
 <!-- hanger:tests:end -->
 

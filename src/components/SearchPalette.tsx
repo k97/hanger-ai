@@ -40,6 +40,10 @@ export interface PaletteAction {
    *  away, ahead of the asset groups (D7 of
    *  docs/plans/2026-11-25-ia-engines-into-global.md, amended by F2). */
   exact?: boolean;
+  /** The query is this action's title exactly, ignoring case and outer
+   *  whitespace. Its group is then drawn first and it is the row Enter
+   *  runs, ahead of every search hit. Set by the palette, not by callers. */
+  lead?: boolean;
   /** The heading it is listed under; "Switch" when absent. */
   group?: string;
   onRun: () => void;
@@ -170,7 +174,8 @@ export function SearchPalettePanel({
   const leadHit = shownActions.some((action) => action.exact)
     ? (hits ?? []).find((hit) => hit.kind === "server" && hit.name.toLowerCase() === lowerQ) ?? null
     : null;
-  const actionsLead = leadHit !== null;
+  const leadAction = leadHit ? undefined : shownActions.find((action) => action.lead);
+  const actionsLead = leadHit !== null || leadAction !== undefined;
   const answeredEmpty = hits !== null && hits.length === 0;
   const groups = GROUP_ORDER.map(({ kind, heading }) => ({
     kind,
@@ -197,6 +202,8 @@ export function SearchPalettePanel({
   const selected =
     choice && choice.query === q && drawn.includes(choice.value)
       ? choice.value
+      : leadAction
+      ? actionValue(leadAction)
       : firstHit
         ? hitValue(firstHit)
         : `${NO_ROW}${vetoes}`;
@@ -253,7 +260,9 @@ export function SearchPalettePanel({
   );
 
   // Actions under their headings, each heading where its first action is.
-  const actionGroups = [...new Set(shownActions.map((action) => action.group ?? "Switch"))].map((heading) => ({
+  const actionGroups = [...new Set(shownActions.map((action) => action.group ?? "Switch"))]
+    .sort((a, b) => Number(b === leadAction?.group) - Number(a === leadAction?.group))
+    .map((heading) => ({
     heading,
     rows: shownActions.filter((action) => (action.group ?? "Switch") === heading),
   }));
@@ -423,10 +432,13 @@ export default function SearchPalette({
     reviewWaiting && reviewWaiting.count > 0 && REVIEW_WAITING_ACTION.toLowerCase().includes(q.toLowerCase())
       ? [{ id: "review-waiting", label: REVIEW_WAITING_ACTION, onRun: reviewWaiting.onRun }]
       : [];
+  const scanFree = (scanFreeActionsFor ? scanFreeActionsFor(q) : []).map((action) =>
+    q !== "" && action.label.trim().toLowerCase() === q.toLowerCase() ? { ...action, lead: true } : action,
+  );
   const actions = [
     ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
     ...(scannedAt !== null ? review : []),
-    ...(scanFreeActionsFor ? scanFreeActionsFor(q) : []),
+    ...scanFree,
   ];
 
   return (
