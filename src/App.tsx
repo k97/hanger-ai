@@ -172,6 +172,8 @@ export interface Tool {
   parse_status?: string;
   parse_error?: string;
   link_state?: "linked" | "drifted" | "foreign" | "broken" | null;
+  /** Launch findings from the scanner; absent when there are none. */
+  findings?: { check: "plaintext_secret" | "unpinned_package"; key: string; pattern: string }[];
 }
 
 export interface Rule {
