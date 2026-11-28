@@ -3,7 +3,8 @@
 //!
 //! `secret_findings` takes `(key, value)` pairs; `launch_pairs` makes them
 //! from args and a URL (`--flag value`, `--flag=value`, query pairs, URL
-//! the URL password as `("userinfo", password)`). A `ConfigFinding` has no field
+//! the URL username as `("url-username", name)`, its password as
+//! `("userinfo", password)`). A `ConfigFinding` has no field
 //! that could hold a value.
 //!
 //! Ported from mcpick's `src/utils/secrets.ts` at commit 225b5a2: the eight
@@ -12,7 +13,10 @@
 //! placeholder skips. 14 of that file's cases in `secrets.test.ts` (the
 //! pattern and `scan_secret_values` ones) are ported in
 //! `tests/mcp_findings_tests.rs`. Differences: `\b` is ASCII, as in
-//! JavaScript. Portions of this module's behaviour derive from mcpick,
+//! JavaScript. `unpinned_finding` differs from mcpick's `detect_unpinned_package`:
+//! it reads the package after the runner (npx, uvx, pnpm dlx, bunx; not only
+//! after `-y`), accepts only exact versions, handles uvx `==` and `--from`, and
+//! carries the runner as the key, never the package. Portions of this module's behaviour derive from mcpick,
 //! Copyright (c) 2026 Scott Spence, MIT licence.
 
 use regex::Regex;
@@ -106,6 +110,9 @@ pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>
     }
     if let Some(u) = url.and_then(|u| reqwest::Url::parse(u).ok()) {
         out.extend(u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())));
+        if !u.username().is_empty() {
+            out.push(("url-username".into(), unescape(u.username())));
+        }
         if let Some(pw) = u.password().filter(|p| !p.is_empty()) {
             out.push(("userinfo".into(), unescape(pw)));
         }
@@ -124,4 +131,56 @@ fn unescape(s: &str) -> String {
         i += if hex.is_some() { 3 } else { 1 };
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+static EXACT_VERSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$").expect("static pattern"));
+
+pub fn is_exact_version(v: &str) -> bool {
+    EXACT_VERSION.is_match(v)
+}
+
+/// The version part of a package spec: `name@ver` (scoped names start with `@`) or, for uvx, `name==ver`.
+fn spec_version(spec: &str) -> Option<&str> {
+    if let Some((_, v)) = spec.split_once("==") {
+        return Some(v);
+    }
+    spec.rfind('@').filter(|&i| i > 0).map(|i| &spec[i + 1..])
+}
+
+/// Flags a runner (`npx`, `uvx`, `pnpm dlx`, `bunx`) whose package has no exact version. The key is
+/// the runner's basename; the package name is never carried, because args can hold anything.
+pub fn unpinned_finding(command: &str, args: &[String]) -> Option<ConfigFinding> {
+    let runner = command.rsplit('/').next().unwrap_or(command);
+    if !matches!(runner, "npx" | "uvx" | "pnpm" | "bunx") {
+        return None;
+    }
+    let mut rest = args.iter().map(String::as_str);
+    let mut from = None;
+    let mut spec = None;
+    let mut first = true;
+    while let Some(a) = rest.next() {
+        if runner == "uvx" && a == "--from" {
+            from = rest.next();
+        } else if let Some(v) = a.strip_prefix("--from=").filter(|_| runner == "uvx") {
+            from = Some(v);
+        } else if a.starts_with('-') {
+            continue;
+        } else if runner == "pnpm" && first {
+            if a != "dlx" {
+                return None;
+            }
+        } else {
+            spec = Some(a);
+            break;
+        }
+        first = false;
+    }
+    let spec = from.or(spec)?;
+    let pattern = match spec_version(spec) {
+        Some(v) if is_exact_version(v) => return None,
+        Some("latest") => "latest-tag",
+        _ => "unpinned-version",
+    };
+    Some(ConfigFinding { check: Check::UnpinnedPackage, key: runner.to_string(), pattern: pattern.to_string() })
 }

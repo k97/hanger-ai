@@ -2,7 +2,7 @@
 //! for value patterns and `scan_secret_values`. Every token is built at
 //! runtime so no literal credential sits in source.
 
-use tauri_app_lib::mcp::findings::{launch_pairs, secret_findings, Check, ConfigFinding};
+use tauri_app_lib::mcp::findings::{is_exact_version, launch_pairs, secret_findings, unpinned_finding, Check, ConfigFinding};
 
 fn rep(prefix: &str, c: &str, n: usize) -> String {
     format!("{prefix}{}", c.repeat(n))
@@ -110,7 +110,7 @@ fn launch_pairs_reads_flags_and_query() {
         .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     assert_eq!(p, want);
     let p = launch_pairs(&[], Some("https://u:p@x.example/mcp"));
-    assert_eq!(p, vec![("userinfo".to_string(), "p".to_string())]);
+    assert_eq!(p, vec![("url-username".to_string(), "u".to_string()), ("userinfo".to_string(), "p".to_string())]);
     assert!(launch_pairs(&[], Some("not a url")).is_empty());
 }
 
@@ -153,7 +153,7 @@ fn a_url_placeholder_password_is_not_a_finding() {
 
 #[test]
 fn a_url_username_alone_is_not_a_secret() {
-    assert!(launch_pairs(&[], Some("https://git@x.example/mcp")).is_empty());
+    assert_eq!(launch_pairs(&[], Some("https://git@x.example/mcp")), vec![("url-username".to_string(), "git".to_string())]);
     assert!(url_findings("https://git@x.example/mcp").is_empty());
 }
 
@@ -163,4 +163,71 @@ fn a_url_password_matching_a_value_pattern_is_named_by_it() {
     let f = url_findings(&u);
     assert_eq!(f.len(), 1);
     assert_eq!(f[0].pattern, "github-personal-access-token");
+}
+
+#[test]
+fn a_url_username_matching_a_value_pattern_is_named_by_it() {
+    let u = format!("https://{}@x.example/mcp", rep("ghp_", "a", 36));
+    let f = url_findings(&u);
+    assert_eq!(
+        f,
+        vec![ConfigFinding {
+            check: Check::PlaintextSecret,
+            key: "url-username".into(),
+            pattern: "github-personal-access-token".into()
+        }]
+    );
+}
+
+fn unpinned(command: &str, args: &[&str]) -> Option<String> {
+    let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    unpinned_finding(command, &a).map(|f| {
+        assert_eq!(f.check, Check::UnpinnedPackage);
+        f.pattern
+    })
+}
+
+#[test]
+fn unpinned_cases() {
+    let u = Some("unpinned-version".to_string());
+    let l = Some("latest-tag".to_string());
+    let cases: Vec<(&str, Vec<&str>, Option<String>)> = vec![
+        ("npx", vec!["-y", "pkg"], u.clone()),
+        ("npx", vec!["-y", "pkg@1.2.3"], None),
+        ("npx", vec!["pkg"], u.clone()),
+        ("npx", vec!["-y", "@s/p"], u.clone()),
+        ("npx", vec!["-y", "@s/p@1.2.3"], None),
+        ("npx", vec!["-y", "pkg@latest"], l),
+        ("npx", vec!["-y", "pkg@^1.2.0"], u.clone()),
+        ("uvx", vec!["mcp-server-git"], u.clone()),
+        ("uvx", vec!["mcp-server-git==0.6.2"], None),
+        ("uvx", vec!["mcp-server-git@0.6.2"], None),
+        ("uvx", vec!["--from", "mcp-server-git==0.6.2", "mcp-server-git"], None),
+        ("pnpm", vec!["dlx", "pkg"], u.clone()),
+        ("pnpm", vec!["install"], None),
+        ("bunx", vec!["pkg"], u.clone()),
+        ("bunx", vec!["pkg@1.0.0"], None),
+        ("/usr/local/bin/npx", vec!["-y", "pkg"], u),
+        ("node", vec!["server.js"], None),
+    ];
+    for (c, a, want) in cases {
+        assert_eq!(unpinned(c, &a), want, "{c} {a:?}");
+    }
+}
+
+#[test]
+fn an_unpinned_finding_is_keyed_by_the_runner_not_the_package() {
+    let f = unpinned_finding("/usr/local/bin/npx", &["-y".to_string(), "secret-pkg".to_string()]).unwrap();
+    assert_eq!(f.key, "npx");
+    assert!(!serde_json::to_string(&f).unwrap().contains("secret-pkg"));
+}
+
+#[test]
+fn exact_versions() {
+    for v in ["1.2.3", "1.2.3-beta.1", "1.2.3+b5"] {
+        assert!(is_exact_version(v), "{v}");
+    }
+    for v in ["1", "1.2", "^1.2.3", "latest"] {
+        assert!(!is_exact_version(v), "{v}");
+    }
 }
