@@ -577,3 +577,72 @@ async fn an_mcp_claude_receipt_stays_not_undoable() {
     assert_eq!(undo(&r, &ctx(writer(tmp.path()), tmp.path())).await.unwrap_err(), VendorFailure::NotUndoable);
     assert!(!tmp.path().join("args.log").exists());
 }
+
+// ---- fix round 1 ----
+
+/// `plugin list` / `marketplace list` fail once `fail-reads` exists.
+fn fail_reads_after_write(dir: &Path) {
+    let p = dir.join("claude");
+    let body = std::fs::read_to_string(&p).unwrap();
+    // A read that follows a write (the log already holds one) exits 1.
+    let guard = format!(
+        "if [ \"$2\" = list ] || [ \"$3\" = list ]; then grep -qE 'plugin (install|marketplace add)' \"{d}/args.log\" && exit 1; fi\n",
+        d = dir.display()
+    );
+    std::fs::write(&p, body.replacen("case \"$2\" in", &format!("{guard}case \"$2\" in"), 1)).unwrap();
+}
+
+fn receipt_count(dir: &Path) -> usize {
+    std::fs::read_dir(cmds(dir)).map(|d| d.count()).unwrap_or(0)
+}
+
+#[tokio::test]
+async fn an_add_whose_after_list_fails_still_keeps_its_receipt() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("market-out.json"), "[]").unwrap();
+    fail_reads_after_write(tmp.path());
+    let err = add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "o/r").await.unwrap_err();
+    assert_eq!(err, VendorFailure::CliRefused);
+    assert_eq!(receipt_count(tmp.path()), 1);
+    let r = std::fs::read_dir(cmds(tmp.path())).unwrap().next().unwrap().unwrap().path();
+    let r: tauri_app_lib::mcp::switch::apply::CommandReceipt = serde_json::from_slice(&std::fs::read(r).unwrap()).unwrap();
+    assert!(r.reverse_args.is_empty());
+}
+
+#[tokio::test]
+async fn an_install_whose_reread_fails_still_keeps_its_receipt() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    fail_reads_after_write(tmp.path());
+    assert!(change(&c, tmp.path(), PluginVerb::Install, ID).await.is_err());
+    assert_eq!(receipt_count(tmp.path()), 1);
+}
+
+#[tokio::test]
+async fn a_source_with_credentials_is_refused() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    for bad in ["https://u:t@github.com/o/r.git", "https://t@github.com/o/r.git"] {
+        assert_eq!(add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), bad).await.unwrap_err(), VendorFailure::RefusedValue);
+        assert!(!can_undo(&claude_receipt(&["plugin", "marketplace", "add", bad, "--scope", "user", "--json"])));
+    }
+    assert!(!tmp.path().join("args.log").exists());
+    assert_eq!(receipt_count(tmp.path()), 0);
+    // An @ after the authority is a path, not a credential.
+    assert!(can_undo(&claude_receipt(&["plugin", "marketplace", "add", "https://github.com/o/r@v1", "--scope", "user", "--json"])));
+}
+
+#[tokio::test]
+async fn a_refused_undo_is_cli_refused_and_records_no_mirror() {
+    let _env = env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let c = writer(tmp.path());
+    std::fs::write(tmp.path().join("exit-code"), "1").unwrap();
+    let r = claude_receipt(&["plugin", "disable", ID, "--scope", "user", "--json"]);
+    assert_eq!(undo(&r, &ctx(c, tmp.path())).await.unwrap_err(), VendorFailure::CliRefused);
+    assert_eq!(receipt_count(tmp.path()), 0);
+}

@@ -1045,11 +1045,11 @@ Installs, updates, turns on or off, or uninstalls one Claude Code plugin at user
 
 ## 47. add_plugin_marketplace
 
-Adds a marketplace at user scope with `claude plugin marketplace add <source> --scope user --json`. The receipt's reverse removes the marketplace that appeared in `marketplace list` after the add and not before; if the result line names another one, the list difference wins. Adding one that was already listed keeps a receipt with no reverse.
+Adds a marketplace at user scope with `claude plugin marketplace add <source> --scope user --json`. The receipt's reverse removes the marketplace that appeared in `marketplace list` after the add and not before; if the result line names another one, the list difference wins. Adding one that was already listed keeps a receipt with no reverse. Once the CLI run has succeeded the receipt is kept even if a later read fails; that read's code is then the reply.
 
 - **Command Name:** `add_plugin_marketplace`
 - **Arguments:**
-  - `source`: `string` (`owner/repo`, or an `https://` URL)
+  - `source`: `string` (`owner/repo`, or an `https://` URL with no `user:token@` in its authority)
 - **Response:** `PluginChange` or `string` (a `VendorFailure` code, as `change_claude_plugin`)
 
 ---

@@ -166,7 +166,9 @@ fn valid_id(s: &str) -> bool {
 
 /// What `marketplace add` takes: `owner/repo`, or an `https://` URL.
 fn valid_source(s: &str) -> bool {
-    valid_repo(s) || (s.starts_with("https://") && safe_arg(s) && !s.chars().any(char::is_whitespace))
+    // An `@` in the authority is userinfo (`user:token@host`): a credential would reach a receipt and Recent changes.
+    let no_userinfo = |u: &str| !u["https://".len()..].split('/').next().unwrap_or("").contains('@');
+    valid_repo(s) || (s.starts_with("https://") && safe_arg(s) && !s.chars().any(char::is_whitespace) && no_userinfo(s))
 }
 
 /// The writes Hanger runs, and so the only reverses it accepts back: `parse`
@@ -249,8 +251,6 @@ impl Write {
 #[derive(Deserialize)]
 struct Done {
     outcome: String,
-    #[serde(default)]
-    marketplace: Option<String>,
     #[serde(rename = "updateOutcome", default)]
     update_outcome: Option<String>,
     #[serde(rename = "shownCommand", default)]
@@ -310,11 +310,16 @@ pub(crate) async fn apply(claude: &Cli, receipts: &Path, write: &Write) -> Resul
         return Err(VendorFailure::CliRefused);
     }
     if let Write::Add(_) = write {
-        let after: Vec<String> = marketplaces_with(claude, TIMEOUT).await?.into_iter().map(|m| m.name).collect();
-        let fresh: Vec<&String> = after.iter().filter(|n| !known_before.contains(n)).collect();
-        // The list difference is what changed on disk; the result line's own
-        // `marketplace` is only read for shape, and loses if they disagree.
-        done.marketplace.as_ref().ok_or(VendorFailure::Unparseable)?;
+        // The write has landed: a failed read of the list must not cost its receipt (empty reverse, then the read's code).
+        let after = match marketplaces_with(claude, TIMEOUT).await {
+            Ok(rows) => rows,
+            Err(code) => {
+                record(receipts, write.what(), ReverseProgram::Claude, Vec::new());
+                return Err(code);
+            }
+        };
+        let fresh: Vec<&String> = after.iter().map(|m| &m.name).filter(|n| !known_before.contains(n)).collect();
+        // The list difference is what changed on disk; the result line's own `marketplace` is informational.
         reverse = match fresh[..] {
             [name] => Some(Write::Remove(name.clone())).filter(Write::valid),
             _ => None,
