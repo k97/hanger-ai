@@ -392,7 +392,8 @@ fn a_long_multi_line_server_name_leaves_flattened_and_capped_in_keys_and_ids() {
     let config = f.home.join(".codex/config.toml");
     fs::write(&config, format!("[mcp_servers.\"{}\"]\ncommand = \"alpha-server\"\n", long.replace('\n', "\\n"))).unwrap();
     let config_path = config.to_string_lossy().to_string();
-    let tool = Tool { findings: vec![],
+    let tool = Tool {
+        findings: vec![],
         id: format!("{config_path}:{long}"),
         name: long.clone(),
         command: "alpha-server".to_string(),

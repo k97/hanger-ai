@@ -46,7 +46,8 @@ fn now_ms() -> i64 {
 /// freshness. That is what lets these tests move time with `now_ms` instead
 /// of touching a file's mtime.
 fn stdio_server() -> McpServer {
-    McpServer { findings: vec![],
+    McpServer {
+        findings: vec![],
         name: "demo".to_string(),
         command: UNRUNNABLE.to_string(),
         args: vec!["--serve".to_string()],
@@ -59,7 +60,8 @@ fn stdio_server() -> McpServer {
 }
 
 fn remote_server(url: &str) -> McpServer {
-    McpServer { findings: vec![],
+    McpServer {
+        findings: vec![],
         name: "remote".to_string(),
         command: String::new(),
         args: vec![],

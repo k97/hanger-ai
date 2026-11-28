@@ -303,6 +303,45 @@ fn a_file_hanger_wrote_raises_no_secret_finding() {
 }
 
 #[test]
+fn a_url_server_hanger_wrote_with_headers_raises_no_secret_finding() {
+    use tauri_app_lib::mcp::switch::entry::{HeaderRef, HeaderScheme, UrlTransport};
+    let headers = vec![
+        HeaderRef { name: "Authorization".into(), var: "EXAMPLE_TOKEN".into(), scheme: HeaderScheme::Bearer },
+        HeaderRef { name: "X-Api-Key".into(), var: "EXAMPLE_KEY".into(), scheme: HeaderScheme::Raw },
+    ];
+    for (host, dialect) in [("claude-code", Dialect::McpServers), ("codex", Dialect::CodexToml)] {
+        let ns = NewServer {
+            name: "u".into(),
+            launch: Launch::Url { url: "https://api.example.com/mcp".into(), transport: UrlTransport::StreamableHttp },
+            env: vec![],
+            headers: headers.clone(),
+        };
+        let entry = render(host, &ns).unwrap();
+        let body = add_server(None, dialect, "u", &entry).unwrap();
+        let s = parse(&body, dialect, ScopeTier::Global).unwrap();
+        assert!(!s.is_empty(), "{host}: nothing parsed");
+        assert!(s.iter().all(|x| x.findings.iter().all(|f| f.check != Check::PlaintextSecret)), "{host}: {body}");
+    }
+}
+
+#[test]
+fn a_tool_built_from_a_parsed_secret_serialises_the_finding_and_not_the_token() {
+    use tauri_app_lib::domain::Scope;
+    use tauri_app_lib::mcp::discover::Registration;
+    use tauri_app_lib::provenance::OriginResolver;
+    use tauri_app_lib::scanner::tool_from_registration;
+    let t = token();
+    let body = format!(r#"{{"mcpServers":{{"a":{{"command":"x","env":{{"GITHUB_TOKEN":"{t}"}}}}}}}}"#);
+    let server = parse(&body, Dialect::McpServers, ScopeTier::Global).unwrap().remove(0);
+    let reg = Registration { server, host_id: "claude-code", tier: ScopeTier::Global, config_path: "/tmp/mcp.json".into() };
+    let mut resolver = OriginResolver::new(std::path::Path::new("/nonexistent-home"));
+    let tool = tool_from_registration(&mut resolver, &reg, Scope::Global { agent: "claude-code".into() });
+    let json = serde_json::to_string(&tool).unwrap();
+    assert!(json.contains("GITHUB_TOKEN") && json.contains("github-personal-access-token"), "{json}");
+    assert!(!json.contains(&t), "token reached the serialised tool");
+}
+
+#[test]
 fn parse_flags_an_unpinned_launch() {
     let body = r#"{"mcpServers":{"a":{"command":"npx","args":["-y","pkg"]}}}"#;
     let s = parse(body, Dialect::McpServers, ScopeTier::Global).unwrap();

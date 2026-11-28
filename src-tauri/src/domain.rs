@@ -423,7 +423,8 @@ mod tests {
             origin: None,
             origin_blocked: None,
         };
-        let tool = Tool { findings: vec![],
+        let tool = Tool {
+            findings: vec![],
             id: "t1".into(),
             name: "test-tool".into(),
             command: "".into(),
