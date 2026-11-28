@@ -22,6 +22,8 @@ interface ChangeFields {
   path: string;
   /** A key write under `projects`: the sanitised project path. */
   project: string | null;
+  /** A vendor row's verb ("disable", "install"); null for every other row. */
+  verb: string | null;
   undoable: boolean;
   restorable: boolean;
 }

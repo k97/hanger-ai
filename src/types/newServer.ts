@@ -1,7 +1,7 @@
 /**
  * What the add commands take and the Registry commands hand back:
  * `add_mcp_server`, `check_mcp_server_entry`, `search_mcp_registry`,
- * `get_mcp_registry_entry` and `get_mcp_server_entry` (docs/ipc.md §29-33).
+ * `get_mcp_registry_entry` and `get_mcp_server_entry` (docs/ipc.md §49-53).
  *
  * A hand-written mirror of `mcp::switch::entry`, `mcp::official_registry` and
  * `mcp::findings`, narrowed to what they emit: a refusal is one of the

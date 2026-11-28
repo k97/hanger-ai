@@ -574,3 +574,151 @@ Two strings, after the coordinator's screenshots of K's tip (2026-11-28). Decide
   - Argument line: **Those arguments don't fit propose_preset_load. It takes preset, the name of a preset the person saved in Hanger, and optionally everything_else_off, true or false.**
   - `not_found` refusal, as amended from P1's text so that it covers a preset: **Hanger has nothing under that id, path or name. list_engines, engine_context and find_assets give the ones it knows. A preset goes by the name the person saved it under. A proposal_id is kept for a day.**
   - Cost if wrong: one tool name and four strings.
+- **Failure lines for undoing a vendor-CLI write from Recent changes** (Task 9's Undo through `undo_vendor_change`; `VendorFailure` codes). Decided by track R under the standing order, 2026-11-28, with a humanizer pass. These replace the generic line on vendor rows. They are vendor-specific because the `SwitchFailure` lines of the same name talk about config files and engines, which is wrong for a skill. The undo path can return `not_undoable`, `refused_value` and `already_there` today (`vendor_cli::undo`, SkillSwitch arm); `unparseable` is signed ahead of P5c's Gh and Claude arms.
+  - `already_there`: **A skill with that name is back in the global store, so Hanger left it alone.**
+  - `not_undoable`: **Hanger can't take this one back now. Nothing was changed.**
+  - `refused_value`: **Hanger couldn't read what this change would take back. Nothing was changed.**
+  - `unparseable`: **Hanger couldn't read the tool's reply, so it can't tell whether anything changed.**
+  - Any other code on a vendor row keeps the generic line.
+  - Cost if wrong: four lines.
+
+## P3 addendum (track F, Task 18): the model's add and remove
+
+Task 18 of `docs/plans/2026-11-28-slice3-add-remove-plan.md`. Three tools extend P1's four, in P1's shape (title, one-paragraph description, an argument line). Every string had a `/humanizer` pass: plain verbs, no em dashes, no filler. Each description says Hanger shows the change and nothing is written until the person approves, and none promises a result. The nouns follow P1's brief: a model sees "proposal", a person sees "change".
+
+### The three tools (name, title, description, argument line)
+
+- `propose_server_add`
+  - Title: Ask to copy a server to an engine
+  - Description: Asks Hanger to copy one MCP server of this Mac to another engine. Nothing changes until the person using this Mac approves it in Hanger's window, where Hanger shows what the engine's config would gain. Secrets are never copied. Takes engine_id from list_engines and from_key, a server's key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.
+  - Argument line: Those arguments don't fit propose_server_add. It takes engine_id, an id from list_engines, and from_key, the key of the server to copy, as engine_context returns it.
+- `propose_server_remove`
+  - Title: Ask to remove a server from an engine
+  - Description: Asks Hanger to remove one MCP server from one engine's config. Nothing changes until the person using this Mac approves it in Hanger's window. Takes engine_id from list_engines and key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.
+  - Argument line: Those arguments don't fit propose_server_remove. It takes engine_id, an id from list_engines, and key, as engine_context returns it.
+- `propose_registry_add`
+  - Title: Ask to add a server from the MCP Registry
+  - Description: Asks Hanger to add a server from the official MCP Registry to one engine, at one exact version. Nothing changes until the person using this Mac approves it in Hanger's window. Hanger reads the Registry's record again when they approve, and adds nothing if it has since been deprecated. Takes engine_id from list_engines, registry_name as the Registry spells it, and version, like 1.4.2. Returns a proposal_id for get_proposal. propose_undo can take it back.
+  - Argument line: Those arguments don't fit propose_registry_add. It takes engine_id, an id from list_engines; registry_name, as the Registry spells it; and version, an exact version like 1.4.2.
+
+### New refusals
+
+- `secret_in_entry`: That server's entry holds a secret in plain text, so Hanger won't copy it. The person can add the server in Hanger.
+- `no_entry_write`: Hanger doesn't add or remove servers for that engine. The person can see which engines it does in Hanger.
+- `not_exact_version`: That isn't an exact version. Hanger takes one like 1.4.2, not latest or a range.
+
+Existing refusals reused unchanged: `not_found`, `ambiguous`, `read_only`, `queue_full`, `not_saved`, `not_found` (a registry_name that isn't in the Registry's own shape, like `io.github.x/y`).
+
+### Not strings
+
+The approval window's wording for these changes is Track F's Task 15 surface; Task 18 adds none. Previews carry codes and lines only.
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as drafted. The tool names keep P1's `propose_*` noun. A Registry name in any other shape is refused as `not_found` rather than `bad_argument`, because `bad_argument` names find_assets' argument line. Cost if wrong: strings in `src-tauri/src/mcp_server/strings.rs` only; the wire codes don't change.
+
+## P3 addendum 2 (track F): the add and remove proposals on the card
+
+Found by the Task 18 live check. Rendered by `src/utils/proposalCopy.ts`, chosen by the preview's `entry` ("add" or "remove"; an Undo card carries the verb of the ask it takes back). `{engine}` is the target's engine name, `{name}` the server's. A copy is an add. Each string had a `/humanizer` pass (plain verbs, no em dashes, no filler).
+
+| Where it renders | Case | String |
+|---|---|---|
+| Pill and band head (`askLine`) | add | {asker} asks to add {name} to {engine} |
+| same | remove | {asker} asks to remove {name} from {engine} |
+| same | Undo of an add | {asker} asks to take {name} back out of {engine} |
+| same | Undo of a remove | {asker} asks to put {name} back in {engine} |
+| Notice after approving (`approvedLine`) | add | {name} is added to {engine}. (P3 section, verbatim) |
+| same | remove | {name} is removed from {engine}. (P3 section, verbatim) |
+| same | approved Undo of an add | {name} is removed from {engine}. |
+| same | approved Undo of a remove | {name} is back in {engine}. (P3 section, verbatim) |
+| Notice after the app's own Undo (`proposalUndoneLine`) | of an add | {name} is removed from {engine}. |
+| same | of a remove | {name} is back in {engine}. |
+| Band change line, `withheld` (`changeCopy`) | remove, or Undo of an add | Hanger will take {name} out of {file}. The lines can hold a secret, so they aren't shown. |
+| same | add | Hanger will add {name} to {file}. The lines can hold a secret, so they aren't shown. |
+| same | Undo of a remove | Hanger will put {name} back in {file}. The lines can hold a secret, so they aren't shown. |
+
+Notes: the add and Undo-of-add rows of the `withheld` line go beyond the ruling's remove case, because the switch's "hold more than the switch" is false for them too (a one-line file withholds an add's lines). A switch's `withheld` line is unchanged. The lines of a shown add (`lines`) read "Hanger will change {file}:", unchanged.
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as drafted, including the `withheld` rows beyond the remove case: the switch's "hold more than the switch" is false for every add and remove card. Cost if wrong: strings in `src/utils/proposalCopy.ts` only.
+
+## P3 addendum 3 (track F, Task 19): the server card's env-names line
+
+Task 9 reads env and header values at the parse boundary to match them against secret patterns, keeping only the key and the pattern name, so the server card's line "Names only. Hanger never reads a variable's value." (`src/components/McpServerDetail.tsx`) became false. Replaced, after a `/humanizer` pass, with: **Names only. Hanger reads a value just to check it for secret patterns, and never keeps or shows it.**
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as above. Cost if wrong: one string.
+
+## P5 addendum 3 (track K): the Plugins pane's remaining lines
+
+Task 17 needed lines the P5 section left open. Decided by track K under the standing order, 2026-11-28, each with a `/humanizer` pass (plain verbs, no filler, sentence case, say what is true afterwards). The pane is Claude Code's own screen, so a line names Claude Code only where it says what Claude Code did. The Plugins strings in the P5 section stand as ruled now that the layout gate (option A, a rail item) is decided.
+
+- Claude Code not found (pane and `not_installed`): **Hanger couldn't find Claude Code on this machine.**
+- Empty, only once the list has answered: **No plugins are installed.** and **No marketplaces are added.**
+- A disabled plugin's row tag: **Off**
+- After a write: **Turned on {name}.** / **Turned off {name}.** / **Installed {name}.** / **Uninstalled {name}. Its data is kept.** / **Updated {name}. This update can't be undone.** / **Added the {name} marketplace.** / **Removed the {name} marketplace.**
+- After an Undo: **That change is undone.**
+- Install field (ruling R33, track K): label **Install a plugin**, placeholder **plugin@marketplace**, button **Install**.
+- Claude Code's failure lines (the P5 lines for these five are worded for gh): `refused_value` **Hanger won't pass that to Claude Code. Use plugin@marketplace, owner/repo, or an https:// address with no password in it.**; `not_run` **Claude Code didn't finish in time. Check the plugin list before you try again.**; `cli_refused` **Claude Code didn't make the change.**; `unparseable` **Hanger couldn't read Claude Code's answer.**; `already_there` **That marketplace is already added.** `not_user_scope`, `marketplace_in_use` and `not_undoable` keep the P5 lines.
+- An Undo's failure uses track R's four signed vendor lines ("Failure lines for undoing a vendor-CLI write"), unchanged.
+
+Cost if wrong: strings only. "Its data is kept" is true because every uninstall passes `--keep-data`.
+
+## P5 addendum 4 (track K): Recent changes rows for a vendor-CLI write, by verb
+
+The coordinator's screenshot run (2026-11-28) showed a plugin's Turn off and its Undo as two identical Recent changes rows ("Changed code-simplifier@claude-plugins-official with Claude Code's own command"). A command receipt's `what` carries its verb ("<engine or tool> · <verb> · <name>"), so the row now says which. Decided by track K under the standing order, with a `/humanizer` pass. `{tail}` is track R's signed ending, unchanged: "with {engine}'s own command", or "with a vendor's own command" when the receipt names no engine. A plugin's `{name}` drops its `@marketplace` suffix, as the Plugins pane shows it.
+
+- `install`: **Installed {name} {tail}**
+- `uninstall`: **Uninstalled {name} {tail}**
+- `enable`: **Turned on {name} {tail}**
+- `disable`: **Turned off {name} {tail}**
+- `update`: **Updated {name} {tail}**
+- `marketplace-add`: **Added the {name} marketplace {tail}**
+- `marketplace-remove`: **Removed the {name} marketplace {tail}**
+- Any other verb, or none: track R's line, unchanged (**Changed {name} {tail}**).
+
+These apply to `gh skill` receipts too (`install`, `update`), whose tail is "with a vendor's own command". Cost if wrong: strings only.
+
+## P3 addendum 4 (track F, final review)
+
+Drafted in the P3 voice, run through the humanizer rules (plain verbs, no filler, the cause then the way out). For the controller to record in the naming round.
+
+### Failure line
+
+`url_has_query` (an add or copy whose URL ends in a query string or a fragment; sits beside `url_has_credentials`):
+
+**This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.**
+
+Cost if wrong: a server whose URL needs a non-secret query (`?region=eu`) can't be added through Hanger.
+
+### Approval card band
+
+Claude Code's add (and Registry add) shows the entry Hanger hands `claude mcp add-json`, with every value replaced by its key. Band line, above the `+` lines:
+
+**Hanger will run claude mcp add-json to add {server} with this entry:**
+
+Other engines keep **Hanger will change {file}:**.
+
+### Model-facing (not user-visible; recorded because the brief said no others)
+
+Five new `Refusal` codes at propose (`url_has_query`, `url_has_credentials`, `launch_mismatch`, `refs_unconfirmed`, `url_unconfirmed`) share one line in `mcp_server/strings.rs`; an exhaustive match needs a line, and one shared sentence keeps it small:
+
+> Hanger can't add that server to that engine as it stands. The person can try it in Hanger, which says why.
+
+Existing, now true again: the "Also carries the values of {keys}…" line from "### Copy" is shown by the form (P3 addendum 4 adds no wording for it).
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as drafted, including the shared model-facing refusal line. Cost if wrong: strings in `src/utils/switchCopy.ts`, `src/utils/proposalCopy.ts` and `src-tauri/src/mcp_server/strings.rs`; codes unchanged.
+
+## P5 addendum 5 (track K): two lines from 5c's final review
+
+Decided by track K under the standing order, 2026-11-28, with a `/humanizer` pass.
+
+- Install of a plugin that is already installed (Hanger now refuses it before Claude Code runs, so an Undo can never uninstall a plugin Hanger didn't install): **That plugin is already installed.** The marketplace case keeps "That marketplace is already added."
+- An update that found nothing newer reuses the P5 line: **{name} is already up to date.**
+- An Undo of a plugin write that fails with a code outside track R's four signed lines (`not_run`, `cli_refused`, `not_user_scope`, `marketplace_in_use`, `not_installed`) shows the Plugins pane's ruled line for that code (P5 and addendum 3), so a timed-out Undo never claims nothing changed.
+
+Cost if wrong: strings only.

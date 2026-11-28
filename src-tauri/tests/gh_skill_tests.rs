@@ -9,7 +9,7 @@ use tauri_app_lib::skill_switch::ops::SkillPlaces;
 use tauri_app_lib::vendor_cli::gh_skill::{install, list, preview, update, search, search_with, status, status_with, valid_repo, GhStatus};
 use tauri_app_lib::mcp::switch::apply::{load_command, CommandReceipt, ReverseProgram};
 use tauri_app_lib::skill_switch::ops::kept_for;
-use tauri_app_lib::vendor_cli::{undo, Cli, UndoContext, VendorFailure};
+use tauri_app_lib::vendor_cli::{can_undo, undo, Cli, UndoContext, VendorFailure};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vendor_cli/gh").join(name)
@@ -482,14 +482,14 @@ async fn a_relative_receipts_path_is_refused_before_anything_spawns() {
 }
 
 #[tokio::test]
-async fn undo_of_any_claude_receipt_is_not_undoable() {
+async fn undo_of_a_claude_shape_hanger_does_not_write_is_refused_and_spawns_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
     for args in [&["plugin", "install", "x@y"][..], &["plugin", "marketplace", "add", "evil/x"]] {
         let r = receipt_of(ReverseProgram::Claude, args);
         let mut c = ctx(gh.clone(), &places, tmp.path());
         c.claude = gh.clone();
-        assert_eq!(undo(&r, &c).await.unwrap_err(), VendorFailure::NotUndoable);
+        assert_eq!(undo(&r, &c).await.unwrap_err(), VendorFailure::RefusedValue);
     }
     assert!(!tmp.path().join("args.log").exists());
 }
@@ -509,4 +509,26 @@ async fn undo_of_any_gh_receipt_is_not_undoable_and_spawns_nothing() {
         assert_eq!(undo(&r, &ctx(gh.clone(), &places, tmp.path())).await.unwrap_err(), VendorFailure::NotUndoable, "{args:?}");
     }
     assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn can_undo_is_true_exactly_when_undo_does_not_refuse_the_receipt() {
+    for program in [ReverseProgram::Gh, ReverseProgram::Claude, ReverseProgram::SkillSwitch] {
+        for args in [&[][..], &["skill:pdf"], &["not", "a", "skill"]] {
+            // A fresh store each time, with the skill in it, so an accepted receipt can finish.
+            let tmp = tempfile::tempdir().unwrap();
+            let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+            seed_pdf(&places);
+            let r = receipt_of(program, args);
+            let got = undo(&r, &ctx(gh, &places, tmp.path())).await;
+            if can_undo(&r) {
+                assert!(got.is_ok(), "{program:?} {args:?}: can_undo but undo said {got:?}");
+            } else {
+                assert!(
+                    matches!(got, Err(VendorFailure::NotUndoable | VendorFailure::RefusedValue)),
+                    "{program:?} {args:?}: not can_undo but undo said {got:?}"
+                );
+            }
+        }
+    }
 }

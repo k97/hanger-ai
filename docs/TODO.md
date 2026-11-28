@@ -1127,6 +1127,12 @@ Claude Code would hit it, though, and the refusal names the wrong cause.
 `CLAUDECODE` (if that is safe for every command it runs) or refuse with a
 line naming it, pinned by a test that sets the variable.
 
+**Update, 2026-11-28 (P3 track F):** the variable that trips it is
+`CLAUDE_CODE_CHILD_SESSION`, not `CLAUDECODE`; nine other session variables
+were bisected and none triggers it, and an empty value counts as unset. P3
+(`495898e1`) clears it for Hanger's own `claude` calls, pending Karthik's
+answer in round 52.
+
 ## T33 — Switching a Codex server back on writes `enabled = true`
 
 Found 2026-11-28 by P4's V1 live check. Switching a Codex server off writes
@@ -1175,3 +1181,86 @@ offered. The way back is to switch the kept copy on.
 
 **Done when:** a search hit whose name Hanger is keeping offers to switch the
 kept copy back on instead of Install, pinned by a test, with a screenshot.
+
+## T37 — "This repository" isn't pre-disabled when git tracks the file
+
+Found by P3's Task 17 review (2026-11-28). Adding a server to a repository
+whose engine config is tracked by git is refused at write time (`ReadOnly`,
+proven live for Codex and Gemini CLI), but the form still offers "This
+repository" as if it would work. The naming round's line for a tracked file
+isn't drawn there yet.
+
+**Done when:** the form shows "This repository" disabled, with the signed
+line, when git tracks the target file, pinned by a test and a screenshot.
+
+## T38 — Repository rows have no Remove
+
+P3 (2026-11-28) adds Remove to machine rows' menus only. A repository's MCP
+rows can be added to but not removed from Hanger.
+
+**Done when:** a repository row offers Remove where the engine's
+`ENTRY_WRITES` row allows it, through the same write path and receipt, with
+a live check per engine in a throwaway home.
+
+## T39 — Approval-card wording for P3's three new proposals
+
+P3's Task 18 (2026-11-28) adds three model proposals (add from the Registry,
+remove, copy). Their approval cards reuse P1's generic frame. Each needs its
+own signed heading and line, through the naming round and `/humanizer`.
+
+**Done when:** each card has signed wording and a test asserting it.
+
+## T40 — Gemini CLI's user-scope add hasn't proven variable references
+
+P3's live runs (2026-11-28) proved `${VAR}` references at repository scope
+for Gemini CLI, in a trusted folder. Its user-scope row keeps
+`env_refs: false`, because that run was in an untrusted folder, where Gemini
+suppresses every server. A user-scope run from a trusted folder would likely
+prove it. Antigravity CLI's user-scope row is in the same state.
+
+**Done when:** a throwaway-home live run from a trusted folder shows the
+user-scope entry's reference expanded (the probe's `seen` file reads the
+variable's value), and the row's `env_refs` flips to true in the same commit
+as its test.
+
+## T41 — A failed "Add to" read shows an empty list with no message
+
+From P3's final review (2026-11-28). When `get_mcp_add_targets` fails, the
+Add server form renders an empty "Add to" list and says nothing, which reads
+as "no engine can take a server" (`ui-copy.md`: empty is a finding).
+
+**Done when:** a failed read shows a line saying Hanger couldn't read the
+engines, pinned by a test.
+
+## T42 — A bare `$NAME` value is a secret at scan and a reference on copy
+
+From P3's `stage-gate --dev` (2026-11-28). The scanner's plaintext-secret
+check flags a value like `$GITHUB_TOKEN`, while the copy and add path treats
+it as a reference to a variable. One of them is wrong for each engine, and
+which depends on whether that engine expands a bare `$NAME` (Claude Code and
+Gemini expand `${NAME}`). The gate asked for a ruling before release.
+
+**Done when:** each engine's expansion of a bare `$NAME` is checked against
+its docs or a throwaway-home run, and both paths follow one rule per engine,
+pinned by tests.
+
+## T43 — Repository rows' header and URL flags are unproven
+
+P3's repository live runs (2026-11-28) proved variable references only. The
+Codex and Gemini CLI repository rows keep `header_refs` and `urls` false
+until a throwaway-home run adds a URL server with a header reference at
+repository scope and the engine's own listing shows it.
+
+**Done when:** that run passes per engine and flips the flags in the same
+commit as its test.
+
+## T44 — A plugin write's already-installed and already-on checks race the lock
+
+P5c's ruling R43, parked by its final review (2026-11-28). Before a plugin
+install, or a turn on or off, Hanger reads Claude Code's plugin list to see
+whether the change is already true, and it does that before taking the write
+lock. Two Hanger windows writing within milliseconds could turn a real change
+into a no-op, or record an Undo of Hanger's own concurrent write.
+
+**Done when:** the check runs under the same write lock as the command, pinned
+by a test that interleaves two writers.

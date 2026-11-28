@@ -30,6 +30,7 @@ const FILE_ROW: RecentChange = {
   via: "switch",
   path: "~/.codex/config.toml",
   project: null,
+  verb: null,
   undoable: true,
   restorable: true,
 };
@@ -44,6 +45,7 @@ const KEY_ROW: RecentChange = {
   via: "switch",
   path: "~/.claude.json",
   project: "~/Projects/storefront",
+  verb: null,
   undoable: true,
   restorable: false,
 };
@@ -58,6 +60,7 @@ const KEPT_SERVER_ROW: RecentChange = {
   via: "switch",
   path: "",
   project: null,
+  verb: null,
   undoable: true,
   restorable: false,
 };
@@ -72,6 +75,7 @@ const KEPT_SKILL_ROW: RecentChange = {
   via: "switch",
   path: "",
   project: null,
+  verb: null,
   undoable: true,
   restorable: false,
 };
@@ -88,6 +92,7 @@ const VENDOR_ROW: RecentChange = {
   via: "switch",
   path: "",
   project: null,
+  verb: null,
   undoable: false,
   restorable: false,
 };
@@ -196,7 +201,7 @@ describe("Recent changes", () => {
     expect(calls("restore_backup")).toEqual([]);
   });
 
-  it("a_vendor_row_offers_no_undo_yet", async () => {
+  it("a_vendor_row_that_cannot_be_undone_offers_no_undo", async () => {
     list = { changes: [VENDOR_ROW], count: 1 };
     render(<RecentChangesSheet />);
     const line = await screen.findByText("Changed github with Claude Code's own command");
@@ -206,6 +211,92 @@ describe("Recent changes", () => {
     expect(within(row).queryByRole("button", { name: "Restore" })).toBeNull();
     fireEvent.click(undo);
     expect(invoke.mock.calls.filter(([c]) => c !== "get_recent_changes")).toEqual([]);
+  });
+
+  it("a_vendor_row_undoes_through_undo_vendor_change", async () => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const onChanged = vi.fn();
+    render(<RecentChangesSheet onChanged={onChanged} />);
+    const line = await screen.findByText("Changed github with Claude Code's own command");
+    const row = line.closest("li") as HTMLElement;
+    expect(within(row).queryByRole("button", { name: "Restore" })).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(calls("undo_vendor_change")).toEqual([{ receiptId: VENDOR_ROW.id }]);
+    expect(calls("undo_recent_change")).toEqual([]);
+  });
+
+  const VENDOR_LINES: [string, string][] = [
+    ["already_there", "A skill with that name is back in the global store, so Hanger left it alone."],
+    ["not_undoable", "Hanger can't take this one back now. Nothing was changed."],
+    ["refused_value", "Hanger couldn't read what this change would take back. Nothing was changed."],
+    ["unparseable", "Hanger couldn't read the tool's reply, so it can't tell whether anything changed."],
+  ];
+  it.each(VENDOR_LINES)("a_vendor_row_failed_undo_%s_says_its_signed_line", async (code, line) => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_vendor_change") throw code;
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findByText("Changed github with Claude Code's own command")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText(line)).toBeTruthy();
+  });
+
+  it("a_claude_row_failed_undo_outside_the_four_says_the_plugin_panes_line", async () => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_vendor_change") throw "not_run";
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findByText("Changed github with Claude Code's own command")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText("Claude Code didn't finish in time. Check the plugin list before you try again.")).toBeTruthy();
+    expect(within(row).queryByText(/Nothing was changed/)).toBeNull();
+  });
+
+  it("a_claude_row_failed_undo_cli_refused_says_the_plugin_panes_line", async () => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_vendor_change") throw "cli_refused";
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findByText("Changed github with Claude Code's own command")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText("Claude Code didn't make the change.")).toBeTruthy();
+    expect(within(row).queryByText(/Nothing was changed/)).toBeNull();
+  });
+
+  it("a_row_with_no_claude_engine_keeps_the_generic_line_for_cli_refused", async () => {
+    list = { changes: [{ ...VENDOR_ROW, engine_id: "gh", engine_name: "gh", undoable: true }], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_vendor_change") throw "cli_refused";
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findByText("Changed github with gh's own command")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText("Hanger couldn't make that change. Nothing was changed.")).toBeTruthy();
+  });
+
+  it("a_non_vendor_row_with_already_there_keeps_the_switch_line", async () => {
+    list = { changes: [KEY_ROW], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_recent_change") throw "already_there";
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findAllByRole("listitem"))[0];
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText(/is already declared for/)).toBeTruthy();
   });
 
   it("a_vendor_row_without_an_engine_names_a_vendor", async () => {

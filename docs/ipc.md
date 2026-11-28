@@ -761,7 +761,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 - `count`: `number` (`changes.length`, computed in Rust)
 
 ### RecentChange Schema
-- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes. `"cmd:<uuid>"` for a write made through a vendor's own CLI: nothing takes it yet, and `undoable` is `false` until P5's `undo_vendor_change` lands)
+- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes. `"cmd:<uuid>"` for a write made through a vendor's own CLI: `undo_vendor_change` takes it, and `undoable` is `vendor_cli::can_undo` of the receipt: true only for a skill-switch receipt with its reverse, false for every Claude and `gh` receipt until 5c)
 - `source`: `"file" | "key" | "kept_server" | "kept_skill" | "vendor_cli"`
 - `at_ms`: `number`
 - `engine_id`: `string | null`
@@ -771,6 +771,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 - `via`: `"switch" | "undo" | "restore"`
 - `path`: `string` (the sanitised config file; `""` for a kept entry)
 - `project`: `string | null` (a key write under `projects`: the sanitised project path)
+- `verb`: `string | null` (a `vendor_cli` row's verb, the receipt's second description segment: `install`, `uninstall`, `enable`, `disable`, `update`, `marketplace-add`, `marketplace-remove`; `null` for every other row)
 - `undoable`: `boolean`
 - `restorable`: `boolean` (`false` for a key write and for a kept entry)
 
@@ -789,6 +790,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
       "via": "switch",
       "path": "~/.codex/config.toml",
       "project": null,
+      "verb": null,
       "undoable": true,
       "restorable": true
     }
@@ -1003,12 +1005,13 @@ Updates one store skill with `gh skill update`, limited to the store. Keeps a re
 
 ## 43. undo_vendor_change
 
-Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot, and neither can any Claude receipt until 5c. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
+Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot. A Claude plugin or marketplace receipt can be undone when its reverse is one of the six forms Hanger writes (install, uninstall, enable, disable, marketplace add, marketplace remove); the Undo records the original write as its own reverse. A Claude MCP receipt cannot until P3. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
 
 - **Command Name:** `undo_vendor_change`
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`) or `string` (a `VendorFailure` code)
+- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key, or a Claude plugin reverse that is not one of the six forms), `unparseable` (a Claude Undo whose CLI answer Hanger could not read; the Gh arm never returns it). A Claude Undo can also fail `not_run`, `cli_refused`, `not_user_scope`, `marketplace_in_use` or `not_installed`; for those the Plugins pane and a Claude row in Recent changes show the Plugins pane's line for that code. A non-Claude row gets the generic line for any other code.
 
 ---
 
@@ -1022,7 +1025,51 @@ Claude Code's skill-listing budget: the skills it reaches through user-level roo
 
 ---
 
-## 45. search_mcp_registry
+## 45. get_claude_plugins
+
+Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Claude Code (ids ending `@builtin`) are left out. `hooks_file` is `<installPath>/hooks/hooks.json` when that file exists; `cache_dir` is `<~/.claude>/plugins/cache` when it exists. Marketplace `source` is where it lives: the repo (`owner/name`) for a GitHub marketplace, the URL for a git one (without any `user:token@` in it), the path for a directory, otherwise the CLI's own type word. `claude plugin list` rewrites `~/.claude.json`, so call this when the pane opens, never on scan. Without `claude` installed the reply is `installed: false` with empty lists.
+
+- **Command Name:** `get_claude_plugins`
+- **Arguments:** none
+- **Response:** `Plugins` (`installed`: `boolean`, `plugins`: `{ id, version, enabled, needs_setup, hooks_file: string | null }[]`, `count`: `number`, `marketplaces`: `{ name, source }[]`, `marketplace_count`: `number`, `cache_dir`: `string | null`) or `string` (a `VendorFailure` code)
+
+---
+
+## 46. change_claude_plugin
+
+Installs, updates, turns on or off, or uninstalls one Claude Code plugin at user scope, with `claude plugin <verb> <id> --scope user --json` (uninstall adds `--keep-data`; nothing passes `-y`, `--prune` or a config flag). Keeps a receipt whose reverse is the mirror write (install and uninstall, enable and disable). An update has no reverse, and an update that finds nothing new keeps no receipt. Install of an id already listed at user scope is `already_there`, refused before `claude` runs, so an Undo can never uninstall a plugin Hanger did not install. Enable of an enabled plugin, or disable of a disabled one, runs nothing and keeps no receipt. The reply re-reads the plugins.
+
+- **Command Name:** `change_claude_plugin`
+- **Arguments:**
+  - `id`: `string` (`name@marketplace`, each part `[A-Za-z0-9_.-]`, not starting with `-`)
+  - `verb`: `"install" | "uninstall" | "update" | "enable" | "disable"`
+- **Response:** `PluginChange` (`receipt_id`: `string | null`, `undoable`: `boolean`, `changed`: `boolean`, `plugins`: `Plugins` as in `get_claude_plugins`) or `string` (a `VendorFailure` code: `refused_value`, `not_installed`, `not_user_scope` for an id listed only at another scope, `already_there` for an install of a listed plugin, `not_run`, `cli_refused`, `unparseable`). A refusal carries no CLI text. `changed` is false for an update that found nothing newer and for an enable or disable that found the plugin already so; `add_plugin_marketplace` and `remove_plugin_marketplace` reply the same struct, with `changed` true.
+
+---
+
+## 47. add_plugin_marketplace
+
+Adds a marketplace at user scope with `claude plugin marketplace add <source> --scope user --json`. The receipt's reverse removes the marketplace that appeared in `marketplace list` after the add and not before; if the result line names another one, the list difference wins. The receipt's `what` names the new marketplace from that difference, else the source. Adding one that was already listed keeps a receipt with no reverse. Once the CLI run has succeeded the receipt is kept even if a later read fails; that read's code is then the reply.
+
+- **Command Name:** `add_plugin_marketplace`
+- **Arguments:**
+  - `source`: `string` (`owner/repo`, or an `https://` URL with no `user:token@` in its authority)
+- **Response:** `PluginChange` or `string` (a `VendorFailure` code, as `change_claude_plugin`)
+
+---
+
+## 48. remove_plugin_marketplace
+
+Removes a marketplace at user scope with `claude plugin marketplace remove <name> --scope user --json`. Refused while any installed plugin's id ends `@<name>`. The receipt's reverse adds the source as listed before the removal, only when `add_plugin_marketplace` would take it (a repo or an `https://` URL); a directory marketplace has no reverse.
+
+- **Command Name:** `remove_plugin_marketplace`
+- **Arguments:**
+  - `name`: `string`
+- **Response:** `PluginChange` or `string` (a `VendorFailure` code; `marketplace_in_use` when a plugin still depends on it)
+
+---
+
+## 49. search_mcp_registry
 
 Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. With `get_mcp_registry_entry`, the only network calls among the add, remove and copy commands. It sends the path `/v0.1/servers`, `search` (the query), `version=latest`, `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
 
@@ -1034,7 +1081,7 @@ Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for serv
 
 Never carries a path, an error body from the Registry, or anything read from this machine.
 
-## 46. get_mcp_registry_entry
+## 50. get_mcp_registry_entry
 
 Fetches one exact Registry version as a `NewServer` for the add form to fill from. Nothing is written. A network call: it sends the encoded name and version in the path and the User-Agent `Hanger`.
 
@@ -1046,7 +1093,7 @@ Fetches one exact Registry version as a `NewServer` for the add form to fill fro
 
 Never carries a path or anything read from this machine.
 
-## 47. get_mcp_server_entry
+## 51. get_mcp_server_entry
 
 Fills the add form from a server declared on this machine, to copy it to another engine. Nothing is written.
 
@@ -1057,7 +1104,7 @@ Fills the add form from a server declared on this machine, to copy it to another
 
 `server` holds the launch (command and arguments, or URL and transport) and references to shell variables. `literal_keys` are the names, sorted, of the non-secret literal env and header values a copy carries; the reply never holds a value. The form passes the key back as `copyFrom` to `add_mcp_server`, which carries those values file to file.
 
-## 48. check_mcp_server_entry
+## 52. check_mcp_server_entry
 
 What a filled-in form would raise in Needs review, so the form can say so before anything is written.
 
@@ -1068,7 +1115,7 @@ What a filled-in form would raise in Needs review, so the form can say so before
 
 Findings name a pattern and a key, never the value found.
 
-## 49. add_mcp_server
+## 53. add_mcp_server
 
 Declares a new server for one engine, in that engine's own config, and records an Undo.
 
@@ -1082,7 +1129,7 @@ Declares a new server for one engine, in that engine's own config, and records a
 
 Never carries a path, a value from a file, or text a command printed.
 
-## 50. remove_mcp_server
+## 54. remove_mcp_server
 
 Removes one declared server from one engine's config, keeping a backup so Undo can put it back.
 
@@ -1095,7 +1142,7 @@ Removes one declared server from one engine's config, keeping a backup so Undo c
 
 Never carries a path or a value.
 
-## 51. get_mcp_add_targets
+## 55. get_mcp_add_targets
 
 The engines the add form offers under "Add to": every first-cut engine (Claude Code, Codex, Gemini CLI, Antigravity CLI) that Hanger detects on this machine, whether or not it declares a server yet. `get_engine_contexts` lists only engines that already have one, so a fresh machine could not add its first.
 

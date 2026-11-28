@@ -50,12 +50,10 @@ const ALLOWLIST: Exemption[] = [
   // and has nothing to show without it (DESIGN.md §9, Known gaps).
   { component: "ProfilePane", reason: "reads the global inventory over IPC" },
   { component: "RepoPane", reason: "reads a repository's inventory over IPC" },
-  { component: "DiscoveryPane", reason: "reads discovered repositories over IPC" },
   { component: "NeedsReviewPane", reason: "derives its rows from the live inventory" },
   { component: "LinkMapPane", reason: "needs the link graph" },
   { component: "LinkMapPlacecard", reason: "needs a link-graph selection and its nodes" },
   { component: "Sidebar", reason: "the source list, fed by linked roots and scan state" },
-  { component: "DiscoverySidebar", reason: "the discovery source list, fed by the walk" },
   { component: "ReviewSidebar", reason: "the review source list, fed by derived issues" },
   {
     component: "SourceListShell",

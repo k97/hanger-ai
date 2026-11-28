@@ -99,28 +99,36 @@ describe("Icon rail", () => {
     mockPreferences.selected_sidebar_item = "profile";
   });
 
-  it("renders the four rail sections", async () => {
+  it("renders the rail sections", async () => {
     const { unmount } = render(<App />);
     await screen.findByLabelText("My machine");
-    expect(screen.getByLabelText("Discovery")).toBeTruthy();
+    expect(screen.getByLabelText("Link map")).toBeTruthy();
+    expect(screen.queryByLabelText("Discovery")).toBeNull();
     expect(screen.getByLabelText(/Needs review/)).toBeTruthy();
     expect(screen.getByLabelText("Settings")).toBeTruthy();
     unmount();
   });
 
-  it("switches to Discovery and persists the selection", async () => {
-    const { unmount } = render(<App />);
-    const discovery = await screen.findByLabelText("Discovery");
-    fireEvent.click(discovery);
-
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("set_preference", {
-        key: "selected_sidebar_item",
-        value: "discovery",
+  it("a stored `discovery` cold-starts on My machine and is written back as `profile`", async () => {
+    // Discovery was removed in round 50 (2026-11-28); an install that quit on
+    // it must not strand on a screen that no longer exists.
+    mockPreferences.selected_sidebar_item = "discovery";
+    try {
+      const { unmount } = render(<App />);
+      const rail = await screen.findByTestId("icon-rail");
+      expect(await screen.findByTestId("sidebar")).toBeTruthy();
+      expect(within(rail).getByLabelText("My machine").getAttribute("aria-current")).toBe("true");
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("set_preference", {
+          key: "selected_sidebar_item",
+          value: "profile",
+        });
       });
-    });
-    expect(discovery.getAttribute("aria-current")).toBe("true");
-    unmount();
+      expect(mockPreferences.selected_sidebar_item).toBe("profile");
+      unmount();
+    } finally {
+      mockPreferences.selected_sidebar_item = "profile";
+    }
   });
 
   it("has no Engines entry: a stored Engines route is Global, which keeps its source list and inspector", async () => {
@@ -149,9 +157,9 @@ describe("Icon rail", () => {
   it("the hanger mark is the home button: any inner screen back to Global", async () => {
     // Karthik's ruling, 2026-08-15: the mark and the crumb's "My machine"
     // always land on My machine › Global.
-    mockPreferences.selected_sidebar_item = "discovery";
+    mockPreferences.selected_sidebar_item = "review";
     const { unmount } = render(<App />);
-    await screen.findByText("Where the ecosystem publishes agent assets");
+    await screen.findByText(/needs? a decision from you/);
 
     fireEvent.click(screen.getByLabelText("Hanger"));
 
@@ -287,35 +295,6 @@ describe("Icon rail", () => {
     unmount();
   });
 
-  it("Discovery swaps My machine's columns for its own source list", async () => {
-    // Discovery once dropped the second column entirely; Karthik reversed
-    // that on 2026-08-15 — the category facets are now its source list.
-    // The machine sidebar must still go, replaced rather than joined.
-    mockPreferences.inspector_open = "true";
-    const { unmount } = render(<App />);
-
-    expect(await screen.findByTestId("sidebar")).toBeTruthy();
-    expect(await screen.findByLabelText("Toggle inspector")).toBeTruthy();
-
-    fireEvent.click(screen.getByLabelText("Discovery"));
-
-    await screen.findByText("Where the ecosystem publishes agent assets");
-
-    // The machine's repository list is gone; the catalogue's facets are in.
-    expect(screen.queryByTestId("sidebar")).toBeNull();
-    expect(screen.queryByTestId("review-sidebar")).toBeNull();
-    expect(screen.queryByText("Repositories")).toBeNull();
-    expect(screen.getByTestId("discovery-sidebar")).toBeTruthy();
-    expect(screen.getByText("Categories")).toBeTruthy();
-
-    // A source list means the sidebar toggle earns its place again; the
-    // inspector still has nothing to inspect, so it stays gone.
-    expect(screen.getByLabelText(/Toggle sidebar/)).toBeTruthy();
-    expect(screen.queryByText("Nothing selected")).toBeNull();
-    expect(screen.queryByLabelText("Toggle inspector")).toBeNull();
-    unmount();
-  });
-
   it("carries a Search button beneath the mark, above the places, that opens the palette", async () => {
     const { unmount } = render(<App />);
     const rail = await screen.findByTestId("icon-rail");
@@ -342,7 +321,7 @@ describe("Icon rail", () => {
   });
 
   it("the cap carries no search field on any screen — the palette replaced it", async () => {
-    for (const item of ["profile", "discovery", "review"]) {
+    for (const item of ["profile", "review"]) {
       mockPreferences.selected_sidebar_item = item;
       const { unmount } = render(<App />);
       await screen.findByTestId("icon-rail");
