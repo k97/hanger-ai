@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { quietLineClass } from "./typeRoles";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import OverviewCard, { type OverviewCardProps } from "./OverviewCard";
@@ -665,7 +666,9 @@ describe("OverviewCard · applies line", () => {
     renderApplies("next_session");
     const line = screen.getByTestId("overview-applies");
     expect(line.textContent).toBe(appliesLine("next_session", "Codex"));
-    expect(line.className).toContain("text-ink-2");
+    // Class contract only (happy-dom paints nothing): the line wears the quiet-line role, not a copy of it.
+    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(quietLineClass.split(/\s+/)));
+    expect(quietLineClass).toContain("text-ink-2");
     const kinds = screen.getByTestId("overview-kinds");
     const status = screen.getByTestId("engine-status");
     expect(kinds.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

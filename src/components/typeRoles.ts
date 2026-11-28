@@ -14,6 +14,11 @@ export const rowLabelClass = "text-base-app text-ink-3 leading-body";
 export const rowValueClass = "font-sans text-base-app text-ink-1 leading-body";
 export const rowMonoClass = "font-mono text-small text-ink-1 tabular";
 export const captionClass = "font-sans text-small text-ink-3 leading-caption";
+/** A quiet line of prose between blocks: the caption's size and leading one
+ *  ink up, because it is a sentence to read, not a label that recedes. The
+ *  overview card's applies line, ruled at ink-2 by item 4 of
+ *  docs/plans/2026-11-28-card-layout-round.md. */
+export const quietLineClass = "font-sans text-small text-ink-2 leading-caption";
 /** A row's prose — a tool's description under its mono name: body size and
  *  leading, one ink down from the name it explains. A description is what
  *  the model reads, so it is prose, not a caption (Karthik, 2026-08-29). */

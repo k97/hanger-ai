@@ -5,7 +5,7 @@ import FindingPopover from "./FindingPopover";
 import { LinkStateLegend, type StripReview } from "./SummaryStrip";
 import { useScanStampText } from "./ScanStamp";
 import { ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
-import { captionClass, monoLabelClass } from "./typeRoles";
+import { captionClass, monoLabelClass, quietLineClass } from "./typeRoles";
 import { miniBtnClass } from "./miniButton";
 import type { EngineContext } from "../types/engineContext";
 import type { EngineStatus } from "../types/engineStatus";
@@ -486,9 +486,8 @@ function EngineSection({
           );
         })}
       </div>
-      {/* The caption role at ink-2, as the card-layout round rules; captionClass is ink-3. */}
       {applies && (
-        <p data-testid="overview-applies" className="px-2.5 pt-1 font-sans text-small text-ink-2 leading-caption">
+        <p data-testid="overview-applies" className={`px-2.5 pt-1 ${quietLineClass}`}>
           {applies}
         </p>
       )}

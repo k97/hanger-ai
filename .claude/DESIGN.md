@@ -1918,9 +1918,10 @@ size at normal weight.
 - **The applies line** (Task 10 of
   `docs/plans/2026-11-28-slice6-spike-applies-plan.md`, item 4 of
   `docs/plans/2026-11-28-card-layout-round.md`): one line directly under the
-  kinds rows and above the Status line, full width, `font-sans text-small
-  text-ink-2 leading-caption` (`px-2.5 pt-1`; the caption role at ink-2, since
-  `captionClass` is ink-3), `data-testid="overview-applies"`. Its text is
+  kinds rows and above the Status line, full width, in
+  `quietLineClass` (`typeRoles.ts`: `font-sans text-small text-ink-2
+  leading-caption`, the caption's size one ink up, since `captionClass` is
+  ink-3) with `px-2.5 pt-1`, `data-testid="overview-applies"`. Its text is
   `appliesLine(ctx.applies, ctx.engine_name)` (`switchCopy.ts`); a context
   with no code, or a code with no line, draws nothing. It adds no figure. It
   lives in the picked engine's section, so a repository's card never draws it.
