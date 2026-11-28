@@ -1136,7 +1136,9 @@ two-column grid: its line (`recentChangeLine` in `utils/switchCopy.ts`, the
 switch's own lines with the full stop dropped, the project after it in ink-2)
 over a caption of `timeAgo` and the path, and a `miniSetClass` set of Undo
 and, for file and key writes, Restore (a key write's is unavailable and its
-tooltip says why). Restore opens an inline warning on a `bg-plane` ground
+tooltip says why). A vendor CLI write (`cmd:` id, `source: "vendor_cli"`) has no
+Restore and an unavailable Undo until `undo_vendor_change` lands; its line is
+unsigned copy (`vendorLine`). Restore opens an inline warning on a `bg-plane` ground
 (`restoreWarningLine`, "Restore this copy" filled, "Cancel" outlined) and
 writes only from its own button, never a dialog. That tinted box is a
 confirmation control, part of the row's Restore: it is not a notice, and

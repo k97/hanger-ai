@@ -720,7 +720,7 @@ Anything but an approved proposal that changed something, and is not itself an U
 
 ## 28. get_recent_changes
 
-Returns every write Hanger made to an engine's configuration, with the servers and skills it keeps switched off, newest first. Reads the backups folder, the stash and the keep. Writes nothing. A receipt's description never crosses: engine, name and direction are parsed from it here.
+Returns every write Hanger made to an engine's configuration, with the servers and skills it keeps switched off, newest first. Reads the backups folder, the stash, the keep and the command receipts folder. Writes nothing. A receipt's description never crosses: engine, name and direction are parsed from it here.
 
 - **Command Name:** `get_recent_changes`
 - **Arguments:** None
@@ -731,8 +731,8 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 - `count`: `number` (`changes.length`, computed in Rust)
 
 ### RecentChange Schema
-- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes)
-- `source`: `"file" | "key" | "kept_server" | "kept_skill"`
+- `id`: `string` (`"file:<uuid>"` for a file or key write: what `undo_recent_change` and `restore_backup` take. `"kept:<stash id>"` for a kept server: what `undo_mcp_switch` takes. `"kept:<uuid>"` for a kept skill: what `undo_skill_switch` takes. `"cmd:<uuid>"` for a write made through a vendor's own CLI: nothing takes it yet, and `undoable` is `false` until P5's `undo_vendor_change` lands)
+- `source`: `"file" | "key" | "kept_server" | "kept_skill" | "vendor_cli"`
 - `at_ms`: `number`
 - `engine_id`: `string | null`
 - `engine_name`: `string | null` (the registry's display name)

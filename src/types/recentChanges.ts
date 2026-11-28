@@ -4,7 +4,8 @@
  * narrowed: the id's prefix follows the source, because it decides which
  * command takes it (`file:` goes to `undo_recent_change` and
  * `restore_backup`, a kept server's `kept:` to `undo_mcp_switch`, a kept
- * skill's `kept:` to `undo_skill_switch`).
+ * skill's `kept:` to `undo_skill_switch`; a vendor CLI write's `cmd:` goes to
+ * no command yet, its Undo waits on `undo_vendor_change`).
  */
 
 interface ChangeFields {
@@ -27,7 +28,8 @@ interface ChangeFields {
 
 export type RecentChange =
   | (ChangeFields & { source: "file" | "key"; id: `file:${string}` })
-  | (ChangeFields & { source: "kept_server" | "kept_skill"; id: `kept:${string}` });
+  | (ChangeFields & { source: "kept_server" | "kept_skill"; id: `kept:${string}` })
+  | (ChangeFields & { source: "vendor_cli"; id: `cmd:${string}` });
 
 export interface RecentChanges {
   /** Newest first. */

@@ -78,7 +78,8 @@ function Row({
   const [warning, setWarning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const kept = change.source === "kept_server" || change.source === "kept_skill";
+  // Kept entries and vendor writes keep no copy to restore.
+  const kept = change.source !== "file" && change.source !== "key";
   const names = { engine: change.engine_name ?? "", server: change.name ?? "", file: change.path || undefined };
   const line = recentChangeLine(change);
   // The path goes in the caption unless the line already names it.

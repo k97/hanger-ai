@@ -77,6 +77,21 @@ const KEPT_SKILL_ROW: RecentChange = {
 };
 const ALL: RecentChanges = { changes: [FILE_ROW, KEY_ROW, KEPT_SERVER_ROW, KEPT_SKILL_ROW], count: 4 };
 
+const VENDOR_ROW: RecentChange = {
+  id: "cmd:00000000-0000-4000-8000-0000000000c1",
+  source: "vendor_cli",
+  at_ms: 1795566180000,
+  engine_id: "claude-code",
+  engine_name: "Claude Code",
+  name: "github",
+  direction: "unknown",
+  via: "switch",
+  path: "",
+  project: null,
+  undoable: false,
+  restorable: false,
+};
+
 let list: RecentChanges = ALL;
 const calls = (cmd: string) => invoke.mock.calls.filter(([c]) => c === cmd).map(([, args]) => args);
 const rowOf = (line: string) => screen.getByText(line).closest("li") as HTMLElement;
@@ -179,6 +194,18 @@ describe("Recent changes", () => {
     expect(within(row).queryByRole("button", { name: "Restore this copy" })).toBeNull();
     expect(calls("undo_recent_change")).toEqual([]);
     expect(calls("restore_backup")).toEqual([]);
+  });
+
+  it("a_vendor_row_offers_no_undo_yet", async () => {
+    list = { changes: [VENDOR_ROW], count: 1 };
+    render(<RecentChangesSheet />);
+    const line = await screen.findByText("github was changed through Claude Code's own command");
+    const row = line.closest("li") as HTMLElement;
+    const undo = within(row).getByRole("button", { name: "Undo" });
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
+    expect(within(row).queryByRole("button", { name: "Restore" })).toBeNull();
+    fireEvent.click(undo);
+    expect(invoke.mock.calls.filter(([c]) => c !== "get_recent_changes")).toEqual([]);
   });
 
   it("the_heading_figure_is_the_backends_count", async () => {

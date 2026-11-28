@@ -461,10 +461,16 @@ export function restoreFailureLine(code: string, n: Names): string {
   return code === "not_undoable" ? "Hanger can't restore that copy now." : failureLine(code, n);
 }
 
+/** UNSIGNED, for the controller to rule: a vendor row's data holds a name and
+ *  maybe an engine, no verb. */
+const vendorLine = (c: RecentChange) =>
+  `${c.name ?? "A change"} was changed through ${c.engine_name ? `${c.engine_name}'s` : "its tool's"} own command`;
+
 /** The row's line, without its project. */
 export function recentChangeLine(c: RecentChange): string {
   const n = { engine: c.engine_name ?? "", server: c.name ?? "" };
   if (c.source === "kept_server") return `${switchedLine("off", n)} Hanger keeps its configuration.`;
+  if (c.source === "vendor_cli") return vendorLine(c);
   if (c.source === "kept_skill") return `${skillSwitchedLine("off", n.server, 0)} Hanger keeps the skill.`;
   if (c.via === "restore") return `Restored an earlier copy of ${c.path}`;
   // An Undo of a restore: `undo` outermost, a name parsed from the inner

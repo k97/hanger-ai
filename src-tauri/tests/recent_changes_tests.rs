@@ -271,3 +271,53 @@ fn an_engine_hanger_does_not_know_lists_with_no_engine_or_name() {
     assert_eq!((c.engine_id, c.engine_name, c.name, c.direction), (None, None, None, Direction::Unknown));
     assert_eq!(c.via, Via::Switch);
 }
+
+fn command_receipt(b: &Bench, uuid: &str, what: &str, reverse_args: &[&str], stash: Option<&str>) {
+    let receipt = apply::CommandReceipt {
+        id: format!("cmd:{uuid}"),
+        at_ms: 4_000_000_000_000,
+        what: what.to_string(),
+        program: apply::ReverseProgram::Claude,
+        reverse_args: reverse_args.iter().map(|a| a.to_string()).collect(),
+        reverse_stdin_stash: stash.map(String::from),
+    };
+    apply::record_command(&apply::command_receipts_dir(&b.root.join("data")), &receipt).expect("record");
+}
+
+#[test]
+fn a_command_receipt_is_listed_without_an_undo_yet() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    let uuid = "00000000-0000-4000-8000-0000000000c1";
+    command_receipt(&b, uuid, "claude-code · remove · github", &["mcp", "add-json", "github", "-", "--scope", "user"], Some("stash-secret-id"));
+    let list = recent::list(&b.places, &b.skills);
+    assert_eq!(list.count, 1);
+    let c = &list.changes[0];
+    assert_eq!(c.source, ChangeSource::VendorCli);
+    assert_eq!(c.id, format!("cmd:{uuid}"));
+    assert_eq!(c.engine_id.as_deref(), Some("claude-code"));
+    assert_eq!(c.name.as_deref(), Some("github"));
+    assert_eq!((c.direction, c.via), (Direction::Unknown, Via::Switch));
+    assert!(!c.undoable, "no Undo until P5's undo_vendor_change lands");
+    assert!(!c.restorable);
+    let text = serde_json::to_string(&list).unwrap();
+    for leak in ["add-json", "--scope", "stash-secret-id", " · "] {
+        assert!(!text.contains(leak), "{leak} reached Recent changes: {text}");
+    }
+}
+
+#[test]
+fn a_command_receipt_from_another_tool_has_no_engine() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    command_receipt(&b, "00000000-0000-4000-8000-0000000000c3", "gh skill · install · pdf", &["x"], None);
+    let c = recent::list(&b.places, &b.skills).changes.remove(0);
+    assert_eq!((c.engine_id, c.engine_name, c.name), (None, None, Some("pdf".to_string())));
+}
+
+#[test]
+fn a_command_receipt_with_no_reverse_is_not_undoable() {
+    let b = bench(".codex/config.toml", MARKED_CODEX);
+    command_receipt(&b, "00000000-0000-4000-8000-0000000000c2", "claude-code · add · github", &[], None);
+    let c = recent::list(&b.places, &b.skills).changes.remove(0);
+    assert_eq!(c.source, ChangeSource::VendorCli);
+    assert!(!c.undoable);
+}

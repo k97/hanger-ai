@@ -1,8 +1,9 @@
 //! Recent changes: every write Hanger made to an engine's configuration,
 //! newest first, in one list.
 //!
-//! Three sources are merged: `apply`'s receipts (a file's flag or a key's list
-//! member), the servers Hanger keeps for Claude Code and the skills it keeps.
+//! Four sources are merged: `apply`'s receipts (a file's flag or a key's list
+//! member), the servers Hanger keeps for Claude Code, the skills it keeps and
+//! the command receipts of writes made through a vendor's own CLI.
 //! A receipt's `what` is an id string such as `codex · beta · off`; it is
 //! parsed here and never sent on, so no field below carries it raw.
 //!
@@ -31,7 +32,9 @@ pub enum ChangeSource {
     File,
     Key,
     KeptServer,
-    KeptSkill, // Task 9 adds VendorCli
+    KeptSkill,
+    /// A write made through a vendor's own CLI: "cmd:<uuid>".
+    VendorCli,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -140,6 +143,30 @@ fn from_receipt(entry: HistoryEntry) -> RecentChange {
     }
 }
 
+/// A command receipt's `what`, "<engine or tool> · <verb> · <name>": the verb
+/// is second here, not the on/off a switch receipt carries, and no field of
+/// the row holds it. The engine is set only for a registry host id.
+fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
+    let mut parts = receipt.what.split(SEP);
+    let engine = parts.next().and_then(host_by_id).map(|host| host.id);
+    let name = parts.nth(1).map(String::from);
+    RecentChange {
+        id: receipt.id,
+        source: ChangeSource::VendorCli,
+        at_ms: receipt.at_ms,
+        engine_id: engine.map(String::from),
+        engine_name: engine.map(engine_display_name),
+        name,
+        direction: Direction::Unknown,
+        via: Via::Switch,
+        path: String::new(),
+        project: None,
+        // shortcut: vendor rows are never undoable until P5's undo_vendor_change lands; then undoable = !reverse_args.is_empty() and the row routes there
+        undoable: false,
+        restorable: false,
+    }
+}
+
 /// Every change, newest first.
 pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
     let mut changes: Vec<RecentChange> = apply::history(&switch.backups).into_iter().map(from_receipt).collect();
@@ -176,6 +203,10 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
             undoable: !skill.interrupted && !skill.back_in_store,
             restorable: false,
         });
+    }
+    // shortcut: the data dir is two levels above `backups` (`<data>/switch/backups`) because SwitchPlaces carries no data dir; add one when its literals can change.
+    if let Some(data_dir) = switch.backups.parent().and_then(|switch_dir| switch_dir.parent()) {
+        changes.extend(apply::command_receipts(&apply::command_receipts_dir(data_dir)).into_iter().map(from_command));
     }
     // Stable, so receipts that share a millisecond keep `history`'s order.
     changes.sort_by(|a, b| b.at_ms.cmp(&a.at_ms));
