@@ -3941,7 +3941,7 @@ fn places_at(root: &Path) -> SwitchPlaces {
     std::env::remove_var("CLAUDE_CONFIG_DIR");
     std::env::remove_var("CODEX_HOME");
     let switch = root.join("data").join("switch");
-    SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash") }
+    SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), commands: root.join("data").join("commands") }
 }
 
 /// No `claude` on the search path.
@@ -5397,4 +5397,283 @@ async fn a_remove_that_leaves_a_different_entry_keeps_its_receipt_and_record() {
     assert_eq!(stage.receipt_count(), 1);
     assert_eq!(names_in(&stage.removed_folder()).len(), 1);
     assert_eq!(stage.entry("weather"), Some(json(BETA_EDITED)));
+}
+
+// ---------------------------------------------------------------------------
+// Adding, removing and copying a server: `ops::add_for`, `remove_for`,
+// `copy_for`, behind `registry::ENTRY_WRITES`.
+//
+// `ENTRY_WRITES` is empty until an engine's live check lands its row, so every
+// test but the refusal of a real engine goes through the `_with` twins and a
+// row of its own, against a temp home. The only `claude` is the fake above.
+// ---------------------------------------------------------------------------
+
+mod entry_writes {
+    use super::*;
+    use tauri_app_lib::mcp::findings::Check;
+    use tauri_app_lib::mcp::registry::EntryRow;
+    use tauri_app_lib::mcp::switch::entry::{EnvRef, Launch, NewServer};
+
+    const CODEX_ROW: EntryRow =
+        EntryRow { host_id: "codex", tier: ScopeTier::Global, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    const GEMINI_ROW: EntryRow =
+        EntryRow { host_id: "gemini", tier: ScopeTier::Global, file: Some(".gemini/settings.json"), env_refs: true, header_refs: true, urls: false, confirmed: "test" };
+    const AGY_ROW: EntryRow = EntryRow {
+        host_id: "antigravity",
+        tier: ScopeTier::Global,
+        file: Some(".gemini/config/mcp_config.json"),
+        env_refs: true,
+        header_refs: true,
+        urls: false,
+        confirmed: "test",
+    };
+    const CLAUDE_ROW: EntryRow =
+        EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    const ALL: &[EntryRow] = &[CODEX_ROW, GEMINI_ROW, AGY_ROW, CLAUDE_ROW];
+
+    fn weather(env: Vec<EnvRef>, args: &[&str]) -> NewServer {
+        NewServer {
+            name: "weather".to_string(),
+            launch: Launch::Command { command: "weather-bin".to_string(), args: args.iter().map(|a| a.to_string()).collect() },
+            env,
+            headers: Vec::new(),
+        }
+    }
+
+    fn plain() -> NewServer {
+        weather(Vec::new(), &["serve"])
+    }
+
+    fn token_ref() -> EnvRef {
+        EnvRef { key: "GITHUB_TOKEN".to_string(), var: "GITHUB_TOKEN".to_string() }
+    }
+
+    /// Built at run time so no token sits in the source.
+    fn a_token() -> String {
+        format!("ghp_{}", "a".repeat(36))
+    }
+
+    async fn add(rows: &[EntryRow], m: &Machine, engine: &str, server: NewServer) -> Result<SwitchReply, SwitchFailure> {
+        ops::add_for_with(rows, &m.places(), &no_cli(), engine, server, |_| None).await
+    }
+
+    async fn undo(m: &Machine, engine: &str, receipt: &str) -> Result<SwitchReply, SwitchFailure> {
+        ops::undo_for_with(ALL, &m.places(), &no_cli(), engine, receipt, |_| None).await
+    }
+
+    fn read(path: &Path) -> String {
+        fs::read_to_string(path).unwrap()
+    }
+
+    #[tokio::test]
+    async fn add_for_writes_a_codex_entry_and_undo_takes_it_out() {
+        let m = machine(&[(".codex/config.toml", "model = \"x\"\n")]);
+        let file = m.home().join(".codex/config.toml");
+        let before = fs::read(&file).unwrap();
+
+        let reply = add(&[CODEX_ROW], &m, "codex", weather(vec![token_ref()], &["serve"])).await.unwrap();
+
+        let text = read(&file);
+        assert!(text.contains("[mcp_servers.weather]"), "{text}");
+        assert!(text.contains("env_vars"), "{text}");
+        let receipt = receipt_of(&reply);
+        assert!(receipt.starts_with("file:"), "{receipt}");
+        assert!(reply.context.items.iter().any(|item| item.name == "weather"));
+
+        undo(&m, "codex", &receipt).await.unwrap();
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn add_for_creates_a_missing_gemini_settings_file_and_undo_removes_it() {
+        let m = machine(&[]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let file = m.home().join(".gemini/settings.json");
+
+        let reply = add(&[GEMINI_ROW], &m, "gemini", plain()).await.unwrap();
+
+        assert!(read(&file).contains("\"weather\""));
+        undo(&m, "gemini", &receipt_of(&reply)).await.unwrap();
+        assert!(!file.exists(), "undoing a creation removes the file");
+    }
+
+    #[tokio::test]
+    async fn add_for_refuses_an_engine_with_no_entry_row() {
+        let m = machine(&[(".codex/config.toml", "model = \"x\"\n")]);
+        let file = m.home().join(".codex/config.toml");
+        let before = fs::read(&file).unwrap();
+
+        let result = ops::add_for(&m.places(), &no_cli(), "codex", plain(), |_| None).await;
+
+        assert_eq!(failure(result), SwitchFailure::NoEntryWrite);
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn add_for_refuses_references_not_yet_confirmed() {
+        let m = machine(&[(".codex/config.toml", "model = \"x\"\n")]);
+        let row = EntryRow { env_refs: false, ..CODEX_ROW };
+        let result = add(&[row], &m, "codex", weather(vec![token_ref()], &["serve"])).await;
+        assert_eq!(failure(result), SwitchFailure::RefsUnconfirmed);
+        assert_eq!(SwitchFailure::RefsUnconfirmed.code(), "refs_unconfirmed");
+        assert!(!read(&m.home().join(".codex/config.toml")).contains("weather"));
+    }
+
+    #[tokio::test]
+    async fn add_for_refuses_a_declared_name() {
+        let m = machine(&[(".codex/config.toml", "[mcp_servers.weather]\ncommand = \"old\"\n")]);
+        let file = m.home().join(".codex/config.toml");
+        let before = fs::read(&file).unwrap();
+
+        let result = add(&[CODEX_ROW], &m, "codex", plain()).await;
+
+        assert_eq!(failure(result), SwitchFailure::AlreadyThere);
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn add_for_refuses_a_literal_secret_in_arguments() {
+        let m = machine(&[(".codex/config.toml", "model = \"x\"\n")]);
+        let file = m.home().join(".codex/config.toml");
+        let (bytes, stamp) = (fs::read(&file).unwrap(), fs::metadata(&file).unwrap().modified().unwrap());
+
+        let result = add(&[CODEX_ROW], &m, "codex", weather(Vec::new(), &["--api-key", &a_token()])).await;
+
+        assert_eq!(failure(result), SwitchFailure::SecretInEntry);
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), stamp);
+    }
+
+    #[tokio::test]
+    async fn remove_for_takes_out_a_server_by_key_and_undo_restores_it() {
+        let codex = "model = \"x\"\n[mcp_servers.weather]\ncommand = \"w\"\n\n[mcp_servers.other]\ncommand = \"o\"\n";
+        let agy = "{\"mcpServers\": {\"weather\": {\"command\": \"w\"}, \"other\": {\"command\": \"o\"}}}";
+        let m = machine(&[(".codex/config.toml", codex), (".gemini/config/mcp_config.json", agy)]);
+        for (engine, rel, row) in [("codex", ".codex/config.toml", CODEX_ROW), ("antigravity", ".gemini/config/mcp_config.json", AGY_ROW)] {
+            let file = m.home().join(rel);
+            let before = fs::read(&file).unwrap();
+
+            let reply = ops::remove_for_with(&[row], &m.places(), &no_cli(), engine, &key_in(&file, "weather"), |_| None).await.unwrap();
+
+            let text = read(&file);
+            assert!(!text.contains("weather") && text.contains("other"), "{engine}: {text}");
+            assert!(reply.context.items.iter().all(|item| item.name != "weather"));
+            undo(&m, engine, &receipt_of(&reply)).await.unwrap();
+            assert_eq!(fs::read(&file).unwrap(), before, "{engine}");
+        }
+    }
+
+    #[tokio::test]
+    async fn remove_for_refuses_a_key_from_another_engine() {
+        let m = machine(&[(".codex/config.toml", "[mcp_servers.weather]\ncommand = \"w\"\n"), (".gemini/settings.json", "{\"mcpServers\": {}}")]);
+        let codex_file = m.home().join(".codex/config.toml");
+        let remove = |key: String| {
+            let places = m.places();
+            async move { ops::remove_for_with(ALL, &places, &no_cli(), "gemini", &key, |_| None).await }
+        };
+
+        assert_eq!(failure(remove(key_in(&codex_file, "weather")).await), SwitchFailure::WrongEngine);
+        assert_eq!(failure(remove(key_in(&codex_file, "nothing")).await), SwitchFailure::NotFound);
+        assert!(read(&codex_file).contains("weather"));
+    }
+
+    fn claude_source() -> &'static str {
+        r#"{"mcpServers": {"github": {"command": "gh-mcp", "args": ["serve"], "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}}}}"#
+    }
+
+    #[tokio::test]
+    async fn copy_for_copies_a_claude_entry_into_codex() {
+        let m = machine(&[(".claude.json", claude_source())]);
+        fs::create_dir_all(m.home().join(".codex")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "github");
+
+        let reply = ops::copy_for_with(&[CODEX_ROW], &m.places(), &no_cli(), "codex", &from, None, |_| None).await.unwrap();
+
+        let text = read(&m.home().join(".codex/config.toml"));
+        assert!(text.contains("[mcp_servers.github]") && text.contains("GITHUB_TOKEN"), "{text}");
+        assert!(reply.undoable);
+    }
+
+    #[tokio::test]
+    async fn copy_for_carries_a_non_secret_literal_file_to_file() {
+        let source = r#"{"mcpServers": {"github": {"command": "gh-mcp", "env": {"LOG_LEVEL": "debug"}}}}"#;
+        let m = machine(&[(".claude.json", source)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "github");
+
+        let reply = ops::copy_for_with(&[GEMINI_ROW], &m.places(), &no_cli(), "gemini", &from, Some("copied".to_string()), |_| None).await.unwrap();
+
+        let text = read(&m.home().join(".gemini/settings.json"));
+        assert!(text.contains("\"LOG_LEVEL\": \"debug\"") || text.contains("\"LOG_LEVEL\":\"debug\""), "{text}");
+        assert!(text.contains("\"copied\""), "{text}");
+        let wire = serde_json::to_string(&reply).unwrap();
+        assert!(!wire.contains("debug"), "a literal reached the reply");
+    }
+
+    #[tokio::test]
+    async fn copy_for_refuses_a_source_whose_literal_is_a_secret() {
+        let source = format!(r#"{{"mcpServers": {{"github": {{"command": "gh-mcp", "env": {{"GH_TOKEN": "{}"}}}}}}}}"#, a_token());
+        let m = machine(&[(".claude.json", &source)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "github");
+
+        let result = ops::copy_for_with(&[GEMINI_ROW], &m.places(), &no_cli(), "gemini", &from, None, |_| None).await;
+
+        assert_eq!(failure(result), SwitchFailure::SecretInEntry);
+        assert!(!m.home().join(".gemini/settings.json").exists());
+    }
+
+    #[tokio::test]
+    async fn add_for_refuses_when_the_config_folder_is_missing() {
+        let m = machine(&[]);
+
+        let result = add(&[GEMINI_ROW], &m, "gemini", plain()).await;
+
+        assert_eq!(failure(result), SwitchFailure::WriteFailed);
+        assert!(!m.home().join(".gemini").exists(), "Hanger does not make an engine's folder");
+    }
+
+    #[test]
+    fn check_entry_warns_on_an_unpinned_launch() {
+        let server = NewServer {
+            launch: Launch::Command { command: "npx".to_string(), args: vec!["-y".to_string(), "weather-mcp".to_string()] },
+            ..plain()
+        };
+        assert!(ops::check_entry(&server).iter().any(|f| f.check == Check::UnpinnedPackage));
+        assert!(ops::check_entry(&plain()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn entry_for_key_hands_back_references_only() {
+        let m = machine(&[(".claude.json", claude_source())]);
+        let from = key_in(&m.home().join(".claude.json"), "github");
+
+        let server = ops::entry_for_key(&m.places(), &from).unwrap();
+
+        assert_eq!(server.env, vec![token_ref()]);
+        assert_eq!(failure_of(ops::entry_for_key(&m.places(), "nope")), SwitchFailure::NotFound);
+    }
+
+    fn failure_of<T: std::fmt::Debug>(result: Result<T, SwitchFailure>) -> SwitchFailure {
+        result.expect_err("a refusal")
+    }
+
+    #[tokio::test]
+    async fn a_claude_code_add_goes_through_the_cli_and_its_undo_runs_the_reverse() {
+        let stage = stage(&claude_json(&[]));
+        let script = format!("if [ \"$2\" = remove ]; then\n{}\nelse\n{}\nfi", stage.removes(&claude_json(&[])), stage.adds("weather", &[]));
+        stage.fake(&script);
+        let places = stage.places();
+
+        let reply = ops::add_for_with(&[CLAUDE_ROW], &places, &stage.claude(), "claude-code", plain(), |_| None).await.unwrap();
+
+        let receipt = receipt_of(&reply);
+        assert!(receipt.starts_with("cmd:"), "{receipt}");
+        assert!(read(&stage.config).contains("\"weather\""));
+        ops::undo_for_with(&[CLAUDE_ROW], &places, &stage.claude(), "claude-code", &receipt, |_| None).await.unwrap();
+        assert!(!read(&stage.config).contains("\"weather\""));
+        // Another engine's id is not this one's to undo.
+        let other = ops::undo_for_with(ALL, &places, &no_cli(), "codex", &receipt, |_| None).await;
+        assert_eq!(failure(other), SwitchFailure::NotUndoable);
+    }
 }

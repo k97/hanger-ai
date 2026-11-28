@@ -71,6 +71,8 @@ pub fn add_server(
     name: &str,
     entry: &Json,
 ) -> Result<String, EntryEditError> {
+    // A file holding only whitespace is no file: it parses as nothing.
+    let body = body.filter(|text| !text.trim().is_empty());
     match format_of(dialect)? {
         Format::Json(key) => json_add(body.unwrap_or("{}"), key, name, entry),
         Format::Toml => toml_add(body.unwrap_or(""), name, entry),

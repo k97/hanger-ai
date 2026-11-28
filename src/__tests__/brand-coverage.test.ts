@@ -67,6 +67,20 @@ describe("brand coverage", () => {
     }
   });
 
+  it("every ENTRY_WRITES host is a HOSTS id", () => {
+    const registry = read("src-tauri/src/mcp/registry.rs");
+    const hosts = new Set(
+      [...block(registry, "pub const HOSTS", "];", "registry.rs HOSTS").matchAll(/McpHost \{ id: "([^"]+)"/g)].map((m) => m[1]),
+    );
+    const writes = block(registry, "pub const ENTRY_WRITES", "];", "registry.rs ENTRY_WRITES");
+    const ids = [...writes.matchAll(/EntryRow \{\s*host_id: "([^"]+)"/g)].map((m) => m[1]);
+    // Raise this floor with every Task 16 live check that lands a row: a
+    // threshold guards only at the value it is set to.
+    expect(ids.length).toBeGreaterThanOrEqual(0);
+    const unknown = ids.filter((id) => !hosts.has(id));
+    expect(unknown, `ENTRY_WRITES names hosts that are not in HOSTS: ${unknown.join(", ")}`).toEqual([]);
+  });
+
   it("every engine or host id the backend can emit resolves to a brand mark", () => {
     const missing = backendEngineIds().filter(({ id }) => resolveBrand(id) === undefined);
     expect(

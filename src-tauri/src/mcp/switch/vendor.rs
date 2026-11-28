@@ -731,6 +731,15 @@ fn read_entry(config: &Path, name: &str) -> Read {
     }
 }
 
+/// The entry `.claude.json` declares for `name` at user scope, for a copy.
+/// Backend-only: it can hold a credential.
+pub(crate) fn user_entry(config: &Path, name: &str) -> Option<serde_json::Value> {
+    match read_entry(config, name) {
+        Read::Found(entry) => Some(entry.value),
+        _ => None,
+    }
+}
+
 /// The last property of that name: a key written twice is read as its last
 /// value by serde_json, which is how `dialect` reads this file.
 fn last_prop(object: &CstObject, name: &str) -> Option<CstObjectProp> {

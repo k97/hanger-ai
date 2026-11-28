@@ -14,6 +14,36 @@ pub enum HostKind {
     McpHost,
 }
 
+/// One engine's confirmed way of adding and removing a server entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryRow {
+    pub host_id: &'static str,
+    pub tier: ScopeTier,
+    /// A `SOURCES` path for `host_id` at `tier`, relative to the home. `None`:
+    /// the engine's own command writes (Claude Code).
+    pub file: Option<&'static str>,
+    /// Whether the engine expands a variable reference in an env value.
+    pub env_refs: bool,
+    /// Whether it expands one in a header value.
+    pub header_refs: bool,
+    /// Whether it reads a URL entry in this shape.
+    pub urls: bool,
+    /// Engine version and date its live check confirmed the row.
+    pub confirmed: &'static str,
+}
+
+/// Every engine whose add and remove its own live check has confirmed.
+///
+/// A host with no row is not written to: Hanger shows its servers and offers
+/// no add, copy or remove. A row lands with its live check, and raises the
+/// floor in `src/__tests__/brand-coverage.test.ts` in the same commit.
+pub const ENTRY_WRITES: &[EntryRow] = &[];
+
+/// The row that writes `host_id`'s entries at `tier`, or `None`.
+pub fn entry_write_for(host_id: &str, tier: ScopeTier) -> Option<&'static EntryRow> {
+    ENTRY_WRITES.iter().find(|row| row.host_id == host_id && row.tier == tier)
+}
+
 /// Which of the three upstream MCP scopes a source populates.
 ///
 /// `Global` is Hanger's machine-wide tier. `User` and `Local` are Claude

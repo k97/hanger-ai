@@ -109,6 +109,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use tauri_app_lib::domain::RegistrationKey;
 use tauri_app_lib::mcp::dialect::McpServer;
 use tauri_app_lib::mcp::discover;
 use tauri_app_lib::mcp::probe::cache_key;
@@ -154,7 +155,7 @@ fn switch_bench(home_file: &str, body: &str) -> SwitchBench {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, body).unwrap();
     let switch = root.join("data").join("switch");
-    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash") };
+    let places = SwitchPlaces { home: root.join("home"), system: root.join("system"), backups: switch.join("backups"), stash: switch.join("stash"), commands: root.join("data").join("commands") };
     SwitchBench { _dir: dir, root, places }
 }
 
@@ -465,4 +466,42 @@ fn a_serialised_tool_carries_findings_and_no_value() {
     assert_eq!(v["findings"][0]["key"], "X_TOKEN");
     assert_eq!(v["findings"][0]["pattern"], "api-key-sk");
     assert!(!json.contains("REDACT_ME_1"), "a credential reached the IPC payload: {json}");
+}
+
+/// A source entry holding the four switch markers, copied, added to and
+/// removed from: no marker reaches a reply, and the form's `NewServer` holds
+/// references only, so the env name and value of a literal are not in it.
+/// (A `NewServer` does carry the launch command and arguments: the form shows
+/// them, and `context` is where those stay out.)
+#[tokio::test]
+async fn entry_replies_never_carry_a_config_value() {
+    use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+    let row = |host_id, file| EntryRow { host_id, tier: ScopeTier::Global, file: Some(file), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    let rows = [row("codex", ".codex/config.toml"), row("gemini", ".gemini/settings.json")];
+
+    let bench = switch_bench(".claude.json", MARKED_CLAUDE);
+    fs::create_dir_all(bench.file(".codex")).unwrap();
+    fs::create_dir_all(bench.file(".gemini")).unwrap();
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let claude_key = RegistrationKey::new(&bench.file(".claude.json").to_string_lossy(), "alpha").to_string();
+
+    let form = ops::entry_for_key(&bench.places, &claude_key).unwrap();
+    let wire = serde_json::to_string(&form).unwrap();
+    for marker in [SWITCH_ENV_NAME, SWITCH_ENV_VALUE] {
+        assert!(!wire.contains(marker), "{marker} reached the form: {wire}");
+    }
+
+    let copied = ops::copy_for_with(&rows, &bench.places, &cli, "codex", &claude_key, Some("copied".to_string()), |_| None).await.unwrap();
+    // The copy did carry the literal, file to file, and the reply says nothing of it.
+    assert!(fs::read_to_string(bench.file(".codex/config.toml")).unwrap().contains(SWITCH_ENV_VALUE));
+    let added = ops::add_for_with(&rows, &bench.places, &cli, "gemini", form, |_| None).await.unwrap();
+    let copied_key = RegistrationKey::new(&bench.file(".codex/config.toml").to_string_lossy(), "copied").to_string();
+    let removed = ops::remove_for_with(&rows, &bench.places, &cli, "codex", &copied_key, |_| None).await.unwrap();
+
+    for reply in [copied, added, removed] {
+        let wire = serde_json::to_string(&reply).unwrap();
+        for marker in SWITCH_MARKERS {
+            assert!(!wire.contains(marker), "{marker} reached a reply: {wire}");
+        }
+    }
 }

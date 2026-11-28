@@ -469,3 +469,11 @@ fn a_number_under_a_secret_looking_key_is_flagged() {
     assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
     assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
 }
+
+#[test]
+fn a_body_of_only_whitespace_is_no_file() {
+    let json = add_server(Some("  \n"), Dialect::McpServers, "b", &json!({"command":"y"})).unwrap();
+    assert_eq!(names(&json, Dialect::McpServers), vec!["b"]);
+    let toml = add_server(Some("\n\n"), Dialect::CodexToml, "b", &json!({"command":"x"})).unwrap();
+    assert_eq!(names(&toml, Dialect::CodexToml), vec!["b"]);
+}
