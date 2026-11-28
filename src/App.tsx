@@ -752,7 +752,7 @@ export default function App() {
   // Every route converges on selectedSidebarItem — rail, palette, flyout,
   // "show engine assets" — so this is the single place GA4 learns which
   // screen is showing. The backend maps the name onto page_view and drops
-  // anything outside its six-name allowlist (`track_screen_view`, lib.rs).
+  // anything outside its eight-name allowlist (`track_screen_view`, lib.rs).
   // Nothing fires while onboarding covers the shell: the user is not on that
   // screen yet, and consent is still being asked for.
   useEffect(() => {
