@@ -1508,6 +1508,21 @@ fi
             assert_eq!(fs::read_to_string(&codex).unwrap(), original);
         }
 
+        #[test]
+        fn a_second_registry_add_deriving_a_declared_key_is_already_there() {
+            let mut f = marked();
+            let (base, _) = registry(weather());
+            f.registry = base;
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let id = only_preview(&f)["id"].as_str().unwrap().to_string();
+            f.run(json!([["pending"], ["decide", id, true]]));
+            // The second add proposes (a proposal does not read the file) and is refused when approved.
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let again = only_preview(&f)["id"].as_str().unwrap().to_string();
+            let r = shown_then(&f, json!(["decide", again, true]));
+            assert_eq!(r, err("already_there"), "{r}");
+        }
+
         /// A JSON host, where the entry holds `"NAME": "${NAME}"` and a value
         /// could be written: Codex's `env_vars = ["NAME"]` has no place for one,
         /// so an absence asserted there could never fail. Gemini's real row

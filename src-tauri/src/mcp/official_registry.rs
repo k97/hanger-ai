@@ -132,13 +132,27 @@ fn env_var_name(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
 }
 
+/// The server key a Registry name suggests: the last `/` segment that is not generic
+/// (`mcp`, `server`, ...), so `com.githubcard/mcp` is `githubcard`, not `mcp`. A
+/// namespace segment (the first) gives its last `.` label. All generic: the last segment.
+pub fn suggested_name(registry_name: &str) -> String {
+    const GENERIC: [&str; 6] = ["mcp", "server", "mcp-server", "mcp_server", "mcpserver", "server-mcp"];
+    let segments: Vec<&str> = registry_name.split('/').collect();
+    let pick = segments.iter().enumerate().rev().find(|(_, s)| !GENERIC.iter().any(|g| s.eq_ignore_ascii_case(g)));
+    match pick {
+        Some((0, namespace)) => namespace.rsplit('.').next().unwrap_or(namespace).to_string(),
+        Some((_, segment)) => segment.to_string(),
+        None => segments.last().copied().unwrap_or("").to_string(),
+    }
+}
+
 /// Map one registry record to an entry pinned at an exact version. Pure.
 pub fn to_new_server(record: &Value) -> Result<NewServer, RegistryRefusal> {
     if str_at(meta(record), "status") != Some("active") {
         return Err(RegistryRefusal::NotActive);
     }
     let server = &record["server"];
-    let name = str_at(server, "name").unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+    let name = suggested_name(str_at(server, "name").unwrap_or(""));
     match choose(server)? {
         Chosen::Package(p) => {
             let ident = str_at(p, "identifier").unwrap_or("");

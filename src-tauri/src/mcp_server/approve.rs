@@ -242,8 +242,8 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
                 .and_then(|server| switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default()).map_err(|f| f.code().to_string()));
             let (name, path, change) = match dry {
                 Ok(dry) => added("", engine_id, Ok(dry)),
-                // The Registry's last segment: `propose_registry_add` took only its own shape.
-                Err(code) => (registry_name.rsplit('/').next().unwrap_or_default().to_string(), String::new(), unavailable(&code)),
+                // The Registry name's suggested key: `propose_registry_add` took only its own shape.
+                Err(code) => (official_registry::suggested_name(registry_name), String::new(), unavailable(&code)),
             };
             (name, None, server_target(engine_id, &path), change)
         }
@@ -336,13 +336,13 @@ fn fetch_entry(p: &ServerPlaces, registry_name: &str, version: &str) -> Result<N
 /// stored and where its file is, with no re-read of the source and no network.
 fn stored(p: &ServerPlaces, ask: &Ask) -> Said {
     let (engine_id, name) = match ask {
-        Ask::Add { engine_id, from_key } => (engine_id, from_key.split_once(':').map_or("", |(_, name)| name)),
-        Ask::Remove { engine_id, key } => (engine_id, key.split_once(':').map_or("", |(_, name)| name)),
-        Ask::AddFromRegistry { engine_id, registry_name, .. } => (engine_id, registry_name.rsplit('/').next().unwrap_or_default()),
+        Ask::Add { engine_id, from_key } => (engine_id, from_key.split_once(':').map_or("", |(_, name)| name).to_string()),
+        Ask::Remove { engine_id, key } => (engine_id, key.split_once(':').map_or("", |(_, name)| name).to_string()),
+        Ask::AddFromRegistry { engine_id, registry_name, .. } => (engine_id, official_registry::suggested_name(registry_name)),
         _ => return forward(p, ask),
     };
     let path = switch_ops::entry_path(&p.switch, engine_id).map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
-    (name.to_string(), None, server_target(engine_id, &path), Change::Nothing)
+    (name, None, server_target(engine_id, &path), Change::Nothing)
 }
 
 fn profile_target(profile: &str, change_count: usize, skipped_count: usize) -> PreviewTarget {

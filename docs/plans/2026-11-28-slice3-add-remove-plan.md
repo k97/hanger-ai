@@ -265,7 +265,7 @@ Each task that adds a test file regenerates the README `tests` region (`~/.bun/b
 **Interfaces:** Consumes `findings::is_exact_version` and `entry::NewServer`. Produces the items listed under "Interfaces this plan owns".
 
 - [ ] **Step 1: Write the failing tests.**
-  - `npm_maps_to_a_pinned_npx`: `io.github.example/weather`, npm `@example/weather-mcp` `1.4.2`, env `WEATHER_API_KEY` (isSecret) → `NewServer{name:"weather", Command{npx,["-y","@example/weather-mcp@1.4.2"]}, env:[{WEATHER_API_KEY,WEATHER_API_KEY}]}`. The name rule: the last `/`-separated segment of `registry_name`. Two Registry names sharing a last segment give the same suggested name; the form's name field is editable, and an add of a declared name is refused `already_there`.
+  - `npm_maps_to_a_pinned_npx`: `io.github.example/weather`, npm `@example/weather-mcp` `1.4.2`, env `WEATHER_API_KEY` (isSecret) → `NewServer{name:"weather", Command{npx,["-y","@example/weather-mcp@1.4.2"]}, env:[{WEATHER_API_KEY,WEATHER_API_KEY}]}`. The name rule (`official_registry::suggested_name`): walk the `/` segments from the end, skipping generic ones (`mcp`, `server`, `mcp-server`, `mcp_server`, `mcpserver`, `server-mcp`); the first other segment wins, and the namespace (first) segment gives its last `.` label (`com.githubcard/mcp` is `githubcard`); all generic keeps the last segment. Two Registry names deriving the same key give the same suggested name; the form's name field is editable, and an add of a declared name is refused `already_there`.
   - `pypi_maps_to_a_pinned_uvx`: `mcp-server-time` `0.6.2` → `uvx ["mcp-server-time==0.6.2"]`.
   - `a_remote_maps_to_a_url_entry`: streamable-http → `Url{…,StreamableHttp}`; a required header `Authorization` → `HeaderRef{Authorization, var:"AUTHORIZATION", Raw}`.
   - `a_package_wins_over_a_remote`: npm, then pypi, then a remote.
@@ -520,6 +520,6 @@ The other 13 `HOSTS` (each one waits for its own live check, in a later plan). C
 ## Known limits
 
 - **mcpick's case count and commit `225b5a2`** were not checked by the review; Task 5's port should cite what it actually copied.
-- **Two Registry names sharing a last segment** suggest the same server name; the person renames in the form, and a model's `propose_registry_add` of a declared name is refused `already_there`.
+- **Two Registry names deriving the same key** suggest the same server name; the person renames in the form, and a model's `propose_registry_add` of a declared name is refused `already_there`.
 - **`deriveReviewIssues` tallies `secret` and `unpinned` in the webview**, the existing exception design §4.3 blesses; `no-frontend-counting.test.ts` is unaffected because the tally lives in that file's allowed loop.
 - **Literal values copied file to file** (round 44 Q8's provisional default) are never shown, so a person approves a copy without seeing them; the preview lists their keys.

@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri_app_lib::mcp::official_registry::{
-    entry, entry_within, search, search_within, to_new_server, RegistryError, RegistryRefusal,
+    entry, entry_within, search, search_within, suggested_name, to_new_server, RegistryError, RegistryRefusal,
 };
 use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, UrlTransport};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -235,4 +235,22 @@ async fn failures_have_their_own_codes() {
     let (base, _) = stub(200, None).await;
     assert_eq!(search_within(&base, "x", None, Duration::from_millis(200)).await.unwrap_err(), RegistryError::Unreachable);
     assert_eq!(entry_within(&base, "a/b", "1.0.0", Duration::from_millis(200)).await.unwrap_err(), RegistryError::Unreachable);
+}
+
+#[test]
+fn a_generic_last_segment_gives_way_to_the_name_before_it() {
+    for (name, key) in [
+        ("io.github.example/weather", "weather"),
+        ("com.githubcard/mcp", "githubcard"),
+        ("io.github.acme/mcp-server", "acme"),
+        ("io.github.acme/weather", "weather"),
+        ("io.github.org/repo/mcp", "repo"),
+        ("io.github.org/Repo/MCP-Server", "Repo"),
+        ("io.github.org/mcp/server", "org"),
+        ("mcp/server", "server"),
+        ("weather", "weather"),
+        ("", ""),
+    ] {
+        assert_eq!(suggested_name(name), key, "{name}");
+    }
 }
