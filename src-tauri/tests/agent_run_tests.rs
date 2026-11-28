@@ -495,3 +495,77 @@ async fn finished_goes_out_after_the_slot_is_free() {
     prepared.run(move |e| if matches!(e, AgentEvent::Finished { .. }) { *seen.lock().unwrap() = Some(probe.is_live()) }).await;
     assert_eq!(*live_at_finished.lock().unwrap(), Some(false), "Finished went out while the slot was held");
 }
+
+const PROPOSAL: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
+
+/// The fixture's result line with its `structured_output` swapped for `answer`.
+fn with_answer(answer: &str) -> String {
+    let stream = fs::read_to_string(ONE_TOOL).unwrap();
+    let (head, last) = stream.trim_end().rsplit_once('\n').unwrap();
+    let (before, _) = last.split_once(r#""structured_output":"#).unwrap();
+    let (_, after) = last.split_once(r#","num_turns""#).unwrap();
+    let path = std::env::temp_dir().join(format!("answer-{}.jsonl", uuid::Uuid::new_v4()));
+    fs::write(&path, format!("{head}\n{before}\"structured_output\":{answer},\"num_turns\"{after}\n")).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn the_answer_is_validated_in_the_run_and_sent_before_finished() {
+    let stream = with_answer(&format!(
+        r#"{{"blocks":[{{"kind":"text","text":"ok\u001b[0m"}},{{"kind":"proposal","proposal_id":"{PROPOSAL}"}},{{"kind":"proposal","proposal_id":"0b1c2d3e-0000-4000-8000-0000000000ff"}},{{"kind":"asset","asset_id":"/not/in/scope"}}]}}"#
+    ));
+    // Machine scope: nothing is out of scope here; the scope filter itself is pinned in agent_claude_tests.
+    let b = bench(Opts { body: format!("echo {PROPOSAL} >> \"$HOME/filed\"\ncat '{stream}'"), ..Opts::default() });
+    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Machine, "q").await.unwrap();
+    let seen: Events = Events::default();
+    let sink = seen.clone();
+    prepared.run(move |e| sink.lock().unwrap().push(e)).await;
+    let events = seen.lock().unwrap().clone();
+    let at = events.iter().position(|e| matches!(e, AgentEvent::Answered { .. })).expect("no Answered");
+    assert!(matches!(events[at + 1], AgentEvent::Finished { outcome: Outcome::Answered, .. }));
+    let AgentEvent::Answered { answer } = &events[at] else { unreachable!() };
+    // A machine run is in scope everywhere, so only the text, the filed proposal and the asset survive.
+    let wire = serde_json::to_string(answer).unwrap();
+    assert!(wire.contains(PROPOSAL) && !wire.contains("0000000000ff") && !wire.contains('\u{1b}'), "{wire}");
+}
+
+#[tokio::test]
+async fn an_answer_that_fails_the_schema_is_failed_not_shown() {
+    for bad in [r#"{"blocks":"nope"}"#, r#"{"blocks":[{"kind":"html","text":"<b>"}]}"#, r#"{"blocks":[]}"#] {
+        let stream = with_answer(bad);
+        let b = bench(Opts { body: format!("cat '{stream}'"), ..Opts::default() });
+        let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })), "{bad}");
+        let want = Outcome::Failed { code: "unreadable_answer".into() };
+        assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome, .. }) if *outcome == want), "{bad}");
+        assert_eq!(record.outcome, Some(want));
+    }
+}
+
+#[tokio::test]
+async fn an_answer_missing_from_the_result_is_unreadable() {
+    let stream = with_answer("null");
+    let b = bench(Opts { body: format!("cat '{stream}'"), ..Opts::default() });
+    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+    assert_eq!(record.outcome, Some(Outcome::Failed { code: "unreadable_answer".into() }));
+}
+
+#[tokio::test]
+async fn a_run_that_did_not_answer_never_sends_answered() {
+    // The fixture's answer is valid, but the run is cancelled before the result lands.
+    let b = bench(Opts { body: format!("sleep 30\ncat '{ONE_TOOL}'"), ..Opts::default() });
+    let runs = Runs::default();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.unwrap();
+    let id = prepared.run_id().to_string();
+    let seen: Events = Events::default();
+    let sink = seen.clone();
+    let canceller = runs.clone();
+    let task = tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await });
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(canceller.cancel(&id));
+    task.await.unwrap();
+    let events = seen.lock().unwrap().clone();
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Cancelled, .. })));
+}

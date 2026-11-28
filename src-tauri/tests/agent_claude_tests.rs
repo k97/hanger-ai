@@ -5,6 +5,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use std::collections::BTreeSet;
+
+use tauri_app_lib::agent::answer::{validate, Answer, Block, ANSWER_SCHEMA};
+use tauri_app_lib::mcp_server::agent::Scope;
 use tauri_app_lib::agent::claude::{claude_argv, AGENT_SYSTEM_PROMPT, parse_line, write_mcp_config, AgentEvent, Outcome, ParseState};
 use tauri_app_lib::agent::key::{spawn_auth, SpawnAuth};
 
@@ -34,6 +38,7 @@ async fn claude_argv_is_exactly_this() {
         "--allowedTools", "mcp__hanger__*", "--append-system-prompt", AGENT_SYSTEM_PROMPT,
         "--output-format", "stream-json", "--verbose", "--no-session-persistence",
         "--max-turns", "12", "--max-budget-usd", "0.50",
+        "--json-schema", ANSWER_SCHEMA,
     ]
     .iter()
     .map(|s| s.to_string())
@@ -58,7 +63,10 @@ async fn the_mcp_config_is_a_0600_file_and_no_home_is_in_argv() {
     );
     assert!(write_mcp_config(Path::new("relative/run"), Path::new("/x"), "r", home).is_err());
     let argv = claude_argv(&cfg, &auth).join("\u{0}");
-    assert!(!argv.contains("/Users/someone-real") && !argv.contains('{'));
+    assert!(!argv.contains("/Users/someone-real"));
+    // The one JSON on the command line is the static answer schema.
+    let braced: Vec<String> = claude_argv(&cfg, &auth).into_iter().filter(|a| a.contains('{')).collect();
+    assert_eq!(braced, [ANSWER_SCHEMA]);
 }
 
 #[tokio::test]
@@ -218,4 +226,86 @@ fn an_unseen_success_terminal_reason_is_still_answered() {
         parse_line(line, &mut state),
         vec![AgentEvent::Finished { outcome: Outcome::Answered, turns: Some(1), cost_usd_estimate: Some(0.01) }]
     );
+}
+
+fn scope(machine: bool, engines: &[&str], assets: &[&str]) -> Scope {
+    Scope {
+        machine,
+        engine_ids: engines.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(),
+        asset_ids: assets.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(),
+    }
+}
+
+const FILED: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
+
+#[test]
+fn an_answer_is_validated_before_it_is_sent() {
+    let raw = serde_json::json!({"blocks": [
+        {"kind": "text", "text": "hello"},
+        {"kind": "asset", "asset_id": "/in/scope/SKILL.md"},
+        {"kind": "asset", "asset_id": "/out/of/scope/SKILL.md"},
+        {"kind": "engine", "engine_id": "claude-code"},
+        {"kind": "engine", "engine_id": "other-engine"},
+        {"kind": "proposal", "proposal_id": FILED},
+        {"kind": "proposal", "proposal_id": "0b1c2d3e-0000-4000-8000-0000000000ff"},
+        {"kind": "proposal", "proposal_id": "../../etc"},
+    ]});
+    let answer = validate(&raw, &scope(false, &["claude-code"], &["/in/scope/SKILL.md"]), &[FILED.to_string()]).unwrap();
+    assert_eq!(
+        answer.blocks,
+        [
+            Block::Text { text: "hello".into() },
+            Block::Asset { asset_id: "/in/scope/SKILL.md".into() },
+            Block::Engine { engine_id: "claude-code".into() },
+            Block::Proposal { proposal_id: FILED.into() },
+        ]
+    );
+    // A machine run may name any engine or asset, as the server's reads do.
+    let wide = validate(&serde_json::json!({"blocks":[{"kind":"asset","asset_id":"/x"},{"kind":"engine","engine_id":"e"}]}), &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(wide.blocks.len(), 2);
+}
+
+#[test]
+fn control_characters_are_stripped_and_text_is_capped() {
+    let raw = serde_json::json!({"blocks": [{"kind": "text", "text": "a\u{1b}[31mb\u{0}\nc\u{7}"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Text { text: "a[31mb\nc".into() }]);
+    let long = "x".repeat(5000);
+    let raw = serde_json::json!({"blocks": [{"kind": "text", "text": long}]});
+    let Block::Text { text } = &validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks[0] else { panic!() };
+    assert_eq!(text.chars().count(), 4000);
+    // The cap is across blocks, not per block.
+    let raw = serde_json::json!({"blocks": [{"kind": "text", "text": "y".repeat(3000)}, {"kind": "text", "text": "z".repeat(3000)}]});
+    let total: usize = validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks.iter().map(|b| match b { Block::Text { text } => text.chars().count(), _ => 0 }).sum();
+    assert_eq!(total, 4000);
+}
+
+#[test]
+fn an_answer_that_fails_the_schema_is_not_an_answer() {
+    let s = scope(true, &[], &[]);
+    for bad in [
+        serde_json::json!("just a string"),
+        serde_json::json!({"blocks": "no"}),
+        serde_json::json!({"blocks": [{"kind": "html", "text": "<b>"}]}),
+        serde_json::json!({"blocks": [{"kind": "asset"}]}),
+        serde_json::json!({"blocks": [{"kind": "text", "text": "\u{1b}"}]}),
+        serde_json::json!({"blocks": []}),
+    ] {
+        assert!(validate(&bad, &s, &[]).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn the_result_events_structured_output_is_kept_for_validation() {
+    let mut state = ParseState::default();
+    let line = r#"{"type":"result","subtype":"success","is_error":false,"structured_output":{"blocks":[{"kind":"text","text":"hi"}]},"num_turns":1}"#;
+    let evs = parse_line(line, &mut state);
+    assert!(matches!(evs.as_slice(), [AgentEvent::Finished { outcome: Outcome::Answered, .. }]));
+    assert_eq!(state.take_structured(), Some(serde_json::json!({"blocks":[{"kind":"text","text":"hi"}]})));
+}
+
+#[test]
+fn an_answered_event_serializes_with_validated_blocks_only() {
+    let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }] } };
+    assert_eq!(serde_json::to_value(&ev).unwrap(), serde_json::json!({"kind":"answered","answer":{"blocks":[{"kind":"asset","asset_id":"/a"}]}}));
 }

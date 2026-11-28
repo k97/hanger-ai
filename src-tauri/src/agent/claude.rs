@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::answer::{Answer, ANSWER_SCHEMA};
 use super::key::SpawnAuth;
 use crate::mcp_server::agent::AGENT_TOOLS;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
@@ -48,6 +49,7 @@ pub fn claude_argv(mcp_config: &Path, _auth: &SpawnAuth) -> Vec<String> {
         "--allowedTools", "mcp__hanger__*", "--append-system-prompt", AGENT_SYSTEM_PROMPT,
         "--output-format", "stream-json", "--verbose", "--no-session-persistence",
         "--max-turns", "12", "--max-budget-usd", "0.50",
+        "--json-schema", ANSWER_SCHEMA,
     ]
     .iter()
     .map(|s| s.to_string())
@@ -71,6 +73,8 @@ pub enum AgentEvent {
     Started { run_id: String },
     ToolCalled { tool: String },
     ProposalFiled { proposal_id: String },
+    /// The one event that carries model text, and only after `answer::validate`.
+    Answered { answer: Answer },
     Finished { outcome: Outcome, turns: Option<u32>, cost_usd_estimate: Option<f64> },
 }
 
@@ -82,9 +86,15 @@ fn finished(outcome: Outcome, turns: Option<u32>, cost: Option<f64>) -> AgentEve
 pub struct ParseState {
     done: Option<AgentEvent>,
     auth_failed: bool,
+    structured: Option<serde_json::Value>,
 }
 
 impl ParseState {
+    /// The result event's raw `structured_output`, for `answer::validate`.
+    pub fn take_structured(&mut self) -> Option<serde_json::Value> {
+        self.structured.take()
+    }
+
     pub fn finish(self) -> AgentEvent {
         self.done.unwrap_or_else(|| finished(Outcome::Failed { code: "unreadable_stream".into() }, None, None))
     }
@@ -133,6 +143,7 @@ pub fn parse_line(line: &str, state: &mut ParseState) -> Vec<AgentEvent> {
                     Outcome::Failed { code: code.into() }
                 }
             };
+            state.structured = v.get("structured_output").cloned();
             let turns = v.get("num_turns").and_then(|n| n.as_u64()).map(|n| n as u32);
             let ev = finished(outcome, turns, v.get("total_cost_usd").and_then(|c| c.as_f64()));
             state.done = Some(ev.clone());

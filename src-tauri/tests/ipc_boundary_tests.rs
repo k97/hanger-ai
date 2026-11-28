@@ -664,6 +664,7 @@ fn agent_readiness_and_events_never_carry_a_key_or_helper() {
         AgentEvent::ToolCalled { tool: "reach".into() },
         AgentEvent::ProposalFiled { proposal_id: "p".into() },
         AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into() }, turns: Some(1), cost_usd_estimate: Some(0.01) },
+        AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![] } },
     ];
     let shapes: Vec<Vec<String>> = events
         .iter()
@@ -678,6 +679,7 @@ fn agent_readiness_and_events_never_carry_a_key_or_helper() {
     assert_eq!(shapes[1], ["kind", "tool"]);
     assert_eq!(shapes[2], ["kind", "proposal_id"]);
     assert_eq!(shapes[3], ["cost_usd_estimate", "kind", "outcome", "turns"]);
+    assert_eq!(shapes[4], ["answer", "kind"]);
 
     let lib = include_str!("../src/lib.rs");
     for name in ["get_agent_readiness", "start_agent_run", "cancel_agent_run"] {

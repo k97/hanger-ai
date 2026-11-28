@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use super::answer::validate;
 use super::claude::{claude_argv, parse_line, write_mcp_config, AgentEvent, Outcome, ParseState};
 use super::key::{spawn_auth, KeySource, SpawnAuth};
 use crate::annotations::asset_annotations_on;
@@ -265,6 +266,7 @@ pub struct Prepared {
     question: String,
     cancel: CancelToken,
     timeout: Duration,
+    scope: Scope,
     _slot: Slot,
 }
 
@@ -357,6 +359,7 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         question: question.to_string(),
         cancel,
         timeout: cfg.timeout,
+        scope,
         _slot: slot,
     })
 }
@@ -402,12 +405,13 @@ fn settle(parsed: bool, ended: Ended, state: ParseState) -> (Outcome, Option<u32
 
 impl Prepared {
     /// Runs the child to its end and sends: `Started`, then each tool call and
-    /// filed proposal as it happens, then one `Finished`. The record is
+    /// filed proposal as it happens, then the validated `Answered` when the run
+    /// gave one, then one `Finished`. The record is
     /// rewritten before `Finished` goes out. The question is on the child's
     /// stdin and nowhere else; the child is stopped when its result arrives or
     /// when it calls a tool Hanger did not offer.
     pub async fn run(self, mut sink: impl FnMut(AgentEvent)) -> RunRecord {
-        let Prepared { run_id, dir, filed, mut record, program, argv, envs, question, cancel, timeout, _slot } = self;
+        let Prepared { run_id, dir, filed, mut record, program, argv, envs, question, cancel, timeout, scope, _slot } = self;
         sink(AgentEvent::Started { run_id });
         let (tx, mut rx) = mpsc::unbounded_channel();
         let (mut state, mut parsed, mut sent) = (ParseState::default(), false, Vec::new());
@@ -447,7 +451,16 @@ impl Prepared {
         }
         emit_filed(&filed, &mut sent, &mut record, &mut sink);
 
-        let (outcome, turns, cost) = settle(parsed, ended, state);
+        let raw = state.take_structured();
+        let (mut outcome, turns, cost) = settle(parsed, ended, state);
+        // An answer that fails the schema is not shown; the run has failed.
+        let mut answer = None;
+        if outcome == Outcome::Answered {
+            answer = raw.and_then(|r| validate(&r, &scope, &sent));
+            if answer.is_none() {
+                outcome = Outcome::Failed { code: "unreadable_answer".into() };
+            }
+        }
         record.ended_ms = Some(now_ms());
         record.outcome = Some(outcome.clone());
         record.turns = turns;
@@ -456,6 +469,9 @@ impl Prepared {
         let _ = save_record(&dir, &record);
         // The slot goes first, so a client that starts the next run on `Finished` is never `busy`.
         drop(_slot);
+        if let Some(answer) = answer {
+            sink(AgentEvent::Answered { answer });
+        }
         sink(AgentEvent::Finished { outcome, turns, cost_usd_estimate: cost });
         record
     }

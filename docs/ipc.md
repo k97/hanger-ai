@@ -1160,7 +1160,7 @@ Whether Hanger's agent can run now. It reads the `agent_engine` preference (unse
 
 - **Command Name:** `get_agent_readiness`
 - **Arguments:** none.
-- **Response:** `AgentReadiness`. It cannot fail.
+- **Response:** `AgentReadiness`, or `Err("no_executable")` when Hanger cannot find its own executable.
 
 ### AgentReadiness Schema
 - `engine_id`: `string | null` (`null` when no engine is picked or the pick is not one Hanger can run; every field below is then empty)
@@ -1181,10 +1181,10 @@ Starts one headless Claude Code run that can read Hanger's sanitised view of the
   - `subject`: `{ kind: "machine" } | { kind: "engine", engine_id: string } | { kind: "asset", asset_id: string }`
   - `question`: `string` (1 to 2000 characters)
   - `onEvent`: `Channel<AgentEvent>`
-- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`, `not_installed`, `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`.
+- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`, `not_installed`, `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`, `no_executable` (Hanger cannot find its own executable).
 
 ### AgentEvent Schema
-Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then one `finished { outcome, turns, cost_usd_estimate }`. `outcome` is tagged by `kind`: `answered`, `budget_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. No event carries model text, a key, a path or a config value.
+Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then, when the run answered, one `answered { answer }`; then one `finished { outcome, turns, cost_usd_estimate }`. `answer` is `{ blocks }`, each block tagged by `kind`: `text { text }`, `asset { asset_id }`, `engine { engine_id }` or `proposal { proposal_id }`. Hanger validates it in Rust: text has control characters (except newline) removed and is capped at 4,000 characters in all; an asset or engine id is kept only if it is in the run's scope, a proposal id only if the run filed it; blocks carry ids and never names. An answer that fails that check ends the run as `failed { code: "unreadable_answer" }` with no `answered` event. `outcome` is tagged by `kind`: `answered`, `budget_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. No event but `answered` carries model text, and none carries a key, a path or a config value.
 
 ---
 
