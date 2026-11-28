@@ -593,7 +593,7 @@ mod filing {
         assert!(f.one(json!(["read", "reach", "~/.agents/skills/demo"]))["Ok"].is_object());
         assert_eq!(serde_json::to_value(f.only_proposal().ask).unwrap(), json!({"verb":"read","tool":"reach","id":"~/.agents/skills/demo"}));
         let p = only_preview(&f);
-        assert_eq!(p["name"], public_name("~/.agents/skills/demo"));
+        assert_eq!(p["name"], "demo");
         assert_eq!(p["target"], json!({ "kind": "read", "tool": "reach", "engine_id": null }));
         assert_eq!(p["change"], json!({ "type": "nothing" }));
     }

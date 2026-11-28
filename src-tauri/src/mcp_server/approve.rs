@@ -201,6 +201,21 @@ fn entry_verb(p: &ServerPlaces, ask: &Ask, now_ms: i64) -> Option<EntryVerb> {
     }
 }
 
+/// What a reach read is named on the card: the asset's own name, from its public key, never the
+/// path (the app names assets, not paths). A subagent's `.md` is its file, not its name.
+fn reach_name(id: &str) -> String {
+    if let Some((path, name)) = id.split_once(':') {
+        if path.starts_with('/') || path.starts_with('~') {
+            return name.to_string();
+        }
+    }
+    let base = id.rsplit('/').next().unwrap_or(id);
+    match base.strip_suffix(".md") {
+        Some(stem) if id.contains("/agents/") => stem.to_string(),
+        _ => base.to_string(),
+    }
+}
+
 fn unavailable(code: &str) -> Change {
     Change::Unavailable { code: code.to_string() }
 }
@@ -262,7 +277,7 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         }
         Ask::Read { tool: ReadTool::EngineContext, id } => (engine_display_name(id), None, PreviewTarget::Read { tool: ReadTool::EngineContext, engine_id: Some(id.clone()) }, Change::Nothing),
         Ask::Read { tool: ReadTool::Reach, id } => {
-            (id.clone(), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
+            (reach_name(id), None, PreviewTarget::Read { tool: ReadTool::Reach, engine_id: None }, Change::Nothing)
         }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
@@ -875,4 +890,18 @@ async fn undo_proposal(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], 
     undone.status = Status::Undone { receipt_id: receipt_id.clone() };
     settle(p, &undone)?;
     Ok(receipt_id)
+}
+
+#[cfg(test)]
+mod read_name_tests {
+    use super::reach_name;
+
+    #[test]
+    fn a_reach_read_is_named_for_the_asset_not_its_path() {
+        assert_eq!(reach_name("/h/.claude/skills/demo-skill"), "demo-skill");
+        assert_eq!(reach_name("/h/.claude/agents/demo-agent.md"), "demo-agent");
+        assert_eq!(reach_name("/h/.claude/rules/style.md"), "style.md");
+        assert_eq!(reach_name("/h/.claude.json:github"), "github");
+        assert_eq!(reach_name("~/.agents/skills/demo"), "demo");
+    }
 }
