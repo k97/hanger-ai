@@ -60,10 +60,31 @@ export const partialUndoLine = (name: string) =>
 export const UNKNOWN_CHANGE_LINE =
   "Hanger can't tell what this change was any more, so it can't make it. Decline it and ask the engine again.";
 
+/** Where an add or remove lands, as a plain engine name. */
+function engineName(p: Preview): string {
+  return p.target.kind === "server" ? p.target.engine_name : "";
+}
+
+/** Whether the change puts the entry in the file. An Undo of a remove puts it
+ *  back; an Undo of an add takes it out. */
+function putsIn(p: Preview): boolean {
+  return (p.entry === "add") !== p.undo;
+}
+
 /** The pill's line for one waiting proposal, and the band's head. */
 export function askLine(p: Preview): string {
   if (p.target.kind === "profile") {
     return p.undo ? `${asker(p)} asks to take back the ${p.name} preset` : `${asker(p)} asks to load the ${p.name} preset`;
+  }
+  if (p.entry) {
+    if (p.undo) {
+      return putsIn(p)
+        ? `${asker(p)} asks to put ${p.name} back in ${engineName(p)}`
+        : `${asker(p)} asks to take ${p.name} back out of ${engineName(p)}`;
+    }
+    return p.entry === "add"
+      ? `${asker(p)} asks to add ${p.name} to ${engineName(p)}`
+      : `${asker(p)} asks to remove ${p.name} from ${engineName(p)}`;
   }
   if (p.to === null) return UNKNOWN_CHANGE_LINE;
   if (!p.undo) return `${asker(p)} asks to switch ${p.name} ${p.to} ${engineOf(p)}`;
@@ -115,7 +136,9 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
     code: c.lines,
   }),
   withheld: (_, p) => ({
-    line: `Hanger will change ${fileOf(p)}. The lines hold more than the switch, so they aren't shown.`,
+    line: p.entry
+      ? `Hanger will ${p.entry === "add" ? (p.undo ? `take ${p.name} out of` : `add ${p.name} to`) : p.undo ? `put ${p.name} back in` : `take ${p.name} out of`} ${fileOf(p)}. The lines can hold a secret, so they aren't shown.`
+      : `Hanger will change ${fileOf(p)}. The lines hold more than the switch, so they aren't shown.`,
     code: [],
   }),
   command: (c) => ({ line: "Hanger will run:", code: [c.argv.join(" ")] }),
@@ -162,10 +185,15 @@ export function undoFailureLine(code: string, p: Preview): string {
   return `${partialUndoLine(p.name)} ${profileFailureLine(code)}`;
 }
 
+const addedLine = (p: Preview) => `${p.name} is added to ${engineName(p)}.`;
+const removedLine = (p: Preview) => `${p.name} is removed from ${engineName(p)}.`;
+const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
+
 /** The notice after an approval: what a switch to `to` says. `stoppedAt` is a
  *  preset load's `stopped_at`. */
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
+  if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);
     return p.undo ? `Took back the ${p.name} preset.` : `Loaded the ${p.name} preset.`;
@@ -177,6 +205,7 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
 
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
+  if (p.entry) return p.entry === "add" ? removedLine(p) : backInLine(p);
   const backOn = p.to !== "on";
   if (p.target.kind === "profile") return `Took back the ${p.name} preset.`;
   if (p.target.kind === "skill") return skillSwitchedLine(backOn ? "back_on" : "off", p.name, 0);

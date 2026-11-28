@@ -1509,6 +1509,60 @@ fi
         }
 
         #[test]
+        fn a_registry_add_previews_a_secret_by_reference_and_never_its_value() {
+            let mut f = marked();
+            // Built at run time so no token sits in the source.
+            let token = format!("ghp_{}", "aB3dE5gH7j".repeat(4));
+            let mut record = weather();
+            record["server"]["packages"][0]["environmentVariables"][0]["default"] = json!(token);
+            let (base, _) = registry(record);
+            f.registry = base;
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let p = only_preview(&f);
+            let lines = lines_of(&p);
+            assert!(lines.iter().any(|l| l.contains("WEATHER_API_KEY")), "{lines:?}");
+            // Codex passes a variable by name, so the reference is the key itself.
+            assert!(lines.iter().any(|l| l.contains("env_vars") && l.contains("WEATHER_API_KEY")), "{lines:?}");
+            assert!(!p.to_string().contains(&token), "{p}");
+        }
+
+        #[test]
+        fn the_three_asks_previews_carry_their_entry_verb_and_a_switch_does_not() {
+            let mut f = with_fetcher();
+            let (base, _) = registry(weather());
+            f.registry = base;
+            f.one(json!(["add", "antigravity", CODEX_KEY]));
+            f.one(json!(["remove", "codex", CODEX_KEY]));
+            f.one(json!(["registry_add", "codex", "io.github.example/weather", "1.4.2"]));
+            let key = format!("{}/.codex/config.toml:github", f.home.display());
+            save_waiting(&f, 99, NOW, Ask::Server { engine_id: "codex".into(), key, enabled: false });
+            let r = f.one(json!(["pending"]));
+            let all = r["proposals"].as_array().unwrap();
+            assert_eq!(all.len(), 4, "{r}");
+            let entry = |verb: &str| all.iter().filter(|p| p.get("entry") == Some(&json!(verb))).count();
+            assert_eq!((entry("add"), entry("remove")), (2, 1), "{r}");
+            assert_eq!(all.iter().filter(|p| p.get("entry").is_none()).count(), 1, "{r}");
+        }
+
+        #[test]
+        fn an_undo_card_of_an_add_or_remove_carries_the_verb_it_takes_back() {
+            let f = with_fetcher();
+            for (n, ask) in [
+                (1u128, Ask::Add { engine_id: "codex".into(), from_key: real_key(&f, ".codex/config.toml", "fetcher") }),
+                (3, Ask::Remove { engine_id: "codex".into(), key: real_key(&f, ".codex/config.toml", "fetcher") }),
+            ] {
+                let of = save_applied(&f, n, ask, "file:x");
+                save_waiting(&f, n + 1, NOW, Ask::Undo { of });
+            }
+            let r = f.one(json!(["pending"]));
+            let all = r["proposals"].as_array().unwrap();
+            assert_eq!(all.len(), 2, "{r}");
+            assert!(all.iter().all(|p| p["undo"] == true), "{r}");
+            assert_eq!(all.iter().filter(|p| p["entry"] == "add").count(), 1, "{r}");
+            assert_eq!(all.iter().filter(|p| p["entry"] == "remove").count(), 1, "{r}");
+        }
+
+        #[test]
         fn a_registry_add_is_revalidated_at_approval() {
             let mut f = marked();
             let (base, current) = registry(weather());

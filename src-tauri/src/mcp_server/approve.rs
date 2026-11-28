@@ -36,6 +36,14 @@ use crate::preferences::sanitise_path;
 use crate::profiles;
 use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
 
+/// Which way an add or remove moves an entry. A copy is an add.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryVerb {
+    Add,
+    Remove,
+}
+
 /// One waiting proposal, as Hanger states it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Preview {
@@ -45,6 +53,9 @@ pub struct Preview {
     /// The engine's display name.
     pub asked_by: Option<String>,
     pub undo: bool,
+    /// An add or remove, on its forward card and on its Undo's; absent for every other ask.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<EntryVerb>,
     /// Through `public_name`.
     pub name: String,
     /// `None` for a verb that is not on or off.
@@ -167,10 +178,21 @@ fn preview(p: &ServerPlaces, w: Proposal, now_ms: i64) -> Preview {
         id: w.id,
         at_ms: w.at_ms,
         undo,
+        entry: entry_verb(p, &w.ask, now_ms),
         name: public_name(&name),
         to,
         target,
         change,
+    }
+}
+
+/// The verb of an add or remove; an Undo's card carries the verb of the ask it takes back.
+fn entry_verb(p: &ServerPlaces, ask: &Ask, now_ms: i64) -> Option<EntryVerb> {
+    match ask {
+        Ask::Add { .. } | Ask::AddFromRegistry { .. } => Some(EntryVerb::Add),
+        Ask::Remove { .. } => Some(EntryVerb::Remove),
+        Ask::Undo { of } => load(&p.proposals, of, now_ms).and_then(|undone| entry_verb(p, &undone.ask, now_ms)),
+        _ => None,
     }
 }
 

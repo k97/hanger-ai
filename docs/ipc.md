@@ -623,6 +623,7 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 - `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
 - `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
 - `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) `{ "kind": "skill" }`, or `{ "kind": "profile", "profile": string, "change_count": number, "skipped_count": number }` (a preset load; both counts are the backend's, and `to` is `null`. Its `lines` change reads `"<engine> · <server> · on|off"`, one per switch, and an Undo of a load reads `"<engine> · <server> · put back"`)
+- `entry`: `"add" | "remove"`, absent unless the proposal is an add, a copy or a remove (a copy is an add); an Undo's card carries the verb of the ask it takes back
 - `change`: one of
 
 | `type` | Fields | Meaning |

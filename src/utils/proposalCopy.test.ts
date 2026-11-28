@@ -219,3 +219,38 @@ describe("a preset load", () => {
     expect(undoFailureLine("cli_not_found", preset())).toBe("Hanger couldn't make that change. Nothing was changed.");
   });
 });
+
+describe("an add or remove proposal", () => {
+  const entry = (verb: "add" | "remove", over: Partial<Preview> = {}) =>
+    server({ type: "lines", lines: ["+ x"] }, { to: null, entry: verb, ...over });
+
+  it("asks to add or remove, and reads its Undo card as the way back", () => {
+    expect(askLine(entry("add"))).toBe("Engine A asks to add alpha to Engine X");
+    expect(askLine(entry("remove"))).toBe("Engine A asks to remove alpha from Engine X");
+    expect(askLine(entry("add", { undo: true }))).toBe("Engine A asks to take alpha back out of Engine X");
+    expect(askLine(entry("remove", { undo: true }))).toBe("Engine A asks to put alpha back in Engine X");
+  });
+  it("still falls to the unknown-change line with no verb and no direction", () => {
+    expect(askLine(server({ type: "nothing" }, { to: null }))).toMatch(/can't tell what this change was/);
+  });
+  it("says what happened after an approval, and after its Undo", () => {
+    expect(approvedLine(entry("add"))).toBe("alpha is added to Engine X.");
+    expect(approvedLine(entry("remove"))).toBe("alpha is removed from Engine X.");
+    expect(approvedLine(entry("add", { undo: true }))).toBe("alpha is removed from Engine X.");
+    expect(approvedLine(entry("remove", { undo: true }))).toBe("alpha is back in Engine X.");
+  });
+  it("says the way back after the app's own Undo", () => {
+    expect(proposalUndoneLine(entry("add"))).toBe("alpha is removed from Engine X.");
+    expect(proposalUndoneLine(entry("remove"))).toBe("alpha is back in Engine X.");
+  });
+  it("withholds its lines for a reason that is true of an add or remove", () => {
+    const withheld = (verb: "add" | "remove", undo = false) => changeCopy(entry(verb, { undo, change: { type: "withheld" } })).line;
+    expect(withheld("remove")).toBe("Hanger will take alpha out of ~/.x/config.toml. The lines can hold a secret, so they aren't shown.");
+    expect(withheld("add")).toBe("Hanger will add alpha to ~/.x/config.toml. The lines can hold a secret, so they aren't shown.");
+    expect(withheld("add", true)).toBe("Hanger will take alpha out of ~/.x/config.toml. The lines can hold a secret, so they aren't shown.");
+    expect(withheld("remove", true)).toBe("Hanger will put alpha back in ~/.x/config.toml. The lines can hold a secret, so they aren't shown.");
+  });
+  it("leaves a switch's withheld line alone", () => {
+    expect(changeCopy(server({ type: "withheld" })).line).toMatch(/hold more than the switch/);
+  });
+});

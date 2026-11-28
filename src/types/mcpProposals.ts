@@ -52,6 +52,9 @@ export interface Preview {
   to: ItemState | null;
   target: PreviewTarget;
   change: Change;
+  /** Present only for an add or remove (a copy is an add): the verb of the
+   *  ask, and on an Undo's card the verb of the ask it takes back. */
+  entry?: "add" | "remove";
 }
 
 /** Every waiting proposal, oldest first, with the figure the backend counted. */
