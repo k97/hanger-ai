@@ -51,6 +51,7 @@ import {
 import IconRail from "./components/IconRail";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./components/SearchPalette";
 import RecentChangesSheet from "./components/RecentChanges";
+import PresetsSheet from "./components/ProfileControl";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -98,7 +99,7 @@ import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
 import type { EngineContext, KeptOff } from "./types/engineContext";
 import type { KeptSkills } from "./types/skillSwitch";
-import { RECENT_CHANGES_HEADING, paletteActionLabel } from "./utils/switchCopy";
+import { PRESETS_HEADING, RECENT_CHANGES_HEADING, paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, switchRequestFor, switchableNamed } from "./utils/switchTargets";
 import { useMcpSwitch } from "./hooks/useMcpSwitch";
 import SwitchNotice from "./components/SwitchNotice";
@@ -389,6 +390,7 @@ export default function App() {
     selectedSidebarItem !== "discovery" &&
     selectedSidebarItem !== "linkmap" &&
     selectedSidebarItem !== "recent" &&
+    selectedSidebarItem !== "presets" &&
     selectedSidebarItem !== "design" &&
     (selectedSidebarItem === "review" || inventory !== null);
   // Expanded puts <main> at display:none, and the Collapse control lives in
@@ -1161,30 +1163,46 @@ export default function App() {
       .slice(0, 8);
   };
 
-  // Recent changes has no rail item: ⌘K is its way in (Gate L1, Option C,
-  // of docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the
-  // first scan too, since it reads Hanger's own receipts. Found when the
-  // label begins with the query or each query word begins a label word.
+  // Recent changes and Presets have no rail item: ⌘K is their way in (Gate
+  // L1, Option C, and Gate L2 of
+  // docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the first
+  // scan too, since both read Hanger's own files. Found when the label
+  // begins with the query or each query word begins a label word.
+  // The Presets sheet opens on its save field after "Save preset…", and on
+  // its list otherwise.
+  const [presetsFocusSave, setPresetsFocusSave] = useState(false);
+  const openSheet = (item: "recent" | "presets") => {
+    handleSelectSidebarItem(item);
+    invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
+  };
+  const openPresets = (to: "save" | "load" | "recent") => {
+    if (to === "recent") return openSheet("recent");
+    setPresetsFocusSave(to === "save");
+    openSheet("presets");
+  };
   const goToActions = (query: string): PaletteAction[] => {
     const q = query.toLowerCase();
-    const label = RECENT_CHANGES_HEADING.toLowerCase();
-    const words = label.split(" ");
-    const found =
-      q !== "" && (label.startsWith(q) || q.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))));
-    return found
-      ? [
-          {
-            id: "goto:recent",
-            label: RECENT_CHANGES_HEADING,
-            group: "Go to",
-            onRun: () => {
-              setSearchOpen(false);
-              handleSelectSidebarItem("recent");
-              invoke("set_preference", { key: "selected_sidebar_item", value: "recent" }).catch(() => {});
-            },
-          },
-        ]
-      : [];
+    const finds = (heading: string) => {
+      const label = heading.toLowerCase();
+      const words = label.split(" ");
+      return q !== "" && (label.startsWith(q) || q.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))));
+    };
+    const sheets = [
+      { item: "recent" as const, label: RECENT_CHANGES_HEADING },
+      { item: "presets" as const, label: PRESETS_HEADING },
+    ];
+    return sheets
+      .filter((sheet) => finds(sheet.label))
+      .map((sheet) => ({
+        id: `goto:${sheet.item}`,
+        label: sheet.label,
+        group: "Go to",
+        onRun: () => {
+          setSearchOpen(false);
+          if (sheet.item === "presets") setPresetsFocusSave(false);
+          openSheet(sheet.item);
+        },
+      }));
   };
 
   /* The category ProfilePane is actually showing. It comes from the sidebar
@@ -1868,6 +1886,8 @@ export default function App() {
       ? ["My machine", "Link map"]
       : selectedSidebarItem === "recent"
       ? ["My machine", "Recent changes"]
+      : selectedSidebarItem === "presets"
+      ? ["My machine", "Presets"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -1885,9 +1905,11 @@ export default function App() {
      has none — <main> leads and draws them, and when <main> is `hidden`
      behind an expanded inspector, the inspector does. One column, never
      two, and never none. */
-  /* The screens with no source list: the link map, and Recent changes (Gate
-     L1, Option C, of docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
-  const noSourceList = selectedSidebarItem === "linkmap" || selectedSidebarItem === "recent";
+  /* The screens with no source list: the link map, Recent changes and
+     Presets (Gates L1, Option C, and L2 of
+     docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
+  const noSourceList =
+    selectedSidebarItem === "linkmap" || selectedSidebarItem === "recent" || selectedSidebarItem === "presets";
   const mainLeads = noSourceList || sidebarCollapsed;
   const asideLeads = inspectorExpanded && sidebarCollapsed;
   /* Which column ends the window — the lead, mirrored: the inspector
@@ -2168,7 +2190,7 @@ export default function App() {
                   </button>
                 </Tooltip>
               </>
-            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && selectedSidebarItem !== "recent" && !inspectorOpen && (
+            ) : selectedSidebarItem !== "discovery" && selectedSidebarItem !== "design" && selectedSidebarItem !== "recent" && selectedSidebarItem !== "presets" && !inspectorOpen && (
               // Open, this same control moves into the inspector column's own
               // cap — one toggle, always at the window's trailing edge,
               // rather than a second button appearing beside it.
@@ -2271,6 +2293,7 @@ export default function App() {
               inspectorOpen={inspectorOpen}
               overviewHidden={overviewHidden}
               onToggleOverviewHidden={toggleOverviewHidden}
+              onOpenPresets={openPresets}
             />
           )}
 
@@ -2335,6 +2358,10 @@ export default function App() {
           )}
 
           {selectedSidebarItem === "recent" && <RecentChangesSheet onChanged={onSwitchChanged} refreshKey={changedTick} />}
+
+          {selectedSidebarItem === "presets" && (
+            <PresetsSheet focusSave={presetsFocusSave} onLoad={mcpSwitch.loadProfile} />
+          )}
 
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane

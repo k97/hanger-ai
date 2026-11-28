@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useMcpSwitch } from "./useMcpSwitch";
+import { busyKeyOf, useMcpSwitch } from "./useMcpSwitch";
 import { failureLine } from "../utils/switchCopy";
 import type { EngineContext, SwitchFailure, SwitchReply } from "../types/engineContext";
+import type { PlannedSwitch, ProfileLoad } from "../types/profiles";
 
 /**
  * The one place a server is switched: what the notice says, when the app is
@@ -309,5 +310,290 @@ describe("useMcpSwitch", () => {
     });
     act(() => result.current.dismiss());
     expect(result.current.notice).toBeNull();
+  });
+
+  // Task 8 of docs/plans/2026-11-28-slice4-recent-profiles-plan.md. The replies
+  // are `profiles::load` and `profiles::undo_load`'s real output (the
+  // `Mixed` profile of src-tauri/tests/profiles_tests.rs, serialised by serde),
+  // with the temp folder's paths shortened and `contexts` cut to one.
+  describe("loading a preset", () => {
+    const SKIPPED: ProfileLoad["skipped"] = [
+      { engine_id: "codex", engine_name: "Codex", name: "ghost", reason: { kind: "not_declared" } },
+      { engine_id: "opencode", engine_name: "OpenCode", name: "omega", reason: { kind: "read_only", reason: "engine_not_confirmed" } },
+    ];
+    const CHANGES: PlannedSwitch[] = [
+      { engine_id: "codex", engine_name: "Codex", key: "/Users/demo/.codex/config.toml:alpha", name: "alpha", enabled: false },
+      { engine_id: "gemini", engine_name: "Gemini CLI", key: "/Users/demo/.gemini/settings.json:gamma", name: "gamma", enabled: true },
+      { engine_id: "antigravity", engine_name: "Antigravity CLI", key: "/Users/demo/.gemini/config/mcp_config.json:delta", name: "delta", enabled: false },
+    ];
+    const LOADED: ProfileLoad = {
+      contexts: [CONTEXT],
+      failed: null,
+      landed: [
+        { engine_id: "codex", engine_name: "Codex", name: "alpha", receipt_id: "file:ee7a3859-691c-45ab-96c6-113673dd6b98" },
+        { engine_id: "gemini", engine_name: "Gemini CLI", name: "gamma", receipt_id: "file:c1125be2-94d4-4e0b-b959-f84552e184f0" },
+        { engine_id: "antigravity", engine_name: "Antigravity CLI", name: "delta", receipt_id: "file:2d781fd0-b5e7-4693-b2a7-b4322c87e4ce" },
+      ],
+      landed_count: 3,
+      load_id: "profile-load:u1",
+      not_attempted_count: 0,
+      skipped: SKIPPED,
+      skipped_count: 2,
+    };
+    const UNDONE: ProfileLoad = {
+      contexts: [CONTEXT],
+      failed: null,
+      landed: [
+        { engine_id: "antigravity", engine_name: "Antigravity CLI", name: "delta", receipt_id: "file:10515b00-ee23-484d-8a2b-73b1072f6aef" },
+        { engine_id: "gemini", engine_name: "Gemini CLI", name: "gamma", receipt_id: "file:98f8399e-21f1-4a1a-a863-5f81db89e881" },
+        { engine_id: "codex", engine_name: "Codex", name: "alpha", receipt_id: "file:0b8a09d3-1245-4988-b78b-bdad7b9ba3be" },
+      ],
+      landed_count: 3,
+      load_id: "profile-load:u2",
+      not_attempted_count: 0,
+      skipped: [],
+      skipped_count: 0,
+    };
+    const PARTIAL: ProfileLoad = {
+      contexts: [CONTEXT],
+      failed: { code: "write_failed", engine_id: "gemini", engine_name: "Gemini CLI", name: "gamma" },
+      landed: [{ engine_id: "codex", engine_name: "Codex", name: "alpha", receipt_id: "file:8c91c5e8-d2b6-4acf-ad82-47f20339e184" }],
+      landed_count: 1,
+      load_id: "profile-load:p1",
+      not_attempted_count: 1,
+      skipped: SKIPPED,
+      skipped_count: 2,
+    };
+    const NOTHING: ProfileLoad = {
+      contexts: [CONTEXT],
+      failed: null,
+      landed: [],
+      landed_count: 0,
+      load_id: null,
+      not_attempted_count: 0,
+      skipped: SKIPPED,
+      skipped_count: 2,
+    };
+    const LOAD = { name: "Mixed", everythingElseOff: false, profileLabel: "Mixed", changes: CHANGES };
+    const GEMINI_WRITE = failureLine("write_failed", { engine: "Gemini CLI", server: "gamma" });
+
+    function setupWithContext() {
+      const onChanged = vi.fn();
+      const onContext = vi.fn();
+      const hook = renderHook(() => useMcpSwitch({ onChanged, onContext }));
+      return { onChanged, onContext, result: hook.result };
+    }
+    const commands = () => invoke.mock.calls.map((c) => c[0]);
+
+    it("loading_a_profile_sets_one_notice_whose_undo_walks_it_back", async () => {
+      invoke.mockResolvedValueOnce(LOADED);
+      const { result, onChanged, onContext } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect(invoke).toHaveBeenCalledWith("load_profile", { name: "Mixed", everythingElseOff: false });
+      expect(onContext).toHaveBeenCalledWith(CONTEXT);
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      expect(result.current.notice).toMatchObject({
+        kind: "done",
+        line: "Mixed is loaded.",
+        receiptId: "profile-load:u1",
+        undoable: true,
+        pending: false,
+      });
+
+      invoke.mockResolvedValueOnce(UNDONE);
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(invoke.mock.calls.filter((c) => c[0] === "undo_profile_load")).toEqual([
+        ["undo_profile_load", { loadId: "profile-load:u1" }],
+      ]);
+      expect(commands()).not.toContain("undo_mcp_switch");
+      expect(result.current.notice).toMatchObject({ kind: "done", line: "Mixed is undone.", receiptId: "profile-load:u2", undoable: true });
+      expect(onChanged).toHaveBeenCalledTimes(2);
+
+      // Undo of the Undo loads the preset's changes again, by the Undo's own id.
+      invoke.mockResolvedValueOnce({ ...LOADED, load_id: "profile-load:u3", skipped: [], skipped_count: 0 });
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(invoke).toHaveBeenLastCalledWith("undo_profile_load", { loadId: "profile-load:u2" });
+      expect(result.current.notice).toMatchObject({ kind: "done", line: "Mixed is loaded.", receiptId: "profile-load:u3" });
+    });
+
+    it("holds the planned changes' busy keys while the load runs", async () => {
+      let answer: (v: ProfileLoad) => void = () => {};
+      invoke.mockReturnValueOnce(new Promise<ProfileLoad>((r) => (answer = r)));
+      const { result } = setupWithContext();
+      // Settled whatever happens: the file's beforeEach arrow returns the
+      // mock, which vitest then calls as the test's teardown, so a reply
+      // left pending would never let the test end.
+      try {
+        let pending: Promise<void> = Promise.resolve();
+        await act(async () => {
+          pending = result.current.loadProfile(LOAD);
+        });
+        expect(CHANGES.map((c) => result.current.busyKeys.has(busyKeyOf(c.engine_id, c.key)))).toEqual([true, true, true]);
+        expect(result.current.busyKeys.size).toBe(3);
+        // A switch of one of them waits.
+        await act(async () => {
+          await result.current.switchServer({ ...ALPHA_OFF, engineId: "codex", key: CHANGES[0].key });
+        });
+        expect(commands()).toEqual(["load_profile"]);
+        await act(async () => {
+          answer(LOADED);
+          await pending;
+        });
+        expect(result.current.busyKeys.size).toBe(0);
+      } finally {
+        answer(LOADED);
+      }
+    });
+
+    it("undoing_a_partial_load_takes_back_only_what_landed", async () => {
+      invoke.mockResolvedValueOnce(PARTIAL);
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect(result.current.notice).toMatchObject({
+        kind: "done",
+        line: `Mixed loaded in part. Hanger stopped at gamma for Gemini CLI. ${GEMINI_WRITE} 1 later change wasn't made. Undo takes back the ones that were.`,
+        receiptId: "profile-load:p1",
+        undoable: true,
+      });
+      invoke.mockResolvedValueOnce({ ...UNDONE, landed: [UNDONE.landed[2]], landed_count: 1, load_id: "profile-load:p2" });
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(invoke).toHaveBeenLastCalledWith("undo_profile_load", { loadId: "profile-load:p1" });
+      expect(result.current.notice).toMatchObject({ line: "Mixed is undone." });
+    });
+
+    it("more than one change not made takes the plural", async () => {
+      invoke.mockResolvedValueOnce({ ...PARTIAL, not_attempted_count: 2 });
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect((result.current.notice as { line: string }).line).toContain(" 2 later changes weren't made. ");
+    });
+
+    it("a_load_with_nothing_landed_offers_no_undo", async () => {
+      invoke.mockResolvedValueOnce(NOTHING);
+      const { result, onChanged } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect(result.current.notice).toMatchObject({ kind: "done", line: "Mixed already matches. Nothing was changed.", undoable: false, receiptId: null });
+      expect(onChanged).not.toHaveBeenCalled();
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(commands()).toEqual(["load_profile"]);
+    });
+
+    it("a load that failed at its first change says nothing was changed, with no Undo", async () => {
+      invoke.mockResolvedValueOnce({ ...PARTIAL, landed: [], landed_count: 0, load_id: null, not_attempted_count: 2 });
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect(result.current.notice).toEqual({
+        kind: "failed",
+        line: `Nothing was changed. Hanger stopped at gamma for Gemini CLI. ${GEMINI_WRITE}`,
+      });
+    });
+
+    // The P4 addendum's ruling: the switches happened and each has its own
+    // receipt in Recent changes, but there is no record for one Undo.
+    it("a load whose record could not be written says so and offers no Undo", async () => {
+      invoke.mockResolvedValueOnce({ ...LOADED, load_id: null });
+      const { result, onChanged } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect(result.current.notice).toMatchObject({
+        kind: "done",
+        line: "Mixed is loaded. Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.",
+        receiptId: null,
+        undoable: false,
+      });
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(commands()).toEqual(["load_profile"]);
+    });
+
+    // Known limits: a partly refused Undo is recovered by undoing that Undo's
+    // own record first, so the notice offers its `load_id`.
+    it("a partial Undo says where it stopped and offers its own load id as the next Undo", async () => {
+      invoke.mockResolvedValueOnce(LOADED);
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      invoke.mockResolvedValueOnce({
+        ...UNDONE,
+        landed: [UNDONE.landed[0]],
+        landed_count: 1,
+        failed: { code: "changed_since_read", engine_id: "gemini", engine_name: "Gemini CLI", name: "gamma" },
+        not_attempted_count: 1,
+        load_id: "profile-load:half",
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(result.current.notice).toMatchObject({
+        kind: "done",
+        line: `Mixed is partly undone. Hanger stopped at gamma for Gemini CLI. ${failureLine("changed_since_read", { engine: "Gemini CLI", server: "gamma" })}`,
+        receiptId: "profile-load:half",
+        undoable: true,
+      });
+      invoke.mockResolvedValueOnce(LOADED);
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(invoke).toHaveBeenLastCalledWith("undo_profile_load", { loadId: "profile-load:half" });
+    });
+
+    it("a refused load or Undo shows the preset error's line", async () => {
+      invoke.mockRejectedValueOnce("not_found");
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      expect(result.current.notice).toEqual({ kind: "failed", line: "Hanger can't find that preset any more." });
+      expect(result.current.busyKeys.size).toBe(0);
+
+      invoke.mockResolvedValueOnce(LOADED);
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      invoke.mockRejectedValueOnce("not_found");
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(result.current.notice).toEqual({ kind: "failed", line: "Hanger can't find that load any more." });
+    });
+
+    it("a switch after a load takes the Undo back from it", async () => {
+      invoke.mockResolvedValueOnce(LOADED);
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      invoke.mockResolvedValueOnce(done("file:r9"));
+      await act(async () => {
+        await result.current.switchServer(ALPHA_OFF);
+      });
+      invoke.mockResolvedValueOnce(done("file:r10"));
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(invoke).toHaveBeenLastCalledWith("undo_mcp_switch", { engineId: "codex", receiptId: "file:r9" });
+    });
   });
 });

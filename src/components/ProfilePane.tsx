@@ -26,6 +26,7 @@ import { sumGlobalAssets } from "../utils/globalAssetCount";
 import { groupLabelClass } from "./typeRoles";
 import type { StripReview } from "./SummaryStrip";
 import OverviewCard, { type EngineStripFigures } from "./OverviewCard";
+import { PresetMenu } from "./ProfileControl";
 import OverviewHost from "./OverviewHost";
 import { DOCKED_LANE_CLEARANCE, laneBoxClass, shouldDockOverview } from "../utils/overviewLayout";
 import NotLoadedGroup, { notLoadedHead, type NotLoadedRow } from "./NotLoadedGroup";
@@ -198,6 +199,9 @@ interface ProfilePaneProps {
    *  hides only a docked card; a popover opens whatever it says. */
   overviewHidden?: boolean;
   onToggleOverviewHidden?: () => void;
+  /** The card's preset menu picked an item: App opens the Presets sheet on
+   *  its field or its list, or Recent changes (Gate L2). Absent, no menu. */
+  onOpenPresets?: (to: "save" | "load" | "recent") => void;
   /** Test-only. The lane's padding is measured off the list's width, which
    *  `happy-dom` never lays out (every width is 0 and its ResizeObserver
    *  never fires), so this lets a test draw the narrow lane. No production
@@ -479,6 +483,7 @@ export default function ProfilePane({
   inspectorOpen = false,
   overviewHidden = false,
   onToggleOverviewHidden,
+  onOpenPresets,
   forceLane,
   forceDock,
 }: ProfilePaneProps) {
@@ -1323,6 +1328,15 @@ export default function ProfilePane({
       storeTotal={globalAssetsTotal}
       linkLegend={{ counts: legendCounts, active: stateFilter, onFilter: (f) => onStateFilterChange?.(f) }}
       engineFigures={engineFigures ?? null}
+      presetMenu={
+        onOpenPresets && (
+          <PresetMenu
+            onSave={() => onOpenPresets("save")}
+            onLoad={() => onOpenPresets("load")}
+            onRecent={() => onOpenPresets("recent")}
+          />
+        )
+      }
       review={(mcpMode ? mcpReview : assetReview) ?? null}
       scan={{ scannedAt: scannedAt ? scannedAt.getTime() : null, scanning: loading, onRescan: () => onRescan?.() }}
     />

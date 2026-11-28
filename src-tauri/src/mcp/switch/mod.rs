@@ -8,8 +8,10 @@
 //! and `ops` by commands in `lib.rs`, by `crate::profiles` (a profile's load
 //! and its Undo), by `crate::recent` (`ops::kept_off_for`) and by
 //! `crate::mcp_server` (contexts, for Hanger's own MCP server). The webview
-//! calls those commands: `useMcpSwitch.ts` switches and undoes, and `App.tsx`
-//! reads the contexts:
+//! calls those commands: `useMcpSwitch.ts` switches, loads a preset and
+//! undoes either, `useRecentChanges.ts` undoes a kept server,
+//! `ProfileControl.tsx` saves a preset, `ProfilePreview.tsx` previews one,
+//! and `App.tsx` reads the contexts:
 //!
 //! - `edit`: pure functions that take a config file's text and return it
 //!   with one server's flag set, plus the same pair for Gemini CLI's state

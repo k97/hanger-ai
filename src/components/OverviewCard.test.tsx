@@ -402,3 +402,32 @@ describe("OverviewCard · T3's size and anatomy (Task 2)", () => {
     });
   });
 });
+
+// Gate L2 of docs/plans/2026-11-28-slice4-recent-profiles-plan.md: the preset
+// menu sits right-aligned in the chosen engine's section footer, on Global's
+// card only.
+describe("OverviewCard · preset menu", () => {
+  const menu = <button type="button">Presets</button>;
+
+  it("draws the menu in the chosen engine's section, after its kinds", () => {
+    render(<OverviewCard {...props({ selectedEngineId: "claude-code", engineFigures: figures(), presetMenu: menu })} />);
+    const section = screen.getByTestId("overview-kinds").closest("section")!;
+    const button = within(section).getByRole("button", { name: "Presets" });
+    expect(screen.getByTestId("overview-kinds").compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.parentElement!.className).toContain("justify-end");
+  });
+
+  it("draws no menu on a repository's card", () => {
+    render(
+      <OverviewCard
+        {...props({
+          selectedEngineId: "claude-code",
+          engineFigures: figures(),
+          presetMenu: menu,
+          engineCounts: [{ key: "claude-code", engineKey: "claude_code", engineName: "Claude Code", value: 12 }],
+        })}
+      />
+    );
+    expect(screen.queryByRole("button", { name: "Presets" })).toBeNull();
+  });
+});

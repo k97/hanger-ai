@@ -3,10 +3,14 @@ import { invoke } from "@tauri-apps/api/core";
 import posthog, { isPostHogConfigured } from "../posthog";
 import type { EngineContext, SwitchReply } from "../types/engineContext";
 import type { SkillSwitchReply } from "../types/skillSwitch";
+import type { PlannedSwitch, ProfileLoad } from "../types/profiles";
 import {
   failureLine,
   groupSwitchedLine,
   linksNotRestoredLine,
+  loadUndoErrorLine,
+  profileErrorLine,
+  profileLoadNotice,
   skillFailureLine,
   skillSwitchedLine,
   stillOnLine,
@@ -17,9 +21,9 @@ import {
  * The one place a server or a skill is switched off or on, and switched back.
  *
  * Every switch on screen calls this hook and nothing else calls
- * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled` or
- * `undo_skill_switch`, so there is one notice, one receipt to undo, and one
- * place that asks for the rescan that keeps the lists, their counts and ⌘K's
+ * `set_mcp_server_enabled`, `undo_mcp_switch`, `set_skill_enabled`,
+ * `undo_skill_switch`, `load_profile` or `undo_profile_load`, so there is
+ * one notice, one receipt to undo, and one place that asks for the rescan that keeps the lists, their counts and ⌘K's
  * search index true: a rescan rebuilds the index from what it finds, so a
  * skill switched off stops turning up in search
  * (docs/plans/2026-11-26-skill-switch.md, Task 7). The one exception is
@@ -63,6 +67,18 @@ export interface SkillSwitchRequest {
 /** Skills have no engine; their busy keys and receipts sit under this one. */
 const SKILLS = "skills";
 
+/** A preset's load has no one engine; its receipt sits under this one. */
+const PROFILES = "profiles";
+
+/** Loading a saved preset (docs/ipc.md entry 32). `changes` are the
+ *  preview's planned switches: their busy keys are held while it runs. */
+export interface ProfileLoadRequest {
+  name: string;
+  everythingElseOff: boolean;
+  profileLabel: string;
+  changes: readonly PlannedSwitch[];
+}
+
 /**
  * One click of the switch in a server's inspector header, which covers every
  * engine (docs/plans/2026-11-25-decisions-round-5.md): its requests, each
@@ -85,6 +101,8 @@ export interface McpSwitch {
   switchSkill(a: SkillSwitchRequest): Promise<SkillSwitchReply | null>;
   /** Sends a group's requests one at a time and sets one notice for them. */
   switchAll(a: GroupSwitchRequest): Promise<void>;
+  /** Loads a preset and sets one notice whose receipt is the `load_id`. */
+  loadProfile(a: ProfileLoadRequest): Promise<void>;
   /** Undoes the last switch, or every receipt of the last group, last first.
    *  A group's replies go to `onContext`, so it returns null for one. */
   undo(): Promise<EngineContext | null>;
@@ -109,6 +127,14 @@ type LastSwitch =
       busyKey: string;
       /** The state the last change left the skill in. */
       lastEnabled: boolean;
+    }
+  | {
+      kind: "profile";
+      profileLabel: string;
+      /** The planned changes' keys, held again by each Undo. */
+      busyKeys: string[];
+      /** The last reply was an Undo, so the next Undo loads again. */
+      undone: boolean;
     };
 
 /** One receipt of a group, with what its Undo line and failure line name. */
@@ -357,6 +383,46 @@ export function useMcpSwitch({
     [holdAll, releaseAll, show]
   );
 
+  /** The notice for a load or an Undo of one, from its reply alone. */
+  const showProfile = useCallback(
+    (label: string, reply: ProfileLoad, undone: boolean) => {
+      const { failed, line } = profileLoadNotice(label, reply, undone);
+      show(
+        failed
+          ? { kind: "failed", line }
+          : {
+              kind: "done",
+              line,
+              receiptEngineId: PROFILES,
+              receiptId: reply.load_id,
+              undoable: reply.load_id !== null,
+              pending: false,
+            }
+      );
+    },
+    [show]
+  );
+
+  const loadProfile = useCallback(
+    async (a: ProfileLoadRequest): Promise<void> => {
+      const keys = a.changes.map((c) => busyKeyOf(c.engine_id, c.key));
+      if (!holdAll(keys)) return;
+      try {
+        const reply = await invoke<ProfileLoad>("load_profile", { name: a.name, everythingElseOff: a.everythingElseOff });
+        for (const ctx of reply.contexts) onContextRef.current?.(ctx);
+        groupRef.current = null;
+        lastRef.current = { kind: "profile", profileLabel: a.profileLabel, busyKeys: keys, undone: false };
+        showProfile(a.profileLabel, reply, false);
+        if (reply.landed_count > 0) onChangedRef.current();
+      } catch (err) {
+        show({ kind: "failed", line: profileErrorLine(codeOf(err)) });
+      } finally {
+        releaseAll(keys);
+      }
+    },
+    [holdAll, releaseAll, show, showProfile]
+  );
+
   const undoGroup = useCallback(
     async (current: Extract<SwitchNoticeState, { kind: "done" }>, group: LastGroup): Promise<null> => {
       const keys = group.receipts.map((r) => r.busyKey);
@@ -423,6 +489,25 @@ export function useMcpSwitch({
     const last = lastRef.current;
     if (!current || current.kind !== "done" || !current.undoable || current.pending) return null;
     if (current.receiptId === null || !last) return null;
+    if (last.kind === "profile") {
+      if (!holdAll(last.busyKeys)) return null;
+      show({ ...current, pending: true });
+      let changed = false;
+      try {
+        const reply = await invoke<ProfileLoad>("undo_profile_load", { loadId: current.receiptId });
+        for (const ctx of reply.contexts) onContextRef.current?.(ctx);
+        changed = reply.landed_count > 0;
+        // The reply's own load_id takes back this Undo, which loads again.
+        lastRef.current = { ...last, undone: !last.undone };
+        showProfile(last.profileLabel, reply, !last.undone);
+      } catch (err) {
+        show({ kind: "failed", line: loadUndoErrorLine(codeOf(err)) });
+      } finally {
+        if (changed) onChangedRef.current();
+        releaseAll(last.busyKeys);
+      }
+      return null;
+    }
     if (!hold(last.busyKey)) return null;
     show({ ...current, pending: true });
     if (last.kind === "skill") {
@@ -470,9 +555,9 @@ export function useMcpSwitch({
     } finally {
       release(last.busyKey);
     }
-  }, [hold, release, show, undoGroup]);
+  }, [hold, holdAll, release, releaseAll, show, showProfile, undoGroup]);
 
   const dismiss = useCallback(() => show(null), [show]);
 
-  return { notice, busyKeys, switchServer, switchSkill, switchAll, undo, dismiss };
+  return { notice, busyKeys, switchServer, switchSkill, switchAll, loadProfile, undo, dismiss };
 }

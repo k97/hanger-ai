@@ -450,4 +450,23 @@ describe("⌘K's Switch actions", () => {
       vi.mocked(invoke).mockImplementation(base);
     }
   });
+
+  // Presets has no rail item either; ⌘K's "Go to" is its way in besides the
+  // card's menu (Gate L2 of docs/plans/2026-11-28-slice4-recent-profiles-plan.md).
+  it("a query that begins Presets offers it under Go to, and picking it opens the sheet on its list", async () => {
+    render(<App />);
+    await screen.findByTestId("icon-rail");
+    openPalette();
+    await type("pres");
+    fireEvent.click(await screen.findByRole("option", { name: "Presets" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    expect(await screen.findByText("Presets", { selector: "b" })).toBeTruthy();
+    expect(mockPreferences.selected_sidebar_item).toBe("presets");
+    // No source list, so no sidebar toggle, and both sheet corners are <main>'s.
+    expect(screen.queryByRole("button", { name: /toggle sidebar/i })).toBeNull();
+    await waitFor(() => expect(calls("list_profiles")).toHaveLength(1));
+    // On its list: the save field is not focused.
+    expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Save as preset" }));
+    expect(switchCalls).toEqual([]);
+  });
 });

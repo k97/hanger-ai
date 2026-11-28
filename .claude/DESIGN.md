@@ -1123,6 +1123,48 @@ unavailable button is `aria-disabled`, not `disabled`, so its tooltip and its
 description can say why; a refused write puts its failure line under the row
 in `text-state-danger`. Pinned by `RecentChanges.test.tsx`.
 
+**`ProfileControl`** (`ProfileControl.tsx`, props at `interface
+ProfileControlProps`) — `profiles`, `focusSave`, `onSave`, `onDelete`,
+`preview`. The Presets sheet's body (Gate L2 of
+`docs/plans/2026-11-28-slice4-recent-profiles-plan.md`; the noun is Preset,
+the code's stays `profile`): an h3 "Presets", the save field ("Save as
+preset", placeholder "Preset name", a filled mini "Save") over
+`PRESET_SAVE_HINT`, then the saved presets, one row each, `presetRowLine`
+(the backend's `server_count`, singular at one through `countNoun` in
+`utils/prose.ts`, and `timeAgo`) beside an outlined Load and Delete. Delete is
+one click with no Undo, as the plan gives it; its tooltip, also its
+description, says what it does. A taken name says so inline with Replace
+(filled) and Cancel, never a dialog; any other refusal is its
+`profileErrorLine` in `text-state-danger`. Before `list_profiles` answers no
+list is drawn. Load opens `ProfilePreview` under the row. The sheet,
+`PresetsSheet` (the default export), is the `selectedSidebarItem` value
+`presets`, Recent changes' mechanism: no source list and no rail item, so
+`<main>` leads with both sheet corners (App's `noSourceList`), the crumb
+reads "My machine › Presets", and ⌘K's "Go to" group carries "Presets"
+(`goToActions`). It hands a load to `useMcpSwitch.loadProfile`, so the notice
+is `SwitchNotice`'s. **`PresetMenu`**, in the same file, is the overview
+card's control: an outlined mini "Presets" with a 12px chevron, opening
+`OverflowMenu` (on `ui/dropdown-menu`) from its right edge with Save preset…,
+Load preset… and Recent changes. App's `openPresets` opens the sheet with
+the field focused, on its list, or Recent changes. Pinned by
+`ProfileControl.test.tsx` and `overview_window_bar.test.tsx`.
+
+**`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
+ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,
+`onToggleEverythingElseOff`, `stale`, `onLoad`, `onCancel`. What loading a
+preset would change (`preview_profile`, docs/ipc.md entry 31), on a
+`bg-plane rounded-soft` ground at lane width under the preset's row: an h4
+"Load {name}", then "{change_count} will change" with a line per change,
+"{already_count} already set that way", and "{skipped_count} Hanger will
+leave alone" with a line per skip and its reason (`skippedLine`, which reuses
+`readOnlyLine`), each figure the backend's and a group with none not drawn;
+"Nothing to change." stands in for the first and disables Load. The "Turn
+everything else off" checkbox, described by its hint, asks again; Load waits
+(`stale`) until that answer is in. Pending draws nothing. The default
+export, `ProfilePreviewSheet`, asks `preview_profile` and hands the
+checkbox and the plan's changes to `onLoad`. Pinned by
+`ProfilePreview.test.tsx`.
+
 **`LinkMapPane`** (`LinkMapPane.tsx`, props at `interface LinkMapPaneProps`)
 — `graph`, `loading`, `showProjects`, `onToggleProjects`, `onOpenProject`.
 Selection is the pane's own state, not a prop. The map: SVG columns at a
@@ -1738,7 +1780,11 @@ anatomy since Task 2 of `docs/plans/2026-11-26-global-list.md`, after
 `ThreadDetailsCard.tsx`, `ThreadDetailsSection.tsx` and
 `threadDetailsPanelStyles.ts`): `engines`, `selectedEngineId`,
 `onSelectEngine`, `storeTotal`, `linkLegend`, `engineFigures`, `review` and
-`scan`. It is purely presentational: it calls no command. ProfilePane and RepoPane
+`scan`, and `presetMenu`, which Global alone passes: `PresetMenu`, drawn
+right-aligned in a footer (`flex justify-end px-2.5 pt-2`) under the picked
+engine's kinds, never on a repository's card (`engineCounts` mode), per the
+card-layout round's item 6 and Gate L2 of
+`docs/plans/2026-11-28-slice4-recent-profiles-plan.md`. It is purely presentational: it calls no command. ProfilePane and RepoPane
 each decide whether it docks; `OverviewHost` draws it at the pane's top right when there
 is room, or in `OverviewPopover` (both below). It draws its own frame, T3's: `w-[280px]
 rounded-plane border border-line bg-page/86 backdrop-blur-frost`, the page
@@ -2418,6 +2464,13 @@ only the pill takes clicks (`pointer-events-auto`). The pill alone is the
 named export `SwitchNoticePill`, which takes its two labels as props, so the
 Design system page shows it under Composites with "Sample undo" and "Sample
 dismiss", never the app's own names (the `SearchPalettePanel` split).
+
+A preset's load sets one notice too (`useMcpSwitch.loadProfile`, its line
+from `profileLoadNotice` in `switchCopy`), its receipt the reply's
+`load_id`, and Undo goes to `undo_profile_load`, whose own `load_id` becomes
+the next Undo. A load whose record could not be written has no `load_id`, so
+the line says to undo each change from Recent changes and the pill has no
+Undo.
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;

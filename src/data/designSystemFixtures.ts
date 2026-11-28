@@ -31,6 +31,7 @@ import { TAB_LABELS } from "../components/CategoryFilterCards";
 import type { NotLoadedRow } from "../components/NotLoadedGroup";
 import { missTitle } from "../components/ReachCard";
 import type { RecentChanges } from "../types/recentChanges";
+import type { ProfilePlan, ProfileSummary } from "../types/profiles";
 
 /** The TOC's layers, in reading order (Karthik's ruling, 2026-08-28, after
  *  the atomic-design read). Material's three words: Foundations are the
@@ -400,4 +401,30 @@ export const SAMPLE_RECENT_CHANGES: RecentChanges = {
     { id: "file:sample-6", source: "file", at_ms: SAMPLE_RECENT_AT - 5 * 3_600_000, engine_id: "codex", engine_name: "Codex", name: "sample-third", direction: "unknown", via: "restore", path: "~/.codex/config.toml", project: null, undoable: true, restorable: true },
   ],
   count: 6,
+};
+
+/** Saved presets as `list_profiles` sends them: one of one server, so the
+ *  singular shows. Sample names; the figures are literals, as the
+ *  backend's would be. */
+export const SAMPLE_PRESETS: ProfileSummary[] = [
+  { name: "Sample coding", saved_at_ms: SAMPLE_RECENT_AT - 4 * 60_000, server_count: 4 },
+  { name: "Sample quiet", saved_at_ms: SAMPLE_RECENT_AT - 2 * 3_600_000, server_count: 1 },
+];
+
+/** A preview, the shape `preview_profile` sends for the `Mixed` profile of
+ *  src-tauri/tests/profiles_tests.rs: three changes, one already so, a
+ *  server not declared and one Hanger can't switch. Sample names. */
+export const SAMPLE_PRESET_PLAN: ProfilePlan = {
+  changes: [
+    { engine_id: "codex", engine_name: "Codex", key: "~/.codex/config.toml:sample-server", name: "sample-server", enabled: false },
+    { engine_id: "gemini", engine_name: "Gemini CLI", key: "~/.gemini/settings.json:sample-other", name: "sample-other", enabled: true },
+    { engine_id: "antigravity", engine_name: "Antigravity CLI", key: "~/.gemini/config/mcp_config.json:sample-third", name: "sample-third", enabled: false },
+  ],
+  skipped: [
+    { engine_id: "codex", engine_name: "Codex", name: "sample-gone", reason: { kind: "not_declared" } },
+    { engine_id: "opencode", engine_name: "OpenCode", name: "sample-fixed", reason: { kind: "read_only", reason: "engine_not_confirmed" } },
+  ],
+  change_count: 3,
+  already_count: 1,
+  skipped_count: 2,
 };
