@@ -7,6 +7,12 @@
 //! the gates. Hanger's own backups and stash go under `$SPIKE_DIR/hanger`.
 //! Nothing here prints a config value, only the receipt id.
 //!
+//! A throwaway-HOME run cannot use `cargo test`: under `HOME=<tmp>` rustup
+//! cannot choose a toolchain. Build first, then run the built binary:
+//! `cargo test --test spike_switch_live --no-run`, then
+//! `HOME=<tmp> SPIKE_ENGINE=.. SPIKE_ENABLED=.. SPIKE_DIR=.. \
+//!   target/debug/deps/spike_switch_live-<hash> switch_spike --ignored --nocapture`.
+//!
 //! ```text
 //! SPIKE_ENGINE=codex SPIKE_ENABLED=false SPIKE_DIR=<dir> \
 //!   cargo test --test spike_switch_live switch_spike -- --ignored --nocapture
@@ -25,6 +31,7 @@ fn var(name: &str) -> String {
 
 fn places() -> SwitchPlaces {
     let spike_dir = PathBuf::from(var("SPIKE_DIR"));
+    assert!(spike_dir.is_absolute(), "SPIKE_DIR must be an absolute path");
     SwitchPlaces::under(PathBuf::from(var("HOME")), "/".into(), &spike_dir.join("hanger"))
 }
 
@@ -48,16 +55,21 @@ async fn switch_spike() {
         other => panic!("SPIKE_ENABLED must be true or false, got {other}"),
     };
     let places = places();
-    let key = ops::context_for(&places, &engine, |_| None)
+    let mut matches: Vec<_> = ops::context_for(&places, &engine, |_| None)
         .items
         .into_iter()
-        .find(|item| item.name == "spike")
-        .unwrap_or_else(|| panic!("no server named spike in {engine}'s context"))
-        .key;
+        .filter(|item| item.name == "spike")
+        .collect();
+    assert_eq!(matches.len(), 1, "expected exactly one server named spike in {engine}'s context, found {}", matches.len());
+    let item = matches.remove(0);
+    // Name and tier only: the key and config path can embed a path.
+    println!("ITEM=name:{} tier:{}", item.name, item.tier);
+    let key = item.key;
     let reply = ops::set_enabled_for(&places, &cli(&engine).await, &engine, &key, enabled, |_| None)
         .await
         .unwrap_or_else(|failure| panic!("the switch was refused: {failure:?}"));
-    println!("RECEIPT={}", reply.receipt_id.as_deref().unwrap_or("none"));
+    let receipt = reply.receipt_id.expect("the switch changed nothing, so there is no receipt to undo");
+    println!("RECEIPT={receipt}");
 }
 
 #[tokio::test]
