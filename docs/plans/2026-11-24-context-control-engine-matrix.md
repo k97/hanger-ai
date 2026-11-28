@@ -263,15 +263,33 @@ For each app: quit it, add the throwaway server below by hand, reopen it, look w
 
 If an app shows the server as on, failed, or missing, the key is not honoured. That app then needs either remove-and-keep, as for Claude Code, or it stays read-only. That is a ruling for after the checks.
 
-## When a change applies — not observed
+## When a change applies — observed 2026-11-28
 
-The plan's Step 4 asked for a running session to be checked after a switch. A session needs the engine signed in, a throwaway config directory is not, and Hanger does not read credential files. So no observation was made, and no engine gets an "applies to new sessions" line from this task. Task 13 can observe it on the real config with Karthik's go-ahead.
+Observed by the `list_changed` spike (plan `docs/plans/2026-11-28-slice6-spike-applies-plan.md`, Tasks 2 to 5): a stdlib MCP server that flips its tool list when a file is touched and logs methods only. Each cell cites the log in `docs/spikes/list-changed/runs/` and reads the session's own pid; a model's words were never the evidence. Hanger's write is `ops::set_enabled_for` run by the hand-run harness `src-tauri/tests/spike_switch_live.rs` with Hanger quit.
+
+| Engine | Version | Mode | Protocol (a) | Notify to list (b) | Added (c) | Removed (d) | Hanger off | Hanger on | `applies` | Log |
+|---|---|---|---|---|---|---|---|---|---|---|
+| claude-code | 2.1.332 | tool search on (default) | 2025-11-25 | yes, 6 ms (12:44:51.927) | next turn | **dropped**: no `tools/call` after 12:46:06; the model replied NO SUCH TOOL | `next_session` | `next_session` | `next_session` | `claude-code-2.1.332-search-on.jsonl` |
+| claude-code | 2.1.332 | tool search off (`claude --settings`) | 2025-11-25 | yes, 3 ms (13:10:34.284) | next turn | **dropped**: no `tools/call` after 13:11:47; client refused it | `next_session` | `next_session` | `next_session` | `claude-code-2.1.332-search-off.jsonl` |
+| codex | 0.172.0 | default | 2025-06-18 | notified, **no re-fetch** | `next_session` | **not dropped**: `tools/call spike_beta`, `offered: false`, pid 5203, 13:30:10.811 | `next_session` | `next_session` | `next_session` | `codex-0.172.0.jsonl` |
+| gemini | 0.71.1 (0.56.0 installed, self-updated on launch) | none | 2025-11-25 (connect only) | not measured | not measured | not measured | not measured | not measured | `None` | `gemini-0.71.1-connect-only.jsonl` |
+| antigravity | 1.5.18 | default | 2025-11-25 | yes, 2 ms (13:38:40.418) | next turn | **dropped**: no `tools/call` after 13:41:13; the model replied NO SUCH TOOL | next turn (the call is refused client-side: "not enabled for server") | next turn (`tools/call spike_alpha`, `offered: true`, 13:46:43, same session) | `next_turn` | `antigravity-1.5.18.jsonl` |
+
+Notes on the cells.
+- **Claude Code, Hanger's write.** A `/mcp` reconnect did not apply "off": it respawned the server from the live session's cached definition (pids 69275 and 84184 still served `spike_alpha`), and in a session started before "on" the `/mcp` list never showed the re-added `spike`. A fresh session decides both. Tool search was verified off in the second run from its transcript: no `ToolSearch` use and no deferred-tool entry for `spike`. `~/.claude/settings.json` sets `ENABLE_TOOL_SEARCH=true`, which beat a launcher export, so the run passed `--settings`.
+- **Codex.** `list_changed` arrives and Codex does not re-fetch, so an added tool needs a new session and a removed one is still called. Codex documents no reload command. Its configured model was unsupported on the account, so runs used `-m gpt-6-luna`.
+- **Gemini CLI.** The launch self-updated the CLI and stopped at "No authentication method selected". Nothing was signed in, so no cell is measured. It gets no `applies` line.
+- **Antigravity.** It keeps a tool-schema file per server under `~/.gemini/antigravity-cli/mcp/<server>/`; the model reads them, and the file for a removed tool disappears.
+
+### The Q12 verdict
+
+**Met** (round 44 Q2, ruled by Karthik in round 51: Claude Code's default mode alone decides). Claude Code (default mode) passes (d), and so does Antigravity, an engine other than Claude Code, so Answer 12's bar for a gateway shim is satisfied. The counter-case is Codex: it called `spike_beta` after the server stopped offering it (`offered: false`), so the shim would still matter there. Gemini CLI is not measured, so it neither adds to nor weakens the verdict.
 
 ## What this changes in the plan
 
 1. **Gemini CLI is switched through its enablement file, not its command.** The plan's `GeminiCli` kind and `gemini_set` (Task 2, Task 6) assumed `gemini mcp disable` works. On 0.56.0 it fails and exits 0. The confirmed mechanism is a small JSON file that Hanger's safe-replace can write.
 2. **This file lives in `docs/plans/`, not `docs/evidence/`.** `docs/evidence/` is in `.gitignore` (`documentation.md`), and the `SWITCHES` table's evidence has to be something a reader can open.
-3. **"Applies to new sessions" has no evidence yet** (above).
+3. **"When a change applies" now has evidence** (above): `claude-code` and `codex` apply Hanger's write at the next session, `antigravity` at the next turn, and `gemini` is not measured.
 
 ## Found on the way, outside this slice
 
