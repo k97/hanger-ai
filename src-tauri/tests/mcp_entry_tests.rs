@@ -338,7 +338,9 @@ fn from_entry_reads_json_headers() {
     assert!(got.headers.contains(&HeaderRef { name: "authorization".into(), var: "T".into(), scheme: HeaderScheme::Bearer }));
     assert!(got.headers.contains(&HeaderRef { name: "X-Key".into(), var: "K".into(), scheme: HeaderScheme::Raw }));
     let lits = literals_of(&e, Dialect::McpServers).unwrap();
-    assert_eq!(lits.headers.len(), 2); // X-Other (Bearer off Authorization) and X-Lit
+    let mut names: Vec<&str> = lits.headers.iter().map(|(n, _)| n.as_str()).collect();
+    names.sort();
+    assert_eq!(names, vec!["X-Lit", "X-Other"]); // Bearer off Authorization, and a plain literal
 }
 
 #[test]
@@ -389,4 +391,46 @@ fn other_dialects_and_empty_entries_are_refused() {
     assert_eq!(from_entry(&e, Dialect::VsCodeServers).unwrap_err(), EntryError::UnsupportedHost);
     assert_eq!(literals_of(&e, Dialect::ZedContextServers).unwrap_err(), EntryError::UnsupportedHost);
     assert_eq!(from_entry(&json!({"env":{}}), Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch);
+}
+
+#[test]
+fn near_miss_references_are_literals() {
+    let e = json!({"command":"x","env":{"A":"token ${V}","B":"${V:-x}"},"headers":{}});
+    assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
+    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().env.len(), 2);
+    let e = json!({"url":"https://x.example/mcp","headers":{"Authorization":"token ${V}"}});
+    assert!(from_entry(&e, Dialect::McpServers).unwrap().headers.is_empty());
+    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().headers.len(), 1);
+}
+
+#[test]
+fn a_codex_http_headers_literal_is_held_back() {
+    let e = json!({"url":"https://x.example/mcp","http_headers":{"X-Region":"eu"}});
+    assert!(from_entry(&e, Dialect::CodexToml).unwrap().headers.is_empty());
+    assert_eq!(literals_of(&e, Dialect::CodexToml).unwrap().headers, vec![("X-Region".to_string(), "eu".to_string())]);
+}
+
+#[test]
+fn a_value_hanger_cannot_read_whole_is_refused() {
+    for e in [
+        json!({"command":"x","args":["--port", 8080]}),
+        json!({"command":"x","args":"nope"}),
+        json!({"command":5}),
+        json!({"url":5}),
+        json!({"command":"x","env":{"A":null}}),
+        json!({"command":"x","env":{"A":["b"]}}),
+        json!({"url":"not a url"}),
+        json!({"url":"http://["}),
+    ] {
+        assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch, "{e}");
+    }
+}
+
+#[test]
+fn a_number_or_bool_env_value_is_a_literal_as_json_text() {
+    let e = json!({"command":"x","env":{"PORT":8080,"DEBUG":true}});
+    assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
+    let mut got = literals_of(&e, Dialect::McpServers).unwrap().env;
+    got.sort(); // serde_json's map is key-ordered here, not source-ordered
+    assert_eq!(got, vec![("DEBUG".to_string(), "true".to_string()), ("PORT".to_string(), "8080".to_string())]);
 }

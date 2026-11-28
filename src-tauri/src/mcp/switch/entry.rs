@@ -63,7 +63,7 @@ pub enum EntryError {
     SecretInEntry,
     UrlHasCredentials,
     UnsupportedHost,
-    /// Env on a URL server, or headers on a command server: nothing to hand them to.
+    /// The entry's shape is not one Hanger can copy (env on a URL server, headers on a command server, a value it cannot read whole).
     LaunchMismatch,
 }
 
@@ -198,25 +198,46 @@ fn reference(v: &str) -> Option<&str> {
     var_is_valid(name).then_some(name)
 }
 
-fn strings(v: Option<&Value>) -> impl Iterator<Item = (&str, &str)> {
+/// A table's values as text. A number or bool is carried as its JSON text;
+/// null, an array or an object is not a value Hanger can copy.
+fn pairs(v: Option<&Value>) -> Result<Vec<(String, String)>, EntryError> {
     v.and_then(Value::as_object)
         .into_iter()
         .flatten()
-        .filter_map(|(k, v)| v.as_str().map(|s| (k.as_str(), s)))
+        .map(|(k, v)| match v {
+            Value::String(s) => Ok((k.clone(), s.clone())),
+            Value::Number(_) | Value::Bool(_) => Ok((k.clone(), v.to_string())),
+            _ => Err(EntryError::LaunchMismatch),
+        })
+        .collect()
+}
+
+fn opt_str<'a>(entry: &'a Value, key: &str) -> Result<Option<&'a str>, EntryError> {
+    match entry.get(key) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(_) => Err(EntryError::LaunchMismatch),
+    }
 }
 
 /// Refuse what must never be copied: URL credentials, then any secret the
 /// launch's arguments or URL carry. Returns the launch.
 fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
-    let args: Vec<String> =
-        entry.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
-    let command = entry.get("command").and_then(Value::as_str);
-    let url = entry.get("url").and_then(Value::as_str);
+    let args: Vec<String> = match entry.get("args") {
+        None => vec![],
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|a| a.as_str().map(String::from).ok_or(EntryError::LaunchMismatch))
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(EntryError::LaunchMismatch),
+    };
+    let command = opt_str(entry, "command")?;
+    let url = opt_str(entry, "url")?;
     if let Some(u) = url {
-        if let Ok(parsed) = reqwest::Url::parse(u) {
-            if !parsed.username().is_empty() || parsed.password().is_some() {
-                return Err(EntryError::UrlHasCredentials);
-            }
+        // Neither the userinfo nor the query check can read a URL that does not parse.
+        let parsed = reqwest::Url::parse(u).map_err(|_| EntryError::LaunchMismatch)?;
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(EntryError::UrlHasCredentials);
         }
     }
     let pairs = crate::mcp::findings::launch_pairs(&args, url);
@@ -253,27 +274,27 @@ fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), Entry
         if let Some(b) = entry.get("bearer_token_env_var").and_then(Value::as_str) {
             headers.push(HeaderRef { name: "Authorization".into(), var: b.into(), scheme: HeaderScheme::Bearer });
         }
-        for (n, v) in strings(entry.get("env_http_headers")) {
-            headers.push(HeaderRef { name: n.into(), var: v.into(), scheme: HeaderScheme::Raw });
+        for (n, v) in pairs(entry.get("env_http_headers"))? {
+            headers.push(HeaderRef { name: n, var: v, scheme: HeaderScheme::Raw });
         }
         // Codex does not expand references in `env` or `http_headers`.
-        lits.env.extend(strings(entry.get("env")).map(|(k, v)| (k.into(), v.into())));
-        lits.headers.extend(strings(entry.get("http_headers")).map(|(k, v)| (k.into(), v.into())));
+        lits.env.extend(pairs(entry.get("env"))?);
+        lits.headers.extend(pairs(entry.get("http_headers"))?);
     } else {
-        for (k, v) in strings(entry.get("env")) {
-            match reference(v) {
-                Some(var) => env.push(EnvRef { key: k.into(), var: var.into() }),
-                None => lits.env.push((k.into(), v.into())),
+        for (k, v) in pairs(entry.get("env"))? {
+            match reference(&v) {
+                Some(var) => env.push(EnvRef { key: k, var: var.into() }),
+                None => lits.env.push((k, v)),
             }
         }
-        for (n, v) in strings(entry.get("headers")) {
+        for (n, v) in pairs(entry.get("headers"))? {
             let bearer = n.eq_ignore_ascii_case("authorization")
                 && v.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("bearer "))
                 && reference(v[7..].trim()).is_some();
-            let parsed = if bearer { reference(v[7..].trim()).map(|r| (r, HeaderScheme::Bearer)) } else { reference(v).map(|r| (r, HeaderScheme::Raw)) };
+            let parsed = if bearer { reference(v[7..].trim()).map(|r| (r, HeaderScheme::Bearer)) } else { reference(&v).map(|r| (r, HeaderScheme::Raw)) };
             match parsed {
-                Some((var, scheme)) => headers.push(HeaderRef { name: n.into(), var: var.into(), scheme }),
-                None => lits.headers.push((n.into(), v.into())),
+                Some((var, scheme)) => headers.push(HeaderRef { name: n, var: var.into(), scheme }),
+                None => lits.headers.push((n, v)),
             }
         }
     }
