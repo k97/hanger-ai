@@ -823,6 +823,49 @@ fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
     mcp::switch::ops::add_targets(&detected)
 }
 
+/// Where an agent run happens: Hanger's places, the login shell and its PATH.
+async fn agent_config(app: &AppHandle) -> agent::run::RunConfig {
+    agent::run::RunConfig {
+        places: server_places(app),
+        app_exe: std::env::current_exe().unwrap_or_default(),
+        shell: engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref()),
+        path_env: engine_status::resolve::search_path().await,
+        timeout: agent::run::RUN_TIMEOUT,
+    }
+}
+
+/// Whether Hanger's agent can run: the engine the person picked, whether it is
+/// installed and new enough, where its key comes from, and whether a run is
+/// live. Never carries the key. Asks the login shell for the key, so it takes
+/// a moment.
+#[tauri::command]
+async fn get_agent_readiness(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::run::AgentReadiness, String> {
+    Ok(agent::run::readiness(&agent_config(&app).await, runs.inner()).await)
+}
+
+/// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
+#[tauri::command]
+async fn start_agent_run(
+    app: AppHandle,
+    runs: tauri::State<'_, agent::run::Runs>,
+    subject: agent::run::Subject,
+    question: String,
+    on_event: tauri::ipc::Channel<agent::claude::AgentEvent>,
+) -> Result<String, String> {
+    let prepared = agent::run::prepare(&agent_config(&app).await, runs.inner(), subject, &question).await?;
+    let run_id = prepared.run_id().to_string();
+    tauri::async_runtime::spawn(async move {
+        prepared.run(move |event| drop(on_event.send(event))).await;
+    });
+    Ok(run_id)
+}
+
+/// Stops the live run, if it is `run_id`. Proposals it filed stay in the queue.
+#[tauri::command]
+fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) -> Result<(), String> {
+    if runs.cancel(&run_id) { Ok(()) } else { Err("not_running".to_string()) }
+}
+
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
 /// the newest published version and settings health.
 ///
@@ -2636,6 +2679,7 @@ pub fn run() {
     builder
         .manage(ScanManager::default())
         .manage(McpLaunches::default())
+        .manage(agent::run::Runs::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2742,6 +2786,9 @@ pub fn run() {
             get_engine_contexts,
             get_mcp_add_targets,
             get_engine_status,
+            get_agent_readiness,
+            start_agent_run,
+            cancel_agent_run,
             set_mcp_server_enabled,
             undo_mcp_switch,
             search_mcp_registry,

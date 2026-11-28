@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::engine_status::run::run_capture;
 
@@ -13,7 +13,7 @@ const KEY_START: &str = "__HANGER_KEY_START__";
 const KEY_END: &str = "__HANGER_KEY_END__";
 const KEY_SCRIPT: &str = r#"printf '__HANGER_KEY_START__%s__HANGER_KEY_END__' "$ANTHROPIC_API_KEY""#;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeySource {
     Shell,

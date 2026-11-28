@@ -629,3 +629,65 @@ fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
         assert!(handler.contains(&format!("{name},")), "{name} is not registered");
     }
 }
+
+/// What the agent's three commands may put on the wire. The readiness reply
+/// has a fixed set of fields and `key` is a source, never a value; the events
+/// are a closed enum of ids, tool names and codes. `SpawnAuth` has no
+/// `Serialize`, and its `compile_fail` doctest keeps it that way. The text half
+/// reads `lib.rs`: the three wrappers format no error and send codes alone.
+#[test]
+fn agent_readiness_and_events_never_carry_a_key_or_helper() {
+    use tauri_app_lib::agent::claude::{AgentEvent, Outcome};
+    use tauri_app_lib::agent::key::KeySource;
+    use tauri_app_lib::agent::run::AgentReadiness;
+
+    let secret = "sk-ant-test-0000";
+    for key in [KeySource::Shell, KeySource::None] {
+        let reply = AgentReadiness {
+            engine_id: Some("claude-code".into()),
+            installed: true,
+            version: Some("2.1.332".into()),
+            version_ok: true,
+            key,
+            signed_in_with_subscription: false,
+            busy: false,
+        };
+        let wire = serde_json::to_value(&reply).unwrap();
+        let mut fields: Vec<&str> = wire.as_object().unwrap().keys().map(String::as_str).collect();
+        fields.sort();
+        assert_eq!(fields, ["busy", "engine_id", "installed", "key", "signed_in_with_subscription", "version", "version_ok"]);
+        assert!(["shell", "none"].contains(&wire["key"].as_str().unwrap()), "{wire}");
+        assert!(!wire.to_string().contains(secret));
+    }
+    let events = [
+        AgentEvent::Started { run_id: "r".into() },
+        AgentEvent::ToolCalled { tool: "reach".into() },
+        AgentEvent::ProposalFiled { proposal_id: "p".into() },
+        AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into() }, turns: Some(1), cost_usd_estimate: Some(0.01) },
+    ];
+    let shapes: Vec<Vec<String>> = events
+        .iter()
+        .map(|e| {
+            let wire = serde_json::to_value(e).unwrap();
+            let mut keys: Vec<String> = wire.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            keys
+        })
+        .collect();
+    assert_eq!(shapes[0], ["kind", "run_id"]);
+    assert_eq!(shapes[1], ["kind", "tool"]);
+    assert_eq!(shapes[2], ["kind", "proposal_id"]);
+    assert_eq!(shapes[3], ["cost_usd_estimate", "kind", "outcome", "turns"]);
+
+    let lib = include_str!("../src/lib.rs");
+    for name in ["get_agent_readiness", "start_agent_run", "cancel_agent_run"] {
+        let start = ["async fn ", "fn "].iter().find_map(|k| lib.find(&format!("{k}{name}("))).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
+        let rest = &lib[start..];
+        let body: String = rest[..rest.find("\n}\n").expect("no end")].lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        assert!(!body.contains("format!") && !body.contains("e.to_string()"), "{name} formats an error: {body}");
+        for (at, _) in body.match_indices("to_string()") {
+            assert!(body[..at].ends_with("\"not_running\".") || body[..at].ends_with(".run_id()."), "{name} turns something other than a code into text: {body}");
+        }
+        assert!(lib[lib.find("generate_handler!").unwrap()..].contains(&format!("{name},")), "{name} is not registered");
+    }
+}

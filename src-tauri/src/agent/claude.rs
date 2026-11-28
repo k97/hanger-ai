@@ -5,7 +5,7 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::key::SpawnAuth;
 use crate::mcp_server::agent::AGENT_TOOLS;
@@ -54,7 +54,7 @@ pub fn claude_argv(mcp_config: &Path, _auth: &SpawnAuth) -> Vec<String> {
     .collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
     Answered,
