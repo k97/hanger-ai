@@ -176,6 +176,7 @@ export function SearchPalettePanel({
     : null;
   const leadAction = leadHit ? undefined : shownActions.find((action) => action.lead);
   const actionsLead = leadHit !== null || leadAction !== undefined;
+  const leadHeading = leadAction ? leadAction.group ?? "Switch" : undefined;
   const answeredEmpty = hits !== null && hits.length === 0;
   const groups = GROUP_ORDER.map(({ kind, heading }) => ({
     kind,
@@ -261,7 +262,7 @@ export function SearchPalettePanel({
 
   // Actions under their headings, each heading where its first action is.
   const actionGroups = [...new Set(shownActions.map((action) => action.group ?? "Switch"))]
-    .sort((a, b) => Number(b === leadAction?.group) - Number(a === leadAction?.group))
+    .sort((a, b) => Number(b === leadHeading) - Number(a === leadHeading))
     .map((heading) => ({
     heading,
     rows: shownActions.filter((action) => (action.group ?? "Switch") === heading),

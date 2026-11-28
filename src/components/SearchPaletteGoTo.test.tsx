@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./SearchPalette";
 import { invoke } from "@tauri-apps/api/core";
+import { goToFinds } from "../utils/switchCopy";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -12,18 +13,13 @@ const hit = (name: string, i: number): SearchHit => ({
 // Many hits, the first of them starting with the query's letters.
 const manyHits = [hit("recent-work", 0), hit("recipe", 1), ...Array.from({ length: 20 }, (_, i) => hit(`skill-${i}`, i + 2))];
 
-/** Go-to actions as App builds them: found by a prefix of each word, never `exact`. */
+/** Go-to actions as App builds them, through App's own matcher; never `exact`. */
 const goTo = (onRecent: () => void, onPresets: () => void) => (query: string): PaletteAction[] => {
-  const q = query.toLowerCase();
-  const finds = (label: string) => {
-    const words = label.toLowerCase().split(" ");
-    return q !== "" && (label.toLowerCase().startsWith(q) || q.split(/\s+/).every((p) => words.some((w) => w.startsWith(p))));
-  };
   return [
     { id: "goto:recent", label: "Recent changes", onRun: onRecent },
     { id: "goto:presets", label: "Presets", onRun: onPresets },
   ]
-    .filter((a) => finds(a.label))
+    .filter((a) => goToFinds(query, a.label))
     .map((a) => ({ ...a, group: "Go to" }));
 };
 
@@ -73,5 +69,28 @@ describe("SearchPalette — an exact title match leads", () => {
     fireEvent.change(screen.getByLabelText("Search assets"), { target: { value: "load preset" } });
     await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(5));
     expect(screen.queryByRole("option", { name: "Presets" })).toBeNull();
+  });
+
+  it("App's matcher offers Recent changes for a prefix of each word, without leading", async () => {
+    render(<SearchPalette open scannedAt={new Date(0)} onClose={() => {}} onPick={() => {}} scanFreeActionsFor={goTo(vi.fn(), vi.fn())} />);
+    fireEvent.change(screen.getByLabelText("Search assets"), { target: { value: "rec chan" } });
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(5));
+    expect(screen.getByRole("option", { name: "Recent changes" })).toBeTruthy();
+  });
+
+  it("a group-less lead action is drawn first and is what Enter runs", async () => {
+    const onRun = vi.fn();
+    const onPick = vi.fn();
+    render(
+      <SearchPalette open scannedAt={new Date(0)} onClose={() => {}} onPick={onPick}
+        scanFreeActionsFor={() => [{ id: "other", label: "Bare other", group: "Go to", onRun: vi.fn() }, { id: "bare", label: "Bare action", onRun }]} />,
+    );
+    const input = screen.getByLabelText("Search assets");
+    fireEvent.change(input, { target: { value: " bare ACTION" } });
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(5));
+    expect(screen.getAllByRole("option")[0].textContent).toContain("Bare action");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onPick).not.toHaveBeenCalled();
   });
 });

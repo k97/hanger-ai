@@ -99,7 +99,7 @@ import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
 import type { EngineContext, KeptOff } from "./types/engineContext";
 import type { KeptSkills } from "./types/skillSwitch";
-import { PRESETS_HEADING, RECENT_CHANGES_HEADING, paletteActionLabel } from "./utils/switchCopy";
+import { PRESETS_HEADING, RECENT_CHANGES_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, proposalPlace, switchRequestFor, switchableNamed } from "./utils/switchTargets";
 import { useMcpProposals } from "./hooks/useMcpProposals";
 import ProposalPill from "./components/ProposalPill";
@@ -1238,18 +1238,12 @@ export default function App() {
     openSheet("presets");
   };
   const goToActions = (query: string): PaletteAction[] => {
-    const q = query.toLowerCase();
-    const finds = (heading: string) => {
-      const label = heading.toLowerCase();
-      const words = label.split(" ");
-      return q !== "" && (label.startsWith(q) || q.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))));
-    };
     const sheets = [
       { item: "recent" as const, label: RECENT_CHANGES_HEADING },
       { item: "presets" as const, label: PRESETS_HEADING },
     ];
     return sheets
-      .filter((sheet) => finds(sheet.label))
+      .filter((sheet) => goToFinds(query, sheet.label))
       .map((sheet) => ({
         id: `goto:${sheet.item}`,
         label: sheet.label,

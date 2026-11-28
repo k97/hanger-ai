@@ -489,6 +489,15 @@ export function recentChangeLine(c: RecentChange): string {
 // ---------------------------------------------------------------------------
 
 export const PRESETS_HEADING = "Presets";
+
+/** ⌘K's "Go to" rule: the query is a prefix of the heading, or every
+ *  whitespace-separated part of it begins one of the heading's words. */
+export const goToFinds = (query: string, heading: string): boolean => {
+  const q = query.toLowerCase();
+  const label = heading.toLowerCase();
+  const words = label.split(" ");
+  return q !== "" && (label.startsWith(q) || q.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))));
+};
 export const SAVE_PRESET = "Save preset…";
 export const LOAD_PRESET = "Load preset…";
 export const SAVE_AS_PRESET = "Save as preset";
