@@ -1205,10 +1205,14 @@ Agent", tenth telemetry screen name) whose panel is about "My machine"
 (`Subject::Machine`). The inspector gains an Agent tab beside Content and Details on
 `AssetDetail` and `McpServerDetail`: `Flyout` owns the tab (`"agent"` joins `"primary"`
 and `"details"`, so it persists across assets the way they do) and builds the subject,
-`Subject::Asset` with the asset's path, or an MCP server's first registration key.
+`Subject::Asset` with the asset's path, or an MCP server's first annotated registration
+key. The tab is drawn only where the backend has an annotation for that key
+(`agentAnnotated`, from `get_asset_annotations`; `scope_for` refuses an asset with none, and
+annotations cover only engine-global roots), so a project asset has no Agent tab.
 `AgentTabPanel` mounts the panel on the first visit and keeps it, hidden, so a live run
 is not cancelled by a glance at Details and readiness is not asked again. ⌘K offers
-"Ask about {name}" (caption "Opens the Agent tab") for the top hit and "Ask about my
+"Ask about {name}" (caption "Opens the Agent tab") for the top hit when that hit is
+annotated, and "Ask about my
 machine" (found by the Go to rule, before any scan). An engine has no inspector, so
 there is no engine Agent tab yet. Pinned by `FlyoutAgentTab.test.tsx`,
 `SearchPaletteAsk.test.tsx` and `agent_rail_route.test.tsx`.

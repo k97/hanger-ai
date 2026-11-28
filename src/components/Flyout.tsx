@@ -68,6 +68,10 @@ interface FlyoutProps {
   /** What the Agent tab needs from App (resolvers, the approval surface's
    *  proposals); absent draws no Agent tab. */
   agentHost?: Omit<AgentPanelHost, "subjectName">;
+  /** Whether the backend has an annotation for a store key. A run about an
+   *  asset starts only from one, so the Agent tab is drawn only then; absent
+   *  draws it for every asset. */
+  agentAnnotated?: (assetId: string) => boolean;
   /** An "Ask about" from ⌘K is waiting: the inspector opens on the Agent tab,
    *  even when this component mounts with the ask. A request, not a counter, so
    *  a later remount finds nothing pending. */
@@ -281,6 +285,7 @@ function KeptServerDetail({
 
 export default function Flyout({
   agentHost,
+  agentAnnotated,
   agentAsk,
   onAgentAskHandled,
   selectedBubble,
@@ -798,9 +803,10 @@ export default function Flyout({
   /* The Agent tab's subject is a store key: an MCP server's is its first
      registration's key (`Tool.id`, the `config_path:name` the annotations use),
      any other asset's is its path. */
-  const agentAssetId = mcpView ? mcpView.registrations[0]?.key : targetAsset?.path;
+  const annotated = (id: string) => agentAnnotated?.(id) ?? true;
+  const agentAssetId = mcpView ? (mcpView.registrations.find((r) => annotated(r.key)) ?? mcpView.registrations[0])?.key : targetAsset?.path;
   const agent =
-    agentHost && targetAsset && agentAssetId ? (
+    agentHost && targetAsset && agentAssetId && annotated(agentAssetId) ? (
       <AgentPanel subject={{ kind: "asset", asset_id: agentAssetId }} subjectName={targetAsset.name} {...agentHost} />
     ) : undefined;
 

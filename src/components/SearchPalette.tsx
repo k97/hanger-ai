@@ -117,8 +117,8 @@ interface SearchPaletteProps {
    *  `actionsFor`'s. */
   scanFreeActionsFor?: (query: string) => PaletteAction[];
   /** An action for the top-ranked hit ("Ask about {name}"); none when there
-   *  are no hits. */
-  hitActionFor?: (hit: SearchHit) => PaletteAction;
+   *  are no hits, or when the callback returns null. */
+  hitActionFor?: (hit: SearchHit) => PaletteAction | null;
   /** Waiting proposals: the backend's `count`, and what Review does. While
    *  `count` is above 0 the Switch group ends with "Review waiting changes",
    *  for an empty query or one its words hold (Gate N). */
@@ -443,7 +443,7 @@ export default function SearchPalette({
   const actions = [
     ...(scannedAt !== null && actionsFor ? actionsFor(q) : []),
     ...(scannedAt !== null ? review : []),
-    ...(scannedAt !== null && hitActionFor && hits?.[0] ? [hitActionFor(hits[0])] : []),
+    ...(scannedAt !== null && hitActionFor && hits?.[0] ? [hitActionFor(hits[0])].filter((a) => a !== null) : []),
     ...scanFree,
   ];
 

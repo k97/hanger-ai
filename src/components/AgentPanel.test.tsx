@@ -395,6 +395,41 @@ describe("announcing", () => {
     expect(cancel.getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("after a finish, Ask is inert until the question changes", async () => {
+    await mount();
+    await runStarted();
+    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: null, cost_usd_estimate: null });
+    // The button that read Cancel now reads Ask, and a second click of a double-click lands on it.
+    const ask = screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
+    fireEvent.click(ask);
+    await flush();
+    expect(invoke.mock.calls.filter(([c]) => c === "start_agent_run")).toHaveLength(1);
+    expect(ask.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "What reads this, again?" } });
+    expect((screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ["not_found", copy.NOT_FOUND_LINE],
+    ["unknown_engine", copy.UNKNOWN_ENGINE_LINE],
+    ["not_scanned_yet", copy.NOT_SCANNED_LINE],
+    ["store_unreadable", copy.STORE_UNREADABLE_LINE],
+    ["not_saved", copy.NOT_SAVED_LINE],
+    ["no_executable", copy.NO_EXECUTABLE_LINE],
+  ])("a refused start with %s says what is true, not that it didn't finish", async (code, line) => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_agent_readiness") return READY;
+      if (cmd === "start_agent_run") throw code;
+      return null;
+    });
+    await mount();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Q" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await flush();
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.queryByText(copy.FAILED_LINE)).toBeNull();
+  });
+
   it("shows a line when the engine choice could not be saved", async () => {
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "get_agent_readiness") return { engine_id: null, ...UNREACHED };

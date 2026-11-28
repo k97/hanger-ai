@@ -60,6 +60,14 @@ export const CANCELLED_LINE = "Cancelled. Anything it filed stays waiting until 
 export const TIMED_OUT_LINE = `Stopped after ${RUN_TIMEOUT_MINUTES} minutes.`;
 export const FAILED_LINE = "Didn't finish.";
 
+/** New. A start the backend refused before any run began; each says what is true of that refusal. */
+export const NOT_FOUND_LINE = "Hanger has no scan record for that, so it can't be asked about.";
+export const UNKNOWN_ENGINE_LINE = "Hanger doesn't know that engine.";
+export const NOT_SCANNED_LINE = "Hanger hasn't finished a scan yet. Ask again once it has.";
+export const STORE_UNREADABLE_LINE = "Hanger couldn't read its own scan results.";
+export const NOT_SAVED_LINE = "Hanger couldn't write the files a run needs, so nothing started.";
+export const NO_EXECUTABLE_LINE = "Hanger couldn't find its own program, which the agent needs to read your engines.";
+
 export function failedLine(code: string, engine: string): string {
   switch (code) {
     case "unexpected_tool":

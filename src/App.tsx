@@ -1744,6 +1744,10 @@ export default function App() {
 
   /** A palette hit: go where it lives, then open it, exactly as a row
    *  click would. A tool hit opens its server; the detail lists the tools. */
+  /** A run about an asset needs the backend's annotation for it (agent/run.rs `scope_for`), so
+   *  the Agent tab and the palette's "Ask about" are offered only where one exists. */
+  const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === assetId) ?? false;
+
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
     const target = landAsPick(hit.place);
@@ -2871,6 +2875,7 @@ export default function App() {
                 screen={selectedSidebarItem}
                 landingNonce={landingNonce}
                 agentHost={agentHost}
+                agentAnnotated={hasAnnotation}
                 agentAsk={pendingAgentAsk}
                 onAgentAskHandled={() => setPendingAgentAsk(false)}
                 /* The MCP server panel's switches go through the one switch
@@ -2925,10 +2930,12 @@ export default function App() {
         actionsFor={paletteActions}
         scanFreeActionsFor={goToActions}
         hitActionFor={(hit) =>
-          askAboutAction(hit, (h) => {
-            openSearchHit(h);
-            setPendingAgentAsk(true);
-          })
+          hasAnnotation(hit.id)
+            ? askAboutAction(hit, (h) => {
+                openSearchHit(h);
+                setPendingAgentAsk(true);
+              })
+            : null
         }
         reviewWaiting={{
           count: waitingCount,

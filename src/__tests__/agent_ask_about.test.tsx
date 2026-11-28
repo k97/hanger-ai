@@ -22,6 +22,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 const SKILL = "/Users/demo/.claude/skills/pdf-forms";
 let readiness = 0;
+let annotated = true;
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
     onmessage: (raw: unknown) => void = () => {};
@@ -34,7 +35,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (cmd === "get_linked_directories") return [];
     if (cmd === "get_asset_counts") return { total: 0, byCategory: {}, engines: {} };
-    if (cmd === "get_asset_annotations") return [];
+    if (cmd === "get_asset_annotations") return annotated ? [{ asset_path: SKILL, mechanism: "linked", reach: [], beyond: null }] : [];
     if (cmd === "get_engine_contexts") return [];
     if (cmd === "start_scan") return "mock-scan-id";
     if (cmd === "get_agent_readiness") {
@@ -69,12 +70,20 @@ const open = async (start: string, inspector: string) => {
   fireEvent.click(await screen.findByText("Ask about pdf-forms"));
 };
 
+const search = async () => {
+  fireEvent.keyDown(window, { key: "k", metaKey: true });
+  fireEvent.change(await screen.findByLabelText("Search assets"), { target: { value: "pdf" } });
+  // The hit's name and its snippet both read "pdf-forms": the palette has drawn its answer.
+  await screen.findAllByText("pdf-forms");
+};
+
 const agentSelected = () => screen.getByRole("tab", { name: "Agent" }).getAttribute("aria-selected") === "true";
 
 describe("⌘K Ask about", () => {
   beforeEach(() => {
     cleanup();
     readiness = 0;
+    annotated = true;
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
   });
   afterEach(cleanup);
@@ -89,5 +98,27 @@ describe("⌘K Ask about", () => {
     await open("plugins", "true");
     await waitFor(() => expect(agentSelected()).toBe(true));
     await waitFor(() => expect(readiness).toBe(1));
+  });
+
+  it("offers no Ask about for a hit the backend has no annotation for", async () => {
+    annotated = false;
+    Object.assign(prefs, {
+      onboarding_complete: "true", consent_crash: "true", consent_usage: "true", sidebar_collapsed: "false",
+      sidebar_width: "240", selected_sidebar_item: "profile", inspector_open: "true",
+    });
+    render(<App />);
+    await waitFor(() => expect(listeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      await listeners["scan://complete"]({
+        payload: {
+          inventory: {
+            agents: [], tools: [], rules: [], subagents: [], project_scans: [],
+            skills: [{ id: "1", name: "pdf-forms", description: "", version: "1", path: SKILL, scope: { Global: { agent: "claude-code" } } }],
+          },
+        },
+      });
+    });
+    await search();
+    expect(screen.queryByText("Ask about pdf-forms")).toBeNull();
   });
 });

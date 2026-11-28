@@ -115,7 +115,17 @@ reads it at spawn and never stores it. No agent reads, copies, prints or files i
    answer, by dev pid, theme named.
 4. Per-kind counts after the last commit and the run, to `counts-after.txt`; every category
    must equal `counts-live-before.txt`.
-5. A fresh reviewer runs `stage-gate --dev` on phase B's own commits. Karthik alone closes
+5. **B1.3 (key hygiene, the whole run folder).** The run folder is the child's `HOME` and is
+   never pruned, so `claude` writes into it: `.claude.json`, `.claude/backups`,
+   `Library/Caches`, and beside them Hanger's own `record.json`, `scope.json`,
+   `mcp-config.json` and `filed`. Search the whole folder recursively for the key and for a
+   short suffix of it (the last 6 characters), without printing either: read the key into a
+   shell variable with no `echo`, hand the patterns over a pipe so neither is in grep's argv
+   (`grep -rIl -F -f <(printf '%s\n%s\n' "$KEY" "$SUFFIX") <runs>/<id>/`; `printf` is a
+   builtin), and record only the file names it lists (expected: none) and the exit code.
+   Run it again as `grep -rlaF -f ...` so binary files are searched too. Both patterns stay in variables and out of
+   the transcript.
+6. A fresh reviewer runs `stage-gate --dev` on phase B's own commits. Karthik alone closes
    the iteration.
 
 ### B2. Facts only a keyed run can settle (confirm or tighten; each is unmeasured today)
@@ -144,3 +154,8 @@ reads it at spawn and never stores it. No agent reads, copies, prints or files i
    `claude`'s environment for the run (up to 600 s), readable by his own user via `ps eww`;
    it is not in argv. `docs/evidence`'s final-review package
    (`final-review-key-in-memory.md` in the ledger folder) lists every in-process copy.
+9. **B2.9 (what the child wrote under its `HOME`).** The recursive search of B1.3 settles
+   whether `claude` copied the key or its suffix into any file of the run folder
+   (`.claude.json`, `.claude/backups`, `Library/Caches`). List the files the child created
+   there (names and sizes only). If any holds the key, the folder needs removing or a
+   prune at the end of a run (deferred today: run folders are never pruned).

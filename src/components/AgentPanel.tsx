@@ -53,6 +53,8 @@ export interface AgentPanelViewProps extends AgentPanelHost {
   pickFailed?: boolean;
   /** Cancel was clicked and the run has not finished yet. */
   cancelling?: boolean;
+  /** The last run asked this very question: Ask waits for a different one. */
+  askSpent?: boolean;
 }
 
 const fieldClass =
@@ -77,6 +79,18 @@ function startErrorLine(code: StartErrorCode): string | null {
       return copy.QUESTION_TOO_LONG_LINE;
     case "busy":
       return copy.AGENT_BUSY_LINE;
+    case "not_found":
+      return copy.NOT_FOUND_LINE;
+    case "unknown_engine":
+      return copy.UNKNOWN_ENGINE_LINE;
+    case "not_scanned_yet":
+      return copy.NOT_SCANNED_LINE;
+    case "store_unreadable":
+      return copy.STORE_UNREADABLE_LINE;
+    case "not_saved":
+      return copy.NOT_SAVED_LINE;
+    case "no_executable":
+      return copy.NO_EXECUTABLE_LINE;
     // The readiness line already says these, and the wired panel asks it again.
     case "no_engine":
     case "not_installed":
@@ -136,7 +150,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   // A failed ask beats a stale answer: `readiness` may still hold the last good one.
   const state = readiness ? readinessState(readiness) : null;
   const line = readinessFailed ? copy.READINESS_FAILED_LINE : (state?.line ?? null);
-  const ready = !readinessFailed && state !== null && state.ready;
+  const ready = !readinessFailed && state !== null && state.ready && props.askSpent !== true;
   const errLine = startError ? startErrorLine(startError) : null;
   const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
   const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
@@ -240,6 +254,16 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
 
   useEffect(() => setCancelling(false), [run.phase]);
 
+  // The Cancel button becomes Ask when the run ends, so the second click of a
+  // double-click on Cancel would start a billable run with the same question.
+  // Set while rendering, not in an effect, so there is no frame where it is live.
+  const [spent, setSpent] = useState<string | null>(null);
+  const [seenPhase, setSeenPhase] = useState(run.phase);
+  if (run.phase !== seenPhase) {
+    setSeenPhase(run.phase);
+    if (run.phase === "finished") setSpent(question);
+  }
+
   // The readiness line a refused start names is already on screen; asking again
   // makes it current.
   useEffect(() => {
@@ -268,6 +292,7 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
         void cancel();
       }}
       cancelling={cancelling}
+      askSpent={spent === question}
       pickFailed={pickFailed}
       onPick={pick}
       onCheckAgain={() => void refreshReadiness()}

@@ -47,7 +47,7 @@ const server = { name: "spades-audio", category: "Tools", path: "/Users/x/.claud
 
 const host = { resolveAsset: () => null, resolveEngine: () => null, pending: null, onDecide: () => {}, isBusy: () => false };
 
-const panel = (asset: unknown, ask = false, handled: () => void = () => {}) => (
+const panel = (asset: unknown, ask = false, handled: () => void = () => {}, annotated?: (id: string) => boolean) => (
   <Flyout
     onOpenConfig={() => {}}
     inventory={inventory}
@@ -57,6 +57,7 @@ const panel = (asset: unknown, ask = false, handled: () => void = () => {}) => (
     linkedProjects={[]}
     onRefresh={() => {}}
     agentHost={host}
+    agentAnnotated={annotated}
     agentAsk={ask}
     onAgentAskHandled={handled}
   />
@@ -80,6 +81,26 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+describe("Flyout — the Agent tab is drawn only where an ask can start", () => {
+  it("an asset with no annotation has no Agent tab, and one with an annotation has", async () => {
+    render(panel(skill, false, () => {}, () => false));
+    await screen.findByRole("tab", { name: "Details" });
+    expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
+    cleanup();
+    render(panel(skill, false, () => {}, (id) => id === SKILL));
+    expect(await screen.findByRole("tab", { name: "Agent" })).toBeTruthy();
+  });
+
+  it("an MCP server is asked about by its first annotated registration", async () => {
+    render(panel(server, false, () => {}, () => false));
+    await screen.findByRole("tab", { name: "Details" });
+    expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
+    cleanup();
+    render(panel(server, false, () => {}, (id) => id === KEY));
+    expect(await screen.findByRole("tab", { name: "Agent" })).toBeTruthy();
+  });
+});
 
 describe("Flyout — the Agent tab", () => {
   it("asks readiness only when the tab is opened, once, and not again as tabs are switched", async () => {
