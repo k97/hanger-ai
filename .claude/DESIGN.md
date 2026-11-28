@@ -654,9 +654,10 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
-`onSelectReview`, `onSelectRecent`, `onSelectDesign?`,
+`onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
+`onSelectDesign?`,
 `onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
@@ -1169,7 +1170,8 @@ Load opens `ProfilePreview` under the row, and the preview stays open when
 `loadProfile` resolves false (a planned change's key was busy, so nothing
 was sent). The sheet,
 `PresetsSheet` (the default export), is the `selectedSidebarItem` value
-`presets`, Recent changes' mechanism: no source list and no rail item, so
+`presets`, Recent changes' mechanism: no source list, and a rail button
+(`onSelectPresets`, `AdjustmentsHorizontalIcon`, below Recent changes), so
 `<main>` leads with both sheet corners (App's `noSourceList`), the crumb
 reads "My machine › Presets", and ⌘K's "Go to" group carries "Presets"
 (`goToActions`). It hands a load to `useMcpSwitch.loadProfile`, so the notice
