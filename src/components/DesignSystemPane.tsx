@@ -81,6 +81,8 @@ import { BRAND_IDS } from "../data/brands";
 import EmptyState from "./EmptyState";
 import EditorPicker from "./EditorPicker";
 import EditorSetting from "./EditorSetting";
+import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
+import type { EngineStatusReply } from "../types/engineStatus";
 import type { StateFilter } from "../utils/linkStateCounts";
 import { skillStateLabel, skillSwitchLabel } from "../utils/switchCopy";
 import {
@@ -1083,9 +1085,16 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             <LinkStateLegend counts={SAMPLE_COUNTS} active={stateFilter} onFilter={setStateFilter} />
           </Specimen>
 
-          <Specimen name="OverviewCard · an engine picked" file="OverviewCard.tsx" note="Global's overview, at T3's size: 280px, frosted, a --line border, docked at the list's top right when there is room or in the window bar's popover. Every engine as a 32px row, ranked by its tokens every session, Not measured last; the picked engine by kind on 24px meter rows, a 3px line-tone GelMeter with an end tick, only MCP measured in Phase 1; then Needs review and Rescan">
+          <Specimen name="OverviewCard · an engine picked" file="OverviewCard.tsx" note="Global's overview, at T3's size: 280px, frosted, a --line border, docked at the list's top right when there is room or in the window bar's popover. Every engine as a 32px row, ranked by its tokens every session, Not measured last; the picked engine by kind on 24px meter rows, a 3px line-tone GelMeter with an end tick, only MCP measured in Phase 1; then its Status line, closed, with the update mark on the engine that has one; then Needs review and Rescan">
             <div>
-              <OverviewCard {...overview} selectedEngineId={SAMPLE_OVERVIEW_ENGINES[2].engine_id} engineFigures={SAMPLE_ENGINE_STRIP} />
+              <OverviewCard
+                {...overview}
+                selectedEngineId={SAMPLE_OVERVIEW_ENGINES[1].engine_id}
+                engineFigures={SAMPLE_ENGINE_STRIP}
+                statuses={(engineStatusReply as EngineStatusReply).engines}
+                onRefreshStatus={() => {}}
+                onOpenSettings={() => {}}
+              />
             </div>
           </Specimen>
 

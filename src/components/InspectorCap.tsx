@@ -110,6 +110,8 @@ export const KIND_ICON: Record<IssueCategory, ComponentType<IconProps>> = {
   Tools: ServerIcon,
   Rules: DocumentTextIcon,
   Subagents: UserIcon,
+  // An engine findings row is the only caller; it has no asset cap of its own.
+  Engines: ServerIcon,
 };
 
 // Toolbar control voice, copied verbatim from `App.tsx:1148-1149` per the

@@ -29,6 +29,9 @@ export function backendEngineIds(): { id: string; from: string }[] {
   const ruleOwners = block(agentsSource, "pub const RULE_FILE_OWNERS", "];", "agents.rs RULE_FILE_OWNERS");
   for (const m of ruleOwners.matchAll(/\("[^"]+", "([^"]+)", "[^"]+"\)/g)) out.push({ id: m[1], from: "agents.rs RULE_FILE_OWNERS" });
 
+  const clis = block(read("src-tauri/src/engine_status/clis.rs"), "pub const ENGINE_CLIS", "];", "engine_status/clis.rs ENGINE_CLIS");
+  for (const m of clis.matchAll(/engine_id: "([^"]+)"/g)) out.push({ id: m[1], from: "engine_status/clis.rs ENGINE_CLIS" });
+
   return out;
 }
 
@@ -36,7 +39,7 @@ describe("brand coverage", () => {
   it("finds the registries it reads", () => {
     const ids = backendEngineIds();
     const distinct = new Set(ids.map((x) => x.id));
-    // 17 hosts + 12 agents + 14 canonical keys + 2 rule-file owners,
+    // 17 hosts + 12 agents + 14 canonical keys + 2 rule-file owners + 5 CLIs,
     // overlapping to 19 distinct.
     expect(distinct.size).toBeGreaterThanOrEqual(19);
     expect(distinct.has("windsurf")).toBe(true);
@@ -50,7 +53,7 @@ describe("brand coverage", () => {
     // get_engine_key's match arms yield 14 Some(...) results, and agents.rs
     // RULE_FILE_OWNERS has 2 tuples (the filename-attributed rules engines,
     // cursor and copilot — moved here from scanner.rs's old string-literal
-    // upsert_engine calls).
+    // upsert_engine calls), and engine_status/clis.rs ENGINE_CLIS has 5 rows.
     //
     // These must be raised whenever a table grows. A floor left at a third of
     // the real count is not a floor: it is four spare rows a reformat can
@@ -60,6 +63,7 @@ describe("brand coverage", () => {
       "agents.rs AGENT_CONFIGS": 12,
       "scanner.rs get_engine_key": 14,
       "agents.rs RULE_FILE_OWNERS": 2,
+      "engine_status/clis.rs ENGINE_CLIS": 5,
     };
     for (const [source, floor] of Object.entries(floors)) {
       const count = ids.filter((x) => x.from === source).length;
@@ -79,6 +83,13 @@ describe("brand coverage", () => {
     expect(ids.length).toBeGreaterThanOrEqual(0);
     const unknown = ids.filter((id) => !hosts.has(id));
     expect(unknown, `ENTRY_WRITES names hosts that are not in HOSTS: ${unknown.join(", ")}`).toEqual([]);
+  });
+
+  it("every ENGINE_CLIS engine_id is an AGENT_CONFIGS id", () => {
+    const ids = backendEngineIds();
+    const configs = new Set(ids.filter((x) => x.from === "agents.rs AGENT_CONFIGS").map((x) => x.id));
+    const stray = ids.filter((x) => x.from === "engine_status/clis.rs ENGINE_CLIS" && !configs.has(x.id)).map((x) => x.id);
+    expect(stray, `ENGINE_CLIS names engines that are not in AGENT_CONFIGS: ${stray.join(", ")}`).toEqual([]);
   });
 
   it("every engine or host id the backend can emit resolves to a brand mark", () => {

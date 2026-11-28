@@ -1,3 +1,5 @@
+> **Superseded 2026-11-28** by `docs/plans/2026-11-28-t19-engine-status-plan.md`, whose first section says which parts survive.
+
 # Engine Status (Phase A, Slice 1: the CLIs) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
