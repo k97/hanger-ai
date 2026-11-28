@@ -5,7 +5,7 @@ import OverviewCard, { type OverviewCardProps } from "./OverviewCard";
 import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
-import { engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import { appliesLine, engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
 import { compactTokens } from "../utils/overviewCopy";
 import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
@@ -650,5 +650,41 @@ describe("OverviewCard · Status", () => {
   it("draws no Status in All engines", () => {
     renderStatus(null as unknown as string, reply());
     expect(screen.queryByTestId("engine-status")).toBeNull();
+  });
+});
+
+/* The applies line (Task 10; item 4 of docs/plans/2026-11-28-card-layout-round.md):
+   one quiet line under the kinds rows, above Status. happy-dom lays nothing out,
+   so the position is pinned as DOM order and the ink as a class contract only. */
+describe("OverviewCard · applies line", () => {
+  const withApplies = (applies: string | null): EngineContext => ({ ...CODEX, applies });
+  const renderApplies = (applies: string | null) =>
+    renderStatus("codex", reply(), { engines: [CLAUDE_AI, withApplies(applies), CLAUDE_CODE] });
+
+  it("reads the next-session line after the kinds and before Status", () => {
+    renderApplies("next_session");
+    const line = screen.getByTestId("overview-applies");
+    expect(line.textContent).toBe(appliesLine("next_session", "Codex"));
+    expect(line.className).toContain("text-ink-2");
+    const kinds = screen.getByTestId("overview-kinds");
+    const status = screen.getByTestId("engine-status");
+    expect(kinds.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("reads the next-turn line", () => {
+    renderApplies("next_turn");
+    expect(screen.getByTestId("overview-applies").textContent).toBe(appliesLine("next_turn", "Codex"));
+  });
+
+  it("draws nothing for no code", () => {
+    renderApplies(null);
+    expect(screen.queryByTestId("overview-applies")).toBeNull();
+    for (const c of ["next_session", "next_turn"]) expect(screen.queryByText(appliesLine(c, "Codex")!)).toBeNull();
+  });
+
+  it("draws nothing for a code with no line", () => {
+    renderApplies("after_reload");
+    expect(screen.queryByTestId("overview-applies")).toBeNull();
   });
 });
