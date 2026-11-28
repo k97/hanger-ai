@@ -8,7 +8,7 @@ import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
 import type { SwitchReply } from "../types/engineContext";
 import type { ConfigFinding, EnvRef, HeaderRef, NewServer, UrlTransport } from "../types/newServer";
 import { SECRET_FIX, UNPINNED_FIX, secretProblem, unpinnedWarningLine } from "../utils/configFindingCopy";
-import { addFailureLine, failureLine } from "../utils/switchCopy";
+import { addFailureLine, failureLine, readOnlyLine } from "../utils/switchCopy";
 
 /** An engine the form may add to. The caller passes the first-cut engines only. */
 export interface AddEngine {
@@ -22,20 +22,31 @@ export interface AddEngine {
 /** The two commands the form calls. The default is IPC; a specimen passes stubs. */
 export interface AddServerApi {
   check: (server: NewServer) => Promise<ConfigFinding[]>;
-  add: (engineId: string, server: NewServer) => Promise<SwitchReply>;
+  /** `project`: the repository's path, when the server goes into its own file. */
+  add: (engineId: string, server: NewServer, project?: string) => Promise<SwitchReply>;
 }
 
 const liveApi: AddServerApi = {
   check: (server) => invoke<ConfigFinding[]>("check_mcp_server_entry", { server }),
-  add: (engineId, server) => invoke<SwitchReply>("add_mcp_server", { engineId, server }),
+  add: (engineId, server, project) =>
+    invoke<SwitchReply>("add_mcp_server", { engineId, server, ...(project !== undefined && { project }) }),
 };
+
+/** Where the form was opened from a repository's view: the "Save in" choice appears, and "This repository" uses these engines. */
+export interface AddRepository {
+  path: string;
+  /** The repository's own engines: `refused` from its contexts' `can_add_servers`. */
+  engines: AddEngine[];
+}
 
 export interface AddServerFormProps {
   engines: AddEngine[];
+  repository?: AddRepository;
   /** Fills the fields: a Registry entry or another engine's server. */
   initial?: NewServer;
   /** Called once the engine has the server; the caller owns the notice and its Undo. */
-  onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer) => void;
+  /** `project` is the repository path when it went into the repository's own file. */
+  onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer, project?: string) => void;
   onCancel: () => void;
   api?: AddServerApi;
   /** The submit button's label; a copy says "Copy". */
@@ -96,7 +107,8 @@ function build(
 }
 
 export default function AddServerForm({
-  engines,
+  engines: userEngines,
+  repository,
   initial,
   onAdded,
   onCancel,
@@ -119,7 +131,14 @@ export default function AddServerForm({
   const [headers, setHeaders] = useState<HeaderRow[]>(
     (initial?.headers ?? []).map((h) => ({ name: h.name, var: h.var, bearer: h.scheme === "bearer" })),
   );
+  const [scope, setScope] = useState<"user" | "repository">("user");
+  const inRepository = repository !== undefined && scope === "repository";
+  const engines = inRepository ? repository.engines : userEngines;
   const [engineId, setEngineId] = useState(engines.find((e) => !e.refused)?.id ?? "");
+  const chooseScope = (next: "user" | "repository") => {
+    setScope(next);
+    setEngineId((next === "repository" && repository ? repository.engines : userEngines).find((e) => !e.refused)?.id ?? "");
+  };
   const [findings, setFindings] = useState<ConfigFinding[]>([]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -153,10 +172,17 @@ export default function AddServerForm({
     setPending(true);
     setFailure(null);
     try {
-      const reply = await api.add(engine.id, server);
-      onAdded(reply, engine, server);
+      const project = inRepository ? repository.path : undefined;
+      const reply = await api.add(engine.id, server, project);
+      onAdded(reply, engine, server, project);
     } catch (e) {
-      setFailure(addFailureLine(typeof e === "string" ? e : "", { engine: engine.name, server: server.name }));
+      const code = typeof e === "string" ? e : "";
+      // At repository scope a refused file is the tracked-file line, not the generic read-only one.
+      setFailure(
+        inRepository && code === "read_only"
+          ? readOnlyLine("repo_file_tracked", { engine: engine.name, server: server.name })
+          : addFailureLine(code, { engine: engine.name, server: server.name }),
+      );
     } finally {
       setPending(false);
     }
@@ -175,6 +201,23 @@ export default function AddServerForm({
         if (canAdd) void submit();
       }}
     >
+      {repository && (
+        <fieldset className="flex flex-col gap-1.5 min-w-0">
+          <legend className={`${rowLabelClass} mb-1.5`}>Save in</legend>
+          {(
+            [
+              ["user", "Your user settings"],
+              ["repository", "This repository"],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2 text-ink-1 cursor-pointer">
+              <input type="radio" name="save-in" checked={scope === value} onChange={() => chooseScope(value)} />
+              <span className="text-base-app">{label}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
       <fieldset className="flex flex-col gap-1.5 min-w-0">
         <legend className={`${rowLabelClass} mb-1.5`}>Add to</legend>
         {engines.map((e) => (

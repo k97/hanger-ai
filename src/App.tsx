@@ -78,7 +78,7 @@ import type { LinkGraph } from "./utils/linkMapLayout";
 import SidebarScanModal from "./components/SidebarScanModal";
 import Flyout from "./components/Flyout";
 import AddServerPane from "./components/AddServerPane";
-import type { AddEngine } from "./components/AddServerForm";
+import type { AddEngine, AddRepository } from "./components/AddServerForm";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
 import { SelectionOriginContext, type SelectionOrigin } from "./components/selectionOrigin";
@@ -1145,7 +1145,7 @@ export default function App() {
   // column's place until a row is picked, the screen changes or it is
   // cancelled. The first-cut engines, in the order the form lists them
   // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
-  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string } } | null>(null);
+  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: AddRepository } | null>(null);
   const addEngines: AddEngine[] = ADD_ENGINE_IDS.flatMap((id) => {
     const ctx = engineContexts?.find((c) => c.engine_id === id);
     return ctx
@@ -1551,6 +1551,20 @@ export default function App() {
   /** Opens the inspector on the add form (a copy when `copyFrom` is given). */
   const openAddPane = (copyFrom?: { key: string; name: string }) => {
     setAddPane({ copyFrom });
+    revealInspector();
+  };
+
+  /** From a repository's view: the same form, with "Save in". A repository's engine is refused unless its own context says Hanger can add there. */
+  const openAddPaneIn = (path: string, contexts: EngineContext[] | null) => {
+    const engines = addEngines.map((e) => ({
+      ...e,
+      refused: contexts?.find((c) => c.engine_id === e.id)?.can_add_servers ? undefined : "no_entry_write",
+    }));
+    setAddPane({ repository: { path, engines } });
+    revealInspector();
+  };
+
+  const revealInspector = () => {
     if (!inspectorOpen) {
       setInspectorOpen(true);
       invoke("set_preference", { key: "inspector_open", value: "true" }).catch(() => {});
@@ -2491,6 +2505,7 @@ export default function App() {
                  together; a tab change within one repository does not. */
               key={repoPaneRoot}
               repoPath={repoPaneRoot}
+              onAddServer={openAddPaneIn}
               selectedCategory={
                 selectedSidebarItem.includes(":")
                   ? (selectedSidebarItem.split(":")[1] as any)
@@ -2632,16 +2647,19 @@ export default function App() {
               <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 <AddServerPane
                   engines={addEngines}
+                  repository={addPane.repository}
                   copyFrom={addPane.copyFrom}
-                  onAdded={(reply, engine, server) => {
+                  onAdded={(reply, engine, server, project) => {
                     mcpSwitch.announceEntry({
                       kind: addPane.copyFrom ? "copied" : "added",
                       engineId: engine.id,
                       engineName: engine.name,
                       serverName: server.name,
                       reply,
+                      project,
                     });
-                    recordContext(reply.context);
+                    // A repository's context is not the machine's: the rescan rereads it.
+                    if (project === undefined) recordContext(reply.context);
                     setAddPane(null);
                   }}
                   onCancel={() => setAddPane(null)}

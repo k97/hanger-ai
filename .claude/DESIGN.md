@@ -1549,7 +1549,18 @@ head's or empty state's Add server button, or from a row's Copy to…, which
 reads the entry into the same form (button "Copy", a preview line naming the
 engine chosen) and drops the search. Picking a row or another screen closes it.
 A successful add or copy sets the switch notice with Undo
-(`useMcpSwitch.announceEntry`). Not yet seen in the running app: the 384px
+(`useMcpSwitch.announceEntry`; its Undo sends the repository too when the
+add went into one). Opened from a repository's view (`RepoPane`'s Add server
+button, in its MCP servers head and in its MCP servers category empty state,
+which hands App the repository path and its engine contexts) the form adds a
+**Save in** field above "Add to": radios "Your user settings" (the default,
+today's behaviour, no `project` sent) and "This repository". With the second,
+"Add to" lists the same engines refused unless that repository's context says
+`can_add_servers` (a `Project` row in `ENTRY_WRITES`; none yet, so all four
+read refused, Claude Code always), and submit sends `project`. A `read_only`
+refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save
+in. Gap against the naming line: the option is not switched off beforehand
+for a tracked file (no per-engine flag exists); only the refusal says so. Not yet seen in the running app: the 384px
 fit, the sheet corner and the refused engines' ink. The Design system page
 shows it as the `AddServerPane` specimen.
 

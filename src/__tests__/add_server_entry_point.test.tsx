@@ -52,8 +52,11 @@ vi.mock("@tauri-apps/api/core", () => ({
       if (args?.key) mockPreferences[args.key] = String(args.value);
       return null;
     }
-    if (cmd === "get_linked_directories") return [];
-    if (cmd === "get_asset_counts") return { total: 0, byCategory: {}, engines: {} };
+    if (cmd === "get_linked_directories") return ["/Users/demo/repo"];
+    if (cmd === "get_asset_counts")
+      return mockPreferences.selected_sidebar_item === "/Users/demo/repo"
+        ? { total_assets: 1, tool: { total: 1, global: 0, project: 1 }, engines: {} }
+        : { total: 0, byCategory: {}, engines: {} };
     if (cmd === "get_asset_annotations") return [];
     if (cmd === "get_kept_off_servers") return { servers: [], count: 0, only_kept_count: 0 };
     if (cmd === "get_engine_contexts") return IDS.map((id) => context(id, NAMES[id]));
@@ -73,6 +76,14 @@ const TOOL = {
   config_path: "/Users/demo/.codex/config.toml",
   scope: { Global: { agent: "codex" } },
   owning_agent: "codex",
+};
+
+const REPO_TOOL = {
+  ...TOOL,
+  id: "/Users/demo/repo/.mcp.json:alpha",
+  config_path: "/Users/demo/repo/.mcp.json",
+  scope: { Project: { agent: "Claude Code", root: "/Users/demo/repo" } },
+  owning_agent: "Claude Code",
 };
 
 beforeEach(() => {
@@ -113,6 +124,34 @@ describe("the Add server action", () => {
       expect(radio.disabled).toBe(true);
     }
     expect(within(pane).getAllByText(/^Hanger can't add or remove Engine . servers yet\./)).toHaveLength(4);
+    // On Global there is no Save in: the server goes to the user's own settings.
+    expect(within(pane).queryByText("Save in")).toBeNull();
+  });
+
+  it("from a repository's view, the same form carries Save in and its own refusals", async () => {
+    mockPreferences.selected_sidebar_item = "/Users/demo/repo";
+    render(<App />);
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      await eventListeners["scan://complete"]({
+        payload: { inventory: { agents: [], skills: [], tools: [REPO_TOOL], rules: [], subagents: [], project_scans: [] } },
+      });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+
+    const pane = await waitFor(() => {
+      const el = document.querySelector("aside");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
+    expect((within(pane).getByRole("radio", { name: "Your user settings" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
+    // No Project row yet: every engine is refused at repository scope.
+    for (const id of IDS) {
+      expect((within(pane).getByRole("radio", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(true);
+    }
   });
 
   it("is on the empty MCP servers state too, so a machine with no servers can add one", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
+import AddServerForm, { type AddEngine, type AddRepository, type AddServerApi } from "./AddServerForm";
 import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
 import { captionClass } from "./typeRoles";
 import type { SwitchReply } from "../types/engineContext";
@@ -17,15 +17,17 @@ import { copyPreviewLine, failureLine } from "../utils/switchCopy";
  */
 export interface AddServerPaneProps {
   engines: AddEngine[];
+  /** Set when opened from a repository's view: the form offers "Save in". Not for a copy. */
+  repository?: AddRepository;
   /** Copy this declared server (a registration key) instead of adding by hand. */
   copyFrom?: { key: string; name: string };
-  onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer) => void;
+  onAdded: (reply: SwitchReply, engine: AddEngine, server: NewServer, project?: string) => void;
   onCancel: () => void;
   api?: AddServerApi;
   registryApi?: RegistryApi;
 }
 
-export default function AddServerPane({ engines, copyFrom, onAdded, onCancel, api, registryApi }: AddServerPaneProps) {
+export default function AddServerPane({ engines, repository, copyFrom, onAdded, onCancel, api, registryApi }: AddServerPaneProps) {
   // A Registry entry fills the form; a new fill remounts it so its fields start from the entry.
   const [filled, setFilled] = useState<{ server: NewServer; nonce: number } | null>(null);
   const [copied, setCopied] = useState<NewServer | null>(null);
@@ -76,6 +78,7 @@ export default function AddServerPane({ engines, copyFrom, onAdded, onCancel, ap
       <AddServerForm
         key={filled?.nonce ?? 0}
         engines={engines}
+        repository={repository}
         initial={filled?.server}
         onAdded={onAdded}
         onCancel={onCancel}

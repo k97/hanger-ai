@@ -10,6 +10,7 @@ import {
   InboxIcon,
   RotateCcwIcon,
   InformationCircleIcon,
+  PlusIcon,
 } from "./icons";
 import { open } from "@tauri-apps/plugin-dialog";
 import CategoryFilterCards, { CategoryType } from "./CategoryFilterCards";
@@ -81,6 +82,8 @@ interface RepoPaneProps {
   onRefresh: () => void;
   onSelectAsset: (asset: { id?: string; name: string; category: "Skills" | "Agents" | "Tools" | "Rules" | "Subagents"; path: string }) => void;
   onLinkFromProfile: (repoPath: string) => void;
+  /** Opens the Add server column on this repository, with its engine contexts (`null` until they are read). */
+  onAddServer?: (repoPath: string, contexts: EngineContext[] | null) => void;
   /** Every linked root, used to subtract candidates that are already linked. */
   linkedRepos?: string[];
   onPromoteCandidates?: (candidates: string[]) => void;
@@ -123,6 +126,7 @@ export default function RepoPane({
   onRefresh,
   onSelectAsset,
   onLinkFromProfile,
+  onAddServer,
   linkedRepos = [],
   onPromoteCandidates,
   issues = [],
@@ -165,6 +169,12 @@ export default function RepoPane({
     scannedAt?.getTime()
   );
   const hereSwitch = useMcpSwitch({ onChanged: onRefresh });
+  const addServerButton = onAddServer && (
+    <button type="button" className={miniBtnClass} onClick={() => onAddServer(repoPath, projectContexts)}>
+      <PlusIcon size={12} aria-hidden="true" />
+      Add server
+    </button>
+  );
   const sortField = propSortField ?? internalSortField;
   const sortDirection = propSortDirection ?? internalSortDirection;
 
@@ -882,6 +892,7 @@ export default function RepoPane({
                 : `No ${categoryNoun(selectedCategory)} in ${repoFolderName}`
             }
             sub={filterActive ? undefined : "The scan finished without finding any."}
+            action={selectedCategory === "Tools" && !filterActive ? addServerButton : undefined}
           />
         )
       ) : selectedCategory === null && isAllEmpty && filterActive ? (
@@ -963,6 +974,7 @@ export default function RepoPane({
                   label="MCP servers"
                   figure={toolsHeadFigure}
                   className="mt-2.5 first:mt-0"
+                  trailing={addServerButton}
                 />
                 <div className="flex flex-col gap-px">
                   {sortedTools.map((item, idx) =>

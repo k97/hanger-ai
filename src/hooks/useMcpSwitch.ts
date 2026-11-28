@@ -81,6 +81,8 @@ export interface EntryAnnouncement {
   engineName: string;
   serverName: string;
   reply: SwitchReply;
+  /** The repository the server went into, so its Undo asks the same one. */
+  project?: string;
 }
 
 /** A skill switch: `skill:<name>` off, or `kept-skill:<uuid>` back on
@@ -160,6 +162,8 @@ type LastSwitch =
       serverName: string;
       busyKey: string;
       removed: boolean;
+      /** Set for an add into a repository; its Undo sends it too. */
+      project?: string;
     }
   | {
       kind: "skill";
@@ -345,6 +349,7 @@ export function useMcpSwitch({
         serverName: a.serverName,
         busyKey: busyKeyOf(a.engineId, a.serverName),
         removed: false,
+        project: a.project,
       };
       show({
         kind: "done",
@@ -622,6 +627,7 @@ export function useMcpSwitch({
         const reply = await invoke<SwitchReply>("undo_mcp_switch", {
           engineId: current.receiptEngineId,
           receiptId: current.receiptId,
+          ...(last.project !== undefined && { project: last.project }),
         });
         // The Undo of an add or a copy removes the server; of a remove, puts it back. Nothing undoes the Undo.
         show({
@@ -633,7 +639,8 @@ export function useMcpSwitch({
           pending: false,
         });
         onChangedRef.current();
-        return reply.context;
+        // A repository's context must not replace the machine's in App's list; the rescan rereads it.
+        return last.project === undefined ? reply.context : null;
       } catch (err) {
         show({ kind: "failed", line: addFailureLine(codeOf(err), names) });
         return null;

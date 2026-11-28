@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import AddServerForm, { type AddEngine } from "./AddServerForm";
+import { readOnlyLine } from "../utils/switchCopy";
 
 const ENGINES: AddEngine[] = [
   { id: "claude-code", name: "Claude Code", engineKey: "claude_code" },
@@ -192,5 +193,60 @@ describe("AddServerForm", () => {
     const { onCancel } = renderForm();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalled();
+  });
+
+  describe("Save in", () => {
+    const REPO = {
+      path: "/work/repo",
+      engines: [
+        { id: "claude-code", name: "Claude Code", engineKey: "claude_code", refused: "no_entry_write" },
+        { id: "codex", name: "Codex", engineKey: "codex" },
+        { id: "gemini-cli", name: "Gemini CLI", engineKey: "gemini_cli", refused: "no_entry_write" },
+      ] as AddEngine[],
+    };
+    const fill = () => {
+      type("Name", "files");
+      type("Command", "npx");
+    };
+
+    it("is absent without a repository", () => {
+      renderForm();
+      expect(screen.queryByText("Save in")).toBeNull();
+    });
+
+    it("offers both options with Your user settings chosen, and sends no project", async () => {
+      renderForm({ repository: REPO });
+      expect(screen.getByRole("radio", { name: "Your user settings" })).toHaveProperty("checked", true);
+      expect(screen.getByRole("radio", { name: "This repository" })).toHaveProperty("checked", false);
+      fill();
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_mcp_server", expect.anything()));
+      expect(invokeMock.mock.calls.find((c) => c[0] === "add_mcp_server")![1]).not.toHaveProperty("project");
+    });
+
+    it("This repository uses the repository's engines and sends its path as project", async () => {
+      const { onAdded } = renderForm({ repository: REPO });
+      fireEvent.click(screen.getByRole("radio", { name: "This repository" }));
+      expect(screen.getByRole("radio", { name: "Claude Code" })).toHaveProperty("disabled", true);
+      expect(screen.getByRole("radio", { name: "Gemini CLI" })).toHaveProperty("disabled", true);
+      expect(screen.getByRole("radio", { name: "Codex" })).toHaveProperty("checked", true);
+      fill();
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(onAdded).toHaveBeenCalled());
+      expect(invokeMock.mock.calls.find((c) => c[0] === "add_mcp_server")![1]).toMatchObject({
+        engineId: "codex",
+        project: "/work/repo",
+      });
+      expect(onAdded.mock.calls[0][3]).toBe("/work/repo");
+    });
+
+    it("a read_only refusal at repository scope says git tracks the file", async () => {
+      addResult = "read_only";
+      renderForm({ repository: REPO });
+      fireEvent.click(screen.getByRole("radio", { name: "This repository" }));
+      fill();
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(await screen.findByText(readOnlyLine("repo_file_tracked", { engine: "Codex", server: "files" }))).toBeTruthy();
+    });
   });
 });
