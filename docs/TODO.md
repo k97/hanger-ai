@@ -1203,3 +1203,16 @@ remove, copy). Their approval cards reuse P1's generic frame. Each needs its
 own signed heading and line, through the naming round and `/humanizer`.
 
 **Done when:** each card has signed wording and a test asserting it.
+
+## T40 — Gemini CLI's user-scope add hasn't proven variable references
+
+P3's live runs (2026-11-28) proved `${VAR}` references at repository scope
+for Gemini CLI, in a trusted folder. Its user-scope row keeps
+`env_refs: false`, because that run was in an untrusted folder, where Gemini
+suppresses every server. A user-scope run from a trusted folder would likely
+prove it. Antigravity CLI's user-scope row is in the same state.
+
+**Done when:** a throwaway-home live run from a trusted folder shows the
+user-scope entry's reference expanded (the probe's `seen` file reads the
+variable's value), and the row's `env_refs` flips to true in the same commit
+as its test.
