@@ -97,8 +97,40 @@ async fn a_key_in_the_shell_is_shell_sourced_and_passed_as_the_env() {
     assert_eq!(auth.unwrap().env(), ("ANTHROPIC_API_KEY", "sk-ant-test-0000"));
 }
 
+/// Tests in this file share one process environment; whoever edits HOME or
+/// CLAUDE_CONFIG_DIR holds this for the whole test.
+static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct EnvRestore(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+impl EnvRestore {
+    fn set(vars: &[(&'static str, &Path)]) -> Self {
+        let saved = vars.iter().map(|(k, _)| (*k, std::env::var_os(k))).collect();
+        for (k, v) in vars {
+            // SAFETY: ENV_LOCK serialises every test that touches these.
+            unsafe { std::env::set_var(k, v) };
+        }
+        Self(saved)
+    }
+}
+
+impl Drop for EnvRestore {
+    fn drop(&mut self) {
+        for (k, v) in &self.0 {
+            // SAFETY: as in `set`.
+            unsafe {
+                match v {
+                    Some(v) => std::env::set_var(k, v),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn settings_are_never_read_for_a_key() {
+    let _lock = ENV_LOCK.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let claude = tmp.path().join(".claude");
     std::fs::create_dir_all(&claude).unwrap();
@@ -107,8 +139,56 @@ async fn settings_are_never_read_for_a_key() {
         r#"{"apiKeyHelper":"echo sk-ant-test-1111","env":{"ANTHROPIC_API_KEY":"sk-ant-test-2222"}}"#,
     )
     .unwrap();
+    let _env = EnvRestore::set(&[("HOME", tmp.path()), ("CLAUDE_CONFIG_DIR", &claude)]);
     let shell = script(tmp.path(), "fakeshell", "true");
     let (source, auth) = spawn_auth(&shell, QUICK).await;
     assert_eq!(source, KeySource::None);
     assert!(auth.is_none());
+}
+
+#[test]
+fn the_agent_module_never_names_a_settings_key_source() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        seen += 1;
+        for token in ["apiKeyHelper", "settings.json"] {
+            assert!(!text.contains(token), "src/agent mentions {token}");
+        }
+    }
+    assert!(seen >= 2, "the guard read {seen} files");
+}
+
+#[tokio::test]
+async fn the_real_script_reads_anthropic_api_key_from_the_shells_environment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shell = script(
+        tmp.path(),
+        "fakeshell",
+        "ANTHROPIC_API_KEY=sk-ant-test-0000\nexport ANTHROPIC_API_KEY\neval \"$4\"",
+    );
+    assert_eq!(key_from_shell(&shell, QUICK).await.as_deref(), Some("sk-ant-test-0000"));
+}
+
+#[tokio::test]
+async fn the_last_start_marker_wins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shell = script(
+        tmp.path(),
+        "fakeshell",
+        "printf '__HANGER_KEY_START__banner __HANGER_KEY_START__sk-ant-test-0000__HANGER_KEY_END__'",
+    );
+    assert_eq!(key_from_shell(&shell, QUICK).await.as_deref(), Some("sk-ant-test-0000"));
+}
+
+#[tokio::test]
+async fn output_after_the_end_marker_is_ignored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shell = script(
+        tmp.path(),
+        "fakeshell",
+        "printf '__HANGER_KEY_START__sk-ant-test-0000__HANGER_KEY_END__\\nlogout noise'",
+    );
+    assert_eq!(key_from_shell(&shell, QUICK).await.as_deref(), Some("sk-ant-test-0000"));
 }
