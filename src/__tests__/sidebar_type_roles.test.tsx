@@ -44,6 +44,8 @@ describe("sidebar group labels — what `type-roles.test.ts`'s line-anchored gua
     drifted: 2,
     duplicate: 4,
     parse: 8,
+    secret: 0,
+    unpinned: 0,
     signed_out: 0,
     settings_unreadable: 0,
     crossRepo: 0,

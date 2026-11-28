@@ -17,12 +17,51 @@
 //! argument, where any user of the machine can read it in the process table.
 //! An entry's `env` can hold a credential, so here it goes on stdin.
 //!
-//! **This module never writes `.claude.json`.** It reads that file, to find
-//! the entry and to see what a command did to it; only the `claude` CLI
-//! changes it here. User scope only: the root `mcpServers` map, never a
-//! project's. The one other write to that file is `ops`' per-project switch,
-//! which changes one key, `projects[<path>].disabledMcpServers`, through
-//! `apply::set_member`.
+//! Hanger writes `.claude.json` in two ways and no other. This module never
+//! writes it itself: it reads the file, to find the entry and to see what a
+//! command did to it, and only the `claude` CLI changes it here (user scope:
+//! the root `mcpServers` map, never a project's). The other way is `ops`'
+//! per-project switch, which changes one key,
+//! `projects[<path>].disabledMcpServers`, through `apply::set_member`.
+//!
+//! # Run from inside a Claude Code session
+//!
+//! Hanger is not a Claude Code session, but a Hanger started from one inherits
+//! `CLAUDE_CODE_CHILD_SESSION`, and `claude mcp add-json <name> -` then refuses
+//! to read stdin ("because its permission prompt would not show the server"),
+//! writing nothing. Hanger's form and approval card show the server before any
+//! add, so every `claude` this module runs gets that variable set empty
+//! (measured with claude 2.1.332, 2026-11-28: empty and `0` do not trigger the
+//! refusal). Only Hanger's own `claude` calls are changed; nothing else's
+//! environment is touched.
+//!
+//! # Add, remove and their receipts
+//!
+//! The same commands, run for the user rather than as a switch. Each write
+//! records an `apply::CommandReceipt` (`program: Claude`) holding the
+//! command that takes it back, written and synced before the command runs:
+//!
+//! | Call | Command | Receipt's reverse |
+//! |---|---|---|
+//! | `claude_add` | `mcp add-json <name> - --scope user`, entry on stdin, after the pre-flight | `mcp remove <name> --scope user` |
+//! | `claude_remove` | `mcp remove <name> --scope user`, after the pre-flight and a stash record | `mcp add-json <name> - --scope user`, `reverse_stdin_stash` naming the record |
+//! | `claude_reverse` | the receipt's reverse, through `claude_add` or `claude_remove` | its own receipt, whose reverse is the original write |
+//!
+//! A remove's entry is kept in `<stash>/claude-code/removed/<uuid>.json`
+//! (0600, in 0700 folders); the receipt holds the uuid and none of the entry.
+//! `claude_stashed` reads only the files directly in `claude-code/`, so a
+//! removed server is never listed as one kept off. `claude_add` refuses a
+//! declared name (`AlreadyThere`) and an entry the pre-flight shows
+//! `add-json` would change (`WouldNotComeBack`); `claude_remove` of an
+//! undeclared name is `NotFound`. As everywhere here, the file decides: when
+//! it does not show the write, the receipt (and a remove's stash record) is
+//! deleted again, so no Undo is offered for a change that did not happen, and
+//! the answer is `CliFailed`. When the file shows a different entry, they stay
+//! and the answer is `NotVerified`. A remove's stash record is deleted when
+//! its reverse has put the entry back and the file shows it; on any error it
+//! stays. The `removed/` folder's own entry is not fsynced (as
+//! `apply::record_command` says of receipts), so a power cut can lose a
+//! record's name while its contents were synced.
 //!
 //! # The kept entry is the only copy
 //!
@@ -66,13 +105,13 @@
 //! | After the trial, the scratch file's entry is | Result |
 //! |---|---|
 //! | there, equal to the entry Hanger read | the switch goes on to keep and remove |
-//! | anything else, and the command ran to an end | `WouldNotComeBack` |
-//! | anything else, and the command could not be started or was still running at the timeout | `CliFailed` |
+//! | anything else, and the command ran to an end with status 0 | `WouldNotComeBack` |
+//! | anything else, and the command exited non-zero, could not be started or was still running at the timeout | `CliFailed` |
 //!
 //! In the last two nothing is kept, the remove is not run, and the real
-//! `.claude.json` is not touched. A command that gave no answer is
-//! `CliFailed` and not `WouldNotComeBack` because it has shown nothing about
-//! the entry: the fault to report is the command's. The pre-flight costs one
+//! `.claude.json` is not touched. A command that failed or gave no
+//! answer is `CliFailed` and not `WouldNotComeBack` because it has shown
+//! nothing about the entry: the fault to report is the command's. The pre-flight costs one
 //! more run of the CLI for every switch-off, so an off can take two timeouts.
 //!
 //! # The file decides, never the command
@@ -183,8 +222,10 @@
 //!   old ones or removes them.
 //! - A kept file whose deletion fails after a successful on is reported as
 //!   `StashFailed`, and likewise stays listed.
-//! - The command's exit status is not used for anything, including to say
-//!   why a switch did not happen.
+//! - The command's exit status is used only by the pre-flight, to tell a
+//!   command that failed (`CliFailed`) from one that wrote something else
+//!   (`WouldNotComeBack`); it is never used to say why a switch did not
+//!   happen.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
@@ -199,6 +240,7 @@ use serde::Serialize;
 use crate::engine_status::run::run_capture;
 use crate::mcp::dialect::{self, strip_jsonc};
 use crate::mcp::registry::{Dialect, ScopeTier};
+use crate::mcp::switch::apply::{self, CommandReceipt, ReverseProgram};
 
 /// Why a switch did not happen, or could not be confirmed.
 ///
@@ -254,7 +296,14 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 /// The stash's subfolder for this engine: its `registry::HOSTS` id.
 const HOST_FOLDER: &str = "claude-code";
 /// How a pre-flight's scratch folder is named, before its uuid.
+/// Claude refuses `add-json` on stdin while this is non-empty; see "Run from
+/// inside a Claude Code session" in the module doc.
+const NOT_A_SESSION: (&str, &str) = ("CLAUDE_CODE_CHILD_SESSION", "");
+
 const SCRATCH_PREFIX: &str = ".preflight-";
+/// Under `HOST_FOLDER`: the entries `claude_remove` took out. A subfolder, so
+/// `claude_stashed`, which reads files directly in `HOST_FOLDER`, never lists them.
+const REMOVED_FOLDER: &str = "removed";
 const SCOPE: &str = "user";
 const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
@@ -263,6 +312,7 @@ const STASH_NOT_ABSOLUTE: &str = "the stash folder's path is not absolute";
 const STASH_NOT_UTF8: &str = "the stash folder's path is not valid UTF-8";
 const NO_STASH_FOLDER: &str = "the stash folder could not be made";
 const NO_SCRATCH_FOLDER: &str = "the scratch folder for the trial run could not be made";
+const NO_RECEIPT: &str = "the receipt could not be written, so nothing was changed";
 const NOT_KEPT: &str = "the server's entry could not be kept, so it was not removed";
 const NOT_DELETED: &str = "the server is declared again, and its kept copy could not be deleted";
 
@@ -332,7 +382,7 @@ pub async fn claude_off_within(
 
     let args = ["mcp", "remove", name, "--scope", SCOPE];
     // What the command reports is not used. The file is read instead.
-    let _ = run_capture(cli, &args, None, &[("PATH", path_env)], timeout).await;
+    let _ = run_capture(cli, &args, None, &[("PATH", path_env), NOT_A_SESSION], timeout).await;
 
     match read_entry(config, name) {
         Read::Absent => Ok(kept.listed()),
@@ -382,7 +432,7 @@ pub async fn claude_on_within(
 
     let args = add_json(&kept.name);
     let entry = kept.entry.text.as_bytes();
-    let _ = run_capture(cli, &args, Some(entry), &[("PATH", path_env)], timeout).await;
+    let _ = run_capture(cli, &args, Some(entry), &[("PATH", path_env), NOT_A_SESSION], timeout).await;
 
     match read_entry(config, &kept.name) {
         Read::Found(now) if now.value == kept.entry.value => {
@@ -393,6 +443,183 @@ pub async fn claude_on_within(
         }
         Read::Absent => Err(SwitchError::CliFailed),
         Read::Found(_) | Read::Unreadable => Err(SwitchError::NotVerified),
+    }
+}
+
+/// Add: `claude mcp add-json <name> - --scope user`, the entry on stdin, with
+/// a receipt whose reverse is the remove.
+///
+/// A name the file declares is `AlreadyThere` and nothing runs. The
+/// pre-flight shows the entry would be written back as given, else
+/// `WouldNotComeBack`, with the real file untouched and no receipt. The
+/// receipt is written and synced before the command. If the file then does
+/// not show the entry, the receipt is deleted again (a receipt for a write
+/// that never happened would make Undo remove nothing), and the answer is
+/// `CliFailed`; an entry that is there but different keeps the receipt.
+pub async fn claude_add(
+    config: &Path,
+    name: &str,
+    entry_json: &str,
+    stash: &Path,
+    receipts: &Path,
+    cli: &Path,
+    path_env: &str,
+) -> Result<CommandReceipt, SwitchError> {
+    if is_refused(name) {
+        return Err(SwitchError::NameRefused);
+    }
+    // A machine that has never run Claude Code has no file yet.
+    match read_entry(config, name) {
+        Read::Found(_) => return Err(SwitchError::AlreadyThere),
+        Read::Unreadable if config.exists() => return Err(SwitchError::NotVerified),
+        _ => {}
+    }
+    let text = strip_jsonc(entry_json);
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| SwitchError::WouldNotComeBack)?;
+    if !value.is_object() {
+        return Err(SwitchError::WouldNotComeBack);
+    }
+    let entry = Entry { text, value };
+    let folder = stash_folder(stash)?;
+    comes_back(&folder, name, &entry, cli, path_env, CLI_TIMEOUT).await?;
+
+    let receipt = command_receipt(
+        format!("{HOST_FOLDER} · add · {name}"),
+        ["mcp", "remove", name, "--scope", SCOPE],
+        None,
+    );
+    write_receipt(receipts, &receipt)?;
+
+    let _ = run_capture(cli, &add_json(name), Some(entry.text.as_bytes()), &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
+
+    match read_entry(config, name) {
+        Read::Found(now) if now.value == entry.value => Ok(receipt),
+        Read::Absent => {
+            drop_receipt(receipts, &receipt);
+            Err(SwitchError::CliFailed)
+        }
+        Read::Found(_) | Read::Unreadable => Err(SwitchError::NotVerified),
+    }
+}
+
+/// Remove: `claude mcp remove <name> --scope user`, with a receipt whose
+/// reverse is the `add-json` of the entry.
+///
+/// The entry goes to a stash record, `<stash>/claude-code/removed/<uuid>.json`,
+/// and the receipt names that record, never the entry. Both are synced before
+/// the command, after a pre-flight has shown the entry would come back. If
+/// the file still holds the entry afterwards, the record and the receipt are
+/// deleted again (the server is still declared, so there is nothing to undo).
+pub async fn claude_remove(
+    config: &Path,
+    name: &str,
+    stash: &Path,
+    receipts: &Path,
+    cli: &Path,
+    path_env: &str,
+) -> Result<CommandReceipt, SwitchError> {
+    if is_refused(name) {
+        return Err(SwitchError::NameRefused);
+    }
+    let entry = match read_entry(config, name) {
+        Read::Found(entry) if entry.value.is_object() => entry,
+        _ => return Err(SwitchError::NotFound),
+    };
+    let folder = stash_folder(stash)?;
+    comes_back(&folder, name, &entry, cli, path_env, CLI_TIMEOUT).await?;
+    let removed = folder.join(REMOVED_FOLDER);
+    DirBuilder::new()
+        .recursive(true)
+        .mode(PRIVATE_FOLDER)
+        .create(&removed)
+        .map_err(|error| SwitchError::StashFailed(note(NO_STASH_FOLDER, &error)))?;
+    let kept = Kept { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), at_ms: now_ms(), entry };
+    let record = keep(&removed, &kept)?;
+
+    let receipt = command_receipt(
+        format!("{HOST_FOLDER} · remove · {name}"),
+        ["mcp", "add-json", name, "-", "--scope", SCOPE],
+        Some(kept.id.clone()),
+    );
+    if let Err(error) = write_receipt(receipts, &receipt) {
+        let _ = fs::remove_file(&record);
+        return Err(error);
+    }
+
+    let _ = run_capture(cli, &["mcp", "remove", name, "--scope", SCOPE], None, &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
+
+    match read_entry(config, name) {
+        Read::Absent => Ok(receipt),
+        Read::Found(now) if now.value == kept.entry.value => {
+            let _ = fs::remove_file(&record);
+            drop_receipt(receipts, &receipt);
+            Err(SwitchError::CliFailed)
+        }
+        Read::Found(_) | Read::Unreadable => Err(SwitchError::NotVerified),
+    }
+}
+
+/// Run a Claude Code receipt's reverse and record the reverse's own receipt,
+/// whose reverse is the original write.
+///
+/// A receipt that is not `ReverseProgram::Claude`, whose args are neither
+/// `mcp remove <name> --scope user` nor `mcp add-json <name> - --scope user`
+/// with a stash id, or whose stash record is missing or names another
+/// server, is `NotFound` and nothing runs. The stash id is checked as a uuid
+/// before any file is opened. The stash record of a remove is deleted once
+/// `claude_add` has returned `Ok`, so replaying the receipt is `NotFound`; on
+/// any error, `NotVerified` included, it stays.
+pub async fn claude_reverse(
+    config: &Path,
+    receipt: &CommandReceipt,
+    stash: &Path,
+    receipts: &Path,
+    cli: &Path,
+    path_env: &str,
+) -> Result<CommandReceipt, SwitchError> {
+    if receipt.program != ReverseProgram::Claude {
+        return Err(SwitchError::NotFound);
+    }
+    let args: Vec<&str> = receipt.reverse_args.iter().map(String::as_str).collect();
+    match (args.as_slice(), &receipt.reverse_stdin_stash) {
+        (["mcp", "remove", name, "--scope", SCOPE], None) => {
+            claude_remove(config, name, stash, receipts, cli, path_env).await
+        }
+        (["mcp", "add-json", name, "-", "--scope", SCOPE], Some(id)) => {
+            let removed = stash.join(HOST_FOLDER).join(REMOVED_FOLDER);
+            let kept = load(&removed, id).ok_or(SwitchError::NotFound)?;
+            if kept.name != *name {
+                return Err(SwitchError::NotFound);
+            }
+            let again = claude_add(config, name, &kept.entry.text, stash, receipts, cli, path_env).await?;
+            // The file has shown the entry back; undoing this makes a new
+            // record, so the old one (and its credential) is not needed.
+            let _ = fs::remove_file(removed.join(file_name(id)));
+            Ok(again)
+        }
+        _ => Err(SwitchError::NotFound),
+    }
+}
+
+fn command_receipt<const N: usize>(what: String, reverse: [&str; N], stash_id: Option<String>) -> CommandReceipt {
+    CommandReceipt {
+        id: format!("cmd:{}", uuid::Uuid::new_v4()),
+        at_ms: now_ms(),
+        what,
+        program: ReverseProgram::Claude,
+        reverse_args: reverse.iter().map(|arg| arg.to_string()).collect(),
+        reverse_stdin_stash: stash_id,
+    }
+}
+
+fn write_receipt(receipts: &Path, receipt: &CommandReceipt) -> Result<(), SwitchError> {
+    apply::record_command(receipts, receipt).map_err(|_| SwitchError::StashFailed(NO_RECEIPT.to_string()))
+}
+
+/// Delete a receipt whose write did not happen. Its id is `cmd:<uuid>`, made here.
+fn drop_receipt(receipts: &Path, receipt: &CommandReceipt) {
+    if let Some(uuid) = receipt.id.strip_prefix("cmd:") {
+        let _ = fs::remove_file(receipts.join(format!("{uuid}.json")));
     }
 }
 
@@ -521,6 +748,15 @@ fn read_entry(config: &Path, name: &str) -> Read {
     }
 }
 
+/// The entry `.claude.json` declares for `name` at user scope, for a copy.
+/// Backend-only: it can hold a credential.
+pub(crate) fn user_entry(config: &Path, name: &str) -> Option<serde_json::Value> {
+    match read_entry(config, name) {
+        Read::Found(entry) => Some(entry.value),
+        _ => None,
+    }
+}
+
 /// The last property of that name: a key written twice is read as its last
 /// value by serde_json, which is how `dialect` reads this file.
 fn last_prop(object: &CstObject, name: &str) -> Option<CstObjectProp> {
@@ -534,7 +770,7 @@ fn last_prop(object: &CstObject, name: &str) -> Option<CstObjectProp> {
 /// A name that must not become an argument. One that starts with `-` would
 /// be read as an option.
 pub(crate) fn is_refused(name: &str) -> bool {
-    name.is_empty() || name.starts_with('-') || name.chars().any(char::is_control)
+    super::entry::name_is_refused(name)
 }
 
 fn file_name(id: &str) -> String {
@@ -596,13 +832,13 @@ async fn comes_back(
         return Err(SwitchError::StashFailed(STASH_NOT_UTF8.to_string()));
     };
 
-    let envs = [("PATH", path_env), ("CLAUDE_CONFIG_DIR", config_dir)];
+    let envs = [("PATH", path_env), ("CLAUDE_CONFIG_DIR", config_dir), NOT_A_SESSION];
     let ran = run_capture(cli, &add_json(name), Some(entry.text.as_bytes()), &envs, timeout).await;
 
     match read_entry(&scratch.0.join(".claude.json"), name) {
         Read::Found(back) if back.value == entry.value => Ok(()),
-        // No answer from the command says nothing about the entry.
-        _ if ran.is_none() => Err(SwitchError::CliFailed),
+        // A command that failed or gave no answer says nothing about the entry.
+        _ if !ran.is_some_and(|ran| ran.ok) => Err(SwitchError::CliFailed),
         _ => Err(SwitchError::WouldNotComeBack),
     }
 }

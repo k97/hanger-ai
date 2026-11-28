@@ -88,6 +88,13 @@ export interface EngineContext {
    * server it declares under that name.
    */
   switches_by_name: boolean;
+  /**
+   * Hanger can add, copy and remove this engine's servers: an
+   * `ENTRY_WRITES` row exists for it. Read it; compare no engine id.
+   */
+  can_add_servers: boolean;
+  /** Whether a Project row lets Hanger add to this engine's own file in a repository: engine-level, whatever the repository holds. */
+  can_add_servers_in_project: boolean;
   items: ContextItem[];
   /** Items that are on. `on_count + off_count` is the number of items. */
   on_count: number;
@@ -164,4 +171,38 @@ export type SwitchFailure =
   | "cli_failed"
   | "already_there"
   | "not_undoable"
-  | "name_refused";
+  | "name_refused"
+  | "no_entry_write"
+  | "refs_unconfirmed"
+  | "env_rename_unsupported"
+  | "url_unconfirmed"
+  | "url_transport_unsupported"
+  | "secret_in_entry"
+  | "source_has_values"
+  | "launch_mismatch"
+  | "url_has_credentials"
+  | "url_has_query"
+  | "needs_trust"
+  | "var_refused"
+  | "bearer_not_authorization";
+
+/** What `search_mcp_registry` and `get_mcp_registry_entry` reject with. */
+export type RegistryRefusalCode =
+  | "not_active"
+  | "not_exact_version"
+  | "unsupported_package_type"
+  | "not_stdio"
+  | "needs_runtime_argument"
+  | "nothing_to_run";
+export type RegistryErrorCode = "registry_unreachable" | "registry_bad_status" | "registry_unparseable";
+
+/** One engine the add form offers (`get_mcp_add_targets`): every first-cut engine Hanger detects, with or without a server. */
+export interface AddTarget {
+  engine_id: string;
+  engine_name: string;
+  engine_key: string;
+  /** An `ENTRY_WRITES` row writes this engine's entries at the machine. */
+  can_add: boolean;
+  /** A `Project` row lets an add go into a repository's own file. */
+  can_add_in_project: boolean;
+}

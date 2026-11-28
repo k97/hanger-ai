@@ -366,6 +366,7 @@ The error is one of these strings and nothing else. It carries no path, no text 
 | `cli_failed` | Claude Code's command did not make the change. |
 | `already_there` | A server of that name is declared again. Nothing was run. |
 | `name_refused` | The server's name cannot be handed to a command. |
+| `needs_trust` | A repository add or remove for Codex or Gemini CLI in a repository that engine does not trust: it would not read the file. Nothing was written. |
 | `not_undoable` | `undo_mcp_switch` only: the receipt is not one of this engine's, or what it records can no longer be taken back. |
 
 ### Request Example
@@ -623,6 +624,7 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 - `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
 - `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
 - `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) `{ "kind": "skill" }`, or `{ "kind": "profile", "profile": string, "change_count": number, "skipped_count": number }` (a preset load; both counts are the backend's, and `to` is `null`. Its `lines` change reads `"<engine> · <server> · on|off"`, one per switch, and an Undo of a load reads `"<engine> · <server> · put back"`)
+- `entry`: `"add" | "remove"`, absent unless the proposal is an add, a copy or a remove (a copy is an add); an Undo's card carries the verb of the ask it takes back
 - `change`: one of
 
 | `type` | Fields | Meaning |
@@ -672,7 +674,7 @@ Approves or declines one waiting proposal. An approval runs, in the app, the sam
 - `id`: `string`
 - `at_ms`: `number`
 - `asked_by`: `string | null` (an engine id, never the client's own text)
-- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id)
+- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id), `{ "verb": "add", "engine_id": string, "from_key": string }` (a copy of one server to an engine; `from_key` is shown with the home as `~`), `{ "verb": "remove", "engine_id": string, "key": string }` (`key` shown the same way), or `{ "verb": "add_from_registry", "engine_id": string, "registry_name": string, "version": string }` (an exact Registry version). These three have `to: null` in their preview; their receipts are `file:<id>` or, for Claude Code, `cmd:<id>`
 - `status`: `{ "state": "applied", "receipt_id": string | null, "stopped_at"?: string }` (`null`: it was already as asked, and nothing changed; `stopped_at` is a preset load's failed switch code, sent only when switches landed before it), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
 
 ### Failure Codes
@@ -1064,3 +1066,88 @@ Removes a marketplace at user scope with `claude plugin marketplace remove <name
 - **Arguments:**
   - `name`: `string`
 - **Response:** `PluginChange` or `string` (a `VendorFailure` code; `marketplace_in_use` when a plugin still depends on it)
+
+---
+
+## 49. search_mcp_registry
+
+Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. With `get_mcp_registry_entry`, the only network calls among the add, remove and copy commands. It sends the path `/v0.1/servers`, `search` (the query), `version=latest`, `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
+
+- **Command Name:** `search_mcp_registry`
+- **Arguments:**
+  - `query`: `string`
+  - `cursor`: `string | null` (a `next_cursor` from an earlier reply)
+- **Response:** `RegistrySearch` (`results: { registry_name, version, description, ... }[]`, `next_cursor: string | null`) or `string`. `Err` is `registry_unreachable`, `registry_bad_status` or `registry_unparseable`, and nothing else.
+
+Never carries a path, an error body from the Registry, or anything read from this machine.
+
+## 50. get_mcp_registry_entry
+
+Fetches one exact Registry version as a `NewServer` for the add form to fill from. Nothing is written. A network call: it sends the encoded name and version in the path and the User-Agent `Hanger`.
+
+- **Command Name:** `get_mcp_registry_entry`
+- **Arguments:**
+  - `registryName`: `string`
+  - `version`: `string`
+- **Response:** `NewServer` or `string`. `Err` is a refusal code (`not_active`, `not_exact_version`, `unsupported_package_type`, `not_stdio`, `needs_runtime_argument`, `nothing_to_run`) or an error code as for `search_mcp_registry`.
+
+Never carries a path or anything read from this machine.
+
+## 51. get_mcp_server_entry
+
+Fills the add form from a server declared on this machine, to copy it to another engine. Nothing is written.
+
+- **Command Name:** `get_mcp_server_entry`
+- **Arguments:**
+  - `fromKey`: `string` (a registration key from an engine's context)
+- **Response:** `{ server: NewServer, literal_keys: string[] }` or `string`. `Err` is a `SwitchFailure` code (`not_found`, `read_only`, `unparseable`, `secret_in_entry`, `url_has_credentials`, `url_has_query`, ...).
+
+`server` holds the launch (command and arguments, or URL and transport) and references to shell variables. `literal_keys` are the names, sorted, of the non-secret literal env and header values a copy carries; the reply never holds a value. The form passes the key back as `copyFrom` to `add_mcp_server`, which carries those values file to file.
+
+## 52. check_mcp_server_entry
+
+What a filled-in form would raise in Needs review, so the form can say so before anything is written.
+
+- **Command Name:** `check_mcp_server_entry`
+- **Arguments:**
+  - `server`: `NewServer`
+- **Response:** `ConfigFinding[]` (empty when there are none). It cannot fail.
+
+Findings name a pattern and a key, never the value found.
+
+## 53. add_mcp_server
+
+Declares a new server for one engine, in that engine's own config, and records an Undo.
+
+- **Command Name:** `add_mcp_server`
+- **Arguments:**
+  - `engineId`: `string`
+  - `server`: `NewServer`
+  - `copyFrom`: `string | null` (optional): the registration key of the server being copied (the key `get_mcp_server_entry` took). The backend merges that server's non-secret literal env and header values into the entry after it is rendered, so a person's copy equals `copy_for`'s; a literal the secret detector flags is `secret_in_entry`. No value is in the form or the reply.
+  - `project`: `string | null` (optional): a linked repository's path. The server goes in that repository's own Codex or Gemini CLI file, only when git does not track it; an unlinked path, or a store that cannot be read, is `not_found` (the only code `project` adds; no store text is ever sent), a tracked file `read_only`, a repository Codex or Gemini CLI does not trust `needs_trust`, Claude Code `no_entry_write`. Only Codex and Gemini CLI have a `Project` row in `ENTRY_WRITES`; a project add for Claude Code or Antigravity CLI answers `no_entry_write`.
+- **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `url_has_query`, `var_refused`, `bearer_not_authorization`, `needs_trust`, `name_refused`.
+
+Never carries a path, a value from a file, or text a command printed.
+
+## 54. remove_mcp_server
+
+Removes one declared server from one engine's config, keeping a backup so Undo can put it back.
+
+- **Command Name:** `remove_mcp_server`
+- **Arguments:**
+  - `engineId`: `string`
+  - `key`: `string` (as `set_mcp_server_enabled`'s)
+  - `project`: `string | null` (optional), as for `add_mcp_server`; the key is then one of that repository's context.
+- **Response:** `SwitchReply` or `string`. `Err` is a `SwitchFailure` code (`no_entry_write`, `not_found`, `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `needs_trust`, ...).
+
+Never carries a path or a value.
+
+## 55. get_mcp_add_targets
+
+The engines the add form offers under "Add to": every first-cut engine (Claude Code, Codex, Gemini CLI, Antigravity CLI) that Hanger detects on this machine, whether or not it declares a server yet. `get_engine_contexts` lists only engines that already have one, so a fresh machine could not add its first.
+
+- **Command Name:** `get_mcp_add_targets`
+- **Arguments:** none. It takes no `project`: both answers are per-engine row lookups, the same for a repository.
+- **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). It cannot fail.
+
+Reads folders and writes nothing.

@@ -1,0 +1,4 @@
+{"server":{"name":"io.github.example/weather","description":"Placeholder weather server.","version":"1.4.2","repository":{"url":"https://github.com/example/weather","source":"github"},
+"packages":[{"registryType":"npm","identifier":"@example/weather-mcp","version":"1.4.2","transport":{"type":"stdio"},
+"environmentVariables":[{"name":"WEATHER_API_KEY","description":"placeholder","isRequired":true,"isSecret":true},{"name":"WEATHER_UNITS","description":"placeholder","default":"metric"}]}]},
+"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active","publishedAt":"2026-01-01T00:00:00Z","isLatest":true}}}

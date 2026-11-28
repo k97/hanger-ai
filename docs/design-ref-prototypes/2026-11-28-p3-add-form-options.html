@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P3 add form options</title>
+<style>
+/* Tokens copied from src/styles/tokens.css: light :root lines 1-110 (--page..--state-*, --line, --ink-*, --fill,
+   --radius-*, --fs-*, --lh-*), dark .dark lines 180-290. --radius-control is tokens.css:171. */
+:root,[data-theme=light]{--page:#fff;--sidebar:rgba(252,252,252,.65);--sidebar-sel:#e6e6e6;--sidebar-ink:#3e4144;--plane:#f7f7f7;--plane-2:#efefef;--tint:#e8e8e8;--tint-ink:#000;--line:rgba(0,0,0,.09);--line-2:rgba(0,0,0,.20);--ink-1:#000;--ink-2:#4d4d4d;--ink-3:#636363;--fill:#1f1f1f;--on-fill:#fff;--state-success:#0f7a52;--state-warning:#8a5a00;--state-danger:#b3261e;--warning-bg:#f4efe4;--warning-border:#e3d5b8;--warning-text:#6f4a00;--error-bg:#f7ecea;--error-border:#e8cfcc;--error-text:#8f1d16;--overlay-shadow:0 0 3px rgba(0,0,0,.05),0 11px 34px rgba(0,0,0,.16);--scrim:rgba(0,0,0,.55);--radius-plane:16px;--radius-inner:12px;--radius-control:8px;--radius-pill:9999px;--font-flex:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;--font-mono:ui-monospace,"SF Mono",Menlo,monospace;--fs-micro:11px;--fs-small:12px;--fs-base:13px;--lh-body:20px;--lh-caption:16px;--lh-code:18px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--page:#141414;--sidebar:rgba(42,42,42,.92);--sidebar-sel:#4a4a4a;--sidebar-ink:#cfd1d3;--plane:#1c1c1c;--plane-2:#232323;--tint:#2c2c2c;--tint-ink:#fff;--line:rgba(255,255,255,.12);--line-2:rgba(255,255,255,.22);--ink-1:#fff;--ink-2:#b0b0b0;--ink-3:#8c8c8c;--fill:#ececec;--on-fill:#000;--state-success:#4ec08c;--state-warning:#d9a441;--state-danger:#e8635b;--warning-bg:#211a08;--warning-border:#4a3a12;--warning-text:#e8c37a;--error-bg:#250c0a;--error-border:#55201c;--error-text:#f0938d;--overlay-shadow:0 0 3px rgba(0,0,0,.4),0 11px 34px rgba(0,0,0,.55);--scrim:rgba(0,0,0,.8)}}
+[data-theme=dark]{--page:#141414;--sidebar:rgba(42,42,42,.92);--sidebar-sel:#4a4a4a;--sidebar-ink:#cfd1d3;--plane:#1c1c1c;--plane-2:#232323;--tint:#2c2c2c;--tint-ink:#fff;--line:rgba(255,255,255,.12);--line-2:rgba(255,255,255,.22);--ink-1:#fff;--ink-2:#b0b0b0;--ink-3:#8c8c8c;--fill:#ececec;--on-fill:#000;--state-success:#4ec08c;--state-warning:#d9a441;--state-danger:#e8635b;--warning-bg:#211a08;--warning-border:#4a3a12;--warning-text:#e8c37a;--error-bg:#250c0a;--error-border:#55201c;--error-text:#f0938d;--overlay-shadow:0 0 3px rgba(0,0,0,.4),0 11px 34px rgba(0,0,0,.55);--scrim:rgba(0,0,0,.8)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink-1);font:var(--fs-base)/var(--lh-body) var(--font-flex);-webkit-font-smoothing:antialiased}
+.doc{max-width:1100px;margin:0 auto;padding:24px 24px 60px}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:18px;margin:40px 0 2px}h3{font-size:13px;margin:22px 0 6px}
+p.n{color:var(--ink-2);max-width:100ch;margin:4px 0}
+.meta{color:var(--ink-3);font-size:var(--fs-small)}
+code,.mono{font-family:var(--font-mono);font-size:var(--fs-small)}
+button{font:inherit;color:inherit}
+#th{margin-left:10px;height:24px;padding:0 9px;border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--page);color:var(--ink-1);font:var(--fs-small) var(--font-flex);cursor:pointer}
+/* ---- window chrome: rail 56 | source list 216 | list (flex) | inspector 384 ---- */
+.win{width:1024px;height:700px;display:flex;background:var(--plane);border:1px solid var(--line-2);border-radius:var(--radius-plane);overflow:hidden;position:relative}
+.rail{width:56px;flex:none;background:var(--sidebar);display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:44px}
+.rail i{width:34px;height:34px;border-radius:10px;display:block;background:transparent}.rail i.on{background:var(--sidebar-sel)}
+.src{width:216px;flex:none;background:var(--sidebar);padding:44px 10px 0;color:var(--sidebar-ink)}
+.src div{height:28px;line-height:28px;padding:0 10px;border-radius:var(--radius-control)}.src .on{background:var(--sidebar-sel)}
+.col{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--sidebar)}
+.col .cap{height:36px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px}
+.col .sheet{flex:1;min-height:0;background:var(--page);border-top:1px solid var(--line);border-left:1px solid var(--line);border-top-left-radius:var(--radius-plane);overflow:hidden;position:relative}
+.col.trail .sheet{border-right:1px solid var(--line);border-top-right-radius:var(--radius-plane)}
+.main{flex:1}.insp{width:384px;flex:none}
+.region{background:var(--page);border:1px solid var(--line-2);border-radius:var(--radius-inner);overflow:hidden;position:relative}
+.rlabel{font-size:var(--fs-small);color:var(--ink-3);margin:0 0 4px}
+.frames{display:flex;flex-wrap:wrap;gap:26px 28px;align-items:flex-start;margin-top:10px}
+.frames>div>b{display:block;font-size:13px;margin-bottom:6px}
+/* ---- type roles (typeRoles.ts): head 13/500, label 13 ink-3, value 13 ink-1, caption 12 ink-3 ---- */
+.head{font-size:var(--fs-base);font-weight:500}.lab{color:var(--ink-3)}.cap2{font-size:var(--fs-small);line-height:var(--lh-caption);color:var(--ink-3)}
+/* ---- controls ---- */
+.btn{height:26px;padding:0 10px;border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--page);color:var(--ink-1);font-size:var(--fs-small);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.fill{background:var(--fill);color:var(--on-fill);border-color:transparent}
+.btn.tonal{background:var(--plane-2);border-color:transparent}
+.btn.off{opacity:.45}
+.ico{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.in{height:28px;border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--page);padding:0 9px;display:flex;align-items:center;color:var(--ink-1);width:100%}
+.in.ph{color:var(--ink-3)}.in.mono{font-family:var(--font-mono);font-size:var(--fs-small)}
+.seg{display:inline-flex;background:var(--plane-2);border-radius:var(--radius-pill);padding:2px}
+.seg span{padding:0 12px;height:24px;line-height:24px;border-radius:var(--radius-pill);font-size:var(--fs-small);color:var(--ink-2)}
+.seg span.on{background:var(--page);color:var(--ink-1);box-shadow:0 1px 2px rgba(0,0,0,.10)}
+.fld{display:flex;flex-direction:column;gap:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grp{border-top:1px solid var(--line);padding-top:12px;margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.form{padding:14px 16px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-base)}
+.form .foot{display:flex;gap:8px;justify-content:flex-end;padding-top:6px}
+.note{display:flex;gap:8px;font-size:var(--fs-small);line-height:var(--lh-caption);padding:8px 10px;border-radius:var(--radius-control);border:1px solid var(--warning-border);background:var(--warning-bg);color:var(--warning-text)}
+.note.err{border-color:var(--error-border);background:var(--error-bg);color:var(--error-text)}
+.note.plain{background:var(--plane);border-color:var(--line);color:var(--ink-2)}
+.chk{display:flex;align-items:center;gap:6px;font-size:var(--fs-small);color:var(--ink-2)}
+.chk b{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-2);display:inline-block;background:var(--fill);position:relative}
+.chk b.o{background:var(--page)}
+.radio{display:flex;align-items:center;gap:8px}.radio b{width:14px;height:14px;border-radius:99px;border:1px solid var(--line-2);display:inline-block}.radio b.on{border:4px solid var(--fill)}
+.radio.off{color:var(--ink-3)}
+/* ---- list rows ---- */
+.lrow{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 12px;border-bottom:1px solid var(--line)}
+.lrow .t{display:flex;flex-direction:column;min-width:0}.lrow .t span{font-size:var(--fs-small);color:var(--ink-3)}
+.lrow .r{margin-left:auto;display:flex;align-items:center;gap:6px}
+.lrow.sel{background:var(--tint)}
+.mk{width:16px;height:16px;border-radius:5px;background:var(--tint);display:inline-block;border:1px solid var(--line)}
+.ghd{padding:10px 12px 4px;color:var(--ink-3)}
+.menu{position:absolute;min-width:184px;padding:4px;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-inner);box-shadow:var(--overlay-shadow);z-index:3}
+.menu div{height:28px;line-height:28px;padding:0 10px;border-radius:var(--radius-control);display:flex;align-items:center;gap:8px}.menu .h{background:var(--plane-2)}
+.toast{position:absolute;left:12px;right:12px;bottom:12px;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-inner);box-shadow:var(--overlay-shadow);z-index:4}
+.toast .btn{margin-left:auto}
+.confirm{margin:0 12px 8px;padding:10px 12px;border:1px solid var(--line-2);border-radius:var(--radius-inner);background:var(--plane);display:flex;flex-direction:column;gap:8px}
+.confirm .b{display:flex;gap:8px}
+/* registry rows */
+.rr{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:3px}
+.rr .top{display:flex;align-items:center;gap:8px}.rr .top .btn{margin-left:auto}
+.rr .nm{font-family:var(--font-mono);font-size:var(--fs-small);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rr .ver{font-family:var(--font-mono);font-size:var(--fs-small);color:var(--ink-3)}
+.rr .desc{color:var(--ink-2)}
+.rr .tr{display:flex;gap:12px;align-items:center;font-size:var(--fs-small);color:var(--ink-3)}
+.rr .tr a{color:var(--ink-2);text-decoration:underline;text-underline-offset:2px;display:inline-flex;gap:4px;align-items:center}
+.rr .why{font-size:var(--fs-small);line-height:var(--lh-caption);color:var(--state-warning);display:flex;gap:6px}
+.dim{background:var(--scrim);position:absolute;inset:0;z-index:2}
+.sheetbox{position:absolute;z-index:3;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-plane);box-shadow:var(--overlay-shadow);overflow:hidden}
+.pane-split{display:flex}
+</style></head>
+<body><div class="doc">
+<h1>P3 add form: where it opens <button id="th">Theme: auto</button></h1>
+<p class="n">Gate G-L, Task 14. Static frames in real tokens; strings only from <code>docs/plans/2026-11-28-naming-round.md</code> (P3 section). The toggle cycles auto / light / dark. Every frame is drawn at its real width.</p>
+<p class="meta">Widths used: window 1024x700 (<code>src-tauri/tauri.conf.json</code> 18-19). Rail 56 (<code>IconRail.tsx:49</code>, <code>w-14</code>). Source list 216 (<code>App.tsx:353</code> default). Inspector 384 (<code>INSPECTOR_MIN_WIDTH</code>, <code>utils/inspectorLayout.ts</code>). List column = what is left: 1024-56-216-384 = 368 with the inspector open (below <code>MAIN_MIN_WIDTH</code> 520, so at the default window the list would scroll sideways; drawn as is), 752 with it closed. Cap 36px, sheet corners 16px (<code>sheetClass</code>, <code>App.tsx:1998</code>). "Recent changes" is not on this branch, so Option B's sheet is drawn from the sheet-corner and <code>--overlay-shadow</code> rules in DESIGN.md, not copied from it.</p>
+<p class="meta">Static page. The Hanger app was neither started nor stopped. No icons beyond a plus, chevron, ellipsis, search, external-link and warning, all 14px at stroke 1.7 (<code>strokeFor</code>: max(1.5, 24/14)).</p>
+
+<div id="out"></div>
+</div>
+<script>
+const I=(d)=>`<svg class="ico" viewBox="0 0 24 24">${d}</svg>`;
+const plus=I('<path d="M12 5v14M5 12h14"/>'),chev=I('<path d="M6 9l6 6 6-6"/>'),dots=I('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),ext=I('<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>'),warn=I('<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>'),x=I('<path d="M6 6l12 12M18 6L6 18"/>');
+const L={
+ noWrite:(e)=>`Hanger can't add or remove ${e} servers yet. It hasn't confirmed how ${e} stores them.`,
+ nv:'Hanger never asks for the secret itself. Enter the name of a shell variable that Claude Code reads.',
+ finder:"An engine opened from Finder doesn't see variables set in a shell profile.",
+ unpinned:"npx isn't pinned to a version here, so each start can fetch a different release.",
+ tracked:'repo_file_tracked line, unchanged'
+};
+const eng=['Claude Code','Codex','Cursor'];
+/* the form body, shared by every option; w = container width only affects 2-col rows via CSS */
+function form({engines='ok',kind='cmd',head=true,wide=false}={}){
+ const engRows = engines==='ok'
+  ? `<div class="radio"><b class="on"></b>Claude Code</div><div class="radio"><b></b>Cursor</div>`
+  : eng.map(e=>`<div class="radio off"><b></b><span>${e}<div class="cap2" style="color:var(--state-danger)">${L.noWrite(e)}</div></span></div>`).join('');
+ const cmd = kind==='cmd';
+ return `<div class="form">
+ ${head?`<div class="head" style="font-size:16px">Add server</div>`:''}
+ <div class="fld"><span class="lab">Add to</span><div style="display:flex;flex-direction:column;gap:6px">${engRows}</div></div>
+ <div class="fld"><span class="lab">Name</span><div class="in mono">github</div></div>
+ <div class="seg" style="align-self:flex-start"><span class="${cmd?'on':''}">Command</span><span class="${cmd?'':'on'}">URL</span></div>
+ ${cmd?`<div class="fld"><span class="lab">Command</span><div class="in mono">npx</div></div>
+ <div class="note">${warn}<span>${L.unpinned}</span></div>
+ <div class="fld"><span class="lab">Arguments</span><div class="in mono">-y @modelcontextprotocol/server-github</div></div>`
+ :`<div class="fld"><span class="lab">URL</span><div class="in mono">https://api.example.com/mcp</div></div>`}
+ <div class="grp">
+  <div class="head">Environment variables</div>
+  <div class="two"><div class="fld"><span class="lab">Name the server sees</span><div class="in mono">GITHUB_TOKEN</div></div><div class="fld"><span class="lab">Shell variable it reads</span><div class="in mono">GH_PAT</div></div></div>
+  <div><span class="btn tonal">${plus}Add variable</span></div>
+ </div>
+ <div class="grp">
+  <div class="head">Headers</div>
+  <div class="two"><div class="fld"><span class="lab">Header</span><div class="in mono">Authorization</div></div><div class="fld"><span class="lab">Shell variable it reads</span><div class="in mono">GH_PAT</div></div></div>
+  <div class="chk"><b></b>Send as a Bearer token</div>
+  <div class="two"><div class="fld"><span class="lab">Header</span><div class="in mono">X-Team</div></div><div class="fld"><span class="lab">Shell variable it reads</span><div class="in mono">TEAM</div></div></div>
+  <div><span class="btn tonal">${plus}Add header</span></div>
+ </div>
+ <div class="cap2" style="display:flex;flex-direction:column;gap:2px"><span>${L.nv}</span><span>${L.finder}</span></div>
+ <div class="fld"><span class="lab">Save in</span><div class="radio"><b class="on"></b>Your user settings</div><div class="radio off"><b></b>This repository <span class="cap2">(off, tooltip: the repo_file_tracked line)</span></div></div>
+ <div class="foot"><span class="btn">Cancel</span><span class="btn fill ${engines==='ok'?'':'off'}">Add</span></div>
+</div>`;}
+function search(results=true){
+ const rows=`
+ <div class="rr"><div class="top"><span class="nm">io.github.acme/postgres-mcp</span><span class="ver">1.4.2</span><span class="btn fill">Add</span></div>
+  <div class="desc">Read-only SQL queries and schema inspection for Postgres.</div>
+  <div class="tr"><a>${ext}github.com/acme/postgres-mcp</a><span>2026-10-14</span></div></div>
+ <div class="rr"><div class="top"><span class="nm">com.example/search-remote</span><span class="ver">0.9.0</span><span class="btn fill">Add</span></div>
+  <div class="desc">Hosted search over your documents.</div>
+  <div class="tr"><a>${ext}github.com/example/search-remote</a><span>2026-09-02</span></div></div>
+ <div class="rr"><div class="top"><span class="nm">io.github.acme/browser-mcp</span><span class="ver">2.0.1</span></div>
+  <div class="desc">Drive a browser from an agent.</div>
+  <div class="tr"><a>${ext}github.com/acme/browser-mcp</a><span>2026-11-01</span></div>
+  <div class="why">${warn}<span>This package needs an argument that Hanger's form can't fill in yet.</span></div></div>
+ <div style="padding:10px 16px"><span class="btn tonal">More results</span></div>`;
+ return `<div style="padding:14px 16px 8px;display:flex;flex-direction:column;gap:6px">
+  <span class="lab">Search the MCP Registry</span>
+  <div class="in">${search_i}<span class="ph" style="margin-left:6px;color:var(--ink-3)">${results?'postgres':'Server name or keyword'}</span></div>
+  <div class="cap2">Searches the official MCP Registry. Hanger adds only an exact version.</div></div>
+  ${results?rows:''}`;}
+const search_i=search_icon();function search_icon(){return `<svg class="ico" style="color:var(--ink-3)" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>`}
+const nores=`<div style="padding:14px 16px 8px;display:flex;flex-direction:column;gap:6px"><span class="lab">Search the MCP Registry</span><div class="in">${search_i}<span style="margin-left:6px">zzqx</span></div><div class="cap2">Searches the official MCP Registry. Hanger adds only an exact version.</div><div class="cap2" style="margin-top:6px;color:var(--ink-2)">No servers match zzqx.</div></div>`;
+const pending=`<div class="cap2" style="padding:0 16px 10px">Searching the MCP Registry.</div>`;
+const unreach=`<div class="note err" style="margin:0 16px 10px">${warn}<span>Hanger couldn't reach the MCP Registry. Check your connection and try again.</span></div>`;
+/* list rows */
+function lrow(n,sub,{sel=false,menu=false,confirm=false}={}){
+ return `<div class="lrow ${sel?'sel':''}"><span class="mk"></span><div class="t"><b style="font-weight:500">${n}</b><span>${sub}</span></div><div class="r"><span class="mk"></span><span class="btn" style="width:26px;padding:0;justify-content:center">${dots}</span></div></div>`;}
+const rowsBase=lrow('github','Claude Code, Cursor')+lrow('postgres','Claude Code',{sel:true})+lrow('filesystem','Cursor');
+function listHead(addBtn){return `<div style="display:flex;align-items:center;padding:10px 12px 6px"><span class="head">MCP servers</span><span style="margin-left:auto;display:flex;gap:6px">${addBtn?`<span class="btn fill">${plus}Add server</span>`:''}</span></div>`;}
+/* row entry points frame: menu + confirm + notice */
+function entryFrame(w){
+ return `<div class="region" style="width:${w}px;height:330px">
+  ${listHead(false)}
+  ${lrow('github','Claude Code, Cursor')}
+  <div class="lrow sel"><span class="mk"></span><div class="t"><b style="font-weight:500">postgres</b><span>Claude Code</span></div><div class="r"><span class="mk"></span><span class="btn" style="width:26px;padding:0;justify-content:center">${dots}</span></div></div>
+  <div class="menu" style="right:12px;top:118px"><div class="h">${I('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 012-2h10"/>')}Copy to…</div><div>${I('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>')}Remove</div></div>
+ </div>`;}
+function confirmFrame(w){
+ return `<div class="region" style="width:${w}px;height:250px">
+  ${lrow('github','Claude Code, Cursor')}
+  <div class="lrow sel" style="border-bottom:0"><span class="mk"></span><div class="t"><b style="font-weight:500">postgres</b><span>Claude Code</span></div></div>
+  <div class="confirm"><div>Remove postgres from Claude Code? Hanger keeps a copy first, so Undo can put it back.</div><div class="b"><span class="btn fill" style="background:var(--state-danger)">Remove</span><span class="btn">Cancel</span></div></div>
+  ${lrow('filesystem','Cursor')}
+ </div>`;}
+function copyFrame(w){
+ return `<div class="region" style="width:${w}px"><div class="form">
+  <div class="head">Copy to…</div>
+  <div class="fld"><span class="lab">Add to</span><div class="radio"><b class="on"></b>Cursor</div><div class="radio off"><b></b>Codex<div class="cap2" style="color:var(--state-danger)">${L.noWrite('Codex')}</div></div></div>
+  <div class="fld"><span class="lab">Save in</span><div class="radio"><b class="on"></b>Your user settings</div><div class="radio"><b></b>This repository</div></div>
+  <div class="cap2" style="display:flex;flex-direction:column;gap:2px"><span>Copies postgres's command, arguments and URL to Cursor.</span><span>Also carries the values of PGHOST and PGPORT. Hanger copies them from file to file and doesn't show them.</span></div>
+  <div class="foot"><span class="btn">Cancel</span><span class="btn fill">Copy</span></div></div></div>`;}
+function toasts(w){
+ const t=(m)=>`<div class="region" style="width:${w}px;padding:8px 12px;display:flex;align-items:center;gap:10px;box-shadow:var(--overlay-shadow)"><span>${m}</span><span class="btn" style="margin-left:auto">Undo</span></div>`;
+ return `<div style="display:flex;flex-direction:column;gap:8px">${t('github is added to Claude Code.')}${t('postgres is removed from Claude Code.')}${t('postgres is copied to Cursor.')}</div>`;}
+/* windows */
+function win({mainW,insp,inner,overlay=''}){
+ return `<div class="win"><div class="rail"><i></i><i class="on"></i><i></i><i></i></div>
+ <div class="src"><div>All engines</div><div class="on">MCP servers</div><div>Skills</div><div>Rules</div></div>
+ <div class="col main ${insp?'':'trail'}" style="width:${mainW}px;flex:none"><div class="cap"><span class="head">MCP servers</span></div><div class="sheet">${inner}</div></div>
+ ${insp?`<div class="col insp trail"><div class="cap"></div><div class="sheet" style="overflow:auto">${insp}</div></div>`:''}${overlay}</div>`;}
+const fr=(t,h)=>`<div><b>${t}</b>${h}</div>`;
+const out=document.getElementById('out');
+let h='';
+/* ===== A ===== */
+h+=`<h2>Option A: the inspector column becomes the form</h2>
+<p class="n">"Add server" sits in the list head and in the palette. Clicking it puts the form in the inspector column (384px, the existing floor); the list keeps its place, so the new row appears beside the form it came from. The Registry search is the top of the same column, above the form: choosing Add fills the form below it instead of writing, so one path covers both. Cancel returns the column to the selected server.</p>
+<div class="frames">
+${fr('A1 Full window, form open (384px column)',win({mainW:368,insp:`<div class="cap2" style="padding:10px 16px 0">${''}</div>`+search(false).replace('postgres','Server name or keyword')+form({}),inner:listHead(true)+rowsBase}))}
+</div>
+<div class="frames">
+${fr('A2 Registry search in the 384px column',`<div class="region" style="width:384px">${search(true)}</div>`)}
+${fr('A3 Same column: no results, pending, unreachable',`<div class="region" style="width:384px">${nores}${pending}${unreach}</div>`)}
+${fr('A4 Add to, engines refused (no_entry_write) at 384px',`<div class="region" style="width:384px">${form({engines:'no',head:true})}</div>`)}
+</div>
+<div class="frames">
+${fr('A5 Row menu: Copy to… and Remove (list column 368px)',entryFrame(368))}
+${fr('A6 Remove, inline confirm (368px)',confirmFrame(368))}
+${fr('A7 Copy to… in the inspector column (384px)',copyFrame(384))}
+${fr('A8 After-add / remove / copy notices with Undo',toasts(368))}
+</div>`;
+/* ===== B ===== */
+const sheet=(w,hgt,inner)=>`<div class="sheetbox" style="left:${(1024-56-216-w)/2+56+216}px;top:56px;width:${w}px;height:${hgt}px;display:flex;flex-direction:column"><div style="display:flex;align-items:center;padding:0 12px 0 16px;height:44px;border-bottom:1px solid var(--line)"><span class="head" style="font-size:16px">Add server</span><span class="btn" style="margin-left:auto;width:26px;padding:0;justify-content:center">${x}</span></div><div style="overflow:auto;flex:1">${inner}</div></div>`;
+h+=`<h2>Option B: a sheet over the content, search on top, form below</h2>
+<p class="n">"Add server" opens a sheet over the main and inspector columns (560px: the two columns' leftover width, centred in them), with the page dimmed, not a dialog and not blocking (Escape and the close button leave it; nothing waits on an answer). Search sits at the top; Add on a result fills the form under it. One surface for the whole flow, and the inspector is untouched. The sheet is not a window and keeps the sheet corners.</p>
+<div class="frames">
+${fr('B1 Full window, sheet open (560px)',win({mainW:368,insp:'<div class="cap2" style="padding:12px 16px">postgres</div>',inner:listHead(true)+rowsBase,overlay:`<div class="dim"></div>`+sheet(560,620,search(true).split('<div class="rr">')[0]+'<div style="padding:0 0 4px"></div>'+form({head:false}))}))}
+${fr('B2 Registry results in the sheet (560px)',`<div class="region" style="width:560px">${search(true)}</div>`)}
+${fr('B3 Form in the sheet, engines refused (no_entry_write), 560px',`<div class="region" style="width:560px">${form({engines:'no',head:false})}</div>`)}
+</div>
+<div class="frames">
+${fr('B4 Row menu (list 368px)',entryFrame(368))}
+${fr('B5 Remove, inline confirm (368px)',confirmFrame(368))}
+${fr('B6 Copy to… as a small sheet (560px)',copyFrame(560))}
+${fr('B7 Notices with Undo',toasts(368))}
+</div>`;
+/* ===== C ===== */
+const panel=(inner)=>`<div style="margin:0 12px 8px;border:1px solid var(--line-2);border-radius:var(--radius-inner);background:var(--plane);overflow:hidden">${inner}</div>`;
+h+=`<h2>Option C: an inline panel at the top of the MCP servers list</h2>
+<p class="n">"Add server" in the list head expands a panel above the rows, pushing them down; no column changes and the inspector can stay on its server. The panel needs width, so it is drawn with the inspector closed (list 752px); with it open (368px) the form drops to one column and gets long. Search is the first block in the panel, the form the second.</p>
+<div class="frames">
+${fr('C1 Full window, inspector closed, panel open (list 752px)',win({mainW:752,insp:'',inner:listHead(true)+panel(search(false)+form({head:false}))+rowsBase}))}
+</div>
+<div class="frames">
+${fr('C2 Registry results in the panel (728px)',`<div class="region" style="width:728px">${search(true)}</div>`)}
+${fr('C3 Form, engines refused (no_entry_write), 728px',`<div class="region" style="width:728px">${form({engines:'no',head:false})}</div>`)}
+</div>
+<div class="frames">
+${fr('C4 Row menu (list 752px)',entryFrame(752))}
+${fr('C5 Remove, inline confirm (752px)',confirmFrame(752))}
+${fr('C6 Copy to… as an inline panel (752px)',copyFrame(752))}
+${fr('C7 Notices with Undo',toasts(752))}
+</div>`;
+out.innerHTML=h;
+const th=document.getElementById('th');const modes=['auto','light','dark'];let m=0;
+function apply(){const v=modes[m];th.textContent='Theme: '+v;if(v==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',v)}
+th.onclick=()=>{m=(m+1)%3;apply()};
+const q=location.hash;if(q==='#dark'){m=2;apply()}if(q==='#light'){m=1;apply()}
+const only=(location.search.match(/opt=([abc])/)||[])[1];
+if(only){[...out.querySelectorAll('h2')].forEach((e,i)=>{if('abc'[i]!==only){let n=e;const rm=[];while(n&&!(n!==e&&n.tagName==='H2')){rm.push(n);n=n.nextElementSibling}rm.forEach(r=>r.remove())}})}
+</script></body></html>

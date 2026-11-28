@@ -73,6 +73,30 @@
 //!
 //! A switch that would change nothing writes nothing and has no receipt.
 //!
+//! # Adding, removing and copying
+//!
+//! Three more verbs, each behind the engine's row in
+//! `registry::ENTRY_WRITES` (a host with no row is `NoEntryWrite`). The path
+//! is the row's `file`, resolved as discovery resolves it, and never anything
+//! the webview sends; a server to remove or copy comes by key, as above.
+//!
+//! | Verb | Claude Code | Codex, Gemini CLI, Antigravity CLI |
+//! |---|---|---|
+//! | `add_for` | `vendor::claude_add`, `cmd:` receipt | `edit::entries::add_server`, `apply::safe_replace`, `file:` receipt (the file is made when absent; its folder never is) |
+//! | `remove_for` | `vendor::claude_remove`, `cmd:` receipt | `edit::entries::remove_server`, `apply::safe_replace`, `file:` receipt |
+//! | `copy_for` | the source's references, and its non-secret literals file to file, through the add path | same |
+//!
+//! In a repository (`add_at`, `remove_at`, the engine's `Project` row) the file
+//! is the repo's own and git must not track it: `refuse_if_tracked` asks
+//! `refused_files` about the resolved target before every add, remove and Undo.
+//! Hanger makes the repo's engine folder (`.codex/`) when it is absent, because
+//! the user asked for that file; `NO_FOLDER` is about an engine not installed at
+//! user scope. Undoing a creation removes the file and leaves that empty folder.
+//!
+//! Gemini CLI's state file is not touched on a remove: a stale key there is
+//! harmless. A copy's literal values are merged into the rendered entry here,
+//! after `render`, so they never enter a `NewServer` or a reply.
+//!
 //! # Receipt ids
 //!
 //! What a switch hands back for its Undo, and what `undo_for` takes:
@@ -84,6 +108,10 @@
 //!   comes with the project it was written for (and git does not track that
 //!   file by then: `ReadOnly`, nothing written). The Undo has a receipt of
 //!   its own.
+//! - `cmd:<uuid>`: an add or remove made through Claude Code's own command.
+//!   Undo runs the receipt's reverse (`vendor::claude_reverse`), for
+//!   Claude Code only. `file:` also takes a file an `ENTRY_WRITES` row
+//!   names, a file `add_for` made included.
 //! - `kept:<uuid>`: a server `vendor` is keeping. Undo switches it back on.
 //! - `restored:<name>`: a kept server that was switched back on. Undo
 //!   switches the user-scope server of that name off again, by the same path
@@ -125,18 +153,22 @@ use crate::agents::engine_base;
 use crate::domain::RegistrationKey;
 use crate::mcp::dialect::strip_jsonc;
 use crate::mcp::discover::{
-    discover_machine_at, discover_repo, discover_repo_ancestors, engine_display_name, DiscoveryResult, Registration,
+    discover_machine_at, discover_repo, discover_repo_ancestors, engine_display_name, home_base_for, DiscoveryResult,
+    Registration,
 };
+use crate::mcp::findings::{launch_pairs, secret_findings, unpinned_finding, ConfigFinding};
 use crate::mcp::registry::{
-    host_by_id, project_switch_for, switch_for, Dialect, ProjectSwitchKind, ScopeTier, SwitchKind, PROJECT_SWITCHES,
-    SWITCHES,
+    host_by_id, project_switch_for, switch_for, Dialect, EntryRow, ProjectSwitchKind, ScopeTier, SwitchKind,
+    ENTRY_WRITES, PROJECT_SWITCHES, SOURCES, SWITCHES,
 };
 use crate::mcp::switch::apply::{self, ApplyError, Format, KeyEdit};
 use crate::mcp::switch::context::{
     self, is_askable, ContextItem, EngineContext, ItemState, Measured, ProjectSeen,
 };
 use crate::mcp::switch::project::{codex_file, codex_trusts, gemini_file, gemini_trusts, refused_files, KnownProject};
+use crate::mcp::switch::edit::entries::{self, EntryEditError};
 use crate::mcp::switch::edit::{self, codex_project, gemini_project, EditError};
+use crate::mcp::switch::entry::{self, EntryError, Launch, Literals, NewServer};
 use crate::mcp::switch::vendor::{self, StashedServer, SwitchError};
 
 /// The folders a switch reads and writes.
@@ -151,6 +183,9 @@ pub struct SwitchPlaces {
     pub backups: PathBuf,
     /// `<app data dir>/switch/stash`: the servers `vendor` is keeping.
     pub stash: PathBuf,
+    /// `<app data dir>/commands`: the receipts of writes made through an
+    /// engine's own command (`apply::command_receipts_dir`).
+    pub commands: PathBuf,
     /// The app data dir the two folders above sit under: where Recent changes
     /// finds the command receipts (`commands`).
     pub data_dir: PathBuf,
@@ -162,8 +197,8 @@ impl SwitchPlaces {
         &self.data_dir
     }
 
-    /// The places with Hanger's two folders under `data_dir`:
-    /// `switch/backups` and `switch/stash`.
+    /// The places with Hanger's folders under `data_dir`: `switch/backups`,
+    /// `switch/stash` and `commands`.
     pub fn under(home: PathBuf, system: PathBuf, data_dir: &Path) -> SwitchPlaces {
         let switch = data_dir.join("switch");
         SwitchPlaces {
@@ -171,6 +206,7 @@ impl SwitchPlaces {
             system,
             backups: switch.join("backups"),
             stash: switch.join("stash"),
+            commands: apply::command_receipts_dir(data_dir),
             data_dir: data_dir.to_path_buf(),
         }
     }
@@ -272,6 +308,39 @@ pub enum SwitchFailure {
     NotUndoable,
     /// The server's name cannot be handed to a command.
     NameRefused,
+    /// No `registry::ENTRY_WRITES` row says Hanger may write this engine's
+    /// entries.
+    NoEntryWrite,
+    /// The entry holds a variable reference and the engine's row does not
+    /// confirm that it expands one.
+    RefsUnconfirmed,
+    /// Codex's `env_vars` cannot rename: the key must be the variable.
+    EnvRenameUnsupported,
+    /// A URL entry the engine's row does not confirm.
+    UrlUnconfirmed,
+    /// Codex reads no `sse` transport.
+    UrlTransportUnsupported,
+    /// A literal secret in the launch arguments or URL, or in a copied
+    /// value. Nothing was written.
+    SecretInEntry,
+    /// Kept for the "drop every literal" alternative to round 44 Q8. Nothing
+    /// returns it while Q8's default stands: a copy carries non-secret
+    /// literals file to file.
+    SourceHasValues,
+    /// The entry's shape is not one that can be written (env on a URL server,
+    /// headers on a command server).
+    LaunchMismatch,
+    /// A URL with a user name or password in it.
+    UrlHasCredentials,
+    /// A URL with a query or a fragment, either of which can carry a credential.
+    UrlHasQuery,
+    /// A repository add or remove for an engine that does not trust the
+    /// repository: it would not read the file, so nothing was written.
+    NeedsTrust,
+    /// A variable name that is not a shell variable's spelling.
+    VarRefused,
+    /// A `Bearer` header on anything but `Authorization`.
+    BearerNotAuthorization,
 }
 
 impl SwitchFailure {
@@ -292,6 +361,19 @@ impl SwitchFailure {
             SwitchFailure::AlreadyThere => "already_there",
             SwitchFailure::NotUndoable => "not_undoable",
             SwitchFailure::NameRefused => "name_refused",
+            SwitchFailure::NoEntryWrite => "no_entry_write",
+            SwitchFailure::RefsUnconfirmed => "refs_unconfirmed",
+            SwitchFailure::EnvRenameUnsupported => "env_rename_unsupported",
+            SwitchFailure::UrlUnconfirmed => "url_unconfirmed",
+            SwitchFailure::UrlTransportUnsupported => "url_transport_unsupported",
+            SwitchFailure::SecretInEntry => "secret_in_entry",
+            SwitchFailure::SourceHasValues => "source_has_values",
+            SwitchFailure::LaunchMismatch => "launch_mismatch",
+            SwitchFailure::UrlHasCredentials => "url_has_credentials",
+            SwitchFailure::UrlHasQuery => "url_has_query",
+            SwitchFailure::NeedsTrust => "needs_trust",
+            SwitchFailure::VarRefused => "var_refused",
+            SwitchFailure::BearerNotAuthorization => "bearer_not_authorization",
         }
     }
 }
@@ -338,6 +420,36 @@ impl From<SwitchError> for SwitchFailure {
     }
 }
 
+impl From<EntryError> for SwitchFailure {
+    fn from(error: EntryError) -> Self {
+        match error {
+            EntryError::NameRefused => SwitchFailure::NameRefused,
+            EntryError::VarRefused => SwitchFailure::VarRefused,
+            EntryError::BearerNotAuthorization => SwitchFailure::BearerNotAuthorization,
+            EntryError::EnvRenameUnsupported => SwitchFailure::EnvRenameUnsupported,
+            EntryError::UrlUnconfirmed => SwitchFailure::UrlUnconfirmed,
+            EntryError::UrlTransportUnsupported => SwitchFailure::UrlTransportUnsupported,
+            EntryError::SourceHasValues => SwitchFailure::SourceHasValues,
+            EntryError::SecretInEntry => SwitchFailure::SecretInEntry,
+            EntryError::UrlHasCredentials => SwitchFailure::UrlHasCredentials,
+            EntryError::UrlHasQuery => SwitchFailure::UrlHasQuery,
+            EntryError::UnsupportedHost => SwitchFailure::NoEntryWrite,
+            EntryError::LaunchMismatch => SwitchFailure::LaunchMismatch,
+        }
+    }
+}
+
+impl From<EntryEditError> for SwitchFailure {
+    fn from(error: EntryEditError) -> Self {
+        match error {
+            EntryEditError::AlreadyThere => SwitchFailure::AlreadyThere,
+            EntryEditError::NotFound => SwitchFailure::NotFound,
+            EntryEditError::Unparseable(_) => SwitchFailure::Unparseable,
+            EntryEditError::UnsupportedDialect => SwitchFailure::ReadOnly,
+        }
+    }
+}
+
 /// Which item a switch means: one of the engine's machine-wide servers, or
 /// one in a linked repository's context. A key is checked against the
 /// context of the target it comes with, never the other.
@@ -367,6 +479,7 @@ pub struct Seams<'a> {
 const FILE: &str = "file:";
 const KEPT: &str = "kept:";
 const RESTORED: &str = "restored:";
+const CMD: &str = "cmd:";
 
 /// Gemini CLI's folder under the home, and its state file inside it.
 const GEMINI_FOLDER: &str = ".gemini";
@@ -472,6 +585,23 @@ fn project_file_kind(engine_id: &str) -> Option<ProjectSwitchKind> {
         .map(|row| row.kind)
 }
 
+/// Whether the engine reads this repository's own file: Codex and Gemini do
+/// only in a folder they trust; any other engine is not asked.
+fn engine_trusts(places: &SwitchPlaces, engine_id: &str, project: &KnownProject) -> bool {
+    let real = project.real_path();
+    match engine_id {
+        "codex" => {
+            let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
+            codex_trusts(config.as_deref(), real, project.spelled())
+        }
+        "gemini" => {
+            let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();
+            gemini_trusts(folders.as_deref(), real)
+        }
+        _ => true,
+    }
+}
+
 /// `async` because the git check waits on a child process.
 async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectLook {
     let real = project.real_path();
@@ -487,16 +617,7 @@ async fn project_look(places: &SwitchPlaces, project: &KnownProject) -> ProjectL
             continue;
         }
         refused.extend(project_file_refused(places, host, real).await);
-        let trusted = match kind {
-            ProjectSwitchKind::CodexProjectFile => {
-                let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
-                codex_trusts(config.as_deref(), real, project.spelled())
-            }
-            _ => {
-                let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();
-                gemini_trusts(folders.as_deref(), real)
-            }
-        };
+        let trusted = engine_trusts(places, host, project);
         if trusted {
             trusted_by.push(host);
         }
@@ -743,6 +864,38 @@ pub async fn undo_at<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
+    undo_at_with(ENTRY_WRITES, places, cli, engine_id, project, receipt_id, probe_of).await
+}
+
+/// `undo_for`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn undo_for_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    receipt_id: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    undo_at_with(rows, places, cli, engine_id, None, receipt_id, probe_of).await
+}
+
+#[doc(hidden)]
+pub async fn undo_at_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    receipt_id: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
     // An id that is not this engine's, or names nothing, is one answer
     // whatever the function underneath calls it.
     let not_found_is_not_undoable = |failure: SwitchFailure| match failure {
@@ -751,7 +904,19 @@ where
     };
 
     let next = if let Some(id) = receipt_id.strip_prefix(FILE) {
-        undo_file(places, engine_id, project, id).await?
+        undo_file(rows, places, engine_id, project, id).await?
+    } else if receipt_id.starts_with(CMD) {
+        // An add or remove made through Claude Code's own command.
+        if !uses_claude_cli(engine_id) {
+            return Err(SwitchFailure::NotUndoable);
+        }
+        let program = cli.program.as_deref().ok_or(SwitchFailure::CliNotFound)?;
+        let receipt = apply::load_command(&places.commands, receipt_id).ok_or(SwitchFailure::NotUndoable)?;
+        let config = engine_base(&places.home, CLAUDE_CONFIG);
+        let again = vendor::claude_reverse(&config, &receipt, &places.stash, &places.commands, program, &cli.path_env)
+            .await
+            .map_err(|error| not_found_is_not_undoable(error.into()))?;
+        again.id
     } else if let Some(stash_id) = receipt_id.strip_prefix(KEPT) {
         if !uses_claude_cli(engine_id) {
             return Err(SwitchFailure::NotUndoable);
@@ -1222,9 +1387,636 @@ async fn switch(
     }
 }
 
+// --- Adding, removing and copying a server ---------------------------------
+
+/// The row that lets Hanger write this engine's entries: Claude Code's is at
+/// user scope (its own command writes), every other engine's at global.
+pub(crate) fn entry_row<'r>(rows: &'r [EntryRow], engine_id: &str) -> Option<&'r EntryRow> {
+    let tier = if uses_claude_cli(engine_id) { ScopeTier::User } else { ScopeTier::Global };
+    rows.iter().find(|row| row.host_id == engine_id && row.tier == tier)
+}
+
+/// One engine the add form can offer, from `add_targets`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AddTarget {
+    pub engine_id: String,
+    pub engine_name: String,
+    /// `McpHost::engine_key`: the id's underscored database spelling.
+    pub engine_key: String,
+    /// An `ENTRY_WRITES` row writes this engine's entries at the machine.
+    pub can_add: bool,
+    /// Its `Project` row exists, so an add can go in a repository.
+    pub can_add_in_project: bool,
+}
+
+/// The first-cut engines, in the order the add form lists them.
+const ADD_ENGINES: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
+
+/// The first-cut engines Hanger detects (`detected` is `scanner::get_global_agents`'s
+/// ids, the set `get_mcp_coverage` counts against), each whether or not it
+/// declares a server: an engine with an empty config can still be added to.
+pub fn add_targets(detected: &HashSet<String>) -> Vec<AddTarget> {
+    add_targets_with(ENTRY_WRITES, detected)
+}
+
+/// `add_targets`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub fn add_targets_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<AddTarget> {
+    ADD_ENGINES
+        .iter()
+        .filter(|id| detected.contains(**id))
+        .map(|id| AddTarget {
+            engine_id: id.to_string(),
+            engine_name: engine_display_name(id),
+            engine_key: id.replace('-', "_"),
+            can_add: context::can_add_servers_with(rows, id),
+            can_add_in_project: context::can_add_servers_in_with(rows, id),
+        })
+        .collect()
+}
+
+/// The row for a write at the machine (`None`) or in a repository
+/// (`Some`: the engine's `Project` row; Claude Code has none, its project
+/// scope being out of the vendor-command ruling).
+fn entry_row_for<'r>(rows: &'r [EntryRow], engine_id: &str, project: Option<&KnownProject>) -> Option<&'r EntryRow> {
+    match project {
+        None => entry_row(rows, engine_id),
+        Some(_) => rows.iter().find(|row| row.host_id == engine_id && row.tier == ScopeTier::Project),
+    }
+}
+
+/// Git must not track the file a repository write is about to touch. Asked of
+/// the resolved target itself, for every row, never of an engine's own path:
+/// a host whose project switch Hanger does not write gets the same answer.
+/// Fail-closed as `refused_files` is.
+async fn refuse_if_tracked(project: &KnownProject, path: &Path) -> Result<(), SwitchFailure> {
+    if refused_files(project.real_path(), &[path.to_path_buf()]).await.is_empty() {
+        Ok(())
+    } else {
+        Err(SwitchFailure::ReadOnly)
+    }
+}
+
+/// A `Project` row's file under the repository, and its dialect.
+fn entry_target_in(project: &KnownProject, row: &EntryRow) -> Option<(PathBuf, Dialect)> {
+    let rel = row.file?;
+    let source = SOURCES.iter().find(|s| s.host_id == row.host_id && s.tier == row.tier && s.path == rel)?;
+    Some((project.real_path().join(rel), source.dialect))
+}
+
+/// The file a row writes and the dialect it is in, resolved as discovery
+/// resolves the same `SOURCES` path (`CODEX_HOME` and the like honoured).
+/// `None` for a row with no file, or whose file is no `SOURCES` path.
+fn entry_target(places: &SwitchPlaces, row: &EntryRow) -> Option<(PathBuf, Dialect)> {
+    let rel = row.file?;
+    let source = SOURCES.iter().find(|s| s.host_id == row.host_id && s.tier == row.tier && s.path == rel)?;
+    let (base, rest) = home_base_for(&places.home, rel);
+    let path = if rest.is_empty() { base } else { base.join(rest) };
+    Some((path, source.dialect))
+}
+
+/// What a form's launch would put on a command line or in a URL, run through
+/// the secret detector alone (what the scan would raise; the write refuses more, by `refuse_new_launch`).
+fn launch_secrets(launch: &Launch) -> Vec<ConfigFinding> {
+    let (args, url): (&[String], Option<&str>) = match launch {
+        Launch::Command { args, .. } => (args, None),
+        Launch::Url { url, .. } => (&[], Some(url)),
+    };
+    let pairs = launch_pairs(args, url);
+    secret_findings(pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+}
+
+/// What Hanger would warn about in this entry before it is written: an
+/// unpinned package, and a secret in the arguments or URL. The form shows
+/// these; `add_for` refuses the second.
+pub fn check_entry(server: &NewServer) -> Vec<ConfigFinding> {
+    let unpinned = match &server.launch {
+        Launch::Command { command, args } => unpinned_finding(command, args),
+        Launch::Url { .. } => None,
+    };
+    unpinned.into_iter().chain(launch_secrets(&server.launch)).collect()
+}
+
+/// The registration a key names for this engine, by the rules of "A key is
+/// not a path": a key that is no item of its context is `WrongEngine` or
+/// `NotFound`, and a kept server is `ReadOnly`.
+fn registration_for<'a>(seen: &'a Seen, engine_id: &'a str, key: &str) -> Result<&'a Registration, SwitchFailure> {
+    let context = context_of(seen, engine_id, |_| None);
+    if !context.items.iter().any(|item| item.key == key) {
+        return Err(if is_another_engines(seen, engine_id, key) { SwitchFailure::WrongEngine } else { SwitchFailure::NotFound });
+    }
+    if key.starts_with(context::STASH_KEY) {
+        return Err(SwitchFailure::ReadOnly);
+    }
+    declared(seen, engine_id).find(|reg| key_of(reg) == key).ok_or(SwitchFailure::NotFound)
+}
+
+/// A server of this machine as a copy source: references as a `NewServer`
+/// (named as the source is) and the literal values, which stay in the backend.
+fn copy_source(places: &SwitchPlaces, from_key: &str) -> Result<(NewServer, Literals), SwitchFailure> {
+    let seen = look(places);
+    let reg = seen
+        .discovered
+        .registrations
+        .iter()
+        .filter(|reg| reg.tier != ScopeTier::Local)
+        .find(|reg| key_of(reg) == from_key)
+        .ok_or(SwitchFailure::NotFound)?;
+    let path = Path::new(&reg.config_path);
+    let name = &reg.server.name;
+    let (entry, dialect) = if reg.host_id == "claude-code" && reg.tier == ScopeTier::User {
+        (vendor::user_entry(path, name).ok_or(SwitchFailure::NotFound)?, Dialect::McpServers)
+    } else {
+        let dialect = context::dialect_of(reg.host_id, reg.tier).ok_or(SwitchFailure::ReadOnly)?;
+        let body = fs::read_to_string(path).map_err(|_| SwitchFailure::Unparseable)?;
+        (entries::entry_of(&body, dialect, name)?, dialect)
+    };
+    let mut server = entry::from_entry(&entry, dialect)?;
+    let literals = entry::literals_of(&entry, dialect)?;
+    server.name = name.clone();
+    Ok((server, literals))
+}
+
+/// What the form is filled with to copy a server: its launch and its
+/// references, and no value. `from_key` is a key of the machine pass.
+pub fn entry_for_key(places: &SwitchPlaces, from_key: &str) -> Result<NewServer, SwitchFailure> {
+    copy_source(places, from_key).map(|(server, _)| server)
+}
+
+/// A copy source as the form is filled from it: the launch and references, and
+/// the NAMES of the literal values the copy would carry. Never a value.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EntryFill {
+    pub server: NewServer,
+    pub literal_keys: Vec<String>,
+}
+
+/// `entry_for_key`, with the names of the literals `add_copying` would carry.
+pub fn entry_fill_for_key(places: &SwitchPlaces, from_key: &str) -> Result<EntryFill, SwitchFailure> {
+    let (server, literals) = copy_source(places, from_key)?;
+    let mut literal_keys: Vec<String> = literals.env.iter().chain(&literals.headers).map(|(key, _)| key.clone()).collect();
+    literal_keys.sort();
+    literal_keys.dedup();
+    Ok(EntryFill { server, literal_keys })
+}
+
+/// Env values belong on a command server and header values on a URL one; the form may have switched
+/// kinds since the source was read, and `entry::check` has only the references to go on.
+fn literals_fit(server: &NewServer, literals: &Literals) -> Result<(), SwitchFailure> {
+    let url = matches!(server.launch, Launch::Url { .. });
+    if (url && !literals.env.is_empty()) || (!url && !literals.headers.is_empty()) {
+        return Err(SwitchFailure::LaunchMismatch);
+    }
+    Ok(())
+}
+
+/// The source's literals, written into the engine's own spelling of the
+/// rendered entry. Env goes in `env`; headers in `http_headers` for Codex and
+/// `headers` for the rest.
+fn merge_literals(host_id: &str, entry: &mut serde_json::Value, literals: &Literals) {
+    let Some(object) = entry.as_object_mut() else { return };
+    let headers = if host_id == "codex" { "http_headers" } else { "headers" };
+    for (map_key, pairs) in [("env", &literals.env), (headers, &literals.headers)] {
+        if pairs.is_empty() {
+            continue;
+        }
+        let map = object.entry(map_key).or_insert_with(|| serde_json::json!({}));
+        if let Some(map) = map.as_object_mut() {
+            for (key, value) in pairs {
+                // A reference the form holds under the same key wins over the source's literal.
+                map.entry(key.clone()).or_insert_with(|| serde_json::json!(value));
+            }
+        }
+    }
+}
+
+async fn entry_reply<P>(
+    places: &SwitchPlaces,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    receipt_id: String,
+    probe_of: P,
+) -> SwitchReply
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    SwitchReply { context: reply_context(places, engine_id, project, probe_of).await, receipt_id: Some(receipt_id), undoable: true }
+}
+
+/// The file's text, or `None` when it is not there.
+fn read_body(path: &Path) -> Result<Option<String>, SwitchFailure> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(SwitchFailure::Unparseable),
+    }
+}
+
+fn entry_format(dialect: Dialect) -> Format {
+    if dialect == Dialect::CodexToml {
+        Format::Toml
+    } else {
+        Format::Jsonc
+    }
+}
+
+/// Add a server to one engine, at the scope its `ENTRY_WRITES` row names.
+///
+/// The server holds references only (`NewServer`). Checked in this order, and
+/// nothing is written before the last passes: `entry::check`, the engine's
+/// row (`NoEntryWrite`), `entry::render`, what the row confirms (references,
+/// URLs: `RefsUnconfirmed`, `UrlUnconfirmed`), and a secret in the launch
+/// arguments or URL (`SecretInEntry`). Claude Code is written through its own
+/// command and answers a `cmd:` receipt; every other engine through
+/// `apply::safe_replace` and answers a `file:` one. A config folder that is
+/// not there is `WriteFailed`: Hanger does not make an engine's folder.
+pub async fn add_for<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    server: NewServer,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    add_at_with(ENTRY_WRITES, places, cli, engine_id, None, server, probe_of).await
+}
+
+/// `add_for`, in the repository `project` names when there is one: the file
+/// is the engine's own in that repo, written only when git does not track it.
+pub async fn add_at<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    add_at_with(ENTRY_WRITES, places, cli, engine_id, project, server, probe_of).await
+}
+
+/// `add_for`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn add_for_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    server: NewServer,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    add_at_with(rows, places, cli, engine_id, None, server, probe_of).await
+}
+
+/// `add_at`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn add_at_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    write_new(rows, places, cli, engine_id, project, server, Literals::default(), probe_of).await
+}
+
+/// `add_at`, carrying the non-secret literal values of the server `copy_from` names (a
+/// registration key), as `copy_for` does: a person's copy equals a model's. The values
+/// go file to file after `render`, so none is in the form or the reply; a literal the
+/// detector flags is `SecretInEntry`.
+pub async fn add_copying<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    copy_from: Option<&str>,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    add_copying_with(ENTRY_WRITES, places, cli, engine_id, project, server, copy_from, probe_of).await
+}
+
+/// `add_copying`, with the engines' entry rows supplied.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub async fn add_copying_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    copy_from: Option<&str>,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let literals = match copy_from {
+        Some(key) => copy_source(places, key)?.1,
+        None => Literals::default(),
+    };
+    write_new(rows, places, cli, engine_id, project, server, literals, probe_of).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_new<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: NewServer,
+    literals: Literals,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    entry::check(&server)?;
+    literals_fit(&server, &literals)?;
+    let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
+    let mut rendered = entry::render(engine_id, &server)?;
+    if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
+        return Err(SwitchFailure::RefsUnconfirmed);
+    }
+    if matches!(server.launch, Launch::Url { .. }) && !row.urls {
+        return Err(SwitchFailure::UrlUnconfirmed);
+    }
+    entry::refuse_new_launch(&server.launch)?;
+    // After `render`, so a value never enters a `NewServer` or a reply.
+    merge_literals(engine_id, &mut rendered, &literals);
+
+    let receipt_id = if let Some(project) = project {
+        let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        if !engine_trusts(places, engine_id, project) {
+            return Err(SwitchFailure::NeedsTrust);
+        }
+        refuse_if_tracked(project, &path).await?;
+        let what = format!("{engine_id} · {} · add · in project", server.name);
+        let edit = |body: Option<&str>| Ok(Some(entries::add_server(body, dialect, &server.name, &rendered)?));
+        let receipt = write_project_file(
+            places, engine_id, project.real_path(), &path, entry_format(dialect), &what,
+            Seams { before_write: &|| {} }, edit, |_, _| true,
+        )
+        .await?;
+        receipt.ok_or(SwitchFailure::WriteFailed)?
+    } else if uses_claude_cli(engine_id) {
+        let program = cli.program.as_deref().ok_or(SwitchFailure::CliNotFound)?;
+        let config = engine_base(&places.home, CLAUDE_CONFIG);
+        let text = serde_json::to_string(&rendered).map_err(|_| SwitchFailure::WriteFailed)?;
+        let receipt =
+            vendor::claude_add(&config, &server.name, &text, &places.stash, &places.commands, program, &cli.path_env)
+                .await?;
+        receipt.id
+    } else {
+        let (path, dialect) = entry_target(places, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        let body = read_body(&path)?;
+        let next = entries::add_server(body.as_deref(), dialect, &server.name, &rendered)?;
+        let what = format!("{engine_id} · {} · add", server.name);
+        let receipt =
+            apply::safe_replace(&path, body.as_deref(), &next, entry_format(dialect), &places.backups, &what)?;
+        format!("{FILE}{}", receipt.id)
+    };
+    Ok(entry_reply(places, engine_id, project, receipt_id, probe_of).await)
+}
+
+/// Remove a server from one engine by the key of its context, as a switch
+/// takes one ("A key is not a path"). Every declaration of the name in the
+/// engine's file goes. Gemini CLI's state file is not touched: a stale key
+/// there is harmless.
+pub async fn remove_for<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    key: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    remove_at_with(ENTRY_WRITES, places, cli, engine_id, None, key, probe_of).await
+}
+
+/// `remove_for`, in the repository `project` names when there is one: the key
+/// is one of that repository's context, and its file is never one git tracks.
+pub async fn remove_at<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    key: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    remove_at_with(ENTRY_WRITES, places, cli, engine_id, project, key, probe_of).await
+}
+
+/// `remove_for`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn remove_for_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    key: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    remove_at_with(rows, places, cli, engine_id, None, key, probe_of).await
+}
+
+/// `remove_at`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn remove_at_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    key: &str,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
+    if let Some(project) = project {
+        if !engine_trusts(places, engine_id, project) {
+            return Err(SwitchFailure::NeedsTrust);
+        }
+        let view = project_look(places, project).await;
+        let context = project_context_of(&view, engine_id, |_| None);
+        if !context.items.iter().any(|item| item.key == key) {
+            return Err(if is_another_engines(&view.seen, engine_id, key) { SwitchFailure::WrongEngine } else { SwitchFailure::NotFound });
+        }
+        let reg = view.repo.registrations.iter().find(|reg| reg.host_id == engine_id && key_of(reg) == key).ok_or(SwitchFailure::NotFound)?;
+        let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        if real_path(Path::new(&reg.config_path)) != real_path(&path) {
+            return Err(SwitchFailure::ReadOnly);
+        }
+        refuse_if_tracked(project, &path).await?;
+        let name = reg.server.name.as_str();
+        let what = format!("{engine_id} · {name} · remove · in project");
+        let edit = |body: Option<&str>| Ok(Some(entries::remove_server(body.ok_or(SwitchFailure::NotFound)?, dialect, name)?));
+        let receipt = write_project_file(
+            places, engine_id, project.real_path(), &path, entry_format(dialect), &what,
+            Seams { before_write: &|| {} }, edit, |_, _| true,
+        )
+        .await?;
+        let receipt_id = receipt.ok_or(SwitchFailure::WriteFailed)?;
+        return Ok(entry_reply(places, engine_id, Some(project), receipt_id, probe_of).await);
+    }
+    let seen = look(places);
+    let reg = registration_for(&seen, engine_id, key)?;
+    let name = reg.server.name.as_str();
+    let receipt_id = if uses_claude_cli(engine_id) {
+        if kind_of(reg) != Some(SwitchKind::ClaudeCli) {
+            return Err(SwitchFailure::ReadOnly);
+        }
+        let program = cli.program.as_deref().ok_or(SwitchFailure::CliNotFound)?;
+        let receipt = vendor::claude_remove(
+            Path::new(&reg.config_path),
+            name,
+            &places.stash,
+            &places.commands,
+            program,
+            &cli.path_env,
+        )
+        .await?;
+        receipt.id
+    } else {
+        let (path, dialect) = entry_target(places, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        // Only the file the row writes: a server declared elsewhere is shown, not removed.
+        if real_path(Path::new(&reg.config_path)) != real_path(&path) {
+            return Err(SwitchFailure::ReadOnly);
+        }
+        let body = read_body(&path)?.ok_or(SwitchFailure::NotFound)?;
+        let next = entries::remove_server(&body, dialect, name)?;
+        let what = format!("{engine_id} · {name} · remove");
+        let receipt = apply::safe_replace(&path, Some(&body), &next, entry_format(dialect), &places.backups, &what)?;
+        format!("{FILE}{}", receipt.id)
+    };
+    Ok(entry_reply(places, engine_id, None, receipt_id, probe_of).await)
+}
+
+/// Copy one server of the machine to another engine, by the source's key.
+/// `name` is the new name; with none the source's own. The source's
+/// references are rewritten in the target's spelling, and its non-secret
+/// literal env and header values go file to file (round 44 Q8): a literal the
+/// detector flags is `SecretInEntry`. Everything `add_for` checks is checked.
+pub async fn copy_for<P>(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    from_key: &str,
+    name: Option<String>,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    copy_for_with(ENTRY_WRITES, places, cli, engine_id, from_key, name, probe_of).await
+}
+
+/// `copy_for`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn copy_for_with<P>(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    from_key: &str,
+    name: Option<String>,
+    probe_of: P,
+) -> Result<SwitchReply, SwitchFailure>
+where
+    P: FnMut(&str) -> Option<Measured>,
+{
+    let (mut server, literals) = copy_source(places, from_key)?;
+    if let Some(name) = name {
+        server.name = name;
+    }
+    write_new(rows, places, cli, engine_id, None, server, literals, probe_of).await
+}
+
+/// What an add would do at the machine, worked out and not written: the new
+/// entry's name, the file it lands in, and that file's text before and after.
+/// Claude Code's own command writes, so its "after" is the entry as JSON, the
+/// text the command is handed, and its "before" is empty.
+#[doc(hidden)]
+pub struct DryAdd {
+    pub name: String,
+    pub path: PathBuf,
+    pub texts: Option<(String, String)>,
+}
+
+/// `write_new`'s checks and edit, stopping before the write. Every literal
+/// value is replaced by its key, so no value is in what this returns.
+#[doc(hidden)]
+pub fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server: &NewServer, literals: &Literals) -> Result<DryAdd, SwitchFailure> {
+    entry::check(server)?;
+    literals_fit(server, literals)?;
+    let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
+    let mut rendered = entry::render(engine_id, server)?;
+    if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
+        return Err(SwitchFailure::RefsUnconfirmed);
+    }
+    if matches!(server.launch, Launch::Url { .. }) && !row.urls {
+        return Err(SwitchFailure::UrlUnconfirmed);
+    }
+    entry::refuse_new_launch(&server.launch)?;
+    let by_key = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| (key.clone(), key.clone())).collect();
+    merge_literals(engine_id, &mut rendered, &Literals { env: by_key(&literals.env), headers: by_key(&literals.headers) });
+    if uses_claude_cli(engine_id) {
+        let text = serde_json::to_string_pretty(&rendered).map_err(|_| SwitchFailure::WriteFailed)?;
+        return Ok(DryAdd { name: server.name.clone(), path: engine_base(&places.home, CLAUDE_CONFIG), texts: Some((String::new(), text)) });
+    }
+    let (path, dialect) = entry_target(places, row).ok_or(SwitchFailure::NoEntryWrite)?;
+    let body = read_body(&path)?;
+    let next = entries::add_server(body.as_deref(), dialect, &server.name, &rendered)?;
+    Ok(DryAdd { name: server.name.clone(), path, texts: Some((body.unwrap_or_default(), next)) })
+}
+
+/// `dry_add` for a copy of the machine's server `from_key`.
+pub(crate) fn dry_copy(places: &SwitchPlaces, engine_id: &str, from_key: &str) -> Result<DryAdd, SwitchFailure> {
+    let (server, literals) = copy_source(places, from_key)?;
+    dry_add(ENTRY_WRITES, places, engine_id, &server, &literals)
+}
+
+/// The file a remove from `engine_id` edits (Claude Code's is `.claude.json`,
+/// which its own command edits).
+pub(crate) fn entry_path(places: &SwitchPlaces, engine_id: &str) -> Option<PathBuf> {
+    let row = entry_row(ENTRY_WRITES, engine_id)?;
+    if uses_claude_cli(engine_id) {
+        return Some(engine_base(&places.home, CLAUDE_CONFIG));
+    }
+    entry_target(places, row).map(|(path, _)| path)
+}
+
 /// Undo one `apply` receipt, if the file it names is one this engine's
 /// switch writes.
 async fn undo_file(
+    rows: &[EntryRow],
     places: &SwitchPlaces,
     engine_id: &str,
     project: Option<&KnownProject>,
@@ -1243,7 +2035,17 @@ async fn undo_file(
         ProjectSwitchKind::ClaudeProjectList => None,
     });
     let is_project_file = project_file.as_ref().is_some_and(|(_, file)| *file == recorded);
-    if !is_project_file && !written_for(places, &seen, engine_id).contains(&recorded) {
+    let is_entry_file = entry_row(rows, engine_id)
+        .and_then(|row| entry_target(places, row))
+        .is_some_and(|(path, _)| real_path(&path) == recorded);
+    // The file an add or remove wrote in the repository, by the engine's `Project` row.
+    let entry_in_project = project
+        .and_then(|project| {
+            let (path, _) = entry_target_in(project, entry_row_for(rows, engine_id, Some(project))?)?;
+            Some((project, path))
+        })
+        .filter(|(_, path)| real_path(path) == recorded);
+    if !is_project_file && !is_entry_file && entry_in_project.is_none() && !written_for(places, &seen, engine_id).contains(&recorded) {
         return Err(SwitchFailure::NotUndoable);
     }
     // The user may have committed the file since Hanger wrote it; Hanger never rewrites or deletes that.
@@ -1251,6 +2053,9 @@ async fn undo_file(
         if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
             return Err(SwitchFailure::ReadOnly);
         }
+    }
+    if let Some((project, path)) = &entry_in_project {
+        refuse_if_tracked(project, path).await?;
     }
     let undone = apply::undo(id, &places.backups)?;
     Ok(format!("{FILE}{}", undone.id))

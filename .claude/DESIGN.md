@@ -1617,9 +1617,49 @@ eyebrows.
   (never by tier: the panel calls `~/.claude.json` "global" where its engine
   says "user"), and a switch's reply replaces that engine's context in App's
   copy at once.
-  Pinned by `McpServerDetail.test.tsx` and `FlyoutMcpSwitch.test.tsx`. Below the rows, a
+  A row with a switch and no read-only reason also carries a ⋮ menu
+  (`OverflowMenu`, `menuActionClass` items) when `Flyout` passes
+  `entryActions`: **Copy to…**, which hands App the registration's key
+  (`onCopyServer`, App's `openAddPane`), and **Remove**, offered only where
+  the row's engine context says `can_add_servers` (`RegistrationSwitch.canAdd`).
+  Remove's confirm is inline in the row, in `captionClass` with Remove and
+  Cancel buttons (`miniBtnClass`), no dialog; confirming sends
+  `remove_mcp_server` through `useMcpSwitch.removeServer`, and the one switch
+  notice carries its Undo. Unverified in the running app: the menu's
+  placement in a 384px row.
+  Pinned by `McpServerDetail.test.tsx`, `FlyoutMcpSwitch.test.tsx` and `FlyoutEntryActions.test.tsx`. Below the rows, a
   warning sentence per kind of disagreement — endpoints, launches — and the
   aligned launch diff for the latter (`:1073-1118`).
+
+**The Add server column** (`AddServerPane.tsx`; App's `addPane`) — option A of
+the P3 layout ruling (`docs/plans/2026-11-28-card-layout-round.md`, "P3
+addendum"). The inspector column's body while it is open: `RegistrySearch`
+on top, `AddServerForm` under it, one head only, which is the cap's "Add
+server". "Add to" lists `get_mcp_add_targets` (App's `addTargets`: each first-cut
+engine Hanger detects, with or without a server, read when the column opens
+and once per scan; the contexts hold only engines that have a server); an
+engine whose target says `can_add: false`
+has its choice disabled and its `no_entry_write` line beside it in
+`captionClass`, secondary ink, no danger colour. Opened from the MCP servers
+head's or empty state's Add server button, or from a row's Copy to…, which
+reads the entry into the same form (button "Copy", a preview line naming the
+engine chosen) and drops the search. Picking a row or another screen closes it.
+A successful add or copy sets the switch notice with Undo
+(`useMcpSwitch.announceEntry`; its Undo sends the repository too when the
+add went into one). Opened from a repository's view (`RepoPane`'s Add server
+button, in its MCP servers head and in its MCP servers category empty state,
+which hands App the repository path and its engine contexts) the form adds a
+**Save in** field above "Add to": radios "Your user settings" (the default,
+today's behaviour, no `project` sent) and "This repository". With the second,
+"Add to" lists the same targets, refused unless the target's
+`can_add_in_project` is true (a `Project`
+row in `ENTRY_WRITES`, whatever the repository holds), so refusal follows each
+engine's Project row (Claude Code has none), and submit sends `project`. A `read_only`
+refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save
+in. Gap against the naming line: the option is not switched off beforehand
+for a tracked file (no per-engine flag exists); only the refusal says so. Not yet seen in the running app: the 384px
+fit, the sheet corner and the refused engines' ink. The Design system page
+shows it as the `AddServerPane` specimen.
 
 **A kept server's view** (`Flyout.tsx`, `KeptServerDetail`, local to the
 file: it has one caller). A server Hanger is keeping while it is switched
@@ -2210,7 +2250,11 @@ list and a repository's: T3's shelf header, `h-8 px-2.5 text-small
 font-medium text-ink-3 select-none`, the label, a 1px `ui/separator` rule,
 the figure in `font-normal tabular` (none where `figure` is null), then
 `trailing` outside the `<h3>`, whose `aria-label` is `groupHead(label,
-figure)`. Not sticky. Moved out of `ProfilePane` in Task 4 of
+figure)`. Not sticky. On Global's MCP servers group the trailing slot holds
+an **Add server** button (`miniBtnClass`, `PlusIcon`; `ProfilePane`'s
+`onAddServer`) beside the View control; the MCP servers empty state carries
+the same button, so a machine with no servers can add one. Unverified in the
+running app: how the two controls share the head's width. Moved out of `ProfilePane` in Task 4 of
 `docs/plans/2026-11-26-global-list.md`, when a repository became its
 second caller. `AssetRow` and `AssetHeaderRow`, the table rows and their
 sortable column header, were retired in the same task; the Unlink confirm
@@ -2496,6 +2540,9 @@ Expand/Collapse plus Toggle inspector (`:159-335`; the shed order, its
 measurement, and the MCP exception are under Inspectors, above). Renders
 only the two trailing controls when nothing is selected (`asset: null`,
 pinned by `InspectorCap.test.tsx`'s "renders only Expand and Hide" case).
+With `asset: null` and a `title` it leads with that head in `sectionHeadClass`
+(`data-testid="inspector-cap-title"`): App passes "Add server" while the add
+column is open and draws no kind glyph, eyebrow or chip then.
 `asset.scope` travels with the rest of `InspectorCapAsset` (`:37-42`) since
 `50fe6b8`: a clicked asset used to reach the cap without its own `scope`,
 so the eyebrow read `SKILL · GLOBAL` for a project-scoped asset too, and the

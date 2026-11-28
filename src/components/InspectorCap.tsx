@@ -5,7 +5,7 @@ import OverflowMenu, { menuActionClass } from "./OverflowMenu";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { miniBtnFillClass } from "./miniButton";
 import { kindLabel } from "../utils/assetProvenance";
-import { captionClass } from "./typeRoles";
+import { captionClass, sectionHeadClass } from "./typeRoles";
 import { issueSeverity, type AssetFindings, type IssueCategory, type ReviewIssue } from "../utils/reviewIssues";
 import {
   CollapseIcon,
@@ -57,6 +57,9 @@ export interface InspectorCapProps {
   /** `null` when nothing is selected — the cap then shows only the two
    *  trailing controls (Decision 14). */
   asset: InspectorCapAsset | null;
+  /** The column's own head when it holds no asset: the add form's "Add
+   *  server". Read only while `asset` is null. */
+  title?: string;
   /** Where the asset lives, already formatted by `provenanceOf` — a
    *  repository's basename, or `"Global"`. */
   place: string;
@@ -128,6 +131,7 @@ function severityDot(severity: "warning" | "danger"): string {
 
 export default function InspectorCap({
   asset,
+  title,
   place,
   findings,
   inspectorExpanded,
@@ -256,6 +260,12 @@ export default function InspectorCap({
             />
           )}
         </div>
+      )}
+
+      {!asset && title && (
+        <span data-testid="inspector-cap-title" className={`${sectionHeadClass} truncate min-w-0`}>
+          {title}
+        </span>
       )}
 
       {asset && (

@@ -776,7 +776,12 @@ fn known_project(
     project: Option<String>,
 ) -> Result<Option<mcp::switch::project::KnownProject>, String> {
     let Some(candidate) = project else { return Ok(None) };
-    let roots = get_store(app)?.get_linked_directories().map_err(|e| e.to_string())?;
+    // A store failure is "not_found" too: its text can name the database path, and the
+    // user's effect is the same, Hanger cannot resolve the repository.
+    let roots = get_store(app)
+        .ok()
+        .and_then(|store| store.get_linked_directories().ok())
+        .ok_or_else(|| "not_found".to_string())?;
     mcp::switch::project::KnownProject::among(&candidate, &roots)
         .map(Some)
         .ok_or_else(|| "not_found".to_string())
@@ -804,6 +809,17 @@ async fn get_engine_contexts(
         Some(project) => mcp::switch::ops::contexts_in(&places, &project, probe).await,
         None => mcp::switch::ops::contexts_for(&places, probe),
     })
+}
+
+/// The engines the add form offers: each first-cut engine Hanger detects,
+/// whether or not it has a server yet (`mcp::switch::ops::add_targets`).
+/// `get_engine_contexts` lists only engines with a server, so a fresh machine
+/// could not add its first. No `project` argument: the answer is a row lookup
+/// per engine, the same in a repository. Reads folders, writes nothing.
+#[tauri::command(async)]
+fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
+    let detected: std::collections::HashSet<String> = scanner::get_global_agents().into_iter().map(|a| a.id).collect();
+    mcp::switch::ops::add_targets(&detected)
 }
 
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
@@ -882,6 +898,95 @@ async fn undo_mcp_switch(
     let known = known_project(&app, project)?;
     let cli = claude_cli_for(&engine_id).await;
     let reply = mcp::switch::ops::undo_at(&switch_places(&app), &cli, &engine_id, known.as_ref(), &receipt_id, |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
+}
+
+/// Search the official MCP Registry. `Err` is a `RegistryError` code
+/// (`"registry_unreachable"`, `"registry_bad_status"`, `"registry_unparseable"`)
+/// and nothing else. With `get_mcp_registry_entry`, the only network calls
+/// among the six. This one sends the path `/v0.1/servers`, `search`, `version=latest`,
+/// `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
+#[tauri::command]
+async fn search_mcp_registry(
+    query: String,
+    cursor: Option<String>,
+) -> Result<mcp::official_registry::RegistrySearch, String> {
+    mcp::official_registry::search(mcp::official_registry::REGISTRY_BASE, &query, cursor.as_deref())
+        .await
+        .map_err(|error| error.code().to_string())
+}
+
+/// One exact Registry version as the add form's fill. A network call: it sends
+/// the encoded name and version in the path and the User-Agent `Hanger`. `Err` is a
+/// `RegistryRefusal` code (`"not_exact_version"`, ...) or a `RegistryError` code.
+#[tauri::command]
+async fn get_mcp_registry_entry(
+    registry_name: String,
+    version: String,
+) -> Result<mcp::switch::entry::NewServer, String> {
+    match mcp::official_registry::entry(mcp::official_registry::REGISTRY_BASE, &registry_name, &version).await {
+        Ok(Ok(server)) => Ok(server),
+        Ok(Err(refusal)) => Err(refusal.code().to_string()),
+        Err(error) => Err(error.code().to_string()),
+    }
+}
+
+/// A server of this machine as the add form's fill: its launch and references,
+/// and the names (never the values) of the literals a copy carries. `from_key`
+/// is a registration key. `Err` is a `SwitchFailure` code.
+#[tauri::command]
+fn get_mcp_server_entry(app: AppHandle, from_key: String) -> Result<mcp::switch::ops::EntryFill, String> {
+    mcp::switch::ops::entry_fill_for_key(&switch_places(&app), &from_key).map_err(|failure| failure.code().to_string())
+}
+
+/// What a filled-in form would raise in Needs review, before it is written.
+#[tauri::command]
+fn check_mcp_server_entry(server: mcp::switch::entry::NewServer) -> Vec<mcp::findings::ConfigFinding> {
+    mcp::switch::ops::check_entry(&server)
+}
+
+/// Declare a new server for one engine. `Err` is a `SwitchFailure` code.
+/// With `project` (a linked repository; no match is `"not_found"`), the server
+/// goes in that repository's own Codex or Gemini CLI file, and only when git
+/// does not track it. `copy_from` (a registration key) also carries that
+/// server's non-secret literal values, file to file; a secret one is
+/// `"secret_in_entry"`.
+#[tauri::command]
+async fn add_mcp_server(
+    app: AppHandle,
+    engine_id: String,
+    server: mcp::switch::entry::NewServer,
+    project: Option<String>,
+    copy_from: Option<String>,
+) -> Result<mcp::switch::ops::SwitchReply, String> {
+    let db_path = get_db_path(&app);
+    let known = known_project(&app, project)?;
+    let cli = claude_cli_for(&engine_id).await;
+    let reply = mcp::switch::ops::add_copying(&switch_places(&app), &cli, &engine_id, known.as_ref(), server, copy_from.as_deref(), |launch| {
+        mcp::switch::ops::cached_measure(&db_path, launch)
+    })
+    .await;
+    mcp_server::approve::invalidate_previews();
+    reply.map_err(|failure| failure.code().to_string())
+}
+
+/// Remove one declared server (`key` as for `set_mcp_server_enabled`) from one
+/// engine. `Err` is a `SwitchFailure` code. `project` is as for `add_mcp_server`.
+#[tauri::command]
+async fn remove_mcp_server(
+    app: AppHandle,
+    engine_id: String,
+    key: String,
+    project: Option<String>,
+) -> Result<mcp::switch::ops::SwitchReply, String> {
+    let db_path = get_db_path(&app);
+    let known = known_project(&app, project)?;
+    let cli = claude_cli_for(&engine_id).await;
+    let reply = mcp::switch::ops::remove_at(&switch_places(&app), &cli, &engine_id, known.as_ref(), &key, |launch| {
         mcp::switch::ops::cached_measure(&db_path, launch)
     })
     .await;
@@ -2634,9 +2739,16 @@ pub fn run() {
             get_mcp_coverage,
             get_engine_context,
             get_engine_contexts,
+            get_mcp_add_targets,
             get_engine_status,
             set_mcp_server_enabled,
             undo_mcp_switch,
+            search_mcp_registry,
+            get_mcp_registry_entry,
+            get_mcp_server_entry,
+            check_mcp_server_entry,
+            add_mcp_server,
+            remove_mcp_server,
             measure_engine_context,
             get_kept_off_servers,
             get_skill_switch,

@@ -88,6 +88,7 @@
 pub mod apply;
 pub mod context;
 pub mod edit;
+pub mod entry;
 pub mod ops;
 pub mod project;
 pub mod vendor;

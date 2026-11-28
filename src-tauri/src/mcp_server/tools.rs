@@ -42,6 +42,17 @@ pub enum Refusal {
     NotSaved,
     /// A preset every one of whose entries Hanger skips.
     NoneSwitchable,
+    /// A copy source holding a secret in plain text.
+    SecretInEntry,
+    /// An engine Hanger does not add or remove servers for.
+    NoEntryWrite,
+    NotExactVersion,
+    /// An add the target engine can never take as the source stands: each is the `SwitchFailure` of the same code.
+    UrlHasCredentials,
+    UrlHasQuery,
+    LaunchMismatch,
+    RefsUnconfirmed,
+    UrlUnconfirmed,
 }
 
 impl Refusal {
@@ -60,6 +71,14 @@ impl Refusal {
             Self::QueueFull => "queue_full",
             Self::NotUndoable => "not_undoable",
             Self::NotSaved => "not_saved",
+            Self::SecretInEntry => "secret_in_entry",
+            Self::NoEntryWrite => "no_entry_write",
+            Self::NotExactVersion => "not_exact_version",
+            Self::UrlHasCredentials => "url_has_credentials",
+            Self::UrlHasQuery => "url_has_query",
+            Self::LaunchMismatch => "launch_mismatch",
+            Self::RefsUnconfirmed => "refs_unconfirmed",
+            Self::UrlUnconfirmed => "url_unconfirmed",
             Self::NoneSwitchable => "none_switchable",
         }
     }

@@ -1,0 +1,3 @@
+{"server":{"name":"io.github.example/time","description":"Placeholder time server.","version":"0.6.2",
+"packages":[{"registryType":"pypi","identifier":"mcp-server-time","version":"0.6.2","transport":{"type":"stdio"}}]},
+"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active","publishedAt":"2026-01-01T00:00:00Z","isLatest":true}}}

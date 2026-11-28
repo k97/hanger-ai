@@ -9,8 +9,10 @@ use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::mcp::switch::context::ItemState;
-use crate::mcp::switch::ops::context_for;
+use crate::mcp::findings::is_exact_version;
+use crate::mcp::registry::ENTRY_WRITES;
+use crate::mcp::switch::context::{ContextItem, ItemState, STASH_KEY};
+use crate::mcp::switch::ops::{context_for, contexts_for, dry_copy, entry_for_key, entry_row, SwitchFailure};
 use crate::mcp_server::places::ServerPlaces;
 use crate::profiles;
 use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
@@ -46,6 +48,11 @@ pub enum Ask {
     Undo { of: String },
     /// `profile` is a saved profile's name, as `profiles::list` spells it.
     ApplyProfile { profile: String, everything_else_off: bool },
+    /// Copy the server `from_key` names (a real key, not a public id) to `engine_id`.
+    Add { engine_id: String, from_key: String },
+    Remove { engine_id: String, key: String },
+    /// `registry_name` and `version` are the Registry's own identifiers; the entry is fetched at approval.
+    AddFromRegistry { engine_id: String, registry_name: String, version: String },
 }
 
 /// `Expired` is derived on read and never written.
@@ -168,6 +175,17 @@ fn file(p: &ServerPlaces, ask: Ask, asked_by: Option<&str>, as_of_ms: i64, now_m
     Ok(Fresh { as_of_ms, result: Filed { id, expires_at_ms: now_ms + EXPIRES_AFTER_MS } })
 }
 
+/// The one item of `engine_id`'s context whose public key is `key`.
+fn resolve(p: &ServerPlaces, conn: &rusqlite::Connection, engine_id: &str, key: &str) -> Result<ContextItem, Refusal> {
+    let mut matches: Vec<_> =
+        context_for(&p.switch, engine_id, measure(conn)).items.into_iter().filter(|i| public_key(&i.key) == key).collect();
+    match matches.len() {
+        0 => Err(Refusal::NotFound),
+        1 => Ok(matches.remove(0)),
+        _ => Err(Refusal::Ambiguous),
+    }
+}
+
 pub fn propose_server(
     p: &ServerPlaces,
     engine_id: &str,
@@ -177,13 +195,7 @@ pub fn propose_server(
     now_ms: i64,
 ) -> Result<Fresh<Filed>, Refusal> {
     let (conn, as_of_ms) = scanned(p)?;
-    let mut matches: Vec<_> =
-        context_for(&p.switch, engine_id, measure(&conn)).items.into_iter().filter(|i| public_key(&i.key) == key).collect();
-    let item = match matches.len() {
-        0 => return Err(Refusal::NotFound),
-        1 => matches.remove(0),
-        _ => return Err(Refusal::Ambiguous),
-    };
+    let item = resolve(p, &conn, engine_id, key)?;
     if item.read_only.is_some() {
         return Err(Refusal::ReadOnly);
     }
@@ -191,6 +203,100 @@ pub fn propose_server(
         return Err(Refusal::AlreadySo);
     }
     file(p, Ask::Server { engine_id: engine_id.to_string(), key: item.key, enabled }, asked_by, as_of_ms, now_ms)
+}
+
+fn writes_entries(engine_id: &str) -> Result<(), Refusal> {
+    entry_row(ENTRY_WRITES, engine_id).map(|_| ()).ok_or(Refusal::NoEntryWrite)
+}
+
+/// Copy a server of this machine to `engine_id`. `from_key` may name any engine's server.
+pub fn propose_add(
+    p: &ServerPlaces,
+    engine_id: &str,
+    from_key: &str,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (conn, as_of_ms) = scanned(p)?;
+    writes_entries(engine_id)?;
+    // One file can serve two engines, so the same real key may come up twice.
+    let mut keys: Vec<String> = contexts_for(&p.switch, measure(&conn))
+        .into_iter()
+        .flat_map(|c| c.items)
+        .filter(|i| public_key(&i.key) == from_key && !i.key.starts_with(STASH_KEY))
+        .map(|i| i.key)
+        .collect();
+    keys.sort();
+    keys.dedup();
+    let key = match keys.len() {
+        0 => return Err(Refusal::NotFound),
+        1 => keys.remove(0),
+        _ => return Err(Refusal::Ambiguous),
+    };
+    // Reads the source, runs the secret check, then works the add out against the target as the card will show it:
+    // what the target can never take is refused here, with its own code, and files nothing.
+    let own = |failure: SwitchFailure| match failure {
+        SwitchFailure::SecretInEntry => Some(Refusal::SecretInEntry),
+        SwitchFailure::ReadOnly => Some(Refusal::ReadOnly),
+        SwitchFailure::UrlHasCredentials => Some(Refusal::UrlHasCredentials),
+        SwitchFailure::UrlHasQuery => Some(Refusal::UrlHasQuery),
+        SwitchFailure::LaunchMismatch => Some(Refusal::LaunchMismatch),
+        SwitchFailure::RefsUnconfirmed => Some(Refusal::RefsUnconfirmed),
+        SwitchFailure::UrlUnconfirmed => Some(Refusal::UrlUnconfirmed),
+        _ => None,
+    };
+    entry_for_key(&p.switch, &key).map_err(|failure| own(failure).unwrap_or(Refusal::NotFound))?;
+    if let Some(refusal) = dry_copy(&p.switch, engine_id, &key).err().and_then(own) {
+        return Err(refusal);
+    }
+    file(p, Ask::Add { engine_id: engine_id.to_string(), from_key: key }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn propose_remove(
+    p: &ServerPlaces,
+    engine_id: &str,
+    key: &str,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (conn, as_of_ms) = scanned(p)?;
+    writes_entries(engine_id)?;
+    let item = resolve(p, &conn, engine_id, key)?;
+    if item.read_only.is_some() || item.key.starts_with(STASH_KEY) {
+        return Err(Refusal::ReadOnly);
+    }
+    file(p, Ask::Remove { engine_id: engine_id.to_string(), key: item.key }, asked_by, as_of_ms, now_ms)
+}
+
+/// The Registry's own spelling: reverse DNS and a path, like `io.github.x/y`.
+/// Anything else, a sentence or a URL included, is not a name.
+fn is_registry_name(name: &str) -> bool {
+    static SHAPE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$").expect("static pattern")
+    });
+    name.len() <= 200 && SHAPE.is_match(name)
+}
+
+/// The Registry's record is fetched at approval, not here: nothing in a filing touches the network.
+pub fn propose_registry_add(
+    p: &ServerPlaces,
+    engine_id: &str,
+    registry_name: &str,
+    version: &str,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    if !is_exact_version(version) {
+        return Err(Refusal::NotExactVersion);
+    }
+    // `bad_argument` reads as find_assets' argument line, so a bad name is not found.
+    if !is_registry_name(registry_name) {
+        return Err(Refusal::NotFound);
+    }
+    writes_entries(engine_id)?;
+    let ask = Ask::AddFromRegistry { engine_id: engine_id.to_string(), registry_name: registry_name.to_string(), version: version.to_string() };
+    file(p, ask, asked_by, as_of_ms, now_ms)
 }
 
 pub fn propose_skill(

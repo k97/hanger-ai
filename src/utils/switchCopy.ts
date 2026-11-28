@@ -15,7 +15,7 @@
  * it has a line here.
  */
 
-import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext } from "../types/engineContext";
+import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext, RegistryRefusalCode, RegistryErrorCode } from "../types/engineContext";
 import type { SkillReadOnly, SkillSwitchFailure } from "../types/skillSwitch";
 import type { RecentChange } from "../types/recentChanges";
 import type { AllEnginesState } from "./switchTargets";
@@ -93,6 +93,31 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
   not_found: () => "Hanger can't find that server any more.",
   wrong_engine: (n) => `Hanger can't find that server for ${n.engine}.`,
   name_refused: (n) => `Hanger won't pass this server's name to ${n.engine}'s command.`,
+  // Add, remove and copy: docs/plans/2026-11-28-naming-round.md, "P3".
+  no_entry_write: (n) =>
+    `Hanger can't add or remove ${n.engine} servers yet. It hasn't confirmed how ${n.engine} stores them.`,
+  refs_unconfirmed: (n) =>
+    `Hanger hasn't confirmed how ${n.engine} reads a shell variable in a server's settings. Add this server in ${n.engine} by hand.`,
+  env_rename_unsupported: (n) =>
+    `${n.engine} passes a variable under its own name only. Use the same name for both, or add this server in ${n.engine} by hand.`,
+  url_unconfirmed: (n) =>
+    `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
+  url_transport_unsupported: (n) =>
+    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+  secret_in_entry: () =>
+    "These settings include what looks like a secret. Hanger won't write it. Move the secret into a shell variable and refer to that.",
+  source_has_values: (n) =>
+    `${n.server} holds values Hanger won't carry over. Add it in ${n.engine} by hand.`,
+  launch_mismatch: () =>
+    "These settings don't fit this kind of server, or Hanger can't read all of them. Environment variables go on a command server, headers on a URL server. Nothing was written.",
+  url_has_credentials: () =>
+    "This URL has a username or password in it. Hanger won't write it. Use a header that reads a shell variable instead.",
+  url_has_query: () =>
+    "This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
+  // A repository add or remove the engine would not read: the same line a switch gets.
+  needs_trust: (n) => READ_ONLY_LINES.needs_trust(n),
+  var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",
+  bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
 };
 
 /**
@@ -111,6 +136,82 @@ export function failureLine(code: string, n: Names): string {
   return isSwitchFailure(code)
     ? FAILURE_LINES[code](n)
     : "Hanger couldn't make that change. Nothing was changed.";
+}
+
+/**
+ * The line for an add or copy that did not happen. `already_there` has its
+ * own: the switch line's "kept its copy" is false for an add.
+ */
+export function addFailureLine(code: string, n: Names): string {
+  return code === "already_there"
+    ? `${n.server} is already declared for ${n.engine}. Hanger changed nothing.`
+    : failureLine(code, n);
+}
+
+/**
+ * The notice after an add, a copy or a remove, and after its Undo
+ * (docs/plans/2026-11-28-naming-round.md, "P3"). An Undo of an add or a copy
+ * removes the server; an Undo of a remove puts it back.
+ */
+export function entryLine(kind: "added" | "copied" | "removed" | "undo_added" | "undo_removed", n: Names): string {
+  switch (kind) {
+    case "added":
+      return `${n.server} is added to ${n.engine}.`;
+    case "copied":
+      return `${n.server} is copied to ${n.engine}.`;
+    case "removed":
+    case "undo_added":
+      return `${n.server} is removed from ${n.engine}.`;
+    case "undo_removed":
+      return `${n.server} is back in ${n.engine}.`;
+  }
+}
+
+export function removeConfirmLine(n: Names): string {
+  return `Remove ${n.server} from ${n.engine}? Hanger keeps a copy first, so Undo can put it back.`;
+}
+
+export function copyPreviewLine(n: Names): string {
+  return `Copies ${n.server}'s command, arguments and URL to ${n.engine}.`;
+}
+
+/** Shown only when the source holds non-secret literals; `keys` are names, never values. */
+export function copyValuesLine(keys: string[]): string {
+  return `Also carries the values of ${joinNames(keys)}. Hanger copies them from file to file and doesn't show them.`;
+}
+
+const REGISTRY_REFUSAL_LINES: Record<RegistryRefusalCode, string> = {
+  not_active: "The Registry marks this version as deprecated or deleted.",
+  not_exact_version:
+    "This listing names a version range or a tag, not an exact version. Hanger won't add whatever that resolves to.",
+  unsupported_package_type: "Hanger adds npm and PyPI packages and remote URLs. This is another package type.",
+  not_stdio: "This package doesn't run as a local command, so Hanger can't add it.",
+  needs_runtime_argument: "This package needs an argument that Hanger's form can't fill in yet.",
+  nothing_to_run: "This listing has no package or URL to run.",
+};
+
+const REGISTRY_ERROR_LINES: Record<RegistryErrorCode, string> = {
+  registry_unreachable: "Hanger couldn't reach the MCP Registry. Check your connection and try again.",
+  registry_bad_status: "The MCP Registry answered with an error. Try again later.",
+  registry_unparseable: "Hanger couldn't read the MCP Registry's answer.",
+};
+
+/** Why a Registry listing has no Add button. */
+export function registryRefusalLine(code: string): string {
+  if (Object.prototype.hasOwnProperty.call(REGISTRY_REFUSAL_LINES, code)) {
+    return REGISTRY_REFUSAL_LINES[code as RegistryRefusalCode];
+  }
+  return Object.prototype.hasOwnProperty.call(REGISTRY_ERROR_LINES, code)
+    ? registryErrorLine(code)
+    : failureLine(code, { engine: "", server: "" });
+}
+
+/** A Registry search or fetch that got no answer. A code the webview does not
+ *  know gets the generic line that quotes nothing. */
+export function registryErrorLine(code: string): string {
+  return Object.prototype.hasOwnProperty.call(REGISTRY_ERROR_LINES, code)
+    ? REGISTRY_ERROR_LINES[code as RegistryErrorCode]
+    : failureLine(code, { engine: "", server: "" });
 }
 
 const SWITCHED_LINES: Record<"off" | "on" | "undo_on" | "undo_off", (n: Names) => string> = {

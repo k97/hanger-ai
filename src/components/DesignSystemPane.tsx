@@ -25,6 +25,10 @@ import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "./ui/toolt
 import UnderlineTabs from "./UnderlineTabs";
 import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl";
 import OverflowMenu from "./OverflowMenu";
+import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
+import AddServerPane from "./AddServerPane";
+import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
+import type { NewServer, RegistrySearch as RegistryAnswer } from "../types/newServer";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import { Separator } from "./ui/separator";
@@ -469,6 +473,54 @@ const ICON_ROSTER = Object.entries(Icons)
 // The pill pair, once hoisted in DiscoveryPane.tsx (removed, round 50); the cap
 // button and field as hoisted in App.tsx. Repeated here rather than exported — one place should
 // own them, and that place does not exist yet (recorded in DESIGN.md).
+const ADD_ENGINES: AddEngine[] = [
+  { id: "sample-a", name: "Sample engine", engineKey: "claude_code" },
+  { id: "sample-b", name: "Second sample", engineKey: "codex" },
+  { id: "sample-c", name: "Sample not yet written", engineKey: "gemini_cli", refused: "no_entry_write" },
+];
+
+const SAMPLE_NEW_SERVER: NewServer = {
+  name: "files",
+  launch: { kind: "command", command: "npx", args: ["-y", "@acme/files"] },
+  env: [{ key: "ACME_TOKEN", var: "ACME_TOKEN" }],
+  headers: [],
+};
+
+// A specimen makes no IPC call: the stubs answer what the commands would.
+const SAMPLE_ADD_API: AddServerApi = {
+  check: async () => [{ check: "unpinned_package", key: "npx", pattern: "unpinned-version" }],
+  add: () => Promise.reject("no_entry_write"),
+};
+
+const SAMPLE_REGISTRY_ANSWER: RegistryAnswer = {
+  results: [
+    {
+      registry_name: "io.acme/files",
+      version: "1.2.3",
+      description: "Reads and writes files in a folder you choose.",
+      repository_url: "https://github.com/acme/files",
+      published_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+      kind: "npm",
+      refused: null,
+    },
+    {
+      registry_name: "io.acme/old",
+      version: "0.4.0",
+      description: "An earlier server.",
+      repository_url: null,
+      published_at: null,
+      kind: "npm",
+      refused: "not_active",
+    },
+  ],
+  next_cursor: null,
+};
+
+const SAMPLE_REGISTRY_API: RegistryApi = {
+  search: async () => SAMPLE_REGISTRY_ANSWER,
+  entry: async () => SAMPLE_NEW_SERVER,
+};
+
 const primaryPillClass =
   "h-[30px] px-4 rounded-pill border border-transparent bg-fill text-on-fill text-small font-medium cursor-pointer transition-transform duration-press ease-spring active:scale-[0.96]";
 const secondaryPillClass =
@@ -981,6 +1033,40 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
               <button type="button" className={miniBtnClass}>
                 Sample outlined
               </button>
+            </div>
+          </Specimen>
+
+          <Specimen name="AddServerForm" file="AddServerForm.tsx" note="the inspector column's form for adding a server; the engine that can't be written yet shows its reason in secondary ink and its choice is off, and the unpinned warning is the check's answer before anything is written">
+            <div className="max-w-[352px]">
+              <AddServerForm
+                engines={ADD_ENGINES}
+                initial={SAMPLE_NEW_SERVER}
+                api={SAMPLE_ADD_API}
+                onAdded={() => {}}
+                onCancel={() => {}}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="RegistrySearch" file="RegistrySearch.tsx" note="the top of the same column; a version Hanger can't add has its reason where the button would be">
+            <div className="max-w-[352px]">
+              <RegistrySearch
+                onFill={() => {}}
+                api={SAMPLE_REGISTRY_API}
+                initial={{ query: "files", answer: SAMPLE_REGISTRY_ANSWER }}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the Registry search above the form, under a cap that carries the one head">
+            <div className="max-w-[384px]">
+              <AddServerPane
+                engines={ADD_ENGINES}
+                api={SAMPLE_ADD_API}
+                registryApi={SAMPLE_REGISTRY_API}
+                onAdded={() => {}}
+                onCancel={() => {}}
+              />
             </div>
           </Specimen>
 
