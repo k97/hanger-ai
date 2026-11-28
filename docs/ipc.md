@@ -636,7 +636,7 @@ Returns the text of one skill in a repository, from `gh skill preview`. Reads. W
 
 ## 28. install_gh_skill
 
-Installs one skill into the global store (`~/.agents/skills`) with `gh skill install`. Refuses a name already in the store or kept, before running anything. Keeps a receipt whose reverse removes the skill.
+Installs one skill into the global store (`~/.agents/skills`) with `gh skill install`. Refuses a name already in the store or kept, before running anything. Also refuses a skill name containing `@`. Keeps a receipt whose reverse switches the skill off into Hanger's keep (it is not deleted), unless the skill is read-only.
 
 - **Command Name:** `install_gh_skill`
 - **Arguments:**
