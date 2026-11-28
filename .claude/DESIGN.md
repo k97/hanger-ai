@@ -654,9 +654,10 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
-`onSelectReview`, `onSelectRecent`, `onSelectDesign?`,
+`onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
+`onSelectDesign?`,
 `onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
@@ -1169,7 +1170,8 @@ Load opens `ProfilePreview` under the row, and the preview stays open when
 `loadProfile` resolves false (a planned change's key was busy, so nothing
 was sent). The sheet,
 `PresetsSheet` (the default export), is the `selectedSidebarItem` value
-`presets`, Recent changes' mechanism: no source list and no rail item, so
+`presets`, Recent changes' mechanism: no source list, and a rail button
+(`onSelectPresets`, `AdjustmentsHorizontalIcon`, below Recent changes), so
 `<main>` leads with both sheet corners (App's `noSourceList`), the crumb
 reads "My machine › Presets", and ⌘K's "Go to" group carries "Presets"
 (`goToActions`). It hands a load to `useMcpSwitch.loadProfile`, so the notice
@@ -1179,6 +1181,19 @@ card's control: an outlined mini "Presets" with a 12px chevron, opening
 Load preset… and Recent changes. App's `openPresets` opens the sheet with
 the field focused, on its list, or Recent changes. Pinned by
 `ProfileControl.test.tsx` and `overview_window_bar.test.tsx`.
+
+**`PluginsPane`** (`PluginsPane.tsx`) is Claude Code's plugins as their own
+screen: `selectedSidebarItem` `plugins`, a rail item (`PuzzlePieceIcon`, directly
+after Link map, above the divider), the same sheet mechanism as Presets
+(`noSourceList`, both corners), crumb "My machine › Plugins", ninth telemetry
+screen name. `PluginsList` is the host-agnostic body: Plugins and Marketplaces
+headings whose figures are the backend's `count` and `marketplace_count`, a row
+per plugin (Turn on or Turn off, Update, Uninstall; Update and Uninstall ask
+inline in a `bg-plane` panel, never a dialog), and a Files group of Hooks file
+and Plugin cache rows that exist only when the path does. The default export
+reads `get_claude_plugins` when it mounts, never on a scan, and draws its notice
+through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
+`useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
 
 **`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
 ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,

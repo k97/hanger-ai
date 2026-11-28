@@ -56,6 +56,8 @@ describe("shell marks are 16px boxes (I2)", () => {
         onSelectLinkMap: () => {},
         onSelectReview: () => {},
         onSelectRecent: () => {},
+        onSelectPresets: () => {},
+        onSelectPlugins: () => {},
         onOpenSearch: () => {},
         onSelectDesign: () => {},
         onOpenSettings: () => {},
@@ -64,7 +66,9 @@ describe("shell marks are 16px boxes (I2)", () => {
     const expected: [string, string][] = [
       ["My machine", "17.92"], // ComputerDesktopIcon, factor 1.12
       ["Link map", "16"], // FolderSymlinkIcon, factor 1
+      ["Plugins", "16"], // PuzzlePieceIcon, factor 1
       ["Recent changes", "16"], // ClockIcon, factor 1
+      ["Presets", "16"], // AdjustmentsHorizontalIcon, factor 1
       ["Needs review — 0 flagged", "16.64"], // ExclamationTriangleIcon, factor 1.04
       ["Search", "16"], // MagnifyingGlassIcon, factor 1
       ["Design system", "16"], // SwatchIcon, factor 1

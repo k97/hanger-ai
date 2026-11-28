@@ -1,0 +1,422 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1100"><title>Plugins pane options</title><style>:root {
+  /* ══ Mono palette — ink and paper only. Every neutral is a value step,
+     never a hue. Semantic colour survives in exactly one place: system
+     state. Spec: docs/v3/hanger-mono-tight.html ══ */
+  --page: #ffffff;
+  --sidebar: rgba(252, 252, 252, 0.65);  /* the shell's material — the left column and, since
+                                            2026-08-28, every column's cap: a tint over the
+                                            window's vibrancy, so the chrome reads what is
+                                            behind the window. Karthik, 2026-08-27. */
+  --sidebar-sel: #e6e6e6;    /* selection on the sidebar — quiet neutral, no brand hue */
+  --sidebar-sel-ink: #1f1f1f;
+  --sidebar-ink: #3e4144;    /* sidebar rows and icons — one shade up from --ink-2 */
+  --plane: #f7f7f7;          /* the plane is a value step, not a colour */
+  --plane-2: #efefef;
+  --tint: #e8e8e8;           /* tonal container for selection, neutral */
+  --tint-plane: #e0e0e0;     /* tonal container on the plane — one step darker.
+                                --tint disappears against --plane; never reuse it there. */
+  --tint-ink: #000000;
+  --line: rgba(0, 0, 0, 0.09);
+  --line-2: rgba(0, 0, 0, 0.20);
+  --ink-1: #000000;
+  --ink-2: #4d4d4d;          /* prototype ink at 66%, quantised to solid hex */
+  --ink-3: #636363;          /* prototype ink at 44%, darkened to clear 4.5:1 on --tint-plane */
+  --fill: #1f1f1f;           /* the single strong action, one step off pure black.
+                                #000000 left it the only element still on the extreme after
+                                the dark ramp moved off the floor (1e27b8c) — 21:1 against
+                                the page, on a large filled pill. #1f1f1f is not a new value:
+                                it is --sidebar-sel-ink, already in the palette. 16.5:1. */
+  --on-fill: #ffffff;
+  --brand: #009a97;          /* the hanger mark only, never a UI state — deepened for the light sidebar, Karthik 2026-08-27 */
+
+  /* System state — the only saturated colour in the app */
+  --state-success: #0f7a52;
+  --state-warning: #8a5a00;
+  --state-danger:  #b3261e;
+
+  /* Favourites — a second, deliberate exception to "system state only":
+     marks something the user chose, not a status the system reports.
+     Karthik's ruling, 2026-08-16. */
+  --favourite: #cf4a43;
+  --favourite-ring: rgba(207, 74, 67, 0.28);
+
+  /* The strip's meter — glassy with a retro-Aqua gel (Karthik, 2026-08-15).
+     The aqua is the brand hue put to work as the meter's neutral segment;
+     state segments keep their semantic colours under the same gloss. Pure
+     background layers: the guard forbids shadow utilities, so the gel is
+     painted, not cast. */
+  --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.70) 0%, rgba(255,255,255,.22) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.06) 100%);
+  --gel-aqua: linear-gradient(180deg, #6fe3e0 0%, #00c3bf 55%, #00a19e 100%);
+  --bar-track: rgba(0, 0, 0, 0.05);
+
+  /* Overlay */
+  --scrim: rgba(0, 0, 0, 0.55);
+  /* The one elevation in the system, for surfaces that appear on request
+   * above a canvas (the map's detail card, its layers panel). Apple's
+   * floating-surface recipe: a tight contact shadow for edge definition
+   * under a large, soft, low-opacity ambient (the App Store card measures
+   * ~0 10px 30px at 10%; macOS popovers pair it with a contact ring).
+   * Everything else in the mono system stays flat — ruled 2026-08-15. */
+  --overlay-shadow: 0 0 3px rgba(0, 0, 0, 0.05), 0 11px 34px rgba(0, 0, 0, 0.16);
+
+  /* The overview card's frost (Task 2 of docs/plans/2026-11-26-global-list.md),
+   * after T3 Code's `dropdown-glass`: the page token at 86% over this blur.
+   * A radius, not a colour: it reads the same in both themes. */
+  --frost-blur: 16px;
+
+  /* The segmented track's selected capsule (Karthik, 2026-08-22): no
+   * border, a tight contact elevation — a second, smaller one beside the
+   * map's, sized for a 28px capsule. Its surface is a token of its own
+   * because dark cannot cast it (below). */
+  --capsule: var(--page);
+  --capsule-shadow: 0 1px 2px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.06);
+
+  /* Type — content voice and utility voice share the system stack */
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-flex: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --fs-micro: 11px;
+  --fs-small: 12px;
+  --fs-base: 13px;
+  --fs-lg: 16px;
+  --fs-display: 32px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+
+  /* Leading — four, as tokens (audit 2026-08-27: 55 arbitrary or default
+     leading values before this). body for 13px prose and rows, caption for
+     12px secondary lines, code for 11–12px mono blocks, display for the
+     32px strip figure. */
+  --lh-body: 20px;
+  --lh-caption: 16px;
+  --lh-code: 18px;
+  --lh-display: 35px;
+
+  /* Geometry — pill for controls, 12px inner surfaces, 16px planes,
+     10px for the rail's square-ish buttons */
+  --radius-plane: 16px;
+  --radius-inner: 12px;
+  --radius-soft: 10px;
+  --radius-pill: 9999px;
+  --gutter: 18px;
+  --step: 8px;
+
+  /* Motion — one spring, three beats */
+  --spring: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --dur-hover: 160ms;
+  --dur-nav: 180ms;
+  --dur-press: 200ms;
+
+  /* ══ Legacy role aliases — revalued onto the mono palette so unmigrated
+     components render coherently mid-migration; retired as tasks land ══ */
+  --surface: var(--page);
+  --surface-elevated: var(--plane);
+  --surface-press: var(--plane-2);
+  --ink-mute: #b0b0b0;
+  --accent: var(--fill);
+  --on-accent: var(--on-fill);
+  --hairline: #e5e5e5;
+  --on-primary: var(--on-fill);
+  --brand-lime: var(--ink-2);
+  --brand-pink: var(--ink-2);
+  --brand-violet: var(--ink-2);
+  --brand-violet-deep: var(--ink-1);
+
+  --warning-bg: #f4efe4;
+  --warning-border: #e3d5b8;
+  --warning-text: #6f4a00;
+  --error-bg: #f7ecea;
+  --error-border: #e8cfcc;
+  --error-text: #8f1d16;
+  --success-bg: #eaf3ef;
+  --success-border: #c8dfd4;
+  --success-text: #0c5e40;
+
+  /* Neutral ramp — pure greys now, no purple cast */
+  --n-0: #ffffff;
+  --n-25: #fafafa;
+  --n-50: #f7f7f7;
+  --n-100: #e8e8e8;
+  --n-200: #d4d4d4;
+  --n-300: #b8b8b8;
+  --n-400: #8e8e8e;
+  --n-500: #737373;
+  --n-600: #5c5c5c;
+  --n-700: #474747;
+  --n-800: #333333;
+  --n-900: #1a1a1a;
+  --n-950: #0e0e0e;
+
+  --text-primary: var(--ink-1);
+  --text-secondary: var(--ink-2);
+  --text-muted: var(--ink-3);
+
+  --success-fill: var(--state-success);
+  --success-tint: #eaf3ef;
+  --success-text-on-tint: #0c5e40;
+  --warning-fill: var(--state-warning);
+  --warning-tint: #f4efe4;
+  --warning-text-on-tint: #6f4a00;
+  --danger-fill: var(--state-danger);
+  --danger-tint: #f7ecea;
+  --danger-text-on-tint: #8f1d16;
+  --accent-fill: var(--ink-1);
+  --accent-tint: var(--tint);
+  --accent-text-on-tint: var(--tint-ink);
+
+  /* Legacy type/space/radius/motion roles */
+  --fs-row: var(--fs-micro);
+  --fs-ui: var(--fs-small);
+  --fs-title: var(--fs-base);
+  --radius-control: 8px;
+  --duration-fast: 120ms;
+  --duration-panel: 180ms;
+  --duration-rail: 240ms;
+  --ease-base: ease;
+  --ease-enter: ease-out;
+  --hairline-width: 0.5px;
+}
+
+.dark {
+  --page: #141414;           /* off the display floor. #000000 left nothing below it, so every
+                                surface had to climb away from the ground and the step up to the
+                                shell measured 2.26:1 — Codex's reads 1.58:1. At #141414 the step
+                                is 1.60:1 and --ink-3 still clears 5.5:1. Karthik, 2026-08-29. */
+  --sidebar: rgba(42, 42, 42, 0.92);  /* the shell's material. The alpha is the tint's authority
+                                         over the window's vibrancy, and that is the whole point:
+                                         at .75 (2026-08-28) the backdrop supplied 52 of the
+                                         shell's 71 rendered units, so this one token measured
+                                         #474747 and then #424343 minutes apart as a window moved
+                                         behind Hanger — a ±64-unit excursion with the desktop.
+                                         At .92 the excursion is ±20 and the shell has a value of
+                                         its own: #373838 measured. The chrome still reads what is
+                                         behind the window (Karthik, 2026-08-27); it no longer
+                                         takes its value from it. Karthik's ruling, 2026-08-29. */
+  --sidebar-sel: #4a4a4a;    /* selection LIFTS off the shell, +17. At #3a3a3c it sat 13 units
+                                BELOW the shell's rendered value — a selected row rendered darker
+                                than its own column, because an opaque token had been calibrated
+                                against a shell value that then moved. */
+  --sidebar-sel-ink: #ececec;
+  --sidebar-ink: #cfd1d3;
+  --plane: #1c1c1c;
+  --plane-2: #232323;
+  --tint: #2c2c2c;
+  --tint-plane: #303030;
+  --tint-ink: #ffffff;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-2: rgba(255, 255, 255, 0.22);
+  --ink-1: #ffffff;
+  --ink-2: #b0b0b0;
+  --ink-3: #8c8c8c;
+  --fill: #ececec;           /* off pure white, mirroring light's step off pure black.
+                                At #ffffff this was the brightest thing in dark mode, 18.4:1
+                                over --page, while the sheet-to-shell step beside it is 1.60.
+                                #ececec is --sidebar-sel-ink's dark value. 15.6:1. */
+  --on-fill: #000000;
+  --brand: #2fd8d4;
+
+  --state-success: #4ec08c;
+  --state-warning: #d9a441;
+  --state-danger:  #e8635b;
+
+  --favourite: #e8776f;
+  --favourite-ring: rgba(232, 119, 111, 0.30);
+
+  --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.10) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.20) 100%);
+  --gel-aqua: linear-gradient(180deg, #3ee6e2 0%, #12b3af 55%, #0b8a87 100%);
+  --bar-track: rgba(255, 255, 255, 0.07);
+
+  --scrim: rgba(0, 0, 0, 0.8);
+  /* Same geometry, ~3x the weight: on a dark ground the shadow is the only
+   * depth cue left. */
+  --overlay-shadow: 0 0 3px rgba(0, 0, 0, 0.4), 0 11px 34px rgba(0, 0, 0, 0.55);
+
+  /* An elevation is invisible on black, and --page on --plane is one value
+   * step — so in dark the capsule lightens instead, the way iOS's does. */
+  --capsule: var(--tint);
+  --capsule-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+
+  /* Legacy role aliases (dark) */
+  --surface: var(--page);
+  --surface-elevated: var(--plane);
+  --surface-press: var(--plane-2);
+  --ink-mute: #4d4d4d;
+  --accent: var(--fill);
+  --on-accent: var(--on-fill);
+  --hairline: #2b2b2b;
+  --on-primary: var(--on-fill);
+  --brand-lime: var(--ink-2);
+  --brand-pink: var(--ink-2);
+  --brand-violet: var(--ink-2);
+  --brand-violet-deep: var(--ink-1);
+
+  --warning-bg: #211a08;
+  --warning-border: #4a3a12;
+  --warning-text: #e8c37a;
+  --error-bg: #250c0a;
+  --error-border: #55201c;
+  --error-text: #f0938d;
+  --success-bg: #0c1f17;
+  --success-border: #1d4633;
+  --success-text: #7cd3ab;
+
+  --n-0: #0e0e0e;
+  --n-25: #141414;
+  --n-50: #171717;
+  --n-100: #232323;
+
+  --text-primary: var(--ink-1);
+  --text-secondary: var(--ink-2);
+  --text-muted: var(--ink-3);
+
+  --success-fill: var(--state-success);
+  --success-tint: #0c1f17;
+  --success-text-on-tint: #7cd3ab;
+  --warning-fill: var(--state-warning);
+  --warning-tint: #211a08;
+  --warning-text-on-tint: #e8c37a;
+  --danger-fill: var(--state-danger);
+  --danger-tint: #250c0a;
+  --danger-text-on-tint: #f0938d;
+  --accent-fill: var(--ink-1);
+  --accent-tint: var(--tint);
+  --accent-text-on-tint: var(--tint-ink);
+}
+
+*{box-sizing:border-box}
+html{background:#fff}
+body{margin:0;padding:32px 40px 80px;font-family:var(--font-sans);background:var(--n-50);color:var(--ink-1);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+body > h1{font-size:16px;font-weight:500;margin:0 0 4px}
+.lede{color:var(--ink-2);max-width:880px;margin:0 0 8px}
+section.opt{margin-top:56px}
+section.opt h2{font-size:16px;font-weight:500;margin:0 0 4px}
+section.opt ul{margin:8px 0 16px;padding-left:18px;color:var(--ink-2);max-width:880px}
+section.opt code{font-family:var(--font-mono);font-size:12px;color:var(--ink-1)}
+h3{font-size:13px;font-weight:500;margin:20px 0 8px;color:var(--ink-2)}
+.framewrap{margin:0 0 20px;width:1024px}
+.flabel{font-size:11px;line-height:16px;color:var(--ink-2);margin-bottom:4px}
+.pair{}
+/* ---- the window ---- */
+.win{position:relative;width:1024px;height:700px;display:flex;overflow:hidden;border:1px solid var(--line-2);border-radius:var(--radius-soft);background:var(--plane-2);color:var(--ink-1);font-family:var(--font-sans);font-size:13px;line-height:20px}
+.win,.win *{font-synthesis:none}
+.rail{width:56px;flex:none;background:var(--sidebar);display:flex;flex-direction:column}
+.cap9{height:36px;flex:none;display:flex;align-items:center}
+.lights{padding-left:12px;gap:8px;width:76px;overflow:visible}
+.lights i{width:12px;height:12px;border-radius:50%;border:1px solid var(--line-2);display:block;flex:none}
+.rbtns{display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:12px}
+.rb{width:27px;height:27px;border-radius:var(--radius-pill);display:inline-flex;align-items:center;justify-content:center;color:var(--ink-2)}
+.col{position:relative;display:flex;flex-direction:column;background:var(--sidebar);min-width:0}
+.main{width:584px;flex:none}
+.insp{width:384px;flex:none}
+.mcap{padding-left:20px}
+.tg{width:27px;height:27px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-2);flex:none}
+.crumb{font-size:12px;line-height:16px;color:var(--ink-3);white-space:nowrap;padding-left:2px}
+.sheet{flex:1;min-height:0;background:var(--page);border-top:1px solid var(--line);position:relative;overflow:hidden}
+.sheet.lead{border-left:1px solid var(--line);border-top-left-radius:var(--radius-plane)}
+.isheet{flex:1;min-height:0;background:var(--page);border-top:1px solid var(--line);border-right:1px solid var(--line);border-top-right-radius:var(--radius-plane);margin-left:1px;overflow:hidden}
+.pane{padding:var(--gutter);display:flex;flex-direction:column;gap:12px;height:100%}
+.track{display:flex;gap:2px;background:var(--plane);border-radius:var(--radius-pill);padding:3px;align-self:flex-start;max-width:100%;overflow:hidden}
+.tab{height:28px;padding:0 12px;border-radius:var(--radius-pill);display:inline-flex;align-items:center;gap:6px;color:var(--ink-2);white-space:nowrap}
+.tab.on{background:var(--capsule);box-shadow:var(--capsule-shadow);color:var(--ink-1)}
+.mi{font-size:11px;line-height:16px;color:var(--ink-3)}
+.field{height:30px;border-radius:var(--radius-pill);background:var(--plane);border:1px solid transparent;display:flex;align-items:center;gap:8px;padding:0 14px 0 10px;font-size:12px;color:var(--ink-1);flex:none}
+.field .fi{color:var(--ink-3);display:inline-flex}
+.field .val:empty::before{content:"Search skills on GitHub";color:var(--ink-3)}
+.field .val{flex:1}
+.chip{font-size:11px;line-height:16px;background:var(--tint);color:var(--ink-1);border-radius:var(--radius-pill);padding:1px 8px;flex:none}
+.list{display:flex;flex-direction:column;gap:1px;min-height:0}
+.list.dim{opacity:.55}
+.lrow{display:flex;align-items:flex-start;gap:10px;padding:7px 10px;border-radius:6px}
+.lrow.sel{background:var(--tint)}
+.lrow.pal{height:46px;border-radius:var(--radius-pill);padding:4px 12px;align-items:center}
+.lrow .gl{height:22px;display:inline-flex;align-items:center;color:var(--ink-3);flex:none}
+.lrow .rt{flex:1;min-width:0}
+.l1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l1 .nm{color:var(--ink-1)} .l1 .rp,.l1 .st{color:var(--ink-3)}
+.cap{font-size:12px;line-height:16px;color:var(--ink-3)}
+.btn{height:27px;padding:0 12px;border-radius:var(--radius-pill);display:inline-flex;align-items:center;font-size:12px;border:1px solid var(--line-2);color:var(--ink-1);background:transparent;flex:none;white-space:nowrap}
+.btn.fill{background:var(--fill);color:var(--on-fill);border-color:var(--fill)}
+.btn.dis{color:var(--ink-3);border-color:var(--line)}
+.btn.txt{border-color:transparent;padding:0 8px;text-decoration:none;background:var(--plane-2)}
+.lrow .btn{align-self:center}
+.ghead{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px}
+.gt{font-weight:500}
+.sp{flex:1}
+.disc{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ink-2);height:24px;padding:0 8px;border-radius:var(--radius-pill)}
+.disc.on{background:var(--tint)}
+.panel{background:var(--plane);border:1px solid var(--line);border-radius:var(--radius-inner);padding:10px;display:flex;flex-direction:column;gap:8px}
+.panel .field{background:var(--page)}
+.icap{gap:8px;padding:0 12px 0 18px}
+.icap .gl{display:inline-flex;color:var(--ink-2)}
+.idn{font-weight:500}
+.ibody{padding:var(--gutter);display:flex;flex-direction:column;gap:12px}
+.ibody .h{font-weight:500}
+.warn{background:var(--warning-tint);border:1px solid var(--warning-border);color:var(--warning-text-on-tint);border-radius:var(--radius-inner);padding:8px 12px}
+.code{margin:0;font-family:var(--font-mono);font-size:12px;line-height:18px;background:var(--plane);border:1px solid var(--line);border-radius:var(--radius-inner);padding:10px 12px;color:var(--ink-1);white-space:pre-wrap;overflow:hidden;max-height:430px}
+.notice{display:flex;align-items:center;gap:8px;background:var(--plane);border:1px solid var(--line);border-radius:var(--radius-inner);padding:6px 6px 6px 12px}
+.notice .ok{color:var(--state-success);display:inline-flex}
+.notice .t{flex:1}
+.utabs{display:flex;gap:16px;border-bottom:1px solid var(--line)}
+.ut{padding:2px 0 6px;color:var(--ink-3);border-bottom:2px solid transparent;margin-bottom:-1px}
+.ut.on{color:var(--ink-1);border-bottom-color:var(--ink-1)}
+.palette{position:absolute;left:232px;top:84px;width:560px;max-height:60%;display:flex;flex-direction:column;background:var(--page);border:1px solid var(--line);border-radius:var(--radius-plane);box-shadow:var(--overlay-shadow);overflow:hidden;padding:12px;gap:8px;z-index:5}
+.plist{display:flex;flex-direction:column}
+.pfoot{display:flex;gap:16px;font-size:11px;line-height:16px;color:var(--ink-3);padding:4px 12px 0}
+.states{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;width:1024px}
+.spec{background:var(--page);border:1px solid var(--line);border-radius:var(--radius-inner);padding:var(--gutter);display:flex;flex-direction:column;gap:12px;color:var(--ink-1)}
+.spec.insp{padding:0;background:var(--sidebar)}
+.msg{padding:0 10px;color:var(--ink-2)}
+.msg.cap{color:var(--ink-3)}
+.dark{background:var(--page)}
+.pane>*{flex-shrink:0}.pane{overflow:hidden}
+.sw{display:inline-flex;flex:none}
+.sw svg{display:block}
+.pill{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:12px;padding:4px 4px 4px 16px;background:var(--fill);color:var(--on-fill);border-radius:var(--radius-pill);font-size:12px;line-height:16px;white-space:nowrap;z-index:6}
+.pill .u{font-weight:500;padding:0 6px}
+.pill .x{width:24px;height:24px;display:grid;place-items:center;opacity:.7}
+.prow{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;min-height:46px}
+.prow.sel{background:var(--tint)}
+.prow .rt{flex:1;min-width:0}
+.prow .acts{display:flex;align-items:center;gap:6px;flex:none}
+.btn.sm{height:24px;padding:0 10px;font-size:12px}
+.btn.dng{color:var(--danger-text-on-tint)}
+.chip.warn2{background:var(--warning-tint);color:var(--warning-text-on-tint)}
+.confirm{display:flex;align-items:center;gap:8px;background:var(--plane);border:1px solid var(--line);border-radius:var(--radius-inner);padding:6px 6px 6px 12px;margin:2px 0 6px 34px;font-size:12px;line-height:16px}
+.confirm .t{flex:1;min-width:0}
+.ibody .confirm{margin:0;flex-wrap:wrap}
+.addrow{display:flex;gap:8px;align-items:center}
+.addrow .field{flex:1;height:28px}
+.ph{color:var(--ink-3)}
+.rbtns .rb.on{background:var(--sidebar-sel);color:var(--sidebar-sel-ink)}
+.flat{padding:2px 10px;color:var(--ink-3)}
+.engchip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:var(--radius-pill);background:var(--tint);font-size:12px}
+.lens{display:flex;align-items:center;gap:8px}
+.h3b{font-weight:500;color:var(--ink-1)}
+.irow{display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.irow .k{width:92px;color:var(--ink-3);flex:none}
+.irow .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mono{font-family:var(--font-mono);font-size:12px}
+.card{background:var(--plane);border:1px solid var(--line);border-radius:var(--radius-inner);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.opt .cost{max-width:880px;color:var(--ink-2)}
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:880px;margin:8px 0}
+.pc div{background:var(--plane);border:1px solid var(--line);border-radius:var(--radius-inner);padding:10px 12px}
+.pc b{font-weight:500;display:block;margin-bottom:2px}
+</style></head><body><!--
+Widths and where they came from (same construction as 2026-11-28-skill-surface-options.html):
+- Window 1024x700: tauri default.
+- Rail 56px: App.tsx left column width = 56 + sidebarWidth (216) only when the source list is open. Drawn collapsed (sidebar_collapsed),
+  because open, main = 1024-272-384 = 368px, under MAIN_MIN_WIDTH 520 (src/utils/inspectorLayout.ts), so main would scroll sideways.
+  A rail screen with noSourceList (recent, presets) has the same 56px rail.
+- Main column 584px = 1024 - 56 - 384. Inspector 384px = INSPECTOR_MIN_WIDTH (inspectorLayout.ts), also the startup width in App.tsx.
+- Caps 36px (h-9, App.tsx); sheet starts under the cap with border-t --line; the leading column (main) takes border-l and the 16px
+  top-left corner, the trailing column (inspector) takes border-r and the 16px top-right corner, 1px seam between (App.tsx sheetClass).
+  Every frame carries both corners.
+- Gutter 18px (--gutter). Type 13/20 body, 12/16 secondary, 11 badges (typeRoles.ts, tokens --fs-*, --lh-*). System font stack.
+- Notice: the real SwitchNotice is a fill pill (bg-fill text-on-fill, rounded-pill) fixed 22px from the window bottom, centred on the
+  window (SwitchNotice.tsx); drawn the same. Undo only while there is a receipt; the update notice carries none.
+- Switch: LayerSwitch.tsx, 26x16, track --fill on / --plane-2 off, knob --page / --on-fill.
+- Rail buttons are placeholder discs, as in the skill options file; the selected one uses --sidebar-sel. The real rail's icon for Plugins is undecided.
+- Sample data (versions, counts, descriptions, file paths) is invented for the drawing except the plugin id and marketplace.
+  Figures in the tab track and group heads are placeholders: the app takes them from the backend (count, marketplace_count).
+- Where Update / Uninstall sit differs by option on purpose: A on the inspector, B on every row, C on the inspector.
+--><h1>Plugins pane: where Claude Code's plugins live</h1><p class="lede"><strong>Ruling (track K, standing order of 2026-11-28): A, a rail item.</strong> Hanger tracks four asset kinds and no more (CLAUDE.md, docs/harness.md); a plugin is not a fifth kind but the way Claude Code delivers skills, subagents, MCP servers and hooks, so it does not belong in the strip that lists kinds (B), and hiding it behind the Claude Code lens (C) leaves Install and Add marketplace where nobody looks. A dedicated pane keeps marketplaces, the hooks file and the plugin cache together, leaves Global unchanged, and carries both top corners of the sheet. Cost: a new route and a ninth telemetry screen name (Task 17 adds plugins to telemetry::SCREENS and screenNameFor, red first); a rail button for a Claude Code-only feature. Karthik may overrule.</p><p class="lede">Task 16 of the slice 5 plan. Three places for the same content: plugin rows with a Turn on / Turn off switch, Update, Uninstall and "Needs setup in Claude Code"; a Marketplaces group with Add marketplace and Remove; Hooks file and Plugin cache rows with Open in editor; the notice with Undo after a write, and the update that has no Undo. Strings are the provisional ones from P5 of the naming round. Each option is drawn in light and dark; the two frames show different states so every control appears once per option. Not decided here: the plugin Install flow itself (the button is drawn, its sheet is not).</p><section class="opt"><h2>A. a rail item, Plugins is its own screen</h2><p class="lede">Plugins becomes a new top-level rail screen, like Recent changes and Presets. The screen has the list (Plugins, Marketplaces, Files) and a plugin inspector. Global is untouched.</p><div class="pc"><div><b>Strongest</b>The pane is only about plugins, so it can hold Marketplaces, Hooks file and Plugin cache without apologising for engine-specific rows in a cross-engine list. Nothing else shifts.</div><div><b>Weakest</b>Another rail button for a feature only Claude Code has, and a plugin's skills and subagents are listed on Global but managed here, so a person has to know both places.</div></div><p class="cost"><strong>Cost.</strong> New route <code>plugins</code> for <code>selectedSidebarItem</code> and a rail icon. <code>telemetry::SCREENS</code> grows from 8 to 9 (adds <code>plugins</code>), and <code>screenNameFor</code> plus the red-first tests in <code>telemetry_session_tests.rs</code> and <code>screenName</code>'s tests move.</p><h3>light: Turn off with Undo in the notice, Needs setup badge, Open in editor rows</h3><div class="framewrap"><div class="flabel">light</div><div class="win"><div class="rail"><div class="cap9 lights"><i></i><i></i><i></i></div><div class="rbtns"><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb on"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span></div></div><div class="col main"><div class="cap9 mcap"><span class="tg"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span><span class="crumb">Plugins</span></div><div class="sheet lead"><div class="pane"><div class="ghead"><span class="gt">Plugins</span><span class="mi">4</span><span class="sp"></span><span class="btn sm">Install</span></div><div class="prow sel"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">v1.0.1</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">code-review</span> <span class="st">v1.2.0</span></div><div class="cap">claude-plugins-official · <span class="chip warn2">Needs setup in Claude Code</span></div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">frontend-design</span> <span class="st">v0.9.4</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--plane-2)"/><circle cx="8" cy="8" r="5.5" fill="var(--page)" stroke="var(--line)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">pr-review-toolkit</span> <span class="st">v2.0.0</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="ghead"><span class="gt">Marketplaces</span><span class="mi">1</span><span class="sp"></span><span class="btn sm">Add marketplace</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><div class="rt"><div class="l1"><span class="nm">claude-plugins-official</span></div><div class="cap">anthropics/claude-plugins-official</div></div><div class="acts"><span class="btn sm">Remove</span></div></div><div class="ghead"><span class="gt">Files</span><span class="sp"></span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg></span><div class="rt"><div class="l1"><span class="nm">Hooks file</span></div><div class="cap mono" style="font-size:11px">~/.claude/settings.json</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14V13H2z"/></svg></span><div class="rt"><div class="l1"><span class="nm">Plugin cache</span></div><div class="cap mono" style="font-size:11px">~/.claude/plugins/cache</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div></div></div></div><div class="col insp"><div class="cap9 icap"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><span class="idn">explanatory-output-style</span><span class="cap">plugin · v1.0.1</span><span class="sp"></span></div><div class="isheet"><div class="ibody"><div style="display:flex;align-items:center;gap:8px"><span class="h">explanatory-output-style</span><span class="sp"></span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span><span class="cap">On</span></div><div class="cap">From claude-plugins-official · Claude Code</div><div class="actrow" style="display:flex;gap:8px"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span></div><div class="card"><div class="h">Brings with it</div><div class="irow"><span class="k">Skills</span><span class="v">1</span></div><div class="irow"><span class="k">Subagents</span><span class="v">0</span></div><div class="irow" style="border:0"><span class="k">MCP servers</span><span class="v">0</span></div></div><div class="cap">Output style that explains why it chose each approach. The plugin owns these files; Hanger lists them and does not edit them.</div></div></div></div><div class="pill"><span>Turned off frontend-design.</span><span class="u">Undo</span><span class="x"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div></div><h3>dark: Update confirmation inline, Uninstall confirmation in the inspector, Add marketplace field open, no-Undo notice</h3><div class="framewrap"><div class="flabel">dark</div><div class="win dark"><div class="rail"><div class="cap9 lights"><i></i><i></i><i></i></div><div class="rbtns"><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb on"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span></div></div><div class="col main"><div class="cap9 mcap"><span class="tg"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span><span class="crumb">Plugins</span></div><div class="sheet lead"><div class="pane"><div class="ghead"><span class="gt">Plugins</span><span class="mi">4</span><span class="sp"></span><span class="btn sm">Install</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">v1.0.1</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow sel"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">code-review</span> <span class="st">v1.2.0</span></div><div class="cap">claude-plugins-official · <span class="chip warn2">Needs setup in Claude Code</span></div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="confirm"><span class="t">Updates can't be undone. Update code-review?</span><span class="btn sm fill">Update</span><span class="btn sm">Cancel</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">frontend-design</span> <span class="st">v0.9.4</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--plane-2)"/><circle cx="8" cy="8" r="5.5" fill="var(--page)" stroke="var(--line)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">pr-review-toolkit</span> <span class="st">v2.0.0</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="ghead"><span class="gt">Marketplaces</span><span class="mi">1</span><span class="sp"></span></div><div class="addrow"><div class="field"><span class="fi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><span class="ph">owner/repo or https:// address</span></div><span class="btn sm fill">Add marketplace</span><span class="btn sm">Cancel</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><div class="rt"><div class="l1"><span class="nm">claude-plugins-official</span></div><div class="cap">anthropics/claude-plugins-official</div></div><div class="acts"><span class="btn sm">Remove</span></div></div><div class="ghead"><span class="gt">Files</span><span class="sp"></span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg></span><div class="rt"><div class="l1"><span class="nm">Hooks file</span></div><div class="cap mono" style="font-size:11px">~/.claude/settings.json</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14V13H2z"/></svg></span><div class="rt"><div class="l1"><span class="nm">Plugin cache</span></div><div class="cap mono" style="font-size:11px">~/.claude/plugins/cache</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div></div></div></div><div class="col insp"><div class="cap9 icap"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><span class="idn">code-review</span><span class="cap">plugin · v1.2.0</span><span class="sp"></span></div><div class="isheet"><div class="ibody"><div class="confirm"><span class="t">Uninstall code-review? Hanger keeps its data, so installing it again brings that back.</span><span class="btn sm fill">Uninstall</span><span class="btn sm">Cancel</span></div><div style="display:flex;align-items:center;gap:8px"><span class="h">code-review</span><span class="sp"></span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span><span class="cap">On</span></div><div class="cap">From claude-plugins-official · Claude Code</div><div class="actrow" style="display:flex;gap:8px"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span></div><div class="card"><div class="h">Brings with it</div><div class="irow"><span class="k">Skills</span><span class="v">1</span></div><div class="irow"><span class="k">Subagents</span><span class="v">0</span></div><div class="irow" style="border:0"><span class="k">MCP servers</span><span class="v">0</span></div></div><div class="cap">Output style that explains why it chose each approach. The plugin owns these files; Hanger lists them and does not edit them.</div></div></div></div><div class="pill"><span>Updated code-review. This update can't be undone.</span><span class="x"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div></div></section><section class="opt"><h2>B. a Global tab, global:Plugins</h2><p class="lede">Plugins joins the Global category strip beside Skills, MCP servers, Rules and Subagents. The tab body is the same three groups. The tab says it is Claude Code only.</p><div class="pc"><div><b>Strongest</b>Lives where a person already looks for what Claude Code loads, in the strip they use for the other four kinds; the rows can carry Update and Uninstall directly because the tab has nothing else to show.</div><div><b>Weakest</b>Plugins are not one of the four asset kinds (docs/harness.md says four, no more), yet the tab strip reads as a list of kinds with counts. The tab is empty for every other engine, and an All-tab total that leaves it out would disagree with it.</div></div><p class="cost"><strong>Cost.</strong> A <code>global:Plugins</code> value in <code>CategoryFilterCards.tsx</code> and the persisted preference. No new route. The tab reports as <code>my_machine</code>, as <code>global:&lt;tab&gt;</code> already does, so <code>SCREENS</code> stays at 8.</p><h3>light: Turn off with Undo in the notice, Needs setup badge, Open in editor rows</h3><div class="framewrap"><div class="flabel">light</div><div class="win"><div class="rail"><div class="cap9 lights"><i></i><i></i><i></i></div><div class="rbtns"><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span></div></div><div class="col main"><div class="cap9 mcap"><span class="tg"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span><span class="crumb">My machine / Global</span></div><div class="sheet lead"><div class="pane"><div class="track"><span class="tab">All<span class="mi">81</span></span><span class="tab">Skills<span class="mi">24</span></span><span class="tab">MCP servers<span class="mi">9</span></span><span class="tab">Rules<span class="mi">12</span></span><span class="tab">Subagents<span class="mi">8</span></span><span class="tab on">Plugins<span class="mi">4</span></span></div><div class="cap" style="padding:0 2px">Claude Code only. Other engines have no plugins.</div><div class="ghead"><span class="gt">Plugins</span><span class="mi">4</span><span class="sp"></span><span class="btn sm">Install</span></div><div class="prow sel"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">v1.0.1</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">code-review</span> <span class="st">v1.2.0</span></div><div class="cap">claude-plugins-official · <span class="chip warn2">Needs setup in Claude Code</span></div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">frontend-design</span> <span class="st">v0.9.4</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--plane-2)"/><circle cx="8" cy="8" r="5.5" fill="var(--page)" stroke="var(--line)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">pr-review-toolkit</span> <span class="st">v2.0.0</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="ghead"><span class="gt">Marketplaces</span><span class="mi">1</span><span class="sp"></span><span class="btn sm">Add marketplace</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><div class="rt"><div class="l1"><span class="nm">claude-plugins-official</span></div><div class="cap">anthropics/claude-plugins-official</div></div><div class="acts"><span class="btn sm">Remove</span></div></div><div class="ghead"><span class="gt">Files</span><span class="sp"></span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg></span><div class="rt"><div class="l1"><span class="nm">Hooks file</span></div><div class="cap mono" style="font-size:11px">~/.claude/settings.json</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14V13H2z"/></svg></span><div class="rt"><div class="l1"><span class="nm">Plugin cache</span></div><div class="cap mono" style="font-size:11px">~/.claude/plugins/cache</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div></div></div></div><div class="col insp"><div class="cap9 icap"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><span class="idn">explanatory-output-style</span><span class="cap">plugin · v1.0.1</span><span class="sp"></span></div><div class="isheet"><div class="ibody"><div style="display:flex;align-items:center;gap:8px"><span class="h">explanatory-output-style</span><span class="sp"></span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span><span class="cap">On</span></div><div class="cap">From claude-plugins-official · Claude Code</div><div class="card"><div class="h">Brings with it</div><div class="irow"><span class="k">Skills</span><span class="v">1</span></div><div class="irow"><span class="k">Subagents</span><span class="v">0</span></div><div class="irow" style="border:0"><span class="k">MCP servers</span><span class="v">0</span></div></div><div class="cap">Output style that explains why it chose each approach. The plugin owns these files; Hanger lists them and does not edit them.</div></div></div></div><div class="pill"><span>Turned off frontend-design.</span><span class="u">Undo</span><span class="x"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div></div><h3>dark: Update confirmation inline, Uninstall confirmation in the inspector, Add marketplace field open, no-Undo notice</h3><div class="framewrap"><div class="flabel">dark</div><div class="win dark"><div class="rail"><div class="cap9 lights"><i></i><i></i><i></i></div><div class="rbtns"><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span></div></div><div class="col main"><div class="cap9 mcap"><span class="tg"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span><span class="crumb">My machine / Global</span></div><div class="sheet lead"><div class="pane"><div class="track"><span class="tab">All<span class="mi">81</span></span><span class="tab">Skills<span class="mi">24</span></span><span class="tab">MCP servers<span class="mi">9</span></span><span class="tab">Rules<span class="mi">12</span></span><span class="tab">Subagents<span class="mi">8</span></span><span class="tab on">Plugins<span class="mi">4</span></span></div><div class="ghead"><span class="gt">Plugins</span><span class="mi">4</span><span class="sp"></span><span class="btn sm">Install</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">v1.0.1</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow sel"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">code-review</span> <span class="st">v1.2.0</span></div><div class="cap">claude-plugins-official · <span class="chip warn2">Needs setup in Claude Code</span></div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="confirm"><span class="t">Updates can't be undone. Update code-review?</span><span class="btn sm fill">Update</span><span class="btn sm">Cancel</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">frontend-design</span> <span class="st">v0.9.4</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--plane-2)"/><circle cx="8" cy="8" r="5.5" fill="var(--page)" stroke="var(--line)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">pr-review-toolkit</span> <span class="st">v2.0.0</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="ghead"><span class="gt">Marketplaces</span><span class="mi">1</span><span class="sp"></span></div><div class="addrow"><div class="field"><span class="fi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><span class="ph">owner/repo or https:// address</span></div><span class="btn sm fill">Add marketplace</span><span class="btn sm">Cancel</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><div class="rt"><div class="l1"><span class="nm">claude-plugins-official</span></div><div class="cap">anthropics/claude-plugins-official</div></div><div class="acts"><span class="btn sm">Remove</span></div></div><div class="ghead"><span class="gt">Files</span><span class="sp"></span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg></span><div class="rt"><div class="l1"><span class="nm">Hooks file</span></div><div class="cap mono" style="font-size:11px">~/.claude/settings.json</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14V13H2z"/></svg></span><div class="rt"><div class="l1"><span class="nm">Plugin cache</span></div><div class="cap mono" style="font-size:11px">~/.claude/plugins/cache</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div></div></div></div><div class="col insp"><div class="cap9 icap"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><span class="idn">code-review</span><span class="cap">plugin · v1.2.0</span><span class="sp"></span></div><div class="isheet"><div class="ibody"><div class="confirm"><span class="t">Uninstall code-review? Hanger keeps its data, so installing it again brings that back.</span><span class="btn sm fill">Uninstall</span><span class="btn sm">Cancel</span></div><div style="display:flex;align-items:center;gap:8px"><span class="h">code-review</span><span class="sp"></span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span><span class="cap">On</span></div><div class="cap">From claude-plugins-official · Claude Code</div><div class="card"><div class="h">Brings with it</div><div class="irow"><span class="k">Skills</span><span class="v">1</span></div><div class="irow"><span class="k">Subagents</span><span class="v">0</span></div><div class="irow" style="border:0"><span class="k">MCP servers</span><span class="v">0</span></div></div><div class="cap">Output style that explains why it chose each approach. The plugin owns these files; Hanger lists them and does not edit them.</div></div></div></div><div class="pill"><span>Updated code-review. This update can't be undone.</span><span class="x"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div></div></section><section class="opt"><h2>C. a section inside Claude Code's engine context</h2><p class="lede">With Claude Code picked in the overview card, Global's All list gains Plugins, Marketplaces and Files groups after the kind groups. A plugin's own skills are tagged "from {plugin}" in the Skills group above. Picking All engines hides them.</p><div class="pc"><div><b>Strongest</b>Fits the model best: a plugin is something one engine owns, and its skills and subagents already sit in the same list with a tag pointing back at it, so cause and effect are on one screen.</div><div><b>Weakest</b>Hidden unless the engine lens is on Claude Code. Someone who has never picked an engine will not find Install or Add marketplace, and nothing in the tab strip says plugins exist. The lens filters rows by reach, which marketplaces and files are not.</div></div><p class="cost"><strong>Cost.</strong> No new route, tab or telemetry name (reports as <code>my_machine</code>). Needs a new group rule in <code>ProfilePane</code> keyed on the engine, and a decision that Marketplaces and Files are exempt from the lens filter.</p><h3>light: Turn off with Undo in the notice, Needs setup badge, Open in editor rows</h3><div class="framewrap"><div class="flabel">light</div><div class="win"><div class="rail"><div class="cap9 lights"><i></i><i></i><i></i></div><div class="rbtns"><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span></div></div><div class="col main"><div class="cap9 mcap"><span class="tg"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span><span class="crumb">My machine / Global</span></div><div class="sheet lead"><div class="pane"><div class="track"><span class="tab on">All<span class="mi">81</span></span><span class="tab">Skills<span class="mi">24</span></span><span class="tab">MCP servers<span class="mi">9</span></span><span class="tab">Rules<span class="mi">12</span></span><span class="tab">Subagents<span class="mi">8</span></span></div><div class="lens"><span class="engchip">Claude Code</span><span class="cap">Showing what Claude Code reaches</span></div><div class="ghead"><span class="gt">Skills</span><span class="mi">24</span><span class="sp"></span></div><div class="lrow"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2l1.8 4 4.2.4-3.2 2.8 1 4.1L8 11l-3.8 2.3 1-4.1L2 6.4 6.2 6z"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">from explanatory-output-style</span></div><div class="cap">Explains why it chose each approach.</div></div></div><div class="ghead"><span class="gt">Plugins</span><span class="mi">4</span><span class="sp"></span><span class="btn sm">Install</span></div><div class="prow sel"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">v1.0.1</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">code-review</span> <span class="st">v1.2.0</span></div><div class="cap">claude-plugins-official · <span class="chip warn2">Needs setup in Claude Code</span></div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">frontend-design</span> <span class="st">v0.9.4</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--plane-2)"/><circle cx="8" cy="8" r="5.5" fill="var(--page)" stroke="var(--line)"/></svg></span></div></div><div class="ghead"><span class="gt">Marketplaces</span><span class="mi">1</span><span class="sp"></span><span class="btn sm">Add marketplace</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><div class="rt"><div class="l1"><span class="nm">claude-plugins-official</span></div><div class="cap">anthropics/claude-plugins-official</div></div><div class="acts"><span class="btn sm">Remove</span></div></div><div class="ghead"><span class="gt">Files</span><span class="sp"></span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg></span><div class="rt"><div class="l1"><span class="nm">Hooks file</span></div><div class="cap mono" style="font-size:11px">~/.claude/settings.json</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14V13H2z"/></svg></span><div class="rt"><div class="l1"><span class="nm">Plugin cache</span></div><div class="cap mono" style="font-size:11px">~/.claude/plugins/cache</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div></div></div></div><div class="col insp"><div class="cap9 icap"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><span class="idn">explanatory-output-style</span><span class="cap">plugin · v1.0.1</span><span class="sp"></span></div><div class="isheet"><div class="ibody"><div style="display:flex;align-items:center;gap:8px"><span class="h">explanatory-output-style</span><span class="sp"></span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span><span class="cap">On</span></div><div class="cap">From claude-plugins-official · Claude Code</div><div class="actrow" style="display:flex;gap:8px"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span></div><div class="card"><div class="h">Brings with it</div><div class="irow"><span class="k">Skills</span><span class="v">1</span></div><div class="irow"><span class="k">Subagents</span><span class="v">0</span></div><div class="irow" style="border:0"><span class="k">MCP servers</span><span class="v">0</span></div></div><div class="cap">Output style that explains why it chose each approach. The plugin owns these files; Hanger lists them and does not edit them.</div></div></div></div><div class="pill"><span>Turned off frontend-design.</span><span class="u">Undo</span><span class="x"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div></div><h3>dark: Update confirmation inline, Uninstall confirmation in the inspector, Add marketplace field open, no-Undo notice</h3><div class="framewrap"><div class="flabel">dark</div><div class="win dark"><div class="rail"><div class="cap9 lights"><i></i><i></i><i></i></div><div class="rbtns"><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span><span class="rb"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg></span></div></div><div class="col main"><div class="cap9 mcap"><span class="tg"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span><span class="crumb">My machine / Global</span></div><div class="sheet lead"><div class="pane"><div class="track"><span class="tab on">All<span class="mi">81</span></span><span class="tab">Skills<span class="mi">24</span></span><span class="tab">MCP servers<span class="mi">9</span></span><span class="tab">Rules<span class="mi">12</span></span><span class="tab">Subagents<span class="mi">8</span></span></div><div class="lens"><span class="engchip">Claude Code</span><span class="cap">Showing what Claude Code reaches</span></div><div class="ghead"><span class="gt">Plugins</span><span class="mi">4</span><span class="sp"></span><span class="btn sm">Install</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">explanatory-output-style</span> <span class="st">v1.0.1</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="prow sel"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">code-review</span> <span class="st">v1.2.0</span></div><div class="cap">claude-plugins-official · <span class="chip warn2">Needs setup in Claude Code</span></div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span></div></div><div class="confirm"><span class="t">Updates can't be undone. Update code-review?</span><span class="btn sm fill">Update</span><span class="btn sm">Cancel</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><div class="rt"><div class="l1"><span class="nm">frontend-design</span> <span class="st">v0.9.4</span></div><div class="cap">claude-plugins-official</div></div><div class="acts"><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--plane-2)"/><circle cx="8" cy="8" r="5.5" fill="var(--page)" stroke="var(--line)"/></svg></span></div></div><div class="ghead"><span class="gt">Marketplaces</span><span class="mi">1</span><span class="sp"></span></div><div class="addrow"><div class="field"><span class="fi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><span class="ph">owner/repo or https:// address</span></div><span class="btn sm fill">Add marketplace</span><span class="btn sm">Cancel</span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 4 2.5h8L13.5 6M2.5 6h11v7.5h-11zM6 9.5h4"/></svg></span><div class="rt"><div class="l1"><span class="nm">claude-plugins-official</span></div><div class="cap">anthropics/claude-plugins-official</div></div><div class="acts"><span class="btn sm">Remove</span></div></div><div class="ghead"><span class="gt">Files</span><span class="sp"></span></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg></span><div class="rt"><div class="l1"><span class="nm">Hooks file</span></div><div class="cap mono" style="font-size:11px">~/.claude/settings.json</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div><div class="prow"><span class="gl" style="color:var(--ink-3);display:inline-flex"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14V13H2z"/></svg></span><div class="rt"><div class="l1"><span class="nm">Plugin cache</span></div><div class="cap mono" style="font-size:11px">~/.claude/plugins/cache</div></div><div class="acts"><span class="btn sm">Open in editor</span></div></div></div></div></div><div class="col insp"><div class="cap9 icap"><span class="gl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v3a4 4 0 0 1-8 0zM8 13v2"/></svg></span><span class="idn">code-review</span><span class="cap">plugin · v1.2.0</span><span class="sp"></span></div><div class="isheet"><div class="ibody"><div class="confirm"><span class="t">Uninstall code-review? Hanger keeps its data, so installing it again brings that back.</span><span class="btn sm fill">Uninstall</span><span class="btn sm">Cancel</span></div><div style="display:flex;align-items:center;gap:8px"><span class="h">code-review</span><span class="sp"></span><span class="sw"><svg width="26" height="16"><rect width="26" height="16" rx="8" fill="var(--fill)"/><circle cx="18" cy="8" r="5.5" fill="var(--on-fill)"/></svg></span><span class="cap">On</span></div><div class="cap">From claude-plugins-official · Claude Code</div><div class="actrow" style="display:flex;gap:8px"><span class="btn sm">Update</span><span class="btn sm">Uninstall</span></div><div class="card"><div class="h">Brings with it</div><div class="irow"><span class="k">Skills</span><span class="v">1</span></div><div class="irow"><span class="k">Subagents</span><span class="v">0</span></div><div class="irow" style="border:0"><span class="k">MCP servers</span><span class="v">0</span></div></div><div class="cap">Output style that explains why it chose each approach. The plugin owns these files; Hanger lists them and does not edit them.</div></div></div></div><div class="pill"><span>Updated code-review. This update can't be undone.</span><span class="x"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div></div></section></body></html>

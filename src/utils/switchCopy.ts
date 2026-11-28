@@ -21,6 +21,7 @@ import type { RecentChange } from "../types/recentChanges";
 import type { AllEnginesState } from "./switchTargets";
 import type { ProfileError, ProfileLoad, Skipped } from "../types/profiles";
 import { countNoun, joinNames } from "./prose";
+import { pluginFailureLine, splitPluginId } from "./pluginCopy";
 
 type Names = { engine: string; server: string; file?: string };
 
@@ -373,10 +374,12 @@ const VENDOR_FAILURE_LINES: Record<string, string> = {
   unparseable: "Hanger couldn't read the tool's reply, so it can't tell whether anything changed.",
 };
 
-export function vendorFailureLine(code: string): string {
-  return Object.prototype.hasOwnProperty.call(VENDOR_FAILURE_LINES, code)
-    ? VENDOR_FAILURE_LINES[code]
-    : failureLine("", { engine: "", server: "" });
+/** `claude` is a Claude Code receipt's Undo: a code outside R's four gets the
+ *  Plugins pane's ruled line (P5 addendum 5), so a timed-out Undo never says
+ *  nothing changed. */
+export function vendorFailureLine(code: string, claude = false): string {
+  if (Object.prototype.hasOwnProperty.call(VENDOR_FAILURE_LINES, code)) return VENDOR_FAILURE_LINES[code];
+  return claude ? pluginFailureLine(code) : failureLine("", { engine: "", server: "" });
 }
 
 /** The line for a skill switch or Undo that did not happen. A code the
@@ -478,9 +481,24 @@ export function restoreFailureLine(code: string, n: Names): string {
   return code === "not_undoable" ? "Hanger can't restore that copy now." : failureLine(code, n);
 }
 
-/** Signed, naming round › P4 addendum (track R): the row carries no verb field. */
-const vendorLine = (c: RecentChange) =>
-  `Changed ${c.name ?? "something"} with ${c.engine_name ? `${c.engine_name}'s` : "a vendor's"} own command`;
+/** Signed, naming round › P4 addendum (track R) for the tail and the fallback,
+ *  P5 addendum 4 (track K) for the lines by verb. */
+const VENDOR_VERBS: Record<string, string> = {
+  install: "Installed",
+  uninstall: "Uninstalled",
+  enable: "Turned on",
+  disable: "Turned off",
+  update: "Updated",
+};
+const vendorLine = (c: RecentChange) => {
+  const tail = `with ${c.engine_name ? `${c.engine_name}'s` : "a vendor's"} own command`;
+  const name = c.name ?? "something";
+  const plain = Object.prototype.hasOwnProperty.call(VENDOR_VERBS, c.verb ?? "") ? VENDOR_VERBS[c.verb ?? ""] : undefined;
+  if (plain) return `${plain} ${splitPluginId(name).name} ${tail}`;
+  if (c.verb === "marketplace-add") return `Added the ${name} marketplace ${tail}`;
+  if (c.verb === "marketplace-remove") return `Removed the ${name} marketplace ${tail}`;
+  return `Changed ${name} ${tail}`;
+};
 
 /** The row's line, without its project. */
 export function recentChangeLine(c: RecentChange): string {

@@ -58,6 +58,7 @@ import {
   GlobeAltIcon as HeroGlobeAlt,
   InformationCircleIcon as HeroInformationCircle,
   KeyIcon as HeroKey,
+  PuzzlePieceIcon as HeroPuzzlePiece,
   LinkIcon as HeroLink,
   MagnifyingGlassIcon as HeroMagnifyingGlass,
   MapIcon as HeroMap,
@@ -133,6 +134,7 @@ function sized(Icon: SvgIcon, optical = 1) {
 
 export const AdjustmentsHorizontalIcon = sized(HeroAdjustmentsHorizontal);
 export const ArchiveBoxIcon = sized(HeroArchiveBox);
+export const PuzzlePieceIcon = sized(HeroPuzzlePiece);
 export const ArrowDownTrayIcon = sized(HeroArrowDownTray);
 export const ArrowPathRoundedSquareIcon = sized(HeroArrowPathRoundedSquare);
 export const ArrowRightIcon = sized(HeroArrowRight, 0.79);
