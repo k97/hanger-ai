@@ -68,9 +68,12 @@ interface FlyoutProps {
   /** What the Agent tab needs from App (resolvers, the approval surface's
    *  proposals); absent draws no Agent tab. */
   agentHost?: Omit<AgentPanelHost, "subjectName">;
-  /** Ticks when ⌘K's "Ask about {name}" is picked: the inspector opens on the
-   *  Agent tab, after a pick's own landing on the primary one. */
-  agentNonce?: number;
+  /** An "Ask about" from ⌘K is waiting: the inspector opens on the Agent tab,
+   *  even when this component mounts with the ask. A request, not a counter, so
+   *  a later remount finds nothing pending. */
+  agentAsk?: boolean;
+  /** The pending ask was acted on; App clears it. */
+  onAgentAskHandled?: () => void;
   selectedBubble?: { type: "project" | "agent"; id: string; name: string } | null;
   selectedAsset?: FlatAssetItem | { name: string; category: string; path: string; source_path?: string; is_symlink?: boolean; details?: string; scopeBadge?: string; version?: string } | null;
   initialDeployingAsset?: FlatAssetItem | null;
@@ -278,7 +281,8 @@ function KeptServerDetail({
 
 export default function Flyout({
   agentHost,
-  agentNonce,
+  agentAsk,
+  onAgentAskHandled,
   selectedBubble,
   selectedAsset,
   initialDeployingAsset,
@@ -340,12 +344,12 @@ export default function Flyout({
 
   // Declared after the landing effect on purpose: a pick that ticks both lands
   // on Agent.
-  // Seeded at mount, so a remount that finds an old nonce stays where it is.
-  const seenAgentNonce = useRef(agentNonce);
   useEffect(() => {
-    if (agentNonce !== seenAgentNonce.current) setInspectorTab("agent");
-    seenAgentNonce.current = agentNonce;
-  }, [agentNonce]);
+    if (!agentAsk) return;
+    setInspectorTab("agent");
+    onAgentAskHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentAsk]);
 
   useEffect(() => {
     setLinking(initialDeployingAsset ?? null);

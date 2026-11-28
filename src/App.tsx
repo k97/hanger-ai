@@ -1253,7 +1253,7 @@ export default function App() {
     isBusy: proposalBusy,
   };
   // "Ask about {name}" in ⌘K: the pick's own route to the asset, then the Agent tab.
-  const [agentNonce, setAgentNonce] = useState(0);
+  const [pendingAgentAsk, setPendingAgentAsk] = useState(false);
 
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
@@ -2871,7 +2871,8 @@ export default function App() {
                 screen={selectedSidebarItem}
                 landingNonce={landingNonce}
                 agentHost={agentHost}
-                agentNonce={agentNonce}
+                agentAsk={pendingAgentAsk}
+                onAgentAskHandled={() => setPendingAgentAsk(false)}
                 /* The MCP server panel's switches go through the one switch
                    state, and read App's one copy of the contexts. */
                 switcher={mcpSwitch}
@@ -2926,7 +2927,7 @@ export default function App() {
         hitActionFor={(hit) =>
           askAboutAction(hit, (h) => {
             openSearchHit(h);
-            setAgentNonce((n) => n + 1);
+            setPendingAgentAsk(true);
           })
         }
         reviewWaiting={{

@@ -47,7 +47,7 @@ const server = { name: "spades-audio", category: "Tools", path: "/Users/x/.claud
 
 const host = { resolveAsset: () => null, resolveEngine: () => null, pending: null, onDecide: () => {}, isBusy: () => false };
 
-const panel = (asset: unknown, nonce = 0) => (
+const panel = (asset: unknown, ask = false, handled: () => void = () => {}) => (
   <Flyout
     onOpenConfig={() => {}}
     inventory={inventory}
@@ -57,7 +57,8 @@ const panel = (asset: unknown, nonce = 0) => (
     linkedProjects={[]}
     onRefresh={() => {}}
     agentHost={host}
-    agentNonce={nonce}
+    agentAsk={ask}
+    onAgentAskHandled={handled}
   />
 );
 
@@ -114,12 +115,11 @@ describe("Flyout — the Agent tab", () => {
     await waitFor(() => expect(selected("Agent")).toBe(true));
   });
 
-  it("opens on the Agent tab when the palette's Ask about nonce ticks", async () => {
-    const { rerender } = render(panel(skill, 0));
-    await screen.findByRole("tab", { name: "Agent" });
-    expect(selected("Content")).toBe(true);
-    rerender(panel(skill, 1));
+  it("opens on the Agent tab when an Ask about is pending, even on the first mount, and reports it handled", async () => {
+    const handled = vi.fn();
+    render(panel(skill, true, handled));
     await waitFor(() => expect(selected("Agent")).toBe(true));
+    await waitFor(() => expect(handled).toHaveBeenCalled());
   });
 
   it("draws no Agent tab without an agent host", async () => {
@@ -130,18 +130,17 @@ describe("Flyout — the Agent tab", () => {
     expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
   });
 
-  it("opens the Agent tab only for a NEW Ask about, not on a remount that finds the old nonce", async () => {
-    const first = render(panel(skill, 0));
-    first.rerender(panel(skill, 1));
+  it("a remount after the ask was handled stays on Content with no readiness call; a second ask opens Agent again", async () => {
+    const first = render(panel(skill, true));
     await waitFor(() => expect(selected("Agent")).toBe(true));
     first.unmount();
     invoke.mockClear();
-    const second = render(panel(skill, 1));
+    const second = render(panel(skill, false));
     await screen.findByRole("tab", { name: "Details" });
     expect(selected("Content")).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
     expect(calls("get_agent_readiness")).toHaveLength(0);
-    second.rerender(panel(skill, 2));
+    second.rerender(panel(skill, true));
     await waitFor(() => expect(selected("Agent")).toBe(true));
   });
 
