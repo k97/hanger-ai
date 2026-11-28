@@ -883,3 +883,31 @@ The lines the Agent panel added after the naming draft, listed in `docs/plans/20
 ### Answers (Karthik, 2026-11-29, round 55)
 
 Stand as written. Recorded by track B on the coordinator's word.
+
+## P6 (track S6): the applies lines
+
+The strings the overview card's engine row shows for `EngineContext.applies` (plan `docs/plans/2026-11-28-slice6-spike-applies-plan.md`, Task 7). Position: one quiet line under the kinds rows, above Status (`docs/plans/2026-11-28-card-layout-round.md`, item 4). Drawn only for a machine context whose `applies` is a code; never for `None`.
+
+### What each line must be true of
+
+Observed 2026-11-28, `docs/plans/2026-11-24-context-control-engine-matrix.md` → "When a change applies — observed": `claude-code` and `codex` apply Hanger's switch (off and on) in a new session, and a running session keeps what it had; `antigravity` applies it on the next turn in the same session; `gemini` is not measured, so it carries no line. No engine was observed at `after_reload`, so that code gets no line.
+
+### How other tools word it (fetched 2026-11-28; full notes in the track's workspace)
+
+- Claude Code: "…an edit to one of them doesn't reach the running session." (https://code.claude.com/docs/en/settings); "those changes take effect in your next session" (https://code.claude.com/docs/en/mcp). The only one of the four that says "next session".
+- Cursor: "For custom servers, update your local files and restart Cursor." (https://cursor.com/docs/context/mcp). Says restart.
+- VS Code: "VS Code applies changes to settings directly as you change them." (https://code.visualstudio.com/docs/getstarted/settings). No MCP timing wording found.
+- Zed: "Zed automatically reloads the tool list without requiring a server restart." (https://zed.dev/docs/ai/mcp); extracted, not diffed against the page.
+
+### Drafted, then humanized
+
+| Code | Engines | Draft | After the /humanizer pass |
+|---|---|---|---|
+| `next_session` | Claude Code, Codex | "Hanger's switch applies to {engine}'s next session; a session that is already running keeps its servers." | "A switch reaches {engine} in its next session. Sessions already open aren't changed." |
+| `next_turn` | Antigravity CLI | "Hanger's switch applies to {engine} on its next turn, without a restart." | "A switch reaches {engine} on its next turn." |
+
+Why these: "keeps its servers" was dropped because after a switch-on an open session does not have the server either; "aren't changed" is true both ways. "Without a restart" was dropped as filler. "Next session" matches Claude Code's own phrase; "turn" is what the log measured. `{engine}` is the backend's `engine_name`.
+
+### Answers (decided by track S6 under the standing order, 2026-11-28)
+
+Both lines stand as in the last column. Karthik may overrule any of them. Cost if wrong: two strings in `src/utils/switchCopy.ts` and their test.
