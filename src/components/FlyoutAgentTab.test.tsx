@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import Flyout from "./Flyout";
 import { Inventory } from "../App";
 
@@ -12,10 +12,15 @@ import { Inventory } from "../App";
  */
 
 const invoke = vi.fn();
+let channel: { onmessage: (raw: unknown) => void } | null = null;
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: unknown) => invoke(cmd, args),
   Channel: class {
     onmessage: (raw: unknown) => void = () => {};
+    constructor() {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      channel = this;
+    }
   },
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(), openPath: vi.fn(), revealItemInDir: vi.fn() }));
@@ -123,5 +128,63 @@ describe("Flyout — the Agent tab", () => {
     );
     await screen.findByRole("tab", { name: "Details" });
     expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
+  });
+
+  it("opens the Agent tab only for a NEW Ask about, not on a remount that finds the old nonce", async () => {
+    const first = render(panel(skill, 0));
+    first.rerender(panel(skill, 1));
+    await waitFor(() => expect(selected("Agent")).toBe(true));
+    first.unmount();
+    invoke.mockClear();
+    const second = render(panel(skill, 1));
+    await screen.findByRole("tab", { name: "Details" });
+    expect(selected("Content")).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls("get_agent_readiness")).toHaveLength(0);
+    second.rerender(panel(skill, 2));
+    await waitFor(() => expect(selected("Agent")).toBe(true));
+  });
+
+  it("a hidden Agent tab neither asks readiness nor cancels when the selection changes; the next visit asks once", async () => {
+    const { rerender } = render(panel(skill));
+    fireEvent.click(await screen.findByRole("tab", { name: "Agent" }));
+    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("tab", { name: "Content" }));
+    rerender(panel({ ...skill, name: "other", path: "/Users/x/.claude/skills/other" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("cancel_agent_run")).toHaveLength(0);
+    fireEvent.click(agentTab());
+    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls("get_agent_readiness")).toHaveLength(2);
+  });
+
+  it("a live run survives flipping Details, Agent and Content", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "get_agent_readiness")
+        return Promise.resolve({ engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false });
+      if (cmd === "start_agent_run") return new Promise(() => {});
+      if (cmd === "read_asset_body") return Promise.resolve(null);
+      if (cmd === "list_asset_dir") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+    render(panel(skill));
+    fireEvent.click(await screen.findByRole("tab", { name: "Agent" }));
+    const field = await screen.findByRole("textbox");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(field, { target: { value: "what is this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(calls("start_agent_run")).toHaveLength(1));
+    act(() => channel!.onmessage({ kind: "started", run_id: "run-1" }));
+    await screen.findByRole("button", { name: "Cancel" });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    fireEvent.click(agentTab());
+    fireEvent.click(screen.getByRole("tab", { name: "Content" }));
+    fireEvent.click(agentTab());
+    expect(calls("cancel_agent_run")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(calls("get_agent_readiness")).toHaveLength(1);
   });
 });

@@ -277,17 +277,20 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
 
 /**
  * The inspector's Agent tab body. Mounted on the first visit and then kept, only
- * hidden: unmounting would cancel a live run and ask readiness again (a login
+ * hidden (until its subject changes): unmounting would cancel a live run and ask readiness again (a login
  * shell) every time a person glanced at Details.
  */
-export function AgentTabPanel({ active, children }: { active: boolean; children: ReactNode }) {
-  const [seen, setSeen] = useState(false);
+export function AgentTabPanel({ active, subjectKey, children }: { active: boolean; subjectKey?: string; children: ReactNode }) {
+  // The subject the mounted panel was last visible for. A hidden panel whose
+  // subject has moved on is dropped, not re-pointed: re-pointing would ask
+  // readiness (and cancel its run) for a tab nobody is looking at.
+  const [seen, setSeen] = useState<string | null | undefined>(null);
   useEffect(() => {
-    if (active) setSeen(true);
-  }, [active]);
+    if (active) setSeen(subjectKey);
+  }, [active, subjectKey]);
   return (
     <div role="tabpanel" id="panel-agent" aria-labelledby="tab-agent" hidden={!active} className="px-[18px] py-3.5">
-      {(seen || active) && children}
+      {(active || (seen !== null && seen === subjectKey)) && children}
     </div>
   );
 }

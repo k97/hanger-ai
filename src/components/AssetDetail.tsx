@@ -124,6 +124,8 @@ interface AssetDetailProps {
   onTabChange?: (tab: "primary" | "details" | "agent") => void;
   /** The Agent tab's body, mounted by `Flyout`; absent draws no such tab. */
   agent?: ReactNode;
+  /** Names the Agent tab's subject, so a hidden tab drops its panel when it changes. */
+  agentKey?: string;
 }
 
 /**
@@ -162,7 +164,7 @@ function basenameOf(path: string): string {
  * line, the meta grid — exists to answer the questions the document itself
  * cannot: where the file sits and what else on the machine depends on it.
  */
-export default function AssetDetail({ asset, inventory, onDocumentPath, annotation, tab: tabProp, onTabChange, agent }: AssetDetailProps) {
+export default function AssetDetail({ asset, inventory, onDocumentPath, annotation, tab: tabProp, onTabChange, agent, agentKey }: AssetDetailProps) {
   // Flyout's own value, not a local copy: stays where the user last was
   // across a plain asset switch (moving down a table with Details open keeps
   // answering it), and lands back on Content for a search-palette pick,
@@ -726,7 +728,7 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
             )}
           </div>
         )}
-        {agent && <AgentTabPanel active={tab === "agent"}>{agent}</AgentTabPanel>}
+        {agent && <AgentTabPanel active={tab === "agent"} subjectKey={agentKey}>{agent}</AgentTabPanel>}
       </div>
     </div>
   );

@@ -340,8 +340,11 @@ export default function Flyout({
 
   // Declared after the landing effect on purpose: a pick that ticks both lands
   // on Agent.
+  // Seeded at mount, so a remount that finds an old nonce stays where it is.
+  const seenAgentNonce = useRef(agentNonce);
   useEffect(() => {
-    if (agentNonce) setInspectorTab("agent");
+    if (agentNonce !== seenAgentNonce.current) setInspectorTab("agent");
+    seenAgentNonce.current = agentNonce;
   }, [agentNonce]);
 
   useEffect(() => {
@@ -1142,6 +1145,7 @@ export default function Flyout({
           tab={inspectorTab}
           onTabChange={setInspectorTab}
           agent={agent}
+          agentKey={agentAssetId}
           onOpenConfig={onOpenConfig}
           switches={registrationSwitches}
           onSwitch={(key) => void switchRegistration(key)}
@@ -1183,6 +1187,7 @@ export default function Flyout({
           tab={inspectorTab}
           onTabChange={setInspectorTab}
           agent={agent}
+          agentKey={agentAssetId}
         />
       ) : selectedBubble ? (
         /* Regular flyout content list for bubble scope */

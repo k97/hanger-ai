@@ -192,6 +192,8 @@ interface Props {
   onTabChange?: (tab: "primary" | "details" | "agent") => void;
   /** The Agent tab's body, mounted by `Flyout`; absent draws no such tab. */
   agent?: ReactNode;
+  /** Names the Agent tab's subject, so a hidden tab drops its panel when it changes. */
+  agentKey?: string;
   /**
    * Open a config file in whatever editor the app opens assets in.
    *
@@ -608,6 +610,7 @@ export default function McpServerDetail({
   tab: tabProp,
   onTabChange,
   agent,
+  agentKey,
   onOpenConfig,
   switches,
   onSwitch,
@@ -1661,7 +1664,7 @@ export default function McpServerDetail({
         )}
         </div>
       ) : null}
-      {agent && <AgentTabPanel active={tab === "agent"}>{agent}</AgentTabPanel>}
+      {agent && <AgentTabPanel active={tab === "agent"} subjectKey={agentKey}>{agent}</AgentTabPanel>}
       </div>
     </div>
   );
