@@ -149,14 +149,14 @@ const TOOLS: [Spec; 10] = [
         run: |p, a, by| filed(proposals::propose_undo(p, &text_arg(a, "proposal_id"), by, now_ms())),
     },
     Spec {
-        text: strings::PROPOSE_PROFILE_LOAD,
-        required: &["profile"],
+        text: strings::PROPOSE_PRESET_LOAD,
+        required: &["preset"],
         limit: false,
         flags: &["everything_else_off"],
         choices: &[],
         run: |p, a, by| {
             let off = a.get("everything_else_off").and_then(Value::as_bool).unwrap_or(false);
-            filed(proposals::propose_profile(p, &text_arg(a, "profile"), off, by, now_ms()))
+            filed(proposals::propose_profile(p, &text_arg(a, "preset"), off, by, now_ms()))
         },
     },
     Spec {

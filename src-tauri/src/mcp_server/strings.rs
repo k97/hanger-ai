@@ -5,9 +5,12 @@
 //! The argument lines (the fourth field of each tool) are Karthik's round 34
 //! answer (`docs/plans/2026-11-27-decisions-round-34.md`); `reach`'s
 //! description and argument line are amended by round 39
-//! (`docs/plans/2026-11-27-decisions-round-39.md`). The four proposal tools'
+//! (`docs/plans/2026-11-27-decisions-round-39.md`). The proposal tools'
 //! texts, the filing note and `INSTRUCTIONS` come from P1's Gate N answers
-//! (`docs/plans/2026-11-28-mcp-phase2-plan.md` -> "Answers (Gate N)").
+//! (`docs/plans/2026-11-28-mcp-phase2-plan.md` -> "Answers (Gate N)"), except
+//! `propose_preset_load`'s text and the amended `not_found` line, which come
+//! from P4's naming addendum (`docs/plans/2026-11-28-naming-round.md` ->
+//! "P4 addendum (track R)").
 //! `docs/mcp-server.md` repeats the ten descriptions.
 
 use super::tools::Refusal;
@@ -64,11 +67,11 @@ pub const PROPOSE_UNDO: ToolText = (
     "Asks Hanger to take back a change it made for an earlier proposal. Nothing changes until the person using this Mac approves it in Hanger's window. Takes the proposal_id of a proposal that get_proposal says is applied and undoable. Returns a proposal_id for get_proposal.",
     "Those arguments don't fit propose_undo. It takes proposal_id, an id a propose tool returned.",
 );
-pub const PROPOSE_PROFILE_LOAD: ToolText = (
-    "propose_profile_load",
-    "Ask to load a profile",
-    "Asks Hanger to load one of the person's saved presets, which switches MCP servers on or off across engines to match it. Nothing changes until the person using this Mac approves it in Hanger's window. Takes profile, the preset's name as the person saved it, and everything_else_off, true to also switch off every server the preset doesn't name. Returns a proposal_id for get_proposal, and propose_undo can take back what it changed.",
-    "Those arguments don't fit propose_profile_load. It takes profile, the name of a preset the person saved in Hanger, and optionally everything_else_off, true or false.",
+pub const PROPOSE_PRESET_LOAD: ToolText = (
+    "propose_preset_load",
+    "Ask to load a preset",
+    "Asks Hanger to load one of the person's saved presets. A preset switches MCP servers on or off across engines to match how they were when it was saved. Nothing changes until the person using this Mac approves it in Hanger's window. Takes preset, the name the person saved it under, and optionally everything_else_off, true to also switch off every server the preset doesn't name. Returns a proposal_id for get_proposal. propose_undo can take back what it changed.",
+    "Those arguments don't fit propose_preset_load. It takes preset, the name of a preset the person saved in Hanger, and optionally everything_else_off, true or false.",
 );
 pub const GET_PROPOSAL: ToolText = (
     "get_proposal",
@@ -88,7 +91,7 @@ pub fn refusal(r: Refusal) -> &'static str {
         Refusal::OtherVersion => "Hanger's store was written by a different version of Hanger. Open Hanger once, then ask again.",
         Refusal::Busy => "Hanger's store is busy, probably mid-scan. Try again in a few seconds.",
         Refusal::Unreadable => "Hanger couldn't read its store.",
-        Refusal::NotFound => "Hanger has nothing under that id, path or name. list_engines, engine_context and find_assets give the ones it knows. A preset is named as the person saved it. A proposal_id is kept for a day.",
+        Refusal::NotFound => "Hanger has nothing under that id, path or name. list_engines, engine_context and find_assets give the ones it knows. A preset goes by the name the person saved it under. A proposal_id is kept for a day.",
         // Only find_assets' limit can be out of range, and the server checks
         // it with the other arguments, so this reads as that check does.
         Refusal::BadArgument => FIND_ASSETS.3,
