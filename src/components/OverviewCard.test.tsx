@@ -680,7 +680,11 @@ describe("OverviewCard · applies line", () => {
   it("draws nothing for no code", () => {
     renderApplies(null);
     expect(screen.queryByTestId("overview-applies")).toBeNull();
-    for (const c of ["next_session", "next_turn"]) expect(screen.queryByText(appliesLine(c, "Codex")!)).toBeNull();
+  });
+
+  it("draws nothing with no engine picked, even when a context carries a code", () => {
+    render(<OverviewCard {...props({ engines: [CLAUDE_AI, withApplies("next_session"), CLAUDE_CODE] })} />);
+    expect(screen.queryByTestId("overview-applies")).toBeNull();
   });
 
   it("draws nothing for a code with no line", () => {

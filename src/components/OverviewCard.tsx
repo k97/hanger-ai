@@ -486,6 +486,7 @@ function EngineSection({
           );
         })}
       </div>
+      {/* The caption role at ink-2, as the card-layout round rules; captionClass is ink-3. */}
       {applies && (
         <p data-testid="overview-applies" className="px-2.5 pt-1 font-sans text-small text-ink-2 leading-caption">
           {applies}
