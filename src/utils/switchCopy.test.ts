@@ -518,6 +518,7 @@ describe("appliesLine", () => {
       "A switch reaches Codex in its next session. Sessions already open aren't changed.",
     );
     expect(appliesLine("next_turn", "Codex")).toBe("A switch reaches Codex on its next turn.");
+    expect(appliesLine("next_turn", "Antigravity CLI")).toBe("A switch reaches Antigravity CLI on its next turn.");
   });
 
   it("gives null for no code, an unobserved code or an unknown one", () => {

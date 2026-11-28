@@ -271,7 +271,7 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - `engine_id`: `string`
 - `engine_key`: `string | null` (the key the asset annotations use for this engine, `"claude_code"` for `"claude-code"`; the webview matches an annotation's `engine_key` against it exactly. `null` for an id that is no host's)
 - `engine_name`: `string` (the registry's display name)
-- `applies`: `string | null` (when a switch takes effect: `next_turn`, `after_reload` or `next_session`, as observed per engine; `null` where unmeasured (Gemini, Cursor, Zed, Claude.ai) and in a project context)
+- `applies`: `string | null` (when a switch takes effect: `next_turn`, `after_reload` or `next_session`, as observed per engine; `null` for any engine not measured (Gemini, for one) and in a project context)
 - `switches_by_name`: `boolean` (the engine is switched by server name alone, so one switch covers every server it declares under that name; `true` for Gemini CLI today)
 - `items`: `ContextItem[]`
 - `on_count`: `number`

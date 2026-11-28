@@ -79,8 +79,9 @@ export interface EngineContext {
   engine_key: string | null;
   engine_name: string;
   /**
-   * When a switch takes effect. `null` for every engine today: nothing has
-   * been observed yet.
+   * When a switch takes effect: `next_turn` or `next_session`, as the
+   * `list_changed` spike observed per engine (the engine matrix, "When a change
+   * applies"). `null` where unmeasured, and in every project context.
    */
   applies: string | null;
   /**
