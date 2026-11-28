@@ -1170,6 +1170,17 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
     }
 
     #[test]
+    fn a_profile_with_one_entry_already_set_and_one_skipped_is_already_so() {
+        let f = marked();
+        write_profile(&f, "Half", json!([
+            { "engine_id": "codex", "name": "github", "on": true },
+            { "engine_id": "codex", "name": "ghost", "on": true },
+        ]));
+        assert_eq!(f.one(json!(["profile", "Half", false])), err("already_so"));
+        assert!(f.files().is_empty());
+    }
+
+    #[test]
     fn a_profile_whose_every_entry_is_skipped_is_none_switchable() {
         let f = marked();
         write_profile(&f, "Ghost", json!([{ "engine_id": "codex", "name": "ghost", "on": true }]));
