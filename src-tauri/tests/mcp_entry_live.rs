@@ -31,8 +31,8 @@
 //! deleted before the add.
 //!
 //! (`cargo` itself needs the real `CARGO_HOME`/`RUSTUP_HOME` when `HOME` is
-//! moved: export them first.) `HANGER_LIVE_EVIDENCE` names the evidence folder;
-//! the default is `<HOME>/evidence/<engine>/`. The folder path is printed last.
+//! moved: export them first.) `HANGER_LIVE_EVIDENCE` names the evidence base;
+//! each engine writes under `<base>/<engine>/`, and the base defaults to `<HOME>/evidence`. The folder path is printed last.
 //! `HANGER_LIVE_EVIDENCE` is the one place written outside `HOME`.
 //!
 //! What the tests assert is only what Hanger's code controls: each ops call
@@ -134,7 +134,7 @@ impl Live {
             fs::create_dir_all(&dir).unwrap();
             config_env = Some((var.to_string(), dir));
         }
-        let evidence = std::env::var("HANGER_LIVE_EVIDENCE").map(PathBuf::from).unwrap_or_else(|_| home.join("evidence").join(engine));
+        let evidence = std::env::var("HANGER_LIVE_EVIDENCE").map(PathBuf::from).unwrap_or_else(|_| home.join("evidence")).join(engine);
         let scratch = home.join("hanger-live-scratch").join(engine);
         for dir in [&evidence, &scratch, &home.join("hanger-live-data")] {
             fs::create_dir_all(dir).unwrap();
