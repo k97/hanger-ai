@@ -31,6 +31,11 @@ function engineOf(p: Preview): string {
   return p.target.kind === "server" ? `for ${p.target.engine_name}` : "for every engine";
 }
 
+/** "1 server" or "3 servers", of the backend's count. */
+function serversOf(n: number): string {
+  return n === 1 ? "1 server" : `${n} servers`;
+}
+
 /** A preview with no direction: `approve.rs` \`unknown()\`, for an Undo whose
  *  earlier proposal can't be loaded (swept after a day, missing, corrupt).
  *  Ruled in Task 6's fix round 1. */
@@ -39,6 +44,9 @@ export const UNKNOWN_CHANGE_LINE =
 
 /** The pill's line for one waiting proposal, and the band's head. */
 export function askLine(p: Preview): string {
+  if (p.target.kind === "profile") {
+    return p.undo ? `${asker(p)} asks to take back the ${p.name} preset` : `${asker(p)} asks to load the ${p.name} preset`;
+  }
   if (p.to === null) return UNKNOWN_CHANGE_LINE;
   if (!p.undo) return `${asker(p)} asks to switch ${p.name} ${p.to} ${engineOf(p)}`;
   return p.to === "on"
@@ -60,6 +68,7 @@ export function pillLine(pending: PendingProposals): string {
 
 /** The switch's own line for a code, for this preview's item. */
 function switchLine(code: string, p: Preview): string {
+  if (p.target.kind === "profile") return failureLine(code, { engine: "", server: p.name, file: "" });
   return p.target.kind === "server"
     ? failureLine(code, { engine: p.target.engine_name, server: p.name, file: p.target.config_path })
     : skillFailureLine(code, p.name);
@@ -78,7 +87,15 @@ export interface ChangeCopy {
 }
 
 const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p: Preview) => ChangeCopy } = {
-  lines: (c, p) => ({ line: `Hanger will change ${fileOf(p)}:`, code: c.lines }),
+  lines: (c, p) => ({
+    line:
+      p.target.kind === "profile"
+        ? p.undo
+          ? `Hanger will put back ${serversOf(p.target.change_count)} the ${p.name} preset changed:`
+          : `Hanger will switch ${serversOf(p.target.change_count)} to match the ${p.name} preset:`
+        : `Hanger will change ${fileOf(p)}:`,
+    code: c.lines,
+  }),
   withheld: (_, p) => ({
     line: `Hanger will change ${fileOf(p)}. The lines hold more than the switch, so they aren't shown.`,
     code: [],
@@ -117,6 +134,7 @@ export function decideFailureLine(code: string, p: Preview): string {
 /** The notice after an approval: what a switch to `to` says. */
 export function approvedLine(p: Preview): string {
   const on = p.to === "on";
+  if (p.target.kind === "profile") return p.undo ? `Took back the ${p.name} preset.` : `Loaded the ${p.name} preset.`;
   if (p.target.kind === "skill") return skillSwitchedLine(on ? "back_on" : "off", p.name, 0);
   const names = { engine: p.target.engine_name, server: p.name, file: p.target.config_path };
   return switchedLine(p.undo ? (on ? "undo_on" : "undo_off") : on ? "on" : "off", names);
@@ -125,6 +143,7 @@ export function approvedLine(p: Preview): string {
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
   const backOn = p.to !== "on";
+  if (p.target.kind === "profile") return `Took back the ${p.name} preset.`;
   if (p.target.kind === "skill") return skillSwitchedLine(backOn ? "back_on" : "off", p.name, 0);
   const names = { engine: p.target.engine_name, server: p.name, file: p.target.config_path };
   return switchedLine(backOn ? "undo_on" : "undo_off", names);

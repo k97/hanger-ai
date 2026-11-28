@@ -17,7 +17,9 @@ export const MAX_WAITING = 5;
 /** Where the change lands. `config_path` is sanitised, the home as `~`. */
 export type PreviewTarget =
   | { kind: "server"; engine_id: string; engine_name: string; config_path: string }
-  | { kind: "skill" };
+  | { kind: "skill" }
+  /** A preset load. `profile` is its name; both counts are the backend's. */
+  | { kind: "profile"; profile: string; change_count: number; skipped_count: number };
 
 /** What approving would do, as Hanger states it. */
 export type Change =
@@ -62,16 +64,17 @@ export interface PendingProposals {
 export type Ask =
   | { verb: "server"; engine_id: string; key: string; enabled: boolean }
   | { verb: "skill"; key: string; enabled: boolean }
-  | { verb: "undo"; of: string };
+  | { verb: "undo"; of: string }
+  | { verb: "apply_profile"; profile: string; everything_else_off: boolean };
 
 /**
- * A proposal's state. The Rust `Applied` also carries `stopped_at`, which
- * these commands never set and so never send; it is left out.
+ * A proposal's state. `stopped_at` is a preset load's: the code of the switch
+ * it stopped at, sent only when one failed after others landed.
  */
 export type Status =
   | { state: "waiting" }
   /** `receipt_id` null: it was already as asked, and nothing changed. */
-  | { state: "applied"; receipt_id: string | null }
+  | { state: "applied"; receipt_id: string | null; stopped_at?: string }
   | { state: "undone"; receipt_id: string | null }
   | { state: "declined" }
   | { state: "expired" }

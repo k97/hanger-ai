@@ -423,6 +423,11 @@ fn write_load(loads: &Path, profile: &str, landed: &[Landed]) -> Option<String> 
     Some(record.id)
 }
 
+/// What the load `load_id` landed, in the order it landed. `None` for an id that is no record.
+pub fn landed_of(loads: &Path, load_id: &str) -> Option<Vec<Landed>> {
+    read_load(loads, load_id).map(|record| record.landed)
+}
+
 /// The record `load_id` names. Only `profile-load:` and a uuid in its
 /// canonical lowercase hyphenated form is looked up; anything else touches no file.
 fn read_load(loads: &Path, load_id: &str) -> Option<LoadRecord> {

@@ -21,6 +21,8 @@ pub fn data_dir_for(home: &Path) -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct ServerPlaces {
     pub home: PathBuf,
+    /// Hanger's data directory: where `profiles` and `profile-loads` live.
+    pub data_dir: PathBuf,
     pub db_path: PathBuf,
     pub switch: SwitchPlaces,
     pub skills: SkillPlaces,
@@ -44,6 +46,7 @@ pub fn server_places_in(home: &Path, system: &Path, data_dir: &Path) -> ServerPl
     let skills = SkillPlaces::under(home.to_path_buf(), data_dir);
     ServerPlaces {
         home: home.to_path_buf(),
+        data_dir: data_dir.to_path_buf(),
         db_path: skills.db_path.clone(),
         switch: SwitchPlaces::under(home.to_path_buf(), system.to_path_buf(), data_dir),
         skills,

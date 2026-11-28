@@ -158,3 +158,30 @@ describe("approvedLine and proposalUndoneLine", () => {
     expect(proposalUndoneLine(p)).toBe("figma is back on for every engine.");
   });
 });
+
+describe("a preset load", () => {
+  const preset = (over: Partial<Preview> = {}): Preview => ({
+    ...server({ type: "lines", lines: ["Codex · github · off", "Codex · idle · on"] }),
+    name: "Coding",
+    to: null,
+    target: { kind: "profile", profile: "Coding", change_count: 2, skipped_count: 0 },
+    ...over,
+  });
+  it("is asked as a preset, not as the unknown change a null direction otherwise reads as", () => {
+    expect(askLine(preset())).toBe("Engine A asks to load the Coding preset");
+    expect(askLine(preset({ undo: true }))).toBe("Engine A asks to take back the Coding preset");
+  });
+  it("says how many servers, from the backend's count, then the lines verbatim", () => {
+    expect(changeCopy(preset())).toEqual({
+      line: "Hanger will switch 2 servers to match the Coding preset:",
+      code: ["Codex · github · off", "Codex · idle · on"],
+    });
+    const one = preset({ target: { kind: "profile", profile: "Coding", change_count: 1, skipped_count: 0 } });
+    expect(changeCopy(one).line).toBe("Hanger will switch 1 server to match the Coding preset:");
+    expect(changeCopy(preset({ undo: true })).line).toBe("Hanger will put back 2 servers the Coding preset changed:");
+  });
+  it("says what happened", () => {
+    expect(approvedLine(preset())).toBe("Loaded the Coding preset.");
+    expect(proposalUndoneLine(preset())).toBe("Took back the Coding preset.");
+  });
+});

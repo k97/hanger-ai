@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::mcp::switch::context::ItemState;
 use crate::mcp::switch::ops::context_for;
 use crate::mcp_server::places::ServerPlaces;
+use crate::profiles;
 use crate::mcp_server::tools::{measure, public_key, scanned, Fresh, Refusal};
 use crate::skill_switch::ops::{is_store_name, kept_for, switch_info_for};
 
@@ -43,6 +44,8 @@ pub enum Ask {
     Server { engine_id: String, key: String, enabled: bool },
     Skill { key: String, enabled: bool },
     Undo { of: String },
+    /// `profile` is a saved profile's name, as `profiles::list` spells it.
+    ApplyProfile { profile: String, everything_else_off: bool },
 }
 
 /// `Expired` is derived on read and never written.
@@ -225,6 +228,24 @@ pub fn propose_skill(
         }
     };
     file(p, Ask::Skill { key, enabled }, asked_by, as_of_ms, now_ms)
+}
+
+pub fn propose_profile(
+    p: &ServerPlaces,
+    profile: &str,
+    everything_else_off: bool,
+    asked_by: Option<&'static str>,
+    now_ms: i64,
+) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let dir = profiles::profiles_dir(&p.data_dir);
+    // Byte for byte: the name is looked up on disk only after `list` has spelled it.
+    let name = profiles::list(&dir).into_iter().map(|s| s.name).find(|n| n == profile).ok_or(Refusal::NotFound)?;
+    let plan = profiles::preview(&p.switch, &dir, &name, everything_else_off).map_err(|_| Refusal::NotFound)?;
+    if plan.change_count == 0 {
+        return Err(Refusal::AlreadySo);
+    }
+    file(p, Ask::ApplyProfile { profile: name, everything_else_off }, asked_by, as_of_ms, now_ms)
 }
 
 pub fn propose_undo(p: &ServerPlaces, proposal_id: &str, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {

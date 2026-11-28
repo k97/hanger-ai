@@ -42,7 +42,7 @@ fn bin() -> Bin {
     Bin { _dir: dir, path }
 }
 
-const TOOLS: [&str; 9] = [
+const TOOLS: [&str; 10] = [
     "list_engines",
     "engine_context",
     "find_assets",
@@ -51,6 +51,7 @@ const TOOLS: [&str; 9] = [
     "propose_server_switch",
     "propose_skill_switch",
     "propose_undo",
+    "propose_profile_load",
     "get_proposal",
 ];
 
