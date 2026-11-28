@@ -1024,7 +1024,7 @@ Claude Code's skill-listing budget: the skills it reaches through user-level roo
 
 ## 45. search_mcp_registry
 
-Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. With `get_mcp_registry_entry`, the only network calls among the add, remove and copy commands. It sends the path `/servers`, `search` (the query), `version=latest`, `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
+Searches the official MCP Registry (`registry.modelcontextprotocol.io`) for servers by name or keyword, latest versions only. With `get_mcp_registry_entry`, the only network calls among the add, remove and copy commands. It sends the path `/v0.1/servers`, `search` (the query), `version=latest`, `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
 
 - **Command Name:** `search_mcp_registry`
 - **Arguments:**
@@ -1090,7 +1090,7 @@ Removes one declared server from one engine's config, keeping a backup so Undo c
   - `engineId`: `string`
   - `key`: `string` (as `set_mcp_server_enabled`'s)
   - `project`: `string | null` (optional), as for `add_mcp_server`; the key is then one of that repository's context.
-- **Response:** `SwitchReply` or `string`. `Err` is a `SwitchFailure` code (`no_entry_write`, `not_found`, `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, ...).
+- **Response:** `SwitchReply` or `string`. `Err` is a `SwitchFailure` code (`no_entry_write`, `not_found`, `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `needs_trust`, ...).
 
 Never carries a path or a value.
 

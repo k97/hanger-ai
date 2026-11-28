@@ -58,7 +58,7 @@ pub struct HeaderRef { pub name: String, pub var: String, pub scheme: HeaderSche
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[serde(rename_all = "snake_case")]
 pub enum HeaderScheme { Bearer, Raw }                            // Bearer only on `Authorization`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryError { NameRefused, VarRefused, BearerNotAuthorization, EnvRenameUnsupported, UrlUnconfirmed, UrlTransportUnsupported, SourceHasValues, SecretInEntry, UrlHasCredentials, UnsupportedHost }
+pub enum EntryError { NameRefused, VarRefused, BearerNotAuthorization, EnvRenameUnsupported, UrlUnconfirmed, UrlTransportUnsupported, SourceHasValues, SecretInEntry, UrlHasCredentials, UnsupportedHost, LaunchMismatch /* env on a URL server, headers on a command server, a value that cannot be read whole */ }
 pub fn name_is_refused(name: &str) -> bool;                      // vendor's rule: empty, leading '-', control char
 pub fn check(server: &NewServer) -> Result<(), EntryError>;      // names, vars ([A-Za-z_][A-Za-z0-9_]*), Bearer rule
 pub fn render(host_id: &str, server: &NewServer) -> Result<serde_json::Value, EntryError>;   // Task 2
@@ -86,7 +86,7 @@ pub enum Check { PlaintextSecret, UnpinnedPackage }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigFinding { pub check: Check, pub key: String, pub pattern: String }
 pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<ConfigFinding>;
-pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>; // `--flag value`, `--flag=value`, url query, and url userinfo as ("userinfo", "<password>")
+pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>; // `--flag value`, `--flag=value`, url query, url userinfo as ("userinfo", "<password>") (the password alone, decoded), and a URL user name as ("url-username", "<user>") (judged by value patterns only)
 pub fn unpinned_finding(command: &str, args: &[String]) -> Option<ConfigFinding>;
 pub fn is_exact_version(v: &str) -> bool;   // ^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$
 ```
@@ -98,7 +98,7 @@ pub const REGISTRY_BASE: &str = "https://registry.modelcontextprotocol.io/v0.1";
 pub const REGISTRY_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RegistryResult { pub registry_name: String, pub version: String, pub description: Option<String>,
-  pub repository_url: Option<String>, pub published_at: Option<String>, pub kind: &'static str /* "npm"|"pypi"|"remote"|other */,
+  pub repository_url: Option<String>, pub published_at: Option<String>, pub kind: String /* "npm"|"pypi"|"remote"|the package's own registry type */,
   pub refused: Option<&'static str> /* RegistryRefusal::code */ }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RegistrySearch { pub results: Vec<RegistryResult>, pub next_cursor: Option<String> }
@@ -107,6 +107,8 @@ pub enum RegistryError { Unreachable, BadStatus, Unparseable }   // each has `co
 pub async fn search(base: &str, query: &str, cursor: Option<&str>) -> Result<RegistrySearch, RegistryError>;
 pub async fn entry(base: &str, registry_name: &str, version: &str) -> Result<Result<NewServer, RegistryRefusal>, RegistryError>;
 pub fn to_new_server(record: &serde_json::Value) -> Result<NewServer, RegistryRefusal>;  // pure
+/// The Registry key rule: walk the name's `/` segments from the end, skipping empty and generic ones (mcp, server, mcp-server, mcp_server, mcpserver, server-mcp; case-insensitive); the first other segment wins, and the namespace (first) segment gives its last non-empty `.` label. If that is still refused by `entry::name_is_refused`, the last non-empty segment; all generic keeps the last segment.
+pub fn suggested_name(registry_name: &str) -> String;
 ```
 
 `registry.rs` (Task 12), beside `SWITCHES` and never inside it:
@@ -117,6 +119,30 @@ pub struct EntryRow { pub host_id: &'static str, pub tier: ScopeTier,
   pub env_refs: bool, pub header_refs: bool, pub urls: bool, pub confirmed: &'static str }
 pub const ENTRY_WRITES: &[EntryRow] = &[];   // a row lands only with its live check (Task 16)
 pub fn entry_write_for(host_id: &str, tier: ScopeTier) -> Option<&'static EntryRow>;
+```
+
+`ops.rs` (Tasks 12, 17, 18), as built:
+
+```rust
+pub async fn add_for<P>(places: &SwitchPlaces, cli: &ClaudeCli, engine_id: &str, server: NewServer, probe_of: P) -> Result<SwitchReply, SwitchFailure>;
+pub async fn add_at<P>(places, cli, engine_id: &str, project: Option<&KnownProject>, server: NewServer, probe_of: P) -> Result<SwitchReply, SwitchFailure>;
+pub async fn remove_at<P>(places, cli, engine_id: &str, project: Option<&KnownProject>, key: &str, probe_of: P) -> Result<SwitchReply, SwitchFailure>;  // remove_for is project None
+pub struct AddTarget { pub engine_id: String, pub engine_name: String, pub engine_key: String, pub can_add: bool, pub can_add_in_project: bool }
+pub fn add_targets(detected: &HashSet<String>) -> Vec<AddTarget>;   // the four first-cut engines Hanger detects, in the form's order
+```
+
+`SwitchFailure` (snake_case code, as `SwitchFailure::code`), the codes this plan added to P2's list: `already_there`, `name_refused`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `source_has_values` (returned by nothing while round 44 Q8's default stands), `launch_mismatch`, `url_has_credentials`, `needs_trust`, `var_refused`, `bearer_not_authorization`; plus `would_not_come_back`, `cli_not_found`, `cli_failed`, `not_undoable` for the Claude Code path. `SwitchPlaces` gains `commands: PathBuf` (`<data>/commands`, the command receipts) and `data_dir: PathBuf`. `EngineContext` gains `can_add_servers: bool` (an `ENTRY_WRITES` row for the engine; in a repository's context, whether a `Project` row exists) and `can_add_servers_in_project: bool` (engine-level, in every context). `approve::Preview` gains `entry: Option<EntryVerb>` (`Add` | `Remove`, absent for every other ask; an add or remove carries it on its Undo's card too).
+
+IPC (`lib.rs`), `project` being a linked repository's path (no match is `Err("not_found")`):
+
+```rust
+search_mcp_registry(query: String, cursor: Option<String>) -> Result<RegistrySearch, String>
+get_mcp_registry_entry(registry_name: String, version: String) -> Result<NewServer, String>
+get_mcp_server_entry(from_key: String) -> Result<NewServer, String>
+check_mcp_server_entry(server: NewServer) -> Vec<ConfigFinding>
+add_mcp_server(engine_id: String, server: NewServer, project: Option<String>) -> Result<SwitchReply, String>
+remove_mcp_server(engine_id: String, key: String, project: Option<String>) -> Result<SwitchReply, String>
+get_mcp_add_targets() -> Vec<AddTarget>
 ```
 
 `vendor.rs` (Task 11). Every write records P4's `apply::CommandReceipt` (ruling R2); P4's Recent changes lists it, and P5's `undo_vendor_change` runs its reverse through `claude_reverse`:
@@ -136,7 +162,7 @@ Every name here matches its owner's plan; the full table is `docs/plans/research
 
 | Name and type | Owner | Used by |
 |---|---|---|
-| `ops::Target<'a> { Machine { key: &'a str }, InProject { project: &'a KnownProject, key: &'a str } }`, landed in P2's Task 2. This plan adds a `NewEntry { host_id, tier, path }` variant and no field to the existing ones | **P2** | Tasks 12, 17. Wait for P2's Task 2 |
+| `ops::Target<'a> { Machine { key: &'a str }, InProject { project: &'a KnownProject, key: &'a str } }`, landed in P2's Task 2. This plan adds no variant: the writers take `project: Option<&KnownProject>` (`ops::add_at`, `ops::remove_at`; `add_for`/`remove_for` are `None`), so `Target` is untouched | **P2** | Tasks 12, 17. Wait for P2's Task 2 |
 | `project::refused_files(real: &Path, files: &[PathBuf]) -> Vec<PathBuf>` (async, fail-closed: "couldn't ask git" is refused) and `ReadOnlyReason::RepoFileTracked`. | **P2**, Task 5, which starts only after Claude Code's live check (P2 Task 4 Step 6) is accepted | Task 17 |
 | The repository, named by the `project: Option<String>` argument on P2's switch commands and resolved to a `project::KnownProject` by `KnownProject::among` over `preferences::get_linked_directories`. | **P2**, Task 2 | Task 17 |
 | `Ask` (`#[serde(tag = "verb")]`), extended only; one filing function per verb, each `(p: &ServerPlaces, …, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal>`; `tools::public_key` (`pub(crate)`) and P1's exactly-one-match rule; `Preview { id, at_ms, expires_at_ms, asked_by, undo, name, to: Option<ItemState>, target: PreviewTarget, change: Change }` with `Change::{Lines { lines }, Withheld, Command { argv }, …}` and `PreviewTarget::Server { engine_id, engine_name, config_path }`; `approve::decide`; `decide_mcp_proposal`; the tool table `TOOLS` in `mcp_server/mod.rs`; P1's Gate N (the batched naming round) | **P1** | Task 18. Wait for P1's merge |
@@ -381,7 +407,7 @@ Produces:
   - In `brand-coverage.test.ts`, `every ENTRY_WRITES host is a HOSTS id`, plus a floor of `0`, raised by every Task 16 round. This lands in the same commit as the `ENTRY_WRITES` table (design §5: tables keyed to `HOSTS` get their coverage assertion "in the same commit").
 - [ ] **Step 2: Run** `cargo test --test mcp_switch_tests --test ipc_boundary_tests`. Expected: FAIL, `cannot find function add_for`.
 - [ ] **Step 3: Implement.**
-  - The target of an add is P2's `Target`, extended with `NewEntry`. The path comes from `ENTRY_WRITES.file`, resolved through `discover::home_base_for` (so `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are honoured as discovery honours them), and never from the webview.
+  - The target of an add is P2's `Target`, not extended: the writers take `project: Option<&KnownProject>`. The path comes from `ENTRY_WRITES.file`, resolved through `discover::home_base_for` (so `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are honoured as discovery honours them), and never from the webview.
   - Remove resolves by key exactly as a switch does ("A key is not a path").
   - Order: `entry::check`, the row, `render`, the row's `env_refs`/`header_refs`/`urls`, `findings::secret_findings(launch_pairs)`, `add_server`, `safe_replace` with `Format::Toml` or `Format::Jsonc`.
   - Claude Code goes to `vendor`.
@@ -403,8 +429,9 @@ Produces:
 - `get_mcp_registry_entry(registry_name, version) -> Result<NewServer, String>`
 - `get_mcp_server_entry(from_key) -> Result<NewServer, String>`
 - `check_mcp_server_entry(server) -> Vec<ConfigFinding>`
-- `add_mcp_server(engine_id, server) -> Result<SwitchReply, String>`
-- `remove_mcp_server(engine_id, key) -> Result<SwitchReply, String>`
+- `add_mcp_server(engine_id, server, project: Option<String>) -> Result<SwitchReply, String>`
+- `remove_mcp_server(engine_id, key, project: Option<String>) -> Result<SwitchReply, String>`
+- `get_mcp_add_targets() -> Vec<AddTarget>` (a seventh, added by ruling at Task 17: no `project`, no failure)
 
 Undo stays `undo_mcp_switch`. The human "copy" is `get_mcp_server_entry` filling the form, then `add_mcp_server`. The human Registry add is `get_mcp_registry_entry` filling the form. So the form is the only human write path.
 
@@ -462,7 +489,7 @@ Claude Code project scope is out by the vendor-CLI ruling: Claude Code entries a
   - `a_project_add_refuses_a_tracked_file`: the file is committed; `refused_files` returns it, the add is `Err(ReadOnly)` with the item's reason `RepoFileTracked`, and the bytes are unchanged.
   - `a_project_remove_by_key_refuses_a_tracked_file`.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement** on P2's `Target::InProject { project, .. }` and this plan's `Target::NewEntry`, calling `refused_files(project.real_path(), &[path])` before every write and every Undo.
+- [ ] **Step 3: Implement** on P2's `Target::InProject { project, .. }` through `add_at`/`remove_at`'s `project: Option<&KnownProject>`, calling `refused_files(project.real_path(), &[path])` before every write and every Undo.
 - [ ] **Step 4:** Live check in a throwaway repo under a throwaway `HOME`, for both the tracked and the untracked case, with the same artefacts as Task 16. **STOP for Karthik**, then land the rows.
 - [ ] **Step 5: Commit**: `feat(mcp): add a server to a repository's own config when git does not track it`.
 
