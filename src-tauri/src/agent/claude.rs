@@ -121,7 +121,9 @@ pub fn parse_line(line: &str, state: &mut ParseState) -> Vec<AgentEvent> {
                 // subtype is "success" even when the run failed (no key): is_error decides.
                 Some("success")
                     if v.get("is_error").and_then(|e| e.as_bool()) != Some(true)
-                        && matches!(v.get("terminal_reason").and_then(|r| r.as_str()), None | Some("completed")) =>
+                        // Keyed shapes are unverified: only a known failure token blocks Answered.
+                        // Tighten after the keyed live run.
+                        && !v.get("terminal_reason").and_then(|r| r.as_str()).is_some_and(|r| KNOWN_REASONS.contains(&r)) =>
                 {
                     Outcome::Answered
                 }

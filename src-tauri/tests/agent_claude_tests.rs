@@ -209,3 +209,13 @@ fn a_stale_loose_temp_file_does_not_loosen_the_config() {
     let cfg = write_mcp_config(tmp.path(), Path::new("/x"), "r", Path::new("/h")).unwrap();
     assert_eq!(std::fs::metadata(&cfg).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+#[test]
+fn an_unseen_success_terminal_reason_is_still_answered() {
+    let mut state = ParseState::default();
+    let line = r#"{"type":"result","subtype":"success","is_error":false,"terminal_reason":"end_turn","num_turns":1,"total_cost_usd":0.01}"#;
+    assert_eq!(
+        parse_line(line, &mut state),
+        vec![AgentEvent::Finished { outcome: Outcome::Answered, turns: Some(1), cost_usd_estimate: Some(0.01) }]
+    );
+}
