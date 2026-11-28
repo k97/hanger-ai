@@ -1023,7 +1023,7 @@ Claude Code's skill-listing budget: the skills it reaches through user-level roo
 
 ## 45. get_claude_plugins
 
-Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Claude Code (ids ending `@builtin`) are left out. `hooks_file` is `<installPath>/hooks/hooks.json` when that file exists; `cache_dir` is `<~/.claude>/plugins/cache` when it exists. Marketplace `source` is the repo (`owner/name`) for a GitHub marketplace, otherwise the CLI's own source string. `claude plugin list` rewrites `~/.claude.json`, so call this when the pane opens, never on scan. Without `claude` installed the reply is `installed: false` with empty lists.
+Claude Code's user-scope plugins and marketplaces. Plugins that ship inside Claude Code (ids ending `@builtin`) are left out. `hooks_file` is `<installPath>/hooks/hooks.json` when that file exists; `cache_dir` is `<~/.claude>/plugins/cache` when it exists. Marketplace `source` is where it lives: the repo (`owner/name`) for a GitHub marketplace, the URL for a git one, the path for a directory, otherwise the CLI's own type word. `claude plugin list` rewrites `~/.claude.json`, so call this when the pane opens, never on scan. Without `claude` installed the reply is `installed: false` with empty lists.
 
 - **Command Name:** `get_claude_plugins`
 - **Arguments:** none

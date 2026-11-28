@@ -1,0 +1,14 @@
+[
+  {
+    "name": "claude-plugins-official",
+    "source": "git",
+    "url": "https://github.com/anthropics/claude-plugins-official.git",
+    "installLocation": "/tmp/hanger-fixture-home/.claude/plugins/marketplaces/claude-plugins-official"
+  },
+  {
+    "name": "local-mkt",
+    "source": "directory",
+    "path": "/tmp/hanger-fixture-root/local-mkt",
+    "installLocation": "/tmp/hanger-fixture-root/local-mkt"
+  }
+]

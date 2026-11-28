@@ -25,9 +25,9 @@ pub struct Plugin {
     pub hooks_file: Option<String>,
 }
 
-/// `source` is the repo (`owner/name`) for a GitHub marketplace, which is what
-/// a person recognises and what a re-add takes; otherwise the CLI's own
-/// source string.
+/// `source` is where the marketplace lives, which is what a person recognises
+/// and what a re-add takes: the repo (`owner/name`) for GitHub, the URL for
+/// git, the path for a directory, else the CLI's own type word.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Marketplace {
     pub name: String,
@@ -66,6 +66,10 @@ struct MarketplaceRow {
     source: String,
     #[serde(default)]
     repo: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
 }
 
 /// No program is `Ok` with `installed: false` and nothing listed; a run that
@@ -102,7 +106,15 @@ pub async fn plugins_with(claude: &Cli, home: &Path, timeout: Duration) -> Resul
         .collect();
     let marketplaces: Vec<Marketplace> = market_rows
         .into_iter()
-        .map(|m| Marketplace { source: if m.source == "github" { m.repo.unwrap_or(m.source) } else { m.source }, name: m.name })
+        .map(|m| {
+            let place = match m.source.as_str() {
+                "github" => m.repo,
+                "git" => m.url,
+                "directory" => m.path,
+                _ => None,
+            };
+            Marketplace { source: place.unwrap_or(m.source), name: m.name }
+        })
         .collect();
     let cache = engine_base(home, ".claude").join("plugins/cache");
     Ok(Plugins {

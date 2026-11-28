@@ -92,7 +92,8 @@ async fn cache_dir_is_set_only_when_it_exists() {
     let tmp = tempfile::tempdir().unwrap();
     let cli = standard(tmp.path());
     assert_eq!(plugins(&cli, &home(tmp.path())).await.unwrap().cache_dir, None);
-    let cache = home(tmp.path()).join(".claude/plugins/cache");
+    let cache = tauri_app_lib::agents::engine_base(&home(tmp.path()), ".claude").join("plugins/cache");
+    std::fs::create_dir_all(cache.parent().unwrap()).ok();
     std::fs::create_dir_all(&cache).unwrap();
     assert_eq!(plugins(&cli, &home(tmp.path())).await.unwrap().cache_dir.as_deref(), Some(cache.to_str().unwrap()));
 }
@@ -147,4 +148,13 @@ async fn an_unknown_field_does_not_cross() {
     let got = plugins(&cli, &home(tmp.path())).await.unwrap();
     assert!(!format!("{got:?}").contains("secret"));
     assert!(!serde_json::to_string(&got).unwrap().contains("secret"));
+}
+
+#[tokio::test]
+async fn a_marketplace_source_names_where_it_lives() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cli = fake(tmp.path(), &fixture("plugin-list.json"), &fixture("marketplace-list-shapes.json"), 0);
+    let got = plugins(&cli, &home(tmp.path())).await.unwrap();
+    assert_eq!(got.marketplaces[0].source, "https://github.com/anthropics/claude-plugins-official.git");
+    assert_eq!(got.marketplaces[1].source, "/tmp/hanger-fixture-root/local-mkt");
 }
