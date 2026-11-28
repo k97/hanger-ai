@@ -469,4 +469,16 @@ describe("⌘K's Switch actions", () => {
     expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Save as preset" }));
     expect(switchCalls).toEqual([]);
   });
+
+  // Recent changes carried no check that it has no source list: the sheet
+  // guard's loops collapse the sidebar or look only at the right corner.
+  it("Recent changes opens with no source list, so no sidebar toggle", async () => {
+    render(<App />);
+    await screen.findByTestId("icon-rail");
+    openPalette();
+    await type("recent");
+    fireEvent.click(await screen.findByRole("option", { name: "Recent changes" }));
+    expect(await screen.findByText("Recent changes", { selector: "b" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /toggle sidebar/i })).toBeNull();
+  });
 });

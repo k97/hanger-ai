@@ -458,6 +458,7 @@ export const PRESET_EXISTS = "A preset with that name already exists.";
 export const EVERYTHING_ELSE_OFF = "Turn everything else off";
 export const EVERYTHING_ELSE_OFF_HINT = "Servers this preset doesn't name that are on now get switched off.";
 export const NOTHING_TO_CHANGE = "Nothing to change.";
+export const NO_PRESETS = "No presets yet. Save which servers are on and off now to make one.";
 export const LOAD_NOT_RECORDED =
   "Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.";
 
@@ -525,7 +526,7 @@ export function profileLoadNotice(
   if (reply.landed_count === 0) {
     return f
       ? { failed: true, line: `Nothing was changed. ${stop}` }
-      : { failed: false, line: `${preset} already matches. Nothing was changed.` };
+      : { failed: false, line: undone ? "Nothing was left to take back." : `${preset} already matches. Nothing was changed.` };
   }
   const parts: string[] = [];
   if (!f) parts.push(undone ? `${preset} is undone.` : `${preset} is loaded.`);

@@ -64,7 +64,7 @@ describe("PresetMenu", () => {
 
 describe("PresetsSheet", () => {
   it("lists each preset with the backend's figure, its singular at one, and its age", async () => {
-    render(<PresetsSheet onLoad={async () => {}} />);
+    render(<PresetsSheet onLoad={async () => true} />);
     const rows = await screen.findAllByRole("listitem");
     expect(rows.map((r) => r.querySelector("[data-preset-line]")?.textContent)).toEqual([
       "Coding · 4 servers · saved 4 min ago",
@@ -72,11 +72,19 @@ describe("PresetsSheet", () => {
     ]);
   });
 
+  it("with none saved, says so once the list has answered", async () => {
+    profiles = [];
+    render(<PresetsSheet onLoad={async () => true} />);
+    expect(await screen.findByText("No presets yet. Save which servers are on and off now to make one.")).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
   it("draws no list before it arrives", async () => {
     let answer: (p: ProfileSummary[]) => void = () => {};
     invoke.mockImplementation(() => new Promise<ProfileSummary[]>((r) => (answer = r)));
-    render(<PresetsSheet onLoad={async () => {}} />);
+    render(<PresetsSheet onLoad={async () => true} />);
     expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText(/No presets yet/)).toBeNull();
     expect(screen.getByRole("textbox", { name: "Save as preset" })).toBeTruthy();
     answer(profiles);
     expect(await screen.findAllByRole("listitem")).toHaveLength(2);
@@ -90,7 +98,7 @@ describe("PresetsSheet", () => {
         return { ...CODING, saved_at_ms: NOW };
       },
     });
-    render(<PresetsSheet onLoad={async () => {}} />);
+    render(<PresetsSheet onLoad={async () => true} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Save as preset" }), { target: { value: "coding" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
@@ -108,7 +116,7 @@ describe("PresetsSheet", () => {
 
   it("Cancel puts the name error away and saves nothing", async () => {
     route({ save_profile: () => Promise.reject("already_there") });
-    render(<PresetsSheet onLoad={async () => {}} />);
+    render(<PresetsSheet onLoad={async () => true} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Save as preset" }), { target: { value: "Coding" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("A preset with that name already exists.");
@@ -119,7 +127,7 @@ describe("PresetsSheet", () => {
 
   it("a refused name gets the rule, with no Replace", async () => {
     route({ save_profile: () => Promise.reject("name_refused") });
-    render(<PresetsSheet onLoad={async () => {}} />);
+    render(<PresetsSheet onLoad={async () => true} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Save as preset" }), { target: { value: "../x" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(
@@ -129,12 +137,12 @@ describe("PresetsSheet", () => {
   });
 
   it("Save preset… opens the sheet with the field focused", async () => {
-    render(<PresetsSheet focusSave onLoad={async () => {}} />);
+    render(<PresetsSheet focusSave onLoad={async () => true} />);
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Save as preset" }));
   });
 
   it("Delete is one click, says what it does, and reads the list again", async () => {
-    render(<PresetsSheet onLoad={async () => {}} />);
+    render(<PresetsSheet onLoad={async () => true} />);
     const row = (await screen.findAllByRole("listitem"))[0];
     const del = within(row).getByRole("button", { name: "Delete" });
     expect(document.getElementById(del.getAttribute("aria-describedby")!)?.textContent).toBe(
@@ -154,7 +162,7 @@ describe("PresetsSheet", () => {
       skipped_count: 0,
     };
     route({ preview_profile: () => plan });
-    const onLoad = vi.fn(async () => {});
+    const onLoad = vi.fn(async () => true);
     render(<PresetsSheet onLoad={onLoad} />);
     const row = (await screen.findAllByRole("listitem"))[0];
     fireEvent.click(within(row).getByRole("button", { name: "Load" }));
@@ -165,5 +173,26 @@ describe("PresetsSheet", () => {
       expect(onLoad).toHaveBeenCalledWith({ name: "Coding", everythingElseOff: false, profileLabel: "Coding", changes: plan.changes })
     );
     await waitFor(() => expect(within(row).queryByText("Load Coding")).toBeNull());
+  });
+
+  it("a load that did not start, its keys busy, keeps the preview open", async () => {
+    route({
+      preview_profile: () => ({
+        changes: [{ engine_id: "codex", engine_name: "Codex", key: "/Users/demo/.codex/config.toml:alpha", name: "alpha", enabled: false }],
+        skipped: [],
+        change_count: 1,
+        already_count: 3,
+        skipped_count: 0,
+      }),
+    });
+    const onLoad = vi.fn(async () => false);
+    render(<PresetsSheet onLoad={onLoad} />);
+    const row = (await screen.findAllByRole("listitem"))[0];
+    fireEvent.click(within(row).getByRole("button", { name: "Load" }));
+    const preview = await within(row).findByRole("region", { name: "Load Coding" });
+    fireEvent.click(within(preview).getByRole("button", { name: "Load" }));
+    await waitFor(() => expect(onLoad).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(row).getByRole("region", { name: "Load Coding" })).toBeTruthy();
   });
 });

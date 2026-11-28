@@ -659,3 +659,4 @@ Tasks 1 to 4, 6 and 7 are backend-only. No screenshot is evidence for them; thei
 - **A key-level write keeps a whole copy of `~/.claude.json`** for at least 30 days (Task 2's floor). It is never restored (Q9); it exists for Undo safety and `history`.
 - **A load that brings a kept Claude Code server back on needs `claude` on the path.** Without it that change stops the load with `cli_not_found` (Task 7); that stop has no live run until Gate V2.
 - **A partly refused Undo of a load is recovered in two steps:** undo that Undo's own record (its `load_id`), then the original load. Task 8's notice offers the partial Undo's own `load_id`.
+- **The card's preset menu shows only with an engine picked.** It sits in the picked engine's section footer (the card-layout round, item 6), and with All engines the card has no such section; ⌘K's "Presets" reaches the sheet from there.

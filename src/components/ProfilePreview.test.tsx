@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import ProfilePreviewSheet from "./ProfilePreview";
-import { readOnlyLine } from "../utils/switchCopy";
 import type { ProfilePlan } from "../types/profiles";
 
 /**
@@ -58,7 +57,7 @@ describe("ProfilePreview", () => {
     const skipped = within(screen.getByRole("list", { name: "2 Hanger will leave alone" })).getAllByRole("listitem");
     expect(skipped.map((li) => li.textContent)).toEqual([
       "Codex doesn't declare ghost.",
-      readOnlyLine("engine_not_confirmed", { engine: "OpenCode", server: "omega" }),
+      "Hanger can't switch OpenCode servers yet. Nothing has confirmed how OpenCode turns one off.",
     ]);
 
     invoke.mockResolvedValue({ ...PLAN, change_count: 4 });
@@ -68,6 +67,25 @@ describe("ProfilePreview", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Load" }));
     expect(onLoad).toHaveBeenCalledWith(true, PLAN.changes);
+  });
+
+  it("Load waits while the checkbox's second preview is still on its way", async () => {
+    invoke.mockResolvedValueOnce(PLAN);
+    let answer: (p: ProfilePlan) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise<ProfilePlan>((r) => (answer = r)));
+    const onLoad = vi.fn();
+    render(<ProfilePreviewSheet name="Mixed" onLoad={onLoad} onCancel={() => {}} />);
+    await screen.findByText("3 will change");
+    const load = () => screen.getByRole("button", { name: "Load" }) as HTMLButtonElement;
+    expect(load().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Turn everything else off" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    expect(load().disabled).toBe(true);
+    fireEvent.click(load());
+    expect(onLoad).not.toHaveBeenCalled();
+    answer({ ...PLAN, change_count: 4 });
+    await screen.findByText("4 will change");
+    expect(load().disabled).toBe(false);
   });
 
   it("draws nothing until the plan arrives", async () => {

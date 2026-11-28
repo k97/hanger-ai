@@ -13,6 +13,7 @@ import type { ProfileSummary } from "../types/profiles";
 import { timeAgo } from "../utils/timeAgo";
 import {
   LOAD_PRESET,
+  NO_PRESETS,
   PRESETS_HEADING,
   PRESET_DELETE_TIP,
   PRESET_EXISTS,
@@ -139,7 +140,7 @@ function Row({
 }
 
 export interface ProfileControlProps {
-  /** null until the list arrives: then no list is drawn. */
+  /** null until the list arrives: then no list is drawn. Empty, it says so. */
   profiles: ProfileSummary[] | null;
   /** Focus the save field on mount ("Save preset…"). */
   focusSave?: boolean;
@@ -250,6 +251,7 @@ export function ProfileControl({ profiles, focusSave = false, onSave, onDelete, 
           )
         )}
       </form>
+      {profiles && profiles.length === 0 && <p className={`${rowValueClass} px-2.5`}>{NO_PRESETS}</p>}
       {profiles && profiles.length > 0 && (
         <ul>
           {profiles.map((p) => (
@@ -282,7 +284,8 @@ export default function PresetsSheet({
   onLoad,
 }: {
   focusSave?: boolean;
-  onLoad: (a: ProfileLoadRequest) => Promise<void>;
+  /** Resolves false when the load did not start; the preview stays open. */
+  onLoad: (a: ProfileLoadRequest) => Promise<boolean>;
 }) {
   const [profiles, setProfiles] = useState<ProfileSummary[] | null>(null);
   const refresh = useCallback(async () => {
@@ -315,7 +318,7 @@ export default function PresetsSheet({
             name={name}
             onCancel={close}
             onLoad={(everythingElseOff, changes) => {
-              void onLoad({ name, everythingElseOff, profileLabel: name, changes }).then(close);
+              void onLoad({ name, everythingElseOff, profileLabel: name, changes }).then((started) => started && close());
             }}
           />
         )}

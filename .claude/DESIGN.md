@@ -1136,7 +1136,10 @@ one click with no Undo, as the plan gives it; its tooltip, also its
 description, says what it does. A taken name says so inline with Replace
 (filled) and Cancel, never a dialog; any other refusal is its
 `profileErrorLine` in `text-state-danger`. Before `list_profiles` answers no
-list is drawn. Load opens `ProfilePreview` under the row. The sheet,
+list is drawn; once it answers with none, `NO_PRESETS` stands in for it.
+Load opens `ProfilePreview` under the row, and the preview stays open when
+`loadProfile` resolves false (a planned change's key was busy, so nothing
+was sent). The sheet,
 `PresetsSheet` (the default export), is the `selectedSidebarItem` value
 `presets`, Recent changes' mechanism: no source list and no rail item, so
 `<main>` leads with both sheet corners (App's `noSourceList`), the crumb

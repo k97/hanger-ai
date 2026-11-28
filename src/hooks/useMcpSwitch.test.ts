@@ -430,7 +430,7 @@ describe("useMcpSwitch", () => {
       // mock, which vitest then calls as the test's teardown, so a reply
       // left pending would never let the test end.
       try {
-        let pending: Promise<void> = Promise.resolve();
+        let pending: Promise<boolean> = Promise.resolve(false);
         await act(async () => {
           pending = result.current.loadProfile(LOAD);
         });
@@ -577,6 +577,45 @@ describe("useMcpSwitch", () => {
         await result.current.undo();
       });
       expect(result.current.notice).toEqual({ kind: "failed", line: "Hanger can't find that load any more." });
+    });
+
+    it("an Undo of a load that took nothing back says so, not that the preset matches", async () => {
+      invoke.mockResolvedValueOnce(LOADED);
+      const { result } = setupWithContext();
+      await act(async () => {
+        await result.current.loadProfile(LOAD);
+      });
+      invoke.mockResolvedValueOnce({ ...UNDONE, landed: [], landed_count: 0, load_id: null });
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(result.current.notice).toMatchObject({ kind: "done", line: "Nothing was left to take back.", undoable: false });
+    });
+
+    it("loadProfile says whether it started: not while a planned change's key is busy", async () => {
+      let answer: (v: ProfileLoad) => void = () => {};
+      invoke.mockReturnValueOnce(new Promise<ProfileLoad>((r) => (answer = r)));
+      const { result } = setupWithContext();
+      try {
+        let first: Promise<boolean> = Promise.resolve(false);
+        await act(async () => {
+          first = result.current.loadProfile(LOAD);
+        });
+        let second: boolean | null = null;
+        await act(async () => {
+          second = await result.current.loadProfile(LOAD);
+        });
+        expect(second).toBe(false);
+        expect(commands()).toEqual(["load_profile"]);
+        let started: boolean | null = null;
+        await act(async () => {
+          answer(LOADED);
+          started = await first;
+        });
+        expect(started).toBe(true);
+      } finally {
+        answer(LOADED);
+      }
     });
 
     it("a switch after a load takes the Undo back from it", async () => {

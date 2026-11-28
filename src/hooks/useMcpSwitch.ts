@@ -101,8 +101,9 @@ export interface McpSwitch {
   switchSkill(a: SkillSwitchRequest): Promise<SkillSwitchReply | null>;
   /** Sends a group's requests one at a time and sets one notice for them. */
   switchAll(a: GroupSwitchRequest): Promise<void>;
-  /** Loads a preset and sets one notice whose receipt is the `load_id`. */
-  loadProfile(a: ProfileLoadRequest): Promise<void>;
+  /** Loads a preset and sets one notice whose receipt is the `load_id`.
+   *  Resolves false, sending nothing, while a planned change's key is busy. */
+  loadProfile(a: ProfileLoadRequest): Promise<boolean>;
   /** Undoes the last switch, or every receipt of the last group, last first.
    *  A group's replies go to `onContext`, so it returns null for one. */
   undo(): Promise<EngineContext | null>;
@@ -404,9 +405,9 @@ export function useMcpSwitch({
   );
 
   const loadProfile = useCallback(
-    async (a: ProfileLoadRequest): Promise<void> => {
+    async (a: ProfileLoadRequest): Promise<boolean> => {
       const keys = a.changes.map((c) => busyKeyOf(c.engine_id, c.key));
-      if (!holdAll(keys)) return;
+      if (!holdAll(keys)) return false;
       try {
         const reply = await invoke<ProfileLoad>("load_profile", { name: a.name, everythingElseOff: a.everythingElseOff });
         for (const ctx of reply.contexts) onContextRef.current?.(ctx);
@@ -419,6 +420,7 @@ export function useMcpSwitch({
       } finally {
         releaseAll(keys);
       }
+      return true;
     },
     [holdAll, releaseAll, show, showProfile]
   );
