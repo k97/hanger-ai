@@ -5699,7 +5699,10 @@ mod entry_writes {
         EntryRow { host_id: "codex", tier: ScopeTier::Project, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
     const GEMINI_PROJECT_ROW: EntryRow =
         EntryRow { host_id: "gemini", tier: ScopeTier::Project, file: Some(".gemini/settings.json"), env_refs: false, header_refs: false, urls: false, confirmed: "test" };
-    const PROJECT_ROWS: &[EntryRow] = &[CODEX_PROJECT_ROW, GEMINI_PROJECT_ROW, CLAUDE_ROW];
+    // A host with no project switch of Hanger's own: only the row says where its file is.
+    const CURSOR_PROJECT_ROW: EntryRow =
+        EntryRow { host_id: "cursor", tier: ScopeTier::Project, file: Some(".cursor/mcp.json"), env_refs: false, header_refs: false, urls: false, confirmed: "test" };
+    const PROJECT_ROWS: &[EntryRow] = &[CODEX_PROJECT_ROW, GEMINI_PROJECT_ROW, CURSOR_PROJECT_ROW, CLAUDE_ROW];
 
     fn git_in(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git")
@@ -5767,6 +5770,9 @@ mod entry_writes {
 
             undo_in(&m, &project, engine, &receipt_of(&reply)).await.unwrap();
             assert!(!file.exists(), "{engine}: undoing a creation removes the file");
+            // The folder Hanger made for the repo's own file stays: an empty one, as P2's switch leaves it.
+            assert!(file.parent().unwrap().is_dir(), "{engine}: the folder Hanger created stays");
+            assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 0, "{engine}: and it is empty");
         }
     }
 
@@ -5782,6 +5788,34 @@ mod entry_writes {
         assert!(!read(&file).contains("weather"));
         undo_in(&m, &project, "codex", &receipt_of(&reply)).await.unwrap();
         assert!(read(&file).contains("weather"));
+    }
+
+    /// The git check is on the file the row names, not on the two engines whose
+    /// project switch Hanger writes. `entry::render` knows no third host yet, so
+    /// remove and Undo are the writes that can reach one.
+    #[tokio::test]
+    async fn a_project_remove_and_undo_for_any_row_ask_git_about_its_own_file() {
+        let (m, project) = repo_machine();
+        let file = m.repo().join(".cursor/mcp.json");
+        let body = "{\"mcpServers\":{\"weather\":{\"command\":\"weather-bin\"}}}\n";
+        m.put(&file, body);
+        let key = key_in_project(&m, &project, "cursor").await;
+
+        // Untracked: written, and the Undo of it is allowed until git tracks the file.
+        let removed = remove_in(&m, &project, "cursor", &key).await.unwrap();
+        assert!(!read(&file).contains("weather"));
+        git_in(&m.repo(), &["add", ".cursor/mcp.json"]);
+        git_in(&m.repo(), &["commit", "-q", "-m", "tracked"]);
+        let tracked = fs::read(&file).unwrap();
+        assert_eq!(failure(undo_in(&m, &project, "cursor", &receipt_of(&removed)).await), SwitchFailure::ReadOnly);
+        assert_eq!(fs::read(&file).unwrap(), tracked, "a refused Undo changed the tracked file");
+
+        // Tracked from the start: a remove is refused, bytes unchanged.
+        m.put(&file, body);
+        git_in(&m.repo(), &["add", ".cursor/mcp.json"]);
+        git_in(&m.repo(), &["commit", "-q", "-m", "tracked again"]);
+        assert_eq!(failure(remove_in(&m, &project, "cursor", &key).await), SwitchFailure::ReadOnly);
+        assert_eq!(fs::read_to_string(&file).unwrap(), body);
     }
 
     #[tokio::test]

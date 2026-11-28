@@ -86,6 +86,13 @@
 //! | `remove_for` | `vendor::claude_remove`, `cmd:` receipt | `edit::entries::remove_server`, `apply::safe_replace`, `file:` receipt |
 //! | `copy_for` | the source's references, and its non-secret literals file to file, through the add path | same |
 //!
+//! In a repository (`add_at`, `remove_at`, the engine's `Project` row) the file
+//! is the repo's own and git must not track it: `refuse_if_tracked` asks
+//! `refused_files` about the resolved target before every add, remove and Undo.
+//! Hanger makes the repo's engine folder (`.codex/`) when it is absent, because
+//! the user asked for that file; `NO_FOLDER` is about an engine not installed at
+//! user scope. Undoing a creation removes the file and leaves that empty folder.
+//!
 //! Gemini CLI's state file is not touched on a remove: a stale key there is
 //! harmless. A copy's literal values are merged into the rendered entry here,
 //! after `render`, so they never enter a `NewServer` or a reply.
@@ -1374,6 +1381,18 @@ fn entry_row_for<'r>(rows: &'r [EntryRow], engine_id: &str, project: Option<&Kno
     }
 }
 
+/// Git must not track the file a repository write is about to touch. Asked of
+/// the resolved target itself, for every row, never of an engine's own path:
+/// a host whose project switch Hanger does not write gets the same answer.
+/// Fail-closed as `refused_files` is.
+async fn refuse_if_tracked(project: &KnownProject, path: &Path) -> Result<(), SwitchFailure> {
+    if refused_files(project.real_path(), &[path.to_path_buf()]).await.is_empty() {
+        Ok(())
+    } else {
+        Err(SwitchFailure::ReadOnly)
+    }
+}
+
 /// A `Project` row's file under the repository, and its dialect.
 fn entry_target_in(project: &KnownProject, row: &EntryRow) -> Option<(PathBuf, Dialect)> {
     let rel = row.file?;
@@ -1612,6 +1631,7 @@ where
 
     let receipt_id = if let Some(project) = project {
         let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
+        refuse_if_tracked(project, &path).await?;
         let what = format!("{engine_id} · {} · add · in project", server.name);
         let edit = |body: Option<&str>| Ok(Some(entries::add_server(body, dialect, &server.name, &rendered)?));
         let receipt = write_project_file(
@@ -1715,6 +1735,7 @@ where
         if real_path(Path::new(&reg.config_path)) != real_path(&path) {
             return Err(SwitchFailure::ReadOnly);
         }
+        refuse_if_tracked(project, &path).await?;
         let name = reg.server.name.as_str();
         let what = format!("{engine_id} · {name} · remove · in project");
         let edit = |body: Option<&str>| Ok(Some(entries::remove_server(body.ok_or(SwitchFailure::NotFound)?, dialect, name)?));
@@ -1824,7 +1845,14 @@ async fn undo_file(
     let is_entry_file = entry_row(rows, engine_id)
         .and_then(|row| entry_target(places, row))
         .is_some_and(|(path, _)| real_path(&path) == recorded);
-    if !is_project_file && !is_entry_file && !written_for(places, &seen, engine_id).contains(&recorded) {
+    // The file an add or remove wrote in the repository, by the engine's `Project` row.
+    let entry_in_project = project
+        .and_then(|project| {
+            let (path, _) = entry_target_in(project, entry_row_for(rows, engine_id, Some(project))?)?;
+            Some((project, path))
+        })
+        .filter(|(_, path)| real_path(path) == recorded);
+    if !is_project_file && !is_entry_file && entry_in_project.is_none() && !written_for(places, &seen, engine_id).contains(&recorded) {
         return Err(SwitchFailure::NotUndoable);
     }
     // The user may have committed the file since Hanger wrote it; Hanger never rewrites or deletes that.
@@ -1832,6 +1860,9 @@ async fn undo_file(
         if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
             return Err(SwitchFailure::ReadOnly);
         }
+    }
+    if let Some((project, path)) = &entry_in_project {
+        refuse_if_tracked(project, path).await?;
     }
     let undone = apply::undo(id, &places.backups)?;
     Ok(format!("{FILE}{}", undone.id))

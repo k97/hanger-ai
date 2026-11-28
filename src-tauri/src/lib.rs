@@ -768,7 +768,12 @@ fn known_project(
     project: Option<String>,
 ) -> Result<Option<mcp::switch::project::KnownProject>, String> {
     let Some(candidate) = project else { return Ok(None) };
-    let roots = get_store(app)?.get_linked_directories().map_err(|e| e.to_string())?;
+    // A store failure is "not_found" too: its text can name the database path, and the
+    // user's effect is the same, Hanger cannot resolve the repository.
+    let roots = get_store(app)
+        .ok()
+        .and_then(|store| store.get_linked_directories().ok())
+        .ok_or_else(|| "not_found".to_string())?;
     mcp::switch::project::KnownProject::among(&candidate, &roots)
         .map(Some)
         .ok_or_else(|| "not_found".to_string())

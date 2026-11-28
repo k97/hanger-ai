@@ -569,6 +569,26 @@ fn registry_and_entry_commands_carry_no_value() {
     }
 }
 
+/// `known_project` is every project-taking command's lookup, so an error text
+/// leaving it would leave them all: its only `to_string()` is the literal code.
+/// A text guard like the one below; it panics when the function is not found.
+#[test]
+fn known_project_fails_with_a_code_and_nothing_else() {
+    let lib = include_str!("../src/lib.rs");
+    let start = lib.find("fn known_project(").expect("known_project not found in lib.rs");
+    let rest = &lib[start..];
+    let body: String = rest[..rest.find("\n}\n").expect("known_project has no end")]
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!body.contains("format!"), "known_project formats an error: {body}");
+    assert!(body.contains("\"not_found\".to_string()"), "known_project sends no code: {body}");
+    for (at, _) in body.match_indices("to_string()") {
+        assert!(body[..at].ends_with("\"not_found\"."), "known_project turns something other than its code into text: {body}");
+    }
+}
+
 /// A text guard over `src/lib.rs`, not a call of the commands (a
 /// `#[tauri::command]` cannot be called without an app). For each of the six
 /// add, remove, copy and Registry commands it reads the body, up to the next
