@@ -20,6 +20,7 @@ import {
   restoreFailureLine,
   restoreWarningLine,
   skillFailureLine,
+  vendorFailureLine,
 } from "../utils/switchCopy";
 
 /**
@@ -100,9 +101,9 @@ function Row({
       (code) =>
         change.source === "kept_skill"
           ? skillFailureLine(code, names.server)
-          : // undo_vendor_change's codes are VendorFailure's, not SwitchFailure's: three share a name
-            // with a switch line that says something else, so a vendor row gets the generic line.
-            failureLine(change.source === "vendor_cli" ? "" : code, names)
+          : change.source === "vendor_cli"
+            ? vendorFailureLine(code)
+            : failureLine(code, names)
     );
   const restore = () => {
     setWarning(false);

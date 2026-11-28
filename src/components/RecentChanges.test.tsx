@@ -221,6 +221,39 @@ describe("Recent changes", () => {
     expect(calls("undo_recent_change")).toEqual([]);
   });
 
+  const VENDOR_LINES: [string, string][] = [
+    ["already_there", "A skill with that name is back in the global store, so Hanger left it alone."],
+    ["not_undoable", "Hanger can't take this one back now. Nothing was changed."],
+    ["refused_value", "Hanger couldn't read what this change would take back. Nothing was changed."],
+    ["unparseable", "Hanger couldn't read the tool's reply, so it can't tell whether anything changed."],
+    ["cli_refused", "Hanger couldn't make that change. Nothing was changed."],
+  ];
+  it.each(VENDOR_LINES)("a_vendor_row_failed_undo_%s_says_its_signed_line", async (code, line) => {
+    list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_vendor_change") throw code;
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findByText("Changed github with Claude Code's own command")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText(line)).toBeTruthy();
+  });
+
+  it("a_non_vendor_row_with_already_there_keeps_the_switch_line", async () => {
+    list = { changes: [KEY_ROW], count: 1 };
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "undo_recent_change") throw "already_there";
+      return base(cmd, args);
+    });
+    render(<RecentChangesSheet />);
+    const row = (await screen.findAllByRole("listitem"))[0];
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    expect(await within(row).findByText(/is already declared for/)).toBeTruthy();
+  });
+
   it("a_vendor_row_without_an_engine_names_a_vendor", async () => {
     list = { changes: [{ ...VENDOR_ROW, engine_id: null, engine_name: null, name: "pdf" }], count: 1 };
     render(<RecentChangesSheet />);
