@@ -415,8 +415,8 @@ fn a_value_hanger_cannot_read_whole_is_refused() {
     for e in [
         json!({"command":"x","args":["--port", 8080]}),
         json!({"command":"x","args":"nope"}),
-        json!({"command":5}),
-        json!({"url":5}),
+        json!({"command":"x","url":5}),
+        json!({"url":"https://x.example/mcp","command":5}),
         json!({"command":"x","env":{"A":null}}),
         json!({"command":"x","env":{"A":["b"]}}),
         json!({"url":"not a url"}),
@@ -433,4 +433,39 @@ fn a_number_or_bool_env_value_is_a_literal_as_json_text() {
     let mut got = literals_of(&e, Dialect::McpServers).unwrap().env;
     got.sort(); // serde_json's map is key-ordered here, not source-ordered
     assert_eq!(got, vec![("DEBUG".to_string(), "true".to_string()), ("PORT".to_string(), "8080".to_string())]);
+}
+
+#[test]
+fn a_codex_entry_is_read_as_strictly_as_a_json_one() {
+    for e in [
+        json!({"command":"x","env_vars":["A", 5]}),
+        json!({"command":"x","env_vars":"A"}),
+        json!({"url":"https://x.example/mcp","bearer_token_env_var":5}),
+        json!({"command":"x","env":"A=1"}),
+        json!({"url":"https://x.example/mcp","http_headers":["a"]}),
+        json!({"url":"https://x.example/mcp","env_http_headers":["a"]}),
+        json!({"url":"https://x.example/mcp","env_http_headers":{"X":5}}),
+    ] {
+        assert_eq!(from_entry(&e, Dialect::CodexToml).unwrap_err(), EntryError::LaunchMismatch, "{e}");
+    }
+    let e = json!({"command":"x","headers":"nope"});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch);
+}
+
+#[test]
+fn a_codex_variable_that_is_not_a_name_is_refused() {
+    for e in [
+        json!({"command":"x","env_vars":["1BAD"]}),
+        json!({"url":"https://x.example/mcp","bearer_token_env_var":"a b"}),
+        json!({"url":"https://x.example/mcp","env_http_headers":{"X":"a-b"}}),
+    ] {
+        assert_eq!(from_entry(&e, Dialect::CodexToml).unwrap_err(), EntryError::VarRefused, "{e}");
+    }
+}
+
+#[test]
+fn a_number_under_a_secret_looking_key_is_flagged() {
+    let e = json!({"command":"x","env":{"API_KEY":123456789}});
+    assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
+    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
 }

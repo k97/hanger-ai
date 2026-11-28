@@ -199,11 +199,15 @@ fn reference(v: &str) -> Option<&str> {
 }
 
 /// A table's values as text. A number or bool is carried as its JSON text;
-/// null, an array or an object is not a value Hanger can copy.
+/// null, an array or an object is not a value Hanger can copy, and a table
+/// that is present but not an object is refused rather than ignored.
 fn pairs(v: Option<&Value>) -> Result<Vec<(String, String)>, EntryError> {
-    v.and_then(Value::as_object)
-        .into_iter()
-        .flatten()
+    let map = match v {
+        None => return Ok(vec![]),
+        Some(Value::Object(m)) => m,
+        Some(_) => return Err(EntryError::LaunchMismatch),
+    };
+    map.iter()
         .map(|(k, v)| match v {
             Value::String(s) => Ok((k.clone(), s.clone())),
             Value::Number(_) | Value::Bool(_) => Ok((k.clone(), v.to_string())),
@@ -268,13 +272,32 @@ fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), Entry
     let launch = read_launch(entry)?;
     let (mut env, mut headers, mut lits) = (vec![], vec![], Literals::default());
     if codex {
-        for v in entry.get("env_vars").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let vars = match entry.get("env_vars") {
+            None => &[][..],
+            Some(Value::Array(a)) => a,
+            Some(_) => return Err(EntryError::LaunchMismatch),
+        };
+        for v in vars {
+            let v = v.as_str().ok_or(EntryError::LaunchMismatch)?;
+            if !var_is_valid(v) {
+                return Err(EntryError::VarRefused);
+            }
             env.push(EnvRef { key: v.into(), var: v.into() });
         }
-        if let Some(b) = entry.get("bearer_token_env_var").and_then(Value::as_str) {
+        if let Some(b) = opt_str(entry, "bearer_token_env_var")? {
+            if !var_is_valid(b) {
+                return Err(EntryError::VarRefused);
+            }
             headers.push(HeaderRef { name: "Authorization".into(), var: b.into(), scheme: HeaderScheme::Bearer });
         }
+        // Each value names a variable, so only a string will do.
+        if entry.get("env_http_headers").and_then(Value::as_object).is_some_and(|m| m.values().any(|v| !v.is_string())) {
+            return Err(EntryError::LaunchMismatch);
+        }
         for (n, v) in pairs(entry.get("env_http_headers"))? {
+            if !var_is_valid(&v) {
+                return Err(EntryError::VarRefused);
+            }
             headers.push(HeaderRef { name: n, var: v, scheme: HeaderScheme::Raw });
         }
         // Codex does not expand references in `env` or `http_headers`.
