@@ -161,8 +161,8 @@ pub async fn preview(gh: &Cli, repo: &str, skill: &str) -> Result<String, Vendor
     run(gh, &["skill", "preview", repo, skill], TIMEOUT).await
 }
 
-/// `owner/name`, each part of `[A-Za-z0-9_.-]`, at most 100 characters, and
-/// neither starting with `-`.
+/// `owner/name`, each part of `[A-Za-z0-9_.-]`, at most 100 characters,
+/// neither starting with `-` nor made only of dots.
 pub fn valid_repo(s: &str) -> bool {
     let mut parts = s.split('/');
     let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else { return false };
@@ -170,6 +170,7 @@ pub fn valid_repo(s: &str) -> bool {
         !p.is_empty()
             && p.len() <= 100
             && !p.starts_with('-')
+            && !p.chars().all(|c| c == '.')
             && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     })
 }
@@ -185,7 +186,8 @@ pub struct GhInstalled {
 /// Install `skill` from `repo` into the store (`--agent universal --scope
 /// user`). Refuses a name that is taken, or kept, before spawning anything.
 pub async fn install(gh: &Cli, places: &SkillPlaces, receipts: &Path, repo: &str, skill: &str) -> Result<GhInstalled, VendorFailure> {
-    if !valid_repo(repo) || !safe_arg(skill) {
+    // `@` is gh's own `name@version`: the slot checked below would not be the one gh writes.
+    if !valid_repo(repo) || !safe_arg(skill) || skill.contains('@') {
         return Err(VendorFailure::RefusedValue);
     }
     prepare_receipts(receipts)?;

@@ -150,7 +150,7 @@ async fn preview_refuses_bad_values_without_spawning() {
 #[test]
 fn valid_repo_cases() {
     assert!(valid_repo("owner/repo"));
-    for bad in ["owner", "a/b/c", "-o/r", "o/r;x", ""] {
+    for bad in ["owner", "a/b/c", "-o/r", "o/r;x", "", "../..", "./r", "o/..", "o/.", ".../r"] {
         assert!(!valid_repo(bad), "{bad}");
     }
 }
@@ -256,6 +256,25 @@ async fn install_refuses_a_taken_name_without_spawning() {
     seed_pdf(&places);
     assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::AlreadyThere);
     assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn install_refuses_gh_version_syntax_without_spawning() {
+    // `pdf@v1` would be checked as a free slot, then gh installs `pdf` itself.
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf@v1").await.unwrap_err(), VendorFailure::RefusedValue);
+    assert!(!tmp.path().join("args.log").exists());
+}
+
+#[tokio::test]
+async fn list_gives_switch_info_for_a_folder_in_the_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    seed_pdf(&places);
+    std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://x/y"))).unwrap();
+    let got = list(&gh, &places).await.unwrap();
+    assert!(got.skills[0].switch.is_some());
 }
 
 #[tokio::test]
