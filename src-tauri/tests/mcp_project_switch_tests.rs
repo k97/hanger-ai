@@ -1144,3 +1144,22 @@ mod editors {
         text.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n")
     }
 }
+
+#[tokio::test]
+async fn a_project_context_says_whether_a_project_row_lets_hanger_add_servers() {
+    use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+    use tauri_app_lib::mcp::switch::context;
+    let s = stage();
+    let p = project(&s, 0);
+    // No Project row in ENTRY_WRITES yet: no engine can be added to in a repository,
+    // though the machine's context for the same engine says true.
+    for engine in ["claude-code", "codex", "gemini", "antigravity"] {
+        assert!(!ops::context_in(&s.places, engine, &p, |_| None).await.can_add_servers, "{engine}");
+    }
+    // The lookup it uses: a Project row for the engine, and no other tier's.
+    let row = |host_id, tier| EntryRow { host_id, tier, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    let rows = [row("codex", ScopeTier::Project), row("gemini", ScopeTier::Global)];
+    assert!(context::can_add_servers_in_with(&rows, "codex"));
+    assert!(!context::can_add_servers_in_with(&rows, "gemini"));
+    assert!(!context::can_add_servers_in_with(&rows, "claude-code"));
+}

@@ -209,7 +209,8 @@ pub struct EngineContext {
     pub switches_by_name: bool,
     /// Whether an `ENTRY_WRITES` row lets Hanger add, copy and remove this
     /// engine's servers. The webview disables the engine's choice in the add
-    /// form without it, and compares no id.
+    /// form without it, and compares no id. In a repository's context it is
+    /// whether a `Project` row exists for the engine.
     pub can_add_servers: bool,
     pub items: Vec<ContextItem>,
     /// Items that are on. `on_count + off_count` is `items.len()`.
@@ -287,7 +288,7 @@ where
         }
         items.extend(kept_items(host_id, stashed, None));
     }
-    assemble(host_id, items, tally.tokens, None)
+    assemble(host_id, items, tally.tokens, None, can_add_servers_with(ENTRY_WRITES, host_id))
 }
 
 /// One linked repository as an engine's context sees it: the discovery pass
@@ -356,7 +357,7 @@ where
         }
         items.extend(kept_items(host_id, stashed, Some(ReadOnlyReason::OffEverywhere)));
     }
-    assemble(host_id, items, tally.tokens, None)
+    assemble(host_id, items, tally.tokens, None, can_add_servers_in_with(ENTRY_WRITES, host_id))
 }
 
 /// The engine's per-repo file (Codex's or Gemini CLI's) as the fold sees it.
@@ -564,7 +565,13 @@ impl<P: FnMut(&str) -> Option<Measured>> Tally<P> {
 /// The one place an `EngineContext` is built, so the machine context and a
 /// project context cannot disagree on what the counts mean. `applies` is
 /// `None` in both for now.
-fn assemble(host_id: &str, items: Vec<ContextItem>, on_tokens_measured: u64, applies: Option<String>) -> EngineContext {
+fn assemble(
+    host_id: &str,
+    items: Vec<ContextItem>,
+    on_tokens_measured: u64,
+    applies: Option<String>,
+    can_add_servers: bool,
+) -> EngineContext {
     let on = || items.iter().filter(|item| item.state == ItemState::On);
     let on_count = on().count();
     let measured_on_count = on().filter(|item| item.estimated_tokens.is_some()).count();
@@ -574,13 +581,19 @@ fn assemble(host_id: &str, items: Vec<ContextItem>, on_tokens_measured: u64, app
         engine_name: engine_display_name(host_id),
         applies,
         switches_by_name: is_switched_by(host_id, SwitchKind::GeminiEnablementFile),
-        can_add_servers: can_add_servers_with(ENTRY_WRITES, host_id),
+        can_add_servers,
         on_count,
         off_count: items.len() - on_count,
         measured_on_count,
         on_tokens_measured,
         items,
     }
+}
+
+/// Whether `rows` has a `Project` row for `host_id`: what a repository's
+/// context says about adding there, the lookup `ops` uses for a project add.
+pub fn can_add_servers_in_with(rows: &[EntryRow], host_id: &str) -> bool {
+    rows.iter().any(|row| row.host_id == host_id && row.tier == ScopeTier::Project)
 }
 
 /// Whether `rows` has the row that writes `host_id`'s entries: the lookup
