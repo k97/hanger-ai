@@ -83,6 +83,7 @@ export function useGhSkills({
       .then((reply) => {
         if (cancelled) return;
         setListing(reply);
+        setJustInstalled([]); // the list is the truth now
         setFailure(null);
       })
       .catch((err) => {
@@ -181,6 +182,7 @@ export function useGhSkills({
         async () => {
           setNotice((n) => (n && n.kind === "done" ? { ...n, pending: true } : n));
           await invoke<UndoReply>("undo_vendor_change", { receiptId });
+          setJustInstalled((names) => names.filter((n) => n !== name));
           setNotice({
             kind: "done",
             line: `${skillSwitchedLine("off", name, 0)} Hanger keeps the skill.`,

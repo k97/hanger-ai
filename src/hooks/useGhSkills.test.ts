@@ -175,6 +175,38 @@ describe("useGhSkills", () => {
   });
 
   describe("installedNames", () => {
+    it("drops a skill when its install is undone", async () => {
+      backend({
+        get_gh_skills: { ok: skillsOf([]) },
+        install_gh_skill: { ok: INSTALLED },
+        undo_vendor_change: { ok: {} },
+      });
+      const { result } = mount();
+      await waitFor(() => expect(result.current.status).toBe("ready"));
+      await act(async () => {
+        await result.current.install("SpaceZephyr/myskill", "pdf");
+      });
+      expect(result.current.installedNames.has("pdf")).toBe(true);
+      await act(async () => {
+        await result.current.undo(INSTALLED.receipt_id!);
+      });
+      expect(result.current.installedNames.has("pdf")).toBe(false);
+    });
+
+    it("a fresh list without the skill clears it", async () => {
+      backend({ get_gh_skills: { ok: skillsOf([]) }, install_gh_skill: { ok: INSTALLED } });
+      const hook = renderHook(({ at }) => useGhSkills({ onChanged: vi.fn(), scannedAt: at }), {
+        initialProps: { at: 1 },
+      });
+      await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+      await act(async () => {
+        await hook.result.current.install("SpaceZephyr/myskill", "pdf");
+      });
+      expect(hook.result.current.installedNames.has("pdf")).toBe(true);
+      hook.rerender({ at: 2 });
+      await waitFor(() => expect(hook.result.current.installedNames.has("pdf")).toBe(false));
+    });
+
     it("lists a skill whose folder is in the store, and not one with switch null", async () => {
       const kept = { ...LOCAL_SKILL, name: "gone", switch: null };
       backend({ get_gh_skills: { ok: skillsOf([LOCAL_SKILL, kept]) } });
