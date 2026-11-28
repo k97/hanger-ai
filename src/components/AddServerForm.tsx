@@ -35,7 +35,7 @@ const liveApi: AddServerApi = {
 /** Where the form was opened from a repository's view: the "Save in" choice appears, and "This repository" uses these engines. */
 export interface AddRepository {
   path: string;
-  /** The repository's own engines: `refused` from its contexts' `can_add_servers`. */
+  /** The repository's own engines: `refused` from each add target's `can_add_in_project`. */
   engines: AddEngine[];
 }
 
@@ -135,6 +135,10 @@ export default function AddServerForm({
   const inRepository = repository !== undefined && scope === "repository";
   const engines = inRepository ? repository.engines : userEngines;
   const [engineId, setEngineId] = useState(engines.find((e) => !e.refused)?.id ?? "");
+  // The targets can arrive after the form opens: pick one when the choice is empty or no longer offered.
+  useEffect(() => {
+    if (!engines.some((e) => e.id === engineId)) setEngineId(engines.find((e) => !e.refused)?.id ?? "");
+  }, [engines, engineId]);
   const chooseScope = (next: "user" | "repository") => {
     setScope(next);
     setEngineId((next === "repository" && repository ? repository.engines : userEngines).find((e) => !e.refused)?.id ?? "");

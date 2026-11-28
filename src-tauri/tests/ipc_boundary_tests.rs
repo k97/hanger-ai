@@ -595,8 +595,11 @@ fn known_project_fails_with_a_code_and_nothing_else() {
 /// `#[tauri::command]` or top-level `fn`, and asserts that no error leaves it
 /// as anything but `.code().to_string()`, and that the two writers call
 /// `invalidate_previews()`. It cannot see an error converted in a helper a
-/// body calls, nor a call that is present but dead; comment lines are skipped, so a commented-out call is red. It panics when a command
-/// cannot be found, so a rename cannot disarm it.
+/// body calls, nor a call that is present but dead; whole comment lines are skipped, so a commented-out call is red.
+/// Its limits: a `/* ... */` block comment, a trailing `// ...` comment and a string literal holding
+/// `format!`, `to_string()` or `invalidate_previews()` are all read as code; and a command declared with
+/// an attribute argument (`#[tauri::command(async)]`) is not a boundary, so the body of the one before
+/// it would run on into it. It panics when a command cannot be found, so a rename cannot disarm it.
 #[test]
 fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
     let lib = include_str!("../src/lib.rs");

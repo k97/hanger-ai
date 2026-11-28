@@ -111,8 +111,11 @@ fn previews() -> MutexGuard<'static, Vec<(Proposal, Preview)>> {
 ///
 /// The poll reads only the proposal files. A preview is built once per
 /// proposal and then served from a cache, so after an edit made outside
-/// Hanger it can be stale until the next `invalidate_previews`. Approval does
-/// not rely on it: it re-runs the switch, with the switch's own checks.
+/// Hanger it can be stale until the next `invalidate_previews`. A switch's
+/// approval does not rely on it: it re-runs the switch, with the switch's own
+/// checks. An Add, Remove or AddFromRegistry does use it: `shown_holds`
+/// compares a fresh preview with this cached one and answers
+/// `changed_since_read` when they differ or none is cached.
 pub fn pending(p: &ServerPlaces, now_ms: i64) -> PendingProposals {
     sweep(&p.proposals, now_ms);
     let found = waiting(&p.proposals, now_ms);

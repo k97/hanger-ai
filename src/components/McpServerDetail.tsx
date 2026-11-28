@@ -140,7 +140,7 @@ export interface McpServerView {
   command: string;
   transport: string;
   registrations: Registration[];
-  /** Variable NAMES only. Values are never read from disk (scanning.md §7). */
+  /** Variable NAMES only. Values are read once at the parse boundary and never kept (scanning.md §7). */
   envKeys: string[];
 }
 

@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::mcp::findings::is_exact_version;
-use crate::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
+use crate::mcp::switch::entry::{name_is_refused, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
 
 pub const REGISTRY_BASE: &str = "https://registry.modelcontextprotocol.io/v0.1";
 pub const REGISTRY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -134,16 +134,21 @@ fn env_var_name(name: &str) -> String {
 
 /// The server key a Registry name suggests: the last `/` segment that is not generic
 /// (`mcp`, `server`, ...), so `com.githubcard/mcp` is `githubcard`, not `mcp`. A
-/// namespace segment (the first) gives its last `.` label. All generic: the last segment.
+/// namespace segment (the first) gives its last non-empty `.` label. Empty segments are
+/// skipped. All generic: the last segment. A key `entry::name_is_refused` would refuse
+/// (a `-x` label) falls back to the last non-empty segment; if that is refused too,
+/// the add's own `NameRefused` stands.
 pub fn suggested_name(registry_name: &str) -> String {
     const GENERIC: [&str; 6] = ["mcp", "server", "mcp-server", "mcp_server", "mcpserver", "server-mcp"];
-    let segments: Vec<&str> = registry_name.split('/').collect();
+    let segments: Vec<&str> = registry_name.split('/').filter(|s| !s.is_empty()).collect();
+    let last = segments.last().copied().unwrap_or("");
     let pick = segments.iter().enumerate().rev().find(|(_, s)| !GENERIC.iter().any(|g| s.eq_ignore_ascii_case(g)));
-    match pick {
-        Some((0, namespace)) => namespace.rsplit('.').next().unwrap_or(namespace).to_string(),
-        Some((_, segment)) => segment.to_string(),
-        None => segments.last().copied().unwrap_or("").to_string(),
-    }
+    let key = match pick {
+        Some((0, namespace)) => namespace.rsplit('.').find(|l| !l.is_empty()).unwrap_or(namespace),
+        Some((_, segment)) => segment,
+        None => last,
+    };
+    if name_is_refused(key) { last } else { key }.to_string()
 }
 
 /// Map one registry record to an entry pinned at an exact version. Pure.

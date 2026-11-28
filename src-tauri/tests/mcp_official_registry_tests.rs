@@ -250,6 +250,13 @@ fn a_generic_last_segment_gives_way_to_the_name_before_it() {
         ("mcp/server", "server"),
         ("weather", "weather"),
         ("", ""),
+        // Empty segments and labels are skipped, not returned.
+        ("com./mcp", "com"),
+        ("a//mcp", "a"),
+        ("//weather", "weather"),
+        // A refused result falls back to the last non-empty segment.
+        ("io.-x/mcp", "mcp"),
+        ("io.github.-x/server", "server"),
     ] {
         assert_eq!(suggested_name(name), key, "{name}");
     }

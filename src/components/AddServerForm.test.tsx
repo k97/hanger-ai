@@ -46,6 +46,18 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("AddServerForm", () => {
+  it("preselects an engine when the targets arrive after the form is open", () => {
+    const view = render(<AddServerForm engines={[]} onAdded={vi.fn()} onCancel={vi.fn()} />);
+    view.rerender(<AddServerForm engines={ENGINES} onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect((screen.getByRole("radio", { name: "Claude Code" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("moves off an engine that is no longer offered", () => {
+    const view = render(<AddServerForm engines={ENGINES} onAdded={vi.fn()} onCancel={vi.fn()} />);
+    view.rerender(<AddServerForm engines={ENGINES.slice(1)} onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect((screen.getByRole("radio", { name: "Codex" }) as HTMLInputElement).checked).toBe(true);
+  });
+
   it("submits add_mcp_server with exactly the NewServer built from the fields", async () => {
     const { onAdded } = renderForm();
     type("Name", "files");

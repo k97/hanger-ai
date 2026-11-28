@@ -908,7 +908,7 @@ async fn undo_mcp_switch(
 /// Search the official MCP Registry. `Err` is a `RegistryError` code
 /// (`"registry_unreachable"`, `"registry_bad_status"`, `"registry_unparseable"`)
 /// and nothing else. With `get_mcp_registry_entry`, the only network calls
-/// among the six. This one sends the path `/servers`, `search`, `version=latest`,
+/// among the six. This one sends the path `/v0.1/servers`, `search`, `version=latest`,
 /// `limit=30`, `cursor` when given, and the User-Agent `Hanger`.
 #[tauri::command]
 async fn search_mcp_registry(
