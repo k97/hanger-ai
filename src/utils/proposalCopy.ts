@@ -54,6 +54,9 @@ export function profileFailureLine(code: string): string {
     : failureLine("not_a_code", { engine: "", server: "" });
 }
 
+/** Codes that fail before any write, so an Undo that ends in one put nothing back. */
+const NOTHING_LANDED = ["not_undoable", "not_found", "cli_not_found", "cli_failed", "wrong_engine"];
+
 export const partialLoadLine = (name: string) =>
   `Loaded part of the ${name} preset. One switch failed, so Hanger stopped there.`;
 export const partialUndoLine = (name: string) =>
@@ -159,7 +162,7 @@ export function decideFailureLine(code: string, p: Preview): string {
  *  have put some switches back, so its line says that, then the code's. */
 export function undoFailureLine(code: string, p: Preview): string {
   if (p.target.kind !== "profile") return decideFailureLine(code, p);
-  if (Object.prototype.hasOwnProperty.call(DECIDE_LINES, code) || code === "not_undoable" || code === "not_found") {
+  if (Object.prototype.hasOwnProperty.call(DECIDE_LINES, code) || NOTHING_LANDED.includes(code)) {
     return Object.prototype.hasOwnProperty.call(DECIDE_LINES, code)
       ? DECIDE_LINES[code as keyof typeof DECIDE_LINES]
       : profileFailureLine(code);

@@ -617,10 +617,12 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
 }
 
 /// Whether the change Hanger would make now differs from the one a cached
-/// preview of this proposal showed. A proposal never previewed has nothing to differ from.
+/// preview of this proposal showed. Fails closed: with no cached preview (it
+/// was cleared by a save, a decision or a switch, and the next poll has not
+/// rebuilt it) nothing the person saw can be vouched for, so it differs.
 fn shown_differs(p: &ServerPlaces, found: &Proposal, profile: &str, everything_else_off: bool) -> bool {
     let shown = previews().iter().find(|(seen, _)| seen.id == found.id).map(|(_, built)| built.change.clone());
-    shown.is_some_and(|shown| shown != profile_plan(p, profile, everything_else_off).2)
+    shown.is_none_or(|shown| shown != profile_plan(p, profile, everything_else_off).2)
 }
 
 /// A profile load, as `lib.rs`'s `load_profile` runs it: the load's id, and

@@ -1030,6 +1030,26 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         ]));
     }
 
+    /// `call`, after the poll that shows the proposals, in one process: approving a
+    /// preset load needs a preview to compare against.
+    fn shown_then(f: &Fixture, call: Value) -> Value {
+        f.run(json!([["pending"], call])).remove(1)
+    }
+
+    #[test]
+    fn a_profile_with_no_preview_is_not_approved() {
+        let f = marked();
+        coding(&f);
+        let config = f.home.join(".codex/config.toml");
+        let original = fs::read(&config).unwrap();
+        let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
+        // A save clears the cache and the next poll has not rebuilt it.
+        let r = f.run(json!([["pending"], ["invalidate"], ["decide", id, true]]));
+        assert_eq!(r[2], err("changed_since_read"), "{r:?}");
+        assert_eq!(saved(&f, &id).status, Status::Failed { code: "changed_since_read".into() });
+        assert_eq!(fs::read(&config).unwrap(), original);
+    }
+
     #[test]
     fn a_profile_proposal_names_an_existing_profile() {
         let f = marked();
@@ -1070,7 +1090,7 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         let config = f.home.join(".codex/config.toml");
         let original = fs::read(&config).unwrap();
         let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Coding".into(), everything_else_off: false });
-        let receipt = receipt_of(&f.one(json!(["decide", id, true])));
+        let receipt = receipt_of(&shown_then(&f, json!(["decide", id, true])));
         assert!(receipt.starts_with("profile-load:"), "{receipt}");
         assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: Some(receipt), stopped_at: None });
         assert_ne!(fs::read(&config).unwrap(), original);
@@ -1111,7 +1131,7 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         let _back = ModeBack(f.home.join(".gemini/config"));
         fs::set_permissions(f.home.join(".gemini/config"), fs::Permissions::from_mode(0o500)).unwrap();
         let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Mixed".into(), everything_else_off: false });
-        let r = f.one(json!(["decide", id, true]));
+        let r = shown_then(&f, json!(["decide", id, true]));
         let receipt = receipt_of(&r);
         assert!(receipt.starts_with("profile-load:"), "{r}");
         assert_eq!(saved(&f, &id).status, Status::Applied { receipt_id: Some(receipt), stopped_at: Some("write_failed".into()) });
@@ -1130,7 +1150,7 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         let _back = ModeBack(f.home.join(".gemini/config"));
         fs::set_permissions(f.home.join(".gemini/config"), fs::Permissions::from_mode(0o500)).unwrap();
         let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Docs".into(), everything_else_off: false });
-        assert_eq!(f.one(json!(["decide", id, true])), err("write_failed"));
+        assert_eq!(shown_then(&f, json!(["decide", id, true])), err("write_failed"));
         assert_eq!(saved(&f, &id).status, Status::Failed { code: "write_failed".into() });
     }
 
@@ -1167,7 +1187,7 @@ printf '{{\"mcpServers\": {{}}}}' > {config}
         let antigravity = f.home.join(".gemini/config/mcp_config.json");
         let before = fs::read(&antigravity).unwrap();
         let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Mixed".into(), everything_else_off: false });
-        receipt_of(&f.one(json!(["decide", id, true])));
+        receipt_of(&shown_then(&f, json!(["decide", id, true])));
         let applied = saved(&f, &id).status;
         // An Undo walks last-first: Antigravity goes back, then Codex's file cannot be rewritten.
         let _back = ModeBack(f.home.join(".codex"));
@@ -1207,7 +1227,7 @@ esac
 
         let id = save_waiting(&f, 1, NOW, Ask::ApplyProfile { profile: "Back".into(), everything_else_off: false });
         assert_eq!(f.one(json!(["engine_of", id])), "claude-code");
-        let r = f.one(json!(["decide", id, true]));
+        let r = shown_then(&f, json!(["decide", id, true]));
         assert!(receipt_of(&r).starts_with("profile-load:"), "{r}");
         assert!(fs::read_to_string(&config).unwrap().contains("stored"), "the kept server did not come back");
         let filed = f.one(json!(["undo", id]));

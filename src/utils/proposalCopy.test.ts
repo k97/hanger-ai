@@ -212,4 +212,10 @@ describe("a preset load", () => {
       "A config file changed while Hanger was working. Nothing was written. Try again."
     );
   });
+  it("does not say some were put back when the code fails before any write", () => {
+    for (const code of ["not_undoable", "not_found", "cli_not_found", "cli_failed", "wrong_engine"]) {
+      expect(undoFailureLine(code, preset()), code).not.toMatch(/put some/);
+    }
+    expect(undoFailureLine("cli_not_found", preset())).toBe("Hanger couldn't make that change. Nothing was changed.");
+  });
 });
