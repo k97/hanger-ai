@@ -193,3 +193,14 @@ export type RegistryRefusalCode =
   | "needs_runtime_argument"
   | "nothing_to_run";
 export type RegistryErrorCode = "registry_unreachable" | "registry_bad_status" | "registry_unparseable";
+
+/** One engine the add form offers (`get_mcp_add_targets`): every first-cut engine Hanger detects, with or without a server. */
+export interface AddTarget {
+  engine_id: string;
+  engine_name: string;
+  engine_key: string;
+  /** An `ENTRY_WRITES` row writes this engine's entries at the machine. */
+  can_add: boolean;
+  /** A `Project` row lets an add go into a repository's own file. */
+  can_add_in_project: boolean;
+}

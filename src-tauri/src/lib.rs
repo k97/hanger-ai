@@ -811,6 +811,17 @@ async fn get_engine_contexts(
     })
 }
 
+/// The engines the add form offers: each first-cut engine Hanger detects,
+/// whether or not it has a server yet (`mcp::switch::ops::add_targets`).
+/// `get_engine_contexts` lists only engines with a server, so a fresh machine
+/// could not add its first. No `project` argument: the answer is a row lookup
+/// per engine, the same in a repository. Reads folders, writes nothing.
+#[tauri::command(async)]
+fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
+    let detected: std::collections::HashSet<String> = scanner::get_global_agents().into_iter().map(|a| a.id).collect();
+    mcp::switch::ops::add_targets(&detected)
+}
+
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
 /// the newest published version and settings health.
 ///
@@ -2680,6 +2691,7 @@ pub fn run() {
             get_mcp_coverage,
             get_engine_context,
             get_engine_contexts,
+            get_mcp_add_targets,
             get_engine_status,
             set_mcp_server_enabled,
             undo_mcp_switch,

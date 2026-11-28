@@ -99,7 +99,7 @@ import {
 import { unaccountedProcesses, type ProcessMatch } from "./utils/mcpServerView";
 import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
-import type { EngineContext, KeptOff } from "./types/engineContext";
+import type { AddTarget, EngineContext, KeptOff } from "./types/engineContext";
 import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
 import { PRESETS_HEADING, RECENT_CHANGES_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
@@ -138,9 +138,6 @@ import {
 const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
-/** The first-cut engines the add form lists (`registry::HOSTS` ids), in order. Whether Hanger can write one is the context's `can_add_servers`. */
-const ADD_ENGINE_IDS = ["claude-code", "codex", "gemini", "antigravity"] as const;
-
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
 
 // --- Types ---
@@ -857,6 +854,7 @@ export default function App() {
             await refreshKeptOff();
             await refreshKeptSkills();
             await refreshEngineContexts();
+            await refreshAddTargets();
             await refreshEngineStatus();
           })(),
           refreshSkillBudgets(),
@@ -1170,26 +1168,35 @@ export default function App() {
   // cancelled. The first-cut engines, in the order the form lists them
   // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
   const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
-  const addEngines: AddEngine[] = ADD_ENGINE_IDS.flatMap((id) => {
-    const ctx = engineContexts?.find((c) => c.engine_id === id);
-    return ctx
-      ? [
-          {
-            id,
-            name: ctx.engine_name,
-            engineKey: ctx.engine_key,
-            refused: ctx.can_add_servers ? undefined : "no_entry_write",
-          },
-        ]
-      : [];
-  });
+  // The form's "Add to" list is `get_mcp_add_targets`, not the contexts: those
+  // exist only for an engine that already declares a server, so a fresh
+  // machine could not add its first. Read when the column opens and once per
+  // scan, beside the contexts; a read that fails keeps what was there.
+  const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
+  const refreshAddTargets = async () => {
+    try {
+      const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
+      if (Array.isArray(reply)) setAddTargets(reply);
+    } catch {
+      // The targets stay as they were.
+    }
+  };
+  const addColumnOpen = addPane !== null;
+  useEffect(() => {
+    if (addColumnOpen) void refreshAddTargets();
+  }, [addColumnOpen]);
+  const addEngines: AddEngine[] = addTargets.map((t) => ({
+    id: t.engine_id,
+    name: t.engine_name,
+    engineKey: t.engine_key,
+    refused: t.can_add ? undefined : "no_entry_write",
+  }));
 
-  // "This repository" offers the engines the Global form lists, each refused
-  // unless the machine's context says a Project row exists
-  // (`can_add_servers_in_project`), read live so a rescan updates an open form.
-  const addEnginesInRepository: AddEngine[] = addEngines.map((e) => ({
-    ...e,
-    refused: engineContexts?.find((c) => c.engine_id === e.id)?.can_add_servers_in_project ? undefined : "no_entry_write",
+  // "This repository" offers the same engines, each refused unless a Project
+  // row exists (`can_add_in_project`).
+  const addEnginesInRepository: AddEngine[] = addTargets.map((t, i) => ({
+    ...addEngines[i],
+    refused: t.can_add_in_project ? undefined : "no_entry_write",
   }));
 
   // App's switch state; the repository view runs its own for "Turn off

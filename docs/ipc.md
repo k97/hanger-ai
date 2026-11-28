@@ -1092,3 +1092,13 @@ Removes one declared server from one engine's config, keeping a backup so Undo c
 - **Response:** `SwitchReply` or `string`. `Err` is a `SwitchFailure` code (`no_entry_write`, `not_found`, `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, ...).
 
 Never carries a path or a value.
+
+## 51. get_mcp_add_targets
+
+The engines the add form offers under "Add to": every first-cut engine (Claude Code, Codex, Gemini CLI, Antigravity CLI) that Hanger detects on this machine, whether or not it declares a server yet. `get_engine_contexts` lists only engines that already have one, so a fresh machine could not add its first.
+
+- **Command Name:** `get_mcp_add_targets`
+- **Arguments:** none. It takes no `project`: both answers are per-engine row lookups, the same for a repository.
+- **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). It cannot fail.
+
+Reads folders and writes nothing.

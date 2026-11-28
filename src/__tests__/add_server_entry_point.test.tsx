@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-/** P3 Task 15b: the Add server action in Global › MCP servers' list head
+/** The "Add to" list is `get_mcp_add_targets`, not the engine contexts.
+ *  P3 Task 15b: the Add server action in Global › MCP servers' list head
  *  opens the inspector column on the Registry search and the add form, under
  *  a cap that reads "Add server". The test mocks every engine's
  *  context as refused (`can_add_servers: false`). */
@@ -31,6 +32,9 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 // Engines whose machine context says a Project row exists for them.
 let inProject: string[] = [];
+// What `get_engine_contexts` returns: engines with a server. Every test but
+// the last has all four; the add targets are always all four.
+let contextIds: string[] = [];
 
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
@@ -47,6 +51,13 @@ const context = (engine_id: string, engine_name: string): EngineContext => ({
 });
 const IDS = ["claude-code", "codex", "gemini", "antigravity"];
 const NAMES: Record<string, string> = { "claude-code": "Engine K", codex: "Engine C", gemini: "Engine G", antigravity: "Engine A" };
+const target = (id: string) => ({
+  engine_id: id,
+  engine_name: NAMES[id],
+  engine_key: id.replace(/-/g, "_"),
+  can_add: false,
+  can_add_in_project: inProject.includes(id),
+});
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args?: any) => {
@@ -62,7 +73,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         : { total: 0, byCategory: {}, engines: {} };
     if (cmd === "get_asset_annotations") return [];
     if (cmd === "get_kept_off_servers") return { servers: [], count: 0, only_kept_count: 0 };
-    if (cmd === "get_engine_contexts") return IDS.map((id) => context(id, NAMES[id]));
+    if (cmd === "get_engine_contexts") return contextIds.map((id) => context(id, NAMES[id]));
+    if (cmd === "get_mcp_add_targets") return IDS.map(target);
     if (cmd === "get_engine_context") return context(args.engineId, NAMES[args.engineId] ?? args.engineId);
     if (cmd === "search_assets") return { hits: [], total: 0 };
     if (cmd === "start_scan") return "mock-scan-id";
@@ -92,6 +104,7 @@ const REPO_TOOL = {
 beforeEach(() => {
   cleanup();
   inProject = [];
+  contextIds = IDS;
   eventListeners = {};
   mockPreferences = {
     onboarding_complete: "true",
@@ -176,5 +189,27 @@ describe("the Add server action", () => {
       return el as HTMLElement;
     });
     expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
+  });
+
+  it("lists the add targets, not the contexts: engines with no server anywhere are still offered", async () => {
+    contextIds = [];
+    render(<App />);
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      await eventListeners["scan://complete"]({
+        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
+      });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+
+    const pane = await waitFor(() => {
+      const el = document.querySelector("aside");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    for (const id of IDS) {
+      await waitFor(() => expect(within(pane).getByRole("radio", { name: NAMES[id] })).toBeTruthy());
+    }
   });
 });

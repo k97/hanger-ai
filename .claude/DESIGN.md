@@ -1621,8 +1621,10 @@ eyebrows.
 the P3 layout ruling (`docs/plans/2026-11-28-card-layout-round.md`, "P3
 addendum"). The inspector column's body while it is open: `RegistrySearch`
 on top, `AddServerForm` under it, one head only, which is the cap's "Add
-server". "Add to" lists the first-cut engines (`ADD_ENGINE_IDS` in App, names
-from the contexts); an engine whose context says `can_add_servers: false`
+server". "Add to" lists `get_mcp_add_targets` (App's `addTargets`: each first-cut
+engine Hanger detects, with or without a server, read when the column opens
+and once per scan; the contexts hold only engines that have a server); an
+engine whose target says `can_add: false`
 has its choice disabled and its `no_entry_write` line beside it in
 `captionClass`, secondary ink, no danger colour. Opened from the MCP servers
 head's or empty state's Add server button, or from a row's Copy to…, which
@@ -1635,8 +1637,8 @@ button, in its MCP servers head and in its MCP servers category empty state,
 which hands App the repository path and its engine contexts) the form adds a
 **Save in** field above "Add to": radios "Your user settings" (the default,
 today's behaviour, no `project` sent) and "This repository". With the second,
-"Add to" lists the same engines, built live from App's machine contexts and
-refused unless the engine's `can_add_servers_in_project` is true (a `Project`
+"Add to" lists the same targets, refused unless the target's
+`can_add_in_project` is true (a `Project`
 row in `ENTRY_WRITES`, whatever the repository holds), so refusal follows each
 engine's Project row (Claude Code has none), and submit sends `project`. A `read_only`
 refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save

@@ -1380,6 +1380,45 @@ pub(crate) fn entry_row<'r>(rows: &'r [EntryRow], engine_id: &str) -> Option<&'r
     rows.iter().find(|row| row.host_id == engine_id && row.tier == tier)
 }
 
+/// One engine the add form can offer, from `add_targets`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AddTarget {
+    pub engine_id: String,
+    pub engine_name: String,
+    /// `McpHost::engine_key`: the id's underscored database spelling.
+    pub engine_key: String,
+    /// An `ENTRY_WRITES` row writes this engine's entries at the machine.
+    pub can_add: bool,
+    /// Its `Project` row exists, so an add can go in a repository.
+    pub can_add_in_project: bool,
+}
+
+/// The first-cut engines, in the order the add form lists them.
+const ADD_ENGINES: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
+
+/// The first-cut engines Hanger detects (`detected` is `scanner::get_global_agents`'s
+/// ids, the set `get_mcp_coverage` counts against), each whether or not it
+/// declares a server: an engine with an empty config can still be added to.
+pub fn add_targets(detected: &HashSet<String>) -> Vec<AddTarget> {
+    add_targets_with(ENTRY_WRITES, detected)
+}
+
+/// `add_targets`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub fn add_targets_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<AddTarget> {
+    ADD_ENGINES
+        .iter()
+        .filter(|id| detected.contains(**id))
+        .map(|id| AddTarget {
+            engine_id: id.to_string(),
+            engine_name: engine_display_name(id),
+            engine_key: id.replace('-', "_"),
+            can_add: context::can_add_servers_with(rows, id),
+            can_add_in_project: context::can_add_servers_in_with(rows, id),
+        })
+        .collect()
+}
+
 /// The row for a write at the machine (`None`) or in a repository
 /// (`Some`: the engine's `Project` row; Claude Code has none, its project
 /// scope being out of the vendor-command ruling).
