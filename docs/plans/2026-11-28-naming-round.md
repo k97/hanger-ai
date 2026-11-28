@@ -557,3 +557,4 @@ Other codes already in `FAILURE_LINES` reuse `failureLine` word for word: `not_f
 ### Answers (Gate N, decided by track F under the standing order, 2026-11-28)
 
 Decided as above. Rulings beyond the draft: the Remove confirm names the engine, not the file, and says "can"; `needs_runtime_argument` no longer mentions a default, because a default doesn't make a record addable (defaults are out of scope); `url_transport_unsupported` says what Hanger does rather than what the engine can't; legend words are lowercase like the existing ones; pattern slugs get friendly names; `already_there` gets an add line. Cost if wrong: strings in `src/utils/switchCopy.ts` and the review copy only; backend codes don't change.
+  - Model-facing refusal for a preset none of whose servers can be switched (`none_switchable`): **None of that preset's servers can be switched here. The person can see why in Hanger.** It is written in P1's voice: third person, one sentence per fact.
