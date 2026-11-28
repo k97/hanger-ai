@@ -106,12 +106,68 @@ fn non_sensitive_keys_with_ordinary_values_are_ignored() {
 fn launch_pairs_reads_flags_and_query() {
     let args: Vec<String> = ["--api-key", "v1", "--token=v2", "pos"].iter().map(|s| s.to_string()).collect();
     let p = launch_pairs(&args, Some("https://x.example/mcp?api_key=v3&region=eu"));
-    let want: Vec<(String, String)> = [("--api-key", "v1"), ("--token", "v2"), ("api_key", "v3"), ("region", "eu")]
+    let want: Vec<(String, String)> = [("--api-key", "v1"), ("--token", "v2"), ("arg", "pos"), ("api_key", "v3"), ("region", "eu")]
         .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     assert_eq!(p, want);
     let p = launch_pairs(&[], Some("https://u:p@x.example/mcp"));
     assert_eq!(p, vec![("url-username".to_string(), "u".to_string()), ("userinfo".to_string(), "p".to_string())]);
     assert!(launch_pairs(&[], Some("not a url")).is_empty());
+}
+
+/// Built at run time so no credential sits in source.
+fn runtime() -> String {
+    format!("rt-{}", "Zq8w".repeat(4))
+}
+
+#[test]
+fn a_bearer_value_is_flagged_under_any_key_and_a_reference_is_not() {
+    let v = format!("Bearer {}", runtime());
+    for key in ["Authorization", "X-Custom", "--header"] {
+        assert_eq!(patterns_under(key, &v), ["sensitive-key-value"], "{key}");
+    }
+    assert_eq!(patterns_under("--header", &format!("Authorization: {v}")), ["sensitive-key-value"]);
+    for placeholder in ["Bearer ${EXAMPLE_TOKEN}", "bearer <your-token>", "Bearer xxxx"] {
+        assert!(patterns_under("Authorization", placeholder).is_empty(), "{placeholder}");
+    }
+}
+
+fn patterns_under(key: &str, value: &str) -> Vec<String> {
+    secret_findings([(key, value)]).into_iter().map(|f| f.pattern).collect()
+}
+
+#[test]
+fn the_key_rule_is_the_redactors_word_list() {
+    // `auth` and `key` are on the shared list; the old rule had neither.
+    for key in ["Authorization", "x-auth-header", "KEY", "client_key"] {
+        assert_eq!(patterns_under(key, &runtime()), ["sensitive-key-value"], "{key}");
+    }
+    assert!(patterns_under("LOG_LEVEL", &runtime()).is_empty());
+}
+
+#[test]
+fn a_positional_argument_is_judged_by_its_value_alone() {
+    let ghp = rep("ghp_", "a", 36);
+    let args = vec!["serve".to_string(), ghp.clone()];
+    let pairs = launch_pairs(&args, None);
+    let found = secret_findings(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].pattern, "github-personal-access-token");
+    assert_eq!(found[0].key, "arg");
+    assert!(secret_findings(launch_pairs(&["serve".to_string(), runtime()], None).iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_empty());
+}
+
+#[test]
+fn launch_is_secret_names_what_refused() {
+    use tauri_app_lib::mcp::findings::{launch_is_secret, LaunchRefusal};
+    let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    assert_eq!(launch_is_secret("npx", &s(&["-y", "pkg@1.2.3"]), None), None);
+    assert_eq!(launch_is_secret("", &[], Some("https://x.example/mcp")), None);
+    let header = format!("Authorization: Bearer {}", runtime());
+    assert_eq!(launch_is_secret("x", &s(&["--header", &header]), None), Some(LaunchRefusal::Secret));
+    assert_eq!(launch_is_secret("", &[], Some(&format!("https://x.example/mcp?key={}", runtime()))), Some(LaunchRefusal::Secret));
+    assert_eq!(launch_is_secret("", &[], Some("https://x.example/mcp?region=eu")), Some(LaunchRefusal::UrlQuery));
+    assert_eq!(launch_is_secret("", &[], Some("https://x.example/mcp#frag")), Some(LaunchRefusal::UrlQuery));
+    assert_eq!(launch_is_secret("", &[], Some("https://u:p@x.example/mcp")), Some(LaunchRefusal::UrlCredentials));
 }
 
 #[test]

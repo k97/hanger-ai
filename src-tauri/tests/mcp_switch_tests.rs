@@ -5570,6 +5570,51 @@ mod entry_writes {
         assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), stamp);
     }
 
+    fn url_server(url: &str) -> NewServer {
+        NewServer {
+            name: "remote".to_string(),
+            launch: Launch::Url { url: url.to_string(), transport: tauri_app_lib::mcp::switch::entry::UrlTransport::StreamableHttp },
+            env: Vec::new(),
+            headers: Vec::new(),
+        }
+    }
+
+    fn runtime() -> String {
+        format!("rt-{}", "Zq8w".repeat(4))
+    }
+
+    #[tokio::test]
+    async fn add_and_preview_refuse_a_header_argument_and_a_query_url_the_detector_misses() {
+        let m = machine(&[(".codex/config.toml", "model = \"x\"\n")]);
+        let file = m.home().join(".codex/config.toml");
+        let before = fs::read(&file).unwrap();
+        let header = format!("Authorization: Bearer {}", runtime());
+        let cases = [
+            (weather(Vec::new(), &["--header", &header]), SwitchFailure::SecretInEntry),
+            (url_server(&format!("https://x.example/mcp?key={}", runtime())), SwitchFailure::SecretInEntry),
+            (url_server("https://x.example/mcp?region=eu"), SwitchFailure::UrlHasQuery),
+            (url_server("https://u:p@x.example/mcp"), SwitchFailure::UrlHasCredentials),
+        ];
+        for (server, want) in cases {
+            let preview = ops::dry_add(&[CODEX_ROW], &m.places(), "codex", &server, &Default::default());
+            assert_eq!(preview.err(), Some(want));
+            let result = add(&[CODEX_ROW], &m, "codex", server).await;
+            assert_eq!(failure(result), want);
+            assert_eq!(fs::read(&file).unwrap(), before);
+        }
+        assert_eq!(SwitchFailure::UrlHasQuery.code(), "url_has_query");
+    }
+
+    #[tokio::test]
+    async fn copy_for_refuses_a_source_whose_url_carries_a_query() {
+        let source = r#"{"mcpServers": {"remote": {"url": "https://x.example/mcp?region=eu"}}}"#;
+        let m = machine(&[(".claude.json", source)]);
+        fs::create_dir_all(m.home().join(".gemini")).unwrap();
+        let from = key_in(&m.home().join(".claude.json"), "remote");
+        let result = ops::copy_for_with(&[GEMINI_ROW], &m.places(), &no_cli(), "gemini", &from, None, |_| None).await;
+        assert_eq!(failure(result), SwitchFailure::UrlHasQuery);
+    }
+
     #[tokio::test]
     async fn remove_for_takes_out_a_server_by_key_and_undo_restores_it() {
         let codex = "model = \"x\"\n[mcp_servers.weather]\ncommand = \"w\"\n\n[mcp_servers.other]\ncommand = \"o\"\n";

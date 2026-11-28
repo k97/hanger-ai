@@ -181,6 +181,7 @@ export type SwitchFailure =
   | "source_has_values"
   | "launch_mismatch"
   | "url_has_credentials"
+  | "url_has_query"
   | "needs_trust"
   | "var_refused"
   | "bearer_not_authorization";

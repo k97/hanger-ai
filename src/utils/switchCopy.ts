@@ -111,6 +111,8 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
     "These settings don't fit this kind of server, or Hanger can't read all of them. Environment variables go on a command server, headers on a URL server. Nothing was written.",
   url_has_credentials: () =>
     "This URL has a username or password in it. Hanger won't write it. Use a header that reads a shell variable instead.",
+  url_has_query: () =>
+    "This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
   // A repository add or remove the engine would not read: the same line a switch gets.
   needs_trust: (n) => READ_ONLY_LINES.needs_trust(n),
   var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",

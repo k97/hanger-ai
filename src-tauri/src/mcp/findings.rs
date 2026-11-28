@@ -7,6 +7,10 @@
 //! `("userinfo", password)`). A `ConfigFinding` has no field
 //! that could hold a value.
 //!
+//! Differences from mcpick's key rule: the key is tested against `redact::looks_secret`'s word list
+//! (the two redactors share it), and a non-placeholder `Bearer <x>` value is a finding under any key.
+//! `launch_is_secret` is the one test a launch passes before Hanger writes or copies it.
+//!
 //! Ported from mcpick's `src/utils/secrets.ts` at commit 225b5a2: the eight
 //! value patterns under their mcpick names, the key-name rule
 //! (`sensitive-key-value`, only when no value pattern matched) and its
@@ -55,9 +59,15 @@ static VALUE_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     .collect()
 });
 
-// `userinfo` is the key `launch_pairs` gives a URL's password (never its username); sensitive by name.
-static SENSITIVE_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(TOKEN|SECRET|PASSWORD|API[-_]?KEY|^userinfo$)").expect("static pattern"));
+/// The shared word list (`redact::looks_secret`, which the two redactors also use), plus `userinfo`,
+/// the key `launch_pairs` gives a URL's password (never its username).
+fn key_is_sensitive(key: &str) -> bool {
+    crate::mcp::redact::looks_secret(key) || key.eq_ignore_ascii_case("userinfo")
+}
+
+/// `Bearer <x>` at the start of a value or after a header name (`Authorization: Bearer <x>`).
+static BEARER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:^|:\s*)bearer\s+(.+)$").expect("static pattern"));
 
 static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
@@ -81,7 +91,9 @@ pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) 
     let mut out = Vec::new();
     for (key, value) in pairs {
         let mut names: Vec<&str> = VALUE_PATTERNS.iter().filter(|(_, r)| r.is_match(value)).map(|(n, _)| *n).collect();
-        if names.is_empty() && SENSITIVE_KEY.is_match(key) && !is_placeholder(value) {
+        // A bearer value is a credential under any key; its token is judged alone, so `Bearer ${VAR}` is a reference.
+        let bearer = BEARER.captures(value).map(|c| c.get(1).map_or("", |m| m.as_str()));
+        if names.is_empty() && (bearer.is_some() || key_is_sensitive(key)) && !is_placeholder(bearer.unwrap_or(value)) {
             names.push("sensitive-key-value");
         }
         out.extend(names.into_iter().map(|p| ConfigFinding {
@@ -105,6 +117,9 @@ pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>
                 out.push((a.clone(), next.clone()));
                 i += 1;
             }
+        } else {
+            // A positional argument has no flag name to judge, so only the value patterns see it.
+            out.push(("arg".to_string(), a.clone()));
         }
         i += 1;
     }
@@ -118,6 +133,34 @@ pub fn launch_pairs(args: &[String], url: Option<&str>) -> Vec<(String, String)>
         }
     }
     out
+}
+
+/// Why a launch cannot be written or copied, from `launch_is_secret`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchRefusal {
+    /// The detector finds a secret, or showing the launch would redact something.
+    Secret,
+    /// The URL carries a query or fragment, which storage would cut and which can hold a credential.
+    UrlQuery,
+    /// A user name or password in the URL.
+    UrlCredentials,
+}
+
+/// The one test a launch passes before Hanger writes or copies it: the detector finds nothing in
+/// its arguments or URL, `redact_launch` would change none of it, and the URL is its own sanitised form.
+/// The scan keeps the detector alone (a `?region=` is not a finding there).
+pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Option<LaunchRefusal> {
+    let parsed = url.and_then(|u| reqwest::Url::parse(u).ok());
+    if parsed.is_some_and(|u| !u.username().is_empty() || u.password().is_some()) {
+        return Some(LaunchRefusal::UrlCredentials);
+    }
+    let pairs = launch_pairs(args, url);
+    let flagged = !secret_findings(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_empty();
+    let plain = std::iter::once(command).filter(|c| !c.is_empty()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+    if flagged || crate::mcp::redact::redact_launch(command, args) != plain {
+        return Some(LaunchRefusal::Secret);
+    }
+    url.filter(|u| crate::mcp::dialect::sanitise_url(u) != *u).map(|_| LaunchRefusal::UrlQuery)
 }
 
 /// `Url` keeps userinfo percent-encoded (`${X}` becomes `%7BX%7D`), which would hide a placeholder.

@@ -398,7 +398,7 @@ fn near_miss_references_are_literals() {
     let e = json!({"command":"x","env":{"A":"token ${V}","B":"${V:-x}"},"headers":{}});
     assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
     assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().env.len(), 2);
-    let e = json!({"url":"https://x.example/mcp","headers":{"Authorization":"token ${V}"}});
+    let e = json!({"url":"https://x.example/mcp","headers":{"X-Custom":"token ${V}"}});
     assert!(from_entry(&e, Dialect::McpServers).unwrap().headers.is_empty());
     assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().headers.len(), 1);
 }
@@ -476,4 +476,27 @@ fn a_body_of_only_whitespace_is_no_file() {
     assert_eq!(names(&json, Dialect::McpServers), vec!["b"]);
     let toml = add_server(Some("\n\n"), Dialect::CodexToml, "b", &json!({"command":"x"})).unwrap();
     assert_eq!(names(&toml, Dialect::CodexToml), vec!["b"]);
+}
+
+fn runtime() -> String {
+    format!("rt-{}", "Zq8w".repeat(4))
+}
+
+#[test]
+fn a_copy_source_with_a_credential_in_a_query_or_a_header_argument_is_refused() {
+    let e = json!({"url": format!("https://x.example/mcp?key={}", runtime())});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    let e = json!({"url": "https://x.example/mcp?region=eu"});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::UrlHasQuery);
+    let e = json!({"command":"x","args":["--header", format!("Authorization: Bearer {}", runtime())]});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+}
+
+#[test]
+fn a_bearer_literal_header_is_not_copied_by_anyone() {
+    let e = json!({"url":"https://x.example/mcp","headers":{"Authorization": format!("Bearer {}", runtime())}});
+    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    // A reference is not a literal.
+    let e = json!({"url":"https://x.example/mcp","headers":{"Authorization":"Bearer ${EXAMPLE_TOKEN}"}});
+    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap().headers.len(), 1);
 }

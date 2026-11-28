@@ -2,6 +2,7 @@
 //! never a literal env or header value, so nothing secret crosses IPC.
 
 use serde::{Deserialize, Serialize};
+use crate::mcp::findings::LaunchRefusal;
 use crate::mcp::registry::Dialect;
 use serde_json::{json, Map, Value};
 
@@ -62,6 +63,8 @@ pub enum EntryError {
     SourceHasValues,
     SecretInEntry,
     UrlHasCredentials,
+    /// A URL with a query or a fragment, either of which can carry a credential.
+    UrlHasQuery,
     UnsupportedHost,
     /// The entry's shape is not one Hanger can copy (env on a URL server, headers on a command server, a value it cannot read whole).
     LaunchMismatch,
@@ -224,8 +227,27 @@ fn opt_str<'a>(entry: &'a Value, key: &str) -> Result<Option<&'a str>, EntryErro
     }
 }
 
-/// Refuse what must never be copied: URL credentials, then any secret the
-/// launch's arguments or URL carry. Returns the launch.
+/// `findings::launch_is_secret` as an `EntryError`: the one check a launch passes
+/// before it is copied or written.
+pub fn refuse_launch(command: &str, args: &[String], url: Option<&str>) -> Result<(), EntryError> {
+    match crate::mcp::findings::launch_is_secret(command, args, url) {
+        None => Ok(()),
+        Some(LaunchRefusal::Secret) => Err(EntryError::SecretInEntry),
+        Some(LaunchRefusal::UrlQuery) => Err(EntryError::UrlHasQuery),
+        Some(LaunchRefusal::UrlCredentials) => Err(EntryError::UrlHasCredentials),
+    }
+}
+
+/// `refuse_launch` for a form's launch.
+pub fn refuse_new_launch(launch: &Launch) -> Result<(), EntryError> {
+    match launch {
+        Launch::Command { command, args } => refuse_launch(command, args, None),
+        Launch::Url { url, .. } => refuse_launch("", &[], Some(url)),
+    }
+}
+
+/// Refuse what must never be copied: URL credentials, a query or fragment,
+/// then any secret the launch's arguments or URL carry. Returns the launch.
 fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
     let args: Vec<String> = match entry.get("args") {
         None => vec![],
@@ -238,18 +260,10 @@ fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
     let command = opt_str(entry, "command")?;
     let url = opt_str(entry, "url")?;
     if let Some(u) = url {
-        // Neither the userinfo nor the query check can read a URL that does not parse.
-        let parsed = reqwest::Url::parse(u).map_err(|_| EntryError::LaunchMismatch)?;
-        if !parsed.username().is_empty() || parsed.password().is_some() {
-            return Err(EntryError::UrlHasCredentials);
-        }
+        // The credential and query checks cannot read a URL that does not parse.
+        reqwest::Url::parse(u).map_err(|_| EntryError::LaunchMismatch)?;
     }
-    let pairs = crate::mcp::findings::launch_pairs(&args, url);
-    let flagged = !crate::mcp::findings::secret_findings(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_empty();
-    let plain = std::iter::once(command.unwrap_or("")).filter(|c| !c.is_empty()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
-    if flagged || crate::mcp::redact::redact_launch(command.unwrap_or(""), &args) != plain {
-        return Err(EntryError::SecretInEntry);
-    }
+    refuse_launch(command.unwrap_or(""), &args, url)?;
     let launch = match (command, url) {
         (Some(c), _) => Launch::Command { command: c.into(), args },
         (None, Some(u)) => {

@@ -332,6 +332,8 @@ pub enum SwitchFailure {
     LaunchMismatch,
     /// A URL with a user name or password in it.
     UrlHasCredentials,
+    /// A URL with a query or a fragment, either of which can carry a credential.
+    UrlHasQuery,
     /// A repository add or remove for an engine that does not trust the
     /// repository: it would not read the file, so nothing was written.
     NeedsTrust,
@@ -368,6 +370,7 @@ impl SwitchFailure {
             SwitchFailure::SourceHasValues => "source_has_values",
             SwitchFailure::LaunchMismatch => "launch_mismatch",
             SwitchFailure::UrlHasCredentials => "url_has_credentials",
+            SwitchFailure::UrlHasQuery => "url_has_query",
             SwitchFailure::NeedsTrust => "needs_trust",
             SwitchFailure::VarRefused => "var_refused",
             SwitchFailure::BearerNotAuthorization => "bearer_not_authorization",
@@ -429,6 +432,7 @@ impl From<EntryError> for SwitchFailure {
             EntryError::SourceHasValues => SwitchFailure::SourceHasValues,
             EntryError::SecretInEntry => SwitchFailure::SecretInEntry,
             EntryError::UrlHasCredentials => SwitchFailure::UrlHasCredentials,
+            EntryError::UrlHasQuery => SwitchFailure::UrlHasQuery,
             EntryError::UnsupportedHost => SwitchFailure::NoEntryWrite,
             EntryError::LaunchMismatch => SwitchFailure::LaunchMismatch,
         }
@@ -1472,7 +1476,7 @@ fn entry_target(places: &SwitchPlaces, row: &EntryRow) -> Option<(PathBuf, Diale
 }
 
 /// What a form's launch would put on a command line or in a URL, run through
-/// the secret detector.
+/// the secret detector alone (what the scan would raise; the write refuses more, by `refuse_new_launch`).
 fn launch_secrets(launch: &Launch) -> Vec<ConfigFinding> {
     let (args, url): (&[String], Option<&str>) = match launch {
         Launch::Command { args, .. } => (args, None),
@@ -1683,9 +1687,7 @@ where
     if matches!(server.launch, Launch::Url { .. }) && !row.urls {
         return Err(SwitchFailure::UrlUnconfirmed);
     }
-    if !launch_secrets(&server.launch).is_empty() {
-        return Err(SwitchFailure::SecretInEntry);
-    }
+    entry::refuse_new_launch(&server.launch)?;
     // After `render`, so a value never enters a `NewServer` or a reply.
     merge_literals(engine_id, &mut rendered, &literals);
 
@@ -1909,9 +1911,7 @@ pub fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server
     if matches!(server.launch, Launch::Url { .. }) && !row.urls {
         return Err(SwitchFailure::UrlUnconfirmed);
     }
-    if !launch_secrets(&server.launch).is_empty() {
-        return Err(SwitchFailure::SecretInEntry);
-    }
+    entry::refuse_new_launch(&server.launch)?;
     let by_key = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| (key.clone(), key.clone())).collect();
     merge_literals(engine_id, &mut rendered, &Literals { env: by_key(&literals.env), headers: by_key(&literals.headers) });
     if uses_claude_cli(engine_id) {
