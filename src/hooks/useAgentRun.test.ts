@@ -134,7 +134,7 @@ describe("start", () => {
     const answer = { blocks: [{ kind: "text", text: "Two." }] };
     emit({ kind: "answered", answer });
     emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, cost_usd_estimate: 0.12 });
-    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, costUsdEstimate: 0.12, answer });
+    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, costUsdEstimate: 0.12, filedProposalIds: ["p1"], answer });
   });
 
   it("drops an event it cannot parse and goes on", async () => {
@@ -330,6 +330,7 @@ describe("reduceRun", () => {
       outcome: { kind: "failed", code: "unreadable_stream" },
       turns: null,
       costUsdEstimate: null,
+      filedProposalIds: [],
       answer: null,
     });
   });

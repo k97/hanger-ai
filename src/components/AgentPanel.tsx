@@ -1,0 +1,263 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import EngineLabel from "./EngineLabel";
+import ListRow, { type ListRowKind } from "./ListRow";
+import ProposalBand from "./ProposalBand";
+import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
+import { captionClass, rowLabelClass, rowProseClass, sectionHeadClass } from "./typeRoles";
+import { useAgentRun, type RunState } from "../hooks/useAgentRun";
+import type { AgentReadiness, Block, Outcome, StartErrorCode, Subject } from "../types/agent";
+import type { PendingProposals, Preview } from "../types/mcpProposals";
+import * as copy from "../utils/agentCopy";
+import { APPROVE, DECLINE, askLine } from "../utils/proposalCopy";
+
+/**
+ * The Agent panel (Task 14b; option C of docs/plans/2026-11-28-phaseB-surface-layout.md):
+ * one panel for every state of an ask, mounted by the inspector's Agent tab and
+ * by the rail's Agent screen. It fills its container, so 384px and 640px are
+ * the host's width, not a prop. `AgentPanelView` draws a state it is given
+ * (the Design system page's specimens); `AgentPanel` wires it to
+ * `useAgentRun`. Names come from the host's resolvers, which read the backend;
+ * a model's text is drawn as plain text and never parsed.
+ */
+
+export interface AssetRef {
+  name: string;
+  kind: ListRowKind;
+}
+
+export interface AgentPanelHost {
+  /** What the question is about, named by the host ("My machine", an engine, an asset). */
+  subjectName: string;
+  /** Backend names for the ids an answer carries; `null` is "not known". */
+  resolveAsset: (id: string) => AssetRef | null;
+  resolveEngine: (id: string) => { name: string } | null;
+  /** The approval surface's waiting proposals and decision (the App's own). */
+  pending: PendingProposals | null;
+  onDecide: (p: Preview, approve: boolean) => void;
+  isBusy: (id: string) => boolean;
+}
+
+export interface AgentPanelViewProps extends AgentPanelHost {
+  readiness: AgentReadiness | null;
+  readinessFailed: boolean;
+  run: RunState;
+  startError: StartErrorCode | null;
+  question: string;
+  onQuestion: (q: string) => void;
+  onAsk: () => void;
+  onCancel: () => void;
+  onPick: (engineId: string) => void;
+  onCheckAgain: () => void;
+}
+
+const fieldClass =
+  "w-full px-2.5 rounded-control border border-line-2 bg-page text-base-app text-ink-1 font-sans placeholder:text-ink-3";
+const warnClass = "font-sans text-small text-state-warning leading-caption";
+
+function readinessLine(r: AgentReadiness): string | null {
+  if (r.engine_id === null) return copy.AGENT_PICKER_EMPTY;
+  const engine = copy.engineName(r.engine_id);
+  if (!r.installed) return copy.notInstalledLine(engine);
+  if (!r.version_ok) return copy.needsUpdateLine(engine, r.version);
+  if (r.key === "none") return r.signed_in_with_subscription ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE;
+  return r.busy ? copy.AGENT_BUSY_LINE : copy.readyLine(engine);
+}
+
+function startErrorLine(code: StartErrorCode): string | null {
+  switch (code) {
+    case "empty_question":
+      return copy.EMPTY_QUESTION_LINE;
+    case "question_too_long":
+      return copy.QUESTION_TOO_LONG_LINE;
+    case "busy":
+      return copy.AGENT_BUSY_LINE;
+    // The readiness line already says these, and the wired panel asks it again.
+    case "no_engine":
+    case "not_installed":
+    case "needs_update":
+    case "no_key":
+      return null;
+    default:
+      return copy.FAILED_LINE;
+  }
+}
+
+function outcomeLine(o: Outcome, turns: number | null, cost: number | null, engine: string): string {
+  switch (o.kind) {
+    case "answered":
+      return copy.answeredLine(turns, cost);
+    case "budget_reached":
+      return copy.budgetReachedLine;
+    case "turns_reached":
+      return copy.turnsReachedLine;
+    case "cancelled":
+      return copy.CANCELLED_LINE;
+    case "timed_out":
+      return copy.TIMED_OUT_LINE;
+    case "failed":
+      return copy.failedLine(o.code, engine);
+  }
+}
+
+function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; host: AgentPanelHost }) {
+  if (block.kind === "asset") {
+    const a = host.resolveAsset(block.asset_id);
+    return a ? (
+      <ListRow kind={a.kind} name={a.name} reach={null} testId="agent-ref-asset" />
+    ) : (
+      <span className={captionClass}>{copy.UNAVAILABLE_LINE}</span>
+    );
+  }
+  if (block.kind === "engine") {
+    const e = host.resolveEngine(block.engine_id);
+    return e ? (
+      <EngineLabel engineKey={block.engine_id} engineName={e.name} size={14} className="text-base-app text-ink-1">
+        {e.name}
+      </EngineLabel>
+    ) : (
+      <span className={captionClass}>{copy.UNAVAILABLE_LINE}</span>
+    );
+  }
+  const p = host.pending?.proposals.find((q) => q.id === block.proposal_id);
+  return <span className={p ? sectionHeadClass : captionClass}>{p ? askLine(p) : copy.UNAVAILABLE_LINE}</span>;
+}
+
+export function AgentPanelView(props: AgentPanelViewProps) {
+  const { readiness, readinessFailed, run, startError, question } = props;
+  const picked = readiness?.engine_id ?? null;
+  const engine = picked ? copy.engineName(picked) : copy.engineName(copy.AGENT_ENGINES[0].id);
+  const live = run.phase === "starting" || run.phase === "running";
+  // A failed ask beats a stale answer: `readiness` may still hold the last good one.
+  const line = readinessFailed ? copy.READINESS_FAILED_LINE : readiness ? readinessLine(readiness) : null;
+  const ready = !readinessFailed && readiness !== null && readiness.installed && readiness.version_ok && readiness.key === "shell" && !readiness.busy;
+  const errLine = startError ? startErrorLine(startError) : null;
+  const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
+  const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
+  const answer = run.phase === "running" || run.phase === "finished" ? run.answer : null;
+
+  return (
+    <div data-testid="agent-panel" className="flex flex-col gap-4 font-sans">
+      <div className="flex flex-col gap-1">
+        <span className={rowLabelClass}>{copy.AGENT_ABOUT_LABEL}</span>
+        <span className={sectionHeadClass}>{props.subjectName}</span>
+      </div>
+
+      <fieldset className="flex flex-col gap-1.5 min-w-0" disabled={live}>
+        <legend className={`${rowLabelClass} mb-1.5`}>{copy.AGENT_PICKER_LABEL}</legend>
+        {copy.AGENT_ENGINES.map((e) => (
+          <label key={e.id} className="flex items-center gap-2 text-ink-1 cursor-pointer">
+            <input type="radio" name="agent-engine" checked={picked === e.id} onChange={() => props.onPick(e.id)} />
+            <EngineLabel engineKey={e.id} engineName={e.name} size={14} className="text-base-app">
+              {e.name}
+            </EngineLabel>
+          </label>
+        ))}
+      </fieldset>
+
+      {line && <p className={captionClass}>{line}</p>}
+      {readinessFailed && (
+        <div className={miniSetClass}>
+          <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
+            {copy.CHECK_AGAIN}
+          </button>
+        </div>
+      )}
+
+      <label className="flex flex-col gap-1">
+        <span className={rowLabelClass}>{copy.AGENT_QUESTION_LABEL}</span>
+        <textarea
+          rows={3}
+          className={`${fieldClass} py-1.5 resize-y`}
+          placeholder={copy.AGENT_QUESTION_PLACEHOLDER}
+          value={question}
+          disabled={live}
+          onChange={(e) => props.onQuestion(e.target.value)}
+        />
+      </label>
+      {errLine && <p className={warnClass}>{errLine}</p>}
+
+      <div className={miniSetClass}>
+        {live ? (
+          <button type="button" className={miniBtnClass} disabled={run.phase !== "running"} onClick={props.onCancel}>
+            {copy.AGENT_CANCEL}
+          </button>
+        ) : (
+          <button type="button" className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`} disabled={!ready} onClick={props.onAsk}>
+            {copy.AGENT_ASK}
+          </button>
+        )}
+      </div>
+
+      {live && (
+        <div className="flex flex-col gap-1" aria-live="polite">
+          <span className={sectionHeadClass}>{copy.AGENT_RUNNING}</span>
+          {run.phase === "running" && (
+            <ul className="flex flex-col gap-0.5">
+              {run.toolCalls.map((t, i) => (
+                <li key={i} className={captionClass}>
+                  {copy.toolTitle(t)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {run.phase === "finished" && (
+        <p className={run.outcome.kind === "failed" ? warnClass : captionClass}>
+          {outcomeLine(run.outcome, run.turns, run.costUsdEstimate, engine)}
+        </p>
+      )}
+
+      <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
+
+      {answer && (
+        <div data-testid="agent-answer" className="flex flex-col gap-2">
+          {answer.blocks.map((b, i) =>
+            b.kind === "text" ? (
+              <p key={i} className={`${rowProseClass} whitespace-pre-wrap`}>
+                {b.text}
+              </p>
+            ) : (
+              <Reference key={i} block={b} host={props} />
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AgentPanel({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
+  const { readiness, readinessFailed, refreshReadiness, run, startError, start, cancel } = useAgentRun(subject);
+  const [question, setQuestion] = useState("");
+
+  // The readiness line a refused start names is already on screen; asking again
+  // makes it current.
+  useEffect(() => {
+    if (startError && startErrorLine(startError) === null) void refreshReadiness();
+  }, [startError, refreshReadiness]);
+
+  const pick = (engineId: string) => {
+    invoke("set_preference", { key: "agent_engine", value: engineId })
+      .catch(() => {})
+      .finally(() => void refreshReadiness());
+  };
+
+  return (
+    <AgentPanelView
+      {...host}
+      readiness={readiness}
+      readinessFailed={readinessFailed}
+      run={run}
+      startError={startError}
+      question={question}
+      onQuestion={setQuestion}
+      onAsk={() => void start(question)}
+      onCancel={() => void cancel()}
+      onPick={pick}
+      onCheckAgain={() => void refreshReadiness()}
+    />
+  );
+}

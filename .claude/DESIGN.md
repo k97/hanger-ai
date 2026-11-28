@@ -2615,6 +2615,32 @@ goes down `useMcpSwitch.decideProposal`, so the same notice then carries Undo
 the Design system page shows them under Composites with sample labels (the
 `SwitchNoticePill` split).
 
+**`AgentPanel`** (`AgentPanel.tsx`) — the one panel Hanger's agent is asked
+through; option C mounts it twice (the inspector's Agent tab at 384px, the
+rail's Agent screen at 640px), so width is the host's and no prop carries it.
+`AgentPanelView` draws a state it is given (the Design system specimen, one
+per state) and the default export wires it to `useAgentRun(subject)` and
+`set_preference`. Top to bottom: **About** and the host's `subjectName`
+(`rowLabelClass`, `sectionHeadClass`); **Run with**, a radio per
+`AGENT_ENGINES` entry with nothing checked until the person picks (no default;
+picking sets `agent_engine`, then readiness is asked again); the readiness line
+(`captionClass`: not installed, needs an update, no key, no key with a
+subscription sign-in, ready, busy, or "couldn't check" with **Check again**,
+which beats a stale ready); the question field (`bg-page`, `border-line-2`,
+`rounded-control`, no `maxLength`: the backend's `question_too_long` line is the
+cap, drawn in `text-state-warning`); **Ask** as `miniBtnFillClass`, disabled
+unless the agent is ready, or **Cancel** while a run is live. A run shows
+"Working" and each tool by `toolTitle` (Hanger's titles from `strings.rs`, never
+the raw id), then its outcome line in `captionClass` (a failure in the warning
+ink). Proposals the run filed (`filedProposalIds`, kept past `finished` so a
+cancelled run's stay visible) draw the existing `ProposalBand`, fed by the
+host's pending list and decision. An answer is `rowProseClass` text with
+`whitespace-pre-wrap`, never parsed; an asset reference is a `ListRow` with no
+reach, an engine an `EngineLabel`, a proposal its `askLine`; names come from the
+host's resolvers, and an id they cannot resolve reads "Not available now".
+Every string is `agentCopy.ts`'s. Layout claims (the two widths, truncation,
+wrapping) are not provable in happy-dom and go to the screenshots stage.
+
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;
 the notice keeps the shape above, its receipt fields naming the receipt the
