@@ -1093,3 +1093,22 @@ suspect).
 
 **Done when:** the test has either survived 50 consecutive full-suite runs, or
 its cause is named in a commit.
+
+## T31 — Engine status: the Status rows sit below the fold at the default window size
+
+Found by P7's G3 on 2026-11-28 (`docs/plans/2026-11-28-t19-g3.md`). In a
+Finder-launched build, the overview card's Status rows were below the card's
+scroll fold at the default 1024×700 window, and wheel scrolling never moved
+the card in three forms. The G3 agent only saw them after enlarging the window
+(Option-click on the green zoom button). Also open from that run:
+
+- the card draws in two positions, left of the inspector after a pick and
+  flush right after the Status line opens;
+- no `engine_latest:*` fetch has been exercised under a Finder launch's PATH,
+  because the daily cache was still valid;
+- Refresh and "Update checks: Off" were checked only in the dev build;
+- `opencode upgrade` has never been seen drawn, since OpenCode is up to date.
+
+**Done when:** the Status rows are reachable by scrolling at the default
+window size in a built app, the card keeps one position, and a built app has
+fetched a fresh `engine_latest:*` row under a Finder PATH.
