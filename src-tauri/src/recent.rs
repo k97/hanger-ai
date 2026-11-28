@@ -148,7 +148,8 @@ fn from_receipt(entry: HistoryEntry) -> RecentChange {
 }
 
 /// A command receipt's `what`, "<engine or tool> · <verb> · <name>": the verb
-/// is second here, not the on/off a switch receipt carries, and `verb` holds it. The engine is set only for a registry host id.
+/// is second here, not the on/off a switch receipt carries, and `verb` holds
+/// it. The engine is set only for a registry host id.
 fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
     let mut parts = receipt.what.split(SEP);
     let engine = parts.next().and_then(host_by_id).map(|host| host.id);

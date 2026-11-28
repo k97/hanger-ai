@@ -1231,7 +1231,7 @@ export default function App() {
       .slice(0, 8);
   };
 
-  // Recent changes has a rail item (round 50, 2026-11-28); Presets has none.
+  // Recent changes and Presets have rail items (round 50, 2026-11-28).
   // ⌘K reaches both (Gate L1, Option C, and Gate L2 of
   // docs/plans/2026-11-28-slice4-recent-profiles-plan.md), before the first
   // scan too, since both read Hanger's own files. Found when the label
@@ -2508,14 +2508,16 @@ export default function App() {
             <PresetsSheet focusSave={presetsFocusSave} onLoad={mcpSwitch.loadProfile} />
           )}
 
-          {selectedSidebarItem === "plugins" && <PluginsSheet
+          {selectedSidebarItem === "plugins" && (
+            <PluginsSheet
               onChanged={triggerScan}
               otherNotice={ghSkills.notice !== null || mcpSwitch.notice !== null}
               onNotice={() => {
                 mcpSwitch.dismiss();
                 ghSkills.dismiss();
               }}
-            />}
+            />
+          )}
 
           {selectedSidebarItem === "review" && (
             <NeedsReviewPane
