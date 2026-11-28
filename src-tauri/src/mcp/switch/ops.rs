@@ -1358,7 +1358,7 @@ async fn switch(
 
 /// The row that lets Hanger write this engine's entries: Claude Code's is at
 /// user scope (its own command writes), every other engine's at global.
-fn entry_row<'r>(rows: &'r [EntryRow], engine_id: &str) -> Option<&'r EntryRow> {
+pub(crate) fn entry_row<'r>(rows: &'r [EntryRow], engine_id: &str) -> Option<&'r EntryRow> {
     let tier = if uses_claude_cli(engine_id) { ScopeTier::User } else { ScopeTier::Global };
     rows.iter().find(|row| row.host_id == engine_id && row.tier == tier)
 }

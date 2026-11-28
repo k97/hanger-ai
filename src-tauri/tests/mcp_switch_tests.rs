@@ -3810,7 +3810,7 @@ async fn a_serialised_context_carries_no_value_from_a_config_file() {
         let whole = serde_json::to_value(&context).unwrap();
         assert_eq!(
             keys_of(&whole),
-            ["applies", "engine_id", "engine_key", "engine_name", "items", "measured_on_count", "off_count", "on_count", "on_tokens_measured", "switches_by_name"],
+            ["applies", "can_add_servers", "engine_id", "engine_key", "engine_name", "items", "measured_on_count", "off_count", "on_count", "on_tokens_measured", "switches_by_name"],
             "{host_id}"
         );
         let items = whole["items"].as_array().unwrap();
@@ -5676,4 +5676,22 @@ mod entry_writes {
         let other = ops::undo_for_with(ALL, &places, &no_cli(), "codex", &receipt, |_| None).await;
         assert_eq!(failure(other), SwitchFailure::NotUndoable);
     }
+}
+
+#[test]
+fn an_engine_context_says_whether_hanger_can_add_servers_to_it() {
+    use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+    let places = machine(&[]).places();
+    // ENTRY_WRITES is empty today, so no engine can take an add.
+    for engine in ["claude-code", "codex", "gemini", "antigravity"] {
+        assert!(!ops::context_for(&places, engine, |_| None).can_add_servers, "{engine}");
+    }
+    // A row at the tier Hanger writes: Claude Code's at user scope, the rest at global.
+    let row = |host_id, tier| EntryRow { host_id, tier, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+    let rows = [row("claude-code", ScopeTier::User), row("codex", ScopeTier::Global)];
+    assert!(context::can_add_servers_with(&rows, "claude-code"));
+    assert!(context::can_add_servers_with(&rows, "codex"));
+    assert!(!context::can_add_servers_with(&rows, "gemini"));
+    // A Claude Code row at the wrong tier is no row.
+    assert!(!context::can_add_servers_with(&[row("claude-code", ScopeTier::Global)], "claude-code"));
 }

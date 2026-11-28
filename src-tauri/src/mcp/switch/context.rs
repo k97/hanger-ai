@@ -104,8 +104,8 @@ use crate::domain::RegistrationKey;
 use crate::mcp::discover::{engine_display_name, DiscoveryResult, Registration};
 use crate::mcp::probe::{cache_key, probe_launch, ProbeLaunch};
 use crate::mcp::registry::{
-    host_by_id, project_switch_for, switch_for, Dialect, ProjectSwitchKind, ScopeTier, SourceLocation, SwitchKind,
-    PROJECT_SWITCHES, SOURCES, SWITCHES,
+    host_by_id, project_switch_for, switch_for, Dialect, EntryRow, ProjectSwitchKind, ScopeTier, SourceLocation, SwitchKind,
+    ENTRY_WRITES, PROJECT_SWITCHES, SOURCES, SWITCHES,
 };
 use crate::mcp::dialect::strip_jsonc;
 use crate::mcp::switch::edit::{self, codex_project, gemini_project, EditError};
@@ -207,6 +207,10 @@ pub struct EngineContext {
     /// server it declares under that name. Lets the webview say so without
     /// comparing an engine id.
     pub switches_by_name: bool,
+    /// Whether an `ENTRY_WRITES` row lets Hanger add, copy and remove this
+    /// engine's servers. The webview disables the engine's choice in the add
+    /// form without it, and compares no id.
+    pub can_add_servers: bool,
     pub items: Vec<ContextItem>,
     /// Items that are on. `on_count + off_count` is `items.len()`.
     pub on_count: usize,
@@ -570,12 +574,19 @@ fn assemble(host_id: &str, items: Vec<ContextItem>, on_tokens_measured: u64, app
         engine_name: engine_display_name(host_id),
         applies,
         switches_by_name: is_switched_by(host_id, SwitchKind::GeminiEnablementFile),
+        can_add_servers: can_add_servers_with(ENTRY_WRITES, host_id),
         on_count,
         off_count: items.len() - on_count,
         measured_on_count,
         on_tokens_measured,
         items,
     }
+}
+
+/// Whether `rows` has the row that writes `host_id`'s entries: the lookup
+/// `ops` uses for an add, so the context and the write cannot disagree.
+pub fn can_add_servers_with(rows: &[EntryRow], host_id: &str) -> bool {
+    super::ops::entry_row(rows, host_id).is_some()
 }
 
 /// Whether Hanger could ever ask this registration anything: the test
