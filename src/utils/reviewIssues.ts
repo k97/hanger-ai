@@ -446,8 +446,9 @@ export type AssetIdentity =
   | { path: string; registrationKeys?: never; serverName?: never }
   | { path?: never; registrationKeys: string[]; serverName?: string };
 
-/** The one severity rule, for an issue on its own. Broken and won't-parse are
- *  dangers; drifted and duplicated are warnings. Every surface that paints a
+/** The one severity rule, for an issue on its own. Broken, won't-parse and
+ *  unreadable-settings are dangers; drifted, duplicated and signed-out are
+ *  warnings. Every surface that paints a
  *  dot for a single issue reads it from here, so two surfaces cannot paint
  *  the same issue two colours (final review, 2026-08-28, Important 1). */
 export function issueSeverity(issue: ReviewIssue): "warning" | "danger" {

@@ -691,7 +691,7 @@ describe("issuesForAsset — a registration key matches whole, never as a suffix
 });
 
 /**
- * The one severity rule, over all four kinds. Every surface that paints a dot
+ * The one severity rule, over every kind. Every surface that paints a dot
  * for a single issue reads this function; before it existed the rule was
  * written out three times (`issuesForAsset`, ProfilePane's `issueLine`,
  * RepoPane's line map) and the inspector cap's chip had a fourth answer of
@@ -701,7 +701,7 @@ describe("issuesForAsset — a registration key matches whole, never as a suffix
  * `parse` a warning; and anything that severities `drifted` or `duplicate`
  * as a danger.
  */
-describe("issueSeverity — one rule, all four kinds", () => {
+describe("issueSeverity — one rule, every kind", () => {
   const of = (kind: IssueKind): ReviewIssue => ({
     id: `Skills:${kind}:/a`,
     name: "a",
@@ -719,6 +719,11 @@ describe("issueSeverity — one rule, all four kinds", () => {
     expect(issueSeverity(of("parse"))).toBe("danger");
     expect(issueSeverity(of("drifted"))).toBe("warning");
     expect(issueSeverity(of("duplicate"))).toBe("warning");
+  });
+
+  it("calls unreadable engine settings a danger and a signed-out engine a warning", () => {
+    expect(issueSeverity(of("settings_unreadable"))).toBe("danger");
+    expect(issueSeverity(of("signed_out"))).toBe("warning");
   });
 });
 
