@@ -581,3 +581,38 @@ Two strings, after the coordinator's screenshots of K's tip (2026-11-28). Decide
   - `unparseable`: **Hanger couldn't read the tool's reply, so it can't tell whether anything changed.**
   - Any other code on a vendor row keeps the generic line.
   - Cost if wrong: four lines.
+
+## P3 addendum (track F, Task 18): the model's add and remove
+
+Task 18 of `docs/plans/2026-11-28-slice3-add-remove-plan.md`. Three tools extend P1's four, in P1's shape (title, one-paragraph description, an argument line). Every string had a `/humanizer` pass: plain verbs, no em dashes, no filler. Each description says Hanger shows the change and nothing is written until the person approves, and none promises a result. The nouns follow P1's brief: a model sees "proposal", a person sees "change".
+
+### The three tools (name, title, description, argument line)
+
+- `propose_server_add`
+  - Title: Ask to copy a server to an engine
+  - Description: Asks Hanger to copy one MCP server of this Mac to another engine. Nothing changes until the person using this Mac approves it in Hanger's window, where Hanger shows what the engine's config would gain. Secrets are never copied. Takes engine_id from list_engines and from_key, a server's key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.
+  - Argument line: Those arguments don't fit propose_server_add. It takes engine_id, an id from list_engines, and from_key, the key of the server to copy, as engine_context returns it.
+- `propose_server_remove`
+  - Title: Ask to remove a server from an engine
+  - Description: Asks Hanger to remove one MCP server from one engine's config. Nothing changes until the person using this Mac approves it in Hanger's window. Takes engine_id from list_engines and key as engine_context returns it. Returns a proposal_id for get_proposal. propose_undo can take it back.
+  - Argument line: Those arguments don't fit propose_server_remove. It takes engine_id, an id from list_engines, and key, as engine_context returns it.
+- `propose_registry_add`
+  - Title: Ask to add a server from the MCP Registry
+  - Description: Asks Hanger to add a server from the official MCP Registry to one engine, at one exact version. Nothing changes until the person using this Mac approves it in Hanger's window. Hanger reads the Registry's record again when they approve, and adds nothing if it has since been deprecated. Takes engine_id from list_engines, registry_name as the Registry spells it, and version, like 1.4.2. Returns a proposal_id for get_proposal. propose_undo can take it back.
+  - Argument line: Those arguments don't fit propose_registry_add. It takes engine_id, an id from list_engines; registry_name, as the Registry spells it; and version, an exact version like 1.4.2.
+
+### New refusals
+
+- `secret_in_entry`: That server's entry holds a secret in plain text, so Hanger won't copy it. The person can add the server in Hanger.
+- `no_entry_write`: Hanger doesn't add or remove servers for that engine. The person can see which engines it does in Hanger.
+- `not_exact_version`: That isn't an exact version. Hanger takes one like 1.4.2, not latest or a range.
+
+Existing refusals reused unchanged: `not_found`, `ambiguous`, `read_only`, `queue_full`, `not_saved`, `not_found` (a registry_name that isn't in the Registry's own shape, like `io.github.x/y`).
+
+### Not strings
+
+The approval window's wording for these changes is Track F's Task 15 surface; Task 18 adds none. Previews carry codes and lines only.
+
+### Answers (decided by track F under the standing order, 2026-11-28)
+
+Decided as drafted. The tool names keep P1's `propose_*` noun. A Registry name in any other shape is refused as `not_found` rather than `bad_argument`, because `bad_argument` names find_assets' argument line. Cost if wrong: strings in `src-tauri/src/mcp_server/strings.rs` only; the wire codes don't change.

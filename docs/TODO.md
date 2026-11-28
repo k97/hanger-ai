@@ -1175,3 +1175,31 @@ offered. The way back is to switch the kept copy on.
 
 **Done when:** a search hit whose name Hanger is keeping offers to switch the
 kept copy back on instead of Install, pinned by a test, with a screenshot.
+
+## T37 — "This repository" isn't pre-disabled when git tracks the file
+
+Found by P3's Task 17 review (2026-11-28). Adding a server to a repository
+whose engine config is tracked by git is refused at write time (`ReadOnly`,
+proven live for Codex and Gemini CLI), but the form still offers "This
+repository" as if it would work. The naming round's line for a tracked file
+isn't drawn there yet.
+
+**Done when:** the form shows "This repository" disabled, with the signed
+line, when git tracks the target file, pinned by a test and a screenshot.
+
+## T38 — Repository rows have no Remove
+
+P3 (2026-11-28) adds Remove to machine rows' menus only. A repository's MCP
+rows can be added to but not removed from Hanger.
+
+**Done when:** a repository row offers Remove where the engine's
+`ENTRY_WRITES` row allows it, through the same write path and receipt, with
+a live check per engine in a throwaway home.
+
+## T39 — Approval-card wording for P3's three new proposals
+
+P3's Task 18 (2026-11-28) adds three model proposals (add from the Registry,
+remove, copy). Their approval cards reuse P1's generic frame. Each needs its
+own signed heading and line, through the naming round and `/humanizer`.
+
+**Done when:** each card has signed wording and a test asserting it.
