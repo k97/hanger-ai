@@ -5925,11 +5925,22 @@ mod entry_writes {
     }
 
     #[tokio::test]
-    async fn the_real_table_has_no_project_row_yet() {
+    async fn the_real_table_has_no_project_row_for_antigravity() {
         let (m, project) = repo_machine();
-        let reply = ops::add_at(&m.places(), &no_cli(), "codex", Some(&project), plain(), |_| None).await;
+        let reply = ops::add_at(&m.places(), &no_cli(), "antigravity", Some(&project), plain(), |_| None).await;
         assert_eq!(failure(reply), SwitchFailure::NoEntryWrite);
-        assert!(!m.repo().join(".codex/config.toml").exists());
+        assert!(!m.repo().join(".gemini/config/mcp_config.json").exists());
+    }
+
+    #[tokio::test]
+    async fn the_real_table_adds_to_codex_in_a_trusted_untracked_repository() {
+        let (m, project) = repo_machine();
+        trust(&m, "codex");
+        let file = m.repo().join(".codex/config.toml");
+        let reply = ops::add_at(&m.places(), &no_cli(), "codex", Some(&project), plain(), |_| None).await.unwrap();
+        assert!(read(&file).contains("weather"), "{}", read(&file));
+        ops::undo_at(&m.places(), &no_cli(), "codex", Some(&project), &receipt_of(&reply), |_| None).await.unwrap();
+        assert!(!file.exists());
     }
 }
 

@@ -80,7 +80,7 @@ describe("brand coverage", () => {
     const ids = [...writes.matchAll(/EntryRow \{\s*host_id: "([^"]+)"/g)].map((m) => m[1]);
     // Raise this floor with every Task 16 live check that lands a row: a
     // threshold guards only at the value it is set to.
-    expect(ids.length).toBeGreaterThanOrEqual(4);
+    expect(ids.length).toBeGreaterThanOrEqual(6);
     const unknown = ids.filter((id) => !hosts.has(id));
     expect(unknown, `ENTRY_WRITES names hosts that are not in HOSTS: ${unknown.join(", ")}`).toEqual([]);
   });

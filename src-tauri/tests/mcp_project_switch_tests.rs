@@ -1153,10 +1153,10 @@ async fn a_project_context_says_whether_a_project_row_lets_hanger_add_servers() 
     use tauri_app_lib::mcp::switch::context;
     let s = stage();
     let p = project(&s, 0);
-    // No Project row in ENTRY_WRITES yet: no engine can be added to in a repository,
-    // though the machine's context for the same engine says true.
-    for engine in ["claude-code", "codex", "gemini", "antigravity"] {
-        assert!(!ops::context_in(&s.places, engine, &p, |_| None).await.can_add_servers, "{engine}");
+    // The real table has a Project row for Codex and Gemini only; Claude Code and Antigravity
+    // have none, though the machine's context for them says true.
+    for (engine, row) in [("claude-code", false), ("codex", true), ("gemini", true), ("antigravity", false)] {
+        assert_eq!(ops::context_in(&s.places, engine, &p, |_| None).await.can_add_servers, row, "{engine}");
     }
     // The lookup it uses: a Project row for the engine, and no other tier's.
     let row = |host_id, tier| EntryRow { host_id, tier, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
@@ -1172,10 +1172,10 @@ async fn an_engine_says_whether_it_can_be_added_to_in_a_repository_whatever_the_
     use tauri_app_lib::mcp::switch::context;
     let s = stage();
     let p = project(&s, 0);
-    // No Project row yet: false in the machine's contexts and in a repository's, items or none.
-    for engine in ["claude-code", "codex", "gemini", "antigravity"] {
-        assert!(!ops::context_for(&s.places, engine, |_| None).can_add_servers_in_project, "{engine} on the machine");
-        assert!(!ops::context_in(&s.places, engine, &p, |_| None).await.can_add_servers_in_project, "{engine} in the repo");
+    // The same answer in the machine's contexts and in a repository's, items or none: a Project row, or not.
+    for (engine, row) in [("claude-code", false), ("codex", true), ("gemini", true), ("antigravity", false)] {
+        assert_eq!(ops::context_for(&s.places, engine, |_| None).can_add_servers_in_project, row, "{engine} on the machine");
+        assert_eq!(ops::context_in(&s.places, engine, &p, |_| None).await.can_add_servers_in_project, row, "{engine} in the repo");
     }
     // The flag is the Project-row lookup, which asks nothing of what the repository holds.
     let row = EntryRow { host_id: "codex", tier: ScopeTier::Project, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
