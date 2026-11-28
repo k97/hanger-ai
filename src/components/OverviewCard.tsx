@@ -6,6 +6,7 @@ import { LinkStateLegend, type StripReview } from "./SummaryStrip";
 import { useScanStampText } from "./ScanStamp";
 import { ExclamationTriangleIcon, RotateCcwIcon } from "./icons";
 import { miniBtnClass } from "./miniButton";
+import { captionClass } from "./typeRoles";
 import type { EngineContext } from "../types/engineContext";
 import type { SkillBudget } from "../types/skillBudget";
 import type { StateCounts, StateFilter } from "../utils/linkStateCounts";
@@ -409,7 +410,7 @@ function EngineSection({
                 </span>
               </button>
               {skills?.overCap && (
-                <p className="flex items-start gap-2 px-2.5 py-1 text-small text-ink-3">
+                <p className={`flex items-start gap-2 px-2.5 py-1 ${captionClass}`}>
                   <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-pill bg-state-warning" />
                   {SKILLS_OVER_CAP_NOTE}
                 </p>
