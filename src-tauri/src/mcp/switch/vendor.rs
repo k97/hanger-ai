@@ -46,8 +46,11 @@
 //! it does not show the write, the receipt (and a remove's stash record) is
 //! deleted again, so no Undo is offered for a change that did not happen, and
 //! the answer is `CliFailed`. When the file shows a different entry, they stay
-//! and the answer is `NotVerified`. A remove's stash record is not deleted
-//! after its reverse gives the entry back.
+//! and the answer is `NotVerified`. A remove's stash record is deleted when
+//! its reverse has put the entry back and the file shows it; on any error it
+//! stays. The `removed/` folder's own entry is not fsynced (as
+//! `apply::record_command` says of receipts), so a power cut can lose a
+//! record's name while its contents were synced.
 //!
 //! # The kept entry is the only copy
 //!
@@ -546,8 +549,9 @@ pub async fn claude_remove(
 /// `mcp remove <name> --scope user` nor `mcp add-json <name> - --scope user`
 /// with a stash id, or whose stash record is missing or names another
 /// server, is `NotFound` and nothing runs. The stash id is checked as a uuid
-/// before any file is opened. The stash record of a remove stays after its
-/// reverse; nothing deletes it.
+/// before any file is opened. The stash record of a remove is deleted once
+/// `claude_add` has returned `Ok`, so replaying the receipt is `NotFound`; on
+/// any error, `NotVerified` included, it stays.
 pub async fn claude_reverse(
     config: &Path,
     receipt: &CommandReceipt,
@@ -565,11 +569,16 @@ pub async fn claude_reverse(
             claude_remove(config, name, stash, receipts, cli, path_env).await
         }
         (["mcp", "add-json", name, "-", "--scope", SCOPE], Some(id)) => {
-            let kept = load(&stash.join(HOST_FOLDER).join(REMOVED_FOLDER), id).ok_or(SwitchError::NotFound)?;
+            let removed = stash.join(HOST_FOLDER).join(REMOVED_FOLDER);
+            let kept = load(&removed, id).ok_or(SwitchError::NotFound)?;
             if kept.name != *name {
                 return Err(SwitchError::NotFound);
             }
-            claude_add(config, name, &kept.entry.text, stash, receipts, cli, path_env).await
+            let again = claude_add(config, name, &kept.entry.text, stash, receipts, cli, path_env).await?;
+            // The file has shown the entry back; undoing this makes a new
+            // record, so the old one (and its credential) is not needed.
+            let _ = fs::remove_file(removed.join(file_name(id)));
+            Ok(again)
         }
         _ => Err(SwitchError::NotFound),
     }

@@ -5335,3 +5335,66 @@ async fn stash_records_and_receipts_are_0600_in_0700_folders() {
     assert_eq!(mode_of(&stage.receipts()), 0o700);
     assert_eq!(mode_of(&stage.receipts().join(format!("{}.json", &made.id[4..]))), 0o600);
 }
+
+#[tokio::test]
+async fn a_reversed_removes_stash_record_goes_and_a_replay_is_not_found() {
+    let (stage, made) = with_weather_removed().await;
+    let id = made.reverse_stdin_stash.clone().unwrap();
+    stage.fake(&stage.adds("weather", &[]));
+    stage.reverse(&made).await.expect("reversed");
+
+    assert!(!stage.removed_folder().join(format!("{id}.json")).exists());
+    let calls = stage.calls();
+    assert_eq!(stage.reverse(&made).await, Err(SwitchError::NotFound));
+    assert_eq!(stage.calls(), calls, "the replay ran the command");
+}
+
+#[tokio::test]
+async fn a_stash_id_that_reaches_a_real_file_by_traversal_is_refused() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.adds("weather", &[]));
+    // `removed/../x.json` is this file, and it holds a valid record naming
+    // itself `../x`: only the uuid check stands between it and `load`.
+    fs::create_dir_all(stage.removed_folder()).unwrap();
+    fs::write(
+        stage.kept_folder().join("x.json"),
+        format!("{{\"id\": \"../x\", \"name\": \"weather\", \"scope\": \"user\", \"at_ms\": 1, \"entry\": {BETA}}}"),
+    )
+    .unwrap();
+    let receipt = CommandReceipt {
+        id: "cmd:00000000-0000-4000-8000-000000000002".to_string(),
+        at_ms: 1,
+        what: "x".to_string(),
+        program: ReverseProgram::Claude,
+        reverse_args: weather_argv(&["mcp", "add-json", "weather", "-", "--scope", "user"]),
+        reverse_stdin_stash: Some("../x".to_string()),
+    };
+
+    assert_eq!(stage.reverse(&receipt).await, Err(SwitchError::NotFound));
+
+    assert!(!stage.ran());
+    assert_eq!(stage.entry("weather"), None);
+}
+
+#[tokio::test]
+async fn an_add_that_writes_a_different_entry_keeps_its_receipt() {
+    let stage = stage(&claude_json(&[]));
+    stage.fake(&stage.leaves(&claude_json(&[("weather", BETA_EDITED)])));
+
+    assert_eq!(stage.add("weather", BETA).await, Err(SwitchError::NotVerified));
+
+    assert_eq!(stage.receipt_count(), 1);
+    assert_eq!(stage.entry("weather"), Some(json(BETA_EDITED)));
+}
+
+#[tokio::test]
+async fn a_remove_that_leaves_a_different_entry_keeps_its_receipt_and_record() {
+    let stage = stage(&claude_json(&[("weather", BETA)]));
+    stage.fake(&stage.leaves(&claude_json(&[("weather", BETA_EDITED)])));
+
+    assert_eq!(stage.remove("weather").await, Err(SwitchError::NotVerified));
+
+    assert_eq!(stage.receipt_count(), 1);
+    assert_eq!(names_in(&stage.removed_folder()).len(), 1);
+    assert_eq!(stage.entry("weather"), Some(json(BETA_EDITED)));
+}
