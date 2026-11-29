@@ -85,6 +85,8 @@ export default function NeedsReviewPane({
 }: NeedsReviewPaneProps) {
   const shown = issues.filter((issue) => matchesIssueFilter(issue, kind, place));
   const hasScanned = scannedAt !== null;
+  // A zero before the first scan completes is an unscanned machine, not a clean one.
+  const totalPending = counts.total === 0 && !hasScanned;
 
   // Places touched by what is on screen — the foot's second figure.
   const locations = new Set<string>();
@@ -100,15 +102,28 @@ export default function NeedsReviewPane({
         className="mx-[18px] mt-[18px] px-4 py-3.5 border border-line rounded-plane shrink-0"
       >
         <div className="flex items-baseline gap-3 mb-3">
-          <span
-            data-testid="review-total"
-            className="text-display font-medium tabular tracking-[-0.5px] leading-display text-ink-1"
-          >
-            {counts.total}
-          </span>
-          <span className="text-lg-app text-ink-2">
-            {counts.total === 1 ? "thing needs a decision from you" : "things need a decision from you"}
-          </span>
+          {totalPending ? (
+            // Holds the figure's line so the summary does not jump when it lands.
+            <span
+              data-testid="review-pending"
+              aria-hidden="true"
+              className="text-display leading-display"
+            >
+              &nbsp;
+            </span>
+          ) : (
+            <>
+              <span
+                data-testid="review-total"
+                className="text-display font-medium tabular tracking-[-0.5px] leading-display text-ink-1"
+              >
+                {counts.total}
+              </span>
+              <span className="text-lg-app text-ink-2">
+                {counts.total === 1 ? "thing needs a decision from you" : "things need a decision from you"}
+              </span>
+            </>
+          )}
           {counts.crossRepo > 0 && (
             <span className="ml-auto font-flex text-micro text-ink-3">
               {counts.crossRepo} span more than one repository
@@ -311,11 +326,13 @@ export default function NeedsReviewPane({
       </div>
 
       <div className="h-[30px] shrink-0 flex items-center px-[18px] gap-4 font-flex text-micro text-ink-3">
-        <span>
-          {shown.length === counts.total
-            ? `${counts.total} issues across ${locations.size} locations`
-            : `${shown.length} of ${counts.total} issues`}
-        </span>
+        {!totalPending && (
+          <span>
+            {shown.length === counts.total
+              ? `${counts.total} issues across ${locations.size} locations`
+              : `${shown.length} of ${counts.total} issues`}
+          </span>
+        )}
         <span className="ml-auto">
           <ScanStatusIndicator />
         </span>

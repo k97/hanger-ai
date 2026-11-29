@@ -154,6 +154,24 @@ describe("Needs review — repo-level and cross-repo in one list", () => {
     expect(body.querySelector("g.aim-loop")).toBeTruthy();
   });
 
+  it("draws no total in the summary or the foot before the first scan completes", () => {
+    // The list body already waited for scannedAt; the two figures around it
+    // printed "0 things need a decision" and "0 issues across 0 locations".
+    renderPane({ issues: [], counts: clean, scanning: true, scannedAt: null });
+    expect(screen.queryByTestId("review-total")).toBeNull();
+    expect(screen.queryByText(/need a decision from you/)).toBeNull();
+    expect(screen.queryByText(/issues across/)).toBeNull();
+    // The summary keeps its line so the pane does not jump when the figure lands.
+    expect(screen.getByLabelText("Review summary").querySelector("[data-testid=review-pending]")).toBeTruthy();
+  });
+
+  it("draws the zero once a scan has looked", () => {
+    renderPane({ issues: [], counts: clean, scannedAt: new Date() });
+    expect(screen.getByTestId("review-total").textContent).toBe("0");
+    expect(screen.getByText("things need a decision from you")).toBeTruthy();
+    expect(screen.getByText("0 issues across 0 locations")).toBeTruthy();
+  });
+
   it("with no scan running and none finished, says so rather than 'clean'", () => {
     renderPane({ issues: [], counts: clean, scanning: false, scannedAt: null });
     expect(screen.getByText("Not scanned yet. Rescan when you're ready.")).toBeTruthy();
