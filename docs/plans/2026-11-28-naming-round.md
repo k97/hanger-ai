@@ -1029,3 +1029,24 @@ Kept as they were: the Update checks label and paragraph, the import confirm sen
 - **S4. The privacy rows say what is sent, in the documents' own words, and no more.** A blanket "nothing carries file paths or credentials" was dropped: the daily npm check and the Agent's provider calls are other requests, and PostHog exceptions are not documented as path-scrubbed. Cost if wrong: the rows say less than a reader might want.
 - **S5. Buttons read `Export…` and `Import…`.** The row beside them names the verb and the object. Cost if wrong: two button labels.
 - **S6. The AI keys placeholder states a fact about this build** and promises nothing. It is replaced when the Agent-providers track merges its key entry. Cost if wrong: one line shown until then.
+
+## 0.9.2 open items: strings from the open-items track
+
+Added 2026-11-30 by the open-items controller (worktree `v092-open`, branch `feat/open-items`), by explicit path. Decided under Karthik's standing order of 2026-11-28 and his order of 2026-11-30 to decide without waiting; each line got a `/humanizer` pass and none changed. Nothing here was shown on screen yet: every row that draws one has a screenshot owed (see the open-items plan, `docs/plans/2026-11-30-open-items-plan.md` on that branch).
+
+| Entry | Where | String | Replaced | Cost if wrong |
+|---|---|---|---|---|
+| T50 | Overview card, Skills, Rules and Subagents rows of an engine with no token figure | `No token figure` | `Not measured` | 15 characters in the 88px value cell (about 81px at 12px): may clip. "Not measured" stays where servers are on and none measured, and before the skills figure arrives. |
+| T50 | The same cell's tooltip | `{Engine}'s {kind} are counted. Their token cost is not measured.` | none | Says "counted" of an engine that reaches none of that kind; the tab beside it carries the real count. |
+| T35 | Headline and engine-row tooltip, where the figure includes skills | `Includes an estimate of what your skills add to each session.` | none | The visible figure carries no mark of its own beyond the existing "≈". |
+| T35 | The same tooltip when the skills part is an upper bound | `Includes an estimate of what your skills add to each session. Hanger does not know your model, so that part is an upper bound.` | none | "At most" appears only in the tooltip on the headline; the Skills row still reads `at most ≈ …`. |
+| T25 | Accessible name of the nested-repositories path list in a repository | `Nested repository paths` | none | A screen reader announces a plain label. |
+| T29 | Second line of a Global MCP row that shares a server name and an engine with another row | `Declared in {path}`, or `Declared in {path} · {existing line}` | the existing line alone | Names the config file (home shortened to ~) only on the colliding pair; an unambiguous row is unchanged. |
+| T38 | Confirm line for removing a server from a repository's own file | `Remove {server} from {engine} in this repository? Hanger keeps a copy first, so Undo can put it back.` | `Remove {server} from {engine}? Hanger keeps a copy first, so Undo can put it back.` (machine rows keep that line) | One confirm line, with no data effect. |
+
+Reused as signed, no new wording: T37 shows the signed `repo_file_tracked` line on the disabled "This repository"; T39's three approval cards were already signed in P3 addendum 2 (`fbb751b9`, `dc130642`); T3 draws no figure before the first scan, so it adds no string.
+
+### Rulings
+
+- **O1. A Gemini value is a variable reference only when it is `$NAME` in upper case** (T42). The identifier rule cannot tell a lowercase secret such as `$ecret123` from a variable name, so it is judged as a possible secret. Cost if wrong: a lowercase variable name on Gemini draws a finding and is refused on copy.
+- **O2. Gemini CLI is detected only when `settings.json` or `projects.json` sits in `~/.gemini`** (T24). Antigravity's `agy` creates `config/` there and neither file. Cost if wrong: skills put in `~/.gemini/skills` by hand, with Gemini never run, are not scanned.
