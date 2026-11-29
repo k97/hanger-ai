@@ -1931,8 +1931,8 @@ size at normal weight.
   "tokens every session", or "Not measured" in its place. Then Measure all
   (`miniBtnClass`, its caption as its `title` and `aria-describedby`, drawn
   only with `onMeasure`). Then one button per kind, T3's 24px meter row:
-  `h-6 px-2.5 gap-3 rounded-control text-small` on
-  `grid-cols-[96px_minmax(48px,1fr)_88px]`, `aria-pressed` for its open
+  `h-6 px-2.5 gap-2 rounded-control text-small` on
+  `grid-cols-[88px_minmax(48px,1fr)_88px]`, `aria-pressed` for its open
   tab, its bar a line-tone `GelMeter` (`aria-hidden`, since the row reads
   its value). Phase 1 measures MCP alone, so that kind's bar fills its
   track and ends in the tick, and the other three are bare, reading "Not
