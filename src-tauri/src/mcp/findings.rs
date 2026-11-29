@@ -82,18 +82,37 @@ static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
-fn is_placeholder(value: &str) -> bool {
-    let v = value.trim();
-    v.chars().count() < 4 || PLACEHOLDERS.iter().any(|p| p.is_match(v))
+/// A variable spelling: a letter or underscore, then letters, digits or underscores.
+pub(crate) fn var_is_valid(var: &str) -> bool {
+    let mut chars = var.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// `$NAME` with nothing else around it. Whether an engine expands it is `registry::expands_bare_ref`.
+pub(crate) fn bare_ref_name(v: &str) -> Option<&str> {
+    v.strip_prefix('$').filter(|n| var_is_valid(n))
+}
+
+fn is_placeholder(value: &str, bare_ref: bool) -> bool {
+    let v = value.trim();
+    v.chars().count() < 4 || PLACEHOLDERS.iter().any(|p| p.is_match(v)) || (bare_ref && bare_ref_name(v).is_some())
+}
+
+/// `secret_findings_for` where `$NAME` is a literal.
 pub fn secret_findings<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<ConfigFinding> {
+    secret_findings_for(pairs, false)
+}
+
+/// `bare_ref`: the engine reading these pairs expands `$NAME` (`registry::expands_bare_ref`), so a
+/// value that is only that is a reference, as `${NAME}` always is. A value pattern still wins.
+pub fn secret_findings_for<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>, bare_ref: bool) -> Vec<ConfigFinding> {
     let mut out = Vec::new();
     for (key, value) in pairs {
         let mut names: Vec<&str> = VALUE_PATTERNS.iter().filter(|(_, r)| r.is_match(value)).map(|(n, _)| *n).collect();
         // A bearer value is a credential under any key; its token is judged alone, so `Bearer ${VAR}` is a reference.
         let bearer = BEARER.captures(value).map(|c| c.get(1).map_or("", |m| m.as_str()));
-        if names.is_empty() && (bearer.is_some() || key_is_sensitive(key)) && !is_placeholder(bearer.unwrap_or(value)) {
+        if names.is_empty() && (bearer.is_some() || key_is_sensitive(key)) && !is_placeholder(bearer.unwrap_or(value), bare_ref) {
             names.push("sensitive-key-value");
         }
         out.extend(names.into_iter().map(|p| ConfigFinding {

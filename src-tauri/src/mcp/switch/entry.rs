@@ -2,8 +2,8 @@
 //! never a literal env or header value, so nothing secret crosses IPC.
 
 use serde::{Deserialize, Serialize};
-use crate::mcp::findings::LaunchRefusal;
-use crate::mcp::registry::Dialect;
+use crate::mcp::findings::{bare_ref_name, var_is_valid, LaunchRefusal};
+use crate::mcp::registry::{expands_bare_ref, Dialect};
 use serde_json::{json, Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,12 +74,6 @@ pub enum EntryError {
 /// be read as an option.
 pub fn name_is_refused(name: &str) -> bool {
     name.is_empty() || name.starts_with('-') || name.chars().any(char::is_control)
-}
-
-fn var_is_valid(var: &str) -> bool {
-    let mut chars = var.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Names, variable spellings and the Bearer rule. Writes nothing.
@@ -192,13 +186,13 @@ pub struct Literals {
     pub headers: Vec<(String, String)>,
 }
 
-/// `${NAME}` or `$NAME`, with NAME a valid variable spelling.
-fn reference(v: &str) -> Option<&str> {
-    let name = match v.strip_prefix("${") {
-        Some(rest) => rest.strip_suffix('}')?,
-        None => v.strip_prefix('$')?,
-    };
-    var_is_valid(name).then_some(name)
+/// `${NAME}`, or `$NAME` where the source engine expands it (`bare_ok`), with NAME a valid variable
+/// spelling. A bare `$NAME` from an engine that does not expand it is a literal, so the detector judges it.
+fn reference(v: &str, bare_ok: bool) -> Option<&str> {
+    match v.strip_prefix("${") {
+        Some(rest) => rest.strip_suffix('}').filter(|n| var_is_valid(n)),
+        None => bare_ok.then(|| bare_ref_name(v)).flatten(),
+    }
 }
 
 /// A table's values as text. A number or bool is carried as its JSON text;
@@ -273,8 +267,9 @@ fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
     Ok(launch)
 }
 
-/// The entry's references and its literal values, split.
-fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), EntryError> {
+/// The entry's references and its literal values, split. `host_id` is the engine whose file it came from.
+fn split(entry: &Value, dialect: Dialect, host_id: &str) -> Result<(NewServer, Literals), EntryError> {
+    let bare_ok = expands_bare_ref(host_id);
     let codex = match dialect {
         Dialect::McpServers => false,
         Dialect::CodexToml => true,
@@ -316,7 +311,7 @@ fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), Entry
         lits.headers.extend(pairs(entry.get("http_headers"))?);
     } else {
         for (k, v) in pairs(entry.get("env"))? {
-            match reference(&v) {
+            match reference(&v, bare_ok) {
                 Some(var) => env.push(EnvRef { key: k, var: var.into() }),
                 None => lits.env.push((k, v)),
             }
@@ -324,8 +319,12 @@ fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), Entry
         for (n, v) in pairs(entry.get("headers"))? {
             let bearer = n.eq_ignore_ascii_case("authorization")
                 && v.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("bearer "))
-                && reference(v[7..].trim()).is_some();
-            let parsed = if bearer { reference(v[7..].trim()).map(|r| (r, HeaderScheme::Bearer)) } else { reference(&v).map(|r| (r, HeaderScheme::Raw)) };
+                && reference(v[7..].trim(), bare_ok).is_some();
+            let parsed = if bearer {
+                reference(v[7..].trim(), bare_ok).map(|r| (r, HeaderScheme::Bearer))
+            } else {
+                reference(&v, bare_ok).map(|r| (r, HeaderScheme::Raw))
+            };
             match parsed {
                 Some((var, scheme)) => headers.push(HeaderRef { name: n, var: var.into(), scheme }),
                 None => lits.headers.push((n, v)),
@@ -337,14 +336,14 @@ fn split(entry: &Value, dialect: Dialect) -> Result<(NewServer, Literals), Entry
 
 /// An existing entry as a copy source: references kept, literals dropped.
 /// `name` is empty for the caller to fill, so this does not call `check`.
-pub fn from_entry(entry: &Value, dialect: Dialect) -> Result<NewServer, EntryError> {
-    split(entry, dialect).map(|(s, _)| s)
+pub fn from_entry(entry: &Value, dialect: Dialect, host_id: &str) -> Result<NewServer, EntryError> {
+    split(entry, dialect, host_id).map(|(s, _)| s)
 }
 
 /// The literal env and header values `from_entry` dropped, once the detector
 /// finds nothing in them.
-pub fn literals_of(entry: &Value, dialect: Dialect) -> Result<Literals, EntryError> {
-    let (_, lits) = split(entry, dialect)?;
+pub fn literals_of(entry: &Value, dialect: Dialect, host_id: &str) -> Result<Literals, EntryError> {
+    let (_, lits) = split(entry, dialect, host_id)?;
     let pairs = lits.env.iter().chain(&lits.headers).map(|(k, v)| (k.as_str(), v.as_str()));
     if !crate::mcp::findings::secret_findings(pairs).is_empty() {
         return Err(EntryError::SecretInEntry);

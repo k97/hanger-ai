@@ -1565,8 +1565,8 @@ fn copy_source(places: &SwitchPlaces, from_key: &str) -> Result<(NewServer, Lite
         let body = fs::read_to_string(path).map_err(|_| SwitchFailure::Unparseable)?;
         (entries::entry_of(&body, dialect, name)?, dialect)
     };
-    let mut server = entry::from_entry(&entry, dialect)?;
-    let literals = entry::literals_of(&entry, dialect)?;
+    let mut server = entry::from_entry(&entry, dialect, reg.host_id)?;
+    let literals = entry::literals_of(&entry, dialect, reg.host_id)?;
     server.name = name.clone();
     Ok((server, literals))
 }

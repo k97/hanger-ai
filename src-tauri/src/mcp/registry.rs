@@ -88,6 +88,22 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
     },
 ];
 
+/// Engines whose own docs say a bare `$NAME` in an env or header value is expanded. The scan's secret
+/// check and the copy path both ask this, so they cannot disagree. Rulings, 2026-11-30:
+/// - `gemini`: yes. "POSIX/Bash syntax: `$VARIABLE_NAME` or `${VARIABLE_NAME}`"
+///   (github.com/google-gemini/gemini-cli, docs/tools/mcp-server.md, "Environment variable expansion").
+///   That section names `env`; headers rest on configuration.md's "String values within your `settings.json`".
+/// - `claude-code`: no. Its two forms are `${VAR}` and `${VAR:-default}`; bare `$VAR` is not mentioned
+///   (code.claude.com/docs/en/mcp, "Environment variable expansion in .mcp.json").
+/// - `codex`: no. It names variables (`env_vars`, `bearer_token_env_var`, `env_http_headers`) and documents
+///   no expansion in `env` or `http_headers` (learn.chatgpt.com/docs/config-file/config-reference).
+/// - `antigravity`: no. `env` and `headers` are documented with literal examples and no expansion
+///   (antigravity.google/docs/mcp?tab=cli).
+/// Any other host is treated as not expanding; a bare `$NAME` there is a literal.
+pub fn expands_bare_ref(host_id: &str) -> bool {
+    host_id == "gemini"
+}
+
 /// Which of the three upstream MCP scopes a source populates.
 ///
 /// `Global` is Hanger's machine-wide tier. `User` and `Local` are Claude
