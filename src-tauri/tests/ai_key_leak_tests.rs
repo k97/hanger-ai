@@ -5,17 +5,28 @@
 //! 2. a sentinel: a made-up key sent through the inner function of `set_ai_key`
 //!    shows up in no reply, no error string and no log line.
 //!
-//! The run-level half of the sentinel test (a key through a whole agent run)
-//! lands with the runner. Nothing here touches the Keychain: the store is a
-//! `MemoryStore`, and the three command wrappers in `lib.rs` are read as text.
+//! The run-level half (a key through a whole agent run, for each provider and
+//! for a refused key, a refused listing and a cancel) is the last test in the
+//! file. Nothing here touches the Keychain: the store is a `MemoryStore`, and
+//! the three command wrappers in `lib.rs` are read as text.
 
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, Once};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Once};
+use std::time::{Duration, Instant};
 
 use regex::Regex;
+use serde_json::{json, Value};
+use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::key::{clear_key, key_status, resolve_key, save_key, AiKeyStatus};
 use tauri_app_lib::agent::keystore::{KeyError, KeyStore, MemoryStore, Provider, SecretKey};
+use tauri_app_lib::agent::run::{prepare, Providers, RunConfig, Runs, Subject};
+use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at};
+use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 
 // ---- the source scan ----------------------------------------------------
 
@@ -29,8 +40,7 @@ const APP_WORDS: [&str; 6] = ["secret", "password", "credential", "api_key", "ap
 /// Exact names (`field` or `Type.field`) the strict scan lets through, with the reason.
 const STRICT_ALLOW: [(&str, &str); 4] = [
     ("key_source", "a KeySource (keychain, shell, none): where a key comes from, never one"),
-    // No field has this name yet; it is ruled in ahead of the usage figure the runner will report.
-    ("tokens", "a count of model tokens in a usage figure, not a credential"),
+    ("tokens", "a count of model tokens in a usage figure (RunRecord, AgentEvent::Finished), not a credential"),
     ("max_tokens", "Anthropic's output-length limit in a request body (agent/wire/anthropic.rs), a number of model tokens"),
     ("AgentReadiness.key", "a KeySource, not a value; the readiness shape predates the key states and is replaced by them"),
 ];
@@ -220,7 +230,7 @@ fn no_serialisable_type_carries_a_key_bearing_field() {
     let mut used = [false; STRICT_ALLOW.len()];
     let strict = unallowed(&agent, true, &STRICT_ALLOW, &mut used);
     assert!(strict.is_empty(), "key-bearing fields in agent/: {strict:#?}");
-    let stale: Vec<&str> = STRICT_ALLOW.iter().zip(used).filter(|((n, _), u)| !u && *n != "tokens").map(|((n, _), _)| *n).collect();
+    let stale: Vec<&str> = STRICT_ALLOW.iter().zip(used).filter(|((_, _), u)| !u).map(|((n, _), _)| *n).collect();
     assert!(stale.is_empty(), "a strict allowlist entry matches nothing now: {stale:?}");
 
     let app = sources_under("");
@@ -279,8 +289,12 @@ impl KeyStore for Broken {
     }
 }
 
+/// Both sentinel tests read and clear the one captured log, so they take turns.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn a_sentinel_key_reaches_no_reply_error_or_log_line() {
+    let _turn = ONE_AT_A_TIME.lock().await;
     capture_logs();
     let sentinel = format!("sk-test-SENTINEL-{}", uuid::Uuid::new_v4().simple());
 
@@ -370,4 +384,330 @@ fn the_three_key_commands_format_nothing_log_nothing_and_are_registered() {
     }
     // Each wrapper calls the inner function of its name.
     assert!(bodies[0].contains("save_key") && bodies[1].contains("clear_key") && bodies[2].contains("key_status"));
+}
+
+// ---- a key through a whole run ---------------------------------------------------------
+
+/// How the mock answers one request. The mock answers only when the request's
+/// auth header holds the sentinel, so a run that gets an answer proves the key travelled.
+#[derive(Clone)]
+enum Step {
+    Json(u16, Value),
+    /// Read the request, then never answer.
+    Hold,
+}
+
+struct Seen {
+    target: String,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+struct Mock {
+    base: String,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+/// The header that carries the key, and the whole value the provider expects.
+fn auth_header(p: Provider, sentinel: &str) -> (&'static str, String) {
+    match p {
+        Provider::Anthropic => ("x-api-key", sentinel.to_string()),
+        Provider::OpenAi => ("authorization", format!("Bearer {sentinel}")),
+        Provider::Gemini => ("x-goog-api-key", sentinel.to_string()),
+    }
+}
+
+fn model_of(p: Provider) -> &'static str {
+    match p {
+        Provider::Anthropic => "claude-haiku-test",
+        Provider::OpenAi => "gpt-5-mini",
+        Provider::Gemini => "gemini-test-flash",
+    }
+}
+
+fn is_listing(target: &str) -> bool {
+    target.starts_with("/v1/models") || target.starts_with("/v1beta/models?")
+}
+
+fn listing(p: Provider) -> Value {
+    let model = model_of(p);
+    match p {
+        Provider::Anthropic => json!({"data": [{"id": model, "created_at": "2026-01-01T00:00:00Z", "type": "model"}], "has_more": false}),
+        Provider::OpenAi => json!({"object": "list", "data": [{"id": model, "object": "model", "created": 1_760_000_000}]}),
+        Provider::Gemini => json!({"models": [{"name": format!("models/{model}"), "supportedGenerationMethods": ["generateContent"]}]}),
+    }
+}
+
+impl Mock {
+    /// `list` answers the model listing; `script` answers the run's requests in order, the last step again once it runs out.
+    async fn start(p: Provider, sentinel: &str, list: Step, script: Vec<Step>) -> Mock {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (log, count, sentinel) = (seen.clone(), Arc::new(AtomicUsize::new(0)), sentinel.to_string());
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else { return };
+                let (list, script, log, count, sentinel) = (list.clone(), script.clone(), log.clone(), count.clone(), sentinel.clone());
+                tokio::spawn(async move { serve(stream, p, &sentinel, &list, &script, &log, &count).await });
+            }
+        });
+        Mock { base, seen }
+    }
+
+    async fn until_a_run_request(&self) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !self.seen.lock().unwrap().iter().any(|s| !is_listing(&s.target)) {
+            assert!(Instant::now() < deadline, "the mock never saw a run request");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+async fn serve(mut stream: TcpStream, p: Provider, sentinel: &str, list: &Step, script: &[Step], log: &Mutex<Vec<Seen>>, count: &AtomicUsize) {
+    let Some((target, headers, body)) = read_request(&mut stream).await else { return };
+    let (name, want) = auth_header(p, sentinel);
+    let authed = headers.iter().any(|(k, v)| *k == name && *v == want);
+    let step = if is_listing(&target) { list.clone() } else { script[count.fetch_add(1, Ordering::SeqCst).min(script.len() - 1)].clone() };
+    log.lock().unwrap().push(Seen { target, headers, body });
+    let (status, text) = match (step, authed) {
+        (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
+        (Step::Hold, true) => std::future::pending().await,
+        (Step::Json(status, v), true) => (status, v.to_string()),
+    };
+    let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+    let _ = stream.write_all(reply.as_bytes()).await;
+}
+
+async fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<(String, String)>, String)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let head_end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let target = lines.next()?.split(' ').nth(1)?.to_string();
+    let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
+    let len = headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<usize>().ok()).unwrap_or(0);
+    let mut body = buf[head_end + 4..].to_vec();
+    while body.len() < len {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    Some((target, headers, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// A reply that calls tools, in `p`'s shape.
+fn calls(p: Provider, calls: &[(&str, &str, Value)]) -> Step {
+    Step::Json(200, match p {
+        Provider::Anthropic => json!({
+            "id": "msg_fake", "type": "message", "role": "assistant",
+            "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
+            "stop_reason": "tool_use", "usage": {"input_tokens": 40, "output_tokens": 0}
+        }),
+        Provider::OpenAi => json!({
+            "id": "resp_fake", "status": "completed",
+            "output": calls.iter().map(|(id, name, args)| json!({"id": format!("fc_{id}"), "call_id": id, "type": "function_call", "name": name, "arguments": args.to_string(), "status": "completed"})).collect::<Vec<_>>(),
+            "usage": {"input_tokens": 40, "output_tokens": 0, "total_tokens": 40}
+        }),
+        Provider::Gemini => json!({
+            "candidates": [{"content": {"role": "model", "parts": calls.iter().map(|(id, name, args)| json!({"functionCall": {"id": id, "name": name, "args": args}})).collect::<Vec<_>>()}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 0, "totalTokenCount": 40}
+        }),
+    })
+}
+
+/// A stand-in for `<app> mcp --agent <run-id>`: it answers the handshake and
+/// `tools/list`, answers every call "ok", and dumps its environment and
+/// arguments into `log` so the test can look for the key there too.
+fn fake_server(path: &Path, log: &Path) {
+    let template = r#"#!/bin/sh
+env > '@LOG@/mcp-env'
+echo "$@" > '@LOG@/mcp-argv'
+read -r l
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}'
+read -r l
+n=1
+while read -r l; do
+  n=$((n+1))
+  case "$l" in
+    *tools/list*) echo '{"jsonrpc":"2.0","id":'$n',"result":{"tools":[{"name":"list_engines","description":"d","inputSchema":{"type":"object"}}]}}' ;;
+    *tools/call*) echo '{"jsonrpc":"2.0","id":'$n',"result":{"content":[{"type":"text","text":"ok"}]}}' ;;
+  esac
+done
+"#;
+    fs::write(path, template.replace("@LOG@", &log.to_string_lossy())).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scenario {
+    /// A tool call, then the answer.
+    Answered,
+    /// The run's own request is refused with 401.
+    KeyRefusedInTheRun,
+    /// The model listing before the run is refused with 401, so no run starts.
+    KeyRefusedWhenListing,
+    /// The provider holds its answer and the person cancels.
+    Cancelled,
+}
+
+/// Everything a run left or sent, as named texts that could carry a key.
+struct Evidence {
+    texts: Vec<(String, String)>,
+    outcome: Option<Outcome>,
+    start_error: Option<String>,
+    requests: usize,
+    /// Requests whose auth header held the key.
+    with_the_key: usize,
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<(String, String)>) {
+    for e in walkdir::WalkDir::new(dir).into_iter().flatten() {
+        out.push((format!("name {}", e.path().display()), e.path().display().to_string()));
+        if e.file_type().is_file() {
+            out.push((format!("file {}", e.path().display()), String::from_utf8_lossy(&fs::read(e.path()).unwrap()).into_owned()));
+        }
+    }
+}
+
+async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
+    let tmp = tempfile::Builder::new().prefix("hanger-leak-").tempdir().unwrap();
+    let base = fs::canonicalize(tmp.path()).unwrap();
+    let (home, log) = (base.join("home"), base.join("log"));
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&log).unwrap();
+    let places = server_places_at(&home, Path::new("/"));
+    let prefs = PreferencesStore::new(&places.db_path).unwrap();
+    prefs.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
+    // The key is only ever in this one provider's slot, and the person's pick is that provider.
+    prefs.set_preference("agent_provider", p.id()).unwrap();
+    let keys = Arc::new(MemoryStore::default());
+    keys.set(p, sentinel).unwrap();
+    let server = base.join("hanger-mcp");
+    fake_server(&server, &log);
+    let shell = base.join("shell");
+    fs::write(&shell, "#!/bin/sh\ntrue\n").unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let call = calls(p, &[("call_list", "list_engines", json!({}))]);
+    let answer = calls(p, &[("call_submit", "submit_answer", json!({"blocks": [{"kind": "text", "text": "Codex is set up on this Mac."}]}))]);
+    let refused = || Step::Json(401, json!({"error": {"message": "leaky-body-text"}}));
+    let (list, script) = match scenario {
+        Scenario::Answered => (Step::Json(200, listing(p)), vec![call, answer]),
+        Scenario::KeyRefusedInTheRun => (Step::Json(200, listing(p)), vec![refused()]),
+        Scenario::KeyRefusedWhenListing => (refused(), vec![call]),
+        Scenario::Cancelled => (Step::Json(200, listing(p)), vec![Step::Hold]),
+    };
+    let mock = Mock::start(p, sentinel, list, script).await;
+    let cfg = RunConfig {
+        places: places.clone(),
+        app_exe: server,
+        shell,
+        path_env: "/usr/bin:/bin".into(),
+        timeout: Duration::from_secs(60),
+        providers: Providers::all_at(&mock.base, keys),
+    };
+    let runs = Runs::default();
+    let events: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
+    let mut texts: Vec<(String, String)> = Vec::new();
+    let (mut outcome, mut start_error) = (None, None);
+    match prepare(&cfg, &runs, Subject::Machine, "Which engines are on this Mac?").await {
+        Err(code) => {
+            texts.push(("start error".into(), code.clone()));
+            start_error = Some(code);
+        }
+        Ok(prepared) => {
+            let id = prepared.run_id().to_string();
+            let sink = events.clone();
+            let task = tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await });
+            if scenario == Scenario::Cancelled {
+                mock.until_a_run_request().await;
+                assert!(runs.cancel(&id), "the live run was not found");
+            }
+            let record = tokio::time::timeout(Duration::from_secs(30), task).await.expect("the run did not end").unwrap();
+            outcome = record.outcome.clone();
+            texts.push(("record (debug)".into(), format!("{record:?}")));
+        }
+    }
+    for e in events.lock().unwrap().iter() {
+        texts.push(("event (json)".into(), serde_json::to_string(e).unwrap()));
+        texts.push(("event (debug)".into(), format!("{e:?}")));
+        if let AgentEvent::Finished { outcome: Outcome::Failed { code }, .. } = e {
+            texts.push(("error code".into(), code.clone()));
+        }
+    }
+    // Every file Hanger's data folder holds (the store, each run's folder, its record), and what the MCP child logged.
+    walk_files(&data_dir_for(&home), &mut texts);
+    walk_files(&log, &mut texts);
+    if outcome.is_some() {
+        assert!(places.agent_runs.read_dir().unwrap().next().is_some(), "the run left no folder to look in");
+    }
+    // The preferences the run read and wrote, as text.
+    for key in ["agent_provider", "agent_model_anthropic", "agent_model_openai", "agent_model_gemini"] {
+        texts.push((format!("preference {key}"), prefs.get_preference(key).unwrap().unwrap_or_default()));
+    }
+
+    // What the provider saw: every part of every request except the auth header.
+    let (name, _) = auth_header(p, sentinel);
+    let seen = mock.seen.lock().unwrap();
+    let mut with_the_key = 0;
+    for (i, s) in seen.iter().enumerate() {
+        texts.push((format!("request {i} target"), s.target.clone()));
+        texts.push((format!("request {i} body"), s.body.clone()));
+        for (k, v) in s.headers.iter().filter(|(k, _)| k != name) {
+            texts.push((format!("request {i} header {k}"), v.clone()));
+        }
+        if s.headers.iter().any(|(k, v)| k == name && v.contains(sentinel)) {
+            with_the_key += 1;
+        }
+    }
+    Evidence { texts, outcome, start_error, requests: seen.len(), with_the_key }
+}
+
+#[tokio::test]
+async fn a_sentinel_key_in_a_whole_run_is_in_the_auth_header_and_nowhere_else() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    capture_logs();
+    let mut runs_seen = 0;
+    for p in Provider::ALL {
+        for scenario in [Scenario::Answered, Scenario::KeyRefusedInTheRun, Scenario::KeyRefusedWhenListing, Scenario::Cancelled] {
+            let sentinel = format!("sk-test-SENTINEL-{}-{}", p.id(), uuid::Uuid::new_v4().simple());
+            LOG.lock().unwrap().clear();
+            let ev = one_run(p, scenario, &sentinel).await;
+            let label = format!("{} / {scenario:?}", p.id());
+
+            // The scenario happened, or the absence below proves nothing.
+            match scenario {
+                Scenario::Answered => assert_eq!(ev.outcome, Some(Outcome::Answered), "{label}"),
+                Scenario::KeyRefusedInTheRun => {
+                    assert_eq!(ev.outcome, Some(Outcome::Failed { code: "authentication_failed".into() }), "{label}")
+                }
+                Scenario::KeyRefusedWhenListing => assert_eq!(ev.start_error.as_deref(), Some("authentication_failed"), "{label}"),
+                Scenario::Cancelled => assert_eq!(ev.outcome, Some(Outcome::Cancelled), "{label}"),
+            }
+            // Positive control: the key really travelled, in the auth header of every request the provider saw.
+            assert!(ev.requests >= 1, "{label}: the provider saw nothing");
+            assert_eq!(ev.with_the_key, ev.requests, "{label}: a request went out without the key");
+            // And it is in none of the things a person or a log could read.
+            assert!(ev.texts.iter().any(|(n, _)| n.starts_with("file ")), "{label}: no file was captured");
+            let found: Vec<&str> = ev.texts.iter().filter(|(_, t)| t.contains(&sentinel)).map(|(n, _)| n.as_str()).collect();
+            assert!(found.is_empty(), "{label}: the sentinel reached {found:?}");
+            let logged = LOG.lock().unwrap().clone();
+            assert!(leaks(&sentinel, &logged).is_empty(), "{label}: the sentinel reached a log line: {logged:?}");
+            runs_seen += 1;
+        }
+    }
+    assert_eq!(runs_seen, 12);
 }
