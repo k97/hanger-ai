@@ -979,3 +979,21 @@ Sources were fetched 2026-11-29 from each engine's own docs. Summaries came thro
 - **N7. Claude Desktop and Claude.ai MCP servers read "Connectors".** Their own interfaces say connectors. Cost if wrong: the tab and Hanger's "MCP servers" elsewhere appear to be two kinds.
 - **N8. Engines with no distinct word found take Hanger's.** Trae (page titles only), Amp, Cline and Windsurf subagents. A kind the engine has no directory or file for is not shown at all. Cost if wrong: an engine's own word is missed until its docs are re-read.
 - **N9. Global's tabs drop the MCP servers zero exemption** ("only the kinds found anywhere on the machine", round 58). A machine with no MCP server shows no MCP servers tab. Cost if wrong: the actionable zero reading ("this engine has no tool surface") disappears from Global; it stays in a repository and on an engine's lens.
+
+## 0.9.1 Agent screen: readiness lines and the no-key instructions
+
+Added 2026-11-29 by the 0.9.1 Agent-UI controller (worktree `v091-agent`, branch `feat/0.9.1-agent-ui`), by explicit path. Decided under Karthik's standing order of 2026-11-28; each line got a `/humanizer` pass (all were already plain: no filler, no hedging, no flourish, so the pass changed nothing). Round 59 ruled that the agent stays API-key-only, with no subscription route, and that the no-key screen should say exactly what to do.
+
+| Where | String | Notes |
+|---|---|---|
+| Readiness pending | `Checking whether the agent can run.` | Was blank, with Ask disabled and nothing saying why. |
+| Store unreadable | `Hanger couldn't read its settings.` | Was "Pick an engine to run the agent." (a false claim about the person). With Check again. |
+| `claude --version` timed out | `Hanger couldn't check {engine}'s version.` | Was "too old" (a false claim). With Check again. |
+| `claude auth status` timed out | `Hanger couldn't check whether you're signed in to {engine}.` | Was the no-key line (a false claim). With Check again. |
+| No key | `The agent needs an ANTHROPIC_API_KEY, and Hanger can't see one in your login shell. Add this line to your shell profile:` | Replaces the signed line's second sentence, which moves below the code line. |
+| Subscription, no key | `You're signed in to {engine} with a subscription. The agent needs an API key. Add this line to your shell profile:` | The signed sentences plus the new lead-in. |
+| The line to add | `export ANTHROPIC_API_KEY=<your key>` | A literal placeholder, never a key. A copyable code line. |
+| Below the code line | `Hanger reads it from your login shell when a run starts and doesn't keep it.` | Karthik's own sentence, verbatim from round 59. It was the tail of the old no-key line. |
+| Copy button | `Copy`, then `Copied` after the click | Same word the other copy buttons use, if they have one; the implementer checks. |
+
+Costs if wrong: "settings" may read as the app's Settings screen when it means its store; the two "couldn't check" lines name an engine, so a second engine needs the engine word to stay a parameter.
