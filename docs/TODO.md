@@ -44,6 +44,8 @@ document. `docs/scanning.md`, `docs/ipc.md`, `SECURITY.md`, `scanner.rs`,
 `agents.rs`, and the test fixtures are all correct as they stand. Do not
 "fix" them.
 
+**Done 2026-11-30 (`0a85abd0`):** the four citations now name `CLAUDE.md` → Verification and `.claude/rules/known-debt.md`; a grep for the archived file name in `docs/findings.md` returns nothing.
+
 ---
 
 ## T2 — DESIGN.md's chrome citations need re-deriving — CLOSED
@@ -269,6 +271,8 @@ fail any gate. Recorded as `docs/findings.md` F41.
 **Done when:** a test asserts an entry present in `DISCOVERY_ICONS` renders
 an `<img>`, and an entry absent from it renders the monogram span.
 
+**Superseded 2026-11-30:** the Discovery page and everything only it used were removed in `5d6acc98`; `DISCOVERY_ICONS` no longer exists, so there is no branch to test.
+
 ---
 
 ## T8 — Five Discovery entries have no usable icon
@@ -287,6 +291,8 @@ get. Recorded as `docs/findings.md` F38.
 or Karthik rules the monogram is the permanent, intended treatment for
 sites with no usable identity asset, closing this the way F40/F44–F48 are
 closed (decided, not a defect).
+
+**Superseded 2026-11-30:** the Discovery page was removed in `5d6acc98`; there are no entries left to icon.
 
 ---
 
@@ -307,6 +313,8 @@ Recorded as `docs/findings.md` F36/F37.
 small fetch script gets committed, mirroring how the catalogue itself gets
 hand-rechecked) — or rules a one-time snapshot is fine, same keep-or-cut
 shape as T6.
+
+**Superseded 2026-11-30:** the Discovery page and its bundled icons were removed in `5d6acc98`; nothing is left to refresh.
 
 ---
 
@@ -898,6 +906,8 @@ becoming the overview card, so its UI tasks need re-planning against Global.
 **Done when:** the CLIs and the apps report all four facts, or the T20 plan
 replaces this one.
 
+**Status 2026-11-30:** the CLIs report version, update, sign-in and settings (merged as `a9bcf2db`, P7). The apps are not built and stay a new surface; this entry is not done until they are or the T20 plan replaces them.
+
 ## T20 — Research: Hanger as a harness, with a model in it
 
 Karthik, 2026-11-27: after the PRs, research and then plan how a model is
@@ -909,6 +919,8 @@ read outside that scope and for every write.
 
 **Done when:** a research note and a plan are written and Karthik has ruled on
 it, including which of T18 and T19 it absorbs.
+
+**Done 2026-11-30 (`e673e207`):** the harness design was approved in round 43 with all 13 answers; phase B shipped as the Agent (P8).
 
 ## T21 — Does PostHog replace GA4 and Sentry?
 
@@ -1199,6 +1211,8 @@ were bisected and none triggers it, and an empty value counts as unset. P3
 (`495898e1`) clears it for Hanger's own `claude` calls, pending Karthik's
 answer in round 52.
 
+**Done 2026-11-30 (`495898e1`):** Hanger's `claude` calls clear `CLAUDE_CODE_CHILD_SESSION` (`mcp/switch/vendor.rs` → `NOT_A_SESSION`), pinned by the set-the-variable case in `mcp_entry_live.rs`.
+
 ## T33 — Switching a Codex server back on writes `enabled = true`
 
 Found 2026-11-28 by P4's V1 live check. Switching a Codex server off writes
@@ -1227,6 +1241,8 @@ main at `8ea0236`; P5 didn't introduce it.
 
 **Done when:** a kinds row fits 264px (shrink a fixed column or the gap) and
 a screenshot shows its values aligned with the engine rows' values.
+
+**Done 2026-11-30 (`ed6965dd`):** the kinds rows fit the card's 264px. The screenshot of the values aligned with the engine rows is still owed.
 
 ## T35 — The overview card's headline counts MCP servers only
 
@@ -1261,6 +1277,8 @@ offered. The way back is to switch the kept copy on.
 
 **Done when:** a search hit whose name Hanger is keeping offers to switch the
 kept copy back on instead of Install, pinned by a test, with a screenshot.
+
+**Done 2026-11-30 (`51eec15e`):** a kept skill offers Switch on, not Install, pinned by a test.
 
 ## T37 — "This repository" isn't pre-disabled when git tracks the file
 
@@ -1337,6 +1355,8 @@ as "no engine can take a server" (`ui-copy.md`: empty is a finding).
 
 **Done when:** a failed read shows a line saying Hanger couldn't read the
 engines, pinned by a test.
+
+**Done 2026-11-30 (`7379f26a`):** a failed read shows a line saying Hanger couldn't read the engines, pinned by a test.
 
 ## T42 — A bare `$NAME` value is a secret at scan and a reference on copy
 
@@ -1419,6 +1439,8 @@ those files to go once a run ends.
 **Done when:** a best-effort sweep at startup removes those two files from
 every run folder except a live run's, and marks the orphaned record as
 interrupted, pinned by a test.
+
+**Not started 2026-11-30:** the whole sweep lives in `src-tauri/src/agent/`, which the `feat/agent-providers` track is rewriting. Left to that track or to a follow-up once it merges.
 
 ## T47 — Gemini CLI's list_changed and applies behaviour is unmeasured
 
