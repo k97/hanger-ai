@@ -81,6 +81,8 @@ export interface RemoveRequest {
   engineName: string;
   key: string;
   serverName: string;
+  /** A linked repository's path: the server is removed from that repository's own file. */
+  project?: string;
 }
 
 /** An add or a copy the form already sent. */
@@ -185,7 +187,7 @@ type LastSwitch =
       serverName: string;
       busyKey: string;
       removed: boolean;
-      /** Set for an add into a repository; its Undo sends it too. */
+      /** Set for an add or remove in a repository; its Undo sends it too. */
       project?: string;
     }
   | {
@@ -340,9 +342,20 @@ export function useMcpSwitch({
       if (!hold(busyKey)) return null;
       const names = { engine: a.engineName, server: a.serverName };
       try {
-        const reply = await invoke<SwitchReply>("remove_mcp_server", { engineId: a.engineId, key: a.key });
+        const reply = await invoke<SwitchReply>("remove_mcp_server", {
+          engineId: a.engineId,
+          key: a.key,
+          ...(a.project !== undefined && { project: a.project }),
+        });
         groupRef.current = null;
-        lastRef.current = { kind: "entry", engineName: a.engineName, serverName: a.serverName, busyKey, removed: true };
+        lastRef.current = {
+          kind: "entry",
+          engineName: a.engineName,
+          serverName: a.serverName,
+          busyKey,
+          removed: true,
+          project: a.project,
+        };
         show({
           kind: "done",
           line: entryLine("removed", names),

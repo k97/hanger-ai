@@ -924,7 +924,12 @@ here" with "Turn on here", or the state word with the read-only reason as its
 tooltip and `aria-description`. The action is a text button in `text-small
 font-medium text-ink-1`, underlined on hover, so the row keeps its height. A
 repository row gets the same action when a switchable item has its
-registration key. The group hides under a link-state filter, off the MCP
+registration key. A server the repository's own file declares, for an engine
+with a `Project` row (`can_add_servers_in_project`) and no read-only reason,
+also gets a ⋮ menu with **Remove**: the machine rows' confirm line under the row,
+then `remove_mcp_server` with the repository as `project`, and an Undo that
+sends it too (`RepoPaneRemoveServer.test.tsx`). Not yet seen in the running app: the menu's fit
+beside the state button and the confirm line's width under a row. The group hides under a link-state filter, off the MCP
 servers and All tabs, until the contexts arrive, and when they hold no
 machine-wide server. Otherwise it draws even when the repository lists nothing
 of its own: below the empty or pending plane, which stays true of the

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import {
@@ -11,6 +11,7 @@ import {
   RotateCcwIcon,
   InformationCircleIcon,
   PlusIcon,
+  EllipsisVerticalIcon,
 } from "./icons";
 import { open } from "@tauri-apps/plugin-dialog";
 import CategoryFilterCards, { CategoryType } from "./CategoryFilterCards";
@@ -33,6 +34,8 @@ import { DOCKED_LANE_CLEARANCE, laneBoxClass, shouldDockOverview } from "../util
 import ReviewPillActions from "./ReviewPillActions";
 import type { FindingLine } from "./FindingPopover";
 import { miniBtnClass } from "./miniButton";
+import OverflowMenu, { menuActionClass } from "./OverflowMenu";
+import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { ScanStatusIndicator } from "./ScanStatusIndicator";
 import EmptyState from "./EmptyState";
 import { categoryNoun } from "../utils/prose";
@@ -50,6 +53,7 @@ import {
   TURN_OFF_HERE,
   TURN_ON_HERE,
   readOnlyLine,
+  removeConfirmLine,
   stateLabel,
   turnOffHereTooltip,
   turnOnHereTooltip,
@@ -169,6 +173,8 @@ export default function RepoPane({
     scannedAt?.getTime()
   );
   const hereSwitch = useMcpSwitch({ onChanged: onRefresh });
+  // The row whose Remove waits for an answer, as `busyKeyOf(engine, key)`.
+  const [removing, setRemoving] = useState<string | null>(null);
   const addServerButton = onAddServer && (
     <button type="button" className={miniBtnClass} onClick={() => onAddServer(repoPath)}>
       <PlusIcon size={12} aria-hidden="true" />
@@ -669,9 +675,83 @@ export default function RepoPane({
   /** A repository row's action: where a switchable item has its key (a
    *  server declared in the repository that its engine switches here),
    *  else none. */
+  const switchableTarget = (item: AssetItem) =>
+    item.id ? projectTargets.find((x) => x.item.key === item.id && x.item.read_only === null) : undefined;
   const repoRowAction = (item: AssetItem) => {
-    const t = item.id ? projectTargets.find((x) => x.item.key === item.id && x.item.read_only === null) : undefined;
-    return t ? hereAction(t.ctx, t.item) : undefined;
+    const t = switchableTarget(item);
+    if (!t) return undefined;
+    // Remove only where the repository's own file holds the server and the
+    // engine has a `Project` row to write it with. A tracked file or an
+    // untrusted folder has a read-only item, so it is not found here.
+    const removable = t.ctx.can_add_servers_in_project && t.item.tier === "project";
+    return (
+      <>
+        {hereAction(t.ctx, t.item)}
+        {removable && (
+          <OverflowMenu
+            trigger={(triggerProps) => (
+              <button
+                type="button"
+                aria-label={`More actions, ${t.ctx.engine_name}, ${t.item.name}`}
+                className="shrink-0 p-0.5 rounded-pill grid place-items-center text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover cursor-pointer"
+                {...triggerProps}
+                // The row opens the inspector; a menu is not a choice of subject.
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerProps.onClick?.(e);
+                }}
+              >
+                <EllipsisVerticalIcon size={14} aria-hidden="true" />
+              </button>
+            )}
+            ariaLabel={`Actions for ${t.item.name}, ${t.ctx.engine_name}`}
+            align="right"
+            className="min-w-[184px] p-1"
+          >
+            {() => (
+              <DropdownMenuItem onClick={() => setRemoving(busyKeyOf(t.ctx.engine_id, t.item.key))} className={menuActionClass}>
+                <span>Remove</span>
+              </DropdownMenuItem>
+            )}
+          </OverflowMenu>
+        )}
+      </>
+    );
+  };
+
+  /** The inline confirm under a row whose Remove was picked: the machine
+   *  rows' line and buttons, sent with this repository. */
+  const removeConfirm = (item: AssetItem) => {
+    const t = switchableTarget(item);
+    if (!t || removing !== busyKeyOf(t.ctx.engine_id, t.item.key)) return null;
+    return (
+      <div className="flex flex-col gap-1.5 px-3 py-1.5" data-testid="remove-confirm">
+        <span className={captionClass}>{removeConfirmLine({ server: t.item.name, engine: t.ctx.engine_name })}</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={miniBtnClass}
+            onClick={() => {
+              setRemoving(null);
+              void hereSwitch
+                .removeServer({
+                  engineId: t.ctx.engine_id,
+                  engineName: t.ctx.engine_name,
+                  key: t.item.key,
+                  serverName: t.item.name,
+                  project: repoPath,
+                })
+                .then(recordProjectContext);
+            }}
+          >
+            Remove
+          </button>
+          <button type="button" className={miniBtnClass} onClick={() => setRemoving(null)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
   };
 
   // The Global MCP servers group's head and rows: in the list, or under the
@@ -701,20 +781,22 @@ export default function RepoPane({
   const listRow = (item: AssetItem, kind: ListRowKind, key: string, onSelect: () => void) => {
     const figure = repoRowFigure(item);
     return (
-      <ListRow
-        key={key}
-        kind={kind}
-        name={item.name}
-        chip={item.transport ? transportChipLabel(item.transport) : undefined}
-        detail={repoRowDetail(item)}
-        figure={figure.text}
-        figureTone={figure.tone}
-        action={kind === "server" ? repoRowAction(item) : undefined}
-        reach={null}
-        muted={item.parseStatus === "failed"}
-        selected={Boolean(rowIsSelected(item))}
-        onSelect={onSelect}
-      />
+      <Fragment key={key}>
+        <ListRow
+          kind={kind}
+          name={item.name}
+          chip={item.transport ? transportChipLabel(item.transport) : undefined}
+          detail={repoRowDetail(item)}
+          figure={figure.text}
+          figureTone={figure.tone}
+          action={kind === "server" ? repoRowAction(item) : undefined}
+          reach={null}
+          muted={item.parseStatus === "failed"}
+          selected={Boolean(rowIsSelected(item))}
+          onSelect={onSelect}
+        />
+        {kind === "server" && removeConfirm(item)}
+      </Fragment>
     );
   };
 
