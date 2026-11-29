@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { captionClass } from "./typeRoles";
+import { captionClass, rowValueClass } from "./typeRoles";
 
 /**
  * One setting: its label and an optional description on the left, the
@@ -22,7 +22,7 @@ export default function SettingsRow({
   children: ReactNode;
   below?: ReactNode;
 }) {
-  const labelClass = "text-base-app text-ink-1 leading-body";
+  const labelClass = rowValueClass;
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

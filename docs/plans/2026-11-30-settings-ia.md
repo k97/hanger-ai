@@ -159,7 +159,7 @@ A section list on the left, a content column on the right.
   note under the card in `captionClass`.
 - **Row** (`SettingsRow`). Label (body type, `text-ink-1`) with an optional
   description under it (`captionClass`), control right-aligned, vertically
-  centred on the first line. A native field (the consent checkboxes) takes the
+  centred against the label block. A native field (the consent checkboxes) takes the
   label through `htmlFor`; a group of pills keeps the `aria-label` it has
   today. Rows stack: a long control (the editor chips) wraps under the
   label at narrow widths rather than clipping. A row can carry extra

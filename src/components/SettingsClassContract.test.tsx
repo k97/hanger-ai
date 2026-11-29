@@ -63,6 +63,17 @@ describe("settings primitives: class contract (no layout is measured here)", () 
     );
   });
 
+  it("the row wraps its control under the label when narrow, and the below slot is full width", () => {
+    render(
+      <SettingsRow label="Label" below={<span>confirm</span>}>
+        <button>c</button>
+      </SettingsRow>,
+    );
+    const line = screen.getByRole("button").closest("[data-slot='settings-row-control']")!.parentElement!;
+    expect(line.className).toContain("flex-wrap");
+    expect(screen.getByText("confirm").closest("[data-slot='settings-row-below']")!.className).toContain("w-full");
+  });
+
   function renderNav() {
     render(
       <Tabs orientation="vertical" value="general">
@@ -89,6 +100,8 @@ describe("settings primitives: class contract (no layout is measured here)", () 
     // The default tab's own active/hover ink must not survive the override.
     expect(tab.className).not.toContain("data-active:text-ink-1");
     expect(tab.className).not.toContain("hover:text-ink-1");
+    // The one global focus ring is unlayered; a utility opt-out would be inert there (invariants.md).
+    expect(tab.className).not.toContain("outline-none");
   });
 
   it("the list variant is a bare column: no pill track, no border, no fill", () => {

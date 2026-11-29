@@ -82,7 +82,7 @@ describe("SettingsNav roles and names", () => {
   });
 });
 
-describe("SettingsNav keyboard (Base UI's tabs, driven under happy-dom)", async () => {
+describe("SettingsNav keyboard (Base UI's tabs, driven under happy-dom)", () => {
   it("makes only the selected tab a tab stop", async () => {
     render(<Harness initial="ai-keys" />);
     expect(tabs().map((t) => t.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
