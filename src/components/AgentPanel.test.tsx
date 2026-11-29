@@ -544,8 +544,8 @@ describe("the no-key instructions (0.9.1)", () => {
     expect(screen.getByText(copy.KEY_EXPORT_LINE)).toBeTruthy();
     expect(screen.getByText(copy.NO_KEY_NOTE)).toBeTruthy();
     expect(screen.getByRole("button", { name: copy.CHECK_AGAIN })).toBeTruthy();
-    // The one place a key could come from is the person's own shell: nothing here looks like one.
-    expect(document.body.textContent).not.toContain("sk-ant");
+    // Nothing on the screen accepts a key: the question box is the only field, and the line is the placeholder.
+    expect(screen.getAllByRole("textbox").map((t) => t.getAttribute("placeholder"))).toEqual([copy.AGENT_QUESTION_PLACEHOLDER]);
   });
 
   it("Copy writes exactly the export line to the clipboard, then reads Copied", async () => {

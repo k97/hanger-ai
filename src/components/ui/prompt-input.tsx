@@ -50,7 +50,7 @@ export const PromptInput = ({ className, onSubmit, children, ...props }: PromptI
     <div
       role="group"
       data-slot="input-group"
-      className="flex w-full min-w-0 flex-col overflow-hidden rounded-control border border-line-2 bg-page"
+      className="flex w-full min-w-0 flex-col rounded-control border border-line-2 bg-page p-1"
     >
       {children}
     </div>
@@ -69,7 +69,7 @@ export const PromptInputTextarea = ({ className, ...props }: PromptInputTextarea
   <textarea
     data-slot="input-group-control"
     className={cn(
-      "w-full flex-1 resize-none border-0 bg-page px-2.5 py-1.5 font-sans text-base-app text-ink-1 placeholder:text-ink-3",
+      "w-full flex-1 resize-none rounded-inner border-0 bg-page px-2.5 py-1.5 font-sans text-base-app text-ink-1 placeholder:text-ink-3",
       className,
     )}
     {...props}

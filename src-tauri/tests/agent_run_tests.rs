@@ -779,7 +779,10 @@ esac"#
 async fn a_version_that_times_out_is_not_too_old() {
     let b = bench(Opts::default());
     slow_claude(&b, "--version");
+    let t = std::time::Instant::now();
     let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    // It waited out the timeout rather than failing at once.
+    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
     assert!(r.installed);
     assert_eq!(r.version, Some(VersionCheck::Unknown));
     // The other probes still answered.
@@ -793,7 +796,9 @@ async fn a_version_that_times_out_is_not_too_old() {
 async fn a_sign_in_check_that_times_out_is_not_no_key() {
     let b = bench(Opts { shell_key: None, ..Opts::default() });
     slow_claude(&b, "auth");
+    let t = std::time::Instant::now();
     let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
     assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
     // `key` is not asserted: `a_stale_key_in_hangers_own_environment...` sets the process's own key for a while,
     // and this test runs long enough to overlap it.
