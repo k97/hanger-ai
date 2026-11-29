@@ -3084,6 +3084,7 @@ export default function App() {
           else if (g.kind === "done" && g.receiptId) void ghSkills.undo(g.receiptId);
         }}
         onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
+        waitingCount={waitingCount}
         waiting={
           <>
             {/* The band lists what the pill counts; stacked over it the pill sat across the pane's own text. */}
