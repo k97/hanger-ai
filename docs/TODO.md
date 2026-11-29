@@ -1198,6 +1198,14 @@ reviewed.
 estimate, an engine with no skills figure keeps its MCP-only headline, and a
 screenshot shows both.
 
+**Done 2026-11-30 (`0dfbc5c7`, `b97f61b6`):** the backend adds Claude Code's
+skills estimate to the context (`with_skills`, summed in
+`skill_budget::fold_skills`), the headline and the engine rows read it, and a
+tooltip says the figure includes an estimate (and an upper bound when
+`at_most`). The MCP servers row stays MCP alone. Still owed: a screenshot of
+Claude Code (headline with skills, tooltip) and of an MCP-only engine, and a
+check that the visible text needs no "at most" wording beyond the tooltip.
+
 ## T36 — A skill Hanger is keeping offers Install, which is then refused
 
 Found 2026-11-28 by P5's screenshot retakes (`k-9-03a-reinstall-refused.png`).
@@ -1383,3 +1391,10 @@ say what isn't measured: the token cost, not the assets.
 
 **Done when:** the card's wording separates "no token figure for this engine"
 from a missing count, signed through the naming round, with a screenshot.
+
+**Done 2026-11-30 (`65546748`):** Skills (once `get_skill_budgets` has answered
+without an entry for the engine), Rules and Subagents read "No token figure"
+with a tooltip ("Codex's skills are counted. Their token cost is not
+measured."); MCP servers, a pending Skills row and a failed Claude Code
+estimate keep "Not measured". Still owed: a screenshot with Codex picked (check
+that 15 characters fit the 88px cell), and signing through the naming round.
