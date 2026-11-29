@@ -2669,7 +2669,13 @@ per state) and the default export wires it to `useAgentRun(subject)` and
 picking sets `agent_engine`, then readiness is asked again); the readiness line
 (`captionClass`: "Checking whether the agent can run." until the first ask
 answers (pending is not blank, and Ask waits); then not installed, needs an
-update, no key, no key with a subscription sign-in, ready or busy. Three things
+update, no key, no key with a subscription sign-in, ready or busy. Both no-key
+lines end "Add this line to your shell profile:" and are followed by the export
+line (`KEY_EXPORT_LINE`, a literal `<your key>` placeholder: Hanger neither reads
+nor accepts a key here) in a mono `bg-plane` block with **Copy** (the outlined
+mini; it reads "Copied" for a moment after the clipboard accepts it), then a
+caption saying Hanger reads the key from the login shell at the start of a run
+and keeps nothing, then **Check again**. Three things
 Hanger could not check each draw their own line and **Check again**, never
 "too old" or "no key": the engine's version (a timeout or an unreadable
 answer), the sign-in status (read only when there is no key), and the settings

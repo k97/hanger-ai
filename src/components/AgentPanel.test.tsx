@@ -526,6 +526,68 @@ describe("what readiness could not tell (0.9.1)", () => {
   });
 });
 
+describe("the no-key instructions (0.9.1)", () => {
+  const writeText = vi.fn();
+  const noKey = (subscription: "yes" | "no") => ({ ...READY, key: "none", subscription });
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  });
+
+  it.each([
+    ["no key", noKey("no"), copy.NO_KEY_LINE],
+    ["subscription, no key", noKey("yes"), copy.subscriptionLine("Claude Code")],
+  ])("%s: the line, the export line verbatim, the note and Check again", async (_n, readiness, line) => {
+    backend(readiness);
+    await mount();
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.getByText(copy.KEY_EXPORT_LINE)).toBeTruthy();
+    expect(screen.getByText(copy.NO_KEY_NOTE)).toBeTruthy();
+    expect(screen.getByRole("button", { name: copy.CHECK_AGAIN })).toBeTruthy();
+    // The one place a key could come from is the person's own shell: nothing here looks like one.
+    expect(document.body.textContent).not.toContain("sk-ant");
+  });
+
+  it("Copy writes exactly the export line to the clipboard, then reads Copied", async () => {
+    backend(noKey("no"));
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: copy.COPY_LABEL }));
+    await flush();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(copy.KEY_EXPORT_LINE);
+    expect(screen.getByRole("button", { name: copy.COPIED_LABEL })).toBeTruthy();
+  });
+
+  it("a refused clipboard leaves the label alone and throws nothing", async () => {
+    writeText.mockRejectedValue(new Error("denied"));
+    backend(noKey("no"));
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: copy.COPY_LABEL }));
+    await flush();
+    expect(screen.getByRole("button", { name: copy.COPY_LABEL })).toBeTruthy();
+  });
+
+  it("Check again asks readiness once more", async () => {
+    backend(noKey("no"));
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: copy.CHECK_AGAIN }));
+    await flush();
+    expect(invoke.mock.calls.filter(([c]) => c === "get_agent_readiness")).toHaveLength(2);
+  });
+
+  it.each([
+    ["ready", READY],
+    ["version could not be read", { ...READY, key: "none", version: { kind: "unknown" } }],
+    ["sign-in could not be read", { ...READY, key: "none", subscription: "unknown" }],
+    ["too old", { ...READY, key: "none", version: { kind: "known", version: "2.0.1", ok: false } }],
+  ])("%s: no export line", async (_n, readiness) => {
+    backend(readiness);
+    await mount();
+    expect(screen.queryByText(copy.KEY_EXPORT_LINE)).toBeNull();
+    expect(screen.queryByText(copy.NO_KEY_NOTE)).toBeNull();
+  });
+});
+
 describe("guards", () => {
   const src = fs.readFileSync(path.resolve(__dirname, "AgentPanel.tsx"), "utf8");
   it("computes no figure from .length and opens no blocking dialog", () => {

@@ -64,7 +64,7 @@ export interface AgentPanelViewProps extends AgentPanelHost {
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
 /** The line, whether Ask may run and whether a check could not be made (Check again), from one walk, so they cannot disagree. */
-function readinessState(r: AgentReadiness): { line: string; ready: boolean; again: boolean } {
+function readinessState(r: AgentReadiness): { line: string; ready: boolean; again: boolean; keyExport?: true } {
   const no = (line: string, again = false) => ({ line, ready: false, again });
   if (r.engine_id === null) return no(copy.AGENT_PICKER_EMPTY);
   const engine = copy.engineName(r.engine_id);
@@ -73,7 +73,8 @@ function readinessState(r: AgentReadiness): { line: string; ready: boolean; agai
   if (!r.version.ok) return no(copy.needsUpdateLine(engine, r.version.version));
   if (r.key === "none") {
     if (r.subscription === "unknown") return no(copy.subscriptionUnknownLine(engine), true);
-    return no(r.subscription === "yes" ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE);
+    // Both no-key lines end in "Add this line", so the export line follows; Check again is for after they have.
+    return { ...no(r.subscription === "yes" ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE, true), keyExport: true };
   }
   return r.busy ? no(copy.AGENT_BUSY_LINE) : { line: copy.readyLine(engine), ready: true, again: false };
 }
@@ -128,6 +129,33 @@ function outcomeLine(o: Outcome, turns: number | null, cost: number | null, engi
   }
 }
 
+/** The line a person adds to their shell profile, with Copy. It is a placeholder: nothing here reads, takes or shows a key. */
+function KeyExport() {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-start gap-2">
+        <code className="min-w-0 flex-1 select-all break-all rounded-inner bg-plane px-2 py-1.5 font-mono text-small text-ink-1 leading-code">
+          {copy.KEY_EXPORT_LINE}
+        </code>
+        <button
+          type="button"
+          className={`${miniBtnClass} shrink-0`}
+          onClick={() => navigator.clipboard?.writeText(copy.KEY_EXPORT_LINE).then(() => setCopied(true), () => {})}
+        >
+          {copied ? copy.COPIED_LABEL : copy.COPY_LABEL}
+        </button>
+      </div>
+      <p className={captionClass}>{copy.NO_KEY_NOTE}</p>
+    </div>
+  );
+}
+
 function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; host: AgentPanelHost }) {
   if (block.kind === "asset") {
     const a = host.resolveAsset(block.asset_id);
@@ -163,6 +191,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   // Pending is not a finding: until the first ask answers, the line says it is out.
   const line = readinessFailed ? failedLine : (state?.line ?? (readiness === null ? copy.READINESS_PENDING_LINE : null));
   const checkAgain = readinessFailed || state?.again === true;
+  const keyExport = !readinessFailed && state?.keyExport === true;
   const ready = !readinessFailed && state !== null && state.ready && props.askSpent !== true;
   const errLine = startError ? startErrorLine(startError) : null;
   const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
@@ -242,6 +271,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           </p>
         )}
       </div>
+      {keyExport && <KeyExport />}
       {checkAgain && (
         <div className={miniSetClass}>
           <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
