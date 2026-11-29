@@ -452,8 +452,9 @@ async fn start_refuses_what_it_cannot_run_and_leaves_no_folder() {
 }
 
 #[tokio::test]
-async fn the_provider_is_the_stored_pick_else_the_first_with_a_key() {
+async fn a_pick_without_a_key_falls_back_to_the_first_provider_with_one() {
     // OpenAI is picked but only Anthropic has a key, so Anthropic runs. The model is the list's default, now stored.
+    // That the pick itself is honoured is proved with all three keyed, in ai_key_leak_tests.rs.
     let b = bench(Opts::default()).await;
     PreferencesStore::new(&b.cfg.places.db_path).unwrap().set_preference("agent_provider", "openai").unwrap();
     let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();

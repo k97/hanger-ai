@@ -591,10 +591,14 @@ async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
     let places = server_places_at(&home, Path::new("/"));
     let prefs = PreferencesStore::new(&places.db_path).unwrap();
     prefs.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
-    // The key is only ever in this one provider's slot, and the person's pick is that provider.
+    // The person's pick is this provider.
     prefs.set_preference("agent_provider", p.id()).unwrap();
     let keys = Arc::new(MemoryStore::default());
     keys.set(p, sentinel).unwrap();
+    // The other providers have keys too, so a run that ignored the pick would send a decoy to the mock and be refused.
+    for q in Provider::ALL.into_iter().filter(|q| *q != p) {
+        keys.set(q, &format!("decoy-key-{}", q.id())).unwrap();
+    }
     let server = base.join("hanger-mcp");
     fake_server(&server, &log);
     let shell = base.join("shell");

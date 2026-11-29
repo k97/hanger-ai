@@ -486,6 +486,25 @@ async fn an_unknown_tool_calls_nothing(p: Provider) {
     mock.assert_key_only_in_the_header(p);
 }
 
+async fn two_calls_in_one_reply_are_both_run(p: Provider) {
+    let two = calls(p, &[("call_a", "list_engines", json!({})), ("call_b", "list_engines", json!({}))], 40);
+    let mock = Mock::start(p, vec![two, submit(p, 10)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }, AgentEvent::ToolCalled { tool: "list_engines".into() }]);
+    assert_eq!(calls_logged(&log), 2);
+    // Both results ride in the next request: each id appears for its call and for its result.
+    let second = mock.body(1).to_string();
+    for id in ["call_a", "call_b"] {
+        assert!(second.matches(id).count() >= 2, "{id}: {second}");
+    }
+    mock.assert_key_only_in_the_header(p);
+}
+
 async fn text_twice_is_no_answer(p: Provider) {
     let mock = Mock::start(p, vec![text(p, "Codex is set up.", 10), text(p, "Really, it is.", 10)]).await;
     let fx = fixture();
@@ -572,6 +591,7 @@ every_provider!(
     a_run_that_outlives_the_wall_clock,
     a_cancel_mid_request,
     an_unknown_tool_calls_nothing,
+    two_calls_in_one_reply_are_both_run,
     text_twice_is_no_answer,
     a_nudge_can_still_get_an_answer,
     the_turn_cap,
