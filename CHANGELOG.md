@@ -13,6 +13,48 @@ internal-refactor commits are omitted.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
+- **Proposals, approved in Hanger's window** ([f0dd1e3](https://github.com/k97/hanger-ai/commit/f0dd1e3), [139f9b5](https://github.com/k97/hanger-ai/commit/139f9b5), [a57082c](https://github.com/k97/hanger-ai/commit/a57082c)).
+  The MCP server's `propose_*` tools file a proposal under Hanger's data
+  folder and change nothing else. The window shows each one in Hanger's words;
+  an approved change goes through the existing switch code, with a receipt and
+  an Undo.
+- **Per-repository overrides** ([a13c05c](https://github.com/k97/hanger-ai/commit/a13c05c), [0258b93](https://github.com/k97/hanger-ai/commit/0258b93), [df88610](https://github.com/k97/hanger-ai/commit/df88610), [6354a4a](https://github.com/k97/hanger-ai/commit/6354a4a)).
+  A machine-wide server can be switched off in one repository for Claude Code,
+  Codex and Gemini CLI. Every other engine says why it can't.
+- **Add, remove and copy MCP servers, and the MCP Registry** ([eb1c45c](https://github.com/k97/hanger-ai/commit/eb1c45c), [3e13801](https://github.com/k97/hanger-ai/commit/3e13801), [e2a0bf9](https://github.com/k97/hanger-ai/commit/e2a0bf9), [a0dc175](https://github.com/k97/hanger-ai/commit/a0dc175)),
+  for Claude Code, Codex, Gemini CLI and Antigravity CLI, by hand, from the
+  Registry at a pinned version, or copied from another engine. Needs review
+  gains a plaintext-secret and an unpinned-package finding.
+- **Recent changes and presets** ([2f06b17](https://github.com/k97/hanger-ai/commit/2f06b17), [9038ea1](https://github.com/k97/hanger-ai/commit/9038ea1), [051d84f](https://github.com/k97/hanger-ai/commit/051d84f), [d5242ca](https://github.com/k97/hanger-ai/commit/d5242ca)).
+  Every write Hanger makes, newest first, with Undo and a confirmed Restore, on
+  the rail below Needs review. A preset saves the machine's server states by
+  name and loads them back with one Undo.
+- **`gh skill` and the skill budget** ([59be438](https://github.com/k97/hanger-ai/commit/59be438), [9bfdcc1](https://github.com/k97/hanger-ai/commit/9bfdcc1)).
+  Find, preview, install and update skills from GitHub into the global store;
+  Undo after an install switches the skill off. The card's Skills figure
+  estimates Claude Code's skill listing, capped the way Claude Code caps it.
+- **Claude plugins and marketplaces** ([db52156](https://github.com/k97/hanger-ai/commit/db52156), [1571048](https://github.com/k97/hanger-ai/commit/1571048)),
+  through `claude plugin`, on a Plugins screen of their own. Hooks and the
+  plugin cache are read-only.
+- **Engine status for five CLIs** ([689b51e](https://github.com/k97/hanger-ai/commit/689b51e), [f3ed217](https://github.com/k97/hanger-ai/commit/f3ed217), [552b3f9](https://github.com/k97/hanger-ai/commit/552b3f9)).
+  Version, update and the command to install it, sign-in and settings file on
+  the overview card. The update check asks npm once a day and has an off
+  switch. A signed-out CLI and an unopenable settings file are findings.
+- **The applies line** ([2945fec](https://github.com/k97/hanger-ai/commit/2945fec), [08c7ca9](https://github.com/k97/hanger-ai/commit/08c7ca9)).
+  The card says when a switch takes effect, as observed: next session for
+  Claude Code and Codex, next turn for Antigravity CLI.
+- **The Agent** ([c9a8e6f](https://github.com/k97/hanger-ai/commit/c9a8e6f), [63de582](https://github.com/k97/hanger-ai/commit/63de582), [0d657a8](https://github.com/k97/hanger-ai/commit/0d657a8)).
+  An Agent tab in the inspector and an Agent screen on the rail. One headless
+  `claude --bare` run per question, with Hanger's MCP server as its only tool
+  and the user's own `ANTHROPIC_API_KEY`, read from the login shell and never
+  stored. No subscription route. Capped at $0.50, 12 turns and 10 minutes.
+- **Discovery removed** ([5d6acc9](https://github.com/k97/hanger-ai/commit/5d6acc9)), with its data and favourites. A saved
+  Discovery selection opens Global.
+
+Curated notes: `docs/release-notes/0.9.0.md`.
+
 ## [0.8.0] - 2026-11-27
 
 - **Hanger's own MCP server, read-only** ([717a61e](https://github.com/k97/hanger-ai/commit/717a61e), [6875c5d](https://github.com/k97/hanger-ai/commit/6875c5d)).
