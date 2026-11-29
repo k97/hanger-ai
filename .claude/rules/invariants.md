@@ -115,8 +115,10 @@ is the guard: it scans the definition of every `Serialize` type for a
 key-bearing field name (strict under `src/agent/`, a weaker word set across
 `src/`, `json!` literals included) and sends a sentinel key through
 `agent::key::save_key` into a `MemoryStore`, asserting it appears in no reply,
-error string or log line. The scan reads field names as text and cannot see one
-built at run time. `KeychainStore` is built only in `agent/keystore.rs` and
+error string or log line. The scan reads field names as text, so it cannot see
+a name built at run time, a type serialised through `cfg_attr(.., derive(Serialize))`
+or a hand-written `Serialize` impl, or a key held under an innocent field name.
+Those are known limits, not covered cases. `KeychainStore` is built only in `agent/keystore.rs` and
 `lib.rs`, so no test touches the real Keychain (`agent_keystore_tests.rs`).
 
 **Write transactions on `asset_search` open `BEGIN IMMEDIATE`, and the
