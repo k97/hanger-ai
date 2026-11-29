@@ -213,4 +213,6 @@ export interface AddTarget {
   can_add: boolean;
   /** A `Project` row lets an add go into a repository's own file. */
   can_add_in_project: boolean;
+  /** Asked only with a repository: git tracks this engine's file there, or Hanger can't confirm it is safe to write. */
+  repo_file_tracked: boolean;
 }

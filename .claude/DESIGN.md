@@ -1699,9 +1699,12 @@ today's behaviour, no `project` sent) and "This repository". With the second,
 row in `ENTRY_WRITES`, whatever the repository holds), so refusal follows each
 engine's Project row (Claude Code has none), and submit sends `project`. A `read_only`
 refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save
-in. Gap against the naming line: the option is not switched off beforehand
-for a tracked file (no per-engine flag exists); only the refusal says so. Not yet seen in the running app: the 384px
-fit, the sheet corner and the refused engines' ink. The Design system page
+in. With a repository, App reads `get_mcp_add_targets` with its path, and an
+engine whose file git tracks there (`repo_file_tracked`) is refused with that
+same line beside it. When every engine Hanger can write in the repository is
+tracked, "This repository" is itself disabled and carries the line as its
+tooltip and `aria-description`. Not yet seen in the running app: the 384px
+fit, the sheet corner, the refused engines' ink and that tooltip. The Design system page
 shows it as the `AddServerPane` specimen.
 
 **A kept server's view** (`Flyout.tsx`, `KeptServerDetail`, local to the
