@@ -4142,6 +4142,72 @@ async fn switching_codex_off_and_on_gives_back_the_original_bytes() {
     assert_eq!(fs::read_to_string(&file).unwrap(), edited.replacen("enabled = false\n", "enabled = true\n", 1));
 }
 
+/// T33: the on switch gives back the off's bytes only for the server that
+/// off switched. An `on` for a different server in the same file, with the file
+/// still as that off left it, must neither read the other server's receipt nor
+/// put its text back: beta stays off.
+#[tokio::test]
+async fn an_on_for_another_server_does_not_restore_the_last_offs_bytes() {
+    let machine = machine(&[(".codex/config.toml", CODEX)]);
+    let file = machine.home().join(".codex/config.toml");
+    let places = machine.places();
+
+    ops_set(&places, &no_cli(), "codex", &key_in(&file, "beta"), false).await.expect("beta is off");
+    let after_off = fs::read_to_string(&file).unwrap();
+    assert_ne!(after_off, CODEX, "beta is off");
+    let backups = backups_in(&machine.backups());
+
+    // alpha carries `enabled = true`, so this on has nothing to write.
+    let reply = ops_set(&places, &no_cli(), "codex", &key_in(&file, "alpha"), true).await.expect("alpha is already on");
+    assert_eq!((reply.receipt_id.as_deref(), reply.undoable), (None, false));
+    assert_eq!(fs::read_to_string(&file).unwrap(), after_off, "beta stays off, byte for byte");
+    assert_eq!(verdict(item(&reply.context, "beta")), (ItemState::Off, None));
+    assert_eq!(backups_in(&machine.backups()), backups, "nothing was written, so nothing was backed up");
+}
+
+/// `replaced_if_untouched` answers for one file: the same words and the same
+/// bytes in another file are not that write's.
+#[test]
+fn replaced_if_untouched_is_for_the_file_the_write_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let backups = dir.path().join("backups");
+    let (one, two) = (dir.path().join("one.json"), dir.path().join("two.json"));
+    let (before, after) = ("{\"a\":1}", "{\"a\":2}");
+    fs::write(&one, before).unwrap();
+    apply::safe_replace(&one, Some(before), after, Format::StrictJson, &backups, "w").expect("write one");
+
+    assert_eq!(apply::replaced_if_untouched(&one, after, "w", &backups).as_deref(), Some(before));
+    assert_eq!(apply::replaced_if_untouched(&one, after, "another write", &backups), None, "another write's words");
+    // A second file that holds the very bytes the write left is not what the write replaced.
+    fs::write(&two, after).unwrap();
+    assert_eq!(apply::replaced_if_untouched(&two, after, "w", &backups), None, "another file with the same bytes");
+}
+
+/// T33 on the other flag shape: Antigravity's `disabled` key. An entry with no
+/// key goes off and on with the bytes it started with, and so does one that
+/// said `"disabled": false`.
+#[tokio::test]
+async fn antigravity_off_then_on_gives_back_the_original_bytes() {
+    for body in [
+        r#"{"mcpServers":{"cua":{"command":"/usr/bin/true"}}}"#,
+        r#"{"mcpServers":{"cua":{"command":"/usr/bin/true","disabled":false}}}"#,
+    ] {
+        let machine = machine(&[(".gemini/config/mcp_config.json", body)]);
+        let places = machine.places();
+        let config = machine.home().join(".gemini/config/mcp_config.json");
+
+        ops_set(&places, &no_cli(), "antigravity", &key_in(&config, "cua"), false).await.expect("antigravity off");
+        let after_off = fs::read_to_string(&config).unwrap();
+        assert_eq!(edit::read_flag(&after_off, Dialect::McpServers, SwitchKind::DisabledKey, "cua"), Ok(Some(false)), "{after_off}");
+        let on = ops_set(&places, &no_cli(), "antigravity", &key_in(&config, "cua"), true).await.expect("antigravity on");
+        assert_eq!(fs::read_to_string(&config).unwrap(), body, "off then on is byte-identical");
+        assert_eq!(verdict(item(&on.context, "cua")), (ItemState::On, None));
+        // The Undo of the on puts the off back.
+        ops_undo(&places, &no_cli(), "antigravity", &receipt_of(&on)).await.expect("the on is undone");
+        assert_eq!(fs::read_to_string(&config).unwrap(), after_off);
+    }
+}
+
 #[tokio::test]
 async fn switching_to_the_state_a_server_already_has_writes_nothing() {
     let machine = machine(&[(".codex/config.toml", CTX_CODEX), (".gemini/settings.json", CTX_GEMINI_HOME)]);
