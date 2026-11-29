@@ -1,6 +1,7 @@
 import type { MechanismWord } from "../components/MechanismGlyph";
 import type { EngineReachInfo } from "../components/EngineReachTiles";
 import { formatEngineLabel } from "./engineUtils";
+import { abbreviateHome } from "./prose";
 import { ancestorReachNote } from "./serverRows";
 
 /** One asset's backend-derived annotation: the glyph word, the reach list,
@@ -101,7 +102,7 @@ export function namedBySourceFile(rows: AssetItem[]): AssetItem[] {
   for (const r of rows) (seen.has(keyOf(r)) ? repeated : seen).add(keyOf(r));
   return rows.map((r) => {
     if (!repeated.has(keyOf(r))) return r;
-    const from = `Declared in ${r.path.replace(/^\/(?:Users|home)\/[^/]+/, "~")}`;
+    const from = `Declared in ${abbreviateHome(r.path)}`;
     return { ...r, agreementLine: r.agreementLine ? `${from} · ${r.agreementLine}` : from };
   });
 }
