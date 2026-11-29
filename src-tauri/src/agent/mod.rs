@@ -4,5 +4,6 @@ pub mod answer;
 pub mod claude;
 pub mod key;
 pub mod keystore;
+pub mod models;
 pub mod run;
 pub mod wire;

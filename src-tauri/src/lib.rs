@@ -897,6 +897,55 @@ async fn get_ai_key_status() -> Vec<agent::key::AiKeyStatus> {
         .collect()
 }
 
+/// Where each provider's key comes from, asked of the Keychain and then the login shell once.
+async fn ai_key_states() -> Vec<(agent::keystore::Provider, agent::key::KeySource)> {
+    let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
+    agent::key::key_status(&agent::keystore::KeychainStore, &shell, engine_status::version::COMMAND_TIMEOUT).await
+}
+
+/// The store holding the provider and model picks; `Err` is `settings_unreadable`.
+fn agent_prefs(app: &AppHandle) -> Result<PreferencesStore, String> {
+    get_store(app).map_err(|_| "settings_unreadable".to_string())
+}
+
+/// The chat models `provider` offers and the one in force: the stored pick if
+/// the provider still lists it, else the default by name (stored now). Asks the
+/// provider with the saved key or the shell's; the key goes in one request
+/// header and nowhere else. `Err` is a code: `unknown_provider`, `no_key`,
+/// `authentication_failed`, `rate_limited`, `provider_error`, `unreachable`,
+/// `settings_unreadable`.
+#[tauri::command]
+async fn list_ai_models(app: AppHandle, provider: String) -> Result<agent::models::ModelChoices, String> {
+    let provider = agent::keystore::Provider::parse(&provider).ok_or("unknown_provider")?;
+    let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
+    let (key, _) = agent::key::resolve_key(&agent::keystore::KeychainStore, &shell, provider, engine_status::version::COMMAND_TIMEOUT)
+        .await
+        .ok_or("no_key")?;
+    agent::models::model_choices(&agent_prefs(&app)?, provider, agent::wire::wire(provider).origin(), &key).await
+}
+
+/// Stores the model the person picked for `provider`. `Err` is `unknown_provider`,
+/// `invalid_model` or `settings_unreadable`.
+#[tauri::command]
+fn set_ai_model(app: AppHandle, provider: String, model: String) -> Result<(), String> {
+    agent::models::set_model(&agent_prefs(&app)?, &provider, &model)
+}
+
+/// Remembers which provider the Agent screen runs. Only one that has a key:
+/// `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
+#[tauri::command]
+async fn set_agent_provider(app: AppHandle, provider: String) -> Result<(), String> {
+    agent::models::set_provider(&agent_prefs(&app)?, &ai_key_states().await, &provider)
+}
+
+/// What the Agent screen needs to know before it asks: each provider's key
+/// source and stored model, the provider a run would use, and whether a run is
+/// live. Never a key. Asks the login shell once, so it takes a moment.
+#[tauri::command]
+async fn get_agent_setup(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::models::AgentSetup, String> {
+    agent::models::agent_setup(&agent_prefs(&app)?, &ai_key_states().await, runs.is_live())
+}
+
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
 /// the newest published version and settings health.
 ///
@@ -2839,6 +2888,10 @@ pub fn run() {
             set_ai_key,
             clear_ai_key,
             get_ai_key_status,
+            list_ai_models,
+            set_ai_model,
+            set_agent_provider,
+            get_agent_setup,
             set_mcp_server_enabled,
             undo_mcp_switch,
             search_mcp_registry,

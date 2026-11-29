@@ -1244,3 +1244,56 @@ Where each provider's key comes from, in the order the Agent screen offers them.
 ### AiKeyStatus Schema
 - `provider`: `"anthropic" | "openai" | "gemini"`
 - `state`: `"keychain" | "shell" | "none"`. Where the key comes from, never the key.
+
+---
+
+## 63. list_ai_models
+
+The chat models one provider offers, and the one in force. It asks the provider's list endpoint once (Anthropic `GET /v1/models`, OpenAI `GET /v1/models`, Gemini `GET /v1beta/models`, one page of up to 1,000) with the saved key, else the shell's, in a request header and nowhere else. Models kept are those that can call tools: Anthropic all; OpenAI ids starting `gpt-`, `o` and a digit, or `chatgpt`, minus any with `audio`, `realtime`, `transcribe`, `tts`, `image`, `embedding`, `moderation` or `search`; Gemini those whose methods include `generateContent`, minus any with `embedding`, `image`, `tts`, `live` or `aqa`. `selected` is the `agent_model_<provider>` preference if the provider still lists it; otherwise the default, which is stored now. The default is the newest of the small fast family by name (Anthropic `haiku`; OpenAI a `gpt-` id with `mini`; Gemini `flash` without `lite`, `image`, `tts` or `live`), newest by the provider's own release time, else by the version in the name. With no match `selected` is `null` and nothing is stored: Hanger writes no model id down. A run calls the same resolution before it starts. This command writes the preference, so it is not a pure read.
+
+- **Command Name:** `list_ai_models`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+- **Response:** `ModelChoices`, or an `Err` code: `unknown_provider`, `no_key`, `authentication_failed` (401, 403), `rate_limited` (429), `provider_error` (any other failure status, or a reply that is not the expected JSON), `unreachable` (no connection or no TLS), `settings_unreadable`. No code carries text from the provider.
+
+### ModelChoices Schema
+- `models`: `string[]` (the provider's own ids, in the order it listed them)
+- `selected`: `string | null`
+
+---
+
+## 64. set_ai_model
+
+Stores the model the person picked for one provider, as the `agent_model_<provider>` preference. It does not ask the provider whether the model exists; a pick the provider no longer lists is replaced by the default the next time the model is resolved (`list_ai_models`, or the start of a run).
+
+- **Command Name:** `set_ai_model`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+  - `model`: `string` (1 to 100 characters of `A-Z a-z 0-9 . _ : / -`, with no `..` and no leading `/`, so an id cannot read as a path)
+- **Response:** `null`. `Err` is `unknown_provider`, `invalid_model` or `settings_unreadable`.
+
+---
+
+## 65. set_agent_provider
+
+Remembers which provider the Agent screen runs, as the `agent_provider` preference. Only a provider that has a key, in the Keychain or the login shell (asked once, like `get_ai_key_status`).
+
+- **Command Name:** `set_agent_provider`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+- **Response:** `null`. `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
+
+---
+
+## 66. get_agent_setup
+
+What the Agent screen needs before it asks a question, replacing `get_agent_readiness` there (that command stays registered until the panel that calls it is rewritten). It asks the Keychain and the login shell as `get_ai_key_status` does, and reads the stored preferences; it asks no provider. `selected` is the provider a run would use: the `agent_provider` preference if that provider has a key, else the first of `anthropic`, `openai`, `gemini` that has one, else `null`. `busy` is whether a run is live (one at a time).
+
+- **Command Name:** `get_agent_setup`
+- **Arguments:** none.
+- **Response:** `AgentSetup`, or `Err` `settings_unreadable`.
+
+### AgentSetup Schema
+- `providers`: `{ provider: "anthropic" | "openai" | "gemini", state: "keychain" | "shell" | "none", model: string | null }[]`, in that order. `state` is where the key comes from, never the key. `model` is the stored choice, not checked against the provider's list; `null` until one is picked.
+- `selected`: `"anthropic" | "openai" | "gemini" | null`
+- `busy`: `boolean`
