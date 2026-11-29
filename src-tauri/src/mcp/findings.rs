@@ -89,9 +89,14 @@ pub(crate) fn var_is_valid(var: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// `$NAME` with nothing else around it. Whether an engine expands it is `registry::expands_bare_ref`.
+/// `$NAME` with nothing else around it, NAME upper-case (`[A-Z_][A-Z0-9_]*`). Whether an engine expands
+/// it is `registry::expands_bare_ref`. Narrower than `var_is_valid` on purpose: nothing tells `$ecret123`
+/// from a variable name, so it stays with the detector, whose false positives are the safe side.
 pub(crate) fn bare_ref_name(v: &str) -> Option<&str> {
-    v.strip_prefix('$').filter(|n| var_is_valid(n))
+    let name = v.strip_prefix('$')?;
+    let is_upper_name = name.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+        && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    is_upper_name.then_some(name)
 }
 
 fn is_placeholder(value: &str, bare_ref: bool) -> bool {

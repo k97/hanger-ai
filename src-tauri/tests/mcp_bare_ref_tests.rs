@@ -146,6 +146,23 @@ fn gemini_still_flags_a_real_token_and_a_bare_name_in_an_argument() {
     assert_eq!(keys(&m.findings("gemini", "s")), vec!["--token"]);
 }
 
+/// A lower-case or mixed-case `$word` reads as a possible secret even from Gemini: the grammar cannot tell
+/// `$ecret123` from a variable name, so only an upper-case name is a reference (ruled 2026-11-30).
+const LOWER_ENV: &str = r#"{"mcpServers": {"s": {"command": "x", "env": {"GITHUB_TOKEN": "$ecret123"}}}}"#;
+const LOWER_HEADER: &str =
+    r#"{"mcpServers": {"s": {"type": "http", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer $ecret123"}}}}"#;
+
+#[test]
+fn gemini_judges_a_lower_case_dollar_word_as_a_possible_secret_on_the_scan() {
+    let m = machine(&[(".gemini/settings.json", LOWER_ENV)]);
+    assert_eq!(keys(&m.findings("gemini", "s")), vec!["GITHUB_TOKEN"]);
+    let m = machine(&[(".gemini/settings.json", LOWER_HEADER)]);
+    assert_eq!(keys(&m.findings("gemini", "s")), vec!["Authorization"]);
+    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "$password"}}}}"#;
+    let m = machine(&[(".gemini/settings.json", body)]);
+    assert_eq!(keys(&m.findings("gemini", "s")), vec!["API_KEY"]);
+}
+
 #[test]
 fn claude_code_codex_and_antigravity_read_a_bare_name_as_a_literal_on_the_scan() {
     let m = machine(&[(".mcp.json", ENV_BARE)]);
@@ -186,7 +203,19 @@ async fn a_gemini_bare_name_is_copied_as_a_reference() {
     copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
     let codex = m.home().join(".codex/config.toml");
     assert_eq!(env_vars_of(&codex), r#"env_vars = ["GITHUB_TOKEN"]"#);
-    assert!(!fs::read_to_string(&codex).unwrap().contains("$GITHUB_TOKEN"));
+    // The whole file: the reference replaces the value, so nothing else carries `$GITHUB_TOKEN`.
+    let text = fs::read_to_string(&codex).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv_vars = [\"GITHUB_TOKEN\"]\n");
+}
+
+#[tokio::test]
+async fn a_gemini_lower_case_dollar_word_is_refused_on_the_copy() {
+    for body in [LOWER_ENV, LOWER_HEADER] {
+        let m = machine(&[(".gemini/settings.json", body)]);
+        let got = copy_to_codex(&m, ".gemini/settings.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), "model = \"x\"\n");
+    }
 }
 
 #[tokio::test]
@@ -194,8 +223,7 @@ async fn a_gemini_bare_bearer_header_is_copied_as_a_reference() {
     let m = machine(&[(".gemini/settings.json", HEADER_BARE)]);
     copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
     let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
-    assert!(text.contains(r#"bearer_token_env_var = "API_TOKEN""#), "{text}");
-    assert!(!text.contains("$API_TOKEN"));
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n");
 }
 
 #[tokio::test]
@@ -231,7 +259,8 @@ async fn a_literal_bare_name_under_a_plain_key_is_carried_as_a_literal_not_a_ref
     copy_to_codex(&m, ".mcp.json").await.unwrap();
     let codex = m.home().join(".codex/config.toml");
     assert_eq!(env_vars_of(&codex), "");
-    assert!(fs::read_to_string(&codex).unwrap().contains("REGION"));
+    let text = fs::read_to_string(&codex).unwrap();
+    assert!(text.lines().any(|l| l == r#"env = { REGION = "$REGION" }"#), "{text}");
 }
 
 #[test]
