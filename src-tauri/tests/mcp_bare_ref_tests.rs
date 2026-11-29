@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 
 use tauri_app_lib::mcp::discover::{self, DiscoveryResult};
 use tauri_app_lib::mcp::findings::{Check, ConfigFinding};
+use tauri_app_lib::mcp::official_registry::to_new_server;
 use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
 use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces};
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::scanner::{scan_targets, DirectoryScanner};
@@ -407,4 +409,78 @@ fn only_gemini_expands_a_bare_name() {
     for host in ["claude-code", "codex", "antigravity", "cursor", "vscode", ""] {
         assert!(!expands_bare_ref(host), "{host}");
     }
+}
+
+// A variable named like a credential. The add form and a Registry entry hand `check` a name and nothing
+// else, so `check` is the only place that can see a pasted token there.
+
+const GEMINI_ROW: EntryRow =
+    EntryRow { host_id: "gemini", tier: ScopeTier::Global, file: Some(".gemini/settings.json"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+
+fn token_shaped_names() -> Vec<String> {
+    // AWS's documented example, then a name built at run time so no token-looking literal sits in the source.
+    vec!["AKIAIOSFODNN7EXAMPLE".to_string(), format!("ghp_{}", "a".repeat(24))]
+}
+
+fn command_server(var: &str) -> NewServer {
+    NewServer {
+        name: "s".into(),
+        launch: Launch::Command { command: "x".into(), args: vec![] },
+        env: vec![EnvRef { key: var.into(), var: var.into() }],
+        headers: vec![],
+    }
+}
+
+fn url_server(var: &str, scheme: HeaderScheme) -> NewServer {
+    NewServer {
+        name: "s".into(),
+        launch: Launch::Url { url: "https://x.example/mcp".into(), transport: UrlTransport::StreamableHttp },
+        env: vec![],
+        headers: vec![HeaderRef { name: "Authorization".into(), var: var.into(), scheme }],
+    }
+}
+
+/// Adds `server` to a machine whose engine file holds `before`, and says the add was refused with
+/// `SecretInEntry` and the file is byte for byte as it was.
+async fn refused_and_unchanged(row: EntryRow, engine: &str, rel: &str, before: &str, server: NewServer, what: &str) {
+    let m = machine(&[(rel, before)]);
+    let got = ops::add_for_with(&[row], &m.places(), &no_cli(), engine, server, |_| None).await;
+    assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{what}");
+    assert_eq!(fs::read_to_string(m.home().join(rel)).unwrap(), before, "{what}");
+}
+
+#[tokio::test]
+async fn the_add_form_refuses_a_variable_named_like_a_token() {
+    for name in token_shaped_names() {
+        let what = |kind: &str| format!("{kind} {name}");
+        refused_and_unchanged(GEMINI_ROW, "gemini", ".gemini/settings.json", "{\"mcpServers\":{}}", command_server(&name), &what("gemini env")).await;
+        refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", command_server(&name), &what("codex env")).await;
+        for scheme in [HeaderScheme::Raw, HeaderScheme::Bearer] {
+            let server = url_server(&name, scheme);
+            refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, &what("codex header")).await;
+        }
+    }
+}
+
+fn registry_record(file: &str) -> serde_json::Value {
+    let path = format!("{}/tests/fixtures/official_registry/{file}", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_registry_entry_naming_a_token_shaped_variable_is_refused_on_add() {
+    for name in token_shaped_names() {
+        let mut record = registry_record("record_npm.json");
+        record["server"]["packages"][0]["environmentVariables"] = serde_json::json!([{"name": name, "isRequired": true}]);
+        let server = to_new_server(&record).unwrap();
+        assert_eq!(server.env[0].var, name);
+        refused_and_unchanged(GEMINI_ROW, "gemini", ".gemini/settings.json", "{\"mcpServers\":{}}", server.clone(), &format!("gemini {name}")).await;
+        refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, &format!("codex {name}")).await;
+    }
+    // A header's variable is its name in capitals, so only the upper-case shape survives the mapping.
+    let mut record = registry_record("record_remote.json");
+    record["server"]["remotes"][0]["headers"] = serde_json::json!([{"name": "AKIAIOSFODNN7EXAMPLE", "isRequired": true}]);
+    let server = to_new_server(&record).unwrap();
+    assert_eq!(server.headers[0].var, "AKIAIOSFODNN7EXAMPLE");
+    refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, "codex registry header").await;
 }

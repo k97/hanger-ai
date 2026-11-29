@@ -500,3 +500,40 @@ fn a_bearer_literal_header_is_not_copied_by_anyone() {
     let e = json!({"url":"https://x.example/mcp","headers":{"Authorization":"Bearer ${EXAMPLE_TOKEN}"}});
     assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().headers.len(), 1);
 }
+
+// A variable name is not a secret, but a spelling shaped like a credential is one that was pasted.
+// `AKIA` and sixteen upper-case characters is a legal identifier, and so is `ghp_` and 24 letters.
+fn token_shaped_names() -> Vec<String> {
+    // AWS's documented example, then a name built at run time so no token-looking literal sits in the source.
+    vec!["AKIAIOSFODNN7EXAMPLE".to_string(), format!("ghp_{}", "a".repeat(24))]
+}
+
+#[test]
+fn a_form_variable_shaped_like_a_token_is_refused() {
+    for name in token_shaped_names() {
+        assert_eq!(check(&server("ok", &name, vec![])), Err(EntryError::SecretInEntry), "env {name}");
+        for scheme in [HeaderScheme::Raw, HeaderScheme::Bearer] {
+            let h = vec![HeaderRef { name: "Authorization".into(), var: name.clone(), scheme }];
+            assert_eq!(check(&server("ok", "OK", h)), Err(EntryError::SecretInEntry), "header {name}");
+        }
+    }
+    // The spelling rule still answers first, and an ordinary name still passes.
+    assert_eq!(check(&server("ok", "1ABC", vec![])), Err(EntryError::VarRefused));
+    assert_eq!(check(&server("ok", "GITHUB_TOKEN", vec![])), Ok(()));
+}
+
+#[test]
+fn a_codex_variable_shaped_like_a_token_is_refused_on_the_copy() {
+    for name in token_shaped_names() {
+        for e in [
+            json!({"command":"x","env_vars":[name]}),
+            json!({"url":"https://x.example/mcp","bearer_token_env_var":name}),
+            json!({"url":"https://x.example/mcp","env_http_headers":{"X-Key":name}}),
+        ] {
+            assert_eq!(from_entry(&e, Dialect::CodexToml, "codex").unwrap_err(), EntryError::SecretInEntry, "{e}");
+            assert_eq!(literals_of(&e, Dialect::CodexToml, "codex").unwrap_err(), EntryError::SecretInEntry, "{e}");
+        }
+    }
+    let e = json!({"command":"x","env_vars":["GITHUB_TOKEN"]});
+    assert_eq!(from_entry(&e, Dialect::CodexToml, "codex").unwrap().env.len(), 1);
+}

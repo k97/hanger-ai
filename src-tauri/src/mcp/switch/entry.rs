@@ -76,14 +76,25 @@ pub fn name_is_refused(name: &str) -> bool {
     name.is_empty() || name.starts_with('-') || name.chars().any(char::is_control)
 }
 
+/// A variable name Hanger will write or copy: a valid spelling that is not shaped like a credential.
+/// `AKIA` and sixteen capitals, or `ghp_` and 24 letters, is a legal spelling and a pasted token.
+fn var_name(v: &str) -> Result<(), EntryError> {
+    if !var_is_valid(v) {
+        return Err(EntryError::VarRefused);
+    }
+    if matches_value_pattern(v) {
+        return Err(EntryError::SecretInEntry);
+    }
+    Ok(())
+}
+
 /// Names, variable spellings and the Bearer rule. Writes nothing.
 pub fn check(server: &NewServer) -> Result<(), EntryError> {
     if name_is_refused(&server.name) {
         return Err(EntryError::NameRefused);
     }
-    let mut vars = server.env.iter().map(|e| &e.var).chain(server.headers.iter().map(|h| &h.var));
-    if vars.any(|v| !var_is_valid(v)) {
-        return Err(EntryError::VarRefused);
+    for v in server.env.iter().map(|e| &e.var).chain(server.headers.iter().map(|h| &h.var)) {
+        var_name(v)?;
     }
     let bad_bearer = server.headers.iter().any(|h| {
         h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization")
@@ -292,15 +303,11 @@ fn split(entry: &Value, dialect: Dialect, host_id: &str) -> Result<(NewServer, L
         };
         for v in vars {
             let v = v.as_str().ok_or(EntryError::LaunchMismatch)?;
-            if !var_is_valid(v) {
-                return Err(EntryError::VarRefused);
-            }
+            var_name(v)?;
             env.push(EnvRef { key: v.into(), var: v.into() });
         }
         if let Some(b) = opt_str(entry, "bearer_token_env_var")? {
-            if !var_is_valid(b) {
-                return Err(EntryError::VarRefused);
-            }
+            var_name(b)?;
             headers.push(HeaderRef { name: "Authorization".into(), var: b.into(), scheme: HeaderScheme::Bearer });
         }
         // Each value names a variable, so only a string will do.
@@ -308,9 +315,7 @@ fn split(entry: &Value, dialect: Dialect, host_id: &str) -> Result<(NewServer, L
             return Err(EntryError::LaunchMismatch);
         }
         for (n, v) in pairs(entry.get("env_http_headers"))? {
-            if !var_is_valid(&v) {
-                return Err(EntryError::VarRefused);
-            }
+            var_name(&v)?;
             headers.push(HeaderRef { name: n, var: v, scheme: HeaderScheme::Raw });
         }
         // Codex does not expand references in `env` or `http_headers`.
