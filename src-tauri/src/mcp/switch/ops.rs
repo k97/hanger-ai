@@ -1340,7 +1340,17 @@ async fn switch(
             let (format, _) = layout(dialect).ok_or(SwitchFailure::ReadOnly)?;
             let path = Path::new(&reg.config_path);
             let body = fs::read_to_string(path).map_err(|_| SwitchFailure::Unparseable)?;
-            let next = edit::set_enabled(&body, dialect, kind, name, enabled)?;
+            // An on straight after Hanger's own off puts back what the off
+            // replaced, so an entry that had no key gets none. Any edit since
+            // sends it down the ordinary path, which writes the key.
+            let before_off = enabled
+                .then(|| apply::replaced_if_untouched(path, &body, &format!("{engine_id} · {name} · off"), &places.backups))
+                .flatten()
+                .filter(|before| matches!(edit::read_flag(before, dialect, kind, name), Ok(None | Some(true))));
+            let next = match before_off {
+                Some(before) => before,
+                None => edit::set_enabled(&body, dialect, kind, name, enabled)?,
+            };
             if next == body {
                 return Ok(None);
             }

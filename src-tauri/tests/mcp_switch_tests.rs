@@ -4081,10 +4081,10 @@ async fn switching_codex_off_and_on_round_trips_a_real_file() {
     assert_eq!(backups.len(), 1, "{backups:?}");
     assert_eq!(fs::read_to_string(machine.backups().join(&backups[0])).unwrap(), CODEX);
 
-    // On: the flag says true.
+    // On: beta had no key, so the file is the original again (T33).
     let on = ops_set(&places, &no_cli(), "codex", &key, true).await.expect("beta is switched on");
     let after_on = fs::read_to_string(&file).unwrap();
-    assert_eq!(after_on, after_off.replacen("enabled = false\n", "enabled = true\n", 1));
+    assert_eq!(after_on, CODEX);
     assert_eq!(verdict(item(&on.context, "beta")), (ItemState::On, None));
     let on_receipt = receipt_of(&on);
     assert_ne!(on_receipt, off_receipt);
@@ -4106,6 +4106,40 @@ async fn switching_codex_off_and_on_round_trips_a_real_file() {
     let again = ops_undo(&places, &no_cli(), "codex", &receipt_of(&back)).await.expect("the Undo is undone");
     assert_eq!(fs::read_to_string(&file).unwrap(), after_off);
     assert_eq!(verdict(item(&again.context, "beta")), (ItemState::Off, None));
+}
+
+/// T33: a Codex entry with no `enabled` key goes off and on again with the
+/// bytes it started with, and an entry that carried `enabled = true` does too.
+/// The on switch gives back what the off replaced while the file is still as
+/// the off left it; after any other edit it writes the key.
+#[tokio::test]
+async fn switching_codex_off_and_on_gives_back_the_original_bytes() {
+    for name in ["beta", "alpha"] {
+        let machine = machine(&[(".codex/config.toml", CODEX)]);
+        let file = machine.home().join(".codex/config.toml");
+        let (places, key) = (machine.places(), key_in(&file, name));
+
+        ops_set(&places, &no_cli(), "codex", &key, false).await.expect(name);
+        let after_off = fs::read_to_string(&file).unwrap();
+        assert_ne!(after_off, CODEX, "{name} is off");
+        let on = ops_set(&places, &no_cli(), "codex", &key, true).await.expect(name);
+        assert_eq!(fs::read_to_string(&file).unwrap(), CODEX, "{name}: off then on is byte-identical");
+        assert_eq!(verdict(item(&on.context, name)), (ItemState::On, None));
+        // The on is a write with a receipt, and its Undo puts the off back.
+        let back = ops_undo(&places, &no_cli(), "codex", &receipt_of(&on)).await.expect(name);
+        assert_eq!(fs::read_to_string(&file).unwrap(), after_off, "{name}");
+        assert_eq!(verdict(item(&back.context, name)), (ItemState::Off, None));
+    }
+
+    let machine = machine(&[(".codex/config.toml", CODEX)]);
+    let file = machine.home().join(".codex/config.toml");
+    let (places, key) = (machine.places(), key_in(&file, "beta"));
+    // The file moved on after the off: the on writes the key, and keeps the edit.
+    ops_set(&places, &no_cli(), "codex", &key, false).await.expect("beta is off");
+    let edited = format!("{}# edited by hand\n", fs::read_to_string(&file).unwrap());
+    fs::write(&file, &edited).unwrap();
+    ops_set(&places, &no_cli(), "codex", &key, true).await.expect("beta is on");
+    assert_eq!(fs::read_to_string(&file).unwrap(), edited.replacen("enabled = false\n", "enabled = true\n", 1));
 }
 
 #[tokio::test]
