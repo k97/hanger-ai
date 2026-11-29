@@ -1411,6 +1411,21 @@ literal on the copy (it requires "bearer " with a space); and a Codex-source `en
 `bearer_token_env_var` entry holding a pasted token is copied as a variable name, because the
 scan never reads those keys (older than T42).
 
+**Second follow-ups 2026-11-30 (`13c128b4`, `0b1e9067`, `5eb1a8af`):** both of those are closed. A
+variable name shaped like a credential (`AKIA` and 16 capitals, `ghp_` and 20 or more letters) is
+refused with `secret_in_entry` by `entry::check`, so the Add form and a Registry add no longer write
+it as `${name}` or into `env_vars`, and a Codex source's `env_vars`, `bearer_token_env_var` and
+`env_http_headers` are refused on the copy the same way. `${env:NAME}` is a reference to NAME on the
+copy; `${input:id}` (VS Code asks the person for it when it runs) is refused with the new
+`input_reference` code wherever it sits in an env or header value, an argument, the command or the URL.
+The placeholder takes only a valid variable spelling after `env:`, so `${env:}`, `${env:my-var}` and
+`${env:A}${env:B}` are literals the secret rules judge. The copy reads any whitespace after `Bearer`
+as the scan does. Left known and unfixed: the older placeholder exemptions `^your[-_ ]?` and `^<.+>$`
+(`yourhunter2hunter2`, `<hunter2hunter2>` are placeholders under a secret-looking key, so neither is
+a finding nor refused on the copy). Still owed: a screenshot of the `input_reference` line in the add
+form, and the MCP agent's copy proposal reports an `input_reference` source as `not_found`
+(`mcp_server/proposals.rs` maps only the codes it lists).
+
 ## T43 — Repository rows' header and URL flags are unproven
 
 P3's repository live runs (2026-11-28) proved variable references only. The
