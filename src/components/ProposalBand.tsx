@@ -1,5 +1,6 @@
 import ListCard from "./ListCard";
-import { miniBtnClass, miniSetClass } from "./miniButton";
+import { miniBtnClass } from "./miniButton";
+import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from "./ui/confirmation";
 import { captionClass, sectionHeadClass } from "./typeRoles";
 import { MAX_WAITING, type Preview } from "../types/mcpProposals";
 import { askLine, changeCopy } from "../utils/proposalCopy";
@@ -42,25 +43,27 @@ export default function ProposalBand({
         return (
           <li key={p.id}>
             <ListCard>
-              <div className="flex flex-col gap-2 px-3 py-[9px]">
-                <span className={`${sectionHeadClass} leading-body`}>{askLine(p)}</span>
-                <span className={captionClass}>{change.line}</span>
-                {change.code.length > 0 && (
-                  <pre className="font-mono text-small text-ink-1 leading-code whitespace-pre-wrap break-all bg-plane rounded-inner px-2 py-1.5">
-                    {change.code.map((line, i) => (
-                      <div key={i}>{line}</div>
-                    ))}
-                  </pre>
-                )}
-                <div className={miniSetClass}>
-                  <button type="button" className={btnClass} disabled={busy} onClick={() => onDecide(p, true)}>
+              <Confirmation className="px-3 py-[9px]" approval={{ id: p.id }} state="approval-requested">
+                <ConfirmationTitle className={`${sectionHeadClass} leading-body`}>{askLine(p)}</ConfirmationTitle>
+                <ConfirmationRequest>
+                  <span className={captionClass}>{change.line}</span>
+                  {change.code.length > 0 && (
+                    <pre className="font-mono text-small text-ink-1 leading-code whitespace-pre-wrap break-all bg-plane rounded-inner px-2 py-1.5">
+                      {change.code.map((line, i) => (
+                        <div key={i}>{line}</div>
+                      ))}
+                    </pre>
+                  )}
+                </ConfirmationRequest>
+                <ConfirmationActions className="justify-start self-start">
+                  <ConfirmationAction className={btnClass} disabled={busy} onClick={() => onDecide(p, true)}>
                     {approveLabel}
-                  </button>
-                  <button type="button" className={btnClass} disabled={busy} onClick={() => onDecide(p, false)}>
+                  </ConfirmationAction>
+                  <ConfirmationAction className={btnClass} disabled={busy} onClick={() => onDecide(p, false)}>
                     {declineLabel}
-                  </button>
-                </div>
-              </div>
+                  </ConfirmationAction>
+                </ConfirmationActions>
+              </Confirmation>
             </ListCard>
           </li>
         );

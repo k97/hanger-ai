@@ -69,7 +69,7 @@ export const PromptInputTextarea = ({ className, ...props }: PromptInputTextarea
   <textarea
     data-slot="input-group-control"
     className={cn(
-      "w-full flex-1 resize-none border-0 bg-transparent px-2.5 py-1.5 font-sans text-base-app text-ink-1 placeholder:text-ink-3",
+      "w-full flex-1 resize-none border-0 bg-page px-2.5 py-1.5 font-sans text-base-app text-ink-1 placeholder:text-ink-3",
       className,
     )}
     {...props}

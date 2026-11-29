@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import EngineLabel from "./EngineLabel";
 import ListRow, { type ListRowKind } from "./ListRow";
 import ProposalBand from "./ProposalBand";
 import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
+import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
+import { Tool, ToolHeader } from "./ui/tool";
 import { captionClass, rowLabelClass, rowProseClass, sectionHeadClass } from "./typeRoles";
 import { useAgentRun, type RunState } from "../hooks/useAgentRun";
 import type { AgentReadiness, Block, Outcome, StartErrorCode, Subject } from "../types/agent";
@@ -57,8 +59,6 @@ export interface AgentPanelViewProps extends AgentPanelHost {
   askSpent?: boolean;
 }
 
-const fieldClass =
-  "w-full px-2.5 rounded-control border border-line-2 bg-page text-base-app text-ink-1 font-sans placeholder:text-ink-3";
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
 /** The line and whether Ask may run, from one walk, so they cannot disagree. */
@@ -144,6 +144,7 @@ function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; h
 
 export function AgentPanelView(props: AgentPanelViewProps) {
   const { readiness, readinessFailed, run, startError, question } = props;
+  const questionId = useId();
   const picked = readiness?.engine_id ?? null;
   const engine = picked ? copy.engineName(picked) : copy.engineName(copy.AGENT_ENGINES[0].id);
   const live = run.phase === "starting" || run.phase === "running";
@@ -155,6 +156,12 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
   const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
   const answer = run.phase === "running" || run.phase === "finished" ? run.answer : null;
+  // The one submit: Cancel while a run can be cancelled, nothing while one is live otherwise, Ask only when ready.
+  const submit = () => {
+    if (live) {
+      if (run.phase === "running" && !props.cancelling) props.onCancel();
+    } else if (ready) props.onAsk();
+  };
 
   return (
     <div data-testid="agent-panel" className="flex flex-col gap-4 font-sans">
@@ -175,30 +182,34 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         ))}
       </fieldset>
 
-      <label className="flex flex-col gap-1">
-        <span className={rowLabelClass}>{copy.AGENT_QUESTION_LABEL}</span>
-        <textarea
-          rows={3}
-          className={`${fieldClass} py-1.5 resize-y`}
-          placeholder={copy.AGENT_QUESTION_PLACEHOLDER}
-          value={question}
-          disabled={live}
-          onChange={(e) => props.onQuestion(e.target.value)}
-        />
-      </label>
-
-      <div className={miniSetClass}>
-        {/* One button through Ask, Cancel and the finish, so keyboard focus stays on it; aria-disabled
-            (not disabled) while there is nothing to cancel yet, as a disabled button drops focus. */}
-        <button
-          type="button"
-          className={`${live ? miniBtnClass : miniBtnFillClass} disabled:opacity-50 disabled:cursor-default aria-disabled:opacity-50 aria-disabled:cursor-default`}
-          disabled={!live && !ready}
-          aria-disabled={live && (run.phase !== "running" || props.cancelling === true) ? true : undefined}
-          onClick={live ? (run.phase === "running" && !props.cancelling ? props.onCancel : undefined) : props.onAsk}
-        >
-          {live ? copy.AGENT_CANCEL : copy.AGENT_ASK}
-        </button>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={questionId} className={rowLabelClass}>
+          {copy.AGENT_QUESTION_LABEL}
+        </label>
+        <PromptInput onSubmit={submit}>
+          <PromptInputBody>
+            <PromptInputTextarea
+              id={questionId}
+              rows={3}
+              className="resize-y"
+              placeholder={copy.AGENT_QUESTION_PLACEHOLDER}
+              value={question}
+              disabled={live}
+              onChange={(e) => props.onQuestion(e.target.value)}
+            />
+          </PromptInputBody>
+          <PromptInputFooter>
+            {/* One button through Ask, Cancel and the finish, so keyboard focus stays on it; aria-disabled
+                (not disabled) while there is nothing to cancel yet, as a disabled button drops focus. */}
+            <PromptInputSubmit
+              className={`${live ? miniBtnClass : miniBtnFillClass} disabled:opacity-50 disabled:cursor-default aria-disabled:opacity-50 aria-disabled:cursor-default`}
+              disabled={!live && !ready}
+              aria-disabled={live && (run.phase !== "running" || props.cancelling === true) ? true : undefined}
+            >
+              {live ? copy.AGENT_CANCEL : copy.AGENT_ASK}
+            </PromptInputSubmit>
+          </PromptInputFooter>
+        </PromptInput>
       </div>
 
       {/* The one live region: readiness, progress, a refused start and the outcome are all announced from here. */}
@@ -208,9 +219,9 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         {live && <span className={sectionHeadClass}>{copy.AGENT_RUNNING}</span>}
         {run.phase === "running" &&
           run.toolCalls.map((t, i) => (
-            <p key={i} className={captionClass}>
-              {copy.toolTitle(t)}
-            </p>
+            <Tool key={i}>
+              <ToolHeader title={copy.toolTitle(t)} />
+            </Tool>
           ))}
         {errLine && <p className={warnClass}>{errLine}</p>}
         {run.phase === "finished" && (
