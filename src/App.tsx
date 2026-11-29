@@ -2503,7 +2503,7 @@ export default function App() {
               banner keeps its absolute positioning against <main>. The inner
               column carries the floor as an inline width so the constant in
               inspectorLayout.ts stays the only copy of it. */}
-          <div className="flex-1 min-h-0 overflow-x-auto">
+          <div className="@container flex-1 min-h-0 overflow-x-auto">
             <div className="h-full flex flex-col min-h-0" style={{ minWidth: MAIN_MIN_WIDTH }}>
           {/* Render Active Main Pane */}
           {(selectedSidebarItem === "profile" || selectedSidebarItem.startsWith("global")) && (

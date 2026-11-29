@@ -183,7 +183,7 @@ describe("ProfilePane Component-Level Filtering Integration", () => {
     // content keeps from its left edge -- because Karthik read the 14/18
     // pair as inconsistent next to Needs review, whose strip sits at 18 on
     // both sides. See src/__tests__/shell_first_gap.test.tsx.
-    expect(trackBox.className).toBe("px-[18px] pt-[18px] pb-3.5");
+    expect(trackBox.className).toBe("px-[18px] pt-[18px] pb-3.5 max-w-[100cqw]");
   });
 
   it("the card's legend follows the selected category: the skill split, beside the whole store's total", () => {

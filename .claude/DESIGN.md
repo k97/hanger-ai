@@ -2293,7 +2293,13 @@ the filter. Base UI calls `onValueChange` only on a change, so the re-press is
 caught by the tab's own `onClick`. A selection from elsewhere scrolls its tab
 into view by setting the track's own `scrollLeft` (never `scrollIntoView`,
 which also scrolls the sideways-scrolling main column; happy-dom cannot
-measure either, so it goes to the screenshot steps). Two opt-in props make the
+measure either, so it goes to the screenshot steps). The track only
+scrolls if the strip is narrower than its tabs: App's sideways-scrolling
+column (floored at `MAIN_MIN_WIDTH`) is an `@container`, and both panes cap the
+strip's padded wrapper at `max-w-[100cqw]`, the
+visible width, not the 520px column. Without it the strip was as wide as the
+column and "Subagents" sat clipped under the inspector at 1024px with nothing
+to scroll (`stripFit.test.ts` pins the classes only). Two opt-in props make the
 strip contextual (T4 of `docs/plans/2026-11-29-v091-nav-plan.md`); only
 `ProfilePane` passes them, so a repository's strip keeps every rule above.
 `mcpZeroExempt={false}` ends the MCP servers zero exemption: on Global with no
