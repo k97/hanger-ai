@@ -1323,6 +1323,13 @@ each row's `via_root`. A "Not linked" line on the same card is untraced.
 `reach_iso_layout_tests.rs`, and the card's "Not linked" line is explained or
 fixed.
 
+**Done 2026-11-30 (`a602db50`):** `engine_reach` now takes the root link whose
+resolved target the asset lives under, so a skill names `.claude/skills` and a
+subagent `.claude/agents`; red-first in `reach_iso_layout_tests.rs`. The "Not
+linked" line was not a second defect: it lists the other engines (the test adds
+an empty `~/.codex`) whose directory links nothing into the store. Owed: a
+screenshot of the Reach card on a symlinked layout.
+
 ## T49 — Release blocker: P8's keyed live run (Task 15)
 
 Karthik, round 57 ("merge P8", 2026-11-29). P8 merged without its keyed run,
