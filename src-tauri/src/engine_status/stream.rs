@@ -64,7 +64,18 @@ impl CancelToken {
         pgid > 1 && unsafe { libc::kill(-pgid, libc::SIGKILL) } == 0
     }
 
-    async fn cancelled(&mut self) {
+    /// Record the group id of a child that outlives any one call, as
+    /// `run_streaming` does for its own: `kill_group` then reaches it. The
+    /// returned guard kills the group when dropped and clears the id.
+    /// Not a group (`pgid` of 1 or less) records nothing and signals nothing.
+    pub fn watch_group(&self, pgid: i32) -> Group {
+        let pgid = (pgid > 1).then_some(pgid);
+        self.pgid.store(pgid.unwrap_or(0), Ordering::SeqCst);
+        Group(pgid, self.pgid.clone())
+    }
+
+    /// Resolves once `cancel()` has been called.
+    pub async fn cancelled(&mut self) {
         // The sender lives in this token, so the channel cannot close under us.
         let _ = self.rx.wait_for(|c| *c).await;
     }
@@ -79,7 +90,7 @@ impl Default for CancelToken {
 /// Signals the child's whole process group, and does so once more on drop: a
 /// run dropped mid-way (an app exit) leaves no group member behind. The child
 /// is its own group leader, so the group id is its pid.
-struct Group(Option<i32>, Arc<AtomicI32>);
+pub struct Group(Option<i32>, Arc<AtomicI32>);
 
 impl Group {
     fn signal(&self, sig: i32) {
