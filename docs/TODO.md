@@ -1325,6 +1325,11 @@ never reaches Hanger's server child; the `StructuredOutput` tool name and
 130 s `slow` call against `AGENT_WAIT`; sanitised streams; and a run-folder
 grep for the key that never prints it.
 
+**Waived for 0.9.0 and 0.9.1 by Karthik (2026-11-29):** he asked for both to
+be tagged with this check still open ("push and tag a release", then "go ahead
+and tag it"). The release notes say the Agent is new and hasn't been checked
+against every Claude response shape. Still owed before the Agent is called done.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
