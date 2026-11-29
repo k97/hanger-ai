@@ -53,6 +53,16 @@ pub fn followed_origin(press: (f64, f64), now: (f64, f64), origin_at_press: (f64
     (origin_at_press.0 + now.0 - press.0, origin_at_press.1 + now.1 - press.1)
 }
 
+/// Keep a window moved by hand from tucking its title band under the menu
+/// bar, which the native drag prevents. AppKit's y grows upward, so the
+/// window's top edge is `origin.1 + frame_height`, and `visible_top` is the top
+/// of the screen's `visibleFrame` (menu bar and notch excluded). Only y is
+/// clamped, and only from above: the left, right and bottom are left alone so
+/// the window is never trapped on-screen.
+pub fn below_menu_bar(origin: (f64, f64), frame_height: f64, visible_top: f64) -> (f64, f64) {
+    (origin.0, origin.1.min(visible_top - frame_height))
+}
+
 fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
@@ -66,7 +76,7 @@ mod macos {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::Message;
-    use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSWindow};
+    use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSScreen, NSWindow};
     use objc2_foundation::NSPoint;
 
     /// The press being held, cached as AppKit delivered it.
@@ -100,6 +110,23 @@ mod macos {
         (o.x, o.y)
     }
 
+    /// The top of the visible area of the screen under the pointer, in screen
+    /// points. The pointer's screen rather than the window's: a window dragged
+    /// up onto a display above is still mostly on the lower one, and the lower
+    /// screen's limit would stop it at the seam.
+    fn visible_top_under(point: (f64, f64)) -> Option<f64> {
+        let mtm = objc2::MainThreadMarker::new()?;
+        NSScreen::screens(mtm).iter().find_map(|screen| {
+            let f = screen.frame();
+            let inside = point.0 >= f.origin.x
+                && point.0 < f.origin.x + f.size.width
+                && point.1 >= f.origin.y
+                && point.1 < f.origin.y + f.size.height;
+            let v = screen.visibleFrame();
+            inside.then_some(v.origin.y + v.size.height)
+        })
+    }
+
     /// Follow one drag event: once the Window Server has evidently not taken
     /// the drag, move the window with the pointer until the release.
     fn follow(drag: &mut Drag) {
@@ -110,7 +137,11 @@ mod macos {
             drag.by_hand = true;
         }
         if drag.by_hand {
-            let (x, y) = super::followed_origin(drag.press_at, now, drag.origin_at_press);
+            let wanted = super::followed_origin(drag.press_at, now, drag.origin_at_press);
+            let (x, y) = match visible_top_under(now) {
+                Some(top) => super::below_menu_bar(wanted, drag.window.frame().size.height, top),
+                None => wanted,
+            };
             drag.window.setFrameOrigin(NSPoint::new(x, y));
         }
     }
@@ -201,7 +232,7 @@ pub fn start_window_drag(window: tauri::WebviewWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::{followed_origin, left_button_held, native_drag_can_start, should_take_over};
+    use super::{below_menu_bar, followed_origin, left_button_held, native_drag_can_start, should_take_over};
 
     #[test]
     fn the_native_drag_starts_only_while_the_pointer_is_still_at_the_press() {
@@ -250,5 +281,34 @@ mod tests {
         assert!(!left_button_held(0));
         assert!(!left_button_held(0b10));
         assert!(!left_button_held(0b100));
+    }
+
+    // AppKit screen coordinates: y grows upward, so the menu bar sits above
+    // `visible_top` (the top of the screen's visibleFrame).
+
+    #[test]
+    fn a_fast_drag_past_the_top_stops_with_the_band_under_the_menu_bar_line() {
+        // A 700 tall window whose origin the pointer asks for at y 900, on a
+        // screen whose visible area ends at 875: its top edge would be 1600.
+        assert_eq!(below_menu_bar((300.0, 900.0), 700.0, 875.0), (300.0, 175.0));
+    }
+
+    #[test]
+    fn a_window_whose_top_is_exactly_the_visible_top_is_not_moved() {
+        assert_eq!(below_menu_bar((300.0, 175.0), 700.0, 875.0), (300.0, 175.0));
+    }
+
+    #[test]
+    fn left_right_and_bottom_are_not_trapped() {
+        // Mostly off the left edge, off the right edge and below the screen:
+        // none of these tucks the band under the menu bar, so none is touched.
+        assert_eq!(below_menu_bar((-900.0, 100.0), 700.0, 875.0), (-900.0, 100.0));
+        assert_eq!(below_menu_bar((5000.0, 100.0), 700.0, 875.0), (5000.0, 100.0));
+        assert_eq!(below_menu_bar((300.0, -650.0), 700.0, 875.0), (300.0, -650.0));
+    }
+
+    #[test]
+    fn only_y_is_ever_changed() {
+        assert_eq!(below_menu_bar((-123.0, 2000.0), 700.0, 875.0).0, -123.0);
     }
 }
