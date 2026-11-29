@@ -520,8 +520,23 @@ pub fn get_global_agents_with_denials() -> (Vec<Agent>, Vec<String>) {
             let path = crate::agents::engine_base(&home, rel_path);
             match probe_path(&path) {
                 RootPresence::Present => {
-                    resolved_path = Some(path.to_string_lossy().to_string());
-                    break;
+                    // A root another program also creates counts only with
+                    // one of the engine's own files in it (Gemini CLI vs agy).
+                    let mut marked = config.root_markers.is_empty();
+                    for marker in config.root_markers {
+                        let marker_path = path.join(marker);
+                        match probe_path(&marker_path) {
+                            RootPresence::Present => marked = true,
+                            RootPresence::Blocked(d) => {
+                                config_denial_texts.push(denial_warning(d, &marker_path.to_string_lossy()));
+                            }
+                            RootPresence::Absent => {}
+                        }
+                    }
+                    if marked {
+                        resolved_path = Some(path.to_string_lossy().to_string());
+                        break;
+                    }
                 }
                 RootPresence::Blocked(d) => {
                     config_denial_texts.push(denial_warning(d, &path.to_string_lossy()));

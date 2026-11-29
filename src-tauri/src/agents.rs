@@ -42,6 +42,16 @@ pub struct AgentConfig {
     /// the UI at all, not even as a reach tile. Everyone else leaves this
     /// empty and is found by their own root.
     pub detect_files: &'static [&'static str],
+    /// Root-relative files, any one of which must sit in a root for it to
+    /// count as this engine's. Empty means the root alone is enough.
+    ///
+    /// For a root another program also creates: `agy` makes `~/.gemini` for
+    /// its own `~/.gemini/config`, so the folder alone would show Gemini CLI
+    /// on an Antigravity-only machine. `gemini` leaves `settings.json` or
+    /// `projects.json` in it and `agy` leaves neither (measured 2026-11-30,
+    /// docs/TODO.md T24). Skills, rules and subagents under a root that fails
+    /// this are not scanned for the engine, as for any engine not found.
+    pub root_markers: &'static [&'static str],
 }
 
 /// Every engine Hanger knows how to read, whether or not it has a folder on
@@ -119,6 +129,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: Some("agents"),
         reads_agents_dir: true,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "codex",
@@ -130,6 +141,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: Some("agents"),
         reads_agents_dir: false,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "gemini",
@@ -141,6 +153,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: None,
         reads_agents_dir: true,
         detect_files: &[],
+        root_markers: &["settings.json", "projects.json"],
     },
     // Antigravity CLI (`agy`) reads `~/.gemini/config`, inside Gemini CLI's
     // `~/.gemini`; the longer root wins in `engine_for_path`, so the split is
@@ -159,6 +172,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: Some("agents"),
         reads_agents_dir: true,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "kiro",
@@ -170,6 +184,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: Some("agents"),
         reads_agents_dir: false,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "trae",
@@ -183,6 +198,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: None,
         reads_agents_dir: false,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "opencode",
@@ -194,6 +210,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: Some("agent"),
         reads_agents_dir: false,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "amp",
@@ -207,6 +224,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         // live, and reach is how the UI expresses it.
         reads_agents_dir: true,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "zed",
@@ -225,6 +243,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         // no engines row, therefore no reach tile, therefore absent from a UI
         // the spec says it appears throughout (§5).
         detect_files: &[".config/zed/settings.json"],
+        root_markers: &[],
     },
     AgentConfig {
         id: "roocode",
@@ -239,6 +258,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: None,
         reads_agents_dir: true,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "kilocode",
@@ -252,6 +272,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: None,
         reads_agents_dir: false,
         detect_files: &[],
+        root_markers: &[],
     },
     AgentConfig {
         id: "cline",
@@ -266,6 +287,7 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
         subagents: None,
         reads_agents_dir: false,
         detect_files: &[],
+        root_markers: &[],
     },
 ];
 
