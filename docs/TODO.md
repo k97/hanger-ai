@@ -1392,6 +1392,18 @@ reference only when it is entirely one upper-case name, `$` then `[A-Z_][A-Z0-9_
 identifier rule cannot tell a lower-case secret from a variable name; a false positive is
 the safe side. `${NAME}` is unchanged.
 
+**Follow-ups 2026-11-30 (`3e8cc986`, `a6fbd1c2`, `f35325d1`):** from the review of the four
+commits above. A `${VAR:-default}` with a non-empty default is no longer a placeholder: the
+default is a literal, judged by the secret rules (flagged under a secret-looking key, refused
+on copy). Ruled (a) over dropping the default, which would change what the engine receives
+and which `env_vars` cannot carry anyway. `${VAR:-}` and `${VAR}` stay references. New cases
+pin `$Ecret123` and a `$AKIA...` value that only the value pattern flags; the scan-only test
+no T42 mutation could fail is gone; the `expands_bare_ref` comment now says the upper-case
+and env-and-headers limits are Hanger's own. The copy trims padding as the scan does (both
+`str::trim`, not one function). Still open: `$AKIAIOSFODNN7EXAMPLE` is flagged at scan but a
+Gemini copy into Codex writes it as a variable name when the key matches it (the detector
+sees only launch arguments and URL there), so scan and copy still differ for a reference-shaped value that matches a pattern.
+
 ## T43 — Repository rows' header and URL flags are unproven
 
 P3's repository live runs (2026-11-28) proved variable references only. The
