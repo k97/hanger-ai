@@ -9,7 +9,7 @@
 
 import type { EngineContext } from "../types/engineContext";
 import type { AuthState, EngineStatus, SettingsFile } from "../types/engineStatus";
-import { measuredBudget, NOT_MEASURED_FIGURE } from "./switchCopy";
+import { measuredBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "./switchCopy";
 import type { SkillBudget } from "../types/skillBudget";
 
 /** The first section's head and its caption. Every figure under it is an
@@ -74,13 +74,25 @@ export function rankEngines(engines: EngineContext[]): EngineContext[] {
   });
 }
 
-/** The Skills row's figure for an engine: Claude Code's listing budget, or
- *  "Not measured". A missing figure is checked first, before `at_most` and
- *  `over_cap` are read. */
-export function skillsFigure(budget: SkillBudget | undefined): { value: string; measured: boolean; overCap: boolean } {
-  if (!budget || budget.estimated_tokens === null) return { value: NOT_MEASURED_FIGURE, measured: false, overCap: false };
+/** The Skills row's figure for an engine: Claude Code's listing budget. A
+ *  missing figure is checked first, before `at_most` and `over_cap` are read.
+ *  With no figure it says "Not measured" where Hanger tried or has not heard
+ *  yet, and "No token figure" once the budgets are `loaded` and this engine
+ *  has no entry: only Claude Code's skills have one. */
+export function skillsFigure(
+  budget: SkillBudget | undefined,
+  loaded = false
+): { value: string; measured: boolean; overCap: boolean } {
+  if (!budget) return { value: loaded ? NO_TOKEN_FIGURE : NOT_MEASURED_FIGURE, measured: false, overCap: false };
+  if (budget.estimated_tokens === null) return { value: NOT_MEASURED_FIGURE, measured: false, overCap: false };
   const figure = `≈ ${compactTokens(budget.estimated_tokens)}`;
   return { value: budget.at_most ? `at most ${figure}` : figure, measured: true, overCap: budget.over_cap };
+}
+
+/** The tooltip on a "No token figure" cell: the assets are counted, their
+ *  token cost is what is not measured. `kindNoun` is lower case ("skills"). */
+export function noTokenFigureTitle(engineName: string, kindNoun: string): string {
+  return `${engineName}'s ${kindNoun} are counted. Their token cost is not measured.`;
 }
 
 export const SKILLS_FIGURE_TITLE =

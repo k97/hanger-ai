@@ -480,7 +480,7 @@ describe("the card with an engine picked shows its budget, on every tab", () => 
     }
   });
 
-  it("splits it by kind: MCP servers with the budget's figure, its caption at the head, the other three Not measured", () => {
+  it("splits it by kind: MCP servers with the budget's figure, its caption at the head, Rules and Subagents with no token figure, Skills pending", () => {
     render(<ProfilePane {...props({ selectedEngine: "codex" })} {...slots()} />);
     openOverview();
     const figures = engineBandFigures(CODEX);
@@ -488,11 +488,12 @@ describe("the card with an engine picked shows its budget, on every tab", () => 
     expect(within(engineSection("Engine C")).getByText(figures.secondary!)).toBeTruthy();
     expect(kinds().map((b) => b.getAttribute("data-kind"))).toEqual(["Tools", "Skills", "Rules", "Subagents"]);
     expect(valueOf(kind("Tools"))).toBe(figures.value);
-    // Built from the tabs' labels and the approved "Not measured".
+    // Built from the tabs' labels. No skill budgets are passed, so Skills is
+    // pending ("Not measured"); Rules and Subagents have no token figure.
     expect(kinds().slice(1).map((b) => `${b.querySelector('[data-cell="name"]')?.textContent}: ${valueOf(b)}`)).toEqual([
       "Skills: Not measured",
-      "Rules: Not measured",
-      "Subagents: Not measured",
+      "Rules: No token figure",
+      "Subagents: No token figure",
     ]);
   });
 

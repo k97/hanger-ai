@@ -1042,8 +1042,10 @@ Surfaces and controls, below) since Task 7 of
 With All engines the card's second section is the store, its total and the
 link-state legend; with an engine picked it is that engine's budget, from
 `switchCopy.ts` → `engineStripHeadline` and `engineBandFigures`, with MCP
-servers measured and the other three kinds "Not measured" in Phase 1, except
-the Skills row's value cell for the engine `get_skill_budgets` answers for
+servers measured and the other three kinds "No token figure" (`NO_TOKEN_FIGURE`,
+with a tooltip: "{engine}'s skills are counted. Their token cost is not
+measured.", T50), except the Skills row's value cell, which reads "Not measured"
+until `get_skill_budgets` answers, and for the engine it answers for
 (`OverviewCard.tsx`, `overviewCopy.ts` → `skillsFigure`): "≈ n", or "at most ≈ n",
 with a `bg-state-warning` dot and a one-line note under the row when over the
 listing cap; its bar stays bare. The
@@ -1950,8 +1952,9 @@ size at normal weight.
   `grid-cols-[88px_minmax(48px,1fr)_88px]`, `aria-pressed` for its open
   tab, its bar a line-tone `GelMeter` (`aria-hidden`, since the row reads
   its value). Phase 1 measures MCP alone, so that kind's bar fills its
-  track and ends in the tick, and the other three are bare, reading "Not
-  measured".
+  track and ends in the tick, and the other three are bare, reading "No token
+  figure" ("Not measured" for MCP servers with servers on and none measured,
+  and for Skills before the budgets load).
 - **The applies line** (Task 10 of
   `docs/plans/2026-11-28-slice6-spike-applies-plan.md`, item 4 of
   `docs/plans/2026-11-28-card-layout-round.md`): one line directly under the

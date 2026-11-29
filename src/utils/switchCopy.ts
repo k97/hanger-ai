@@ -381,6 +381,12 @@ export function engineStripHeadline(ctx: EngineContext | null, engineName: strin
 /** A strip segment for a kind Phase 1 does not measure. */
 export const NOT_MEASURED_FIGURE = NOT_MEASURED;
 
+/** A kind row with no token figure for the engine at all: Hanger counts the
+ *  assets, and only Claude Code's skills have a token estimate. Not "Not
+ *  measured", which beside a count of 562 reads as a failed count (T50).
+ *  15 characters, for the card's 88px value cell. */
+export const NO_TOKEN_FIGURE = "No token figure";
+
 /**
  * Whether every MCP server of an engine runs on the vendor's own servers —
  * Claude.ai's, the only engine whose items the backend marks
