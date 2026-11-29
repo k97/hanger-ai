@@ -26,9 +26,11 @@ export interface AddServerPaneProps {
   onCancel: () => void;
   api?: AddServerApi;
   registryApi?: RegistryApi;
+  /** `get_mcp_add_targets` failed: the form says so over an empty "Add to" list. */
+  enginesUnreadable?: boolean;
 }
 
-export default function AddServerPane({ engines, repository, copyFrom, onAdded, onCancel, api, registryApi }: AddServerPaneProps) {
+export default function AddServerPane({ engines, repository, copyFrom, onAdded, onCancel, api, registryApi, enginesUnreadable }: AddServerPaneProps) {
   // A Registry entry fills the form; a new fill remounts it so its fields start from the entry.
   const [filled, setFilled] = useState<{ server: NewServer; nonce: number } | null>(null);
   const [copied, setCopied] = useState<EntryFill | null>(null);
@@ -47,9 +49,10 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
     };
   }, [copyFrom?.key]);
 
+  // pb-20: the dev-only annotation toolbar floats over the bottom right; the last line must scroll clear of it.
   if (copyFrom) {
     return (
-      <div className="flex flex-col gap-4 px-[18px] py-4">
+      <div className="flex flex-col gap-4 px-[18px] pt-4 pb-20">
         {readFailure && (
           <p role="alert" className="text-small text-state-danger leading-caption">
             {readFailure}
@@ -59,6 +62,7 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
           <AddServerForm
             key={copyFrom.key}
             engines={engines}
+            enginesUnreadable={enginesUnreadable}
             initial={copied.server}
             copyFrom={copyFrom.key}
             submitLabel="Copy"
@@ -80,11 +84,12 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
   }
 
   return (
-    <div className="flex flex-col gap-5 px-[18px] py-4">
+    <div className="flex flex-col gap-5 px-[18px] pt-4 pb-20">
       <RegistrySearch onFill={(server) => setFilled({ server, nonce: (filled?.nonce ?? 0) + 1 })} api={registryApi} />
       <AddServerForm
         key={filled?.nonce ?? 0}
         engines={engines}
+        enginesUnreadable={enginesUnreadable}
         repository={repository}
         initial={filled?.server}
         onAdded={onAdded}

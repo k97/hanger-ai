@@ -699,3 +699,22 @@ describe("OverviewCard · applies line", () => {
     expect(screen.queryByTestId("overview-applies")).toBeNull();
   });
 });
+
+describe("OverviewCard · kinds row width (T34)", () => {
+  // happy-dom lays nothing out, so this is a class-contract guard, not a
+  // measurement: it sums the px the row's classes ask for against the 264px
+  // the card's section leaves (280px card, SECTION px-2).
+  it("a kinds row's fixed columns, gaps and padding fit 264px and share the engine rows' px-2.5", () => {
+    render(<OverviewCard {...props({ selectedEngineId: "claude-code", engineFigures: figures() })} />);
+    const row = within(screen.getByTestId("overview-kinds")).getAllByRole("button")[0];
+    const cls = row.className.split(/\s+/);
+    const cols = /grid-cols-\[(.+)\]/.exec(cls.find((c) => c.startsWith("grid-cols-["))!)![1];
+    const px = cols.split("_").map((c) => Number(/(\d+)px/.exec(c)![1]));
+    expect(px).toHaveLength(3);
+    const gap = Number(/^gap-(\d+(?:\.\d+)?)$/.exec(cls.find((c) => /^gap-\d/.test(c))!)![1]) * 4;
+    const pad = cls.includes("px-2.5") ? 20 : NaN;
+    expect(px.reduce((a, b) => a + b, 0) + gap * (px.length - 1) + pad).toBeLessThanOrEqual(264);
+    const engine = document.querySelector("[data-engine-name]") as HTMLElement;
+    expect(engine.className.split(/\s+/)).toContain("px-2.5");
+  });
+});

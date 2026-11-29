@@ -1666,7 +1666,9 @@ engine Hanger detects, with or without a server, read when the column opens
 and once per scan; the contexts hold only engines that have a server); an
 engine whose target says `can_add: false`
 has its choice disabled and its `no_entry_write` line beside it in
-`captionClass`, secondary ink, no danger colour. Opened from the MCP servers
+`captionClass`, secondary ink, no danger colour. When the read fails and the list is empty, the fieldset says
+"Hanger couldn't read the engines." in `captionClass` (App's `addTargetsFailed`,
+the form's `enginesUnreadable`); a stale non-empty list stays, with no line. Opened from the MCP servers
 head's or empty state's Add server button, or from a row's Copy to…, which
 reads the entry into the same form (button "Copy", a preview line naming the
 engine chosen) and drops the search. Picking a row or another screen closes it.
@@ -1931,8 +1933,8 @@ size at normal weight.
   "tokens every session", or "Not measured" in its place. Then Measure all
   (`miniBtnClass`, its caption as its `title` and `aria-describedby`, drawn
   only with `onMeasure`). Then one button per kind, T3's 24px meter row:
-  `h-6 px-2.5 gap-3 rounded-control text-small` on
-  `grid-cols-[96px_minmax(48px,1fr)_88px]`, `aria-pressed` for its open
+  `h-6 px-2.5 gap-2 rounded-control text-small` on
+  `grid-cols-[88px_minmax(48px,1fr)_88px]`, `aria-pressed` for its open
   tab, its bar a line-tone `GelMeter` (`aria-hidden`, since the row reads
   its value). Phase 1 measures MCP alone, so that kind's bar fills its
   track and ends in the tick, and the other three are bare, reading "Not

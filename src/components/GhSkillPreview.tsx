@@ -15,6 +15,7 @@ export default function GhSkillPreview({
   onInstall,
   installing,
   installed = false,
+  kept,
 }: {
   hit: GhSearchHit;
   preview: (repo: string, skill: string) => Promise<string>;
@@ -23,6 +24,8 @@ export default function GhSkillPreview({
   installing: boolean;
   /** The hit's folder is already in the global store. */
   installed?: boolean;
+  /** Hanger is keeping a switched-off copy of the hit: Switch on replaces Install. */
+  kept?: { onSwitchOn: () => void; busy?: boolean };
 }) {
   const [answer, setAnswer] = useState<{ text: string } | { failure: string } | null>(null);
 
@@ -44,6 +47,15 @@ export default function GhSkillPreview({
         <h3 className={`min-w-0 truncate ${sectionHeadClass}`}>{`${hit.name} from ${hit.repo}`}</h3>
         {installed ? (
           <span className={`${captionClass} shrink-0`}>{ghInstalledInStoreLine(hit.name)}</span>
+        ) : kept ? (
+          <button
+            type="button"
+            onClick={kept.onSwitchOn}
+            disabled={kept.busy}
+            className={`${miniBtnFillClass} shrink-0 disabled:opacity-50 disabled:cursor-default`}
+          >
+            Switch on
+          </button>
         ) : (
           <button
             type="button"
@@ -55,6 +67,7 @@ export default function GhSkillPreview({
           </button>
         )}
       </div>
+      {!installed && kept && <p className={captionClass}>{`Hanger is keeping a switched-off copy of ${hit.name}.`}</p>}
       <p className={captionClass}>{GH_PREVIEW_WARNING}</p>
       {answer && "failure" in answer && (
         <p data-testid="gh-preview-failure" className={`${captionClass} text-state-danger`}>

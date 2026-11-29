@@ -46,6 +46,17 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("AddServerForm", () => {
+  it("says the engines could not be read only when that is why the list is empty", () => {
+    const line = "Hanger couldn't read the engines.";
+    const none = { engines: [] as AddEngine[] };
+    const view = render(<AddServerForm {...none} enginesUnreadable onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(line)).not.toBeNull();
+    view.rerender(<AddServerForm {...none} onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(line)).toBeNull();
+    view.rerender(<AddServerForm engines={ENGINES} enginesUnreadable onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
   it("preselects an engine when the targets arrive after the form is open", () => {
     const view = render(<AddServerForm engines={[]} onAdded={vi.fn()} onCancel={vi.fn()} />);
     view.rerender(<AddServerForm engines={ENGINES} onAdded={vi.fn()} onCancel={vi.fn()} />);
@@ -277,6 +288,31 @@ describe("AddServerForm", () => {
       fill();
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       expect(await screen.findByText(readOnlyLine("needs_trust", { engine: "Codex", server: "files" }))).toBeTruthy();
+    });
+  });
+
+  describe("a refusal belongs to the engine it was about", () => {
+    const refuse = async () => {
+      addResult = "already_there";
+      const view = renderForm();
+      type("Name", "files");
+      type("Command", "npx");
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      return view;
+    };
+
+    it("goes when another engine is picked", async () => {
+      await refuse();
+      fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("stays while the engine is unchanged", async () => {
+      await refuse();
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "files2" } });
+      fireEvent.click(screen.getByRole("radio", { name: "Claude Code" }));
+      expect(screen.getByRole("alert")).toBeTruthy();
     });
   });
 });

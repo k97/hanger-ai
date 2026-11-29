@@ -111,6 +111,7 @@ import ProposalBand from "./components/ProposalBand";
 import { APPROVE, DECLINE, REVIEW } from "./utils/proposalCopy";
 import type { Preview } from "./types/mcpProposals";
 import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
+import { keptSkillFor } from "./utils/keptSkillFor";
 import { useGhSkills } from "./hooks/useGhSkills";
 import GhSkillFinder, { ghHitKey } from "./components/GhSkillFinder";
 import GhSkillPreview from "./components/GhSkillPreview";
@@ -1171,12 +1172,15 @@ export default function App() {
   // machine could not add its first. Read when the column opens and once per
   // scan, beside the contexts; a read that fails keeps what was there.
   const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
+  const [addTargetsFailed, setAddTargetsFailed] = useState(false);
   const refreshAddTargets = async () => {
     try {
       const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
       if (Array.isArray(reply)) setAddTargets(reply);
+      setAddTargetsFailed(!Array.isArray(reply));
     } catch {
       // The targets stay as they were.
+      setAddTargetsFailed(true);
     }
   };
   const addColumnOpen = addPane !== null;
@@ -1397,6 +1401,7 @@ export default function App() {
   const selectedKeptSkill = selectedKeptKey
     ? keptSkills?.skills.find((s) => s.key === selectedKeptKey) ?? null
     : null;
+  const selectedGhHitKept = selectedGhHit ? keptSkillFor(keptSkills?.skills, selectedGhHit.name) : null;
   // Where Review put the approval band (Gate G3): at the top of the
   // inspector while it still shows the subject Review opened (a kept key, a
   // registration key, or a skill's path), or under the waiting pill when the
@@ -2838,6 +2843,7 @@ export default function App() {
               <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 <AddServerPane
                   engines={addEngines}
+                  enginesUnreadable={addTargetsFailed}
                   repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
                   copyFrom={addPane.copyFrom}
                   onAdded={(reply, engine, server, project) => {
@@ -2922,6 +2928,19 @@ export default function App() {
                       preview={ghSkills.preview}
                       installing={ghSkills.busy}
                       installed={ghSkills.installedNames.has(selectedGhHit.name)}
+                      kept={
+                        selectedGhHitKept
+                          ? {
+                              busy: mcpSwitch.busyKeys.has(busyKeyOf("skills", selectedGhHitKept.key)),
+                              onSwitchOn: () =>
+                                void mcpSwitch.switchSkill({
+                                  key: selectedGhHitKept.key,
+                                  skillName: selectedGhHitKept.name,
+                                  enabled: true,
+                                }),
+                            }
+                          : undefined
+                      }
                       onInstall={() => void ghSkills.install(selectedGhHit.repo, selectedGhHit.name)}
                     />
                   )
