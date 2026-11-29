@@ -230,6 +230,22 @@ pub struct EngineContext {
     /// describes it to the model once.
     /// MCP servers only.
     pub on_tokens_measured: u64,
+    /// The headline's figure where the engine has a skills estimate to add:
+    /// `on_tokens_measured` plus that estimate, summed here
+    /// (`skill_budget::fold_skills`). Absent when there is none, which is every
+    /// engine but Claude Code and every project context, so the key is not
+    /// sent and the headline is the MCP servers alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub with_skills: Option<WithSkills>,
+}
+
+/// An engine's MCP figure with its skills estimate added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct WithSkills {
+    pub tokens: u64,
+    /// The skills part is the uncapped sum, an upper bound
+    /// (`SkillBudget::at_most`).
+    pub at_most: bool,
 }
 
 /// What a cached probe says about one launch. The caller builds it from
@@ -610,6 +626,7 @@ fn assemble(
         off_count: items.len() - on_count,
         measured_on_count,
         on_tokens_measured,
+        with_skills: None,
         items,
     }
 }

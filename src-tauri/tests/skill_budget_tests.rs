@@ -299,3 +299,73 @@ mod budget {
         assert!(b.over_cap && !b.at_most);
     }
 }
+
+// ---- T35: the headline holds the skills estimate too ----
+
+mod headline {
+    use tauri_app_lib::mcp::switch::context::{EngineContext, WithSkills};
+    use tauri_app_lib::skill_budget::{fold_skills, SkillBudget};
+
+    /// An engine with 100 MCP tokens measured, as `assemble` builds it.
+    fn context(engine_id: &str) -> EngineContext {
+        EngineContext {
+            engine_id: engine_id.into(),
+            engine_key: None,
+            engine_name: engine_id.into(),
+            applies: None,
+            switches_by_name: false,
+            can_add_servers: false,
+            can_add_servers_in_project: false,
+            items: vec![],
+            on_count: 2,
+            off_count: 0,
+            measured_on_count: 2,
+            on_tokens_measured: 100,
+            with_skills: None,
+        }
+    }
+
+    fn budget(engine_id: &str, estimated_tokens: Option<u64>, at_most: bool) -> SkillBudget {
+        SkillBudget { engine_id: engine_id.into(), skills_counted: 3, estimated_tokens, over_cap: false, at_most }
+    }
+
+    #[test]
+    fn the_skills_estimate_is_summed_in_and_the_mcp_figure_is_left_alone() {
+        let mut ctx = context("claude-code");
+        fold_skills(&mut ctx, &budget("claude-code", Some(385), false));
+        assert_eq!(ctx.with_skills, Some(WithSkills { tokens: 485, at_most: false }));
+        assert_eq!(ctx.on_tokens_measured, 100, "the MCP servers row still reads the MCP servers alone");
+    }
+
+    #[test]
+    fn an_upper_bound_says_so() {
+        let mut ctx = context("claude-code");
+        fold_skills(&mut ctx, &budget("claude-code", Some(385), true));
+        assert_eq!(ctx.with_skills, Some(WithSkills { tokens: 485, at_most: true }));
+    }
+
+    #[test]
+    fn no_estimate_leaves_the_headline_mcp_only() {
+        let mut ctx = context("claude-code");
+        fold_skills(&mut ctx, &budget("claude-code", None, false));
+        assert_eq!(ctx.with_skills, None);
+    }
+
+    #[test]
+    fn another_engines_context_takes_nothing() {
+        let mut ctx = context("codex");
+        fold_skills(&mut ctx, &budget("claude-code", Some(385), false));
+        assert_eq!(ctx.with_skills, None);
+    }
+
+    #[test]
+    fn the_wire_form_has_the_key_only_when_skills_are_in() {
+        let mut ctx = context("claude-code");
+        assert!(serde_json::to_value(&ctx).unwrap().get("with_skills").is_none());
+        fold_skills(&mut ctx, &budget("claude-code", Some(385), true));
+        assert_eq!(
+            serde_json::to_value(&ctx).unwrap()["with_skills"],
+            serde_json::json!({ "tokens": 485, "at_most": true })
+        );
+    }
+}

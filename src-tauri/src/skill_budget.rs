@@ -217,3 +217,19 @@ pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Pat
     budget.estimated_tokens = Some(counted / 4);
     budget
 }
+
+/// Adds Claude Code's skills estimate to its context's headline figure. The
+/// sum is made here so the webview adds nothing (`invariants.md`). A budget
+/// with no estimate, or another engine's, leaves the context alone;
+/// `on_tokens_measured` is never changed, since the MCP servers row reads it.
+pub fn fold_skills(ctx: &mut crate::mcp::switch::context::EngineContext, budget: &SkillBudget) {
+    if ctx.engine_id != budget.engine_id {
+        return;
+    }
+    if let Some(skills) = budget.estimated_tokens {
+        ctx.with_skills = Some(crate::mcp::switch::context::WithSkills {
+            tokens: ctx.on_tokens_measured + skills,
+            at_most: budget.at_most,
+        });
+    }
+}

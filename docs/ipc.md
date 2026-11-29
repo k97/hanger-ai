@@ -278,6 +278,7 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - `off_count`: `number`
 - `measured_on_count`: `number` (items that are on and measured)
 - `on_tokens_measured`: `number` (the estimates of those items, with a launch the engine declares twice counted once)
+- `with_skills?`: `{ tokens: number, at_most: boolean }` (the headline's figure where the engine has a skills estimate: `on_tokens_measured` plus Claude Code's skill-listing estimate, summed in Rust; `at_most` when that estimate is the uncapped upper bound. Absent for every other engine, in a project context, and when the estimate is unknown; `on_tokens_measured` is never changed by it)
 
 ### ContextItem Schema
 - `key`: `string` (what `set_mcp_server_enabled` takes: the registration's key, or `"stash:<id>"` for a Claude Code server Hanger is keeping while it is off)

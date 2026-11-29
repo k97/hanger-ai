@@ -767,7 +767,11 @@ async fn get_engine_context(
     let probe = |launch: &str| mcp::switch::ops::cached_measure(&db_path, launch);
     Ok(match known_project(&app, project)? {
         Some(project) => mcp::switch::ops::context_in(&places, &engine_id, &project, probe).await,
-        None => mcp::switch::ops::context_for(&places, &engine_id, probe),
+        None => {
+            let mut ctx = mcp::switch::ops::context_for(&places, &engine_id, probe);
+            fold_claude_skills(&app, [&mut ctx]);
+            ctx
+        }
     })
 }
 
@@ -809,7 +813,11 @@ async fn get_engine_contexts(
     let probe = |launch: &str| mcp::switch::ops::cached_measure(&db_path, launch);
     Ok(match known_project(&app, project)? {
         Some(project) => mcp::switch::ops::contexts_in(&places, &project, probe).await,
-        None => mcp::switch::ops::contexts_for(&places, probe),
+        None => {
+            let mut contexts = mcp::switch::ops::contexts_for(&places, probe);
+            fold_claude_skills(&app, &mut contexts);
+            contexts
+        }
     })
 }
 
@@ -924,7 +932,11 @@ async fn set_mcp_server_enabled(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]);
+    }
+    Ok(reply)
 }
 
 /// Take back one switch, by the `receipt_id` its reply carried. The reply to
@@ -947,7 +959,11 @@ async fn undo_mcp_switch(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]);
+    }
+    Ok(reply)
 }
 
 /// Search the official MCP Registry. `Err` is a `RegistryError` code
@@ -1016,7 +1032,11 @@ async fn add_mcp_server(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]);
+    }
+    Ok(reply)
 }
 
 /// Remove one declared server (`key` as for `set_mcp_server_enabled`) from one
@@ -1036,7 +1056,11 @@ async fn remove_mcp_server(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]);
+    }
+    Ok(reply)
 }
 
 /// Ask each of one engine's switched-on servers what it provides, one at a
@@ -1051,7 +1075,9 @@ async fn measure_engine_context(
     engine_id: String,
 ) -> Result<mcp::switch::context::EngineContext, String> {
     let db_path = get_db_path(&app);
-    Ok(mcp::switch::ops::measure_for(&switch_places(&app), &engine_id, &db_path, now_ms()).await)
+    let mut ctx = mcp::switch::ops::measure_for(&switch_places(&app), &engine_id, &db_path, now_ms()).await;
+    fold_claude_skills(&app, [&mut ctx]);
+    Ok(ctx)
 }
 
 /// The servers Hanger is keeping while they are switched off for Claude Code,
@@ -1642,6 +1668,37 @@ fn get_skill_budgets(app: AppHandle) -> Result<Vec<skill_budget::SkillBudget>, S
     let conn = rusqlite::Connection::open(get_db_path(&app)).map_err(|e| e.to_string())?;
     let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
     Ok(vec![skill_budget::claude_budget(&conn, &settings)])
+}
+
+/// Adds Claude Code's skills estimate to a machine context's headline figure
+/// (`skill_budget::fold_skills`, T35). Every command that hands a machine
+/// context to the webview calls this, so a switch, a measure and an Undo keep
+/// the figure the first read gave. A project context takes none: the budget
+/// reads user settings and global roots only. Another engine's context
+/// costs nothing here: the store and the SKILL.md files are read only for
+/// Claude Code's.
+fn fold_claude_skills<'a>(app: &AppHandle, contexts: impl IntoIterator<Item = &'a mut mcp::switch::context::EngineContext>) {
+    let mut budget: Option<skill_budget::SkillBudget> = None;
+    for ctx in contexts {
+        if ctx.engine_id != "claude-code" {
+            continue;
+        }
+        let budget = budget.get_or_insert_with(|| {
+            let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
+            match rusqlite::Connection::open(get_db_path(app)) {
+                Ok(conn) => skill_budget::claude_budget(&conn, &settings),
+                // The store cannot be read: no estimate, so the headline stays MCP-only.
+                Err(_) => skill_budget::SkillBudget {
+                    engine_id: "claude-code".into(),
+                    skills_counted: 0,
+                    estimated_tokens: None,
+                    over_cap: false,
+                    at_most: false,
+                },
+            }
+        });
+        skill_budget::fold_skills(ctx, budget);
+    }
 }
 
 #[tauri::command]
