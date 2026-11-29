@@ -997,3 +997,35 @@ Added 2026-11-29 by the 0.9.1 Agent-UI controller (worktree `v091-agent`, branch
 | Copy button | `Copy`, then `Copied` after the click | Same word the other copy buttons use, if they have one; the implementer checks. |
 
 Costs if wrong: "settings" may read as the app's Settings screen when it means its store; the two "couldn't check" lines name an engine, so a second engine needs the engine word to stay a parameter.
+
+## 0.9.2 Settings: the redesigned screen's strings
+
+Added 2026-11-30 by the Settings-redesign controller (worktree `v092-settings`, branch `feat/settings-redesign`), by explicit path. Decided under Karthik's standing order of 2026-11-28 (decide, record, keep going); each ruling lists what it costs if wrong. Every string got a `/humanizer` pass: it cut the old page title's restatement of the rail, an "Enable" prefix that a checkbox already says, and a blanket privacy claim that the code does not back. First-time labels took their brief from macOS System Settings, Linear's preferences and VS Code's settings, from common knowledge of those apps and not fetched on the day. Every privacy sentence was checked against `docs/telemetry.md`.
+
+Kept as they were: the Update checks label and paragraph, the import confirm sentence, Confirm Import, Cancel, Choose an app…, Light, Dark, Auto, On, Off, and the group name Theme colour.
+
+| Where | String | Was |
+|---|---|---|
+| Section list's accessible name | `Settings sections` | new |
+| Sections, in order | `General`, `AI keys`, `Privacy`, `Data`, `About` | one flat page |
+| General's second card title | `Engines` | none |
+| Theme row | `Theme` / `Light, dark, or follow your Mac.` | label `Appearance` |
+| Editor row | `Editor` / `The app that opens your files from Hanger.` | label `Editor`, no line |
+| Crash row | `Crash reports` / `Sends a report when Hanger crashes or hits an unhandled error.` | `Enable Crash Reporting` |
+| Usage row | `Usage analytics` / `Sends counts, categories and screen names. Never paths, names or file content.` | `Enable Usage Analytics` |
+| Privacy footer | `Changes take effect at once.` | none |
+| Export row | `Export settings` / `Save a JSON backup of Hanger's local data.` / button `Export…` | button `Export Settings to JSON...` |
+| Import row | `Import settings` / `Restore from a JSON backup. Nothing is overwritten until you confirm.` / button `Import…` | button `Import Settings from JSON...` |
+| Data footer | the old intro paragraph, unchanged | page intro |
+| About row | `Version` | none (the version was shown nowhere) |
+| AI keys placeholder | `AI provider keys can't be added in this build.` | none |
+| Removed | `Hanger Settings & Maintenance`, and `Telemetry & Analytics Consent` | page title and group label |
+
+### Rulings
+
+- **S1. The page title goes.** The crumb ("My machine › Settings › General") and the rail already name the screen, and each section carries its own heading. Cost if wrong: a reader who wants a title on the screen finds only the section's.
+- **S2. "General", "Privacy", "About" are the section names.** They are the names macOS and most apps use; "Data" is the one invented label, chosen over "Backup" because it can hold more than a backup later. Cost if wrong: a rename of one registry entry.
+- **S3. "Engines" titles the card for Update checks.** The check asks the registry about each engine CLI, so the app's own noun says what it covers. Cost if wrong: one string.
+- **S4. The privacy rows say what is sent, in the documents' own words, and no more.** A blanket "nothing carries file paths or credentials" was dropped: the daily npm check and the Agent's provider calls are other requests, and PostHog exceptions are not documented as path-scrubbed. Cost if wrong: the rows say less than a reader might want.
+- **S5. Buttons read `Export…` and `Import…`.** The row beside them names the verb and the object. Cost if wrong: two button labels.
+- **S6. The AI keys placeholder states a fact about this build** and promises nothing. It is replaced when the Agent-providers track merges its key entry. Cost if wrong: one line shown until then.
