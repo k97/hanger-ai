@@ -154,6 +154,8 @@ export default function AddServerForm({
   const [findings, setFindings] = useState<ConfigFinding[]>([]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A refusal was about the engine it came from; a different engine or save-in scope voids it.
+  useEffect(() => setFailure(null), [engineId, scope]);
 
   const engine = engines.find((e) => e.id === engineId);
   const server = useMemo(

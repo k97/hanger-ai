@@ -279,4 +279,29 @@ describe("AddServerForm", () => {
       expect(await screen.findByText(readOnlyLine("needs_trust", { engine: "Codex", server: "files" }))).toBeTruthy();
     });
   });
+
+  describe("a refusal belongs to the engine it was about", () => {
+    const refuse = async () => {
+      addResult = "already_there";
+      const view = renderForm();
+      type("Name", "files");
+      type("Command", "npx");
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      return view;
+    };
+
+    it("goes when another engine is picked", async () => {
+      await refuse();
+      fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("stays while the engine is unchanged", async () => {
+      await refuse();
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "files2" } });
+      fireEvent.click(screen.getByRole("radio", { name: "Claude Code" }));
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+  });
 });
