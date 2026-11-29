@@ -320,6 +320,30 @@ async fn an_empty_default_is_copied_and_a_benign_default_is_carried_whole() {
     assert!(text.lines().any(|l| l == r#"env = { REGION = "${REGION:-us-east-1}" }"#), "{text}");
 }
 
+// Padding around a value is trimmed alike by the scan and the copy, so a value the scan reads as a
+// reference is one the copy carries as a reference.
+const PADDED_ENV: &str = r#"{"mcpServers": {"s": {"command": "x", "env": {"GITHUB_TOKEN": " $GITHUB_TOKEN "}}}}"#;
+const PADDED_HEADER: &str =
+    r#"{"mcpServers": {"s": {"type": "http", "url": "https://x.example/mcp", "headers": {"X-Api-Key": " $API_KEY "}}}}"#;
+
+#[tokio::test]
+async fn a_padded_bare_name_is_a_reference_on_the_scan_and_on_the_copy() {
+    for body in [PADDED_ENV, PADDED_HEADER] {
+        let m = machine(&[(".gemini/settings.json", body)]);
+        assert!(m.findings("gemini", "s").is_empty());
+        copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
+        let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+        assert!(!text.contains("$GITHUB_TOKEN") && !text.contains("$API_KEY"), "{text}");
+    }
+    let m = machine(&[(".gemini/settings.json", PADDED_ENV)]);
+    copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
+    assert_eq!(env_vars_of(&m.home().join(".codex/config.toml")), r#"env_vars = ["GITHUB_TOKEN"]"#);
+    let m = machine(&[(".gemini/settings.json", PADDED_HEADER)]);
+    copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert!(text.lines().any(|l| l.contains("env_http_headers") && l.contains(r#"X-Api-Key = "API_KEY""#)), "{text}");
+}
+
 #[test]
 fn only_gemini_expands_a_bare_name() {
     use tauri_app_lib::mcp::registry::expands_bare_ref;

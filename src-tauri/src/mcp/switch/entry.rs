@@ -188,7 +188,9 @@ pub struct Literals {
 
 /// `${NAME}`, or `$NAME` where the source engine expands it (`bare_ok`), with NAME a valid variable
 /// spelling. A bare `$NAME` from an engine that does not expand it is a literal, so the detector judges it.
+/// Padding is trimmed, as `findings::is_placeholder` does for the scan, so both read a value alike.
 fn reference(v: &str, bare_ok: bool) -> Option<&str> {
+    let v = v.trim();
     match v.strip_prefix("${") {
         Some(rest) => rest.strip_suffix('}').filter(|n| var_is_valid(n)),
         None => bare_ok.then(|| bare_ref_name(v)).flatten(),
