@@ -27,10 +27,16 @@ struct Machine {
     root: PathBuf,
 }
 
+/// The process environment is shared by every test in this file.
+static ENV: Mutex<()> = Mutex::new(());
+
 fn machine(files: &[(&str, &str)]) -> Machine {
     // Discovery resolves a relocated config folder from the process environment.
-    std::env::remove_var("CLAUDE_CONFIG_DIR");
-    std::env::remove_var("CODEX_HOME");
+    {
+        let _turn = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("CLAUDE_CONFIG_DIR");
+        std::env::remove_var("CODEX_HOME");
+    }
     let dir = tempfile::tempdir().expect("temp dir");
     let root = fs::canonicalize(dir.path()).expect("real temp dir");
     let m = Machine { _dir: dir, root };
@@ -88,8 +94,7 @@ const HEADER_BARE: &str =
 /// The findings a repository-level scan raises for server `s` in `<repo>/<rel>`. `HANGER_TEST_HOME`
 /// is process-global, so scans take turns.
 fn repo_scan_findings(rel: &str, body: &str) -> Vec<ConfigFinding> {
-    static SCAN: Mutex<()> = Mutex::new(());
-    let _turn = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = ENV.lock().unwrap_or_else(|e| e.into_inner());
     for var in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"] {
         std::env::remove_var(var);
     }
