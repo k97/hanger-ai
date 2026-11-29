@@ -5,3 +5,4 @@ pub mod claude;
 pub mod key;
 pub mod keystore;
 pub mod run;
+pub mod wire;
