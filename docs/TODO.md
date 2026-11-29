@@ -1347,6 +1347,15 @@ carried verbatim, never written as a reference. Still owed: a throwaway-home run
 of Gemini and Claude Code reading a bare `$NAME` (the docs are the evidence),
 and the refusal says "secret", not "will not be expanded".
 
+**Amended 2026-11-30 (`8899312a`, `db3ed4e5`):** a repository's `.gemini/settings.json`
+now follows the same rule as the machine one (the project sweep passed the engine's
+display name where `parse_swept` wants its id, so the host read as empty); Antigravity's
+`.gemini/config` keeps its own id. Ruling by the controller: a Gemini value is a
+reference only when it is entirely one upper-case name, `$` then `[A-Z_][A-Z0-9_]*`
+(or `Bearer $NAME`). `$ecret123` and `$password` go to the usual heuristics, since the
+identifier rule cannot tell a lower-case secret from a variable name; a false positive is
+the safe side. `${NAME}` is unchanged.
+
 ## T43 — Repository rows' header and URL flags are unproven
 
 P3's repository live runs (2026-11-28) proved variable references only. The
