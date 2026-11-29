@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 
 use tauri_app_lib::mcp::discover::{self, DiscoveryResult};
 use tauri_app_lib::mcp::findings::{Check, ConfigFinding};
+use tauri_app_lib::mcp::official_registry::to_new_server;
 use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
 use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces};
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::scanner::{scan_targets, DirectoryScanner};
@@ -303,7 +305,6 @@ async fn a_non_empty_default_under_a_secret_looking_key_is_refused_on_the_copy()
         assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
         let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
         assert_eq!(text, "model = \"x\"\n");
-        assert!(!text.contains("hunter2hunter2"));
     }
 }
 
@@ -406,5 +407,203 @@ fn only_gemini_expands_a_bare_name() {
     assert!(expands_bare_ref("gemini"));
     for host in ["claude-code", "codex", "antigravity", "cursor", "vscode", ""] {
         assert!(!expands_bare_ref(host), "{host}");
+    }
+}
+
+// A variable named like a credential. The add form and a Registry entry hand `check` a name and nothing
+// else, so `check` is the only place that can see a pasted token there.
+
+const GEMINI_ROW: EntryRow =
+    EntryRow { host_id: "gemini", tier: ScopeTier::Global, file: Some(".gemini/settings.json"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
+
+fn token_shaped_names() -> Vec<String> {
+    // AWS's documented example, then a name built at run time so no token-looking literal sits in the source.
+    vec!["AKIAIOSFODNN7EXAMPLE".to_string(), format!("ghp_{}", "a".repeat(24))]
+}
+
+fn command_server(var: &str) -> NewServer {
+    NewServer {
+        name: "s".into(),
+        launch: Launch::Command { command: "x".into(), args: vec![] },
+        env: vec![EnvRef { key: var.into(), var: var.into() }],
+        headers: vec![],
+    }
+}
+
+fn url_server(var: &str, scheme: HeaderScheme) -> NewServer {
+    NewServer {
+        name: "s".into(),
+        launch: Launch::Url { url: "https://x.example/mcp".into(), transport: UrlTransport::StreamableHttp },
+        env: vec![],
+        headers: vec![HeaderRef { name: "Authorization".into(), var: var.into(), scheme }],
+    }
+}
+
+/// Adds `server` to a machine whose engine file holds `before`, and says the add was refused with
+/// `SecretInEntry` and the file is byte for byte as it was.
+async fn refused_and_unchanged(row: EntryRow, engine: &str, rel: &str, before: &str, server: NewServer, what: &str) {
+    let m = machine(&[(rel, before)]);
+    let got = ops::add_for_with(&[row], &m.places(), &no_cli(), engine, server, |_| None).await;
+    assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{what}");
+    assert_eq!(fs::read_to_string(m.home().join(rel)).unwrap(), before, "{what}");
+}
+
+#[tokio::test]
+async fn the_add_form_refuses_a_variable_named_like_a_token() {
+    for name in token_shaped_names() {
+        let what = |kind: &str| format!("{kind} {name}");
+        refused_and_unchanged(GEMINI_ROW, "gemini", ".gemini/settings.json", "{\"mcpServers\":{}}", command_server(&name), &what("gemini env")).await;
+        refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", command_server(&name), &what("codex env")).await;
+        for scheme in [HeaderScheme::Raw, HeaderScheme::Bearer] {
+            let server = url_server(&name, scheme);
+            refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, &what("codex header")).await;
+        }
+    }
+}
+
+fn registry_record(file: &str) -> serde_json::Value {
+    let path = format!("{}/tests/fixtures/official_registry/{file}", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_registry_entry_naming_a_token_shaped_variable_is_refused_on_add() {
+    for name in token_shaped_names() {
+        let mut record = registry_record("record_npm.json");
+        record["server"]["packages"][0]["environmentVariables"] = serde_json::json!([{"name": name, "isRequired": true}]);
+        let server = to_new_server(&record).unwrap();
+        assert_eq!(server.env[0].var, name);
+        refused_and_unchanged(GEMINI_ROW, "gemini", ".gemini/settings.json", "{\"mcpServers\":{}}", server.clone(), &format!("gemini {name}")).await;
+        refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, &format!("codex {name}")).await;
+    }
+    // A header's variable is its name in capitals, so only the upper-case shape survives the mapping.
+    let mut record = registry_record("record_remote.json");
+    record["server"]["remotes"][0]["headers"] = serde_json::json!([{"name": "AKIAIOSFODNN7EXAMPLE", "isRequired": true}]);
+    let server = to_new_server(&record).unwrap();
+    assert_eq!(server.headers[0].var, "AKIAIOSFODNN7EXAMPLE");
+    refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, "codex registry header").await;
+}
+
+// VS Code's `${env:NAME}` is a reference to NAME; its `${input:id}` asks the person at run time, which no other
+// engine does. The scan reads both as placeholders, so the copy has to say what it does with each: the first
+// becomes a reference, the second is refused. Neither is written into the target as the text it was.
+
+const NOTHING_WRITTEN: &str = "model = \"x\"\n";
+
+fn header_body(name: &str, value: &str) -> String {
+    format!(r#"{{"mcpServers": {{"s": {{"type": "http", "url": "https://x.example/mcp", "headers": {{"{name}": "{value}"}}}}}}}}"#)
+}
+
+#[tokio::test]
+async fn an_env_reference_is_copied_as_a_reference_to_its_name() {
+    let m = machine(&[(".mcp.json", &env_body("API_KEY", "${env:API_KEY}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv_vars = [\"API_KEY\"]\n");
+
+    let m = machine(&[(".mcp.json", &header_body("Authorization", "Bearer ${env:API_TOKEN}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n");
+
+    let m = machine(&[(".mcp.json", &header_body("X-Api-Key", "${env:API_KEY}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert!(!text.contains("${env:"), "{text}");
+    assert!(text.lines().any(|l| l.contains("env_http_headers") && l.contains(r#"X-Api-Key = "API_KEY""#)), "{text}");
+}
+
+#[tokio::test]
+async fn an_input_reference_is_refused_on_the_copy_wherever_it_sits() {
+    let launch = r#"{"mcpServers": {"s": {"command": "x", "args": ["--dir", "${input:dir}"]}}}"#.to_string();
+    let bodies = [
+        env_body("API_KEY", "${input:api-key}"),
+        env_body("REGION", "${input:region}"),
+        env_body("REGION", "${input:}"),
+        header_body("Authorization", "Bearer ${input:token}"),
+        header_body("X-Region", "${input:region}"),
+        launch,
+    ];
+    for body in bodies {
+        let m = machine(&[(".mcp.json", &body)]);
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::InputReference), "{body}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn an_env_form_that_is_not_one_reference_is_a_literal_the_secret_rules_judge() {
+    // Under a secret-looking key each is a finding on the scan and a refusal on the copy.
+    let token_name = "${env:AKIAIOSFODNN7EXAMPLE}";
+    for value in ["${env:}", "${env:A}${env:B}", "${env:my-var}", "${env:1X}", "${env:A:-x}", token_name] {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["API_KEY"], "{value}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{value}");
+    }
+    // Under a plain key nothing calls it a secret, so it travels as the text it is, never as a reference.
+    let m = machine(&[(".mcp.json", &env_body("REGION", "${env:}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv = { REGION = \"${env:}\" }\n");
+}
+
+// The scan reads `bearer\s+`, so a tab after Bearer is as much a reference as a space. The copy reads the same
+// separator, and a literal after a tab is still a secret on both.
+
+#[tokio::test]
+async fn a_tab_after_bearer_is_a_reference_on_the_scan_and_on_the_copy() {
+    for value in ["Bearer\\t${API_TOKEN}", "bearer \\t ${API_TOKEN}", "Bearer\\t${env:API_TOKEN}"] {
+        let m = machine(&[(".mcp.json", &header_body("Authorization", value))]);
+        assert!(m.findings("claude-code", "s").is_empty(), "{value}");
+        copy_to_codex(&m, ".mcp.json").await.unwrap();
+        let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+        assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n", "{value}");
+    }
+    // Gemini's bare name after a tab.
+    let m = machine(&[(".gemini/settings.json", &header_body("Authorization", "Bearer\\t$API_TOKEN"))]);
+    assert!(m.findings("gemini", "s").is_empty());
+    copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n");
+}
+
+#[tokio::test]
+async fn a_literal_after_a_tab_is_refused_and_is_not_a_reference_to_a_variable_named_for_it() {
+    for value in ["Bearer\\thunter2hunter2", "Bearer\\t${A}${B:-hunter2hunter2}", "Bearer\\t${env:A}${env:B}"] {
+        let m = machine(&[(".mcp.json", &header_body("Authorization", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["Authorization"], "{value}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{value}");
+    }
+}
+
+#[tokio::test]
+async fn two_env_references_in_one_value_are_one_literal_not_a_reference() {
+    // Under a secret-looking key, on an env value and on a header value.
+    for body in [env_body("API_KEY", "${env:A}${env:B}"), header_body("X-Api-Key", "${env:A}${env:B}")] {
+        let m = machine(&[(".mcp.json", &body)]);
+        let key = if body.contains("headers") { "X-Api-Key" } else { "API_KEY" };
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec![key], "{body}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{body}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{body}");
+    }
+}
+
+// `${input:-x}` is the shell's `${input:-default}`: a variable named `input` with a plaintext default, not an
+// input reference. Claude Code reads it that way, so the scan judges it as the literal it is.
+
+#[tokio::test]
+async fn a_shell_default_on_a_variable_named_input_is_a_literal_not_a_placeholder() {
+    for value in ["${input:-hunter2hunter2}", "${input:-x}", "${input:+x}", "${input:=x}"] {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["API_KEY"], "{value}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{value}");
     }
 }

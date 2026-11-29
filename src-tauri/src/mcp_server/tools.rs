@@ -55,6 +55,8 @@ pub enum Refusal {
     LaunchMismatch,
     RefsUnconfirmed,
     UrlUnconfirmed,
+    /// A copy source holding a `${input:...}` reference, which only VS Code resolves.
+    InputReference,
 }
 
 impl Refusal {
@@ -82,6 +84,7 @@ impl Refusal {
             Self::LaunchMismatch => "launch_mismatch",
             Self::RefsUnconfirmed => "refs_unconfirmed",
             Self::UrlUnconfirmed => "url_unconfirmed",
+            Self::InputReference => "input_reference",
             Self::NoneSwitchable => "none_switchable",
         }
     }

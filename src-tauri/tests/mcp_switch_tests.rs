@@ -5799,6 +5799,7 @@ mod entry_writes {
             assert_eq!(fs::read(&file).unwrap(), before);
         }
         assert_eq!(SwitchFailure::UrlHasQuery.code(), "url_has_query");
+        assert_eq!(SwitchFailure::InputReference.code(), "input_reference");
     }
 
     #[tokio::test]

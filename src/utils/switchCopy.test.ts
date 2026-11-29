@@ -428,7 +428,7 @@ describe("add, remove and Registry lines", () => {
   const codes = [
     "no_entry_write", "refs_unconfirmed", "env_rename_unsupported", "url_unconfirmed",
     "url_transport_unsupported", "secret_in_entry", "source_has_values", "launch_mismatch",
-    "url_has_credentials", "url_has_query", "var_refused", "bearer_not_authorization", "needs_trust",
+    "url_has_credentials", "url_has_query", "var_refused", "bearer_not_authorization", "needs_trust", "input_reference",
   ];
   it("has a line for every new failure code", () => {
     for (const c of codes) {
@@ -436,6 +436,9 @@ describe("add, remove and Registry lines", () => {
       expect(failureLine(c, noFile)).not.toBe("");
       expect(failureLine(c, noFile)).not.toContain("couldn't make that change");
     }
+  });
+  it("says an input reference is VS Code's own", () => {
+    expect(failureLine("input_reference", noFile)).toContain("VS Code");
   });
   it("gives an add its own already_there line", () => {
     expect(addFailureLine("already_there", noFile)).toBe(

@@ -116,6 +116,8 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
     "This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
   // A repository add or remove the engine would not read: the same line a switch gets.
   needs_trust: (n) => READ_ONLY_LINES.needs_trust(n),
+  input_reference: () =>
+    "This server asks for a value when VS Code starts it, and none of the engines Hanger writes to can. Hanger won't copy it. Put the value in a shell variable and refer to that instead.",
   var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",
   bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
 };

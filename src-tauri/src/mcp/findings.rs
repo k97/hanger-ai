@@ -60,9 +60,9 @@ static VALUE_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
 });
 
 /// Whether `v` has the shape of a known credential. The scan flags it under any key, and the copy never
-/// reads an env or header value of it as a reference (`switch::entry::reference`). Codex's own `env_vars`,
-/// `bearer_token_env_var` and `env_http_headers` are taken as variable names without this check, and the
-/// scan never reads those keys.
+/// reads an env or header value of it as a reference (`switch::entry::reference`). A variable name that
+/// matches is refused too (`switch::entry::var_name`), including the names in Codex's `env_vars`,
+/// `bearer_token_env_var` and `env_http_headers`, which the scan never reads.
 pub(crate) fn matches_value_pattern(v: &str) -> bool {
     VALUE_PATTERNS.iter().any(|(_, r)| r.is_match(v))
 }
@@ -80,9 +80,9 @@ static BEARER: LazyLock<Regex> =
 static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         // One reference and nothing else: `${NAME}`, `${NAME:-}` (an empty default carries no value), or
-        // VS Code's `${env:NAME}` / `${input:id}`. A non-empty default (`${NAME:-x}`), another operator
+        // VS Code's `${env:NAME}` (NAME a variable spelling) / `${input:id}`. A non-empty default (`${NAME:-x}`), another operator
         // (`:=` `:+` `-` `:?`), nesting, or text around a reference can carry a value, so it is judged as one (T42).
-        r"^\$\{(?:[A-Za-z_][A-Za-z0-9_]*(?::-)?|(?:env|input):[A-Za-z0-9_.-]+)\}$",
+        r"^\$\{(?:[A-Za-z_][A-Za-z0-9_]*(?::-)?|env:[A-Za-z_][A-Za-z0-9_]*|input:[A-Za-z0-9_][A-Za-z0-9_.-]*)\}$",
         r"^<.+>$",
         r"(?i)^x+$",
         r"(?i)^(changeme|change-me|placeholder|example|dummy|test|todo|none)$",

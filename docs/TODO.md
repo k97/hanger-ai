@@ -1162,6 +1162,8 @@ open: `the_tail_printed_after_sigint_is_delivered` lost its last line once in 30
 runs under 20 burners (not reproduced again; the 1 s `DRAIN` in `stream.rs` is
 the suspect). The 50 full-suite runs were not done.
 
+**Same cause found in `agent_mode_tests.rs`, 2026-11-30:** it still hard-linked the binary and failed `no reply to 1` once in 7 runs of its own binary (and once in the full `cargo test` for the T42 merge). It now copies, like `mcp_server_protocol_tests.rs`; 14 runs in a row passed. The gate run that caught it is the only red-first evidence.
+
 ## T31 — Engine status: the Status rows sit below the fold at the default window size
 
 Found by P7's G3 on 2026-11-28 (`docs/plans/2026-11-28-t19-g3.md`). In a
@@ -1410,6 +1412,23 @@ reference to NAME. Left open: `Bearer<tab>${X}` is a reference on the scan (`\s+
 literal on the copy (it requires "bearer " with a space); and a Codex-source `env_vars` or
 `bearer_token_env_var` entry holding a pasted token is copied as a variable name, because the
 scan never reads those keys (older than T42).
+
+**Second follow-ups 2026-11-30 (`13c128b4`, `0b1e9067`, `5eb1a8af`):** both of those are closed. A
+variable name shaped like a credential (`AKIA` and 16 capitals, `ghp_` and 20 or more letters) is
+refused with `secret_in_entry` by `entry::check`, so the Add form and a Registry add no longer write
+it as `${name}` or into `env_vars`, and a Codex source's `env_vars`, `bearer_token_env_var` and
+`env_http_headers` are refused on the copy the same way. `${env:NAME}` is a reference to NAME on the
+copy; `${input:id}` (VS Code asks the person for it when it runs) is refused with the new
+`input_reference` code wherever it sits in an env or header value, an argument, the command or the URL.
+The placeholder takes only a valid variable spelling after `env:`, so `${env:}`, `${env:my-var}` and
+`${env:A}${env:B}` are literals the secret rules judge. The copy reads any whitespace after `Bearer`
+as the scan does. Left known and unfixed: the older placeholder exemptions `^your[-_ ]?` and `^<.+>$`
+(`yourhunter2hunter2`, `<hunter2hunter2>` are placeholders under a secret-looking key, so neither is
+a finding nor refused on the copy). Still owed: a screenshot of the `input_reference` line in the add
+form. The MCP agent's copy proposal reports an `input_reference` source as `input_reference`
+(`9627aa07`), with its own sentence, instead of `not_found`.
+`${input:-x}` (and `+`, `=`, `?` after the colon) is the shell's default on a variable named `input`:
+the scan judges it as a literal and the copy no longer calls it an input reference.
 
 ## T43 — Repository rows' header and URL flags are unproven
 

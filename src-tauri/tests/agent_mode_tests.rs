@@ -29,8 +29,11 @@ const EXPIRED: &str = "That read expired before the person answered it. Answer w
 const FILED: &str = "Nothing has changed yet. The change is waiting in Hanger's window for the person using this Mac to approve or decline. The proposal expires in 10 minutes.";
 const WAITING_FULL: &str = "2 proposals from this run are already waiting. Wait for the person using this Mac to answer one, or answer without this one. get_proposal says where each stands.";
 
-/// The built binary, hard-linked into a temp folder that goes when this value
-/// drops (another session's capture script finds the dev app by its path).
+/// The built binary, copied into a temp folder that goes when this value
+/// drops (another session's capture script finds the dev app by its path). A
+/// hard link would do, but syspolicyd kills a binary whose link is removed
+/// while a sibling test's server is still being scanned (T30,
+/// `mcp_server_protocol_tests.rs` has the same copy).
 struct Bin {
     _dir: tempfile::TempDir,
     path: PathBuf,
@@ -39,9 +42,7 @@ struct Bin {
 fn bin() -> Bin {
     let dir = tempfile::Builder::new().prefix("hanger-agent-mode-").tempdir().unwrap();
     let path = dir.path().join("hanger-agent-under-test");
-    if fs::hard_link(BUILT, &path).is_err() {
-        fs::copy(BUILT, &path).unwrap();
-    }
+    fs::copy(BUILT, &path).unwrap();
     Bin { _dir: dir, path }
 }
 

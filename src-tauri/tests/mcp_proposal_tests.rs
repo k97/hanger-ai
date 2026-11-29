@@ -1513,6 +1513,7 @@ fi
                 ("url = \"https://x.example/mcp\"", "antigravity", "url_unconfirmed"),
                 ("url = \"https://x.example/mcp\"\nenv_vars = [\"A_VAR\"]", "claude-code", "launch_mismatch"),
                 ("command = \"x\"\nenv_vars = [\"A_VAR\"]", "gemini", "refs_unconfirmed"),
+                ("command = \"x\"\nenv = { K = \"${input:t}\" }", "antigravity", "input_reference"),
             ];
             for (body, target, code) in cases {
                 write(codex.clone(), &format!("[mcp_servers.remote]\n{body}\n"));

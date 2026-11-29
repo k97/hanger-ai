@@ -337,6 +337,8 @@ pub enum SwitchFailure {
     /// A repository add or remove for an engine that does not trust the
     /// repository: it would not read the file, so nothing was written.
     NeedsTrust,
+    /// A `${input:id}` reference, which only VS Code resolves (it asks the person when it runs).
+    InputReference,
     /// A variable name that is not a shell variable's spelling.
     VarRefused,
     /// A `Bearer` header on anything but `Authorization`.
@@ -372,6 +374,7 @@ impl SwitchFailure {
             SwitchFailure::UrlHasCredentials => "url_has_credentials",
             SwitchFailure::UrlHasQuery => "url_has_query",
             SwitchFailure::NeedsTrust => "needs_trust",
+            SwitchFailure::InputReference => "input_reference",
             SwitchFailure::VarRefused => "var_refused",
             SwitchFailure::BearerNotAuthorization => "bearer_not_authorization",
         }
@@ -435,6 +438,7 @@ impl From<EntryError> for SwitchFailure {
             EntryError::UrlHasQuery => SwitchFailure::UrlHasQuery,
             EntryError::UnsupportedHost => SwitchFailure::NoEntryWrite,
             EntryError::LaunchMismatch => SwitchFailure::LaunchMismatch,
+            EntryError::InputReference => SwitchFailure::InputReference,
         }
     }
 }
