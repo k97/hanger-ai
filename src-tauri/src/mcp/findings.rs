@@ -77,7 +77,10 @@ static BEARER: LazyLock<Regex> =
 
 static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
-        r"^\$\{.+\}$",
+        // One reference and nothing else: `${NAME}`, `${NAME:-}` (an empty default carries no value), or
+        // VS Code's `${env:NAME}` / `${input:id}`. A non-empty default (`${NAME:-x}`), another operator
+        // (`:=` `:+` `-` `:?`), nesting, or text around a reference can carry a value, so it is judged as one (T42).
+        r"^\$\{(?:[A-Za-z_][A-Za-z0-9_]*(?::-)?|(?:env|input):[A-Za-z0-9_.-]+)\}$",
         r"^<.+>$",
         r"(?i)^x+$",
         r"(?i)^(changeme|change-me|placeholder|example|dummy|test|todo|none)$",
@@ -87,11 +90,6 @@ static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .map(|p| Regex::new(p).expect("static pattern"))
     .collect()
 });
-
-/// `${NAME:-default}` with a default. The engine falls back to it, so it is a literal that can hold a
-/// secret, and a placeholder only when empty (`${NAME:-}`). Ruled 2026-11-30 (T42): the default is judged
-/// by the secret rules, not copied as a reference, because a reference form (`env_vars`) cannot carry it.
-static HAS_DEFAULT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\$\{[^}]*:-.+\}$").expect("static pattern"));
 
 /// A variable spelling: a letter or underscore, then letters, digits or underscores.
 pub(crate) fn var_is_valid(var: &str) -> bool {
@@ -112,9 +110,6 @@ pub(crate) fn bare_ref_name(v: &str) -> Option<&str> {
 
 fn is_placeholder(value: &str, bare_ref: bool) -> bool {
     let v = value.trim();
-    if HAS_DEFAULT.is_match(v) {
-        return false;
-    }
     v.chars().count() < 4 || PLACEHOLDERS.iter().any(|p| p.is_match(v)) || (bare_ref && bare_ref_name(v).is_some())
 }
 

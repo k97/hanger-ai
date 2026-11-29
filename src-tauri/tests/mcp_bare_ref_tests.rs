@@ -359,6 +359,45 @@ async fn a_token_shaped_value_is_refused_on_the_copy_not_written_as_a_variable_n
     }
 }
 
+// A placeholder is one reference and nothing else. Each of these has a `${...}` shape and carries a value.
+const NOT_ONE_REFERENCE: [&str; 7] = [
+    "${A}${B:-hunter2hunter2}",
+    "${A}hunter2hunter2${B}",
+    "${VAR:=hunter2hunter2}",
+    "${VAR:+hunter2hunter2}",
+    "${VAR-hunter2hunter2}",
+    "${VAR:?hunter2hunter2}",
+    "${${X}}",
+];
+
+fn env_body(key: &str, value: &str) -> String {
+    format!(r#"{{"mcpServers": {{"s": {{"command": "x", "env": {{"{key}": "{value}"}}}}}}}}"#)
+}
+
+#[test]
+fn a_dollar_brace_value_that_is_not_one_reference_is_a_finding_on_the_scan() {
+    for value in NOT_ONE_REFERENCE {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["API_KEY"], "{value}");
+    }
+    // One reference, in the forms the engines write it, is not.
+    for value in ["${API_KEY}", "${API_KEY:-}", "${env:API_KEY}", "${input:api-key}"] {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        assert!(m.findings("claude-code", "s").is_empty(), "{value}");
+    }
+}
+
+#[tokio::test]
+async fn a_dollar_brace_value_that_is_not_one_reference_is_refused_on_the_copy() {
+    for value in NOT_ONE_REFERENCE {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+        assert_eq!(text, "model = \"x\"\n", "{value}");
+    }
+}
+
 #[test]
 fn only_gemini_expands_a_bare_name() {
     use tauri_app_lib::mcp::registry::expands_bare_ref;
