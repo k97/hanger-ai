@@ -1929,8 +1929,9 @@ size at normal weight.
 
 - **Engines** · "tokens every session". "All engines" with the store
   total, then every engine in `rankEngines` order (`overviewCopy.ts`):
-  heaviest `on_tokens_measured` first, no-figure engines last, and ties by
-  name. Each row is a 32px button, T3's row: `h-8 px-2.5 gap-2.5
+  heaviest headline figure first (`headlineBudget`: `on_tokens_measured`, or
+  `with_skills.tokens` where the backend added Claude Code's skills
+  estimate), no-figure engines last, and ties by name. Each row is a 32px button, T3's row: `h-8 px-2.5 gap-2.5
   rounded-control text-base-app` on `grid-cols-[14px_minmax(0,1fr)_auto]`:
   the `BrandIcon` at 14 in a cell drawn even when the mark is not (any-agent
   has none; without the cell the name fell into the 14px column as "A.."),
@@ -1945,7 +1946,12 @@ size at normal weight.
   given. The head is the engine's name, with `engineBandFigures`' caption
   ("11 of 17 servers measured", or the vendor-servers line). Under it,
   `engineStripHeadline`'s figure in `text-lg-app font-medium tabular`, then
-  "tokens every session", or "Not measured" in its place. Then Measure all
+  "tokens every session", or "Not measured" in its place. That figure is
+  `headlineBudget`: the MCP servers plus Claude Code's skills estimate where
+  the backend sent `with_skills`, and then the pair carries a `title`
+  ("Includes an estimate of what your skills add to each session.", with a
+  sentence on the upper bound when `at_most`), as does the engine's row. The
+  MCP servers row below keeps the MCP figure alone. Then Measure all
   (`miniBtnClass`, its caption as its `title` and `aria-describedby`, drawn
   only with `onMeasure`). Then one button per kind, T3's 24px meter row:
   `h-6 px-2.5 gap-2 rounded-control text-small` on

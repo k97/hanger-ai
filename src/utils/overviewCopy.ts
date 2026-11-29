@@ -9,7 +9,7 @@
 
 import type { EngineContext } from "../types/engineContext";
 import type { AuthState, EngineStatus, SettingsFile } from "../types/engineStatus";
-import { measuredBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "./switchCopy";
+import { headlineBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "./switchCopy";
 import type { SkillBudget } from "../types/skillBudget";
 
 /** The first section's head and its caption. Every figure under it is an
@@ -49,9 +49,10 @@ export function compactTokens(n: number): string {
 }
 
 /** An engine row's value: "≈ 13.6k", or "Not measured" where
- *  `measuredBudget` finds no figure (servers on and none measured). */
+ *  `headlineBudget` finds no figure (servers on and none measured). The same
+ *  figure as the headline when the engine is picked. */
 export function engineRowValue(ctx: EngineContext): string {
-  const tokens = measuredBudget(ctx);
+  const tokens = headlineBudget(ctx);
   return tokens === null ? NOT_MEASURED_FIGURE : `≈ ${compactTokens(tokens)}`;
 }
 
@@ -63,8 +64,8 @@ export function engineRowValue(ctx: EngineContext): string {
  */
 export function rankEngines(engines: EngineContext[]): EngineContext[] {
   return [...engines].sort((a, b) => {
-    const ta = measuredBudget(a);
-    const tb = measuredBudget(b);
+    const ta = headlineBudget(a);
+    const tb = headlineBudget(b);
     if (ta !== tb) {
       if (ta === null) return 1;
       if (tb === null) return -1;

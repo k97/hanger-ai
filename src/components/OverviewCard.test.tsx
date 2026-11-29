@@ -742,3 +742,34 @@ describe("OverviewCard · kinds row width (T34)", () => {
     expect(engine.className.split(/\s+/)).toContain("px-2.5");
   });
 });
+
+describe("OverviewCard · the headline with the skills estimate (T35)", () => {
+  const withSkills = (atMost: boolean): EngineContext => ({ ...CLAUDE_CODE, with_skills: { tokens: 13983, at_most: atMost } });
+  const headlineGroup = (s: ReturnType<typeof within>) => s.getByText("≈ 13,983").parentElement!;
+
+  it("shows the sum in the headline and in the engine's row, and leaves the MCP servers row at MCP alone", () => {
+    render(<OverviewCard {...props({ engines: [CLAUDE_AI, CODEX, withSkills(false)], selectedEngineId: "claude-code", engineFigures: figures() })} />);
+    const s = within(screen.getByRole("region", { name: "Claude Code" }));
+    expect(s.getByText("≈ 13,983")).toBeTruthy();
+    // The MCP servers row is the figure the figures() fixture hands it.
+    expect(within(screen.getByTestId("overview-kinds")).getByText("≈ 13,598")).toBeTruthy();
+    const rows = within(screen.getByRole("group", { name: "Engines" }));
+    expect(rows.getByRole("button", { name: /^Claude Code/ }).textContent).toContain("≈ 14.0k");
+  });
+
+  it("says in a tooltip that it includes an estimate, and when that part is an upper bound", () => {
+    const { rerender } = render(
+      <OverviewCard {...props({ engines: [withSkills(false)], selectedEngineId: "claude-code", engineFigures: figures() })} />
+    );
+    const s = within(screen.getByRole("region", { name: "Claude Code" }));
+    expect(headlineGroup(s).getAttribute("title")).toBe("Includes an estimate of what your skills add to each session.");
+    rerender(<OverviewCard {...props({ engines: [withSkills(true)], selectedEngineId: "claude-code", engineFigures: figures() })} />);
+    expect(headlineGroup(s).getAttribute("title")).toContain("upper bound");
+  });
+
+  it("puts no note on an MCP-only headline", () => {
+    render(<OverviewCard {...props({ selectedEngineId: "codex", engineFigures: figures() })} />);
+    const s = within(screen.getByRole("region", { name: "Codex" }));
+    expect(s.getAllByText("≈ 9,951")[0].parentElement!.getAttribute("title")).toBeNull();
+  });
+});

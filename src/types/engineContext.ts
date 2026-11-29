@@ -107,6 +107,13 @@ export interface EngineContext {
    * declares twice counted once.
    */
   on_tokens_measured: number;
+  /**
+   * The headline's figure where the engine has a skills estimate to add:
+   * `on_tokens_measured` plus that estimate, summed by the backend. Absent for
+   * every engine but Claude Code, in a project context, and when the estimate
+   * is unknown. `at_most`: the skills part is an upper bound.
+   */
+  with_skills?: { tokens: number; at_most: boolean };
 }
 
 /**

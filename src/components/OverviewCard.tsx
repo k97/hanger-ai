@@ -11,7 +11,7 @@ import type { EngineContext } from "../types/engineContext";
 import type { EngineStatus } from "../types/engineStatus";
 import type { SkillBudget } from "../types/skillBudget";
 import type { StateCounts, StateFilter } from "../utils/linkStateCounts";
-import { appliesLine, appliesTitle, engineBandFigures, engineStripHeadline, measuredBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
+import { appliesLine, appliesTitle, engineBandFigures, engineStripHeadline, headlineBudget, headlineNote, measuredBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
 import {
   ALL_ENGINES,
   COPY_COMMAND,
@@ -292,7 +292,7 @@ export default function OverviewCard({
             {ranked.map((ctx) => {
               const selected = ctx.engine_id === selectedEngineId;
               const value = engineRowValue(ctx);
-              const measured = measuredBudget(ctx) !== null;
+              const measured = headlineBudget(ctx) !== null;
               const hasUpdate = statuses?.some((st) => st.engine_id === ctx.engine_id && showsUpdate(st, checksOn)) ?? false;
               return (
                 <button
@@ -310,7 +310,7 @@ export default function OverviewCard({
                     </span>
                     {hasUpdate && <UpdateMark />}
                   </span>
-                  <span data-cell="value" className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}>
+                  <span data-cell="value" title={headlineNote(ctx) ?? undefined} className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}>
                     {value}
                   </span>
                 </button>
@@ -432,10 +432,10 @@ function EngineSection({
         {headline.figure === null ? (
           <span className="text-lg-app font-medium text-ink-3">{NOT_MEASURED_FIGURE}</span>
         ) : (
-          <>
+          <span className="flex items-center gap-2" title={headlineNote(ctx) ?? undefined}>
             <span className="text-lg-app font-medium tabular text-ink-1">{headline.figure}</span>
             <span className="text-small text-ink-2">{ENGINES_CAPTION}</span>
-          </>
+          </span>
         )}
         {figures.onMeasure && (
           <>
