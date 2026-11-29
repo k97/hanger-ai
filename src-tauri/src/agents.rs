@@ -269,6 +269,177 @@ pub const AGENT_CONFIGS: &[AgentConfig] = &[
     },
 ];
 
+/// One kind's word in an engine's own docs. `Hangers` means the docs name it
+/// the way Hanger does, or no distinct word was found; `Lacks` means the
+/// engine has no such kind at all (docs 2026-11-29).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Word {
+    Hangers,
+    Own(&'static str),
+    Lacks,
+}
+
+/// What an engine calls each of the four kinds, for the category tabs when
+/// that engine is picked (round 58; rulings N1-N9 in
+/// `docs/plans/2026-11-28-naming-round.md`, "0.9.1 navigation").
+///
+/// Keyed by `mcp::registry::HOSTS` id, the picked-engine lens's `engine_id`:
+/// `AGENT_CONFIGS` ids are a subset, and Cursor, VS Code, Windsurf, Claude
+/// Desktop and Claude.ai are hosts with no `AgentConfig`. `source` is
+/// mandatory: the URLs the words were read from and the fetch date. An entry
+/// of all `Hangers` still cites the pages that showed no distinct word.
+pub struct EngineWords {
+    pub id: &'static str,
+    pub skills: Word,
+    pub rules: Word,
+    pub subagents: Word,
+    pub tools: Word,
+    pub source: &'static str,
+}
+
+pub const ENGINE_WORDS: &[EngineWords] = &[
+    EngineWords {
+        id: "claude-code",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Hangers,
+        tools: Word::Hangers,
+        source: "https://code.claude.com/docs/en/skills https://code.claude.com/docs/en/memory https://code.claude.com/docs/en/sub-agents https://code.claude.com/docs/en/mcp; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "codex",
+        skills: Word::Hangers,
+        rules: Word::Own("AGENTS.md"),
+        subagents: Word::Own("Custom agents"),
+        tools: Word::Hangers,
+        source: "https://learn.chatgpt.com/docs/build-skills https://learn.chatgpt.com/docs/agent-configuration/agents-md https://learn.chatgpt.com/docs/subagents https://learn.chatgpt.com/docs/extend/mcp; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "gemini",
+        skills: Word::Hangers,
+        rules: Word::Own("Context files"),
+        subagents: Word::Lacks,
+        tools: Word::Hangers,
+        source: "https://geminicli.com/docs/cli/skills https://geminicli.com/docs/cli/gemini-md https://geminicli.com/docs/tools/mcp-server; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "antigravity",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Hangers,
+        tools: Word::Hangers,
+        source: "https://antigravity.google/docs/plugins?tab=cli; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "kiro",
+        skills: Word::Hangers,
+        rules: Word::Own("Steering"),
+        subagents: Word::Own("Custom agents"),
+        tools: Word::Hangers,
+        source: "https://kiro.dev/docs/skills https://kiro.dev/docs/steering https://kiro.dev/docs/custom-agents/configuration-reference https://kiro.dev/docs/mcp; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "trae",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Lacks,
+        tools: Word::Hangers,
+        source: "https://docs.trae.ai/ide/skills https://docs.trae.ai/ide/rules https://docs.trae.ai/ide/model-context-protocol (page titles only); fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "opencode",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Own("Agents"),
+        tools: Word::Hangers,
+        source: "https://opencode.ai/docs/skills https://opencode.ai/docs/rules https://opencode.ai/docs/agents https://opencode.ai/docs/mcp-servers; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "amp",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Hangers,
+        tools: Word::Hangers,
+        source: "https://ampcode.com/manual (navigation only; no distinct word found); fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "zed",
+        skills: Word::Hangers,
+        rules: Word::Own("Instructions"),
+        subagents: Word::Hangers,
+        tools: Word::Own("Context servers"),
+        source: "https://zed.dev/docs/ai/instructions https://zed.dev/docs/ai/mcp; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "roocode",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Lacks,
+        tools: Word::Hangers,
+        source: "https://roocodeinc.github.io/Roo-Code/features (custom modes are a different thing from subagents); fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "kilocode",
+        skills: Word::Hangers,
+        rules: Word::Own("Custom rules"),
+        subagents: Word::Hangers,
+        tools: Word::Hangers,
+        source: "https://kilo.ai/docs/customize/skills https://kilo.ai/docs/customize/custom-rules https://kilo.ai/docs/customize/custom-subagents; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "cline",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Lacks,
+        tools: Word::Hangers,
+        source: "https://docs.cline.bot/customization/skills https://docs.cline.bot/customization/cline-rules https://docs.cline.bot/mcp/mcp-overview; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "cursor",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Hangers,
+        tools: Word::Hangers,
+        source: "https://cursor.com/docs/context/skills https://cursor.com/docs/context/rules https://cursor.com/docs/context/subagents https://cursor.com/docs/context/mcp; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "vscode",
+        skills: Word::Hangers,
+        rules: Word::Own("Custom instructions"),
+        subagents: Word::Own("Custom agents"),
+        tools: Word::Hangers,
+        source: "https://code.visualstudio.com/docs/copilot/customization/agent-skills https://code.visualstudio.com/docs/copilot/customization/custom-instructions https://code.visualstudio.com/docs/copilot/customization/mcp-servers; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "windsurf",
+        skills: Word::Hangers,
+        rules: Word::Hangers,
+        subagents: Word::Lacks,
+        tools: Word::Hangers,
+        source: "https://docs.devin.ai/desktop/cascade/skills https://docs.devin.ai/desktop/cascade/memories https://docs.devin.ai/desktop/cascade/mcp; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "claude-desktop",
+        skills: Word::Lacks,
+        rules: Word::Lacks,
+        subagents: Word::Lacks,
+        tools: Word::Own("Connectors"),
+        source: "https://modelcontextprotocol.io/docs/develop/connect-local-servers; fetched 2026-11-29",
+    },
+    EngineWords {
+        id: "claude-ai",
+        skills: Word::Lacks,
+        rules: Word::Lacks,
+        subagents: Word::Lacks,
+        tools: Word::Own("Connectors"),
+        source: "https://support.claude.com/en/articles/11175166; fetched 2026-11-29",
+    },
+];
+
+pub fn engine_words(id: &str) -> Option<&'static EngineWords> {
+    ENGINE_WORDS.iter().find(|w| w.id == id)
+}
+
 /// Engine config directories a user can relocate with an environment
 /// variable, as (home-relative root, variable name).
 ///
