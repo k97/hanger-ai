@@ -9,11 +9,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use tauri_app_lib::mcp::discover::{self, DiscoveryResult};
 use tauri_app_lib::mcp::findings::{Check, ConfigFinding};
 use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
 use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces};
+use tauri_app_lib::preferences::PreferencesStore;
+use tauri_app_lib::scanner::{scan_targets, DirectoryScanner};
 
 const CODEX_ROW: EntryRow =
     EntryRow { host_id: "codex", tier: ScopeTier::Global, file: Some(".codex/config.toml"), env_refs: true, header_refs: true, urls: true, confirmed: "test" };
@@ -80,6 +84,43 @@ const HEADER_BARE: &str =
     r#"{"mcpServers": {"s": {"type": "http", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer $API_TOKEN"}}}}"#;
 
 // The scan, per engine.
+
+/// The findings a repository-level scan raises for server `s` in `<repo>/<rel>`. `HANGER_TEST_HOME`
+/// is process-global, so scans take turns.
+fn repo_scan_findings(rel: &str, body: &str) -> Vec<ConfigFinding> {
+    static SCAN: Mutex<()> = Mutex::new(());
+    let _turn = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+    for var in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"] {
+        std::env::remove_var(var);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap().join("home");
+    let repo = home.join("repo");
+    fs::create_dir_all(repo.join(rel).parent().unwrap()).unwrap();
+    fs::write(repo.join(rel), body).unwrap();
+    std::env::set_var("HANGER_TEST_HOME", &home);
+    let db_path = dir.path().join("hanger.db");
+    let scanner = DirectoryScanner { db_path: db_path.clone(), cancellation_token: Arc::new(AtomicBool::new(false)) };
+    PreferencesStore::new(&db_path).unwrap();
+    let scanned = scan_targets(&scanner, &[repo], |_, _, _| {});
+    std::env::remove_var("HANGER_TEST_HOME");
+    let inventory = scanned.unwrap();
+    let tool = inventory.tools.iter().find(|t| t.name == "s").expect("the repository's server was scanned");
+    tool.findings.clone()
+}
+
+#[test]
+fn a_repository_gemini_file_reads_a_bare_name_as_a_reference_like_the_machine_one() {
+    assert!(repo_scan_findings(".gemini/settings.json", ENV_BARE).is_empty());
+    assert!(repo_scan_findings(".gemini/settings.json", HEADER_BARE).is_empty());
+}
+
+#[test]
+fn a_repository_file_of_the_other_engines_still_reads_a_bare_name_as_a_literal() {
+    assert_eq!(keys(&repo_scan_findings(".mcp.json", ENV_BARE)), vec!["GITHUB_TOKEN"]);
+    // Antigravity's folder sits inside Gemini's and keeps its own rule.
+    assert_eq!(keys(&repo_scan_findings(".gemini/config/mcp_config.json", ENV_BARE)), vec!["GITHUB_TOKEN"]);
+}
 
 #[test]
 fn gemini_reads_a_bare_name_as_a_reference_on_the_scan() {

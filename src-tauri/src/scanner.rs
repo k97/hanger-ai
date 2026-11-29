@@ -2311,7 +2311,8 @@ impl DirectoryScanner {
 
             match crate::mcp::discover::parse_swept(
                 &tool_path,
-                agent_id_static(&owning_agent),
+                // The engine's id, not `owning_agent` (its display name): the host decides how a bare `$NAME` reads.
+                agent_id_static(crate::agents::engine_for_path(&tool_path).map_or("", |c| c.id)),
                 crate::mcp::registry::ScopeTier::Project,
             ) {
                 Ok(regs) => {
