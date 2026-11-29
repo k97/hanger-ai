@@ -220,9 +220,10 @@ fn reference(v: &str, bare_ok: bool) -> Option<&str> {
     }
 }
 
-/// Whether `v` holds a `${input:...}` reference, which only VS Code resolves.
+/// Whether `v` holds a `${input:...}` reference, which only VS Code resolves. `${input:-x}` and the
+/// other shell operators (`+` `=` `?`) are a variable named `input` with a default, not a reference.
 fn has_input_reference(v: &str) -> bool {
-    v.contains("${input:")
+    v.match_indices("${input:").any(|(i, m)| !matches!(v[i + m.len()..].chars().next(), Some('-' | '+' | '=' | '?')))
 }
 
 /// The token after a leading `Bearer` and the whitespace that follows it, as the scan reads it

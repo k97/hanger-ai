@@ -593,3 +593,17 @@ async fn two_env_references_in_one_value_are_one_literal_not_a_reference() {
         assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{body}");
     }
 }
+
+// `${input:-x}` is the shell's `${input:-default}`: a variable named `input` with a plaintext default, not an
+// input reference. Claude Code reads it that way, so the scan judges it as the literal it is.
+
+#[tokio::test]
+async fn a_shell_default_on_a_variable_named_input_is_a_literal_not_a_placeholder() {
+    for value in ["${input:-hunter2hunter2}", "${input:-x}", "${input:+x}", "${input:=x}"] {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["API_KEY"], "{value}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{value}");
+    }
+}

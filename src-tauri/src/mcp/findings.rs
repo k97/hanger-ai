@@ -82,7 +82,7 @@ static PLACEHOLDERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         // One reference and nothing else: `${NAME}`, `${NAME:-}` (an empty default carries no value), or
         // VS Code's `${env:NAME}` (NAME a variable spelling) / `${input:id}`. A non-empty default (`${NAME:-x}`), another operator
         // (`:=` `:+` `-` `:?`), nesting, or text around a reference can carry a value, so it is judged as one (T42).
-        r"^\$\{(?:[A-Za-z_][A-Za-z0-9_]*(?::-)?|env:[A-Za-z_][A-Za-z0-9_]*|input:[A-Za-z0-9_.-]+)\}$",
+        r"^\$\{(?:[A-Za-z_][A-Za-z0-9_]*(?::-)?|env:[A-Za-z_][A-Za-z0-9_]*|input:[A-Za-z0-9_][A-Za-z0-9_.-]*)\}$",
         r"^<.+>$",
         r"(?i)^x+$",
         r"(?i)^(changeme|change-me|placeholder|example|dummy|test|todo|none)$",

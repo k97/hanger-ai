@@ -1425,6 +1425,8 @@ as the scan does. Left known and unfixed: the older placeholder exemptions `^you
 a finding nor refused on the copy). Still owed: a screenshot of the `input_reference` line in the add
 form. The MCP agent's copy proposal reports an `input_reference` source as `input_reference`
 (`9627aa07`), with its own sentence, instead of `not_found`.
+`${input:-x}` (and `+`, `=`, `?` after the colon) is the shell's default on a variable named `input`:
+the scan judges it as a literal and the copy no longer calls it an input reference.
 
 ## T43 — Repository rows' header and URL flags are unproven
 

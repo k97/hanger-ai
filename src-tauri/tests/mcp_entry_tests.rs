@@ -555,3 +555,13 @@ fn an_input_reference_is_refused_in_any_value_a_copy_would_carry() {
     assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().env, vec![EnvRef { key: "K".into(), var: "V".into() }]);
     assert!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap().env.is_empty());
 }
+
+#[test]
+fn a_shell_default_on_a_variable_named_input_is_not_an_input_reference() {
+    let e = json!({"command":"bash","args":["-c","echo ${input:-x} ${input:+y} ${input:=z} ${input:?w}"]});
+    assert!(from_entry(&e, Dialect::McpServers, "claude-code").is_ok());
+    assert!(literals_of(&e, Dialect::McpServers, "claude-code").is_ok());
+    // A real reference anywhere in the same value is still refused.
+    let e = json!({"command":"bash","args":["-c","echo ${input:-x} ${input:t}"]});
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::InputReference);
+}
