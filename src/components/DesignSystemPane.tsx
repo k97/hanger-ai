@@ -76,7 +76,7 @@ import {
   ExclamationTriangleIcon,
   AdjustmentsHorizontalIcon,
   PuzzlePieceIcon,
-  SparklesIcon,
+  HomeIcon,
   ClockIcon,
   FolderClockIcon,
   FolderIcon,
@@ -459,10 +459,10 @@ const ICON_SIZE_BANDS = [12, 13, 14, 16, 20, 24];
 /** The rail's marks in the rail's order (IconRail.tsx), where four stack at
  *  one size and any optical mismatch reads as a wobble. */
 const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
-  { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
+  { name: "HomeIcon", Icon: HomeIcon },
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
   { name: "PuzzlePieceIcon", Icon: PuzzlePieceIcon },
-  { name: "SparklesIcon", Icon: SparklesIcon },
+  { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
   { name: "AdjustmentsHorizontalIcon", Icon: AdjustmentsHorizontalIcon },

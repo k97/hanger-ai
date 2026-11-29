@@ -1,4 +1,4 @@
-import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon, SparklesIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon, HomeIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
@@ -89,7 +89,7 @@ export default function IconRail({
           onClick={onSelectMachine}
           className={active === "machine" ? railBtnActiveClass : railBtnClass}
         >
-          <ComputerDesktopIcon size={16} aria-hidden="true" />
+          <HomeIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 
@@ -128,7 +128,7 @@ export default function IconRail({
           onClick={onSelectAgent}
           className={active === "agent" ? railBtnActiveClass : railBtnClass}
         >
-          <SparklesIcon size={16} aria-hidden="true" />
+          <ComputerDesktopIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 

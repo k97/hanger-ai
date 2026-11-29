@@ -56,6 +56,7 @@ import {
   ExclamationTriangleIcon as HeroExclamationTriangle,
   FolderIcon as HeroFolder,
   GlobeAltIcon as HeroGlobeAlt,
+  HomeIcon as HeroHome,
   InformationCircleIcon as HeroInformationCircle,
   KeyIcon as HeroKey,
   PuzzlePieceIcon as HeroPuzzlePiece,
@@ -172,6 +173,7 @@ export const ExclamationCircleIcon = sized(HeroExclamationCircle, 1.11);
 export const ExclamationTriangleIcon = sized(HeroExclamationTriangle, 1.04);
 export const FolderIcon = sized(HeroFolder);
 export const GlobeAltIcon = sized(HeroGlobeAlt, 1.09);
+export const HomeIcon = sized(HeroHome);
 export const InformationCircleIcon = sized(HeroInformationCircle, 1.11);
 export const KeyIcon = sized(HeroKey);
 export const LinkIcon = sized(HeroLink);

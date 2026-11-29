@@ -1201,7 +1201,7 @@ through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 `useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
 
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
-is one `AgentPanel` mounted in two places. The rail entry "Agent" (`SparklesIcon`,
+is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
 directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
 `aria-current` when current) opens `selectedSidebarItem` `agent`, a sheet screen like
 Plugins (`SHEET_SCREENS`, both top corners through `sheetClass`, crumb "My machine ›
