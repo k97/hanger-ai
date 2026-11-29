@@ -1508,7 +1508,8 @@ from a missing count, signed through the naming round, with a screenshot.
 
 **Done 2026-11-30 (`65546748`):** Skills (once `get_skill_budgets` has answered
 without an entry for the engine), Rules and Subagents read "No token figure"
-with a tooltip ("Codex's skills are counted. Their token cost is not
-measured."); MCP servers, a pending Skills row and a failed Claude Code
+with a tooltip ("Hanger doesn't measure the token cost of Codex's skills.",
+reworded after the --dev review: the first draft claimed a count for kinds an
+engine may not have); MCP servers, a pending Skills row and a failed Claude Code
 estimate keep "Not measured". Still owed: a screenshot with Codex picked (check
 that 15 characters fit the 88px cell), and signing through the naming round.

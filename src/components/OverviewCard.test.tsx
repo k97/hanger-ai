@@ -497,7 +497,7 @@ describe("OverviewCard · Skills figure", () => {
     renderWith([budget()], "codex");
     expect(value()).toBe(NO_TOKEN_FIGURE);
     expect(skillsRow().querySelector('[data-cell="value"]')!.getAttribute("title")).toBe(
-      "Codex's skills are counted. Their token cost is not measured."
+      "Hanger doesn't measure the token cost of Codex's skills."
     );
   });
 
@@ -506,7 +506,7 @@ describe("OverviewCard · Skills figure", () => {
     for (const [kind, noun] of [["Rules", "rules"], ["Subagents", "subagents"]] as const) {
       const cell = document.querySelector(`[data-kind="${kind}"] [data-cell="value"]`)!;
       expect(cell.textContent).toBe(NO_TOKEN_FIGURE);
-      expect(cell.getAttribute("title")).toBe(`Codex's ${noun} are counted. Their token cost is not measured.`);
+      expect(cell.getAttribute("title")).toBe(`Hanger doesn't measure the token cost of Codex's ${noun}.`);
     }
   });
 

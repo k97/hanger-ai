@@ -90,10 +90,11 @@ export function skillsFigure(
   return { value: budget.at_most ? `at most ${figure}` : figure, measured: true, overCap: budget.over_cap };
 }
 
-/** The tooltip on a "No token figure" cell: the assets are counted, their
- *  token cost is what is not measured. `kindNoun` is lower case ("skills"). */
+/** The tooltip on a "No token figure" cell: it is the token cost that is not
+ *  measured, whatever the engine holds of the kind. `kindNoun` is lower case
+ *  ("skills"). */
 export function noTokenFigureTitle(engineName: string, kindNoun: string): string {
-  return `${engineName}'s ${kindNoun} are counted. Their token cost is not measured.`;
+  return `Hanger doesn't measure the token cost of ${engineName}'s ${kindNoun}.`;
 }
 
 export const SKILLS_FIGURE_TITLE =
