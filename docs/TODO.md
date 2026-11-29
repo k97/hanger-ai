@@ -1154,6 +1154,12 @@ only the plain on switch doesn't.
 **Done when:** switching on removes the key when the backup before the off
 switch had none, or the ruling that `enabled = true` is fine is recorded here.
 
+**Done 2026-11-30 (`6d732580`):** an on switch straight after Hanger's own off,
+with the file untouched since, writes back the text the off replaced, so a
+no-key entry comes back byte-identical and an explicit `enabled = true` keeps
+its comment. After any other edit it still writes the key. Antigravity's
+`disabled` key takes the same path. Still owed: a live Codex check.
+
 ## T34 — The overview card's kinds rows run past the card's right padding
 
 Found 2026-11-28 by track K's screenshots (`k-13-02`). `KIND_ROW` uses fixed
@@ -1274,6 +1280,11 @@ into a no-op, or record an Undo of Hanger's own concurrent write.
 
 **Done when:** the check runs under the same write lock as the command, pinned
 by a test that interleaves two writers.
+
+**Done 2026-11-30 (`2a7a1fbe`):** the check moved into `write_and_reread`,
+inside the same hold of `WRITES` as the command; a test with a fake `claude`
+that holds `disable` mid-write pins it. `WRITES` is an in-process mutex, so a
+second Hanger process is still not ordered. Still owed: a live two-window run.
 
 ## T45 — Engines have no Agent tab
 
