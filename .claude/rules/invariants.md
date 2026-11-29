@@ -104,6 +104,21 @@ one (`[cmdk-input]:focus-visible { outline: none; }`), documented in
 `DESIGN.md` §3. Do not move the global rule into a layer: that would
 silently disarm those six sites at once.
 
+**One secret goes in over IPC, and none comes out.** `set_ai_key` takes a
+provider key the person typed into a write-only field; that is the only inbound
+secret Hanger accepts, and nothing returns one: `get_ai_key_status` sends a
+`KeySource` (`agent::key`), never a value, and `SecretKey`
+(`agent::keystore`) has no `Debug`, `Display`, `Clone` or `Serialize`, with a
+`compile_fail` doctest keeping it so. Every `Err` from the three commands is a
+fixed code; no Keychain message crosses. `src-tauri/tests/ai_key_leak_tests.rs`
+is the guard: it scans the definition of every `Serialize` type for a
+key-bearing field name (strict under `src/agent/`, a weaker word set across
+`src/`, `json!` literals included) and sends a sentinel key through
+`agent::key::save_key` into a `MemoryStore`, asserting it appears in no reply,
+error string or log line. The scan reads field names as text and cannot see one
+built at run time. `KeychainStore` is built only in `agent/keystore.rs` and
+`lib.rs`, so no test touches the real Keychain (`agent_keystore_tests.rs`).
+
 **Write transactions on `asset_search` open `BEGIN IMMEDIATE`, and the
 index writers set their own busy timeout.** The store runs a rollback
 journal; rusqlite's default busy timeout is 5 s. Opening a server panel no

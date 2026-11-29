@@ -1207,3 +1207,40 @@ Maps inventory paths to the key their annotation carries. A row's path is the sp
 - **Arguments:**
   - `paths`: `string[]` (a skill's folder, a rule's or subagent's file, or a `config_path:name` registration key)
 - **Response:** `{ [path: string]: string }`, holding only the paths the store has an asset under. A path equal to its key is included.
+
+---
+
+## 60. set_ai_key
+
+Saves the key the person typed for one provider in the macOS Keychain (service `com.rkarthik.hanger.ai-keys`, account the provider id). It is the one inbound secret in this contract: the webview sends a key once, from a write-only field, and no command returns one. One trailing newline is trimmed (a paste usually brings one). The value is never logged and is not written anywhere else. It does not touch a key in the person's shell.
+
+- **Command Name:** `set_ai_key`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+  - `key`: `string` (1 to 512 bytes after the trailing newline is trimmed)
+- **Response:** `null`. `Err` is a fixed code and never text from the platform or the value: `unknown_provider` (the id is not one of the three, matched exactly), `empty_key` (empty or only whitespace), `key_too_long` (over 512 bytes), `keychain_unavailable` (the Keychain could not be reached, refused the write or is locked).
+
+---
+
+## 61. clear_ai_key
+
+Removes the key saved for one provider. A key that is not there is a success. A key set in the person's shell is not touched.
+
+- **Command Name:** `clear_ai_key`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+- **Response:** `null`. `Err` is `unknown_provider` or `keychain_unavailable`.
+
+---
+
+## 62. get_ai_key_status
+
+Where each provider's key comes from, in the order the Agent screen offers them. It asks the Keychain once per provider, then the login shell once for the providers the Keychain lacks (a script that prints a marker per provider that has a non-empty variable and never a value; for Gemini the variable is `GEMINI_API_KEY`, else `GOOGLE_API_KEY`). The Keychain wins over the shell. A Keychain that cannot be read counts as "no key there", so a locked Keychain does not hide a key in the environment. It takes a moment when the shell is asked.
+
+- **Command Name:** `get_ai_key_status`
+- **Arguments:** none.
+- **Response:** `AiKeyStatus[]`, one per provider, in the order `anthropic`, `openai`, `gemini`. It cannot fail.
+
+### AiKeyStatus Schema
+- `provider`: `"anthropic" | "openai" | "gemini"`
+- `state`: `"keychain" | "shell" | "none"`. Where the key comes from, never the key.
