@@ -840,7 +840,7 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
 /// a moment.
 #[tauri::command]
 async fn get_agent_readiness(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::run::AgentReadiness, String> {
-    Ok(agent::run::readiness(&agent_config(&app).await?, runs.inner()).await)
+    agent::run::readiness(&agent_config(&app).await?, runs.inner()).await
 }
 
 /// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.

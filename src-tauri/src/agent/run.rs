@@ -131,14 +131,34 @@ pub struct RunConfig {
     pub timeout: Duration,
 }
 
+/// What asking the engine for its version came to. `Unknown` is any answer
+/// Hanger cannot read a version from (timed out, would not start, printed
+/// nothing parseable): it is not "too old".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VersionCheck {
+    Known { version: String, ok: bool },
+    Unknown,
+}
+
+/// Whether the engine is signed in with a subscription. `Unknown` is a status
+/// command that gave no result in time: it is not "no key".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Subscription {
+    Yes,
+    No,
+    Unknown,
+}
+
+/// `version` and `subscription` are `None` until an installed engine was asked.
 #[derive(Debug, Clone, Serialize)]
 pub struct AgentReadiness {
     pub engine_id: Option<String>,
     pub installed: bool,
-    pub version: Option<String>,
-    pub version_ok: bool,
+    pub version: Option<VersionCheck>,
     pub key: KeySource,
-    pub signed_in_with_subscription: bool,
+    pub subscription: Option<Subscription>,
     pub busy: bool,
 }
 
@@ -216,42 +236,57 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-fn chosen_engine(p: &ServerPlaces) -> Option<String> {
-    let store = PreferencesStore::new(&p.db_path).ok()?;
-    store.get_preference(AGENT_ENGINE_PREF).ok().flatten().filter(|e| AGENT_ENGINES.contains(&e.as_str()))
+/// The picked engine, `Ok(None)` when none is picked, and `settings_unreadable`
+/// when the store that holds the pick cannot be read: that is not "no engine".
+fn chosen_engine(p: &ServerPlaces) -> Result<Option<String>, String> {
+    fn unreadable<E>(_: E) -> String {
+        "settings_unreadable".to_string()
+    }
+    let store = PreferencesStore::new(&p.db_path).map_err(unreadable)?;
+    let pick = store.get_preference(AGENT_ENGINE_PREF).map_err(unreadable)?;
+    Ok(pick.filter(|e| AGENT_ENGINES.contains(&e.as_str())))
 }
 
-async fn version_of(bin: &Path, path_env: &str) -> Option<String> {
-    let out = run_capture(bin, &["--version"], None, &[("PATH", path_env), NOT_A_SESSION], COMMAND_TIMEOUT).await?;
-    out.ok.then(|| parse_version(&out.stdout)).flatten()
+async fn version_of(bin: &Path, path_env: &str) -> VersionCheck {
+    let out = run_capture(bin, &["--version"], None, &[("PATH", path_env), NOT_A_SESSION], COMMAND_TIMEOUT).await;
+    match out.filter(|o| o.ok).and_then(|o| parse_version(&o.stdout)) {
+        Some(version) => VersionCheck::Known { ok: meets_minimum(&version), version },
+        None => VersionCheck::Unknown,
+    }
 }
 
 /// Which `authMethod` means a subscription is unmeasured (`engine_status::auth`), so
 /// this says only what is known: signed in by a method that is not an API key or the Console.
-async fn subscription_of(engine: &str, bin: &Path, path_env: &str) -> bool {
-    let Some((argv, probe)) = cli_for(engine).and_then(|c| c.auth) else { return false };
-    let out = run_capture_both(bin, argv, None, &[("PATH", path_env), NOT_A_SESSION], COMMAND_TIMEOUT).await;
-    let state = parse_auth(probe, out.as_ref().map(|o| auth_text(&o.stdout, &o.stderr)));
-    matches!(state, AuthState::SignedIn { method: Some(m) } if !m.contains("api") && m != "console")
+async fn subscription_of(engine: &str, bin: &Path, path_env: &str) -> Subscription {
+    let Some((argv, probe)) = cli_for(engine).and_then(|c| c.auth) else { return Subscription::No };
+    let Some(out) = run_capture_both(bin, argv, None, &[("PATH", path_env), NOT_A_SESSION], COMMAND_TIMEOUT).await else {
+        return Subscription::Unknown;
+    };
+    let state = parse_auth(probe, Some(auth_text(&out.stdout, &out.stderr)));
+    if matches!(state, AuthState::SignedIn { method: Some(m) } if !m.contains("api") && m != "console") {
+        Subscription::Yes
+    } else {
+        Subscription::No
+    }
 }
 
-fn meets_minimum(version: Option<&str>) -> bool {
-    version.is_some_and(|v| is_newer(MIN_CLAUDE, v) == Some(false))
+fn meets_minimum(version: &str) -> bool {
+    is_newer(MIN_CLAUDE, version) == Some(false)
 }
 
-pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> AgentReadiness {
+/// `Err` is `settings_unreadable`: the store holding the engine pick would not open.
+pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> Result<AgentReadiness, String> {
     let mut out = AgentReadiness {
         engine_id: None,
         installed: false,
         version: None,
-        version_ok: false,
         key: KeySource::None,
-        signed_in_with_subscription: false,
+        subscription: None,
         busy: runs.is_live(),
     };
-    let Some(engine) = chosen_engine(&cfg.places) else { return out };
+    let Some(engine) = chosen_engine(&cfg.places)? else { return Ok(out) };
     out.engine_id = Some(engine.clone());
-    let Some(bin) = cli_for(&engine).and_then(|c| resolve_in(c.bin, &cfg.path_env)) else { return out };
+    let Some(bin) = cli_for(&engine).and_then(|c| resolve_in(c.bin, &cfg.path_env)) else { return Ok(out) };
     out.installed = true;
     // Presence only: a readiness check holds no key, so a poll leaves none in memory.
     let (version, subscription, key) = tokio::join!(
@@ -259,11 +294,10 @@ pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> AgentReadiness {
         subscription_of(&engine, &bin, &cfg.path_env),
         key_source_in_shell(&cfg.shell, COMMAND_TIMEOUT)
     );
-    out.version_ok = meets_minimum(version.as_deref());
-    out.version = version;
-    out.signed_in_with_subscription = subscription;
+    out.version = Some(version);
+    out.subscription = Some(subscription);
     out.key = key;
-    out
+    Ok(out)
 }
 
 /// The child's whole environment (Decision 9): the login shell's PATH, the run
@@ -323,8 +357,9 @@ fn save_record(dir: &Path, record: &RunRecord) -> std::io::Result<()> {
 }
 
 /// Every check a start makes, in order, then the run's folder, scope and
-/// record. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`,
-/// `not_installed`, `needs_update`, `busy`, `no_key`, or a scope code.
+/// record. `Err` is a code: `empty_question`, `question_too_long`,
+/// `settings_unreadable`, `no_engine`, `not_installed`, `version_unknown`,
+/// `needs_update`, `busy`, `no_key`, or a scope code.
 pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &str) -> Result<Prepared, String> {
     if question.trim().is_empty() {
         return Err("empty_question".into());
@@ -332,12 +367,13 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
     if question.chars().count() > QUESTION_CAP {
         return Err("question_too_long".into());
     }
-    let engine_id = chosen_engine(&cfg.places).ok_or("no_engine")?;
+    let engine_id = chosen_engine(&cfg.places)?.ok_or("no_engine")?;
     let program = cli_for(&engine_id).and_then(|c| resolve_in(c.bin, &cfg.path_env)).ok_or("not_installed")?;
-    let version = version_of(&program, &cfg.path_env).await;
-    if !meets_minimum(version.as_deref()) {
-        return Err("needs_update".into());
-    }
+    let version = match version_of(&program, &cfg.path_env).await {
+        VersionCheck::Known { version, ok: true } => version,
+        VersionCheck::Known { .. } => return Err("needs_update".into()),
+        VersionCheck::Unknown => return Err("version_unknown".into()),
+    };
     let run_id = uuid::Uuid::new_v4().to_string();
     let cancel = CancelToken::new();
     let slot = runs.claim(&run_id, &cancel).ok_or("busy")?;
@@ -354,7 +390,7 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         let record = RunRecord {
             run_id: run_id.clone(),
             engine_id,
-            engine_version: version,
+            engine_version: Some(version),
             subject,
             question_sha256: hex::encode(Sha256::digest(question.as_bytes())),
             started_ms: now_ms(),

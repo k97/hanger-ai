@@ -639,23 +639,22 @@ fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
 fn agent_readiness_and_events_never_carry_a_key_or_helper() {
     use tauri_app_lib::agent::claude::{AgentEvent, Outcome};
     use tauri_app_lib::agent::key::KeySource;
-    use tauri_app_lib::agent::run::AgentReadiness;
+    use tauri_app_lib::agent::run::{AgentReadiness, Subscription, VersionCheck};
 
     let secret = "sk-ant-test-0000";
     for key in [KeySource::Shell, KeySource::None] {
         let reply = AgentReadiness {
             engine_id: Some("claude-code".into()),
             installed: true,
-            version: Some("2.1.332".into()),
-            version_ok: true,
+            version: Some(VersionCheck::Known { version: "2.1.332".into(), ok: true }),
             key,
-            signed_in_with_subscription: false,
+            subscription: Some(Subscription::No),
             busy: false,
         };
         let wire = serde_json::to_value(&reply).unwrap();
         let mut fields: Vec<&str> = wire.as_object().unwrap().keys().map(String::as_str).collect();
         fields.sort();
-        assert_eq!(fields, ["busy", "engine_id", "installed", "key", "signed_in_with_subscription", "version", "version_ok"]);
+        assert_eq!(fields, ["busy", "engine_id", "installed", "key", "subscription", "version"]);
         assert!(["shell", "none"].contains(&wire["key"].as_str().unwrap()), "{wire}");
         assert!(!wire.to_string().contains(secret));
     }

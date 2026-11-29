@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use tauri_app_lib::agent::claude::{AgentEvent, Outcome};
 use tauri_app_lib::agent::key::{spawn_auth, KeySource};
 use tauri_app_lib::agent::run::{
-    child_env, prepare, readiness, scope_for, RunConfig, RunRecord, Runs, Subject, AGENT_ENGINES, MIN_CLAUDE,
+    child_env, prepare, readiness, scope_for, RunConfig, RunRecord, Runs, Subject, Subscription, VersionCheck, AGENT_ENGINES, MIN_CLAUDE,
 };
 use tauri_app_lib::engine_status::stream::{run_streaming, CancelToken};
 use tauri_app_lib::domain::RegistrationKey;
@@ -132,21 +132,21 @@ fn read(path: impl AsRef<Path>) -> String {
 #[tokio::test]
 async fn readiness_reports_missing_old_and_ready() {
     let none = bench(Opts { engine: None, ..Opts::default() });
-    let r = readiness(&none.cfg, &Runs::default()).await;
+    let r = readiness(&none.cfg, &Runs::default()).await.unwrap();
     assert_eq!(r.engine_id, None);
 
     let old = bench(Opts { version: "2.1.331", ..Opts::default() });
-    let r = readiness(&old.cfg, &Runs::default()).await;
+    let r = readiness(&old.cfg, &Runs::default()).await.unwrap();
     assert_eq!(r.engine_id.as_deref(), Some("claude-code"));
     assert!(r.installed);
-    assert_eq!(r.version.as_deref(), Some("2.1.331"));
-    assert!(!r.version_ok);
+    assert_eq!(r.version, Some(VersionCheck::Known { version: "2.1.331".into(), ok: false }));
 
     let ready = bench(Opts::default());
-    let r = readiness(&ready.cfg, &Runs::default()).await;
-    assert!(r.installed && r.version_ok);
+    let r = readiness(&ready.cfg, &Runs::default()).await.unwrap();
+    assert!(r.installed);
+    assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
     assert_eq!(r.key, KeySource::Shell);
-    assert!(r.signed_in_with_subscription);
+    assert_eq!(r.subscription, Some(Subscription::Yes));
     assert!(!r.busy);
 }
 
@@ -204,7 +204,7 @@ async fn the_child_gets_the_key_in_env_and_nowhere_else() {
     assert!(!read(filed_path(&b.cfg.places.agent_runs, &id)).contains(KEY));
     assert!(!read(b.log.join("argv")).contains(KEY), "the key is on the command line");
     assert!(!format!("{events:?}{record:?}").contains(KEY), "the key reached an event or the record");
-    let readiness = serde_json::to_string(&readiness(&b.cfg, &Runs::default()).await).unwrap();
+    let readiness = serde_json::to_string(&readiness(&b.cfg, &Runs::default()).await.unwrap()).unwrap();
     assert!(!readiness.contains(KEY));
 }
 
@@ -385,7 +385,7 @@ async fn a_second_run_while_one_is_live_is_busy() {
     let b = bench(Opts::default());
     let runs = Runs::default();
     let first = prepare(&b.cfg, &runs, Subject::Machine, "one").await.ok().unwrap();
-    assert_eq!(readiness(&b.cfg, &runs).await.busy, true);
+    assert_eq!(readiness(&b.cfg, &runs).await.unwrap().busy, true);
     assert_eq!(go(&b, &runs, "two").await.err().as_deref(), Some("busy"));
     drop(first);
     assert!(go(&b, &runs, "three").await.is_ok(), "a dropped run still holds the slot");
@@ -665,13 +665,13 @@ fn killing_with_no_live_run_signals_nothing() {
 #[tokio::test]
 async fn readiness_asks_whether_a_key_is_set_and_never_for_its_value() {
     let b = bench(Opts::default());
-    let r = readiness(&b.cfg, &Runs::default()).await;
+    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
     assert_eq!(r.key, KeySource::Shell);
     let printed = read(b.log.join("shout"));
     assert!(printed.contains("__HANGER_KEY_PRESENT__"), "{printed}");
     assert!(!printed.contains(KEY), "readiness made the shell print the key");
     let none = bench(Opts { shell_key: None, ..Opts::default() });
-    assert_eq!(readiness(&none.cfg, &Runs::default()).await.key, KeySource::None);
+    assert_eq!(readiness(&none.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
 }
 
 #[tokio::test]
@@ -756,4 +756,67 @@ async fn a_cleanup_that_cannot_remove_a_file_changes_nothing_about_the_outcome()
     assert!(dir.join("scope.json/x").exists(), "the plant was not undeletable");
     assert!(!dir.join("mcp-config.json").exists(), "one stuck file stopped the other's removal");
     assert!(dir.join("record.json").exists());
+}
+
+// ---- Readiness says what it could not check (0.9.1 Part 2) ----
+
+/// A `claude` that sleeps past `COMMAND_TIMEOUT` when asked `slow` (`--version` or
+/// `auth`) and answers the other as `fake_claude` does. `exec` so the kill reaches the sleeper.
+fn slow_claude(b: &Bench, slow: &str) {
+    let bin = b.log.parent().unwrap().join("bin/claude");
+    script(
+        &bin,
+        &format!(
+            r#"case "$1" in
+--version) if [ "{slow}" = "--version" ]; then exec sleep 60; fi; echo "{MIN_CLAUDE} (Claude Code)"; exit 0;;
+auth) if [ "{slow}" = "auth" ]; then exec sleep 60; fi; echo '{{"loggedIn":true,"authMethod":"claude.ai"}}'; exit 0;;
+esac"#
+        ),
+    );
+}
+
+#[tokio::test]
+async fn a_version_that_times_out_is_not_too_old() {
+    let b = bench(Opts::default());
+    slow_claude(&b, "--version");
+    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    assert!(r.installed);
+    assert_eq!(r.version, Some(VersionCheck::Unknown));
+    // The other probes still answered.
+    assert_eq!(r.subscription, Some(Subscription::Yes));
+    assert_eq!(r.key, KeySource::Shell);
+    // And a start does not call it too old either.
+    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("version_unknown"));
+}
+
+#[tokio::test]
+async fn a_sign_in_check_that_times_out_is_not_no_key() {
+    let b = bench(Opts { shell_key: None, ..Opts::default() });
+    slow_claude(&b, "auth");
+    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
+    // `key` is not asserted: `a_stale_key_in_hangers_own_environment...` sets the process's own key for a while,
+    // and this test runs long enough to overlap it.
+    assert_eq!(r.subscription, Some(Subscription::Unknown));
+}
+
+#[tokio::test]
+async fn a_store_that_will_not_open_is_not_no_engine() {
+    let b = bench(Opts::default());
+    // A directory where the database should be: the open fails, the way a locked or damaged file does.
+    fs::remove_file(&b.cfg.places.db_path).unwrap();
+    fs::create_dir(&b.cfg.places.db_path).unwrap();
+    assert_eq!(readiness(&b.cfg, &Runs::default()).await.err().as_deref(), Some("settings_unreadable"));
+    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("settings_unreadable"));
+}
+
+#[tokio::test]
+async fn the_readiness_reply_names_what_was_checked() {
+    let b = bench(Opts { version: "2.1.331", shell_key: None, ..Opts::default() });
+    let wire = serde_json::to_value(readiness(&b.cfg, &Runs::default()).await.unwrap()).unwrap();
+    assert_eq!(wire["version"], serde_json::json!({ "kind": "known", "version": "2.1.331", "ok": false }));
+    assert_eq!(wire["subscription"], "yes");
+    let none = bench(Opts { engine: None, ..Opts::default() });
+    let wire = serde_json::to_value(readiness(&none.cfg, &Runs::default()).await.unwrap()).unwrap();
+    assert!(wire["version"].is_null() && wire["subscription"].is_null(), "{wire}");
 }
