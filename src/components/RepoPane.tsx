@@ -371,7 +371,15 @@ export default function RepoPane({
               end of one line on any root with more than one nested repository
               (final review, 2026-08-28, Minor 8). `break-all` because a path
               has no spaces to wrap at. */}
-          <span className="flex flex-col max-h-[120px] overflow-y-auto">
+          {/* Focusable so the arrow keys can scroll it; the global focus ring
+              draws on focus-visible. A scrolling element with a name needs a
+              role, hence region. */}
+          <span
+            role="region"
+            aria-label="Nested repository paths"
+            tabIndex={0}
+            className="flex flex-col max-h-[120px] overflow-y-auto"
+          >
             {unlinkedCandidates.map((path) => (
               <span key={path} className="text-micro font-mono text-ink-3 break-all">
                 {path}
