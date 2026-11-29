@@ -9,7 +9,7 @@
 
 import type { EngineContext } from "../types/engineContext";
 import type { AuthState, EngineStatus, SettingsFile } from "../types/engineStatus";
-import { measuredBudget, NOT_MEASURED_FIGURE } from "./switchCopy";
+import { headlineBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "./switchCopy";
 import type { SkillBudget } from "../types/skillBudget";
 
 /** The first section's head and its caption. Every figure under it is an
@@ -49,9 +49,10 @@ export function compactTokens(n: number): string {
 }
 
 /** An engine row's value: "≈ 13.6k", or "Not measured" where
- *  `measuredBudget` finds no figure (servers on and none measured). */
+ *  `headlineBudget` finds no figure (servers on and none measured). The same
+ *  figure as the headline when the engine is picked. */
 export function engineRowValue(ctx: EngineContext): string {
-  const tokens = measuredBudget(ctx);
+  const tokens = headlineBudget(ctx);
   return tokens === null ? NOT_MEASURED_FIGURE : `≈ ${compactTokens(tokens)}`;
 }
 
@@ -63,8 +64,8 @@ export function engineRowValue(ctx: EngineContext): string {
  */
 export function rankEngines(engines: EngineContext[]): EngineContext[] {
   return [...engines].sort((a, b) => {
-    const ta = measuredBudget(a);
-    const tb = measuredBudget(b);
+    const ta = headlineBudget(a);
+    const tb = headlineBudget(b);
     if (ta !== tb) {
       if (ta === null) return 1;
       if (tb === null) return -1;
@@ -74,13 +75,26 @@ export function rankEngines(engines: EngineContext[]): EngineContext[] {
   });
 }
 
-/** The Skills row's figure for an engine: Claude Code's listing budget, or
- *  "Not measured". A missing figure is checked first, before `at_most` and
- *  `over_cap` are read. */
-export function skillsFigure(budget: SkillBudget | undefined): { value: string; measured: boolean; overCap: boolean } {
-  if (!budget || budget.estimated_tokens === null) return { value: NOT_MEASURED_FIGURE, measured: false, overCap: false };
+/** The Skills row's figure for an engine: Claude Code's listing budget. A
+ *  missing figure is checked first, before `at_most` and `over_cap` are read.
+ *  With no figure it says "Not measured" where Hanger tried or has not heard
+ *  yet, and "No token figure" once the budgets are `loaded` and this engine
+ *  has no entry: only Claude Code's skills have one. */
+export function skillsFigure(
+  budget: SkillBudget | undefined,
+  loaded = false
+): { value: string; measured: boolean; overCap: boolean } {
+  if (!budget) return { value: loaded ? NO_TOKEN_FIGURE : NOT_MEASURED_FIGURE, measured: false, overCap: false };
+  if (budget.estimated_tokens === null) return { value: NOT_MEASURED_FIGURE, measured: false, overCap: false };
   const figure = `≈ ${compactTokens(budget.estimated_tokens)}`;
   return { value: budget.at_most ? `at most ${figure}` : figure, measured: true, overCap: budget.over_cap };
+}
+
+/** The tooltip on a "No token figure" cell: it is the token cost that is not
+ *  measured, whatever the engine holds of the kind. `kindNoun` is lower case
+ *  ("skills"). */
+export function noTokenFigureTitle(engineName: string, kindNoun: string): string {
+  return `Hanger doesn't measure the token cost of ${engineName}'s ${kindNoun}.`;
 }
 
 export const SKILLS_FIGURE_TITLE =

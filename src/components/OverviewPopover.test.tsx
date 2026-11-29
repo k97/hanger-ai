@@ -55,6 +55,15 @@ describe("OverviewPopover", () => {
     expect(dialog.className).not.toMatch(/animate-|transition/);
   });
 
+  // A class contract, not a layout check: happy-dom lays nothing out, so
+  // whether the card actually scrolls at 1024x700 is a screenshot (T31).
+  it("is capped to the room Base UI leaves and scrolls past it", () => {
+    render(<Harness open onClose={() => {}} />);
+    const classes = screen.getByRole("dialog", { name: "Overview" }).className.split(/\s+/);
+    expect(classes).toContain("max-h-(--available-height)");
+    expect(classes).toContain("overflow-y-auto");
+  });
+
   it("closes on Esc", () => {
     const onClose = vi.fn();
     render(<Harness open onClose={onClose} />);

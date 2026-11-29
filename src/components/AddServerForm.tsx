@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import DisclosureBanner from "./DisclosureBanner";
 import EngineLabel from "./EngineLabel";
 import { PlusIcon, XMarkIcon } from "./icons";
+import Tooltip from "./Tooltip";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
 import type { SwitchReply } from "../types/engineContext";
@@ -15,7 +16,7 @@ export interface AddEngine {
   id: string;
   name: string;
   engineKey: string | null;
-  /** A `SwitchFailure` code (`no_entry_write`) when Hanger can't write this engine's entries yet. */
+  /** A `SwitchFailure` code (`no_entry_write`) when Hanger can't write this engine's entries yet, or `repo_file_tracked` when git tracks its file in the repository. */
   refused?: string;
 }
 
@@ -63,6 +64,8 @@ export interface AddServerFormProps {
   /** The add targets could not be read: an empty list is then Hanger's failure, not a finding. */
   enginesUnreadable?: boolean;
 }
+
+const TRACKED = "repo_file_tracked";
 
 type HeaderRow = { name: string; var: string; bearer: boolean };
 
@@ -161,6 +164,14 @@ export default function AddServerForm({
   useEffect(() => setFailure(null), [engineId, scope]);
 
   const engine = engines.find((e) => e.id === engineId);
+  // Why an engine can't be picked: git's tracked-file line, else the switch's own.
+  const refusedLine = (e: AddEngine) =>
+    e.refused === TRACKED
+      ? readOnlyLine(TRACKED, { engine: e.name, server: "" })
+      : failureLine(e.refused ?? "", { engine: e.name, server: "" });
+  // The repository's file is off the table when every engine Hanger can write there has git's hold on it.
+  const writable = repository?.engines.filter((e) => e.refused !== "no_entry_write") ?? [];
+  const repositoryOff = writable.length > 0 && writable.every((e) => e.refused === TRACKED);
   const server = useMemo(
     () => build(name, kind, command, argsText, url, transport, env, headers),
     [name, kind, command, argsText, url, transport, env, headers],
@@ -226,12 +237,30 @@ export default function AddServerForm({
               ["user", "Your user settings"],
               ["repository", "This repository"],
             ] as const
-          ).map(([value, label]) => (
-            <label key={value} className="flex items-center gap-2 text-ink-1 cursor-pointer">
-              <input type="radio" name="save-in" checked={scope === value} onChange={() => chooseScope(value)} />
-              <span className="text-base-app">{label}</span>
-            </label>
-          ))}
+          ).map(([value, label]) => {
+            const off = value === "repository" && repositoryOff;
+            const why = off ? readOnlyLine(TRACKED, { engine: "", server: "" }) : undefined;
+            const choice = (
+              <label className={`flex items-center gap-2 ${off ? "text-ink-3" : "text-ink-1 cursor-pointer"}`}>
+                <input
+                  type="radio"
+                  name="save-in"
+                  checked={scope === value}
+                  disabled={off}
+                  aria-description={why}
+                  onChange={() => chooseScope(value)}
+                />
+                <span className="text-base-app">{label}</span>
+              </label>
+            );
+            return why ? (
+              <Tooltip key={value} label={why} placement="bottom">
+                {choice}
+              </Tooltip>
+            ) : (
+              <span key={value}>{choice}</span>
+            );
+          })}
         </fieldset>
       )}
 
@@ -255,7 +284,7 @@ export default function AddServerForm({
             </label>
             {e.refused && (
               <span id={`add-to-${e.id}-why`} className={`${captionClass} pl-6`}>
-                {failureLine(e.refused, { engine: e.name, server: "" })}
+                {refusedLine(e)}
               </span>
             )}
           </div>

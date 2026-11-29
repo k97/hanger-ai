@@ -27,7 +27,7 @@ import {
   engineBandFigures,
   failureLine,
   MEASURE_ALL_CAPTION,
-  NOT_MEASURED_FIGURE,
+  NO_TOKEN_FIGURE,
   switchedLine,
 } from "../utils/switchCopy";
 import type { EngineContext, EngineListEntry, ItemState, ReadOnlyReason } from "../types/engineContext";
@@ -236,7 +236,7 @@ export const SAMPLE_OVERVIEW_ENGINES: EngineContext[] = [
 
 /** The overview card's engine section for that context, built as
  *  ProfilePane builds it: the MCP segment through `switchCopy`, the other
- *  kinds "Not measured" (Phase 1). */
+ *  kinds "No token figure" (Phase 1). */
 const SAMPLE_MCP_SEGMENT = engineBandFigures(SAMPLE_ENGINE_CONTEXT);
 /** A repository card's "By engine" rows: counts the backend would own. */
 export const SAMPLE_REPO_ENGINE_COUNTS: EngineCountRow[] = [
@@ -258,7 +258,7 @@ export const SAMPLE_ENGINE_STRIP: EngineStripFigures = {
     ...(["Skills", "Rules", "Subagents"] as const).map((kind) => ({
       key: kind,
       label: TAB_LABELS[kind],
-      value: NOT_MEASURED_FIGURE,
+      value: NO_TOKEN_FIGURE,
       measured: false,
       pressed: false,
       onSelect: () => {},

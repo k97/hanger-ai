@@ -176,6 +176,57 @@ fn a_gemini_only_home_has_no_antigravity_engine() {
     assert_eq!(count("antigravity"), 0, "no ~/.gemini/config, so no Antigravity CLI engine");
 }
 
+/// Engine rows the scan recorded for `key`.
+fn engine_rows(db: &Path, key: &str) -> i64 {
+    let conn = PreferencesStore::new(db).unwrap().connect().unwrap();
+    conn.query_row("SELECT COUNT(*) FROM engines WHERE key = ?1", [key], |r| r.get(0))
+        .unwrap()
+}
+
+/// `agy` creates `~/.gemini/config` and, for some commands, `antigravity-cli/`
+/// and `config/mcp_config.json`; it leaves neither `settings.json` nor
+/// `projects.json` (measured 2026-11-30, docs/TODO.md T24). So `~/.gemini`
+/// existing is no evidence that Gemini CLI is installed.
+#[test]
+fn an_antigravity_only_home_has_no_gemini_engine() {
+    let _g = env_lock();
+    let (base, home) = fresh_base("hanger_antigravity_agy_only");
+    write(
+        &home,
+        ".gemini/config/mcp_config.json",
+        r#"{"mcpServers":{"a1":{"command":"/usr/bin/true"}}}"#,
+    );
+    fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+    let (db, _) = scan(&base);
+
+    assert_eq!(engine_rows(&db, "antigravity"), 1, "Antigravity CLI is still detected by ~/.gemini/config");
+    assert_eq!(engine_rows(&db, "gemini"), 0, "agy's directories are not Gemini CLI");
+}
+
+/// `gemini mcp list` leaves `projects.json`, `history/` and `tmp/` and no
+/// `settings.json`, so `projects.json` alone proves a Gemini CLI home.
+#[test]
+fn a_home_gemini_has_touched_is_detected_by_projects_json_alone() {
+    let _g = env_lock();
+    let (base, home) = fresh_base("hanger_antigravity_projects_json");
+    write(&home, ".gemini/projects.json", "{}");
+    let (db, _) = scan(&base);
+
+    assert_eq!(engine_rows(&db, "gemini"), 1, "projects.json should detect Gemini CLI");
+    assert_eq!(engine_rows(&db, "antigravity"), 0);
+}
+
+#[test]
+fn an_empty_gemini_directory_is_neither_engine() {
+    let _g = env_lock();
+    let (base, home) = fresh_base("hanger_antigravity_empty_gemini");
+    fs::create_dir_all(home.join(".gemini/tmp")).unwrap();
+    let (db, _) = scan(&base);
+
+    assert_eq!(engine_rows(&db, "gemini"), 0);
+    assert_eq!(engine_rows(&db, "antigravity"), 0);
+}
+
 #[test]
 fn symlinked_store_skills_in_the_config_dir_keep_their_owner() {
     let _g = env_lock();

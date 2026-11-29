@@ -5,6 +5,7 @@ import {
   listRowFigure,
   repoRowDetail,
   repoRowFigure,
+  namedBySourceFile,
   type AssetAnnotationView,
   type AssetItem,
 } from "./listRowCopy";
@@ -151,5 +152,58 @@ describe("a repository row's line 2", () => {
     expect(repoRowFigure(skill({ isSymlink: true }))).toEqual({ text: "Symlinked" });
     expect(repoRowFigure(skill({ parseStatus: "failed" }))).toEqual({ text: "Won't parse", tone: "danger" });
     expect(repoRowFigure(skill({ drifted: true }))).toEqual({ text: "Drifted · review", tone: "warning" });
+  });
+});
+
+/**
+ * T29: two rows of one name and one engine, one from `~/.claude.json` and one
+ * from `~/.claude/mcp.json`, looked identical. Only a collision says where a
+ * row comes from; an unambiguous row is left exactly as it was.
+ */
+describe("namedBySourceFile", () => {
+  const reg = (path: string, over: Partial<AssetItem> = {}): AssetItem =>
+    server({ name: "spades-audio", engine: "claude", path, id: `${path}:spades-audio`, ...over });
+
+  it("names the file on each of two rows that share a name and an engine", () => {
+    const rows = namedBySourceFile([reg("/Users/k/.claude.json"), reg("/Users/k/.claude/mcp.json")]);
+    expect(rows.map(listRowDetail)).toEqual([
+      "Declared in ~/.claude.json",
+      "Declared in ~/.claude/mcp.json",
+    ]);
+  });
+
+  it("puts the file first and keeps the row's own line after it", () => {
+    const rows = namedBySourceFile([
+      reg("/Users/k/.claude.json"),
+      reg("/Users/k/.claude/mcp.json", { agreementLine: "Hanger can't switch this server." }),
+    ]);
+    expect(listRowDetail(rows[1])).toBe("Declared in ~/.claude/mcp.json · Hanger can't switch this server.");
+  });
+
+  it("leaves rows alone when no other row shares their name and engine", () => {
+    const only = reg("/Users/k/.claude.json");
+    const otherEngine = reg("/Users/k/.codex/config.toml", { engine: "codex" });
+    const otherName = reg("/Users/k/.claude/mcp.json", { name: "cua" });
+    const rows = namedBySourceFile([only, otherEngine, otherName]);
+    expect(rows).toEqual([only, otherEngine, otherName]);
+    expect(rows.map(listRowDetail)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("only the colliding pair is named when other rows sit between them", () => {
+    const rows = namedBySourceFile([
+      reg("/Users/k/.claude.json"),
+      reg("/Users/k/x.json", { name: "cua" }),
+      reg("/Users/k/.claude/mcp.json"),
+    ]);
+    expect(rows.map(listRowDetail)).toEqual([
+      "Declared in ~/.claude.json",
+      undefined,
+      "Declared in ~/.claude/mcp.json",
+    ]);
+  });
+
+  it("leaves a path outside the home folder as it is", () => {
+    const rows = namedBySourceFile([reg("/etc/a.json"), reg("/etc/b.json")]);
+    expect(rows.map(listRowDetail)).toEqual(["Declared in /etc/a.json", "Declared in /etc/b.json"]);
   });
 });

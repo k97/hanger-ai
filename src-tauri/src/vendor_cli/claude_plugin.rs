@@ -359,11 +359,31 @@ async fn write_and_reread(claude: &Cli, home: &Path, receipts: &Path, write: Wri
         return Err(VendorFailure::RefusedValue);
     }
     prepare_receipts(receipts)?;
-    let (receipt_id, undoable, changed) = {
+    // The check and the write share one hold of the lock, so a second writer
+    // reads the list only after the first one's change has landed. The lock is
+    // an in-process mutex: it orders this app's windows, not a second Hanger
+    // process. Everything inside is bounded by the read and write timeouts.
+    let done = {
         let _write = WRITES.lock().await;
-        apply(claude, receipts, &write).await?
+        if already_so(claude, &write).await? { None } else { Some(apply(claude, receipts, &write).await?) }
     };
+    let Some((receipt_id, undoable, changed)) = done else { return unchanged(claude, home).await };
     Ok(PluginChange { receipt_id, undoable, changed, plugins: plugins(claude, home).await? })
+}
+
+/// Whether a plugin is already in the state the write asks for: nothing to
+/// run, and no receipt an Undo could turn against a plugin Hanger never
+/// changed. An install of a plugin already at user scope is `AlreadyThere`.
+/// The caller holds `WRITES`.
+async fn already_so(claude: &Cli, write: &Write) -> Result<bool, VendorFailure> {
+    let (Write::Install(id) | Write::Enable(id) | Write::Disable(id)) = write else { return Ok(false) };
+    let user_row = listed_ids(claude).await?.into_iter().find(|r| &r.id == id && r.scope == "user");
+    match (write, user_row) {
+        (Write::Install(_), Some(_)) => Err(VendorFailure::AlreadyThere),
+        (Write::Enable(_), Some(r)) => Ok(r.enabled),
+        (Write::Disable(_), Some(r)) => Ok(!r.enabled),
+        _ => Ok(false),
+    }
 }
 
 /// Install, update, enable, disable or uninstall one user-scope plugin. An
@@ -377,22 +397,7 @@ pub async fn change_plugin(claude: &Cli, home: &Path, receipts: &Path, verb: Plu
         PluginVerb::Enable => Write::Enable(id),
         PluginVerb::Disable => Write::Disable(id),
     };
-    // A plugin already in the state asked for: nothing to run, and no receipt an Undo could turn against a plugin Hanger never changed.
-    if write.valid() {
-        let user_row = listed_ids(claude).await?.into_iter().find(|r| r.id == id_of(&write) && r.scope == "user");
-        match (&write, user_row) {
-            (Write::Install(_), Some(_)) => return Err(VendorFailure::AlreadyThere),
-            (Write::Enable(_), Some(r)) if r.enabled => return unchanged(claude, home).await,
-            (Write::Disable(_), Some(r)) if !r.enabled => return unchanged(claude, home).await,
-            _ => {}
-        }
-    }
     write_and_reread(claude, home, receipts, write).await
-}
-
-fn id_of(write: &Write) -> &str {
-    let (Write::Install(v) | Write::Uninstall(v) | Write::Update(v) | Write::Enable(v) | Write::Disable(v) | Write::Add(v) | Write::Remove(v)) = write;
-    v
 }
 
 async fn unchanged(claude: &Cli, home: &Path) -> Result<PluginChange, VendorFailure> {

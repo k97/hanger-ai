@@ -281,6 +281,43 @@ describe("AddServerForm", () => {
       expect(await screen.findByText(readOnlyLine("repo_file_tracked", { engine: "Codex", server: "files" }))).toBeTruthy();
     });
 
+    describe("when git tracks an engine's file in the repository", () => {
+      const TRACKED = readOnlyLine("repo_file_tracked", { engine: "", server: "" });
+      const tracked = (ids: string[]) => ({
+        ...REPO,
+        engines: [
+          { id: "codex", name: "Codex", engineKey: "codex", ...(ids.includes("codex") && { refused: "repo_file_tracked" }) },
+          { id: "gemini-cli", name: "Gemini CLI", engineKey: "gemini_cli", ...(ids.includes("gemini-cli") && { refused: "repo_file_tracked" }) },
+          { id: "claude-code", name: "Claude Code", engineKey: "claude_code", refused: "no_entry_write" },
+        ] as AddEngine[],
+      });
+
+      it("disables that engine and says why with the signed line", () => {
+        renderForm({ repository: tracked(["codex"]) });
+        fireEvent.click(screen.getByRole("radio", { name: "This repository" }));
+        expect(screen.getByRole("radio", { name: "Codex" })).toHaveProperty("disabled", true);
+        expect(screen.getByRole("radio", { name: "Gemini CLI" })).toHaveProperty("checked", true);
+        expect(screen.getByText(TRACKED)).toBeTruthy();
+      });
+
+      it("turns This repository off, with the same line, when every engine that could write there is tracked", () => {
+        renderForm({ repository: tracked(["codex", "gemini-cli"]) });
+        const radio = screen.getByRole("radio", { name: "This repository" });
+        expect(radio).toHaveProperty("disabled", true);
+        expect(radio.getAttribute("aria-description")).toBe(TRACKED);
+      });
+
+      it("keeps This repository on while one engine's file is free", () => {
+        renderForm({ repository: tracked(["codex"]) });
+        expect(screen.getByRole("radio", { name: "This repository" })).toHaveProperty("disabled", false);
+      });
+
+      it("does not turn it off for an engine Hanger cannot write at all", () => {
+        renderForm({ repository: REPO });
+        expect(screen.getByRole("radio", { name: "This repository" })).toHaveProperty("disabled", false);
+      });
+    });
+
     it("a needs_trust refusal at repository scope says the engine does not trust the folder", async () => {
       addResult = "needs_trust";
       renderForm({ repository: REPO });

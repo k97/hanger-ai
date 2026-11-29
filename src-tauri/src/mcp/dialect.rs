@@ -9,7 +9,7 @@
 //! struct. URL userinfo and query strings are stripped before storage.
 
 use sha2::{Digest, Sha256};
-use crate::mcp::findings::{launch_pairs, secret_findings, unpinned_finding, ConfigFinding};
+use crate::mcp::findings::{launch_pairs, secret_findings, secret_findings_for, unpinned_finding, ConfigFinding};
 
 pub use crate::mcp::registry::{Dialect, ScopeTier};
 
@@ -164,15 +164,19 @@ fn basename(token: &str) -> &str {
 
 /// Match the entry's string env, header and launch values against the secret
 /// and unpinned-launch checks, then drop the values. Non-strings are skipped.
+///
+/// `bare_ref`: the engine expands `$NAME` in its env and header values. The launch is judged
+/// as a literal either way: a copy refuses a secret-looking argument whatever engine wrote it.
 fn findings_of(
     pairs: Vec<(&str, &str)>,
     command: &str,
     args: &[String],
     url: Option<&str>,
+    bare_ref: bool,
 ) -> Vec<ConfigFinding> {
     let launch = launch_pairs(args, url);
-    let all = pairs.into_iter().chain(launch.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    let mut out = secret_findings(all);
+    let mut out = secret_findings_for(pairs, bare_ref);
+    out.extend(secret_findings(launch.iter().map(|(k, v)| (k.as_str(), v.as_str()))));
     out.extend(unpinned_finding(command, args));
     out
 }
@@ -210,7 +214,7 @@ fn args_json(entry: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn server_from_json(name: &str, entry: &serde_json::Value) -> McpServer {
+fn server_from_json(name: &str, entry: &serde_json::Value, bare_ref: bool) -> McpServer {
     let command = entry
         .get("command")
         .and_then(|v| v.as_str())
@@ -224,7 +228,7 @@ fn server_from_json(name: &str, entry: &serde_json::Value) -> McpServer {
         .filter_map(|k| entry.get(*k).and_then(|v| v.as_object()))
         .flat_map(|m| m.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))))
         .collect();
-    let findings = findings_of(pairs, &command, &args, bridge.as_deref().or(url));
+    let findings = findings_of(pairs, &command, &args, bridge.as_deref().or(url), bare_ref);
     McpServer {
         name: name.to_string(),
         transport: match &bridge {
@@ -347,17 +351,17 @@ fn strip_trailing_commas(input: &str) -> String {
 /// Turn a `{name: {...}}` object into servers. Shared by every dialect whose
 /// servers live under one flat key — `McpServers`, `VsCodeServers`,
 /// `OpenCodeMcp`, `AmpSettingsKey`, and the non-local tier of `ClaudeJson`.
-fn collect_named_servers(map: Option<&serde_json::Value>) -> Vec<McpServer> {
+fn collect_named_servers(map: Option<&serde_json::Value>, bare_ref: bool) -> Vec<McpServer> {
     map.and_then(|v| v.as_object())
-        .map(|m| m.iter().map(|(n, e)| server_from_json(n, e)).collect())
+        .map(|m| m.iter().map(|(n, e)| server_from_json(n, e, bare_ref)).collect())
         .unwrap_or_default()
 }
 
 /// Read a `{name: {...}}` object living under `key`.
-fn parse_json_map(body: &str, key: &str) -> Result<Vec<McpServer>, String> {
+fn parse_json_map(body: &str, key: &str, bare_ref: bool) -> Result<Vec<McpServer>, String> {
     let root: serde_json::Value = serde_json::from_str(&strip_jsonc(body))
         .map_err(|e| format!("Failed to parse JSON: {}", e))?;
-    Ok(collect_named_servers(root.get(key)))
+    Ok(collect_named_servers(root.get(key), bare_ref))
 }
 
 /// OpenCode's `type: "local"` servers declare `command` as `["run", "me"]` —
@@ -448,6 +452,7 @@ fn parse_opencode_mcp(body: &str) -> Result<Vec<McpServer>, String> {
         servers.push(server_from_json(
             name,
             &normalise_opencode_command(name, entry)?,
+            false,
         ));
     }
     Ok(servers)
@@ -499,7 +504,7 @@ fn parse_zed_context_servers(body: &str) -> Result<Vec<McpServer>, String> {
         .and_then(|v| v.as_object())
         .map(|m| {
             m.iter()
-                .map(|(name, entry)| server_from_json(name, &normalise_zed_command(entry)))
+                .map(|(name, entry)| server_from_json(name, &normalise_zed_command(entry), false))
                 .collect()
         })
         .unwrap_or_default();
@@ -519,7 +524,7 @@ fn parse_claude_json(body: &str, tier: ScopeTier) -> Result<Vec<McpServer>, Stri
                 for (repo_root, project) in projects {
                     if let Some(servers) = project.get("mcpServers").and_then(|v| v.as_object()) {
                         for (name, entry) in servers {
-                            let mut s = server_from_json(name, entry);
+                            let mut s = server_from_json(name, entry, false);
                             s.project_root = Some(repo_root.clone());
                             out.push(s);
                         }
@@ -528,7 +533,7 @@ fn parse_claude_json(body: &str, tier: ScopeTier) -> Result<Vec<McpServer>, Stri
             }
             Ok(out)
         }
-        _ => Ok(collect_named_servers(root.get("mcpServers"))),
+        _ => Ok(collect_named_servers(root.get("mcpServers"), false)),
     }
 }
 
@@ -568,7 +573,7 @@ fn servers_from_toml_table(table: &toml::value::Table, out: &mut Vec<McpServer>)
             .filter_map(|k| entry.get(*k).and_then(|v| v.as_table()))
             .flat_map(|t| t.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))))
             .collect();
-        let findings = findings_of(pairs, &command, &args, bridge.as_deref().or(url));
+        let findings = findings_of(pairs, &command, &args, bridge.as_deref().or(url), false);
         out.push(McpServer {
             name: name.clone(),
             transport: match &bridge {
@@ -669,15 +674,21 @@ pub const FORMAT_UNREAD: &str = "__hanger_format_unread__";
 /// `Ok(vec![])` means the file was well-formed but declared no servers — the
 /// caller warns. `Err` means the file could not be parsed at all.
 pub fn parse(body: &str, dialect: Dialect, tier: ScopeTier) -> Result<Vec<McpServer>, String> {
+    parse_for(body, dialect, tier, "")
+}
+
+/// `parse` for a file the engine `host_id` owns: where that engine expands a bare `$NAME`
+/// (`registry::expands_bare_ref`), an env or header value that is only that is not a finding.
+pub fn parse_for(body: &str, dialect: Dialect, tier: ScopeTier, host_id: &str) -> Result<Vec<McpServer>, String> {
     match dialect {
-        Dialect::McpServers => parse_json_map(body, "mcpServers"),
-        Dialect::VsCodeServers => parse_json_map(body, "servers"),
+        Dialect::McpServers => parse_json_map(body, "mcpServers", crate::mcp::registry::expands_bare_ref(host_id)),
+        Dialect::VsCodeServers => parse_json_map(body, "servers", false),
         Dialect::ZedContextServers => parse_zed_context_servers(body),
         Dialect::CodexToml => parse_codex_toml(body),
         Dialect::ClaudeJson => parse_claude_json(body, tier),
         Dialect::ClaudeAiConnectors => parse_claude_ai_connectors(body),
         Dialect::OpenCodeMcp => parse_opencode_mcp(body),
-        Dialect::AmpSettingsKey => parse_json_map(body, "amp.mcpServers"),
+        Dialect::AmpSettingsKey => parse_json_map(body, "amp.mcpServers", false),
         Dialect::Unsupported => Err(FORMAT_UNREAD.to_string()),
     }
 }

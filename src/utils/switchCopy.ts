@@ -116,6 +116,8 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
     "This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
   // A repository add or remove the engine would not read: the same line a switch gets.
   needs_trust: (n) => READ_ONLY_LINES.needs_trust(n),
+  input_reference: () =>
+    "This server asks for a value when VS Code starts it, and none of the engines Hanger writes to can. Hanger won't copy it. Put the value in a shell variable and refer to that instead.",
   var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",
   bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
 };
@@ -167,8 +169,10 @@ export function entryLine(kind: "added" | "copied" | "removed" | "undo_added" | 
   }
 }
 
-export function removeConfirmLine(n: Names): string {
-  return `Remove ${n.server} from ${n.engine}? Hanger keeps a copy first, so Undo can put it back.`;
+/** `inRepository`: the repository's own file is the target, not the machine's. */
+export function removeConfirmLine(n: Names, inRepository = false): string {
+  const where = inRepository ? " in this repository" : "";
+  return `Remove ${n.server} from ${n.engine}${where}? Hanger keeps a copy first, so Undo can put it back.`;
 }
 
 export function copyPreviewLine(n: Names): string {
@@ -362,17 +366,38 @@ export function measuredBudget(ctx: EngineContext | null): number | null {
 }
 
 /**
+ * The figure the card's headline and its engine rows print: `measuredBudget`
+ * with the skills estimate added where the backend sent one
+ * (`with_skills`, summed in Rust). `null` where there is no MCP figure, so a
+ * skills estimate never turns "Not measured" into a number. The MCP servers
+ * row keeps `measuredBudget`.
+ */
+export function headlineBudget(ctx: EngineContext | null): number | null {
+  const mcp = measuredBudget(ctx);
+  return mcp === null ? null : (ctx?.with_skills?.tokens ?? mcp);
+}
+
+export const HEADLINE_WITH_SKILLS_TITLE = "Includes an estimate of what your skills add to each session.";
+export const HEADLINE_WITH_SKILLS_AT_MOST_TITLE = `${HEADLINE_WITH_SKILLS_TITLE} Hanger does not know your model, so that part is an upper bound.`;
+
+/** The tooltip on a headline that includes the skills estimate; `null` for the MCP servers alone. */
+export function headlineNote(ctx: EngineContext | null): string | null {
+  if (headlineBudget(ctx) === null || !ctx?.with_skills) return null;
+  return ctx.with_skills.at_most ? HEADLINE_WITH_SKILLS_AT_MOST_TITLE : HEADLINE_WITH_SKILLS_TITLE;
+}
+
+/**
  * Global's strip with an engine picked (docs/plans/2026-11-25-ia-global-by-engine.md):
- * the headline, "≈ {n} tokens every session · {engine}", from the same
- * `measuredBudget` as the MCP segment below it, or "Not measured · {engine}"
- * with no figure. Phase 1 measures MCP only, so `n` is the engine's MCP
- * figure; the other kinds' segments say "Not measured".
+ * the headline, "≈ {n} tokens every session · {engine}", from `headlineBudget`:
+ * the engine's MCP figure, plus Claude Code's skills estimate where the
+ * backend sent one. "Not measured · {engine}" with no MCP figure. The MCP
+ * segment below it reads `measuredBudget`, MCP alone.
  */
 export function engineStripHeadline(ctx: EngineContext | null, engineName: string): {
   figure: string | null;
   subtitle: string;
 } {
-  const tokens = measuredBudget(ctx);
+  const tokens = headlineBudget(ctx);
   return tokens === null
     ? { figure: null, subtitle: `${NOT_MEASURED} · ${engineName}` }
     : { figure: tokenFigure(tokens), subtitle: `tokens every session · ${engineName}` };
@@ -380,6 +405,12 @@ export function engineStripHeadline(ctx: EngineContext | null, engineName: strin
 
 /** A strip segment for a kind Phase 1 does not measure. */
 export const NOT_MEASURED_FIGURE = NOT_MEASURED;
+
+/** A kind row with no token figure for the engine at all: Hanger counts the
+ *  assets, and only Claude Code's skills have a token estimate. Not "Not
+ *  measured", which beside a count of 562 reads as a failed count (T50).
+ *  15 characters, for the card's 88px value cell. */
+export const NO_TOKEN_FIGURE = "No token figure";
 
 /**
  * Whether every MCP server of an engine runs on the vendor's own servers —

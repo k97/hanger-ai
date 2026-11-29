@@ -79,7 +79,14 @@ export default function GelMeter({ segments, label, tone = "gel", max }: GelMete
           value > 0 && (
             <span
               key={key}
-              className={`block h-full rounded-pill ${barClass ?? ""}`}
+              // A scope change hands the same keys new values, so the
+              // segment moves on the nav beat and the spring rather than
+              // snapping. Zero-count segments are never drawn (above), so
+              // there is no sliver to flash: one that grows from zero mounts
+              // at its size, and one that falls to zero unmounts, both
+              // without motion. Reduced motion is switched off for every
+              // transition in index.css.
+              className={`block h-full rounded-pill transition-[flex-grow,width] duration-nav ease-spring ${barClass ?? ""}`}
               style={{
                 ...(widthOf(value) !== undefined ? { width: widthOf(value) } : { flex: value }),
                 backgroundImage: aqua ? "var(--gel-gloss), var(--gel-aqua)" : "var(--gel-gloss)",

@@ -135,6 +135,11 @@ async fn restore_from_recent_changes_puts_back_an_older_copy() {
     let b = bench(".codex/config.toml", MARKED_CODEX);
     let file = codex_beta_off(&b).await;
     let key = format!("{}:beta", file.display());
+    // An edit between the off and the on, so the on writes the key rather
+    // than giving back the bytes the off replaced (T33). Without it the file
+    // already equals the older copy, and Restore rightly refuses as "same as now".
+    let off_text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{off_text}# edited by hand\n")).unwrap();
     ops::set_enabled_for(&b.places, &no_cli(), "codex", &key, true, |_| None).await.expect("on");
     let list = recent::list(&b.places, &b.skills);
     assert_eq!(list.count, 2);

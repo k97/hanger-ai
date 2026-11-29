@@ -11,6 +11,7 @@ import {
   rankEngines,
   storeAssetsLabel,
 } from "./overviewCopy";
+import { engineStripHeadline, HEADLINE_WITH_SKILLS_TITLE, HEADLINE_WITH_SKILLS_AT_MOST_TITLE, headlineNote } from "./switchCopy";
 
 /** An engine as `get_engine_contexts` sends it: the figures are the
  *  backend's, so a fixture states them, never derives them. */
@@ -114,5 +115,44 @@ describe("rankEngines", () => {
     const input = [CLAUDE_AI, CODEX, CLAUDE_CODE];
     rankEngines(input);
     expect(input.map((e) => e.engine_id)).toEqual(["claude-ai", "codex", "claude-code"]);
+  });
+});
+
+/** Claude Code as `get_engine_contexts` sends it with the skills estimate
+ *  folded in: 13,598 MCP tokens plus 385 for skills, summed by the backend. */
+const WITH_SKILLS = (atMost: boolean): EngineContext => ({
+  ...CLAUDE_CODE,
+  with_skills: { tokens: 13983, at_most: atMost },
+});
+
+describe("the headline holds the skills estimate too (T35)", () => {
+  it("prints the backend's sum, in the headline and in the engine's row alike", () => {
+    expect(engineStripHeadline(WITH_SKILLS(false), "Claude Code").figure).toBe("≈ 13,983");
+    expect(engineRowValue(WITH_SKILLS(false))).toBe("≈ 14.0k");
+    // No skills part: the MCP servers alone, as before.
+    expect(engineStripHeadline(CLAUDE_CODE, "Claude Code").figure).toBe("≈ 13,598");
+    expect(engineRowValue(CLAUDE_CODE)).toBe("≈ 13.6k");
+  });
+
+  it("ranks by the same figure the row prints", () => {
+    const codexHeavy = { ...CODEX, with_skills: { tokens: 20000, at_most: false } };
+    expect(rankEngines([WITH_SKILLS(false), codexHeavy]).map((e) => e.engine_id)).toEqual(["codex", "claude-code"]);
+    expect(rankEngines([WITH_SKILLS(false), CODEX]).map((e) => e.engine_id)).toEqual(["claude-code", "codex"]);
+  });
+
+  it("is still no figure where no MCP server was measured, whatever the skills add", () => {
+    const unmeasured = { ...CLAUDE_AI, with_skills: { tokens: 385, at_most: false } };
+    expect(engineStripHeadline(unmeasured, "Claude.ai").figure).toBeNull();
+    expect(engineRowValue(unmeasured)).toBe("Not measured");
+  });
+
+  it("says in a note that the figure includes an estimate, and when it is an upper bound", () => {
+    expect(headlineNote(CLAUDE_CODE)).toBeNull();
+    expect(headlineNote(WITH_SKILLS(false))).toBe(HEADLINE_WITH_SKILLS_TITLE);
+    expect(headlineNote(WITH_SKILLS(true))).toBe(HEADLINE_WITH_SKILLS_AT_MOST_TITLE);
+    expect(HEADLINE_WITH_SKILLS_TITLE).toBe("Includes an estimate of what your skills add to each session.");
+    expect(HEADLINE_WITH_SKILLS_AT_MOST_TITLE).toBe(
+      "Includes an estimate of what your skills add to each session. Hanger does not know your model, so that part is an upper bound."
+    );
   });
 });

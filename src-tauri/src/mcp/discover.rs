@@ -259,7 +259,7 @@ fn read_one(
         }
     };
 
-    match dialect::parse(&body, dial, tier) {
+    match dialect::parse_for(&body, dial, tier, host_id) {
         Ok(servers) if servers.is_empty() => {
             // Parsed cleanly, declared nothing. Previously an indistinguishable
             // Ok(0), which is how VS Code's server vanished without trace.
@@ -528,7 +528,7 @@ pub fn parse_swept(
         )
     })?;
 
-    let servers = dialect::parse(&body, dialect_for_swept(path), tier).map_err(|e| {
+    let servers = dialect::parse_for(&body, dialect_for_swept(path), tier, host_id).map_err(|e| {
         format!(
             "Failed to parse {} at {}",
             path.extension().and_then(|x| x.to_str()).unwrap_or("config"),

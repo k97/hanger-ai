@@ -278,6 +278,7 @@ Returns one engine's MCP servers: which are switched on, which Hanger can switch
 - `off_count`: `number`
 - `measured_on_count`: `number` (items that are on and measured)
 - `on_tokens_measured`: `number` (the estimates of those items, with a launch the engine declares twice counted once)
+- `with_skills?`: `{ tokens: number, at_most: boolean }` (the headline's figure where the engine has a skills estimate: `on_tokens_measured` plus Claude Code's skill-listing estimate, summed in Rust; `at_most` when that estimate is the uncapped upper bound. Absent for every other engine, in a project context, and when the estimate is unknown; `on_tokens_measured` is never changed by it)
 
 ### ContextItem Schema
 - `key`: `string` (what `set_mcp_server_enabled` takes: the registration's key, or `"stash:<id>"` for a Claude Code server Hanger is keeping while it is off)
@@ -1125,7 +1126,7 @@ Declares a new server for one engine, in that engine's own config, and records a
   - `server`: `NewServer`
   - `copyFrom`: `string | null` (optional): the registration key of the server being copied (the key `get_mcp_server_entry` took). The backend merges that server's non-secret literal env and header values into the entry after it is rendered, so a person's copy equals `copy_for`'s; a literal the secret detector flags is `secret_in_entry`. No value is in the form or the reply.
   - `project`: `string | null` (optional): a linked repository's path. The server goes in that repository's own Codex or Gemini CLI file, only when git does not track it; an unlinked path, or a store that cannot be read, is `not_found` (the only code `project` adds; no store text is ever sent), a tracked file `read_only`, a repository Codex or Gemini CLI does not trust `needs_trust`, Claude Code `no_entry_write`. Only Codex and Gemini CLI have a `Project` row in `ENTRY_WRITES`; a project add for Claude Code or Antigravity CLI answers `no_entry_write`.
-- **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `url_has_query`, `var_refused`, `bearer_not_authorization`, `needs_trust`, `name_refused`.
+- **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `url_has_query`, `var_refused`, `bearer_not_authorization`, `input_reference`, `needs_trust`, `name_refused`.
 
 Never carries a path, a value from a file, or text a command printed.
 
@@ -1147,8 +1148,9 @@ Never carries a path or a value.
 The engines the add form offers under "Add to": every first-cut engine (Claude Code, Codex, Gemini CLI, Antigravity CLI) that Hanger detects on this machine, whether or not it declares a server yet. `get_engine_contexts` lists only engines that already have one, so a fresh machine could not add its first.
 
 - **Command Name:** `get_mcp_add_targets`
-- **Arguments:** none. It takes no `project`: both answers are per-engine row lookups, the same for a repository.
-- **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). It cannot fail.
+- **Arguments:**
+  - `project`: `string | null` (optional), as for `add_mcp_server`. With it, each target also says whether git tracks that engine's file in the repository. A path that is no linked repository does not fail the read: every target reads as not tracked, and the write refuses with its own reason.
+- **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project, repo_file_tracked }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). `repo_file_tracked` is `true` only when `project` was given, the engine has a `Project` row, and `refuse_if_tracked` refuses its file there (git tracks it, or Hanger can't confirm it is safe to write). It cannot fail.
 
 Reads folders and writes nothing.
 

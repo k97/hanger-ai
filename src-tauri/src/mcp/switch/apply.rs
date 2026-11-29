@@ -723,6 +723,20 @@ pub fn latest_receipts(backups: &Path) -> Vec<Receipt> {
     listed(backups).into_iter().map(|(receipt, _)| receipt).collect()
 }
 
+/// What the newest write named `what` replaced, when the file still holds
+/// exactly what that write left. `None` once anything else has touched it,
+/// or when the kept copy is gone or altered.
+pub fn replaced_if_untouched(path: &Path, current: &str, what: &str, backups: &Path) -> Option<String> {
+    let real = fs::canonicalize(path).ok()?;
+    let receipt = latest_receipts(backups)
+        .into_iter()
+        .find(|receipt| receipt.what == what && Path::new(&receipt.path) == real)?;
+    if receipt.after_sha256 != sha256_hex(current.as_bytes()) {
+        return None;
+    }
+    read_copy(&receipt, receipt.backup_file.as_deref()?, backups).ok()
+}
+
 /// The file being replaced, as it is on disk now.
 struct Original {
     bytes: Vec<u8>,

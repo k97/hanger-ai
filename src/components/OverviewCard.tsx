@@ -11,7 +11,7 @@ import type { EngineContext } from "../types/engineContext";
 import type { EngineStatus } from "../types/engineStatus";
 import type { SkillBudget } from "../types/skillBudget";
 import type { StateCounts, StateFilter } from "../utils/linkStateCounts";
-import { appliesLine, appliesTitle, engineBandFigures, engineStripHeadline, measuredBudget, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
+import { appliesLine, appliesTitle, engineBandFigures, engineStripHeadline, headlineBudget, headlineNote, measuredBudget, NO_TOKEN_FIGURE, NOT_MEASURED_FIGURE } from "../utils/switchCopy";
 import {
   ALL_ENGINES,
   COPY_COMMAND,
@@ -43,6 +43,7 @@ import {
   showsUpdate,
   skillsFigure,
   SKILLS_FIGURE_TITLE,
+  noTokenFigureTitle,
   SKILLS_OVER_CAP_NOTE,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
@@ -291,7 +292,7 @@ export default function OverviewCard({
             {ranked.map((ctx) => {
               const selected = ctx.engine_id === selectedEngineId;
               const value = engineRowValue(ctx);
-              const measured = measuredBudget(ctx) !== null;
+              const measured = headlineBudget(ctx) !== null;
               const hasUpdate = statuses?.some((st) => st.engine_id === ctx.engine_id && showsUpdate(st, checksOn)) ?? false;
               return (
                 <button
@@ -309,7 +310,7 @@ export default function OverviewCard({
                     </span>
                     {hasUpdate && <UpdateMark />}
                   </span>
-                  <span data-cell="value" className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}>
+                  <span data-cell="value" title={headlineNote(ctx) ?? undefined} className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}>
                     {value}
                   </span>
                 </button>
@@ -325,6 +326,7 @@ export default function OverviewCard({
           ctx={chosen}
           figures={engineFigures}
           skillBudget={skillBudgets?.find((b) => b.engine_id === chosen.engine_id)}
+          budgetsLoaded={(skillBudgets?.length ?? 0) > 0}
           measureCaptionId={measureCaptionId}
           divided={hasEngines}
           footer={engineCounts ? undefined : presetMenu}
@@ -394,6 +396,7 @@ function EngineSection({
   ctx,
   figures,
   skillBudget,
+  budgetsLoaded,
   measureCaptionId,
   divided,
   footer,
@@ -407,6 +410,8 @@ function EngineSection({
   ctx: EngineContext;
   figures: EngineStripFigures;
   skillBudget?: SkillBudget;
+  /** `get_skill_budgets` has answered: it always lists the one engine that has a figure, so a loaded list with no entry for this engine means none. */
+  budgetsLoaded: boolean;
   measureCaptionId: string;
   divided: boolean;
   footer?: ReactNode;
@@ -427,10 +432,10 @@ function EngineSection({
         {headline.figure === null ? (
           <span className="text-lg-app font-medium text-ink-3">{NOT_MEASURED_FIGURE}</span>
         ) : (
-          <>
+          <span className="flex items-center gap-2" title={headlineNote(ctx) ?? undefined}>
             <span className="text-lg-app font-medium tabular text-ink-1">{headline.figure}</span>
             <span className="text-small text-ink-2">{ENGINES_CAPTION}</span>
-          </>
+          </span>
         )}
         {figures.onMeasure && (
           <>
@@ -452,10 +457,10 @@ function EngineSection({
       </div>
       <div data-testid="overview-kinds">
         {figures.segments.map((seg) => {
-          // The Skills value cell only, for an engine with a budget; its bar stays unmeasured.
-          const skills = seg.key === "Skills" ? skillsFigure(skillBudget) : null;
-          const value = skills?.measured ? skills.value : seg.value;
-          const measured = skills?.measured ? true : seg.measured;
+          // The Skills value cell reads its own budget; its bar stays unmeasured.
+          const skills = seg.key === "Skills" ? skillsFigure(skillBudget, budgetsLoaded) : null;
+          const value = skills ? skills.value : seg.value;
+          const measured = skills ? skills.measured : seg.measured;
           return (
             <Fragment key={seg.key}>
               <button
@@ -471,7 +476,13 @@ function EngineSection({
                 <KindBar label={`${seg.label}: ${value}`} value={seg.key === "Skills" ? null : seg.measured ? tokens : null} />
                 <span
                   data-cell="value"
-                  title={skills?.measured ? SKILLS_FIGURE_TITLE : undefined}
+                  title={
+                    skills?.measured
+                      ? SKILLS_FIGURE_TITLE
+                      : value === NO_TOKEN_FIGURE
+                        ? noTokenFigureTitle(ctx.engine_name, seg.label.toLowerCase())
+                        : undefined
+                  }
                   className={`${VALUE} ${measured ? "text-ink-2" : "text-ink-3"}`}
                 >
                   {value}

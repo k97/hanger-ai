@@ -81,4 +81,52 @@ describe("SwitchNotice", () => {
       expect.arrayContaining(["pointer-events-auto", "bg-fill", "text-on-fill", "rounded-pill", "animate-rise"])
     );
   });
+  // T27: an Undo's "is back on" line stayed on screen under the next proposal
+  // pill. A pill arriving replaces the notice; a notice arriving while a pill
+  // is already up stays, because it is the newer thing and sits under it.
+  describe("when a proposal pill appears", () => {
+    function mount(notice: SwitchNoticeState | null, waitingCount: number) {
+      const onDismiss = vi.fn();
+      const view = render(
+        <SwitchNotice notice={notice} onUndo={vi.fn()} onDismiss={onDismiss} waitingCount={waitingCount} />
+      );
+      const set = (n: SwitchNoticeState | null, count: number) =>
+        view.rerender(<SwitchNotice notice={n} onUndo={vi.fn()} onDismiss={onDismiss} waitingCount={count} />);
+      return { onDismiss, set };
+    }
+
+    it("dismisses the notice when the waiting count rises from zero", () => {
+      const { onDismiss, set } = mount(DONE, 0);
+      set(DONE, 1);
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it("dismisses it when a second proposal joins the first", () => {
+      const { onDismiss, set } = mount(null, 1);
+      set(DONE, 1);
+      expect(onDismiss).not.toHaveBeenCalled();
+      set(DONE, 2);
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a notice that arrives while a pill is already waiting", () => {
+      const { onDismiss, set } = mount(null, 1);
+      set(DONE, 1);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    it("leaves a notice that is already on screen at mount, and one when the count falls", () => {
+      const { onDismiss, set } = mount(DONE, 2);
+      expect(onDismiss).not.toHaveBeenCalled();
+      set(DONE, 1);
+      set(DONE, 0);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    it("has nothing to dismiss when no notice is showing", () => {
+      const { onDismiss, set } = mount(null, 0);
+      set(null, 1);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+  });
 });

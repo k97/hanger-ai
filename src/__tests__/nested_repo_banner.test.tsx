@@ -109,6 +109,18 @@ describe("nested repository notice", () => {
     }
   });
 
+  /* The column scrolls past 120px (overflow-y-auto), so a keyboard user can
+     only reach the paths below the fold if the column itself takes focus; a
+     scrollable region also needs a name to be announced. T25. */
+  it("makes the scrolling path list focusable and names it", () => {
+    const paths = ["/Users/k/Work/repo1", "/Users/k/Work/repo2", "/Users/k/Work/repo3"];
+    renderPane(inventoryWith(paths));
+    const list = screen.getByRole("region", { name: "Nested repository paths" });
+    expect(list.tabIndex).toBe(0);
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.contains(screen.getByText(paths[2]))).toBe(true);
+  });
+
   it("uses the singular form for one candidate", () => {
     renderPane(inventoryWith(["/Users/k/Work/repo1"]));
     expect(screen.getByText("1 nested repo is counted in Work")).toBeDefined();

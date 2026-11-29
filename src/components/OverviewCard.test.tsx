@@ -6,7 +6,7 @@ import OverviewCard, { type OverviewCardProps } from "./OverviewCard";
 import type { EngineContext } from "../types/engineContext";
 import type { EngineStripFigures } from "./OverviewCard";
 import type { StateCounts } from "../utils/linkStateCounts";
-import { appliesTitle, engineStripHeadline, MEASURE_ALL_CAPTION } from "../utils/switchCopy";
+import { appliesTitle, engineStripHeadline, MEASURE_ALL_CAPTION, NO_TOKEN_FIGURE } from "../utils/switchCopy";
 import { compactTokens } from "../utils/overviewCopy";
 import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
@@ -40,9 +40,9 @@ function figures(overrides: Partial<EngineStripFigures> = {}): EngineStripFigure
   return {
     segments: [
       { key: "Tools", label: "MCP servers", value: "≈ 13,598", measured: true, caption: "11 of 17 servers measured", pressed: false, onSelect: vi.fn() },
-      { key: "Skills", label: "Skills", value: "Not measured", measured: false, pressed: false, onSelect: vi.fn() },
-      { key: "Rules", label: "Rules", value: "Not measured", measured: false, pressed: false, onSelect: vi.fn() },
-      { key: "Subagents", label: "Subagents", value: "Not measured", measured: false, pressed: false, onSelect: vi.fn() },
+      { key: "Skills", label: "Skills", value: NO_TOKEN_FIGURE, measured: false, pressed: false, onSelect: vi.fn() },
+      { key: "Rules", label: "Rules", value: NO_TOKEN_FIGURE, measured: false, pressed: false, onSelect: vi.fn() },
+      { key: "Subagents", label: "Subagents", value: NO_TOKEN_FIGURE, measured: false, pressed: false, onSelect: vi.fn() },
     ],
     measuring: false,
     onMeasure: vi.fn(),
@@ -144,7 +144,13 @@ describe("OverviewCard · the chosen engine", () => {
 
     const kinds = within(s.getByTestId("overview-kinds")).getAllByRole("button");
     expect(kinds.map((k) => k.getAttribute("data-kind"))).toEqual(["Tools", "Skills", "Rules", "Subagents"]);
-    expect(kinds.filter((k) => k.textContent?.includes("Not measured"))).toHaveLength(3);
+    // Skills has no budget loaded here, so it is pending ("Not measured");
+    // Rules and Subagents have no token figure for this engine at all.
+    expect(kinds.filter((k) => k.textContent?.includes(NO_TOKEN_FIGURE)).map((k) => k.getAttribute("data-kind"))).toEqual([
+      "Rules",
+      "Subagents",
+    ]);
+    expect(kinds[1].textContent).toContain("Not measured");
     expect(kinds[0].textContent).toContain("MCP servers");
     expect(kinds[0].textContent).toContain("≈ 13,598");
     // The one measured kind fills its track; the rest are bare.
@@ -487,9 +493,27 @@ describe("OverviewCard · Skills figure", () => {
     expect(value()).toBe("Not measured");
   });
 
-  it("leaves another engine at Not measured", () => {
+  it("says No token figure for another engine once the budgets are loaded, and says why", () => {
     renderWith([budget()], "codex");
+    expect(value()).toBe(NO_TOKEN_FIGURE);
+    expect(skillsRow().querySelector('[data-cell="value"]')!.getAttribute("title")).toBe(
+      "Hanger doesn't measure the token cost of Codex's skills."
+    );
+  });
+
+  it("gives Rules and Subagents the same line and reason", () => {
+    renderWith([budget()], "codex");
+    for (const [kind, noun] of [["Rules", "rules"], ["Subagents", "subagents"]] as const) {
+      const cell = document.querySelector(`[data-kind="${kind}"] [data-cell="value"]`)!;
+      expect(cell.textContent).toBe(NO_TOKEN_FIGURE);
+      expect(cell.getAttribute("title")).toBe(`Hanger doesn't measure the token cost of Codex's ${noun}.`);
+    }
+  });
+
+  it("keeps Claude Code's own failed estimate at Not measured, with no tooltip", () => {
+    renderWith([budget({ estimated_tokens: null })]);
     expect(value()).toBe("Not measured");
+    expect(skillsRow().querySelector('[data-cell="value"]')!.getAttribute("title")).toBeNull();
   });
 });
 
@@ -716,5 +740,36 @@ describe("OverviewCard · kinds row width (T34)", () => {
     expect(px.reduce((a, b) => a + b, 0) + gap * (px.length - 1) + pad).toBeLessThanOrEqual(264);
     const engine = document.querySelector("[data-engine-name]") as HTMLElement;
     expect(engine.className.split(/\s+/)).toContain("px-2.5");
+  });
+});
+
+describe("OverviewCard · the headline with the skills estimate (T35)", () => {
+  const withSkills = (atMost: boolean): EngineContext => ({ ...CLAUDE_CODE, with_skills: { tokens: 13983, at_most: atMost } });
+  const headlineGroup = (s: ReturnType<typeof within>) => s.getByText("≈ 13,983").parentElement!;
+
+  it("shows the sum in the headline and in the engine's row, and leaves the MCP servers row at MCP alone", () => {
+    render(<OverviewCard {...props({ engines: [CLAUDE_AI, CODEX, withSkills(false)], selectedEngineId: "claude-code", engineFigures: figures() })} />);
+    const s = within(screen.getByRole("region", { name: "Claude Code" }));
+    expect(s.getByText("≈ 13,983")).toBeTruthy();
+    // The MCP servers row is the figure the figures() fixture hands it.
+    expect(within(screen.getByTestId("overview-kinds")).getByText("≈ 13,598")).toBeTruthy();
+    const rows = within(screen.getByRole("group", { name: "Engines" }));
+    expect(rows.getByRole("button", { name: /^Claude Code/ }).textContent).toContain("≈ 14.0k");
+  });
+
+  it("says in a tooltip that it includes an estimate, and when that part is an upper bound", () => {
+    const { rerender } = render(
+      <OverviewCard {...props({ engines: [withSkills(false)], selectedEngineId: "claude-code", engineFigures: figures() })} />
+    );
+    const s = within(screen.getByRole("region", { name: "Claude Code" }));
+    expect(headlineGroup(s).getAttribute("title")).toBe("Includes an estimate of what your skills add to each session.");
+    rerender(<OverviewCard {...props({ engines: [withSkills(true)], selectedEngineId: "claude-code", engineFigures: figures() })} />);
+    expect(headlineGroup(s).getAttribute("title")).toContain("upper bound");
+  });
+
+  it("puts no note on an MCP-only headline", () => {
+    render(<OverviewCard {...props({ selectedEngineId: "codex", engineFigures: figures() })} />);
+    const s = within(screen.getByRole("region", { name: "Codex" }));
+    expect(s.getAllByText("≈ 9,951")[0].parentElement!.getAttribute("title")).toBeNull();
   });
 });
