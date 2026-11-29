@@ -386,6 +386,45 @@ fn the_three_key_commands_format_nothing_log_nothing_and_are_registered() {
     assert!(bodies[0].contains("save_key") && bodies[1].contains("clear_key") && bodies[2].contains("key_status"));
 }
 
+/// What is wrong with how `src` starts the dev automation bridge. The bridge
+/// wraps `invoke` and records its arguments, so one listening on every interface
+/// hands a key typed into a dev build to anyone on the network.
+fn bridge_problems(src: &str) -> Vec<&'static str> {
+    let src = strip_comments(src);
+    let mut problems = Vec::new();
+    if Regex::new(r"tauri_plugin_mcp_bridge::init\s*\(").unwrap().is_match(&src) {
+        problems.push("a bare init() binds every interface");
+    }
+    match src.find("tauri_plugin_mcp_bridge::init_with_config(") {
+        None => problems.push("the bridge is not started with a config"),
+        Some(at) => {
+            if !src[at..].starts_with("tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::localhost_only())") {
+                problems.push("the config is not localhost_only()");
+            }
+            if !src[..at].trim_end().ends_with("#[cfg(debug_assertions)]\n    {\n        builder = builder.plugin(") {
+                problems.push("the bridge is not inside a debug-only block");
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn the_dev_bridge_listens_on_localhost_only_and_only_in_debug() {
+    let lib = include_str!("../src/lib.rs");
+    assert!(bridge_problems(lib).is_empty(), "{:?}", bridge_problems(lib));
+    // The check can fail: planted starts are refused.
+    let gated = "#[cfg(debug_assertions)]\n    {\n        builder = builder.plugin(";
+    for planted in [
+        format!("{gated}tauri_plugin_mcp_bridge::init());"),
+        format!("{gated}tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::default()));"),
+        format!("builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::localhost_only()));"),
+        "fn x() {}".to_string(),
+    ] {
+        assert!(!bridge_problems(&planted).is_empty(), "{planted}");
+    }
+}
+
 // ---- a key through a whole run ---------------------------------------------------------
 
 /// How the mock answers one request. The mock answers only when the request's

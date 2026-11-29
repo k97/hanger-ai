@@ -2802,9 +2802,11 @@ fn get_scan_status() -> scan::status::ScanStatus {
 pub fn run() {
     let mut builder = tauri::Builder::default();
     // Dev-only automation bridge for tauri-mcp; never registered in release builds.
+    // Localhost only: the bridge's default binds 0.0.0.0, and it records every
+    // `invoke` argument, so a key typed into a dev build would be readable from the LAN.
     #[cfg(debug_assertions)]
     {
-        builder = builder.plugin(tauri_plugin_mcp_bridge::init());
+        builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::localhost_only()));
     }
     builder
         .manage(ScanManager::default())
