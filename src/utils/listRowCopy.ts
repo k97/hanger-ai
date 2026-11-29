@@ -88,6 +88,25 @@ export function listRowDetail(item: AssetItem): string | undefined {
 }
 
 /**
+ * Rows that read the same (one server name, one engine) but come from two
+ * config files get the file named in front of their line 2, so a
+ * `~/.claude.json` row and a `~/.claude/mcp.json` row can be told apart. A
+ * row that is alone in its name and engine is returned as it was. This is a
+ * display rule over the rows on screen, not a count of anything.
+ */
+export function namedBySourceFile(rows: AssetItem[]): AssetItem[] {
+  const keyOf = (r: AssetItem) => `${r.name}\0${r.engine ?? ""}`;
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const r of rows) (seen.has(keyOf(r)) ? repeated : seen).add(keyOf(r));
+  return rows.map((r) => {
+    if (!repeated.has(keyOf(r))) return r;
+    const from = `Declared in ${r.path.replace(/^\/(?:Users|home)\/[^/]+/, "~")}`;
+    return { ...r, agreementLine: r.agreementLine ? `${from} · ${r.agreementLine}` : from };
+  });
+}
+
+/**
  * A Global row's line 2, right side.
  *
  * A server's is the picked engine's token figure, or its tool count with All

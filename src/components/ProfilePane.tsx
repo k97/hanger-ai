@@ -14,7 +14,7 @@ import {
 } from "./icons";
 import CategoryFilterCards, { CategoryType, TAB_LABELS } from "./CategoryFilterCards";
 import ListRow, { type ListRowKind } from "./ListRow";
-import { listRowDetail, listRowFigure, type AssetAnnotationView, type AssetItem } from "../utils/listRowCopy";
+import { listRowDetail, listRowFigure, namedBySourceFile, type AssetAnnotationView, type AssetItem } from "../utils/listRowCopy";
 import ViewControl, { ServerGrouping, ServerSort } from "./ViewControl";
 import { Inventory, CategoryCounts } from "../App";
 import { filterProfileAssets } from "../utils/filterPredicate";
@@ -1122,7 +1122,8 @@ export default function ProfilePane({
     const keys = new Set(registrationKeysOf(item));
     return filterContext.items.find((i) => keys.has(i.key)) ?? null;
   };
-  const sortedTools = allToolRows
+  const sortedTools = namedBySourceFile(
+    allToolRows
     .filter((item) => inEngineFilter(registrationKeysOf(item)))
     .map((item) => {
       const ctxItem = engine ? engineItemFor(item) : null;
@@ -1139,7 +1140,8 @@ export default function ProfilePane({
               })
             : item.agreementLine,
       };
-    });
+    })
+  );
   const tileSwitchFor = (item: AssetItem): ((r: EngineReachInfo) => TileSwitch | null) | undefined => {
     if (!engineContexts || !switcher) return undefined;
     const keys = registrationKeysOf(item);
