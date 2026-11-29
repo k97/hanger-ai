@@ -1402,7 +1402,14 @@ no T42 mutation could fail is gone; the `expands_bare_ref` comment now says the 
 and env-and-headers limits are Hanger's own. The copy trims padding as the scan does (both
 `str::trim`, not one function). `4f994b49`: a token-shaped value (`$AKIA...` or `${AKIA...}`)
 is a literal on the copy too, so it is refused with `secret_in_entry` instead of being written
-as a variable name; the scan and the copy read the same `VALUE_PATTERNS`.
+as a variable name; the scan and the copy read the same `VALUE_PATTERNS`. `75995159`: a
+placeholder is one reference only (`${NAME}`, `${NAME:-}`, `${env:NAME}`, `${input:id}`), so
+`${A}${B:-x}`, `${VAR:=x}`, `${VAR:+x}`, `${VAR-x}`, `${VAR:?x}` and `${${X}}` under a
+secret-looking key are findings and refused on copy. `a3015fd2`: the copy reads `${NAME:-}` as a
+reference to NAME. Left open: `Bearer<tab>${X}` is a reference on the scan (`\s+`) but a
+literal on the copy (it requires "bearer " with a space); and a Codex-source `env_vars` or
+`bearer_token_env_var` entry holding a pasted token is copied as a variable name, because the
+scan never reads those keys (older than T42).
 
 ## T43 — Repository rows' header and URL flags are unproven
 
