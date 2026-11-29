@@ -120,6 +120,8 @@ Karthik had already ruled on.
 **Done when:** neither figure asserts a total before `scannedAt` is set, and
 a test pins it the way `needs_review_pane.test.tsx` pins the list body.
 
+**Done 2026-11-30 (`03ee82c0`):** with a zero total and no `scannedAt`, the summary holds its line blank and the foot draws no figure; the zero shows once a scan has looked. A nonzero total before `scannedAt` still shows, because it is not a negative claim and an existing test renders it. Owed: a screenshot of the first scan.
+
 ---
 
 ## T4 — "Showing 0 of 3" — CLOSED
@@ -784,6 +786,8 @@ reach zero has a degenerate case to handle.
 **Done when:** switching scope moves the meter rather than redrawing it, on
 the app's own beats, and the zero-segment case is stated.
 
+**Done 2026-11-30 (`cf587efa`):** gel segments carry `transition-[flex-grow,width] duration-nav ease-spring`; reduced motion is already off globally in `index.css`. Zero-count segments stay unmounted, so a segment appearing from or falling to zero snaps and only persisting ones glide; stated in the component. The line tone (the overview card's kind rows) is not changed. Owed: a recording of a scope switch.
+
 ---
 
 ## T15 — Hanger has no splash screen
@@ -994,6 +998,8 @@ is new.
 **Done when:** the column takes focus and scrolls with the arrow keys, its
 name has Karthik's sign-off, and a test pins `tabIndex` and the name.
 
+**Done 2026-11-30 (`1e11e1ba`):** the list is `role="region"`, `tabIndex={0}`, named "Nested repository paths"; a test pins both. Owed: a screenshot of the global focus ring on it, and Karthik's sign-off on the name.
+
 ## T26 — Window drag follow-ups from the `2654ba8` review
 
 The title band now drags through `start_window_drag` (`window_drag.rs`,
@@ -1026,6 +1032,8 @@ points. Karthik, 2026-11-28: record them, fix later.
 call), an upward drag near the top of the screen stops below the menu bar,
 and the capability line is gone with the gates green.
 
+**Done 2026-11-30 (`3477c1c2`, `64e8f9ae`):** items 2 and 3. `below_menu_bar` in `window_drag.rs` lowers y so the band stays under the screen's `visibleFrame` top (unit-tested red first; left, right and bottom are untouched), used by the by-hand move on the screen under the pointer. The `core:window:allow-start-dragging` line is gone from `default.json`; `editor_tests` read that file for the opener scope only and pass. Item 1 (double-click zoom) is still open. Owed: real presses dragging a window up past the menu bar, single and two displays; the capability change shows only after a rebuild.
+
 ## T27 — Approval band: a Decline that didn't register, and notices that stack
 
 Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.md`).
@@ -1042,6 +1050,8 @@ Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.
 clicking during a re-render, and the inspector stays open. A new pill
 replaces the old notice or sits clear of it. Both are confirmed in a running
 build.
+
+**Done 2026-11-30 (`a83554e5`):** stacking only. `SwitchNotice` takes `waitingCount` and dismisses the notice when it rises, so a new proposal pill replaces an Undo's "is back on" line; a notice that lands under an existing pill stays. Still open, no cause found: the first-click Decline and the closing inspector. Ruled out by reading and a throwaway test: a re-render between pointerdown and click does not replace the button (`ProposalBand` keys by proposal id; the same node took the click and `onDecide` ran once); no handler wraps the band that could reach `toggleInspector` (it is called only from the cap and the collapsed-main button); `decideProposal` returns early on a decline without touching the inspector; the poll swaps `pending` for a new object with the same ids. Not ruled out: the first press landing on an unfocused window (synthetic input swallows it, `verifying-ui.md`) and a layout shift moving the band under the pointer so the press hit the cap's toggle. Needs a running build with real presses. Owed: that, and a screenshot of the pill with no notice under it.
 
 ## T28 — Gemini CLI's per-project write, seen working live
 
@@ -1077,6 +1087,8 @@ Found by P2's Task 9 capture on 2026-11-28 (evidence under
 
 **Done when:** each duplicate row names where it comes from, the tooltips
 fit or sit clear of the next row, and both are confirmed in a running build.
+
+**Done 2026-11-30 (`4f144cc5`):** two rows that share a server name and an engine now lead line 2 with `Declared in <file>` (`~/.claude.json`, `~/.claude/mcp.json`), through `namedBySourceFile` in `listRowCopy.ts`; a row alone in its name and engine is unchanged. The group tick is intended: `GroupTicks` returns null with fewer than two groups ("there is nowhere to jump"), and the MCP servers tab has one group, so no tick is correct. The tooltips are not fixed: the tile tips are `Tooltip.tsx` at `placement="bottom"`, `whitespace-nowrap`, so a long reason runs past the list and sits over the next row's right end where its state word is; a max width would not clear that, and every placement covers some row. The candidate is a `left` placement (over the row's own line 1, clear of line 2). Not one class, and it needs a screenshot to judge. Owed: a screenshot of the duplicate pair in Global, and the tooltip decision.
 
 ## T30 — `hangers_own_probe_measures_hangers_own_server` fails once in a while
 
