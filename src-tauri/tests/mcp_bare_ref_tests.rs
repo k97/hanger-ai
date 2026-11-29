@@ -344,6 +344,21 @@ async fn a_padded_bare_name_is_a_reference_on_the_scan_and_on_the_copy() {
     assert!(text.lines().any(|l| l.contains("env_http_headers") && l.contains(r#"X-Api-Key = "API_KEY""#)), "{text}");
 }
 
+// A value shaped like a token is never a reference, on the scan or the copy: the value patterns win.
+#[tokio::test]
+async fn a_token_shaped_value_is_refused_on_the_copy_not_written_as_a_variable_name() {
+    for value in ["$AKIAIOSFODNN7EXAMPLE", "${AKIAIOSFODNN7EXAMPLE}"] {
+        let body = format!(
+            r#"{{"mcpServers": {{"s": {{"command": "x", "env": {{"AKIAIOSFODNN7EXAMPLE": "{value}"}}}}}}}}"#
+        );
+        let m = machine(&[(".gemini/settings.json", &body)]);
+        let got = copy_to_codex(&m, ".gemini/settings.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+        assert_eq!(text, "model = \"x\"\n", "{value}");
+    }
+}
+
 #[test]
 fn only_gemini_expands_a_bare_name() {
     use tauri_app_lib::mcp::registry::expands_bare_ref;

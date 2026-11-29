@@ -59,6 +59,12 @@ static VALUE_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     .collect()
 });
 
+/// Whether `v` has the shape of a known credential. The scan flags it under any key, and the copy never
+/// reads it as a reference (`switch::entry::reference`), so a token-shaped string cannot be written as a variable name.
+pub(crate) fn matches_value_pattern(v: &str) -> bool {
+    VALUE_PATTERNS.iter().any(|(_, r)| r.is_match(v))
+}
+
 /// The shared word list (`redact::looks_secret`, which the two redactors also use), plus `userinfo`,
 /// the key `launch_pairs` gives a URL's password (never its username).
 fn key_is_sensitive(key: &str) -> bool {

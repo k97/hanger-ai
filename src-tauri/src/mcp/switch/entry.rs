@@ -2,7 +2,7 @@
 //! never a literal env or header value, so nothing secret crosses IPC.
 
 use serde::{Deserialize, Serialize};
-use crate::mcp::findings::{bare_ref_name, var_is_valid, LaunchRefusal};
+use crate::mcp::findings::{bare_ref_name, matches_value_pattern, var_is_valid, LaunchRefusal};
 use crate::mcp::registry::{expands_bare_ref, Dialect};
 use serde_json::{json, Map, Value};
 
@@ -189,8 +189,12 @@ pub struct Literals {
 /// `${NAME}`, or `$NAME` where the source engine expands it (`bare_ok`), with NAME a valid variable
 /// spelling. A bare `$NAME` from an engine that does not expand it is a literal, so the detector judges it.
 /// Padding is trimmed, as `findings::is_placeholder` does for the scan, so both read a value alike.
+/// A value shaped like a credential is a literal, as on the scan, where the value patterns win.
 fn reference(v: &str, bare_ok: bool) -> Option<&str> {
     let v = v.trim();
+    if matches_value_pattern(v) {
+        return None;
+    }
     match v.strip_prefix("${") {
         Some(rest) => rest.strip_suffix('}').filter(|n| var_is_valid(n)),
         None => bare_ok.then(|| bare_ref_name(v)).flatten(),
