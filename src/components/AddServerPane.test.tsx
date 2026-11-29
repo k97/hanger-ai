@@ -36,6 +36,19 @@ afterEach(cleanup);
 const noop = () => {};
 
 describe("AddServerPane", () => {
+  // happy-dom lays nothing out and measures nothing, so this is a class-contract
+  // guard standing in for a screenshot: the dev toolbar floats over the pane's
+  // bottom right, and the last line must be able to scroll clear of it.
+  it.each([
+    ["add", undefined],
+    ["copy", { key: "k1", name: "spades-audio" }],
+  ])("the %s pane reserves bottom padding for the dev toolbar", async (_label, copyFrom) => {
+    const { container } = render(<AddServerPane engines={ENGINES} copyFrom={copyFrom} onAdded={noop} onCancel={noop} />);
+    const root = container.firstElementChild as HTMLElement;
+    const pb = Array.from(root.classList).map((c) => /^pb-(\d+)$/.exec(c)).find(Boolean);
+    expect(pb && Number(pb[1])).toBeGreaterThanOrEqual(16);
+  });
+
   it("puts the MCP Registry search above the form", () => {
     render(<AddServerPane engines={ENGINES} onAdded={noop} onCancel={noop} />);
     const search = screen.getByLabelText("Search the MCP Registry");

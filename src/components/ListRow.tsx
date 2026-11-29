@@ -97,8 +97,15 @@ export default function ListRow({
   // brings its row into view: `nearest` never scrolls a row already on
   // screen, and a palette pick centres it (Karthik's ruling, 2026-08-29).
   useEffect(() => {
-    if (selected && typeof rootRef.current?.scrollIntoView === "function") {
-      rootRef.current.scrollIntoView({ block: origin === "search" ? "center" : "nearest" });
+    const row = rootRef.current;
+    if (selected && typeof row?.scrollIntoView === "function") {
+      // Vertical only: scrollIntoView scrolls every ancestor, and with the
+      // inspector open main is narrower than its floor and scrolls sideways,
+      // so the nearest-edge scroll slid the list's left inset off screen.
+      const x: [HTMLElement, number][] = [];
+      for (let p = row.parentElement; p; p = p.parentElement) x.push([p, p.scrollLeft]);
+      row.scrollIntoView({ block: origin === "search" ? "center" : "nearest" });
+      for (const [p, left] of x) p.scrollLeft = left;
     }
   }, [selected]);
 

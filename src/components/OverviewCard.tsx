@@ -149,7 +149,7 @@ const ROW =
   "w-full h-8 items-center gap-2.5 px-2.5 rounded-control text-left text-base-app cursor-pointer transition-colors duration-hover ease-spring";
 const ENGINE_GRID = "grid grid-cols-[14px_minmax(0,1fr)_auto]";
 const KIND_ROW =
-  "w-full h-6 grid grid-cols-[96px_minmax(48px,1fr)_88px] items-center gap-3 px-2.5 rounded-control text-left text-small cursor-pointer transition-colors duration-hover ease-spring";
+  "w-full h-6 grid grid-cols-[88px_minmax(48px,1fr)_88px] items-center gap-2 px-2.5 rounded-control text-left text-small cursor-pointer transition-colors duration-hover ease-spring";
 const STATUS_ROW =
   "w-full h-6 flex items-center gap-1.5 px-2.5 rounded-control text-left text-small cursor-pointer transition-colors duration-hover ease-spring hover:bg-plane-2";
 const VALUE = "text-right text-small tabular whitespace-nowrap";

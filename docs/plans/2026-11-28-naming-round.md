@@ -922,3 +922,60 @@ Decided by the coordinator under the standing order, 2026-11-29, after the Task 
 | `next_turn` | "Switches take effect next turn." | "A switch reaches {engine} on its next turn." |
 
 The card already names the engine, so the visible line does not. Both are true of the matrix as before. Cost if wrong: strings only, in `src/utils/switchCopy.ts` and its tests.
+
+## 0.9.1 polish addendum (track v091-polish): two lines and one button
+
+Decided by the polish controller under the standing order, 2026-11-29. Karthik may overrule any of them. Plan: `docs/plans/2026-11-29-v091-polish-plan.md` in worktree `v091-polish`, branch `feat/0.9.1-polish`.
+
+### T41: the Add form when the engines can't be read
+
+Drafted: "Hanger was unable to read the list of engines on this machine, so none can be shown." After the /humanizer pass: "Hanger couldn't read the engines." Drawn in the "Add to" group, only when the read failed and the list is empty. A stale, non-empty list stays and says nothing, because it is not an empty list passing for a finding.
+
+Ruling: the line is "Hanger couldn't read the engines." — it matches the voice of `ghSkillCopy` ("Hanger couldn't find gh…") and is literally true of the code (`get_mcp_add_targets` rejected or returned a non-array) — cost if wrong: one string in `AddServerForm.tsx` and its test.
+
+### T36: a skill Hanger is keeping, found again on GitHub
+
+Drafted: button "Re-enable the kept copy", caption "A copy of {name} that you switched off is being retained by Hanger." After /humanizer: button "Switch on", caption "Hanger is keeping a switched-off copy of {name}." "Switch on" is the verb the skill's own switch and its Undo tooltip already use ("so you can switch it back on", `ghUndoTip`); "keeping" is the word of the refusal line it replaces.
+
+Ruling: "Switch on" and "Hanger is keeping a switched-off copy of {name}." — they reuse words the app already uses for this state — cost if wrong: two strings in `GhSkillPreview.tsx` and its test.
+
+
+## 0.9.1 navigation: the engines' own words for the category tabs
+
+Added 2026-11-29 by the 0.9.1 navigation controller (worktree `v091-nav`, branch `feat/0.9.1-nav`), by explicit path. Round 58 ruled that with an engine picked, each tab carries that engine's own word wherever its docs differ from Hanger's. Decided under Karthik's standing order of 2026-11-28 (decide, record, keep going); each ruling lists what it costs if wrong. Every label got a `/humanizer` pass: these are noun labels, so the pass was to cut qualifiers ("Agent Skills" is the product's brand wrapper, not a different thing) and keep sentence case with no trailing punctuation.
+
+Hanger's names stay on Global with no engine picked: Skills, MCP servers, Rules, Subagents.
+
+Sources were fetched 2026-11-29 from each engine's own docs. Summaries came through a fetch tool, so re-read a page before citing it in user-facing copy. Where no distinct word was found the engine takes Hanger's word. The full citations live next to the table in `src-tauri/src/agents.rs` (`ENGINE_WORDS`), one comment per entry.
+
+| Engine | Skills | Rules | Subagents | MCP servers | Evidence |
+|---|---|---|---|---|---|
+| Claude Code | Skills | Rules | Subagents | MCP servers | code.claude.com/docs/en/{skills,memory,sub-agents,mcp} |
+| Codex | Skills | AGENTS.md | Custom agents | MCP servers | learn.chatgpt.com/docs (build-skills, agent-configuration/agents-md, subagents, extend/mcp) |
+| Gemini CLI | Skills | Context files | (none: no subagents directory) | MCP servers | geminicli.com/docs/cli/{skills,gemini-md}, tools/mcp-server |
+| Antigravity CLI | Skills | Rules | Subagents | MCP servers | antigravity.google/docs/plugins?tab=cli |
+| Kiro | Skills | Steering | Custom agents | MCP servers | kiro.dev/docs/{skills,steering,custom-agents/configuration-reference,mcp} |
+| Trae | Skills | Rules | (none) | MCP servers | docs.trae.ai/ide/{skills,rules,model-context-protocol}: page titles only |
+| OpenCode | Skills | Rules | Agents | MCP servers | opencode.ai/docs/{skills,rules,agents,mcp-servers} |
+| Amp | Skills | Rules | Subagents | MCP servers | ampcode.com/manual (nav only); no distinct word found |
+| Zed | Skills | Instructions | Subagents | Context servers | zed.dev/docs/ai/{instructions,mcp} |
+| Roo Code | Skills | Rules | (none: it has custom modes, a different thing) | MCP servers | roocodeinc.github.io/Roo-Code/features |
+| Kilo Code | Skills | Custom rules | Subagents | MCP servers | kilo.ai/docs/customize/{skills,custom-rules,custom-subagents} |
+| Cline | Skills | Rules | (none) | MCP servers | docs.cline.bot/customization/{skills,cline-rules}, mcp/mcp-overview |
+| Cursor | Skills | Rules | Subagents | MCP servers | cursor.com/docs/context/{skills,rules,subagents,mcp} |
+| VS Code | Skills | Custom instructions | Custom agents | MCP servers | code.visualstudio.com/docs/copilot/customization/{agent-skills,custom-instructions,mcp-servers} |
+| Windsurf | Skills | Rules | (none) | MCP servers | docs.devin.ai/desktop/cascade/{skills,memories,mcp} |
+| Claude Desktop | (none) | (none) | (none) | Connectors | modelcontextprotocol.io/docs/develop/connect-local-servers |
+| Claude.ai | (none) | (none) | (none) | Connectors | support.claude.com/en/articles/11175166 |
+
+### Rulings
+
+- **N1. Gemini CLI keeps "Skills", not "Agent Skills".** The docs name the feature "Agent Skills", but the thing itself is a skill, and the tab on every other engine says "Skills". Cost if wrong: Gemini's tab reads one word short of its docs.
+- **N2. Codex Rules reads "AGENTS.md".** Karthik's own example, and the docs' page title; an engine whose rule is a single named file is clearer by its filename. Cost if wrong: a tab labelled with a filename instead of a noun, and it will not match other engines when compared side by side.
+- **N3. Codex and Kiro and VS Code Subagents read "Custom agents".** Their docs name user-defined delegates that way and use "sub-agent" only for the running role. Cost if wrong: a reader looking for "subagents" in these engines' tabs finds a different noun.
+- **N4. Gemini CLI Rules reads "Context files"; Kiro "Steering"; Zed "Instructions"; Kilo Code "Custom rules"; VS Code "Custom instructions".** Each is the heading its own docs give the kind. Cost if wrong: five tabs that disagree with Hanger's "Rules"; Zed's page was renamed from "Rules" recently, so it may move again.
+- **N5. OpenCode Subagents reads "Agents".** Its directory is `agent` and subagents are an `agent` with `mode: subagent`; its docs page is "Agents". Cost if wrong: "Agents" is also the word for the Agent screen on the rail, so a reader could confuse them.
+- **N6. Zed MCP servers reads "Context servers".** Zed's docs use this term for what other engines call MCP servers. Cost if wrong: a reader hunting for "MCP servers" in Zed's tab.
+- **N7. Claude Desktop and Claude.ai MCP servers read "Connectors".** Their own interfaces say connectors. Cost if wrong: the tab and Hanger's "MCP servers" elsewhere appear to be two kinds.
+- **N8. Engines with no distinct word found take Hanger's.** Trae (page titles only), Amp, Cline and Windsurf subagents. A kind the engine has no directory or file for is not shown at all. Cost if wrong: an engine's own word is missed until its docs are re-read.
+- **N9. Global's tabs drop the MCP servers zero exemption** ("only the kinds found anywhere on the machine", round 58). A machine with no MCP server shows no MCP servers tab. Cost if wrong: the actionable zero reading ("this engine has no tool surface") disappears from Global; it stays in a repository and on an engine's lens.

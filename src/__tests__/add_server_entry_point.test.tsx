@@ -35,6 +35,7 @@ let inProject: string[] = [];
 // What `get_engine_contexts` returns: engines with a server. Every test but
 // the last has all four; the add targets are always all four.
 let contextIds: string[] = [];
+let targetsFail = false;
 
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
@@ -74,7 +75,10 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "get_asset_annotations") return [];
     if (cmd === "get_kept_off_servers") return { servers: [], count: 0, only_kept_count: 0 };
     if (cmd === "get_engine_contexts") return contextIds.map((id) => context(id, NAMES[id]));
-    if (cmd === "get_mcp_add_targets") return IDS.map(target);
+    if (cmd === "get_mcp_add_targets") {
+      if (targetsFail) throw "boom";
+      return IDS.map(target);
+    }
     if (cmd === "get_engine_context") return context(args.engineId, NAMES[args.engineId] ?? args.engineId);
     if (cmd === "search_assets") return { hits: [], total: 0 };
     if (cmd === "start_scan") return "mock-scan-id";
@@ -105,6 +109,7 @@ beforeEach(() => {
   cleanup();
   inProject = [];
   contextIds = IDS;
+  targetsFail = false;
   eventListeners = {};
   mockPreferences = {
     onboarding_complete: "true",
@@ -211,5 +216,23 @@ describe("the Add server action", () => {
     for (const id of IDS) {
       await waitFor(() => expect(within(pane).getByRole("radio", { name: NAMES[id] })).toBeTruthy());
     }
+  });
+
+  it("says so when the add targets cannot be read, instead of an empty Add to list", async () => {
+    targetsFail = true;
+    render(<App />);
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      await eventListeners["scan://complete"]({
+        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
+      });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    const pane = await waitFor(() => {
+      const el = document.querySelector("aside");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    await waitFor(() => expect(within(pane).getByText("Hanger couldn't read the engines.")).toBeTruthy());
   });
 });
