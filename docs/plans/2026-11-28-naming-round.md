@@ -1121,3 +1121,13 @@ Retired with the claude path: the not-installed, needs-update, version-unknown, 
 - **A4. A token limit replaces the dollar limit.** Hanger knows no prices across three providers, so the line cannot quote a cost. Cost if wrong: one constant and one line.
 - **A5. The state line for a shell key says a saved key takes priority.** It is what the Keychain-first rule does, and it answers the question a person has on seeing two sources. Cost if wrong: one sentence.
 - **A6. Failure lines name the provider and say what is true**, not what the model did. A refusal and an empty reply are different lines because only one of them is the provider saying no.
+
+### 0.9.2 open items, second addendum: the input-reference refusal
+
+Added 2026-11-30 by the open-items controller, by explicit path, under the standing order; both lines got a `/humanizer` pass.
+
+| Where | String | Cost if wrong |
+|---|---|---|
+| Add or copy refused for a source holding `${input:...}` (`input_reference`, `src/utils/switchCopy.ts`) | `This server asks for a value when VS Code starts it, and none of the engines Hanger writes to can. Hanger won't copy it. Put the value in a shell variable and refer to that instead.` | A refusal line; nothing is written. |
+| The same refusal as an agent's copy proposal sees it (`strings.rs`, `Refusal::InputReference`) | `That server's entry asks the person for a value when VS Code starts it, and none of the engines Hanger writes to can do that, so Hanger won't copy it. The person can add the server in Hanger and use a shell variable instead.` | Replaces a false `not_found`; nothing is written. |
+- **O9. `${env:NAME}` copies as a reference to NAME; `${input:id}` is refused on copy** (T42). An input reference asks the person for a value at run time, which no engine Hanger writes to does; a token-shaped variable name is refused as a secret on every write path. Cost if wrong: a VS Code server using `${input:...}` cannot be copied until the value is moved to a shell variable.
