@@ -1050,6 +1050,7 @@ Reused as signed, no new wording: T37 shows the signed `repo_file_tracked` line 
 
 - **O1. A Gemini value is a variable reference only when it is `$NAME` in upper case** (T42). The identifier rule cannot tell a lowercase secret such as `$ecret123` from a variable name, so it is judged as a possible secret. Cost if wrong: a lowercase variable name on Gemini draws a finding and is refused on copy.
 - **O2. Gemini CLI is detected only when `settings.json` or `projects.json` sits in `~/.gemini`** (T24). Antigravity's `agy` creates `config/` there and neither file. Cost if wrong: skills put in `~/.gemini/skills` by hand, with Gemini never run, are not scanned.
+- **O8. A `${NAME:-default}` with a non-empty default is a literal, judged by the secret rules** (T42). The default can carry a secret, and the copy forms cannot hold it; dropping it would change what the engine receives. An empty default and a plain `${NAME}` stay references. Cost if wrong: a benign default under a secret-looking key draws a finding and is refused on copy.
 
 ## 0.9.2 Agent providers and AI keys: strings
 
