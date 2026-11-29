@@ -995,6 +995,22 @@ poisoned lock, so what else moved is unmeasured). Needs a ruling: change that fi
 marker, which no measurement supports. A first interactive `agy` run was not
 measured.
 
+**Done 2026-11-30 (`c5b813e9`):** `AgentConfig` has a `root_markers` list
+(empty for every engine but Gemini CLI), and a root counts as present only
+when one of those files sits in it. Gemini CLI's markers are `settings.json`
+and `projects.json`, so `~/.gemini` made by `agy` no longer shows an engine,
+and Antigravity CLI is still found by `~/.gemini/config`. Pinned in
+`antigravity_engine_tests.rs` (agy-only home, `projects.json` alone, empty
+`.gemini`). Forced fixture edit, ruled acceptable by the controller:
+`tests/fixtures/home/.gemini` gained an empty `projects.json` (`{}`), because
+`test_count_assets_ground_truth` counted 3 global tools, not 4, without a
+marker; `settings.json` was not used because it is an MCP config source.
+Consequence: skills or rules put in `~/.gemini` by hand, on a machine where
+`gemini` never ran, are no longer scanned for Gemini CLI. Still unmeasured:
+an interactive, signed-in `agy` run may create files in `~/.gemini` beyond
+these; the marker rule does not depend on them unless one is named
+`settings.json` or `projects.json`.
+
 ## T25 — A repository's nested-paths list can't be scrolled with the keyboard
 
 Found by the repo-view parity plan's final review on 2026-11-27 and parked
