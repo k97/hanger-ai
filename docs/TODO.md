@@ -1162,6 +1162,8 @@ open: `the_tail_printed_after_sigint_is_delivered` lost its last line once in 30
 runs under 20 burners (not reproduced again; the 1 s `DRAIN` in `stream.rs` is
 the suspect). The 50 full-suite runs were not done.
 
+**Same cause found in `agent_mode_tests.rs`, 2026-11-30:** it still hard-linked the binary and failed `no reply to 1` once in 7 runs of its own binary (and once in the full `cargo test` for the T42 merge). It now copies, like `mcp_server_protocol_tests.rs`; 14 runs in a row passed. The gate run that caught it is the only red-first evidence.
+
 ## T31 — Engine status: the Status rows sit below the fold at the default window size
 
 Found by P7's G3 on 2026-11-28 (`docs/plans/2026-11-28-t19-g3.md`). In a
