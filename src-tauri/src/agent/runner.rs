@@ -7,7 +7,8 @@
 //! a call to a tool Hanger did not offer (`failed: unexpected_tool`, and nothing
 //! in that reply is called); `submit_answer` (`Answered`, the raw arguments go
 //! back for `answer::validate_in`); the token cap; the turn cap. A reply with
-//! text and no call gets one nudge, then `failed: no_answer`.
+//! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
+//! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
 //! The key is only ever handed to `Wire::request`, which exposes it once per
 //! request, into a header. A failure is a fixed code; no response body is kept.
@@ -34,6 +35,9 @@ pub const SUBMIT_ANSWER_DESCRIPTION: &str = "Send your final answer to the perso
 const ENDING: &str = "End by calling submit_answer with your answer. Plain text isn't an answer.";
 const NUDGE: &str = "Call submit_answer with your answer. Plain text isn't an answer.";
 const BAD_ARGUMENTS: &str = "Those arguments weren't a JSON object. Call the tool again with one.";
+
+/// Tool calls run from one reply; the rest are answered with an error and not run.
+pub const MAX_CALLS_PER_REPLY: usize = 8;
 
 /// Provider requests a run may make.
 pub const TURN_CAP: u32 = 12;
@@ -182,7 +186,12 @@ async fn turns(
             continue;
         }
         let mut results = Vec::with_capacity(reply.calls.len());
-        for call in &reply.calls {
+        for (i, call) in reply.calls.iter().enumerate() {
+            if i >= MAX_CALLS_PER_REPLY {
+                let text = format!("Only the first {MAX_CALLS_PER_REPLY} calls in a reply run; this one didn't. Call it again if you still need it.");
+                results.push(ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error: true });
+                continue;
+            }
             match run_tool(mcp, call, sink).await {
                 Ok(r) => results.push(r),
                 Err(code) => return (from_mcp(code), None),

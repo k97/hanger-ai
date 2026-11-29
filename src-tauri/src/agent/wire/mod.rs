@@ -83,6 +83,12 @@ pub use anthropic::Anthropic;
 pub use gemini::Gemini;
 pub use openai::OpenAi;
 
+/// What one reply may generate, in each provider's own limit field. Thinking counts
+/// against it on all three, so it is generous; the run's own token cap bounds the total,
+/// and this bounds how far one reply can overshoot it. Below the size at which
+/// Anthropic wants streaming.
+pub const MAX_OUTPUT_TOKENS: u64 = 16_000;
+
 /// A tool result is cut to this many characters (not bytes) before it is sent.
 pub const MAX_RESULT_CHARS: usize = 30_000;
 const CUT_MARK: &str = "\n[truncated]";

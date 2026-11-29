@@ -38,10 +38,11 @@ const STRICT_WORDS: [&str; 6] = ["key", "secret", "password", "token", "credenti
 const APP_WORDS: [&str; 6] = ["secret", "password", "credential", "api_key", "apikey", "bearer"];
 
 /// Exact names (`field` or `Type.field`) the strict scan lets through, with the reason.
-const STRICT_ALLOW: [(&str, &str); 4] = [
+const STRICT_ALLOW: [(&str, &str); 5] = [
     ("key_source", "a KeySource (keychain, shell, none): where a key comes from, never one"),
     ("tokens", "a count of model tokens in a usage figure (RunRecord, AgentEvent::Finished), not a credential"),
     ("max_tokens", "Anthropic's output-length limit in a request body (agent/wire/anthropic.rs), a number of model tokens"),
+    ("max_output_tokens", "OpenAI's output-length limit in a request body (agent/wire/openai.rs), a number of model tokens"),
     ("AgentReadiness.key", "a KeySource, not a value; the readiness shape predates the key states and is replaced by them"),
 ];
 /// Exact names the app-wide scan lets through, with the reason.

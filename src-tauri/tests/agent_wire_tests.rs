@@ -610,6 +610,26 @@ fn the_mock_override_takes_a_loopback_http_origin_with_a_port_and_nothing_else()
 }
 
 #[test]
+fn every_request_caps_what_one_reply_may_generate() {
+    // One reply may not run past the run's own token cap by more than this; each provider names the limit its own way.
+    let history = [json!({"role": "user", "content": "hi"})];
+    for (p, at) in [
+        (Provider::Anthropic, "/max_tokens"),
+        (Provider::OpenAi, "/max_output_tokens"),
+        (Provider::Gemini, "/generationConfig/maxOutputTokens"),
+    ] {
+        let r = wire(p).request("http://127.0.0.1:1", &key(SENTINEL), "m", "", &history, &[]).unwrap();
+        let body: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(body.pointer(at), Some(&json!(16_000)), "{p:?}: {body}");
+    }
+    // A reply the cap cut short is not an answer, whichever way the provider says so.
+    let cut = |p: Provider, body: Value| wire(p).parse(200, body.to_string().as_bytes()).err();
+    assert_eq!(cut(Provider::OpenAi, json!({"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": []})), Some(WireFailure::ProviderError));
+    let gemini = json!({"candidates": [{"content": {"role": "model", "parts": [{"text": "half"}]}, "finishReason": "MAX_TOKENS"}]});
+    assert_eq!(cut(Provider::Gemini, gemini), Some(WireFailure::ProviderError));
+}
+
+#[test]
 fn a_key_that_cannot_be_a_header_is_an_authentication_failure_that_does_not_name_it() {
     for p in Provider::ALL {
         let r = wire(p).request("https://example.com", &key("bad\nkey"), "m", "", &[], &[]);

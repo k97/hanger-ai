@@ -512,6 +512,27 @@ async fn two_calls_in_one_reply_are_both_run(p: Provider) {
     mock.assert_key_only_in_the_header(p);
 }
 
+async fn calls_past_the_eighth_in_one_reply_are_answered_not_run(p: Provider) {
+    let ids: Vec<String> = (0..10).map(|i| format!("call_{i}")).collect();
+    let many: Vec<(&str, &str, Value)> = ids.iter().map(|id| (id.as_str(), "list_engines", json!({}))).collect();
+    let mock = Mock::start(p, vec![calls(p, &many, 40), submit(p, 10)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    // Eight ran. The other two never reached the child, but the provider still gets a result for each id.
+    assert_eq!(calls_logged(&log), 8);
+    assert_eq!(ran.events.len(), 8);
+    let second = mock.body(1).to_string();
+    for id in &ids {
+        assert!(second.matches(id.as_str()).count() >= 2, "{id} has no result: {second}");
+    }
+    assert_eq!(second.matches("Only the first 8 calls in a reply run").count(), 2, "{second}");
+    mock.assert_key_only_in_the_header(p);
+}
+
 async fn text_twice_is_no_answer(p: Provider) {
     let mock = Mock::start(p, vec![text(p, "Codex is set up.", 10), text(p, "Really, it is.", 10)]).await;
     let fx = fixture();
@@ -614,6 +635,7 @@ every_provider!(
     a_cancel_mid_request,
     an_unknown_tool_calls_nothing,
     two_calls_in_one_reply_are_both_run,
+    calls_past_the_eighth_in_one_reply_are_answered_not_run,
     text_twice_is_no_answer,
     a_nudge_can_still_get_an_answer,
     the_turn_cap,

@@ -27,10 +27,6 @@ use super::*;
 pub struct Anthropic;
 
 const VERSION: &str = "2026-10-21";
-/// Required by the API. Thinking counts against it, so it is generous; the run's own
-/// token cap is what bounds spend. Below the size at which the API wants streaming.
-const MAX_TOKENS: u64 = 16_000;
-
 fn auth(key: &SecretKey) -> Result<HeaderMap, WireFailure> {
     headers("x-api-key", key.expose().to_string(), &[("anthropic-version", VERSION)])
 }
@@ -42,7 +38,7 @@ impl Wire for Anthropic {
 
     fn request(&self, base_url: &str, key: &SecretKey, model: &str, system: &str, history: &[Value], tools: &[ToolDef]) -> Result<Request, WireFailure> {
         let url = endpoint(base_url, "/v1/messages")?;
-        let mut body = json!({"model": model, "max_tokens": MAX_TOKENS, "system": system, "messages": history});
+        let mut body = json!({"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": system, "messages": history});
         if !tools.is_empty() {
             let defs: Vec<Value> = tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.schema})).collect();
             body["tools"] = Value::Array(defs);
