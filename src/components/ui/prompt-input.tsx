@@ -89,5 +89,5 @@ export const PromptInputFooter = ({ className, ...props }: PromptInputFooterProp
 export type PromptInputSubmitProps = ComponentProps<"button">;
 
 export const PromptInputSubmit = ({ className, ...props }: PromptInputSubmitProps) => (
-  <button type="submit" className={cn(className)} {...props} />
+  <button type="submit" className={className} {...props} />
 );
