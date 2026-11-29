@@ -58,6 +58,9 @@ import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
 import { AgentPanelView } from "./AgentPanel";
+import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
+import { Tool, ToolHeader } from "./ui/tool";
+import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from "./ui/confirmation";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
 import HeaderSwitch from "./HeaderSwitch";
@@ -1683,6 +1686,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                     isBusy={() => false}
                     readiness={s.readiness}
                     readinessFailed={s.readinessFailed ?? false}
+                    settingsUnreadable={s.settingsUnreadable ?? false}
                     pickFailed={s.pickFailed ?? false}
                     run={s.run ?? { phase: "idle" }}
                     startError={s.startError ?? null}
@@ -1695,6 +1699,42 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   />
                 </div>
               ))}
+            </div>
+          </Specimen>
+
+          <Specimen name="PromptInput" file="ui/prompt-input.tsx" note="the question box on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): a form around a bordered group, a borderless field and a footer holding the submit button. Enter is a newline; the button takes its look from the host (the fill mini here). Sample text; the button does nothing">
+            <div className="max-w-[384px]">
+              <PromptInput onSubmit={() => {}}>
+                <PromptInputBody>
+                  <PromptInputTextarea rows={3} className="resize-y" aria-label="Sample question" defaultValue="Sample question" />
+                </PromptInputBody>
+                <PromptInputFooter>
+                  <PromptInputSubmit className={miniBtnFillClass}>Sample ask</PromptInputSubmit>
+                </PromptInputFooter>
+              </PromptInput>
+            </div>
+          </Specimen>
+
+          <Specimen name="Tool" file="ui/tool.tsx" note="one streamed tool line on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): the mark and Hanger's title for the tool. Static: no button, no state. Sample title">
+            <div className="max-w-[384px]">
+              <Tool>
+                <ToolHeader title="Sample tool title" />
+              </Tool>
+            </div>
+          </Specimen>
+
+          <Specimen name="Confirmation" file="ui/confirmation.tsx" note="a proposal's card inside the approval band, trimmed from Vercel AI Elements (Apache-2.0): the ask line, the request, then the two actions as the mini pair. A plain group, not an alert. Sample words; the buttons do nothing">
+            <div className="max-w-[384px]">
+              <Confirmation approval={{ id: "sample" }} state="approval-requested">
+                <ConfirmationTitle className={sectionHeadClass}>Sample engine asks to switch sample-server off</ConfirmationTitle>
+                <ConfirmationRequest>
+                  <span className={captionClass}>Sample: Hanger will run</span>
+                </ConfirmationRequest>
+                <ConfirmationActions className="justify-start self-start">
+                  <ConfirmationAction className={miniBtnClass}>Sample approve</ConfirmationAction>
+                  <ConfirmationAction className={miniBtnClass}>Sample decline</ConfirmationAction>
+                </ConfirmationActions>
+              </Confirmation>
             </div>
           </Specimen>
         </Section>

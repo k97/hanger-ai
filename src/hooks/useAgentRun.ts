@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { cancelAgentRun, getAgentReadiness, startAgentRun } from "../utils/agentClient";
-import { startErrorCode, type AgentEvent, type AgentReadiness, type Answer, type Outcome, type StartErrorCode, type Subject } from "../types/agent";
+import { SETTINGS_UNREADABLE, startErrorCode, type AgentEvent, type AgentReadiness, type Answer, type Outcome, type StartErrorCode, type Subject } from "../types/agent";
 
 /** One run, reduced from its events. `toolCalls` are Hanger's own tool names. */
 export type RunState =
@@ -47,6 +47,7 @@ export function reduceRun(state: RunState, action: Action): RunState {
 export function useAgentRun(subject: Subject) {
   const [readiness, setReadiness] = useState<AgentReadiness | null>(null);
   const [readinessFailed, setReadinessFailed] = useState(false);
+  const [settingsUnreadable, setSettingsUnreadable] = useState(false);
   const [run, dispatch] = useReducer(reduceRun, { phase: "idle" });
   const [startError, setStartError] = useState<StartErrorCode | null>(null);
 
@@ -65,10 +66,12 @@ export function useAgentRun(subject: Subject) {
       if (mine !== asked.current) return;
       setReadiness(next);
       setReadinessFailed(next === null);
-    } catch {
+      setSettingsUnreadable(false);
+    } catch (err) {
       if (mine !== asked.current) return;
       setReadiness(null);
       setReadinessFailed(true);
+      setSettingsUnreadable(err === SETTINGS_UNREADABLE);
     }
   }, []);
 
@@ -112,5 +115,5 @@ export function useAgentRun(subject: Subject) {
     await cancelAgentRun(current.runId).catch(() => {});
   }, []);
 
-  return { readiness, readinessFailed, refreshReadiness, run, startError, start, cancel };
+  return { readiness, readinessFailed, settingsUnreadable, refreshReadiness, run, startError, start, cancel };
 }

@@ -1160,14 +1160,14 @@ Whether Hanger's agent can run now. It reads the `agent_engine` preference (unse
 
 - **Command Name:** `get_agent_readiness`
 - **Arguments:** none.
-- **Response:** `AgentReadiness`, or `Err("no_executable")` when Hanger cannot find its own executable.
+- **Response:** `AgentReadiness`, or an `Err` code: `settings_unreadable` when the store that holds the engine pick will not open or read (that is not "no engine picked"), or `no_executable` when Hanger cannot find its own executable.
 
 ### AgentReadiness Schema
-- `engine_id`: `string | null` (`null` when no engine is picked or the pick is not one Hanger can run; every field below is then empty)
+- `engine_id`: `string | null` (`null` when no engine is picked or the pick is not one Hanger can run; `version` and `subscription` are then `null`, and so are they when the pick is not installed)
 - `installed`: `boolean`
-- `version`: `string | null`, `version_ok`: `boolean` (at least the oldest Claude Code Hanger has proved, `MIN_CLAUDE`)
+- `version`: `null | { kind: "known", version: string, ok: boolean } | { kind: "unknown" }`. `ok` is at least the oldest Claude Code Hanger has proved, `MIN_CLAUDE`. `unknown` is a `--version` that timed out, would not start, or printed nothing Hanger can read a version from; it is never "too old".
 - `key`: `"shell" | "none"`. Where the key comes from, never the key. Hanger reads no settings file and runs no key helper.
-- `signed_in_with_subscription`: `boolean` (signed in with a method that is not an API key or the Console; which `authMethod` values count is unmeasured, so a sign-in with no readable method is `false`)
+- `subscription`: `null | "yes" | "no" | "unknown"`. `yes` is signed in with a method that is not an API key or the Console (which `authMethod` values count is unmeasured, so a sign-in with no readable method is `no`). `unknown` is a sign-in command that gave no result in time; it is never "no key".
 - `busy`: `boolean` (a run is live; one at a time)
 
 ---
@@ -1181,7 +1181,7 @@ Starts one headless Claude Code run that can read Hanger's sanitised view of the
   - `subject`: `{ kind: "machine" } | { kind: "engine", engine_id: string } | { kind: "asset", asset_id: string }`
   - `question`: `string` (1 to 2000 characters)
   - `onEvent`: `Channel<AgentEvent>`
-- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `no_engine`, `not_installed`, `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`, `no_executable` (Hanger cannot find its own executable). An asset subject needs an annotation (`get_asset_annotations`; engine-global roots only), so the inspector draws the Agent tab only for an annotated asset. The child's stdin is one line naming the subject by its public id (`This question is about the whole machine.`, `... the engine {id}.` or `... {~/-style id}.`), a blank line, then the question; the record's hash is of the question alone. When the app quits, the live run's process group is killed (`RunEvent::Exit`).
+- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `settings_unreadable` (the store holding the engine pick will not open), `no_engine`, `not_installed`, `version_unknown` (the engine's version could not be read), `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`, `no_executable` (Hanger cannot find its own executable). An asset subject needs an annotation (`get_asset_annotations`; engine-global roots only), so the inspector draws the Agent tab only for an annotated asset. The child's stdin is one line naming the subject by its public id (`This question is about the whole machine.`, `... the engine {id}.` or `... {~/-style id}.`), a blank line, then the question; the record's hash is of the question alone. When the app quits, the live run's process group is killed (`RunEvent::Exit`).
 
 ### AgentEvent Schema
 Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then, when the run answered, one `answered { answer }`; then one `finished { outcome, turns, cost_usd_estimate }`. `answer` is `{ blocks }`, each block tagged by `kind`: `text { text }`, `asset { asset_id }`, `engine { engine_id }` or `proposal { proposal_id }`. Hanger validates it in Rust: text has control and format characters (except newline) removed and is capped at 4,000 characters in all; an asset id is the public id the tools gave the model, mapped back to the one real key in the run's scope (a machine run: in the store's annotations) and dropped if no key or more than one has it, an engine id is kept only if it is in the run's scope (an engine key such as `claude_code` is mapped to its registry id), a proposal id only if the run filed it; ids are 1 to 512 characters with nothing invisible or control, and blocks carry ids and never names. An answer that fails that check, or has no block left after it, ends the run as `failed { code: "unreadable_answer" }` with no `answered` event. `outcome` is tagged by `kind`: `answered`, `budget_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. No event but `answered` carries model text, and none carries a key, a path or a config value.

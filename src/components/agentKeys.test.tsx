@@ -52,7 +52,7 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "get_agent_readiness")
-      return Promise.resolve({ engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false });
+      return Promise.resolve({ engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false });
     if (cmd === "mcp_cached_probe") return Promise.resolve({ result: null, verifiedAt: null, fromCache: false, declined: false });
     if (cmd === "list_asset_dir") return Promise.resolve([]);
     return Promise.resolve(null);

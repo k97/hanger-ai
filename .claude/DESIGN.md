@@ -2667,12 +2667,15 @@ changes are waiting for you"), never the list's length. Every word is
 
 **`ProposalBand`** (`ProposalBand.tsx`) — `proposals`, `onDecide`, `isBusy`,
 `approveLabel`, `declineLabel`: the waiting changes, oldest first and at most
-`MAX_WAITING` (5), as a list of `ListCard`s. Each is headed by the pill's line
-(`sectionHeadClass`), then what Hanger would change (`captionClass`), with a
-config's changed lines or the command's argv verbatim in a mono block
-(`font-mono text-small leading-code`, `bg-plane rounded-inner`), then
-**Approve** and **Decline** as the outlined mini pair (`miniBtnClass` in
-`miniSetClass`): equal weight, because neither is the default. Both are
+`MAX_WAITING` (5), as a list of `ListCard`s. Each card is a `Confirmation`
+(`ui/confirmation.tsx`, a plain group and not an alert), given `approval={{ id }}`
+and the state `"approval-requested"`. Its `ConfirmationTitle` is the pill's line
+(`sectionHeadClass`); its `ConfirmationRequest` is what Hanger would change
+(`captionClass`), with a config's changed lines or the command's argv verbatim
+in a mono block (`font-mono text-small leading-code`, `bg-plane rounded-inner`);
+its `ConfirmationActions` hold **Approve** and **Decline** as two
+`ConfirmationAction`s in the outlined mini (`miniBtnClass`), left-aligned:
+equal weight, because neither is the default. Both are
 disabled, at half opacity, while that proposal's decision runs (`isBusy`, the
 switch hook's `busyKeyOf("proposals", id)`). A preview with no direction (an
 Undo whose earlier proposal Hanger can no longer read) is headed "Hanger can't
@@ -2697,14 +2700,35 @@ per state) and the default export wires it to `useAgentRun(subject)` and
 (`rowLabelClass`, `sectionHeadClass`); **Run with**, a radio per
 `AGENT_ENGINES` entry with nothing checked until the person picks (no default;
 picking sets `agent_engine`, then readiness is asked again); the readiness line
-(`captionClass`: not installed, needs an update, no key, no key with a
-subscription sign-in, ready, busy, or "couldn't check" with **Check again**,
-which beats a stale ready); the question field (`bg-page`, `border-line-2`,
-`rounded-control`, no `maxLength`: the backend's `question_too_long` line is the
-cap, drawn in `text-state-warning`); **Ask** as `miniBtnFillClass`, disabled
-unless the agent is ready, or **Cancel** while a run is live. A run shows
-"Working" and each tool by `toolTitle` (Hanger's titles from `strings.rs`, never
-the raw id), then its outcome line in `captionClass` (a failure in the warning
+(`captionClass`: "Checking whether the agent can run." until the first ask
+answers (pending is not blank, and Ask waits); then not installed, needs an
+update, no key, no key with a subscription sign-in, ready or busy. Both no-key
+lines end "Add this line to your shell profile:" and are followed by the export
+line (`KEY_EXPORT_LINE`, a literal `<your key>` placeholder: Hanger neither reads
+nor accepts a key here) in a mono `bg-plane` block with **Copy** (the outlined
+mini; it reads "Copied" for a moment after the clipboard accepts it), then a
+caption saying Hanger reads the key from the login shell at the start of a run
+and keeps nothing, then **Check again**. Three things
+Hanger could not check each draw their own line and **Check again**, never
+"too old" or "no key": the engine's version (a timeout or an unreadable
+answer), the sign-in status (asked every time, drawn only when there is no key), and the settings
+store that holds the engine pick (`settings_unreadable`, from the readiness ask
+or a refused start). A failed ask draws "couldn't check whether the agent can
+run" with **Check again** and beats a stale ready. `version` and `subscription`
+are three-valued on the wire (docs/ipc.md entry 56), and `parseReadiness` narrows
+them at the boundary). The question is a `PromptInput` (`ui/prompt-input.tsx`)
+under its visible "Question" label (tied to the field by `htmlFor`): a form around
+one bordered group (`bg-page`, `border-line-2`, `rounded-control`), a borderless
+`PromptInputTextarea` (3 rows, `resize-y`, no `maxLength`: the backend's
+`question_too_long` line is the cap, drawn in `text-state-warning`; Enter is a
+newline, not a submit) and a `PromptInputFooter` holding the `PromptInputSubmit`:
+**Ask** as `miniBtnFillClass`, disabled unless the agent is ready, or **Cancel**
+(`miniBtnClass`) while a run is live. The form's one `onSubmit` is Cancel while a
+run can be cancelled, nothing while one is live otherwise, and Ask only when
+ready; the button carries no `onClick`. A run shows
+"Working" and each tool as a `Tool` with a `ToolHeader` (`ui/tool.tsx`: the
+wrench mark and the `toolTitle` in `captionClass`, Hanger's titles from
+`strings.rs`, never the raw id; static, no button and no status), then its outcome line in `captionClass` (a failure in the warning
 ink). Proposals the run filed (`filedProposalIds`, kept past `finished` so a
 cancelled run's stay visible) draw the existing `ProposalBand`, fed by the
 host's pending list and decision. An answer is `rowProseClass` text with
@@ -2717,6 +2741,20 @@ button serves Ask and Cancel (`aria-disabled` while there is nothing to cancel,
 so keyboard focus stays on it).
 Its own strings are `agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Layout claims (the two widths, truncation,
 wrapping) are not provable in happy-dom and go to the screenshots stage.
+
+**`ui/prompt-input.tsx`, `ui/tool.tsx`, `ui/confirmation.tsx`** — trimmed copies
+of three components from Vercel AI Elements
+(`github.com/vercel/ai-elements`, `packages/elements/src/`, commit
+`ca8be600bfd01b3131f9bf6134b51602a71f4374`), Apache-2.0, "Copyright 2023
+Vercel, Inc.", copied 2026-11-29. They are not an install: no `ai` package, no
+registry dependency. Each keeps upstream's component names and anatomy and
+heads its file with the origin and the list of what was removed or changed
+(Apache-2.0 section 4); the licence text is in `THIRD-PARTY-NOTICES.md`. They
+take their words as props, so every string stays `agentCopy.ts`'s and
+`proposalCopy`'s, and they style with tokens only (`cn` from `src/lib/utils`,
+the mini button strings from `miniButton.ts`, the mark from `icons.tsx`). The
+Design system page shows one specimen of each. `Message`, `Conversation` and
+the rest of the package are not copied.
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;

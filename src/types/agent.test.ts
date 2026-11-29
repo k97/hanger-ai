@@ -36,11 +36,32 @@ describe("parseAgentEvent", () => {
 });
 
 describe("parseReadiness", () => {
-  const ready = { engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false };
+  const ready = { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
   it("keeps the documented shape", () => {
     expect(parseReadiness(ready)).toEqual(ready);
-    const none = { engine_id: null, installed: false, version: null, version_ok: false, key: "none", signed_in_with_subscription: false, busy: true };
+    const none = { engine_id: null, installed: false, version: null, key: "none", subscription: null, busy: true };
     expect(parseReadiness(none)).toEqual(none);
+  });
+  it("keeps the two things a check could not tell", () => {
+    const unknownVersion = { ...ready, version: { kind: "unknown" } };
+    expect(parseReadiness(unknownVersion)).toEqual(unknownVersion);
+    for (const subscription of ["yes", "no", "unknown"]) expect(parseReadiness({ ...ready, subscription })).toEqual({ ...ready, subscription });
+  });
+  it("refuses a version or sign-in state the backend never sends", () => {
+    expect(parseReadiness({ ...ready, version: null })).toBeNull();
+    expect(parseReadiness({ ...ready, version: "2.1.340" })).toBeNull();
+    expect(parseReadiness({ ...ready, version: { kind: "known", version: "2.1.340" } })).toBeNull();
+    expect(parseReadiness({ ...ready, version: { kind: "known", version: "2.1.340", ok: "yes" } })).toBeNull();
+    expect(parseReadiness({ ...ready, version: { kind: "maybe" } })).toBeNull();
+    expect(parseReadiness({ ...ready, subscription: null })).toBeNull();
+    expect(parseReadiness({ ...ready, subscription: true })).toBeNull();
+    // Not installed means nothing was asked.
+    expect(parseReadiness({ engine_id: "claude-code", installed: false, version: { kind: "unknown" }, key: "none", subscription: null, busy: false })).toBeNull();
+    expect(parseReadiness({ engine_id: "claude-code", installed: false, version: null, key: "none", subscription: "unknown", busy: false })).toBeNull();
+  });
+  it("knows the two start codes the backend added", () => {
+    expect(startErrorCode("settings_unreadable")).toBe("settings_unreadable");
+    expect(startErrorCode("version_unknown")).toBe("version_unknown");
   });
   it("refuses a shape the backend never sends", () => {
     expect(parseReadiness({ ...ready, key: "file" })).toBeNull();

@@ -30,10 +30,16 @@ export const AGENT_QUESTION_LABEL = "Question";
 export const notInstalledLine = (engine: string) => `Hanger can't find ${engine} on this Mac. The agent runs through it.`;
 export const needsUpdateLine = (engine: string, version: string | null) =>
   `${engine}${version ? ` ${version}` : ""} is too old for the agent. It needs ${MIN_CLAUDE} or later.`;
+/** Changed (0.9.1): the line now leads into the export line below it, which `KEY_EXPORT_LINE` and `NO_KEY_NOTE` carry. */
 export const NO_KEY_LINE =
-  "The agent needs an ANTHROPIC_API_KEY in your login shell, and Hanger can't see one. Hanger reads it when a run starts and doesn't keep it.";
+  "The agent needs an ANTHROPIC_API_KEY, and Hanger can't see one in your login shell. Add this line to your shell profile:";
 export const subscriptionLine = (engine: string) =>
-  `You're signed in to ${engine} with a subscription. The agent needs an API key.`;
+  `You're signed in to ${engine} with a subscription. The agent needs an API key. Add this line to your shell profile:`;
+/** New (0.9.1). A literal placeholder, never a key: Hanger neither reads nor accepts one here. */
+export const KEY_EXPORT_LINE = "export ANTHROPIC_API_KEY=<your key>";
+export const NO_KEY_NOTE = "Hanger reads it from your login shell when a run starts and doesn't keep it.";
+export const COPY_LABEL = "Copy";
+export const COPIED_LABEL = "Copied";
 export const readyLine = (engine: string) => `Ready. The agent runs through ${engine} with your API key.`;
 export const AGENT_BUSY_LINE = "The agent is already answering a question.";
 export const EMPTY_QUESTION_LINE = "Type a question first.";
@@ -44,6 +50,13 @@ export const READINESS_FAILED_LINE = "Hanger couldn't check whether the agent ca
 /** New. `set_preference` refused the engine pick. */
 export const PICK_FAILED_LINE = "Hanger couldn't save that choice.";
 export const CHECK_AGAIN = "Check again";
+/** New (0.9.1). The first readiness ask is out; the status area was blank, with Ask disabled and nothing saying why. */
+export const READINESS_PENDING_LINE = "Checking whether the agent can run.";
+/** New (0.9.1). The store holding the engine pick would not open: not the same as no pick. */
+export const SETTINGS_UNREADABLE_LINE = "Hanger couldn't read its settings.";
+/** New (0.9.1). A check that timed out says it couldn't check, not "too old" or "no key". */
+export const versionUnknownLine = (engine: string) => `Hanger couldn't check ${engine}'s version.`;
+export const subscriptionUnknownLine = (engine: string) => `Hanger couldn't check whether you're signed in to ${engine}.`;
 /** New. A reference in an answer that the backend no longer knows. */
 export const UNAVAILABLE_LINE = "Not available now";
 

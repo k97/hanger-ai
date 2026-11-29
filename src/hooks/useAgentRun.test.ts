@@ -21,10 +21,9 @@ vi.mock("@tauri-apps/api/core", () => ({
 const READY: AgentReadiness = {
   engine_id: "claude-code",
   installed: true,
-  version: "2.1.340",
-  version_ok: true,
+  version: { kind: "known", version: "2.1.340", ok: true },
   key: "shell",
-  signed_in_with_subscription: false,
+  subscription: "no",
   busy: false,
 };
 const MACHINE: Subject = { kind: "machine" };
@@ -94,6 +93,25 @@ describe("readiness", () => {
     });
     expect(result.current.readiness).toBeNull();
     expect(result.current.readinessFailed).toBe(true);
+  });
+
+  it("tells a store that will not open from any other failed ask", async () => {
+    backend({ get_agent_readiness: () => Promise.reject("settings_unreadable") });
+    const { result } = renderHook(() => useAgentRun(MACHINE));
+    await flush();
+    expect(result.current.readinessFailed).toBe(true);
+    expect(result.current.settingsUnreadable).toBe(true);
+    backend({ get_agent_readiness: () => Promise.reject("no_executable") });
+    await act(async () => {
+      await result.current.refreshReadiness();
+    });
+    expect(result.current.settingsUnreadable).toBe(false);
+    backend();
+    await act(async () => {
+      await result.current.refreshReadiness();
+    });
+    expect(result.current.readinessFailed).toBe(false);
+    expect(result.current.settingsUnreadable).toBe(false);
   });
 
   it("drops a slow answer for the subject it has left", async () => {
