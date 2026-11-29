@@ -218,11 +218,13 @@ export default function NeedsReviewPane({
             >
               {pressed && <CheckIcon size={14} className="shrink-0" />}
               <span>{chip.label}</span>
-              <span
-                className={`text-micro tabular ${pressed ? "text-tint-ink opacity-70" : "text-ink-3"}`}
-              >
-                {chip.count}
-              </span>
+              {!totalPending && (
+                <span
+                  className={`text-micro tabular ${pressed ? "text-tint-ink opacity-70" : "text-ink-3"}`}
+                >
+                  {chip.count}
+                </span>
+              )}
             </button>
           );
         })}

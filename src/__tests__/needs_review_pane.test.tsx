@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import NeedsReviewPane from "../components/NeedsReviewPane";
 import ReviewInspector from "../components/ReviewInspector";
 import { deriveReviewIssues } from "../utils/reviewIssues";
@@ -163,6 +163,12 @@ describe("Needs review — repo-level and cross-repo in one list", () => {
     expect(screen.queryByText(/issues across/)).toBeNull();
     // The summary keeps its line so the pane does not jump when the figure lands.
     expect(screen.getByLabelText("Review summary").querySelector("[data-testid=review-pending]")).toBeTruthy();
+    // The chips keep their labels and draw no figure: "All 0" is the same claim.
+    const chips = screen.getByRole("group", { name: "Filter issues" });
+    for (const label of ["All", "Repo-level", "Cross-repo"]) {
+      expect(within(chips).getByText(label)).toBeTruthy();
+    }
+    expect(chips.textContent).toBe("AllRepo-levelCross-repo");
   });
 
   it("draws the zero once a scan has looked", () => {
