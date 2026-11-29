@@ -1185,7 +1185,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="EditorSetting"
             file="EditorSetting.tsx"
-            note="the Settings row that changes the remembered editor after the first pick; an ordinary root, so no contain-paint trap is needed — both states shown live"
+            note="the control inside Settings' Editor row: the chips, or Choose an app… when nothing was detected. No label, border or margin of its own; the row supplies them. Both states shown live"
           >
             <div className="flex flex-col gap-4 max-w-[420px]">
               <EditorSetting editors={SAMPLE_EDITORS} chosen={SAMPLE_EDITORS[2].name} onChoose={() => {}} onChooseOther={() => {}} />
@@ -1196,7 +1196,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen's body, fed fixture props; export and import call the native file dialogs only on a click, so it renders here without IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, so it renders here without IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1213,6 +1213,8 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 consentUsage={false}
                 onConsentUsage={() => {}}
                 onImported={() => {}}
+                section="general"
+                onSection={() => {}}
               />
             </div>
           </Specimen>

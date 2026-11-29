@@ -32,7 +32,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 const called = (cmd: string) => vi.mocked(tauriInvoke).mock.calls.filter((c) => c[0] === cmd).length;
-const HEADING = "Hanger Settings & Maintenance";
+const findHeading = () => screen.findByRole("heading", { name: "General" });
 
 describe("Settings rail entry", () => {
   beforeEach(() => {
@@ -47,6 +47,8 @@ describe("Settings rail entry", () => {
       selected_sidebar_item: "profile",
       inspector_open: "false",
     });
+    // The module-level object leaks between tests; a section saved by one would restore in the next.
+    delete mockPreferences.settings_section;
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
   });
   afterEach(() => cleanup());
@@ -59,10 +61,11 @@ describe("Settings rail entry", () => {
 
     fireEvent.click(entry);
     await waitFor(() => expect(screen.getByLabelText("Settings").getAttribute("aria-current")).toBe("true"));
-    expect(await screen.findByText(HEADING)).toBeTruthy();
+    expect(await findHeading()).toBeTruthy();
     expect(mockPreferences.selected_sidebar_item).toBe("settings");
     expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBeNull();
-    expect(screen.getByText("Settings", { selector: "b" }).parentElement?.textContent).toBe("My machine›Settings");
+    // The last crumb segment is the bold one: the section.
+    expect(screen.getByText("General", { selector: "b" }).parentElement?.textContent).toBe("My machine›Settings›General");
     const sheet = screen.getByTestId("content-sheet");
     expect(sheet.className).toContain("rounded-tl-plane");
     expect(sheet.className).toContain("rounded-tr-plane");
@@ -74,7 +77,7 @@ describe("Settings rail entry", () => {
   it("is a screen, not an overlay: no scrim holds the heading, and nothing closes it", async () => {
     render(<App />);
     fireEvent.click(await screen.findByLabelText("Settings"));
-    const heading = await screen.findByText(HEADING);
+    const heading = await findHeading();
     expect(heading.closest(".fixed")).toBeNull();
     expect(screen.queryByRole("button", { name: /close/i })).toBeNull();
   });
@@ -85,14 +88,14 @@ describe("Settings rail entry", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     fireEvent.change(await screen.findByLabelText("Search assets"), { target: { value: "sett" } });
     fireEvent.click(await screen.findByRole("option", { name: "Settings" }));
-    expect(await screen.findByText(HEADING)).toBeTruthy();
+    expect(await findHeading()).toBeTruthy();
     expect(mockPreferences.selected_sidebar_item).toBe("settings");
   });
 
   it("restores a saved selection on a cold start", async () => {
     mockPreferences.selected_sidebar_item = "settings";
     render(<App />);
-    expect(await screen.findByText(HEADING)).toBeTruthy();
+    expect(await findHeading()).toBeTruthy();
     expect(screen.getByLabelText("Settings").getAttribute("aria-current")).toBe("true");
     await waitFor(() => expect(called("detect_editors")).toBe(1));
   });
