@@ -408,6 +408,8 @@ export default function App() {
   // it away — so it is measured rather than derived, and the effect below
   // owns it from the first commit. inspectorLayout.ts owns what it means.
   const [room, setRoom] = useState<number>(0);
+  // Declared here, not with the onboarding state: the room effect depends on it.
+  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
   // <main> is display:none while the inspector is expanded, so its rect reads
   // all zeros there; the aside starts at exactly the main column's left edge
   // in that state, so it is the measurable one.
@@ -438,13 +440,14 @@ export default function App() {
     const observer = new ResizeObserver(remeasure);
     observer.observe(column);
     return () => observer.disconnect();
-  }, [inspectorExpanded, measureRoom]);
+    // onboardingComplete: both columns mount only after the loading early-return.
+  }, [inspectorExpanded, measureRoom, onboardingComplete]);
   // The scroll column's visible width, published as --main-visible for the
   // category strip's cap (ProfilePane, RepoPane). A CSS variable, not a size
   // container: a size container implies layout containment, which would make
   // this column the containing block for the fixed-position Tooltip.
   // A callback ref: this column mounts after the onboarding early-return.
-// happy-dom's observer is a no-op, so geometry is screenshot territory.
+  // happy-dom's observer is a no-op, so geometry is screenshot territory.
   const mainScrollRef = usePublishVisibleWidth();
   const [searchOpen, setSearchOpen] = useState(false);
   // The design-system page exists in dev builds only (Karthik's ruling,
@@ -752,7 +755,6 @@ export default function App() {
   };
 
   // Onboarding & Consent states
-  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
   const [onboardingStep, setOnboardingStep] = useState<number>(1);
   const [consentCrash, setConsentCrash] = useState<boolean>(false);
   // Usage analytics default to on; crash reporting does not. The onboarding
