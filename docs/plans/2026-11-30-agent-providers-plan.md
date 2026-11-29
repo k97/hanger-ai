@@ -406,9 +406,17 @@ strings and loses the dead ones in Task 12; the Settings strings live in a new
 
 ### Task 9: Settings, "AI keys" (TS)
 
-Files: new `src/components/AiKeysSection.tsx`, new `src/utils/aiKeysClient.ts`,
-new `src/utils/aiKeysCopy.ts`; edit `src/components/SettingsPane.tsx`,
-`src/data/designSystemFixtures.ts` and the Design system page for the specimen;
+Main now carries the Settings redesign (`d1d57e98`: sections registry in
+`src/components/settings/sections.tsx`, `SettingsSection`, `SettingsGroup`,
+`SettingsRow`, and `AiKeysPlaceholder` standing in for this task). Main is merged
+into this branch in the worktree before Task 6, conflicts resolved there, and
+Task 9 replaces the placeholder: the registry entry `ai-keys` points at the new
+component, `AiKeysPlaceholder.tsx` and anything that reads its string go, and the
+copy is the 0.9.2 addendum in the naming round (main commit `3e8bf443`).
+
+Files: new `src/components/settings/AiKeysSection.tsx`, new `src/utils/aiKeysClient.ts`,
+new `src/utils/aiKeysCopy.ts`; edit `src/components/settings/sections.tsx`, delete
+`src/components/settings/AiKeysPlaceholder.tsx`, edit `src/data/designSystemFixtures.ts` and the Design system page for the specimen;
 tests beside each.
 
 - Three rows in the order Anthropic, OpenAI, Gemini. Each: provider name, state
