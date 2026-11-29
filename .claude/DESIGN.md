@@ -924,12 +924,7 @@ here" with "Turn on here", or the state word with the read-only reason as its
 tooltip and `aria-description`. The action is a text button in `text-small
 font-medium text-ink-1`, underlined on hover, so the row keeps its height. A
 repository row gets the same action when a switchable item has its
-registration key. A server the repository's own file declares, for an engine
-with a `Project` row (`can_add_servers_in_project`) and no read-only reason,
-also gets a ⋮ menu with **Remove**: the machine rows' confirm line under the row,
-then `remove_mcp_server` with the repository as `project`, and an Undo that
-sends it too (`RepoPaneRemoveServer.test.tsx`). Not yet seen in the running app: the menu's fit
-beside the state button and the confirm line's width under a row. The group hides under a link-state filter, off the MCP
+registration key. The group hides under a link-state filter, off the MCP
 servers and All tabs, until the contexts arrive, and when they hold no
 machine-wide server. Otherwise it draws even when the repository lists nothing
 of its own: below the empty or pending plane, which stays true of the
@@ -938,7 +933,13 @@ repository's own files (track W's ruling, 2026-11-28). RepoPane runs its own
 spot as App's, so the two can be up at once with the repository's over App's,
 each Undo taking back only its own receipt: a known limit until App hands the
 pane its switch (Task 9 of `docs/plans/2026-11-28-slice2-per-project-plan.md`;
-pinned by `RepoPaneProjectSwitch.test.tsx`).
+pinned by `RepoPaneProjectSwitch.test.tsx`). A server the repository's own
+file declares, for an engine with a `Project` row
+(`can_add_servers_in_project`) and no read-only reason, also gets a ⋮ menu
+with **Remove**: the confirm line under the row, then `remove_mcp_server` with
+the repository as `project`, and an Undo that sends it too
+(`RepoPaneRemoveServer.test.tsx`). Not yet seen in the running app: the
+menu's fit beside the state button and the confirm line's width under a row.
 
 **The lane and group heads, on Global and on a repository**
 (`utils/listLane.ts` → `laneClass`, `LANE_MIN_WIDTH`, `laneIsWide`;

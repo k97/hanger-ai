@@ -1149,7 +1149,7 @@ The engines the add form offers under "Add to": every first-cut engine (Claude C
 
 - **Command Name:** `get_mcp_add_targets`
 - **Arguments:**
-  - `project`: `string | null` (optional), as for `add_mcp_server`. With it, each target also says whether git tracks that engine's file in the repository. A path that is no linked repository does not fail the read: every target with `can_add_in_project` reads as tracked.
+  - `project`: `string | null` (optional), as for `add_mcp_server`. With it, each target also says whether git tracks that engine's file in the repository. A path that is no linked repository does not fail the read: every target reads as not tracked, and the write refuses with its own reason.
 - **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project, repo_file_tracked }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). `repo_file_tracked` is `true` only when `project` was given, the engine has a `Project` row, and `refuse_if_tracked` refuses its file there (git tracks it, or Hanger can't confirm it is safe to write). It cannot fail.
 
 Reads folders and writes nothing.
