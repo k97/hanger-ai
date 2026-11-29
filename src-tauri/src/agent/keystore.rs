@@ -78,6 +78,11 @@ impl Provider {
 pub struct SecretKey(String);
 
 impl SecretKey {
+    /// A key read from the login shell, held the same way a saved one is.
+    pub(crate) fn new(value: String) -> Self {
+        SecretKey(value)
+    }
+
     pub fn expose(&self) -> &str {
         &self.0
     }

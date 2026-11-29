@@ -867,6 +867,36 @@ fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) ->
     if runs.cancel(&run_id) { Ok(()) } else { Err("not_running".to_string()) }
 }
 
+/// Saves the key the person typed for `provider` in the Keychain. This is the
+/// one command that takes a secret in: nothing sends one back, and `Err` is a
+/// code (`unknown_provider`, `empty_key`, `key_too_long`, `keychain_unavailable`),
+/// never text from the platform or the value. `async` so a Keychain prompt does
+/// not hold the main thread.
+#[tauri::command]
+async fn set_ai_key(provider: String, key: String) -> Result<(), String> {
+    agent::key::save_key(&agent::keystore::KeychainStore, &provider, &key)
+}
+
+/// Removes the saved key for `provider`. A key that is not there is `Ok`. It
+/// does not touch a key in the person's shell.
+#[tauri::command]
+async fn clear_ai_key(provider: String) -> Result<(), String> {
+    agent::key::clear_key(&agent::keystore::KeychainStore, &provider)
+}
+
+/// Where each provider's key comes from: the Keychain, the login shell or
+/// nowhere. Never the key. Asks the login shell once for the providers the
+/// Keychain lacks, so it takes a moment.
+#[tauri::command]
+async fn get_ai_key_status() -> Vec<agent::key::AiKeyStatus> {
+    let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
+    agent::key::key_status(&agent::keystore::KeychainStore, &shell, engine_status::version::COMMAND_TIMEOUT)
+        .await
+        .into_iter()
+        .map(|(provider, state)| agent::key::AiKeyStatus { provider, state })
+        .collect()
+}
+
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
 /// the newest published version and settings health.
 ///
@@ -2806,6 +2836,9 @@ pub fn run() {
             get_agent_readiness,
             start_agent_run,
             cancel_agent_run,
+            set_ai_key,
+            clear_ai_key,
+            get_ai_key_status,
             set_mcp_server_enabled,
             undo_mcp_switch,
             search_mcp_registry,
