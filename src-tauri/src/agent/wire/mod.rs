@@ -235,6 +235,33 @@ pub fn loopback_origin(raw: &str) -> Option<String> {
     Some(format!("http://{host}:{port}"))
 }
 
+/// The most a provider's reply body may hold, for a model list and for a turn alike.
+/// The real replies are far smaller (a turn is capped at `MAX_OUTPUT_TOKENS`).
+pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// Why a reply body was not read.
+pub enum BodyError {
+    /// More than `MAX_BODY_BYTES`, by its `Content-Length` or by what arrived.
+    TooLong,
+    /// The connection failed or timed out part-way.
+    Read(reqwest::Error),
+}
+
+/// The body of `res`, read in chunks and stopped as soon as it passes `MAX_BODY_BYTES`.
+pub async fn read_body(mut res: reqwest::Response) -> Result<Vec<u8>, BodyError> {
+    if res.content_length().is_some_and(|n| n > MAX_BODY_BYTES as u64) {
+        return Err(BodyError::TooLong);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(BodyError::Read)? {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(BodyError::TooLong);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 // ---- helpers the three share -------------------------------------------------
 
 /// `base_url` plus `path`, if `base_url` is https or a loopback http origin.

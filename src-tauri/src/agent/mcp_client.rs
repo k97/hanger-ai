@@ -18,7 +18,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::engine_status::stream::{CancelToken, Group};
@@ -30,6 +30,10 @@ const KNOWN_VERSIONS: [&str; 4] = [SENT_VERSION, "2025-06-18", "2025-03-26", "20
 
 /// A read proposal waits up to `AGENT_WAIT` inside one call; the rest is the server's own work.
 const SLACK: Duration = Duration::from_secs(15);
+
+/// The longest reply line read, newline included. A tool's text is capped well under this
+/// before it is a line, so a longer one is not a tool's answer.
+const MAX_LINE: usize = 1024 * 1024;
 
 /// Most `tools/list` pages followed; the server returns one.
 const MAX_PAGES: usize = 16;
@@ -189,12 +193,13 @@ impl McpChild {
 
     async fn exchange(&mut self, id: u64, method: &str, params: Value) -> Result<Value, String> {
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).await?;
-        // shortcut: a line is read whole, however long; the child is Hanger's own binary. Cap it if the child ever stops being ours.
         let mut line = Vec::new();
         loop {
             line.clear();
-            match self.stdout.read_until(b'\n', &mut line).await {
+            // One byte past the cap tells a line of exactly MAX_LINE from a longer one, without reading the rest of it.
+            match (&mut self.stdout).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut line).await {
                 Ok(0) | Err(_) => return Err(closed()),
+                Ok(_) if line.len() > MAX_LINE => return Err(protocol()),
                 Ok(_) => {}
             }
             // Notifications and requests from the server carry a `method`; only our answer does not.

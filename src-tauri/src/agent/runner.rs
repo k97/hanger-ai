@@ -23,7 +23,7 @@ use super::event::{AgentEvent, Outcome};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
-use super::wire::{http_client, ToolCall, ToolDef, ToolResult, Wire};
+use super::wire::{http_client, read_body, BodyError, ToolCall, ToolDef, ToolResult, Wire};
 use crate::engine_status::stream::CancelToken;
 use crate::mcp_server::agent::offers;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
@@ -150,9 +150,10 @@ async fn turns(
         let (status, body) = match sent {
             Ok(res) => {
                 let status = res.status().as_u16();
-                match res.bytes().await {
+                match read_body(res).await {
                     Ok(body) => (status, body),
-                    Err(e) => return (transport(&e), None),
+                    Err(BodyError::TooLong) => return (failed("provider_error"), None),
+                    Err(BodyError::Read(e)) => return (transport(&e), None),
                 }
             }
             Err(e) => return (transport(&e), None),

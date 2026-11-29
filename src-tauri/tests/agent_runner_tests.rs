@@ -58,6 +58,8 @@ enum Step {
     Hold,
     /// Answer 302 with this `Location`.
     Redirect(String),
+    /// Answer 200 with this body and no `Content-Length`: it ends when the connection does.
+    Unsized(Value),
 }
 
 struct Seen {
@@ -144,7 +146,7 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
     let authed = headers.iter().any(|(k, v)| k == name && *v == want);
     log.lock().unwrap().push(Seen { target, headers, body, authed });
     let step = &script[count.fetch_add(1, Ordering::SeqCst).min(script.len() - 1)];
-    let mut location = String::new();
+    let (mut location, mut length) = (String::new(), true);
     let (status, text) = match (step, authed) {
         (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
         (Step::Hold, true) => std::future::pending().await,
@@ -153,8 +155,13 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
             location = format!("Location: {to}\r\n");
             (302, String::new())
         }
+        (Step::Unsized(v), true) => {
+            length = false;
+            (200, v.to_string())
+        }
     };
-    let reply = format!("HTTP/1.1 {status} X\r\n{location}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+    let length = if length { format!("Content-Length: {}\r\n", text.len()) } else { String::new() };
+    let reply = format!("HTTP/1.1 {status} X\r\n{location}Content-Type: application/json\r\n{length}Connection: close\r\n\r\n{text}");
     let _ = stream.write_all(reply.as_bytes()).await;
 }
 
@@ -533,6 +540,22 @@ async fn calls_past_the_eighth_in_one_reply_are_answered_not_run(p: Provider) {
     mock.assert_key_only_in_the_header(p);
 }
 
+async fn a_reply_body_over_4_mib_is_a_provider_error(p: Provider) {
+    // A valid text reply padded past the cap, once with a Content-Length and once without one. Under the cap it
+    // would be a nudge and a second request; over it the run stops at the first, and says only provider_error.
+    let Step::Json(_, big) = text(p, &"a".repeat(4 * 1024 * 1024 + 1), 1) else { unreachable!() };
+    for step in [Step::Json(200, big.clone()), Step::Unsized(big)] {
+        let mock = Mock::start(p, vec![step]).await;
+        let fx = fixture();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&fx.exe, &cancel).await;
+        let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+        assert_eq!(ran.result.outcome, failed("provider_error"));
+        assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+        assert_eq!(mock.count(), 1);
+    }
+}
+
 async fn text_twice_is_no_answer(p: Provider) {
     let mock = Mock::start(p, vec![text(p, "Codex is set up.", 10), text(p, "Really, it is.", 10)]).await;
     let fx = fixture();
@@ -642,4 +665,5 @@ every_provider!(
     the_token_cap,
     no_listener_is_unreachable,
     a_redirect_is_not_followed,
+    a_reply_body_over_4_mib_is_a_provider_error,
 );

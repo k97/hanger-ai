@@ -69,7 +69,8 @@ fn serve_raw(reply: String) -> (String, std::thread::JoinHandle<()>) {
         let (mut s, _) = l.accept().unwrap();
         let mut buf = [0u8; 8192];
         let _ = s.read(&mut buf).unwrap();
-        s.write_all(reply.as_bytes()).unwrap();
+        // The client may hang up on an oversize body before the last byte is out.
+        let _ = s.write_all(reply.as_bytes());
     });
     (base, t)
 }
@@ -332,4 +333,29 @@ async fn a_redirect_from_the_list_endpoint_is_not_followed() {
         assert_eq!(got.err().as_deref(), Some("provider_error"), "{p:?}");
         assert!(elsewhere.accept().is_err(), "{p:?}: the redirect was followed, key and all");
     }
+}
+
+#[tokio::test]
+async fn a_list_reply_over_4_mib_is_a_provider_error() {
+    // A valid, empty list padded past the cap, framed with a Content-Length and then without one.
+    let pad = "a".repeat(4 * 1024 * 1024 + 1);
+    for p in Provider::ALL {
+        let body = match p {
+            Provider::Anthropic => json!({"data": [], "pad": pad}),
+            Provider::OpenAi => json!({"data": [], "object": "list", "pad": pad}),
+            Provider::Gemini => json!({"models": [], "pad": pad}),
+        }
+        .to_string();
+        for length in [format!("Content-Length: {}\r\n", body.len()), String::new()] {
+            let (base, served) = serve_raw(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{length}Connection: close\r\n\r\n{body}"));
+            let got = list_models(p, &base, &key()).await;
+            // Not a plain join: this runtime must stay free to close the connection the server is still writing to.
+            tokio::task::spawn_blocking(move || served.join()).await.unwrap().unwrap();
+            assert_eq!(got.err().as_deref(), Some("provider_error"), "{p:?} / {length:?}");
+        }
+    }
+    // Control: the same list without the padding is read, so the failure above is the cap's.
+    let (base, served) = serve_raw("HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"data\":[]}".to_string());
+    assert_eq!(list_models(Provider::Anthropic, &base, &key()).await.unwrap(), Vec::<ModelInfo>::new());
+    served.join().unwrap();
 }

@@ -242,3 +242,28 @@ async fn tool_lists_are_followed_across_pages() {
     let names: Vec<String> = child.list_tools().await.unwrap().into_iter().map(|t| t.name).collect();
     assert_eq!(names, ["a", "b"]);
 }
+
+/// A server whose answer to the first call is one line of `len` bytes, newline included,
+/// and the length of the text in it.
+fn long_answer(fx: &Fixture, name: &str, len: usize) -> (PathBuf, usize) {
+    let (head, tail) = (r#"{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":""#, r#""}],"isError":false}}"#);
+    let filler = len - head.len() - tail.len() - 1;
+    let body = format!("HANDSHAKE\nread l\nprintf '%s' '{head}'\n/usr/bin/head -c {filler} /dev/zero | /usr/bin/tr '\\0' a\nprintf '%s\\n' '{tail}'\nwhile :; do /bin/sleep 0.1; done");
+    (fake(fx, name, &body), filler)
+}
+
+#[tokio::test]
+async fn a_reply_line_over_a_mebibyte_is_a_protocol_error_and_one_at_it_is_read() {
+    let fx = fixture();
+    let cap = 1024 * 1024;
+    // At the cap, newline counted: read whole.
+    let (exe, text_len) = long_answer(&fx, "fits", cap);
+    let mut child = start(&fx, &exe, &CancelToken::new()).await.unwrap();
+    assert_eq!(child.call("list_engines", json!({})).await.unwrap().text.len(), text_len);
+    // One byte more: refused, and the child is ended, not left holding a stream mid-line.
+    let (exe, _) = long_answer(&fx, "over", cap + 1);
+    let mut child = start(&fx, &exe, &CancelToken::new()).await.unwrap();
+    let pid = child.pid().unwrap() as i32;
+    assert_eq!(child.call("list_engines", json!({})).await.err().as_deref(), Some("mcp_protocol"));
+    assert!(until_gone(|| group_alive(pid)).await, "the child that sent it was left running");
+}

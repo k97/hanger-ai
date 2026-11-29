@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use super::key::KeySource;
 use super::keystore::{Provider, SecretKey};
-use super::wire::{http_client, wire, ModelInfo};
+use super::wire::{http_client, read_body, wire, BodyError, ModelInfo};
 use crate::preferences::PreferencesStore;
 
 /// The preference holding which provider the Agent screen runs.
@@ -83,16 +83,18 @@ fn is_chat_model(provider: Provider, m: &ModelInfo) -> bool {
 
 /// The chat models `provider` offers. `Err` is a fixed code: `authentication_failed`,
 /// `rate_limited`, `provider_error`, or `unreachable` (no connection, no TLS, no reply).
-/// One page is asked for (see `wire`'s doc comment); the reply is read whole, which is
-/// fine for the three providers' real lists (shortcut: no body-size cap, add one if a
-/// list endpoint is ever pointed at something that is not a provider).
+/// One page is asked for (see `wire`'s doc comment); the reply is read whole up to
+/// `wire::MAX_BODY_BYTES`, and a longer one is `provider_error`.
 pub async fn list_models(provider: Provider, base_url: &str, key: &SecretKey) -> Result<Vec<ModelInfo>, String> {
     let w = wire(provider);
     let req = w.models_request(base_url, key).map_err(|f| f.code().to_string())?;
     let client = http_client(LIST_TIMEOUT).map_err(|_| "unreachable".to_string())?;
     let res = client.request(req.method, &req.url).headers(req.headers).send().await.map_err(|_| "unreachable".to_string())?;
     let status = res.status().as_u16();
-    let body = res.bytes().await.map_err(|_| "unreachable".to_string())?;
+    let body = read_body(res).await.map_err(|e| match e {
+        BodyError::TooLong => "provider_error".to_string(),
+        BodyError::Read(_) => "unreachable".to_string(),
+    })?;
     let all = w.parse_models(status, &body).map_err(|f| f.code().to_string())?;
     Ok(all.into_iter().filter(|m| is_chat_model(provider, m)).collect())
 }
