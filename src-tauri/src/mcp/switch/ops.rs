@@ -1417,6 +1417,10 @@ pub struct AddTarget {
     pub can_add: bool,
     /// Its `Project` row exists, so an add can go in a repository.
     pub can_add_in_project: bool,
+    /// Asked of a repository only: git tracks this engine's file there, or
+    /// Hanger can't confirm it is safe to write (`refuse_if_tracked`'s own
+    /// answer). `false` for the machine and for an engine with no `Project` row.
+    pub repo_file_tracked: bool,
 }
 
 /// The first-cut engines, in the order the add form lists them.
@@ -1441,8 +1445,28 @@ pub fn add_targets_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<Ad
             engine_key: id.replace('-', "_"),
             can_add: context::can_add_servers_with(rows, id),
             can_add_in_project: context::can_add_servers_in_with(rows, id),
+            repo_file_tracked: false,
         })
         .collect()
+}
+
+/// `add_targets` for one repository: each engine with a `Project` row also
+/// says whether an add there would be refused for a tracked file.
+pub async fn add_targets_in(detected: &HashSet<String>, project: &KnownProject) -> Vec<AddTarget> {
+    add_targets_in_with(ENTRY_WRITES, detected, project).await
+}
+
+/// `add_targets_in`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn add_targets_in_with(rows: &[EntryRow], detected: &HashSet<String>, project: &KnownProject) -> Vec<AddTarget> {
+    let mut targets = add_targets_with(rows, detected);
+    for target in &mut targets {
+        let path = entry_row_for(rows, &target.engine_id, Some(project)).and_then(|row| entry_target_in(project, row));
+        if let Some((path, _)) = path {
+            target.repo_file_tracked = refuse_if_tracked(project, &path).await.is_err();
+        }
+    }
+    targets
 }
 
 /// The row for a write at the machine (`None`) or in a repository
