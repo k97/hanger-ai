@@ -386,6 +386,58 @@ fn the_three_key_commands_format_nothing_log_nothing_and_are_registered() {
     assert!(bodies[0].contains("save_key") && bodies[1].contains("clear_key") && bodies[2].contains("key_status"));
 }
 
+/// Where `src` builds or borrows an HTTP client other than through `wire::http_client`.
+/// reqwest's own clients follow redirects and drop only `Authorization` and `Cookie` when one
+/// leaves the origin, so `x-api-key` and `x-goog-api-key` would go along. Reading `reqwest::Error`
+/// or `Method` is fine; making a client is not. A client made some way this does not list (a
+/// re-export, a macro) is the limit of a text scan.
+fn client_outside_the_wire(src: &str) -> Vec<String> {
+    let src = strip_comments(src);
+    let shapes = [
+        r"\breqwest\s*::\s*(Client|ClientBuilder|get|blocking)\b",
+        r"\buse\s+reqwest\s*::\s*(blocking\s*::\s*)?\{[^}]*\bClient(Builder)?\b",
+        r"\bClient\s*::\s*(builder|new)\b",
+        r"\bClientBuilder\b",
+        r"\bblocking\s*::\s*Client\b",
+    ];
+    shapes.iter().flat_map(|re| Regex::new(re).unwrap().find_iter(&src).map(|m| m.as_str().to_string()).collect::<Vec<_>>()).collect()
+}
+
+#[test]
+fn every_provider_request_goes_through_the_one_client_that_refuses_redirects() {
+    // The scan can fail: each way of making a client is flagged, and reading an error type is not.
+    for planted in [
+        "let c = reqwest::Client::builder().build();",
+        "let c = reqwest::Client::new();",
+        "use reqwest::{Client, Method};",
+        "let c = Client::builder().timeout(t).build();",
+        "let c = reqwest::ClientBuilder::new();",
+        "let r = reqwest::get(url).await;",
+        "let c = reqwest::blocking::Client::new();",
+        "use reqwest::blocking::{Client};",
+    ] {
+        assert!(!client_outside_the_wire(planted).is_empty(), "{planted}");
+    }
+    for clean in ["fn t(e: &reqwest::Error) {}", "// reqwest::Client::builder()", "use reqwest::{Method, Url};", "let c = http_client(t)?;"] {
+        assert_eq!(client_outside_the_wire(clean), Vec::<String>::new(), "{clean}");
+    }
+    // The real tree: nothing under src/agent/ but wire/mod.rs makes one.
+    let agent = sources_under("agent");
+    let offenders: Vec<String> = agent
+        .iter()
+        .filter(|(name, _)| name != "agent/wire/mod.rs")
+        .flat_map(|(name, text)| client_outside_the_wire(text).into_iter().map(move |hit| format!("{name}: {hit}")))
+        .collect();
+    assert!(offenders.is_empty(), "a client built outside wire::http_client: {offenders:#?}");
+    // And the scan saw what it exists for: the one client is in wire/mod.rs, and both senders use it.
+    let text = |name: &str| agent.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("{name} not read")).1.clone();
+    assert!(!client_outside_the_wire(&text("agent/wire/mod.rs")).is_empty(), "wire/mod.rs no longer builds the client");
+    assert!(text("agent/wire/mod.rs").contains("redirect::Policy::none()"));
+    for sender in ["agent/runner.rs", "agent/models.rs"] {
+        assert!(strip_comments(&text(sender)).contains("http_client("), "{sender} does not use http_client");
+    }
+}
+
 /// What is wrong with how `src` starts the dev automation bridge. The bridge
 /// wraps `invoke` and records its arguments, so one listening on every interface
 /// hands a key typed into a dev build to anyone on the network.

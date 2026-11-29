@@ -56,6 +56,8 @@ enum Step {
     Json(u16, Value),
     /// Read the request, then never answer.
     Hold,
+    /// Answer 302 with this `Location`.
+    Redirect(String),
 }
 
 struct Seen {
@@ -142,12 +144,17 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
     let authed = headers.iter().any(|(k, v)| k == name && *v == want);
     log.lock().unwrap().push(Seen { target, headers, body, authed });
     let step = &script[count.fetch_add(1, Ordering::SeqCst).min(script.len() - 1)];
+    let mut location = String::new();
     let (status, text) = match (step, authed) {
         (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
         (Step::Hold, true) => std::future::pending().await,
         (Step::Json(status, v), true) => (*status, v.to_string()),
+        (Step::Redirect(to), true) => {
+            location = format!("Location: {to}\r\n");
+            (302, String::new())
+        }
     };
-    let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+    let reply = format!("HTTP/1.1 {status} X\r\n{location}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
     let _ = stream.write_all(reply.as_bytes()).await;
 }
 
@@ -574,6 +581,21 @@ async fn no_listener_is_unreachable(p: Provider) {
     assert_eq!(ran.result.turns, 1);
 }
 
+async fn a_redirect_is_not_followed(p: Provider) {
+    // The provider answers 302 to a second origin. reqwest's default would send the same request there with
+    // x-api-key / x-goog-api-key still on it; the run must fail without that origin ever being asked.
+    let elsewhere = Mock::start(p, vec![text(p, "never asked", 1)]).await;
+    let mock = Mock::start(p, vec![Step::Redirect(format!("{}{}", elsewhere.base, target_of(p)))]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    assert_eq!(mock.count(), 1);
+    assert_eq!(elsewhere.count(), 0, "the redirect was followed, key and all");
+}
+
 macro_rules! every_provider {
     ($($name:ident),* $(,)?) => {
         mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }
@@ -597,4 +619,5 @@ every_provider!(
     the_turn_cap,
     the_token_cap,
     no_listener_is_unreachable,
+    a_redirect_is_not_followed,
 );

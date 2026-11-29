@@ -61,6 +61,19 @@ fn ids(models: &[ModelInfo]) -> Vec<&str> {
     models.iter().map(|m| m.id.as_str()).collect()
 }
 
+/// A listener that answers its first request with `reply` as written, bytes and all.
+fn serve_raw(reply: String) -> (String, std::thread::JoinHandle<()>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    let t = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut buf = [0u8; 8192];
+        let _ = s.read(&mut buf).unwrap();
+        s.write_all(reply.as_bytes()).unwrap();
+    });
+    (base, t)
+}
+
 // ---- the default pick ------------------------------------------------------
 
 #[test]
@@ -304,4 +317,19 @@ fn get_agent_setup_has_each_provider_its_stored_model_the_choice_and_busy_and_no
     let none = serde_json::to_value(agent_setup(&p, &status(KeySource::None, KeySource::None, KeySource::None), false).unwrap()).unwrap();
     assert_eq!(none["selected"], Value::Null);
     assert_eq!(none["busy"], false);
+}
+
+#[tokio::test]
+async fn a_redirect_from_the_list_endpoint_is_not_followed() {
+    // reqwest's default would repeat the request at the Location with x-api-key / x-goog-api-key on it.
+    for p in Provider::ALL {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let to = format!("http://127.0.0.1:{}/elsewhere", elsewhere.local_addr().unwrap().port());
+        let (base, served) = serve_raw(format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        let got = list_models(p, &base, &key()).await;
+        served.join().unwrap();
+        assert_eq!(got.err().as_deref(), Some("provider_error"), "{p:?}");
+        assert!(elsewhere.accept().is_err(), "{p:?}: the redirect was followed, key and all");
+    }
 }
