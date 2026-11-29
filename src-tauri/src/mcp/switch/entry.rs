@@ -66,6 +66,8 @@ pub enum EntryError {
     /// A URL with a query or a fragment, either of which can carry a credential.
     UrlHasQuery,
     UnsupportedHost,
+    /// A `${input:id}` reference: VS Code asks the person for the value when it runs, and no other engine does.
+    InputReference,
     /// The entry's shape is not one Hanger can copy (env on a URL server, headers on a command server, a value it cannot read whole).
     LaunchMismatch,
 }
@@ -197,8 +199,8 @@ pub struct Literals {
     pub headers: Vec<(String, String)>,
 }
 
-/// `${NAME}`, or `$NAME` where the source engine expands it (`bare_ok`), with NAME a valid variable
-/// spelling. A bare `$NAME` from an engine that does not expand it is a literal, so the detector judges it.
+/// `${NAME}`, `${NAME:-}` or VS Code's `${env:NAME}`, or `$NAME` where the source engine expands it
+/// (`bare_ok`), with NAME a valid variable spelling. A bare `$NAME` from an engine that does not expand it is a literal, so the detector judges it.
 /// Padding is trimmed, as `findings::is_placeholder` does for the scan, so both read a value alike.
 /// A value shaped like a credential is a literal, as on the scan, where the value patterns win.
 fn reference(v: &str, bare_ok: bool) -> Option<&str> {
@@ -207,15 +209,26 @@ fn reference(v: &str, bare_ok: bool) -> Option<&str> {
         return None;
     }
     match v.strip_prefix("${") {
-        // `${NAME:-}`: an empty default carries no value, so it is a reference to NAME.
-        Some(rest) => rest.strip_suffix('}').map(|n| n.strip_suffix(":-").unwrap_or(n)).filter(|n| var_is_valid(n)),
+        // `${NAME:-}`: an empty default carries no value, so it is a reference to NAME. `${env:NAME}` is the
+        // same reference spelled for VS Code; an `env:` form takes no default.
+        Some(rest) => {
+            let n = rest.strip_suffix('}')?;
+            let n = n.strip_prefix("env:").unwrap_or_else(|| n.strip_suffix(":-").unwrap_or(n));
+            var_is_valid(n).then_some(n)
+        }
         None => bare_ok.then(|| bare_ref_name(v)).flatten(),
     }
 }
 
+/// Whether `v` holds a `${input:...}` reference, which only VS Code resolves.
+fn has_input_reference(v: &str) -> bool {
+    v.contains("${input:")
+}
+
 /// A table's values as text. A number or bool is carried as its JSON text;
 /// null, an array or an object is not a value Hanger can copy, and a table
-/// that is present but not an object is refused rather than ignored.
+/// that is present but not an object is refused rather than ignored. A value
+/// with an input reference in it is refused too: it would be written as text.
 fn pairs(v: Option<&Value>) -> Result<Vec<(String, String)>, EntryError> {
     let map = match v {
         None => return Ok(vec![]),
@@ -224,6 +237,7 @@ fn pairs(v: Option<&Value>) -> Result<Vec<(String, String)>, EntryError> {
     };
     map.iter()
         .map(|(k, v)| match v {
+            Value::String(s) if has_input_reference(s) => Err(EntryError::InputReference),
             Value::String(s) => Ok((k.clone(), s.clone())),
             Value::Number(_) | Value::Bool(_) => Ok((k.clone(), v.to_string())),
             _ => Err(EntryError::LaunchMismatch),
@@ -272,6 +286,9 @@ fn read_launch(entry: &Value) -> Result<Launch, EntryError> {
     };
     let command = opt_str(entry, "command")?;
     let url = opt_str(entry, "url")?;
+    if args.iter().map(String::as_str).chain(command).chain(url).any(has_input_reference) {
+        return Err(EntryError::InputReference);
+    }
     refuse_launch(command.unwrap_or(""), &args, url)?;
     let launch = match (command, url) {
         (Some(c), _) => Launch::Command { command: c.into(), args },

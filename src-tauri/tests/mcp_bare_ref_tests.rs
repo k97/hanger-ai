@@ -484,3 +484,69 @@ async fn a_registry_entry_naming_a_token_shaped_variable_is_refused_on_add() {
     assert_eq!(server.headers[0].var, "AKIAIOSFODNN7EXAMPLE");
     refused_and_unchanged(CODEX_ROW, "codex", ".codex/config.toml", "model = \"x\"\n", server, "codex registry header").await;
 }
+
+// VS Code's `${env:NAME}` is a reference to NAME; its `${input:id}` asks the person at run time, which no other
+// engine does. The scan reads both as placeholders, so the copy has to say what it does with each: the first
+// becomes a reference, the second is refused. Neither is written into the target as the text it was.
+
+const NOTHING_WRITTEN: &str = "model = \"x\"\n";
+
+fn header_body(name: &str, value: &str) -> String {
+    format!(r#"{{"mcpServers": {{"s": {{"type": "http", "url": "https://x.example/mcp", "headers": {{"{name}": "{value}"}}}}}}}}"#)
+}
+
+#[tokio::test]
+async fn an_env_reference_is_copied_as_a_reference_to_its_name() {
+    let m = machine(&[(".mcp.json", &env_body("API_KEY", "${env:API_KEY}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv_vars = [\"API_KEY\"]\n");
+
+    let m = machine(&[(".mcp.json", &header_body("Authorization", "Bearer ${env:API_TOKEN}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n");
+
+    let m = machine(&[(".mcp.json", &header_body("X-Api-Key", "${env:API_KEY}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert!(!text.contains("${env:"), "{text}");
+    assert!(text.lines().any(|l| l.contains("env_http_headers") && l.contains(r#"X-Api-Key = "API_KEY""#)), "{text}");
+}
+
+#[tokio::test]
+async fn an_input_reference_is_refused_on_the_copy_wherever_it_sits() {
+    let launch = r#"{"mcpServers": {"s": {"command": "x", "args": ["--dir", "${input:dir}"]}}}"#.to_string();
+    let bodies = [
+        env_body("API_KEY", "${input:api-key}"),
+        env_body("REGION", "${input:region}"),
+        env_body("REGION", "${input:}"),
+        header_body("Authorization", "Bearer ${input:token}"),
+        header_body("X-Region", "${input:region}"),
+        launch,
+    ];
+    for body in bodies {
+        let m = machine(&[(".mcp.json", &body)]);
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::InputReference), "{body}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn an_env_form_that_is_not_one_reference_is_a_literal_the_secret_rules_judge() {
+    // Under a secret-looking key each is a finding on the scan and a refusal on the copy.
+    let token_name = "${env:AKIAIOSFODNN7EXAMPLE}";
+    for value in ["${env:}", "${env:A}${env:B}", "${env:my-var}", "${env:1X}", "${env:A:-x}", token_name] {
+        let m = machine(&[(".mcp.json", &env_body("API_KEY", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["API_KEY"], "{value}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{value}");
+    }
+    // Under a plain key nothing calls it a secret, so it travels as the text it is, never as a reference.
+    let m = machine(&[(".mcp.json", &env_body("REGION", "${env:}"))]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv = { REGION = \"${env:}\" }\n");
+}

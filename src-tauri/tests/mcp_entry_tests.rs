@@ -537,3 +537,21 @@ fn a_codex_variable_shaped_like_a_token_is_refused_on_the_copy() {
     let e = json!({"command":"x","env_vars":["GITHUB_TOKEN"]});
     assert_eq!(from_entry(&e, Dialect::CodexToml, "codex").unwrap().env.len(), 1);
 }
+
+#[test]
+fn an_input_reference_is_refused_in_any_value_a_copy_would_carry() {
+    for e in [
+        json!({"command":"x","env":{"K":"${input:k}"}}),
+        json!({"command":"x","env":{"K":"${input:}"}}),
+        json!({"url":"https://x.example/mcp","headers":{"Authorization":"Bearer ${input:t}"}}),
+        json!({"command":"x","args":["--dir","${input:dir}"]}),
+        json!({"url":"https://x.example/${input:path}"}),
+    ] {
+        assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::InputReference, "{e}");
+        assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::InputReference, "{e}");
+    }
+    // An env reference is a reference to its name.
+    let e = json!({"command":"x","env":{"K":"${env:V}"}});
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().env, vec![EnvRef { key: "K".into(), var: "V".into() }]);
+    assert!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap().env.is_empty());
+}
