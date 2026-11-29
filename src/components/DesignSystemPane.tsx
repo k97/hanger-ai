@@ -1539,9 +1539,12 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="GhSkillPreview" file="GhSkillPreview.tsx" note="a skill from GitHub as the inspector's subject: its heading, the one-line warning, its own text as gh shows it, and Install. A sample text; Install does nothing">
+          <Specimen name="GhSkillPreview" file="GhSkillPreview.tsx" note="a skill from GitHub as the inspector's subject: its heading, the one-line warning, its own text as gh shows it, and Install, or Switch on when Hanger is keeping a switched-off copy. A sample text; the buttons do nothing">
             <div className="max-w-[384px] border border-line rounded-plane flex">
               <GhSkillPreview hit={SAMPLE_GH_HIT} preview={async () => SAMPLE_GH_PREVIEW} onInstall={() => {}} installing={false} />
+            </div>
+            <div className="max-w-[384px] border border-line rounded-plane flex">
+              <GhSkillPreview hit={SAMPLE_GH_HIT} preview={async () => SAMPLE_GH_PREVIEW} onInstall={() => {}} installing={false} kept={{ onSwitchOn: () => {} }} />
             </div>
           </Specimen>
 

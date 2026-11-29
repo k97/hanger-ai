@@ -34,6 +34,32 @@ describe("GhSkillPreview", () => {
     expect((screen.getByRole("button", { name: "Install" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("a kept copy swaps Install for Switch on and says so", () => {
+    const onSwitchOn = vi.fn();
+    render(
+      <GhSkillPreview hit={PDF_HIT} preview={vi.fn(async () => TEXT)} onInstall={vi.fn()} installing={false} kept={{ onSwitchOn }} />
+    );
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Switch on" }));
+    expect(onSwitchOn).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Hanger is keeping a switched-off copy of pdf.")).toBeTruthy();
+  });
+
+  it("Switch on is held while the switch is busy", () => {
+    render(
+      <GhSkillPreview hit={PDF_HIT} preview={vi.fn(async () => TEXT)} onInstall={vi.fn()} installing={false} kept={{ onSwitchOn: vi.fn(), busy: true }} />
+    );
+    expect((screen.getByRole("button", { name: "Switch on" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("installed in the store wins over a kept copy", () => {
+    render(
+      <GhSkillPreview hit={PDF_HIT} preview={vi.fn(async () => TEXT)} onInstall={vi.fn()} installing={false} installed kept={{ onSwitchOn: vi.fn() }} />
+    );
+    expect(screen.queryByRole("button", { name: "Switch on" })).toBeNull();
+    expect(screen.getByText("pdf is installed in the global store.")).toBeTruthy();
+  });
+
   it("a failed preview renders the code's ruled line and no raw text", async () => {
     render(
       <GhSkillPreview hit={PDF_HIT} preview={vi.fn(async () => Promise.reject("cli_refused"))} onInstall={vi.fn()} installing={false} />
