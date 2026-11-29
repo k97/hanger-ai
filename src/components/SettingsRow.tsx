@@ -22,17 +22,16 @@ export default function SettingsRow({
   children: ReactNode;
   below?: ReactNode;
 }) {
-  const labelClass = rowValueClass;
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-40 flex-1">
           {htmlFor ? (
-            <label htmlFor={htmlFor} className={`block ${labelClass}`}>
+            <label htmlFor={htmlFor} className={`block ${rowValueClass}`}>
               {label}
             </label>
           ) : (
-            <div className={labelClass}>{label}</div>
+            <div className={rowValueClass}>{label}</div>
           )}
           {description && (
             <p data-slot="settings-row-description" className={captionClass}>
