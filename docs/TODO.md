@@ -44,6 +44,8 @@ document. `docs/scanning.md`, `docs/ipc.md`, `SECURITY.md`, `scanner.rs`,
 `agents.rs`, and the test fixtures are all correct as they stand. Do not
 "fix" them.
 
+**Done 2026-11-30 (`0a85abd0`):** the four citations now name `CLAUDE.md` → Verification and `.claude/rules/known-debt.md`; a grep for the archived file name in `docs/findings.md` returns nothing.
+
 ---
 
 ## T2 — DESIGN.md's chrome citations need re-deriving — CLOSED
@@ -119,6 +121,8 @@ Karthik had already ruled on.
 
 **Done when:** neither figure asserts a total before `scannedAt` is set, and
 a test pins it the way `needs_review_pane.test.tsx` pins the list body.
+
+**Done 2026-11-30 (`03ee82c0`):** with a zero total and no `scannedAt`, the summary holds its line blank and the foot draws no figure; the zero shows once a scan has looked. A nonzero total before `scannedAt` still shows, because it is not a negative claim and an existing test renders it. Owed: a screenshot of the first scan.
 
 ---
 
@@ -267,6 +271,8 @@ fail any gate. Recorded as `docs/findings.md` F41.
 **Done when:** a test asserts an entry present in `DISCOVERY_ICONS` renders
 an `<img>`, and an entry absent from it renders the monogram span.
 
+**Superseded 2026-11-30:** the Discovery page and everything only it used were removed in `5d6acc98`; `DISCOVERY_ICONS` no longer exists, so there is no branch to test.
+
 ---
 
 ## T8 — Five Discovery entries have no usable icon
@@ -285,6 +291,8 @@ get. Recorded as `docs/findings.md` F38.
 or Karthik rules the monogram is the permanent, intended treatment for
 sites with no usable identity asset, closing this the way F40/F44–F48 are
 closed (decided, not a defect).
+
+**Superseded 2026-11-30:** the Discovery page was removed in `5d6acc98`; there are no entries left to icon.
 
 ---
 
@@ -305,6 +313,8 @@ Recorded as `docs/findings.md` F36/F37.
 small fetch script gets committed, mirroring how the catalogue itself gets
 hand-rechecked) — or rules a one-time snapshot is fine, same keep-or-cut
 shape as T6.
+
+**Superseded 2026-11-30:** the Discovery page and its bundled icons were removed in `5d6acc98`; nothing is left to refresh.
 
 ---
 
@@ -784,6 +794,8 @@ reach zero has a degenerate case to handle.
 **Done when:** switching scope moves the meter rather than redrawing it, on
 the app's own beats, and the zero-segment case is stated.
 
+**Done 2026-11-30 (`cf587efa`):** gel segments carry `transition-[flex-grow,width] duration-nav ease-spring`; reduced motion is already off globally in `index.css`. Zero-count segments stay unmounted, so a segment appearing from or falling to zero snaps and only persisting ones glide; stated in the component. The line tone (the overview card's kind rows) is not changed. Owed: a recording of a scope switch.
+
 ---
 
 ## T15 — Hanger has no splash screen
@@ -894,6 +906,8 @@ becoming the overview card, so its UI tasks need re-planning against Global.
 **Done when:** the CLIs and the apps report all four facts, or the T20 plan
 replaces this one.
 
+**Status 2026-11-30:** the CLIs report version, update, sign-in and settings (merged as `a9bcf2db`, P7). The apps are not built and stay a new surface; this entry is not done until they are or the T20 plan replaces them.
+
 ## T20 — Research: Hanger as a harness, with a model in it
 
 Karthik, 2026-11-27: after the PRs, research and then plan how a model is
@@ -905,6 +919,8 @@ read outside that scope and for every write.
 
 **Done when:** a research note and a plan are written and Karthik has ruled on
 it, including which of T18 and T19 it absorbs.
+
+**Done 2026-11-30 (`e673e207`):** the harness design was approved in round 43 with all 13 answers; phase B shipped as the Agent (P8).
 
 ## T21 — Does PostHog replace GA4 and Sentry?
 
@@ -977,6 +993,36 @@ The fix is detecting Gemini CLI by a file such as `~/.gemini/settings.json`.
 **Done when:** an Antigravity-only home shows no Gemini CLI engine, pinned by
 a test.
 
+**Measured 2026-11-30, not fixed:** in throwaway homes, `agy` 1.5.19 left
+nothing for `mcp list` and `conversations list`, `.gemini/antigravity-cli/`
+for `agents`, and `.gemini/config/mcp_config.json` for `mcp add`; it ignored a
+`~/.gemini/settings.json` placed beside it. `gemini` 0.71.1 left
+`.gemini/projects.json`, `history/` and `tmp/` for `mcp list`, and only an empty
+`.gemini` with temp files for `--version`. So `settings.json` or `projects.json`
+separates the two. The rule (a root counts only when one of those files sits in
+it) is small, but it stops detecting `tests/fixtures/home/.gemini/mcp.json`, a
+home with neither file: `scanner_tests::test_count_assets_ground_truth` then
+counts 3 global tools, not 4 (the rest of that file then failed on the
+poisoned lock, so what else moved is unmeasured). Needs a ruling: change that fixture, or accept `mcp.json` as a third
+marker, which no measurement supports. A first interactive `agy` run was not
+measured.
+
+**Done 2026-11-30 (`c5b813e9`):** `AgentConfig` has a `root_markers` list
+(empty for every engine but Gemini CLI), and a root counts as present only
+when one of those files sits in it. Gemini CLI's markers are `settings.json`
+and `projects.json`, so `~/.gemini` made by `agy` no longer shows an engine,
+and Antigravity CLI is still found by `~/.gemini/config`. Pinned in
+`antigravity_engine_tests.rs` (agy-only home, `projects.json` alone, empty
+`.gemini`). Forced fixture edit, ruled acceptable by the controller:
+`tests/fixtures/home/.gemini` gained an empty `projects.json` (`{}`), because
+`test_count_assets_ground_truth` counted 3 global tools, not 4, without a
+marker; `settings.json` was not used because it is an MCP config source.
+Consequence: skills or rules put in `~/.gemini` by hand, on a machine where
+`gemini` never ran, are no longer scanned for Gemini CLI. Still unmeasured:
+an interactive, signed-in `agy` run may create files in `~/.gemini` beyond
+these; the marker rule does not depend on them unless one is named
+`settings.json` or `projects.json`.
+
 ## T25 — A repository's nested-paths list can't be scrolled with the keyboard
 
 Found by the repo-view parity plan's final review on 2026-11-27 and parked
@@ -993,6 +1039,8 @@ is new.
 
 **Done when:** the column takes focus and scrolls with the arrow keys, its
 name has Karthik's sign-off, and a test pins `tabIndex` and the name.
+
+**Done 2026-11-30 (`1e11e1ba`):** the list is `role="region"`, `tabIndex={0}`, named "Nested repository paths"; a test pins both. Owed: a screenshot of the global focus ring on it, and Karthik's sign-off on the name.
 
 ## T26 — Window drag follow-ups from the `2654ba8` review
 
@@ -1026,6 +1074,8 @@ points. Karthik, 2026-11-28: record them, fix later.
 call), an upward drag near the top of the screen stops below the menu bar,
 and the capability line is gone with the gates green.
 
+**Done 2026-11-30 (`3477c1c2`, `64e8f9ae`):** items 2 and 3. `below_menu_bar` in `window_drag.rs` lowers y so the band stays under the screen's `visibleFrame` top (unit-tested red first; left, right and bottom are untouched), used by the by-hand move on the screen under the pointer. The `core:window:allow-start-dragging` line is gone from `default.json`; `editor_tests` read that file for the opener scope only and pass. Item 1 (double-click zoom) is still open. Owed: real presses dragging a window up past the menu bar, single and two displays; the capability change shows only after a rebuild.
+
 ## T27 — Approval band: a Decline that didn't register, and notices that stack
 
 Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.md`).
@@ -1042,6 +1092,8 @@ Found by P1's G4 live check on 2026-11-28 (`docs/plans/2026-11-28-mcp-phase2-g4.
 clicking during a re-render, and the inspector stays open. A new pill
 replaces the old notice or sits clear of it. Both are confirmed in a running
 build.
+
+**Done 2026-11-30 (`a83554e5`):** stacking only. `SwitchNotice` takes `waitingCount` and dismisses the notice when it rises, so a new proposal pill replaces an Undo's "is back on" line; a notice that lands under an existing pill stays. Still open, no cause found: the first-click Decline and the closing inspector. Ruled out by reading and a throwaway test: a re-render between pointerdown and click does not replace the button (`ProposalBand` keys by proposal id; the same node took the click and `onDecide` ran once); no handler wraps the band that could reach `toggleInspector` (it is called only from the cap and the collapsed-main button); `decideProposal` returns early on a decline without touching the inspector; the poll swaps `pending` for a new object with the same ids. Not ruled out: the first press landing on an unfocused window (synthetic input swallows it, `verifying-ui.md`) and a layout shift moving the band under the pointer so the press hit the cap's toggle. Needs a running build with real presses. Owed: that, and a screenshot of the pill with no notice under it.
 
 ## T28 — Gemini CLI's per-project write, seen working live
 
@@ -1078,6 +1130,8 @@ Found by P2's Task 9 capture on 2026-11-28 (evidence under
 **Done when:** each duplicate row names where it comes from, the tooltips
 fit or sit clear of the next row, and both are confirmed in a running build.
 
+**Done 2026-11-30 (`4f144cc5`):** two rows that share a server name and an engine now lead line 2 with `Declared in <file>` (`~/.claude.json`, `~/.claude/mcp.json`), through `namedBySourceFile` in `listRowCopy.ts`; a row alone in its name and engine is unchanged. The group tick is intended: `GroupTicks` returns null with fewer than two groups ("there is nowhere to jump"), and the MCP servers tab has one group, so no tick is correct. The tooltips are not fixed: the tile tips are `Tooltip.tsx` at `placement="bottom"`, `whitespace-nowrap`, so a long reason runs past the list and sits over the next row's right end where its state word is; a max width would not clear that, and every placement covers some row. The candidate is a `left` placement (over the row's own line 1, clear of line 2). Not one class, and it needs a screenshot to judge. Owed: a screenshot of the duplicate pair in Global, and the tooltip decision.
+
 ## T30 — `hangers_own_probe_measures_hangers_own_server` fails once in a while
 
 Seen on 2026-11-28 by tracks Q (first full run) and F ("server closed its
@@ -1093,6 +1147,20 @@ suspect).
 
 **Done when:** the test has either survived 50 consecutive full-suite runs, or
 its cause is named in a commit.
+
+**Done 2026-11-30 (`7fd173fd`):** reproduced under 40 CPU burners (5 failures in
+about 150 runs): the server died of SIGKILL before answering. The unified log
+(`/usr/bin/log show`, not zsh's `log`) read `syspolicyd: Unable (errno: 2) to
+read file` then `Terminating process due to Malware rejection`; the harness
+hard-linked the binary once per test, so a finished test's removed name was
+probably the one the scan asked for. The harness now copies it. The proof is the
+log line plus 39 clean runs at a load average near 300, not a hard-link versus
+copy comparison: a second hard-link run of 120 passed too, so the rate depends
+on how busy syspolicyd is. Also fixed: the 2 s stdin-close wait (4 failures in 40
+runs) and `dropping_the_run_kills_the_child_and_its_group`'s fixed 800 ms. Still
+open: `the_tail_printed_after_sigint_is_delivered` lost its last line once in 30
+runs under 20 burners (not reproduced again; the 1 s `DRAIN` in `stream.rs` is
+the suspect). The 50 full-suite runs were not done.
 
 ## T31 — Engine status: the Status rows sit below the fold at the default window size
 
@@ -1112,6 +1180,16 @@ the card in three forms. The G3 agent only saw them after enlarging the window
 **Done when:** the Status rows are reachable by scrolling at the default
 window size in a built app, the card keeps one position, and a built app has
 fetched a fresh `engine_latest:*` row under a Finder PATH.
+
+**Done 2026-11-30 (`2e1f07cb`):** the popover form's popup had no max height
+or overflow (the docked frame had both); it now takes
+`max-h-(--available-height) overflow-y-auto`, pinned by a class-contract test.
+Nothing above the docked frame swallows wheel events by the markup (it is
+`absolute z-10` in the pane's `relative overflow-hidden` root, with its own
+`overflow-y-auto`). Still owed, needs a built app: a screenshot of the Status
+rows reached by wheel at 1024x700 in both forms, the two card positions, the
+`engine_latest:*` fetch under a Finder PATH, Refresh and Update checks Off in a
+built app, and `opencode upgrade` drawn.
 
 ## T32 — A `claude` spawned with `CLAUDECODE` inherited refuses Hanger's writes
 
@@ -1133,6 +1211,8 @@ were bisected and none triggers it, and an empty value counts as unset. P3
 (`495898e1`) clears it for Hanger's own `claude` calls, pending Karthik's
 answer in round 52.
 
+**Done 2026-11-30 (`495898e1`):** Hanger's `claude` calls clear `CLAUDE_CODE_CHILD_SESSION` (`mcp/switch/vendor.rs` → `NOT_A_SESSION`), pinned by the set-the-variable case in `mcp_entry_live.rs`.
+
 ## T33 — Switching a Codex server back on writes `enabled = true`
 
 Found 2026-11-28 by P4's V1 live check. Switching a Codex server off writes
@@ -1143,6 +1223,12 @@ only the plain on switch doesn't.
 
 **Done when:** switching on removes the key when the backup before the off
 switch had none, or the ruling that `enabled = true` is fine is recorded here.
+
+**Done 2026-11-30 (`6d732580`):** an on switch straight after Hanger's own off,
+with the file untouched since, writes back the text the off replaced, so a
+no-key entry comes back byte-identical and an explicit `enabled = true` keeps
+its comment. After any other edit it still writes the key. Antigravity's
+`disabled` key takes the same path. Still owed: a live Codex check.
 
 ## T34 — The overview card's kinds rows run past the card's right padding
 
@@ -1155,6 +1241,8 @@ main at `8ea0236`; P5 didn't introduce it.
 
 **Done when:** a kinds row fits 264px (shrink a fixed column or the gap) and
 a screenshot shows its values aligned with the engine rows' values.
+
+**Done 2026-11-30 (`ed6965dd`):** the kinds rows fit the card's 264px. The screenshot of the values aligned with the engine rows is still owed.
 
 ## T35 — The overview card's headline counts MCP servers only
 
@@ -1170,6 +1258,14 @@ reviewed.
 estimate, an engine with no skills figure keeps its MCP-only headline, and a
 screenshot shows both.
 
+**Done 2026-11-30 (`0dfbc5c7`, `b97f61b6`):** the backend adds Claude Code's
+skills estimate to the context (`with_skills`, summed in
+`skill_budget::fold_skills`), the headline and the engine rows read it, and a
+tooltip says the figure includes an estimate (and an upper bound when
+`at_most`). The MCP servers row stays MCP alone. Still owed: a screenshot of
+Claude Code (headline with skills, tooltip) and of an MCP-only engine, and a
+check that the visible text needs no "at most" wording beyond the tooltip.
+
 ## T36 — A skill Hanger is keeping offers Install, which is then refused
 
 Found 2026-11-28 by P5's screenshot retakes (`k-9-03a-reinstall-refused.png`).
@@ -1182,6 +1278,8 @@ offered. The way back is to switch the kept copy on.
 **Done when:** a search hit whose name Hanger is keeping offers to switch the
 kept copy back on instead of Install, pinned by a test, with a screenshot.
 
+**Done 2026-11-30 (`51eec15e`):** a kept skill offers Switch on, not Install, pinned by a test.
+
 ## T37 — "This repository" isn't pre-disabled when git tracks the file
 
 Found by P3's Task 17 review (2026-11-28). Adding a server to a repository
@@ -1193,6 +1291,13 @@ isn't drawn there yet.
 **Done when:** the form shows "This repository" disabled, with the signed
 line, when git tracks the target file, pinned by a test and a screenshot.
 
+**Done 2026-11-30 (`a84599ec`, `2ed43488`):** `get_mcp_add_targets` takes an
+optional `project` and each target carries `repo_file_tracked` (the write's own
+`refuse_if_tracked`); the form refuses a tracked engine with the
+`repo_file_tracked` line and disables "This repository", with that line as its
+tooltip, when every engine Hanger can write there is tracked. Still owed: the
+screenshot (the tooltip, the refused engine's ink).
+
 ## T38 — Repository rows have no Remove
 
 P3 (2026-11-28) adds Remove to machine rows' menus only. A repository's MCP
@@ -1202,6 +1307,18 @@ rows can be added to but not removed from Hanger.
 `ENTRY_WRITES` row allows it, through the same write path and receipt, with
 a live check per engine in a throwaway home.
 
+**Done 2026-11-30 (`23e0f021`):** a server the repository's own file declares,
+for an engine with a `Project` row and no read-only reason, has a menu with
+Remove (the machine rows' confirm line and receipt, sent with the repository;
+its Undo sends it too). The backend already took `project`. Codex and Gemini CLI
+are the only engines with a `Project` row; Claude Code (vendor-command ruling),
+Antigravity CLI and the hosts without an `ENTRY_WRITES` row have no repository
+Remove. Live: `mcp_entry_live` `live_codex_project` and `live_gemini_project`
+passed in a throwaway home (add, list, remove, Undo, tracked refusal), not
+through the UI. Still owed: the screenshot of the menu and confirm line in a
+row, and a unit test of Gemini CLI's project remove (only Codex has one in
+`mcp_switch_tests.rs`).
+
 ## T39 — Approval-card wording for P3's three new proposals
 
 P3's Task 18 (2026-11-28) adds three model proposals (add from the Registry,
@@ -1209,6 +1326,13 @@ remove, copy). Their approval cards reuse P1's generic frame. Each needs its
 own signed heading and line, through the naming round and `/humanizer`.
 
 **Done when:** each card has signed wording and a test asserting it.
+
+**Done 2026-11-30 (already fixed by `fbb751b9`, `dc130642`):** the add and
+remove cards have signed wording ("P3 addendum 2" of the naming round) and
+`proposalCopy.test.ts` pins each line; `mcp_proposal_tests.rs` pins `entry` on
+all three asks. A Registry add and a copy both read as an add by that ruling
+("A copy is an add"); telling them apart on the card would need a preview field
+and Karthik's ruling.
 
 ## T40 — Gemini CLI's user-scope add hasn't proven variable references
 
@@ -1232,6 +1356,8 @@ as "no engine can take a server" (`ui-copy.md`: empty is a finding).
 **Done when:** a failed read shows a line saying Hanger couldn't read the
 engines, pinned by a test.
 
+**Done 2026-11-30 (`7379f26a`):** a failed read shows a line saying Hanger couldn't read the engines, pinned by a test.
+
 ## T42 — A bare `$NAME` value is a secret at scan and a reference on copy
 
 From P3's `stage-gate --dev` (2026-11-28). The scanner's plaintext-secret
@@ -1243,6 +1369,47 @@ Gemini expand `${NAME}`). The gate asked for a ruling before release.
 **Done when:** each engine's expansion of a bare `$NAME` is checked against
 its docs or a throwaway-home run, and both paths follow one rule per engine,
 pinned by tests.
+
+**Done 2026-11-30 (`061cafe7`):** ruled from each engine's docs, one table
+(`registry::expands_bare_ref`) read by the scan and the copy. Documented: Gemini
+CLI expands a bare `$NAME` (`docs/tools/mcp-server.md`, "Environment variable
+expansion"; headers rest on `configuration.md`'s general sentence about string
+values). Documented as not expanding it: Claude Code (`${VAR}` and `${VAR:-default}`
+only), Codex (names variables, no inline expansion). Undocumented, so treated as
+a literal: Antigravity CLI, and every host Hanger scans but does not write. A
+literal bare `$NAME` is a finding only where the usual heuristics call it a
+secret, and a copy of one refuses with `secret_in_entry`; a plain-key one is
+carried verbatim, never written as a reference. Still owed: a throwaway-home run
+of Gemini and Claude Code reading a bare `$NAME` (the docs are the evidence),
+and the refusal says "secret", not "will not be expanded".
+
+**Amended 2026-11-30 (`8899312a`, `db3ed4e5`):** a repository's `.gemini/settings.json`
+now follows the same rule as the machine one (the project sweep passed the engine's
+display name where `parse_swept` wants its id, so the host read as empty); Antigravity's
+`.gemini/config` keeps its own id. Ruling by the controller: a Gemini value is a
+reference only when it is entirely one upper-case name, `$` then `[A-Z_][A-Z0-9_]*`
+(or `Bearer $NAME`). `$ecret123` and `$password` go to the usual heuristics, since the
+identifier rule cannot tell a lower-case secret from a variable name; a false positive is
+the safe side. `${NAME}` is unchanged.
+
+**Follow-ups 2026-11-30 (`3e8cc986`, `a6fbd1c2`, `f35325d1`):** from the review of the four
+commits above. A `${VAR:-default}` with a non-empty default is no longer a placeholder: the
+default is a literal, judged by the secret rules (flagged under a secret-looking key, refused
+on copy). Ruled (a) over dropping the default, which would change what the engine receives
+and which `env_vars` cannot carry anyway. `${VAR:-}` and `${VAR}` stay references. New cases
+pin `$Ecret123` and a `$AKIA...` value that only the value pattern flags; the scan-only test
+no T42 mutation could fail is gone; the `expands_bare_ref` comment now says the upper-case
+and env-and-headers limits are Hanger's own. The copy trims padding as the scan does (both
+`str::trim`, not one function). `4f994b49`: a token-shaped value (`$AKIA...` or `${AKIA...}`)
+is a literal on the copy too, so it is refused with `secret_in_entry` instead of being written
+as a variable name; the scan and the copy read the same `VALUE_PATTERNS`. `75995159`: a
+placeholder is one reference only (`${NAME}`, `${NAME:-}`, `${env:NAME}`, `${input:id}`), so
+`${A}${B:-x}`, `${VAR:=x}`, `${VAR:+x}`, `${VAR-x}`, `${VAR:?x}` and `${${X}}` under a
+secret-looking key are findings and refused on copy. `a3015fd2`: the copy reads `${NAME:-}` as a
+reference to NAME. Left open: `Bearer<tab>${X}` is a reference on the scan (`\s+`) but a
+literal on the copy (it requires "bearer " with a space); and a Codex-source `env_vars` or
+`bearer_token_env_var` entry holding a pasted token is copied as a variable name, because the
+scan never reads those keys (older than T42).
 
 ## T43 — Repository rows' header and URL flags are unproven
 
@@ -1265,6 +1432,11 @@ into a no-op, or record an Undo of Hanger's own concurrent write.
 **Done when:** the check runs under the same write lock as the command, pinned
 by a test that interleaves two writers.
 
+**Done 2026-11-30 (`2a7a1fbe`):** the check moved into `write_and_reread`,
+inside the same hold of `WRITES` as the command; a test with a fake `claude`
+that holds `disable` mid-write pins it. `WRITES` is an in-process mutex, so a
+second Hanger process is still not ordered. Still owed: a live two-window run.
+
 ## T45 — Engines have no Agent tab
 
 Karthik, round 55 Q4 (2026-11-29). P8 builds option C, an Agent tab in the
@@ -1286,6 +1458,8 @@ those files to go once a run ends.
 **Done when:** a best-effort sweep at startup removes those two files from
 every run folder except a live run's, and marks the orphaned record as
 interrupted, pinned by a test.
+
+**Not started 2026-11-30:** the whole sweep lives in `src-tauri/src/agent/`, which the `feat/agent-providers` track is rewriting. Left to that track or to a follow-up once it merges.
 
 ## T47 — Gemini CLI's list_changed and applies behaviour is unmeasured
 
@@ -1312,6 +1486,13 @@ each row's `via_root`. A "Not linked" line on the same card is untraced.
 (the skills or agents root, never `CLAUDE.md`), pinned by
 `reach_iso_layout_tests.rs`, and the card's "Not linked" line is explained or
 fixed.
+
+**Done 2026-11-30 (`a602db50`):** `engine_reach` now takes the root link whose
+resolved target the asset lives under, so a skill names `.claude/skills` and a
+subagent `.claude/agents`; red-first in `reach_iso_layout_tests.rs`. The "Not
+linked" line was not a second defect: it lists the other engines (the test adds
+an empty `~/.codex`) whose directory links nothing into the store. Owed: a
+screenshot of the Reach card on a symlinked layout.
 
 ## T49 — Release blocker: P8's keyed live run (Task 15)
 
@@ -1343,3 +1524,11 @@ say what isn't measured: the token cost, not the assets.
 
 **Done when:** the card's wording separates "no token figure for this engine"
 from a missing count, signed through the naming round, with a screenshot.
+
+**Done 2026-11-30 (`65546748`):** Skills (once `get_skill_budgets` has answered
+without an entry for the engine), Rules and Subagents read "No token figure"
+with a tooltip ("Hanger doesn't measure the token cost of Codex's skills.",
+reworded after the --dev review: the first draft claimed a count for kinds an
+engine may not have); MCP servers, a pending Skills row and a failed Claude Code
+estimate keep "Not measured". Still owed: a screenshot with Codex picked (check
+that 15 characters fit the 88px cell), and signing through the naming round.

@@ -767,7 +767,11 @@ async fn get_engine_context(
     let probe = |launch: &str| mcp::switch::ops::cached_measure(&db_path, launch);
     Ok(match known_project(&app, project)? {
         Some(project) => mcp::switch::ops::context_in(&places, &engine_id, &project, probe).await,
-        None => mcp::switch::ops::context_for(&places, &engine_id, probe),
+        None => {
+            let mut ctx = mcp::switch::ops::context_for(&places, &engine_id, probe);
+            fold_claude_skills(&app, [&mut ctx]).await;
+            ctx
+        }
     })
 }
 
@@ -809,19 +813,31 @@ async fn get_engine_contexts(
     let probe = |launch: &str| mcp::switch::ops::cached_measure(&db_path, launch);
     Ok(match known_project(&app, project)? {
         Some(project) => mcp::switch::ops::contexts_in(&places, &project, probe).await,
-        None => mcp::switch::ops::contexts_for(&places, probe),
+        None => {
+            let mut contexts = mcp::switch::ops::contexts_for(&places, probe);
+            fold_claude_skills(&app, &mut contexts).await;
+            contexts
+        }
     })
 }
 
 /// The engines the add form offers: each first-cut engine Hanger detects,
 /// whether or not it has a server yet (`mcp::switch::ops::add_targets`).
 /// `get_engine_contexts` lists only engines with a server, so a fresh machine
-/// could not add its first. No `project` argument: the answer is a row lookup
-/// per engine, the same in a repository. Reads folders, writes nothing.
-#[tauri::command(async)]
-fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
+/// could not add its first. With `project` (a linked repository), each target
+/// also says whether git tracks that engine's file there
+/// (`add_targets_in`); a path that is no linked repository leaves every engine
+/// that could write there offered and none read as tracked
+/// (`add_targets_unresolved`): the write refuses with its own reason. Reads
+/// folders and runs `git ls-files`, writes nothing.
+#[tauri::command]
+async fn get_mcp_add_targets(app: AppHandle, project: Option<String>) -> Vec<mcp::switch::ops::AddTarget> {
     let detected: std::collections::HashSet<String> = scanner::get_global_agents().into_iter().map(|a| a.id).collect();
-    mcp::switch::ops::add_targets(&detected)
+    match known_project(&app, project) {
+        Ok(Some(known)) => mcp::switch::ops::add_targets_in(&detected, &known).await,
+        Ok(None) => mcp::switch::ops::add_targets(&detected),
+        Err(_) => mcp::switch::ops::add_targets_unresolved(&detected),
+    }
 }
 
 /// Where an agent run happens: Hanger's places, the login shell and its PATH.
@@ -924,7 +940,11 @@ async fn set_mcp_server_enabled(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]).await;
+    }
+    Ok(reply)
 }
 
 /// Take back one switch, by the `receipt_id` its reply carried. The reply to
@@ -947,7 +967,11 @@ async fn undo_mcp_switch(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]).await;
+    }
+    Ok(reply)
 }
 
 /// Search the official MCP Registry. `Err` is a `RegistryError` code
@@ -1016,7 +1040,11 @@ async fn add_mcp_server(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]).await;
+    }
+    Ok(reply)
 }
 
 /// Remove one declared server (`key` as for `set_mcp_server_enabled`) from one
@@ -1036,7 +1064,11 @@ async fn remove_mcp_server(
     })
     .await;
     mcp_server::approve::invalidate_previews();
-    reply.map_err(|failure| failure.code().to_string())
+    let mut reply = reply.map_err(|failure| failure.code().to_string())?;
+    if known.is_none() {
+        fold_claude_skills(&app, [&mut reply.context]).await;
+    }
+    Ok(reply)
 }
 
 /// Ask each of one engine's switched-on servers what it provides, one at a
@@ -1051,7 +1083,9 @@ async fn measure_engine_context(
     engine_id: String,
 ) -> Result<mcp::switch::context::EngineContext, String> {
     let db_path = get_db_path(&app);
-    Ok(mcp::switch::ops::measure_for(&switch_places(&app), &engine_id, &db_path, now_ms()).await)
+    let mut ctx = mcp::switch::ops::measure_for(&switch_places(&app), &engine_id, &db_path, now_ms()).await;
+    fold_claude_skills(&app, [&mut ctx]).await;
+    Ok(ctx)
 }
 
 /// The servers Hanger is keeping while they are switched off for Claude Code,
@@ -1642,6 +1676,30 @@ fn get_skill_budgets(app: AppHandle) -> Result<Vec<skill_budget::SkillBudget>, S
     let conn = rusqlite::Connection::open(get_db_path(&app)).map_err(|e| e.to_string())?;
     let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
     Ok(vec![skill_budget::claude_budget(&conn, &settings)])
+}
+
+/// Adds Claude Code's skills estimate to a machine context's headline figure
+/// (`skill_budget::fold_skills`, T35). Every command that hands a machine
+/// context to the webview calls this, so a switch, a measure and an Undo keep
+/// the figure the first read gave. A project context takes none: the budget
+/// reads user settings and global roots only. Another engine's context
+/// costs nothing here: the store and the SKILL.md files are read only for
+/// Claude Code's, and on a blocking thread, so a toggle or an Undo does not
+/// hold a runtime worker while they are read. A read that fails to run leaves
+/// the headline MCP-only.
+async fn fold_claude_skills<'a>(app: &AppHandle, contexts: impl IntoIterator<Item = &'a mut mcp::switch::context::EngineContext>) {
+    let mut claude: Vec<_> = contexts.into_iter().filter(|ctx| ctx.engine_id == "claude-code").collect();
+    if claude.is_empty() {
+        return;
+    }
+    let db_path = get_db_path(app);
+    let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
+    let Ok(budget) = tauri::async_runtime::spawn_blocking(move || skill_budget::claude_budget_at(&db_path, &settings)).await else {
+        return;
+    };
+    for ctx in &mut claude {
+        skill_budget::fold_skills(ctx, &budget);
+    }
 }
 
 #[tauri::command]

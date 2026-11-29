@@ -21,7 +21,9 @@ export interface OverviewPopoverProps {
  * document.body, names it a dialog, right-aligns it under its anchor and
  * closes it on Esc or a press outside. It opens and closes with no
  * animation. The card inside draws its own frost and border; the popup
- * adds the overlay elevation around it.
+ * adds the overlay elevation around it. The popup is capped to the room Base
+ * UI reports below the anchor (`--available-height`) and scrolls past it, as
+ * the docked frame does: a tall card otherwise ran off the window at 1024x700.
  *
  * Esc goes to the innermost thing open. Everything that opens inside the
  * card (FindingPopover, a menu, a tip) takes Esc in the capture phase on
@@ -63,7 +65,7 @@ export default function OverviewPopover({ open, onClose, anchorRef, children }: 
         sideOffset={GAP}
         aria-label="Overview"
         data-testid="overview-popover"
-        className="bg-transparent"
+        className="bg-transparent max-h-(--available-height) overflow-y-auto"
       >
         {children}
       </PopoverContent>

@@ -27,6 +27,7 @@ import {
   runsOnVendorServersOnly,
   VENDOR_SERVERS_LINE,
   recentChangeLine,
+  removeConfirmLine,
 } from "./switchCopy";
 import type { ContextItem, EngineContext } from "../types/engineContext";
 import type { RecentChange } from "../types/recentChanges";
@@ -456,6 +457,16 @@ describe("add, remove and Registry lines", () => {
     const generic = "Hanger couldn't make that change. Nothing was changed.";
     expect(registryRefusalLine("nope")).toBe(generic);
     expect(registryErrorLine("nope")).toBe(generic);
+  });
+});
+
+describe("the Remove confirm line", () => {
+  const n = { server: "delta", engine: "Codex" };
+  it("keeps the machine rows' line and names the repository on a repository row", () => {
+    expect(removeConfirmLine(n)).toBe("Remove delta from Codex? Hanger keeps a copy first, so Undo can put it back.");
+    expect(removeConfirmLine(n, true)).toBe(
+      "Remove delta from Codex in this repository? Hanger keeps a copy first, so Undo can put it back."
+    );
   });
 });
 

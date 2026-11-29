@@ -223,6 +223,32 @@ describe("ProfilePane Component-Level Filtering Integration", () => {
       />
     );
 
+  // T29: the same server declared by one engine in two files drew two
+  // identical rows. Registration grouping is where that shows.
+  it("names the config file on two rows that share a server name and an engine, and only on those", () => {
+    const tool = (id: string, name: string, config_path: string) => ({
+      id, name, command: "node", transport: "stdio", config_path,
+      scope: { Global: { agent: "claude-code" } }, owning_agent: "claude-code",
+    });
+    renderMcp({
+      engines: [],
+      serverGrouping: "registration",
+      inventory: {
+        ...mockInventory,
+        tools: [
+          tool("t1", "spades-audio", "/Users/k/.claude.json"),
+          tool("t2", "spades-audio", "/Users/k/.claude/mcp.json"),
+          tool("t3", "cua", "/Users/k/.claude.json"),
+        ],
+      } as never,
+    });
+    const line = (name: string, nth: number) =>
+      within(screen.getAllByText(name)[nth].closest("[data-testid='list-row']") as HTMLElement).queryAllByTestId("list-row-detail");
+    const details = [0, 1].flatMap((i) => line("spades-audio", i).map((el) => el.textContent));
+    expect([...details].sort()).toEqual(["Declared in ~/.claude.json", "Declared in ~/.claude/mcp.json"]);
+    expect(line("cua", 0)).toEqual([]);
+  });
+
   it("MCP servers with All engines: the card's store section, no tool-description total, and no By engine band", () => {
     renderMcp({ engines: [] });
     // MCP mode's subtitle went with the engine lens; the card's store

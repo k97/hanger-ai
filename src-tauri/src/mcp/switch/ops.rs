@@ -1340,7 +1340,17 @@ async fn switch(
             let (format, _) = layout(dialect).ok_or(SwitchFailure::ReadOnly)?;
             let path = Path::new(&reg.config_path);
             let body = fs::read_to_string(path).map_err(|_| SwitchFailure::Unparseable)?;
-            let next = edit::set_enabled(&body, dialect, kind, name, enabled)?;
+            // An on straight after Hanger's own off puts back what the off
+            // replaced, so an entry that had no key gets none. Any edit since
+            // sends it down the ordinary path, which writes the key.
+            let before_off = enabled
+                .then(|| apply::replaced_if_untouched(path, &body, &format!("{engine_id} · {name} · off"), &places.backups))
+                .flatten()
+                .filter(|before| matches!(edit::read_flag(before, dialect, kind, name), Ok(None | Some(true))));
+            let next = match before_off {
+                Some(before) => before,
+                None => edit::set_enabled(&body, dialect, kind, name, enabled)?,
+            };
             if next == body {
                 return Ok(None);
             }
@@ -1407,6 +1417,10 @@ pub struct AddTarget {
     pub can_add: bool,
     /// Its `Project` row exists, so an add can go in a repository.
     pub can_add_in_project: bool,
+    /// Asked of a repository only: git tracks this engine's file there, or
+    /// Hanger can't confirm it is safe to write (`refuse_if_tracked`'s own
+    /// answer). `false` for the machine and for an engine with no `Project` row.
+    pub repo_file_tracked: bool,
 }
 
 /// The first-cut engines, in the order the add form lists them.
@@ -1431,8 +1445,41 @@ pub fn add_targets_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<Ad
             engine_key: id.replace('-', "_"),
             can_add: context::can_add_servers_with(rows, id),
             can_add_in_project: context::can_add_servers_in_with(rows, id),
+            repo_file_tracked: false,
         })
         .collect()
+}
+
+/// The list for a repository path that did not resolve (not linked, store
+/// failure). An engine that could write there stays offered, so the form still
+/// answers; none reads as tracked, because Hanger did not ask git. The write
+/// refuses with its own reason (`not_found`).
+pub fn add_targets_unresolved(detected: &HashSet<String>) -> Vec<AddTarget> {
+    add_targets_unresolved_with(ENTRY_WRITES, detected)
+}
+
+#[doc(hidden)]
+pub fn add_targets_unresolved_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<AddTarget> {
+    add_targets_with(rows, detected)
+}
+
+/// `add_targets` for one repository: each engine with a `Project` row also
+/// says whether an add there would be refused for a tracked file.
+pub async fn add_targets_in(detected: &HashSet<String>, project: &KnownProject) -> Vec<AddTarget> {
+    add_targets_in_with(ENTRY_WRITES, detected, project).await
+}
+
+/// `add_targets_in`, with the engines' entry rows supplied.
+#[doc(hidden)]
+pub async fn add_targets_in_with(rows: &[EntryRow], detected: &HashSet<String>, project: &KnownProject) -> Vec<AddTarget> {
+    let mut targets = add_targets_with(rows, detected);
+    for target in &mut targets {
+        let path = entry_row_for(rows, &target.engine_id, Some(project)).and_then(|row| entry_target_in(project, row));
+        if let Some((path, _)) = path {
+            target.repo_file_tracked = refuse_if_tracked(project, &path).await.is_err();
+        }
+    }
+    targets
 }
 
 /// The row for a write at the machine (`None`) or in a repository
@@ -1531,8 +1578,8 @@ fn copy_source(places: &SwitchPlaces, from_key: &str) -> Result<(NewServer, Lite
         let body = fs::read_to_string(path).map_err(|_| SwitchFailure::Unparseable)?;
         (entries::entry_of(&body, dialect, name)?, dialect)
     };
-    let mut server = entry::from_entry(&entry, dialect)?;
-    let literals = entry::literals_of(&entry, dialect)?;
+    let mut server = entry::from_entry(&entry, dialect, reg.host_id)?;
+    let literals = entry::literals_of(&entry, dialect, reg.host_id)?;
     server.name = name.clone();
     Ok((server, literals))
 }

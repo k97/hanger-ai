@@ -70,3 +70,31 @@ describe("GelMeter's line tone (Task 2)", () => {
     expect(meter.querySelector("[data-meter-tick]")).toBeNull();
   });
 });
+
+/* T14. A class contract, not motion: happy-dom runs no transitions, so that
+   the bar actually glides between scopes is a screenshot or screen-recording
+   question. What this pins is the vocabulary (the nav beat on the spring) on
+   the property each sizing mode moves, and that a zero-count segment is never
+   drawn, so there is no sliver to flash while a segment grows from nothing. */
+describe("GelMeter's motion", () => {
+  const classesOf = (el: HTMLElement) => el.className.split(/\s+/);
+
+  it("moves a flex-sized segment on the nav beat and the spring", () => {
+    render(<GelMeter label="flex" segments={[{ key: "a", value: 3 }, { key: "b", value: 1 }]} />);
+    for (const seg of segmentsOf("flex")) {
+      expect(classesOf(seg)).toEqual(expect.arrayContaining(["transition-[flex-grow,width]", "duration-nav", "ease-spring"]));
+    }
+  });
+
+  it("moves a width-sized segment the same way", () => {
+    render(<GelMeter label="max" max={10} segments={[{ key: "a", value: 4 }]} />);
+    expect(classesOf(segmentsOf("max")[0])).toEqual(
+      expect.arrayContaining(["transition-[flex-grow,width]", "duration-nav", "ease-spring"])
+    );
+  });
+
+  it("draws no segment for a zero count, so nothing is there to flash", () => {
+    render(<GelMeter label="zero" segments={[{ key: "a", value: 3 }, { key: "b", value: 0 }]} />);
+    expect(segmentsOf("zero")).toHaveLength(1);
+  });
+});

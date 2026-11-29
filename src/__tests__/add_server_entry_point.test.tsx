@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
 import App from "../App";
 import type { EngineContext } from "../types/engineContext";
+import { readOnlyLine } from "../utils/switchCopy";
 
 vi.mock("@tauri-apps/plugin-log", () => ({
   warn: vi.fn(),
@@ -36,6 +37,9 @@ let inProject: string[] = [];
 // the last has all four; the add targets are always all four.
 let contextIds: string[] = [];
 let targetsFail = false;
+// Engines whose file git tracks in the repository; answered only when the read names a project.
+let trackedIn: string[] = [];
+const targetReads: unknown[] = [];
 
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
@@ -77,7 +81,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "get_engine_contexts") return contextIds.map((id) => context(id, NAMES[id]));
     if (cmd === "get_mcp_add_targets") {
       if (targetsFail) throw "boom";
-      return IDS.map(target);
+      targetReads.push(args);
+      return IDS.map((id) => ({ ...target(id), repo_file_tracked: Boolean(args?.project) && trackedIn.includes(id) }));
     }
     if (cmd === "get_engine_context") return context(args.engineId, NAMES[args.engineId] ?? args.engineId);
     if (cmd === "search_assets") return { hits: [], total: 0 };
@@ -110,6 +115,8 @@ beforeEach(() => {
   inProject = [];
   contextIds = IDS;
   targetsFail = false;
+  trackedIn = [];
+  targetReads.length = 0;
   eventListeners = {};
   mockPreferences = {
     onboarding_complete: "true",
@@ -175,6 +182,59 @@ describe("the Add server action", () => {
     for (const id of IDS) {
       expect((within(pane).getByRole("radio", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(id !== "codex");
     }
+  });
+
+  it("from a repository, asks for that repository's tracked files and disables the tracked engine with the signed line", async () => {
+    inProject = ["codex", "gemini"];
+    trackedIn = ["codex"];
+    mockPreferences.selected_sidebar_item = "/Users/demo/repo";
+    render(<App />);
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    await act(async () => {
+      await eventListeners["scan://complete"]({
+        payload: { inventory: { agents: [], skills: [], tools: [REPO_TOOL], rules: [], subagents: [], project_scans: [] } },
+      });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    const pane = await waitFor(() => {
+      const el = document.querySelector("aside");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
+    await waitFor(() => expect((within(pane).getByRole("radio", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true));
+    expect(within(pane).getByText(readOnlyLine("repo_file_tracked", { engine: "", server: "" }))).toBeTruthy();
+    expect((within(pane).getByRole("radio", { name: NAMES.gemini }) as HTMLInputElement).disabled).toBe(false);
+    expect(targetReads).toContainEqual({ project: "/Users/demo/repo" });
+  });
+
+  it("a scan that lands while the repository's form is open keeps the answer for that repository", async () => {
+    inProject = ["codex", "gemini"];
+    trackedIn = ["codex"];
+    mockPreferences.selected_sidebar_item = "/Users/demo/repo";
+    render(<App />);
+    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    const scan = () =>
+      act(async () => {
+        await eventListeners["scan://complete"]({
+          payload: { inventory: { agents: [], skills: [], tools: [REPO_TOOL], rules: [], subagents: [], project_scans: [] } },
+        });
+      });
+    await scan();
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    const pane = await waitFor(() => {
+      const el = document.querySelector("aside");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
+    await waitFor(() => expect((within(pane).getByRole("radio", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true));
+    targetReads.length = 0;
+    await scan();
+    // The scan's own read named the repository, so the tracked flag was not overwritten with the machine's answer.
+    expect(targetReads).toEqual([{ project: "/Users/demo/repo" }]);
+    expect((within(pane).getByRole("radio", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true);
   });
 
   it("is on the empty MCP servers state too, so a machine with no servers can add one", async () => {

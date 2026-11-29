@@ -307,7 +307,7 @@ fn sk() -> String {
 #[test]
 fn from_entry_keeps_references() {
     let e = json!({"command":"npx","args":["-y","p@1.0.0"],"env":{"K":"${V}","L":"$W"}});
-    let got = from_entry(&e, Dialect::McpServers).unwrap();
+    let got = from_entry(&e, Dialect::McpServers, "gemini").unwrap();
     assert_eq!(got.name, "");
     assert_eq!(got.env, vec![EnvRef { key: "K".into(), var: "V".into() }, EnvRef { key: "L".into(), var: "W".into() }]);
     assert_eq!(got.launch, Launch::Command { command: "npx".into(), args: vec!["-y".into(), "p@1.0.0".into()] });
@@ -316,7 +316,7 @@ fn from_entry_keeps_references() {
 #[test]
 fn from_entry_reads_codex_references() {
     let e = json!({"url":"https://x.example/mcp","bearer_token_env_var":"B","env_http_headers":{"X-Id":"I"},"env_vars":["T"]});
-    let got = from_entry(&e, Dialect::CodexToml).unwrap();
+    let got = from_entry(&e, Dialect::CodexToml, "codex").unwrap();
     assert_eq!(got.env, vec![EnvRef { key: "T".into(), var: "T".into() }]);
     assert_eq!(
         got.headers,
@@ -332,12 +332,12 @@ fn from_entry_reads_codex_references() {
 fn from_entry_reads_json_headers() {
     let e = json!({"type":"sse","url":"https://x.example/mcp","headers":{
         "authorization":"bearer ${T}","X-Key":"${K}","X-Other":"Bearer ${Z}","X-Lit":"abc"}});
-    let got = from_entry(&e, Dialect::McpServers).unwrap();
+    let got = from_entry(&e, Dialect::McpServers, "claude-code").unwrap();
     assert_eq!(got.launch, Launch::Url { url: "https://x.example/mcp".into(), transport: UrlTransport::Sse });
     assert_eq!(got.headers.len(), 2);
     assert!(got.headers.contains(&HeaderRef { name: "authorization".into(), var: "T".into(), scheme: HeaderScheme::Bearer }));
     assert!(got.headers.contains(&HeaderRef { name: "X-Key".into(), var: "K".into(), scheme: HeaderScheme::Raw }));
-    let lits = literals_of(&e, Dialect::McpServers).unwrap();
+    let lits = literals_of(&e, Dialect::McpServers, "claude-code").unwrap();
     let mut names: Vec<&str> = lits.headers.iter().map(|(n, _)| n.as_str()).collect();
     names.sort();
     assert_eq!(names, vec!["X-Lit", "X-Other"]); // Bearer off Authorization, and a plain literal
@@ -346,68 +346,68 @@ fn from_entry_reads_json_headers() {
 #[test]
 fn a_literal_is_left_out_of_the_new_server() {
     let e = json!({"command":"x","env":{"LOG_LEVEL":"debug"}});
-    let got = from_entry(&e, Dialect::McpServers).unwrap();
+    let got = from_entry(&e, Dialect::McpServers, "claude-code").unwrap();
     assert!(got.env.is_empty());
     assert!(!serde_json::to_string(&got).unwrap().contains("debug"));
-    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().env, vec![("LOG_LEVEL".to_string(), "debug".to_string())]);
+    assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap().env, vec![("LOG_LEVEL".to_string(), "debug".to_string())]);
 }
 
 #[test]
 fn a_codex_env_table_is_literal() {
     let e = json!({"command":"x","env":{"K":"${V}"}});
-    assert!(from_entry(&e, Dialect::CodexToml).unwrap().env.is_empty());
-    assert_eq!(literals_of(&e, Dialect::CodexToml).unwrap().env.len(), 1);
+    assert!(from_entry(&e, Dialect::CodexToml, "codex").unwrap().env.is_empty());
+    assert_eq!(literals_of(&e, Dialect::CodexToml, "codex").unwrap().env.len(), 1);
 }
 
 #[test]
 fn a_secret_looking_argument_is_refused() {
     for args in [json!(["--api-key", sk()]), json!(["--key", ghp()]), json!(["--token", "abcdefgh"])] {
         let e = json!({"command":"x","args":args});
-        assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
-        assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+        assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
+        assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
     }
 }
 
 #[test]
 fn a_secret_in_a_url_is_refused() {
     let e = json!({"url": format!("https://x.example/mcp?api_key={}", sk())});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
     let e = json!({"url": format!("https://x.example/mcp?t={}", ghp())});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
     let e = json!({"url":"https://user:pass@x.example/mcp"});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::UrlHasCredentials);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::UrlHasCredentials);
 }
 
 #[test]
 fn a_literal_the_detector_flags_is_refused() {
     let e = json!({"command":"x","env":{"GITHUB_TOKEN": ghp()}});
-    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
-    assert!(!serde_json::to_string(&from_entry(&e, Dialect::McpServers).unwrap()).unwrap().contains("ghp_"));
+    assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
+    assert!(!serde_json::to_string(&from_entry(&e, Dialect::McpServers, "claude-code").unwrap()).unwrap().contains("ghp_"));
 }
 
 #[test]
 fn other_dialects_and_empty_entries_are_refused() {
     let e = json!({"command":"x"});
-    assert_eq!(from_entry(&e, Dialect::VsCodeServers).unwrap_err(), EntryError::UnsupportedHost);
-    assert_eq!(literals_of(&e, Dialect::ZedContextServers).unwrap_err(), EntryError::UnsupportedHost);
-    assert_eq!(from_entry(&json!({"env":{}}), Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch);
+    assert_eq!(from_entry(&e, Dialect::VsCodeServers, "vscode").unwrap_err(), EntryError::UnsupportedHost);
+    assert_eq!(literals_of(&e, Dialect::ZedContextServers, "zed").unwrap_err(), EntryError::UnsupportedHost);
+    assert_eq!(from_entry(&json!({"env":{}}), Dialect::McpServers, "claude-code").unwrap_err(), EntryError::LaunchMismatch);
 }
 
 #[test]
 fn near_miss_references_are_literals() {
     let e = json!({"command":"x","env":{"A":"token ${V}","B":"${V:-x}"},"headers":{}});
-    assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
-    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().env.len(), 2);
+    assert!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().env.is_empty());
+    assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap().env.len(), 2);
     let e = json!({"url":"https://x.example/mcp","headers":{"X-Custom":"token ${V}"}});
-    assert!(from_entry(&e, Dialect::McpServers).unwrap().headers.is_empty());
-    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap().headers.len(), 1);
+    assert!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().headers.is_empty());
+    assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap().headers.len(), 1);
 }
 
 #[test]
 fn a_codex_http_headers_literal_is_held_back() {
     let e = json!({"url":"https://x.example/mcp","http_headers":{"X-Region":"eu"}});
-    assert!(from_entry(&e, Dialect::CodexToml).unwrap().headers.is_empty());
-    assert_eq!(literals_of(&e, Dialect::CodexToml).unwrap().headers, vec![("X-Region".to_string(), "eu".to_string())]);
+    assert!(from_entry(&e, Dialect::CodexToml, "codex").unwrap().headers.is_empty());
+    assert_eq!(literals_of(&e, Dialect::CodexToml, "codex").unwrap().headers, vec![("X-Region".to_string(), "eu".to_string())]);
 }
 
 #[test]
@@ -422,15 +422,15 @@ fn a_value_hanger_cannot_read_whole_is_refused() {
         json!({"url":"not a url"}),
         json!({"url":"http://["}),
     ] {
-        assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch, "{e}");
+        assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::LaunchMismatch, "{e}");
     }
 }
 
 #[test]
 fn a_number_or_bool_env_value_is_a_literal_as_json_text() {
     let e = json!({"command":"x","env":{"PORT":8080,"DEBUG":true}});
-    assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
-    let mut got = literals_of(&e, Dialect::McpServers).unwrap().env;
+    assert!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().env.is_empty());
+    let mut got = literals_of(&e, Dialect::McpServers, "claude-code").unwrap().env;
     got.sort(); // serde_json's map is key-ordered here, not source-ordered
     assert_eq!(got, vec![("DEBUG".to_string(), "true".to_string()), ("PORT".to_string(), "8080".to_string())]);
 }
@@ -446,10 +446,10 @@ fn a_codex_entry_is_read_as_strictly_as_a_json_one() {
         json!({"url":"https://x.example/mcp","env_http_headers":["a"]}),
         json!({"url":"https://x.example/mcp","env_http_headers":{"X":5}}),
     ] {
-        assert_eq!(from_entry(&e, Dialect::CodexToml).unwrap_err(), EntryError::LaunchMismatch, "{e}");
+        assert_eq!(from_entry(&e, Dialect::CodexToml, "codex").unwrap_err(), EntryError::LaunchMismatch, "{e}");
     }
     let e = json!({"command":"x","headers":"nope"});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::LaunchMismatch);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::LaunchMismatch);
 }
 
 #[test]
@@ -459,15 +459,15 @@ fn a_codex_variable_that_is_not_a_name_is_refused() {
         json!({"url":"https://x.example/mcp","bearer_token_env_var":"a b"}),
         json!({"url":"https://x.example/mcp","env_http_headers":{"X":"a-b"}}),
     ] {
-        assert_eq!(from_entry(&e, Dialect::CodexToml).unwrap_err(), EntryError::VarRefused, "{e}");
+        assert_eq!(from_entry(&e, Dialect::CodexToml, "codex").unwrap_err(), EntryError::VarRefused, "{e}");
     }
 }
 
 #[test]
 fn a_number_under_a_secret_looking_key_is_flagged() {
     let e = json!({"command":"x","env":{"API_KEY":123456789}});
-    assert!(from_entry(&e, Dialect::McpServers).unwrap().env.is_empty());
-    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().env.is_empty());
+    assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
 }
 
 #[test]
@@ -485,18 +485,18 @@ fn runtime() -> String {
 #[test]
 fn a_copy_source_with_a_credential_in_a_query_or_a_header_argument_is_refused() {
     let e = json!({"url": format!("https://x.example/mcp?key={}", runtime())});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
     let e = json!({"url": "https://x.example/mcp?region=eu"});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::UrlHasQuery);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::UrlHasQuery);
     let e = json!({"command":"x","args":["--header", format!("Authorization: Bearer {}", runtime())]});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
 }
 
 #[test]
 fn a_bearer_literal_header_is_not_copied_by_anyone() {
     let e = json!({"url":"https://x.example/mcp","headers":{"Authorization": format!("Bearer {}", runtime())}});
-    assert_eq!(literals_of(&e, Dialect::McpServers).unwrap_err(), EntryError::SecretInEntry);
+    assert_eq!(literals_of(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::SecretInEntry);
     // A reference is not a literal.
     let e = json!({"url":"https://x.example/mcp","headers":{"Authorization":"Bearer ${EXAMPLE_TOKEN}"}});
-    assert_eq!(from_entry(&e, Dialect::McpServers).unwrap().headers.len(), 1);
+    assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap().headers.len(), 1);
 }

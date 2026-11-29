@@ -1182,9 +1182,15 @@ export default function App() {
   // scan, beside the contexts; a read that fails keeps what was there.
   const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
   const [addTargetsFailed, setAddTargetsFailed] = useState(false);
+  // The repository whose form is open, read through a ref: the scan listener
+  // holds the first render's `refreshAddTargets`, which would otherwise ask
+  // for the machine's answer and drop the repository's tracked-file flags.
+  const addRepositoryRef = useRef<string | undefined>(undefined);
+  addRepositoryRef.current = addPane?.repository?.path;
   const refreshAddTargets = async () => {
     try {
-      const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
+      const project = addRepositoryRef.current;
+      const reply = await invoke<AddTarget[]>("get_mcp_add_targets", project ? { project } : undefined);
       if (Array.isArray(reply)) setAddTargets(reply);
       setAddTargetsFailed(!Array.isArray(reply));
     } catch {
@@ -1195,7 +1201,7 @@ export default function App() {
   const addColumnOpen = addPane !== null;
   useEffect(() => {
     if (addColumnOpen) void refreshAddTargets();
-  }, [addColumnOpen]);
+  }, [addColumnOpen, addPane?.repository?.path]);
   const addEngines: AddEngine[] = addTargets.map((t) => ({
     id: t.engine_id,
     name: t.engine_name,
@@ -1207,7 +1213,7 @@ export default function App() {
   // row exists (`can_add_in_project`).
   const addEnginesInRepository: AddEngine[] = addTargets.map((t, i) => ({
     ...addEngines[i],
-    refused: t.can_add_in_project ? undefined : "no_entry_write",
+    refused: !t.can_add_in_project ? "no_entry_write" : t.repo_file_tracked ? "repo_file_tracked" : undefined,
   }));
 
   // App's switch state; the repository view runs its own for "Turn off
@@ -3094,6 +3100,7 @@ export default function App() {
           else if (g.kind === "done" && g.receiptId) void ghSkills.undo(g.receiptId);
         }}
         onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
+        waitingCount={waitingCount}
         waiting={
           <>
             {/* The band lists what the pill counts; stacked over it the pill sat across the pane's own text. */}

@@ -28,7 +28,8 @@
 //!   that was never switched stays byte-identical, and off-then-on gives the
 //!   original bytes back wherever the key was already there. Off-then-on of
 //!   an entry that had no key leaves an explicit `enabled = true` (or
-//!   `disabled = false`) behind.
+//!   `disabled = false`) behind. `ops` closes that gap for a file nothing has
+//!   touched since the off: it puts back the text the off replaced.
 //! - A flag that holds something other than `true` or `false` reads as
 //!   absent, and is never overwritten: `set_enabled` refuses with
 //!   `EditError::Unparseable`.

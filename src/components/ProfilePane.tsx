@@ -14,7 +14,7 @@ import {
 } from "./icons";
 import CategoryFilterCards, { CategoryType, TAB_LABELS } from "./CategoryFilterCards";
 import ListRow, { type ListRowKind } from "./ListRow";
-import { listRowDetail, listRowFigure, type AssetAnnotationView, type AssetItem } from "../utils/listRowCopy";
+import { listRowDetail, listRowFigure, namedBySourceFile, type AssetAnnotationView, type AssetItem } from "../utils/listRowCopy";
 import ViewControl, { ServerGrouping, ServerSort } from "./ViewControl";
 import { Inventory, CategoryCounts } from "../App";
 import { filterProfileAssets } from "../utils/filterPredicate";
@@ -58,7 +58,7 @@ import {
   engineBandFigures,
   MEASURE_ALL_CAPTION,
   runsOnVendorServersOnly,
-  NOT_MEASURED_FIGURE,
+  NO_TOKEN_FIGURE,
   readOnlyLine,
 } from "../utils/switchCopy";
 import { issueSeverity, type ReviewIssue } from "../utils/reviewIssues";
@@ -816,7 +816,7 @@ export default function ProfilePane({
 
   /* The overview card's engine section, on every tab while an engine is
      picked: that engine's budget, "≈ N tokens every session", split by
-     kind. Phase 1 measures MCP only, so the other three say "Not measured";
+     kind. Phase 1 measures MCP only, so the other three say "No token figure";
      nothing is added up here. Each kind row opens its kind's tab and keeps
      the engine. Measure all asks this engine alone, through the command the
      band used (docs/ipc.md entry 18, which does not fail), and hands the
@@ -849,7 +849,7 @@ export default function ProfilePane({
             : {
                 key: kind,
                 label: TAB_LABELS[kind],
-                value: NOT_MEASURED_FIGURE,
+                value: NO_TOKEN_FIGURE,
                 measured: false,
                 pressed: selectedCategory === kind,
                 onSelect: () => setSelectedCategory(kind),
@@ -1122,7 +1122,8 @@ export default function ProfilePane({
     const keys = new Set(registrationKeysOf(item));
     return filterContext.items.find((i) => keys.has(i.key)) ?? null;
   };
-  const sortedTools = allToolRows
+  const sortedTools = namedBySourceFile(
+    allToolRows
     .filter((item) => inEngineFilter(registrationKeysOf(item)))
     .map((item) => {
       const ctxItem = engine ? engineItemFor(item) : null;
@@ -1139,7 +1140,8 @@ export default function ProfilePane({
               })
             : item.agreementLine,
       };
-    });
+    })
+  );
   const tileSwitchFor = (item: AssetItem): ((r: EngineReachInfo) => TileSwitch | null) | undefined => {
     if (!engineContexts || !switcher) return undefined;
     const keys = registrationKeysOf(item);

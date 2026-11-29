@@ -133,7 +133,8 @@ async fn the_child_gets_only_the_envs_passed() {
 }
 
 async fn read_pid(path: &Path) -> i32 {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    // Returns the moment the file is there, so a long limit costs a passing run nothing.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(t) = std::fs::read_to_string(path) {
             if let Ok(pid) = t.trim().parse() {
@@ -168,10 +169,13 @@ async fn dropping_the_run_kills_the_child_and_its_group() {
         ),
     );
     let run = run_streaming(&p, &[], None, &[], tmp.path(), LONG, CancelToken::new(), |_| {});
-    // The future is dropped when the timeout fires, as an app exit would drop it.
-    let _ = tokio::time::timeout(Duration::from_millis(800), run).await;
-    let pid = read_pid(&pid_file).await;
-    let gpid = read_pid(&gpid_file).await;
+    // Drop the run once the script has written both pid files, as an app exit would drop it. A fixed
+    // wait dropped it before a loaded machine had started the script, and the pid files never came.
+    let ready = async { (read_pid(&pid_file).await, read_pid(&gpid_file).await) };
+    let (pid, gpid) = tokio::select! {
+        ended = run => panic!("the run ended before the script was up: {ended:?}"),
+        pids = ready => pids,
+    };
     assert!(gone(pid).await, "the child outlived the dropped run");
     assert!(gone(gpid).await, "the grandchild outlived the dropped run");
 }

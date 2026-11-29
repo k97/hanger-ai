@@ -933,7 +933,13 @@ repository's own files (track W's ruling, 2026-11-28). RepoPane runs its own
 spot as App's, so the two can be up at once with the repository's over App's,
 each Undo taking back only its own receipt: a known limit until App hands the
 pane its switch (Task 9 of `docs/plans/2026-11-28-slice2-per-project-plan.md`;
-pinned by `RepoPaneProjectSwitch.test.tsx`).
+pinned by `RepoPaneProjectSwitch.test.tsx`). A server the repository's own
+file declares, for an engine with a `Project` row
+(`can_add_servers_in_project`) and no read-only reason, also gets a ⋮ menu
+with **Remove**: the confirm line under the row, then `remove_mcp_server` with
+the repository as `project`, and an Undo that sends it too
+(`RepoPaneRemoveServer.test.tsx`). Not yet seen in the running app: the
+menu's fit beside the state button and the confirm line's width under a row.
 
 **The lane and group heads, on Global and on a repository**
 (`utils/listLane.ts` → `laneClass`, `LANE_MIN_WIDTH`, `laneIsWide`;
@@ -1042,8 +1048,10 @@ Surfaces and controls, below) since Task 7 of
 With All engines the card's second section is the store, its total and the
 link-state legend; with an engine picked it is that engine's budget, from
 `switchCopy.ts` → `engineStripHeadline` and `engineBandFigures`, with MCP
-servers measured and the other three kinds "Not measured" in Phase 1, except
-the Skills row's value cell for the engine `get_skill_budgets` answers for
+servers measured and the other three kinds "No token figure" (`NO_TOKEN_FIGURE`,
+with a tooltip: "{engine}'s skills are counted. Their token cost is not
+measured.", T50), except the Skills row's value cell, which reads "Not measured"
+until `get_skill_budgets` answers, and for the engine it answers for
 (`OverviewCard.tsx`, `overviewCopy.ts` → `skillsFigure`): "≈ n", or "at most ≈ n",
 with a `bg-state-warning` dot and a one-line note under the row when over the
 listing cap; its bar stays bare. The
@@ -1730,9 +1738,12 @@ today's behaviour, no `project` sent) and "This repository". With the second,
 row in `ENTRY_WRITES`, whatever the repository holds), so refusal follows each
 engine's Project row (Claude Code has none), and submit sends `project`. A `read_only`
 refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save
-in. Gap against the naming line: the option is not switched off beforehand
-for a tracked file (no per-engine flag exists); only the refusal says so. Not yet seen in the running app: the 384px
-fit, the sheet corner and the refused engines' ink. The Design system page
+in. With a repository, App reads `get_mcp_add_targets` with its path, and an
+engine whose file git tracks there (`repo_file_tracked`) is refused with that
+same line beside it. When every engine Hanger can write in the repository is
+tracked, "This repository" is itself disabled and carries the line as its
+tooltip and `aria-description`. Not yet seen in the running app: the 384px
+fit, the sheet corner, the refused engines' ink and that tooltip. The Design system page
 shows it as the `AddServerPane` specimen.
 
 **A kept server's view** (`Flyout.tsx`, `KeptServerDetail`, local to the
@@ -1960,8 +1971,9 @@ size at normal weight.
 
 - **Engines** · "tokens every session". "All engines" with the store
   total, then every engine in `rankEngines` order (`overviewCopy.ts`):
-  heaviest `on_tokens_measured` first, no-figure engines last, and ties by
-  name. Each row is a 32px button, T3's row: `h-8 px-2.5 gap-2.5
+  heaviest headline figure first (`headlineBudget`: `on_tokens_measured`, or
+  `with_skills.tokens` where the backend added Claude Code's skills
+  estimate), no-figure engines last, and ties by name. Each row is a 32px button, T3's row: `h-8 px-2.5 gap-2.5
   rounded-control text-base-app` on `grid-cols-[14px_minmax(0,1fr)_auto]`:
   the `BrandIcon` at 14 in a cell drawn even when the mark is not (any-agent
   has none; without the cell the name fell into the 14px column as "A.."),
@@ -1976,15 +1988,21 @@ size at normal weight.
   given. The head is the engine's name, with `engineBandFigures`' caption
   ("11 of 17 servers measured", or the vendor-servers line). Under it,
   `engineStripHeadline`'s figure in `text-lg-app font-medium tabular`, then
-  "tokens every session", or "Not measured" in its place. Then Measure all
+  "tokens every session", or "Not measured" in its place. That figure is
+  `headlineBudget`: the MCP servers plus Claude Code's skills estimate where
+  the backend sent `with_skills`, and then the pair carries a `title`
+  ("Includes an estimate of what your skills add to each session.", with a
+  sentence on the upper bound when `at_most`), as does the engine's row. The
+  MCP servers row below keeps the MCP figure alone. Then Measure all
   (`miniBtnClass`, its caption as its `title` and `aria-describedby`, drawn
   only with `onMeasure`). Then one button per kind, T3's 24px meter row:
   `h-6 px-2.5 gap-2 rounded-control text-small` on
   `grid-cols-[88px_minmax(48px,1fr)_88px]`, `aria-pressed` for its open
   tab, its bar a line-tone `GelMeter` (`aria-hidden`, since the row reads
   its value). Phase 1 measures MCP alone, so that kind's bar fills its
-  track and ends in the tick, and the other three are bare, reading "Not
-  measured".
+  track and ends in the tick, and the other three are bare, reading "No token
+  figure" ("Not measured" for MCP servers with servers on and none measured,
+  and for Skills before the budgets load).
 - **The applies line** (Task 10 of
   `docs/plans/2026-11-28-slice6-spike-applies-plan.md`, item 4 of
   `docs/plans/2026-11-28-card-layout-round.md`): one line directly under the
@@ -2090,7 +2108,8 @@ toggles `overview_hidden`; otherwise on means the popover is open, and the
 button carries `aria-haspopup="dialog"` and `aria-expanded`. The popover is
 `ui/popover`'s `PopoverContent`, anchored to the button (`side="bottom"
 align="end"`, 6px under it), `bg-transparent` around the card's own frost,
-`rounded-plane shadow-overlay`. Base UI portals it, names it a dialog
+`rounded-plane shadow-overlay`, capped at `max-h-(--available-height)` with
+`overflow-y-auto` so a tall card scrolls instead of running off the window (T31). Base UI portals it, names it a dialog
 (`aria-label="Overview"`), and closes it on Esc or on the click that ends a
 press outside. A press on the button itself is cancelled as an outside
 press, so the button's own click toggles it. It renders only while open:

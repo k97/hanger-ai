@@ -23,10 +23,19 @@ use tauri_app_lib::search::index_inventory;
 
 const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
 
-/// The built binary, hard-linked into a temp folder that goes when this
-/// value drops. Another session's capture script finds its dev app with
+/// The built binary, copied into a temp folder that goes when this value
+/// drops. Another session's capture script finds its dev app with
 /// `pgrep -f target/debug/tauri-app`, so these servers must not run from
 /// that path.
+///
+/// A copy, never a hard link. macOS's syspolicyd scans every new executable
+/// shortly after it starts and SIGKILLs the process ("Terminating process
+/// due to Malware rejection", "Unable (errno: 2) to read file") when it
+/// cannot read the file by path. A hard link gives one inode a name per
+/// test, and a finished test removes its name while a sibling's server is
+/// still being scanned, so servers died before answering, about 1 run in 30
+/// under load. Each copy is its own inode with one name, which outlives its
+/// server.
 struct Bin {
     _dir: tempfile::TempDir,
     path: PathBuf,
@@ -35,10 +44,7 @@ struct Bin {
 fn bin() -> Bin {
     let dir = tempfile::Builder::new().prefix("hanger-mcp-protocol-").tempdir().unwrap();
     let path = dir.path().join("hanger-mcp-under-test");
-    // A copy only where the temp dir is on another volume.
-    if fs::hard_link(BUILT, &path).is_err() {
-        fs::copy(BUILT, &path).unwrap();
-    }
+    fs::copy(BUILT, &path).unwrap();
     Bin { _dir: dir, path }
 }
 
@@ -86,7 +92,7 @@ impl Session {
             .env("HANGER_TEST_HOME", home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(fs::File::create(bin.path.with_file_name("stderr")).unwrap())
             .spawn()
             .unwrap();
         let stdin = child.stdin.take();
@@ -113,7 +119,11 @@ impl Session {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let line = self.lines.recv_timeout(left).unwrap_or_else(|_| panic!("no reply to {id}; saw {:?}", self.seen));
+            let line = self.lines.recv_timeout(left).unwrap_or_else(|_| {
+                let status = self.child.try_wait();
+                let stderr = fs::read_to_string(self._bin.path.with_file_name("stderr")).unwrap_or_default();
+                panic!("no reply to {id}; saw {:?}; child {status:?}; stderr {stderr:?}", self.seen)
+            });
             self.seen.push(line.clone());
             let message: Value = serde_json::from_str(&line).unwrap_or_else(|_| panic!("not JSON on stdout: {line}"));
             if message["id"] == id {
@@ -249,13 +259,15 @@ fn the_server_exits_when_stdin_closes() {
     let (_dir, home) = scanned_home();
     let mut s = Session::initialized(&home);
     drop(s.stdin.take());
-    let deadline = Instant::now() + Duration::from_secs(2);
+    // Exit is the signal; the bound only says how long a loaded machine may take to schedule the
+    // server, as long as `reply` allows it to answer. Two seconds failed under a load average of 300.
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(status) = s.child.try_wait().unwrap() {
             assert!(status.success(), "{status}");
             return;
         }
-        assert!(Instant::now() < deadline, "still running 2 s after stdin closed");
+        assert!(Instant::now() < deadline, "still running 10 s after stdin closed");
         std::thread::sleep(Duration::from_millis(20));
     }
 }

@@ -759,3 +759,66 @@ async fn an_add_receipt_names_the_new_marketplace_when_the_list_shows_it() {
     let got = add_marketplace(&c, &home(tmp.path()), &cmds(tmp.path()), "o/r").await.unwrap();
     assert_eq!(receipt(tmp.path(), &got.receipt_id).what, "claude-code · marketplace-add · o/r");
 }
+
+/// T44. A fake `claude` that keeps the plugin's state in a file. Its `disable`
+/// logs, drops `started`, and holds until `release` exists before it flips the
+/// state, so a second writer can arrive while the first is mid-write.
+fn holding_disable(dir: &Path) -> Cli {
+    std::fs::write(dir.join("market-out.json"), "[]").unwrap();
+    std::fs::copy(fixture("disable.json"), dir.join("out-disable")).unwrap();
+    let d = dir.display();
+    let body = format!(
+        "#!/bin/sh\necho \"$*\" >> \"{d}/args.log\"\n\
+         row() {{ echo \"[{{\\\"id\\\":\\\"{ID}\\\",\\\"version\\\":\\\"1.0.1\\\",\\\"scope\\\":\\\"user\\\",\\\"enabled\\\":$1}}]\"; }}\n\
+         case \"$2\" in\n\
+         list) if [ -f \"{d}/disabled\" ]; then row false; else row true; fi;;\n\
+         marketplace) cat \"{d}/market-out.json\";;\n\
+         disable) touch \"{d}/started\"; n=0; while [ ! -f \"{d}/release\" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; touch \"{d}/disabled\"; cat \"{d}/out-disable\";;\n\
+         esac\n"
+    );
+    let program = dir.join("claude");
+    std::fs::write(&program, body).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Cli { program: Some(program), path_env: "/usr/bin:/bin".into() }
+}
+
+/// Two writers ask for the same disable. The second arrives while the first
+/// is mid-write, so its already-off check must wait for the write lock and
+/// then see the first's result: no second `disable`, no receipt for a change
+/// Hanger did not make.
+#[tokio::test]
+async fn a_second_writer_checks_the_plugin_only_after_the_first_has_written() {
+    let _env = env_lock();
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("CLAUDE")) {
+        std::env::remove_var(name);
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let c = holding_disable(dir);
+    let waits_for = |file: &'static str| async move {
+        for _ in 0..200 {
+            if dir.join(file).exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{file} never appeared");
+    };
+    let (first, second, _) = tokio::join!(
+        change(&c, dir, PluginVerb::Disable, ID),
+        async {
+            waits_for("started").await;
+            change(&c, dir, PluginVerb::Disable, ID).await
+        },
+        async {
+            waits_for("started").await;
+            // Long enough for a second writer that does not wait to have read the list.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            std::fs::write(dir.join("release"), "").unwrap();
+        }
+    );
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!(writes(dir), [format!("plugin disable {ID} --scope user --json")], "one disable ran");
+    assert!(first.changed && first.receipt_id.is_some());
+    assert!(!second.changed && second.receipt_id.is_none(), "the second found the plugin already off");
+}

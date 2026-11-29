@@ -21,7 +21,7 @@ same tree.
 **F2 — The gate has a silent wrong-directory mode.** Run from `src-tauri/`,
 vitest resolves no config, matches zero test files, and exits 1 having tested
 nothing. Guarded 2026-08-14 by `src-tauri/vitest.config.ts`, which throws a
-loud startup error naming the fix. AGENTS.md already pinned the invocation;
+loud startup error naming the fix. `CLAUDE.md` → Verification already pinned the invocation;
 the pin alone did not prevent the mistake in practice.
 
 **F3 — `mcp_discovery_tests.rs:3-4` cites gitignored paths.** The tracked test
@@ -49,7 +49,7 @@ caps at 240px — the agreement is emergent, not specified. `.claude/DESIGN.md`
 records the absence; do not point the comment at it, delete or rewrite the
 comment into a real decision.
 
-**F6 — The DisclosureBanner rule has no detector.** AGENTS.md mandates
+**F6 — The DisclosureBanner rule has no detector.** `.claude/rules/known-debt.md` mandates
 DisclosureBanner for non-blocking diagnostics; nothing enforces it.
 `no-blocking-dialogs.test.ts` bans only `confirm`/`alert`/`prompt` (`:24`).
 Evidence: `rg -ln "DisclosureBanner"` across test files returns its own unit
@@ -278,7 +278,7 @@ selected.
 
 Three consequences to accept first: the rail badge inflates (scan warnings
 alone move 91 upward — arguably more honest, but the number changes
-meaning); `AGENTS.md:88` currently *mandates* DisclosureBanner for
+meaning); `.claude/rules/known-debt.md` (the DisclosureBanner rule) currently *mandates* DisclosureBanner for
 non-blocking diagnostics, so this is a governance amendment (see F6, which
 notes the rule has no detector); and DisclosureBanner's accordion becomes
 dead weight, reducing it to a one-line notice with an action across
@@ -290,7 +290,7 @@ someone to Needs Review to find nothing is worse than the accordion.
 
 Suggested order if taken up: grow the review model to hold non-asset faults
 (load-bearing, independently testable) → navigate-to-issue helper → flip
-banners one pane at a time → amend AGENTS.md and DESIGN.md → simplify
+banners one pane at a time → amend `.claude/rules/known-debt.md` and DESIGN.md → simplify
 DisclosureBanner last. Sequencing note: `NeedsReviewPane.tsx` was claimed
 by a concurrent session on 2026-08-15.
 

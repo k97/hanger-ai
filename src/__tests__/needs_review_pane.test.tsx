@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import NeedsReviewPane from "../components/NeedsReviewPane";
 import ReviewInspector from "../components/ReviewInspector";
 import { deriveReviewIssues } from "../utils/reviewIssues";
@@ -152,6 +152,30 @@ describe("Needs review — repo-level and cross-repo in one list", () => {
     const body = screen.getByTestId("scan-pending");
     expect(body.querySelector('path[d="M6 12c0-1.7.7-3.2 1.8-4.2"]')).toBeTruthy();
     expect(body.querySelector("g.aim-loop")).toBeTruthy();
+  });
+
+  it("draws no total in the summary or the foot before the first scan completes", () => {
+    // The list body already waited for scannedAt; the two figures around it
+    // printed "0 things need a decision" and "0 issues across 0 locations".
+    renderPane({ issues: [], counts: clean, scanning: true, scannedAt: null });
+    expect(screen.queryByTestId("review-total")).toBeNull();
+    expect(screen.queryByText(/need a decision from you/)).toBeNull();
+    expect(screen.queryByText(/issues across/)).toBeNull();
+    // The summary keeps its line so the pane does not jump when the figure lands.
+    expect(screen.getByLabelText("Review summary").querySelector("[data-testid=review-pending]")).toBeTruthy();
+    // The chips keep their labels and draw no figure: "All 0" is the same claim.
+    const chips = screen.getByRole("group", { name: "Filter issues" });
+    for (const label of ["All", "Repo-level", "Cross-repo"]) {
+      expect(within(chips).getByText(label)).toBeTruthy();
+    }
+    expect(chips.textContent).toBe("AllRepo-levelCross-repo");
+  });
+
+  it("draws the zero once a scan has looked", () => {
+    renderPane({ issues: [], counts: clean, scannedAt: new Date() });
+    expect(screen.getByTestId("review-total").textContent).toBe("0");
+    expect(screen.getByText("things need a decision from you")).toBeTruthy();
+    expect(screen.getByText("0 issues across 0 locations")).toBeTruthy();
   });
 
   it("with no scan running and none finished, says so rather than 'clean'", () => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import { XMarkIcon } from "./icons";
 
@@ -66,19 +66,30 @@ export function SwitchNoticePill({
  * to say, so a screen reader hears each new line. The band lets clicks
  * through to the pane; only the pills take them. `waiting` stacks above
  * the notice: the waiting variant (`ProposalPill`), and under it the approval
- * band when Review found no inspector for it.
+ * band when Review found no inspector for it. A proposal arriving (the
+ * waiting count rising) puts the notice away, so the two never stack; a
+ * notice that lands while a pill is up stays under it.
  */
 export default function SwitchNotice({
   notice,
   onUndo,
   onDismiss,
   waiting,
+  waitingCount = 0,
 }: {
   notice: SwitchNoticeState | null;
   onUndo: () => void;
   onDismiss: () => void;
   waiting?: ReactNode;
+  waitingCount?: number;
 }) {
+  const seenCount = useRef(waitingCount);
+  const shown = useRef({ notice, onDismiss });
+  shown.current = { notice, onDismiss };
+  useEffect(() => {
+    if (waitingCount > seenCount.current && shown.current.notice) shown.current.onDismiss();
+    seenCount.current = waitingCount;
+  }, [waitingCount]);
   return (
     <div
       role="status"

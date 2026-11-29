@@ -135,6 +135,20 @@ pub struct SkillBudget {
     pub at_most: bool,
 }
 
+fn no_estimate() -> SkillBudget {
+    SkillBudget { engine_id: "claude-code".into(), skills_counted: 0, estimated_tokens: None, over_cap: false, at_most: false }
+}
+
+/// `claude_budget` on a store path: it opens the connection itself, so a
+/// caller can run the whole read on a blocking thread. A store that cannot be
+/// opened gives no estimate, and the headline stays MCP-only.
+pub fn claude_budget_at(db_path: &std::path::Path, settings_path: &std::path::Path) -> SkillBudget {
+    match rusqlite::Connection::open(db_path) {
+        Ok(conn) => claude_budget(&conn, settings_path),
+        Err(_) => no_estimate(),
+    }
+}
+
 /// Claude Code's skill-listing budget from user settings and the store.
 ///
 /// The skills are the `asset_annotations_on` rows (which read only
@@ -147,13 +161,7 @@ pub struct SkillBudget {
 /// parse gives no figure (`estimated_tokens: None`, `at_most: false`).
 // shortcut: user settings only; project, local and managed settings also set skillOverrides; upgrade when the card gains a per-project view.
 pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Path) -> SkillBudget {
-    let mut budget = SkillBudget {
-        engine_id: "claude-code".into(),
-        skills_counted: 0,
-        estimated_tokens: None,
-        over_cap: false,
-        at_most: false,
-    };
+    let mut budget = no_estimate();
     let (settings, model) = match std::fs::read_to_string(settings_path) {
         Ok(text) => {
             let Ok(s) = parse_listing_settings(&text) else { return budget };
@@ -216,4 +224,20 @@ pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Pat
     };
     budget.estimated_tokens = Some(counted / 4);
     budget
+}
+
+/// Adds Claude Code's skills estimate to its context's headline figure. The
+/// sum is made here so the webview adds nothing (`invariants.md`). A budget
+/// with no estimate, or another engine's, leaves the context alone;
+/// `on_tokens_measured` is never changed, since the MCP servers row reads it.
+pub fn fold_skills(ctx: &mut crate::mcp::switch::context::EngineContext, budget: &SkillBudget) {
+    if ctx.engine_id != budget.engine_id {
+        return;
+    }
+    if let Some(skills) = budget.estimated_tokens {
+        ctx.with_skills = Some(crate::mcp::switch::context::WithSkills {
+            tokens: ctx.on_tokens_measured + skills,
+            at_most: budget.at_most,
+        });
+    }
 }
