@@ -475,6 +475,29 @@ async fn a_key_in_the_login_shell_runs_when_the_keychain_has_none() {
 }
 
 #[tokio::test]
+async fn a_mock_run_never_asks_the_login_shell_for_a_key() {
+    // The shell holds a real-looking key. In a mock run it is never asked, so the key cannot go to the mock's origin.
+    let mut b = bench(Opts { saved_key: None, shell_key: Some(KEY), ..Opts::default() }).await;
+    b.cfg.providers.shell_keys = false;
+    assert_eq!(go(&b, &Runs::default(), "q").await.err().as_deref(), Some("no_key"));
+    assert_eq!(b.mock.count(), 0, "a request went out with a key from the shell");
+    assert_eq!(readiness(&b.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
+    assert!(!b.log.join("shell").exists(), "the login shell ran in a mock run");
+
+    // With a saved key the run goes through, and the shell still never runs.
+    let mut b = bench(Opts { shell_key: Some("sk-ant-from-the-shell"), ..Opts::default() }).await;
+    b.cfg.providers.shell_keys = false;
+    let (_, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!((record.key_source, record.outcome), (KeySource::Keychain, Some(Outcome::Answered)));
+    assert!(!b.log.join("shell").exists(), "the login shell ran in a mock run");
+
+    // Control: with the shell on, the same fake shell does run, so the absence above is the flag's doing.
+    let b = bench(Opts { saved_key: None, shell_key: Some(KEY), ..Opts::default() }).await;
+    assert!(go(&b, &Runs::default(), "q").await.is_ok());
+    assert!(b.log.join("shell").exists(), "the control's shell never ran");
+}
+
+#[tokio::test]
 async fn a_question_over_2000_characters_is_refused() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();

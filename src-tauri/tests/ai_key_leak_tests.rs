@@ -425,6 +425,24 @@ fn the_dev_bridge_listens_on_localhost_only_and_only_in_debug() {
     }
 }
 
+/// The body of the item that starts with `head`, up to its closing brace at column 0.
+fn item_body<'a>(src: &'a str, head: &str) -> &'a str {
+    let at = src.find(head).unwrap_or_else(|| panic!("{head} not found in lib.rs"));
+    let rest = &src[at..];
+    &rest[..rest.find("\n}\n").expect("no end")]
+}
+
+#[test]
+fn the_mock_override_is_loopback_only_and_a_mock_run_never_asks_the_shell() {
+    let lib = strip_comments(include_str!("../src/lib.rs"));
+    let mock = item_body(&lib, "#[cfg(debug_assertions)]\nfn mock_provider()");
+    assert!(mock.contains("loopback_origin("), "mock_provider takes any origin:\n{mock}");
+    let providers = item_body(&lib, "fn providers()");
+    assert!(providers.contains("shell_keys = false"), "a mock run still asks the login shell:\n{providers}");
+    // Every command that reads a key goes through the Providers, never the store and the shell directly.
+    assert!(!lib.contains("agent::key::resolve_key") && !lib.contains("agent::key::key_status"), "a command bypasses Providers");
+}
+
 // ---- a key through a whole run ---------------------------------------------------------
 
 /// How the mock answers one request. The mock answers only when the request's

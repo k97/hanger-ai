@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 
 use super::answer::validate_in;
 use super::event::{AgentEvent, Outcome};
-use super::key::{key_source_in_shell, key_status, resolve_key, KeySource};
+use super::key::{key_source_in_shell, key_status, resolve_key, store_key, store_status, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
 use super::mcp_client::McpChild;
 use super::models::{choose_provider, resolve_model, PROVIDER_PREF};
@@ -133,18 +133,32 @@ pub struct Providers {
     openai: String,
     gemini: String,
     pub store: Arc<dyn KeyStore>,
+    /// Whether the person's login shell is asked for a key. A mock run turns it
+    /// off: its origins are not the providers', and a key from the shell must
+    /// never go to one.
+    pub shell_keys: bool,
 }
 
 impl Providers {
     /// Each provider's own origin.
     pub fn new(store: Arc<dyn KeyStore>) -> Self {
         let origin = |p| wire(p).origin().to_string();
-        Providers { anthropic: origin(Provider::Anthropic), openai: origin(Provider::OpenAi), gemini: origin(Provider::Gemini), store }
+        Providers { anthropic: origin(Provider::Anthropic), openai: origin(Provider::OpenAi), gemini: origin(Provider::Gemini), store, shell_keys: true }
     }
 
     /// All three at one origin, for a mock.
     pub fn all_at(url: &str, store: Arc<dyn KeyStore>) -> Self {
-        Providers { anthropic: url.into(), openai: url.into(), gemini: url.into(), store }
+        Providers { anthropic: url.into(), openai: url.into(), gemini: url.into(), store, shell_keys: true }
+    }
+
+    /// `key::key_status`, or the store alone when the shell is off.
+    pub async fn key_status(&self, shell: &Path, timeout: Duration) -> Vec<(Provider, KeySource)> {
+        if self.shell_keys { key_status(&*self.store, shell, timeout).await } else { store_status(&*self.store) }
+    }
+
+    /// `key::resolve_key`, or the store alone when the shell is off.
+    pub async fn key(&self, shell: &Path, provider: Provider, timeout: Duration) -> Option<(SecretKey, KeySource)> {
+        if self.shell_keys { resolve_key(&*self.store, shell, provider, timeout).await } else { store_key(&*self.store, provider) }
     }
 
     pub fn base(&self, provider: Provider) -> &str {
@@ -334,7 +348,7 @@ pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> Result<AgentReadiness, S
     let (version, subscription, key) = tokio::join!(
         version_of(&bin, &cfg.path_env),
         subscription_of(&engine, &bin, &cfg.path_env),
-        key_source_in_shell(&cfg.shell, COMMAND_TIMEOUT)
+        async { if cfg.providers.shell_keys { key_source_in_shell(&cfg.shell, COMMAND_TIMEOUT).await } else { KeySource::None } }
     );
     out.version = Some(version);
     out.subscription = Some(subscription);
@@ -411,11 +425,10 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
     // Before the key shell: a subject that cannot run must not start one.
     let scope = scope_for(&subject, &cfg.places)?;
     let line = subject_line(&subject);
-    let store = &*cfg.providers.store;
-    let status = key_status(store, &cfg.shell, COMMAND_TIMEOUT).await;
+    let status = cfg.providers.key_status(&cfg.shell, COMMAND_TIMEOUT).await;
     let stored = prefs.get_preference(PROVIDER_PREF).map_err(unreadable)?;
     let provider = choose_provider(stored.as_deref(), &status).ok_or("no_key")?;
-    let (key, key_source) = resolve_key(store, &cfg.shell, provider, COMMAND_TIMEOUT).await.ok_or("no_key")?;
+    let (key, key_source) = cfg.providers.key(&cfg.shell, provider, COMMAND_TIMEOUT).await.ok_or("no_key")?;
     let base_url = cfg.providers.base(provider).to_string();
     let model = resolve_model(&prefs, provider, &base_url, &key).await?;
 

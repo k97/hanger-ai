@@ -212,6 +212,23 @@ pub fn http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error>
     reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build()
 }
 
+/// The mock provider's origin, if `raw` is one: `http` on `127.0.0.1` or `localhost`
+/// with a port, and no path, query or credentials. Anything else is `None`, so a
+/// debug override can never point a key at a host that is not this machine.
+pub fn loopback_origin(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    let host = url.host_str().filter(|h| matches!(*h, "127.0.0.1" | "localhost"))?;
+    let bare = url.scheme() == "http"
+        && matches!(url.path(), "" | "/")
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    // `port()` is `None` for a default port, which is refused: the override names its port.
+    let port = url.port().filter(|_| bare)?;
+    Some(format!("http://{host}:{port}"))
+}
+
 // ---- helpers the three share -------------------------------------------------
 
 /// `base_url` plus `path`, if `base_url` is https or a loopback http origin.

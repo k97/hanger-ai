@@ -579,6 +579,37 @@ fn a_key_goes_to_https_or_to_loopback_and_nowhere_else() {
 }
 
 #[test]
+fn the_mock_override_takes_a_loopback_http_origin_with_a_port_and_nothing_else() {
+    use tauri_app_lib::agent::wire::loopback_origin;
+    for (given, kept) in [
+        ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
+        ("http://127.0.0.1:8080/", "http://127.0.0.1:8080"),
+        ("http://localhost:9", "http://localhost:9"),
+    ] {
+        assert_eq!(loopback_origin(given).as_deref(), Some(kept), "{given}");
+    }
+    // A real provider's origin, another host, a lookalike, no port, a path, credentials: all ignored.
+    for bad in [
+        "https://api.anthropic.com",
+        "https://127.0.0.1:8080",
+        "https://evil.example",
+        "http://evil.example:80",
+        "http://127.0.0.1.evil.example:80",
+        "http://127.0.0.1",
+        "http://[::1]:8080",
+        "http://0.0.0.0:8080",
+        "http://127.0.0.1:8080/v1",
+        "http://127.0.0.1:8080?x=1",
+        "http://u:p@127.0.0.1:8080",
+        "ftp://127.0.0.1:8080",
+        "127.0.0.1:8080",
+        "",
+    ] {
+        assert_eq!(loopback_origin(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
 fn a_key_that_cannot_be_a_header_is_an_authentication_failure_that_does_not_name_it() {
     for p in Provider::ALL {
         let r = wire(p).request("https://example.com", &key("bad\nkey"), "m", "", &[], &[]);

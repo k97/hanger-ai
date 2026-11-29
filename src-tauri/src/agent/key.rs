@@ -105,19 +105,26 @@ pub async fn resolve_key(
     provider: Provider,
     timeout: Duration,
 ) -> Option<(SecretKey, KeySource)> {
-    if let Ok(Some(key)) = store.get(provider) {
-        return Some((key, KeySource::Keychain));
+    if let Some(found) = store_key(store, provider) {
+        return Some(found);
     }
     key_from_shell(shell, provider, timeout).await.map(|v| (SecretKey::new(v), KeySource::Shell))
+}
+
+/// `provider`'s key in the store alone; an error counts as none.
+pub fn store_key(store: &dyn KeyStore, provider: Provider) -> Option<(SecretKey, KeySource)> {
+    store.get(provider).ok().flatten().map(|key| (key, KeySource::Keychain))
+}
+
+/// Which providers the store holds a key for, in `Provider::ALL` order; no shell is asked.
+pub fn store_status(store: &dyn KeyStore) -> Vec<(Provider, KeySource)> {
+    Provider::ALL.iter().map(|&p| (p, if store_key(store, p).is_some() { KeySource::Keychain } else { KeySource::None })).collect()
 }
 
 /// Where each provider's key comes from, in `Provider::ALL` order: the Keychain
 /// per provider, then one shell for those it lacks (none if it lacks none).
 pub async fn key_status(store: &dyn KeyStore, shell: &Path, timeout: Duration) -> Vec<(Provider, KeySource)> {
-    let mut status: Vec<(Provider, KeySource)> = Provider::ALL
-        .iter()
-        .map(|&p| (p, if matches!(store.get(p), Ok(Some(_))) { KeySource::Keychain } else { KeySource::None }))
-        .collect();
+    let mut status = store_status(store);
     if status.iter().any(|&(_, s)| s == KeySource::None) {
         let in_shell = key_states_in_shell(shell, timeout).await;
         for (p, source) in status.iter_mut().filter(|(_, s)| *s == KeySource::None) {
