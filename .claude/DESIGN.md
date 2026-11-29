@@ -1213,6 +1213,24 @@ while the screen is selected. Its section labels are sentence case, as `EditorSe
 always were, because a new file cannot join `type-roles.test.ts`'s ALLOW list. Pinned by
 `settings_route.test.tsx`; it has a specimen on the Design system page.
 
+**Settings' screen system** (`docs/plans/2026-11-30-settings-ia.md`, "The screen system";
+four flat components in `src/components/`, so the design-system coverage guard reaches
+them, each with a specimen). `SettingsSection` is a level-3 heading in `sectionHeadClass`
+over a column of groups. `SettingsGroup` is an optional title in `groupLabelClass` above a
+flat card (`border-line`, `rounded-inner`, no fill) whose children are separated by
+`Separator`, with an optional footer in `captionClass` under it; a titled card is a `group`
+named by its title, an untitled one carries no role. `SettingsRow` is a label (body, `text-ink-1`;
+a real `<label>` only when `htmlFor` is given) and an optional description in `captionClass`
+on the left, the control in a `shrink-0` slot on the right, wrapping under the label when
+narrow, and a `below` slot at full width. `SettingsNav` draws the section list as Base UI
+tabs through `ui/tabs.tsx` inside a `Tabs` root its caller owns (vertical, controlled by
+value): `TabsList` takes `variant="list"` (a bare column, no pill track; `default` is
+unchanged), `activateOnFocus` and the name "Settings sections", and each `TabsTrigger` is a
+14px icon and a label on the sidebar's own row (`h-8`, `rounded-pill`, `bg-sidebar-sel
+text-sidebar-sel-ink font-medium` when `data-active`, `text-sidebar-ink` otherwise). `ui/tabs.tsx`
+also gains `TabsContent`, the panel. Pinned by the `Settings*.test.tsx` files beside them;
+`SettingsClassContract.test.tsx` pins class strings only, since happy-dom measures no layout.
+
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
 is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
 directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
