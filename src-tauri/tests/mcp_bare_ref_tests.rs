@@ -268,6 +268,56 @@ async fn a_literal_bare_name_under_a_plain_key_is_carried_as_a_literal_not_a_ref
     assert!(text.lines().any(|l| l == r#"env = { REGION = "$REGION" }"#), "{text}");
 }
 
+// A `${NAME:-default}` is a reference with a default the engine would use, so the default is a literal
+// that can carry a secret. An empty default and a plain `${NAME}` stay references.
+const DEFAULT_ENV: &str = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "${API_KEY:-hunter2hunter2}"}}}}"#;
+const DEFAULT_HEADER: &str = r#"{"mcpServers": {"s": {"type": "http", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer ${API_TOKEN:-hunter2hunter2}"}}}}"#;
+
+#[test]
+fn a_non_empty_default_under_a_secret_looking_key_is_a_finding_on_the_scan() {
+    let m = machine(&[(".mcp.json", DEFAULT_ENV)]);
+    assert_eq!(keys(&m.findings("claude-code", "s")), vec!["API_KEY"]);
+    let m = machine(&[(".mcp.json", DEFAULT_HEADER)]);
+    assert_eq!(keys(&m.findings("claude-code", "s")), vec!["Authorization"]);
+}
+
+#[test]
+fn an_empty_default_a_plain_reference_and_a_benign_default_are_not_findings() {
+    for value in ["${API_KEY:-}", "${API_KEY}"] {
+        let body = format!(r#"{{"mcpServers": {{"s": {{"command": "x", "env": {{"API_KEY": "{value}"}}}}}}}}"#);
+        let m = machine(&[(".mcp.json", &body)]);
+        assert!(m.findings("claude-code", "s").is_empty(), "{value}");
+    }
+    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"REGION": "${REGION:-us-east-1}"}}}}"#;
+    let m = machine(&[(".mcp.json", body)]);
+    assert!(m.findings("claude-code", "s").is_empty());
+}
+
+#[tokio::test]
+async fn a_non_empty_default_under_a_secret_looking_key_is_refused_on_the_copy() {
+    for body in [DEFAULT_ENV, DEFAULT_HEADER] {
+        let m = machine(&[(".mcp.json", body)]);
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
+        let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+        assert_eq!(text, "model = \"x\"\n");
+        assert!(!text.contains("hunter2hunter2"));
+    }
+}
+
+#[tokio::test]
+async fn an_empty_default_is_copied_and_a_benign_default_is_carried_whole() {
+    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "${API_KEY:-}"}}}}"#;
+    let m = machine(&[(".mcp.json", body)]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    assert_eq!(env_vars_of(&m.home().join(".codex/config.toml")), "");
+    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"REGION": "${REGION:-us-east-1}"}}}}"#;
+    let m = machine(&[(".mcp.json", body)]);
+    copy_to_codex(&m, ".mcp.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert!(text.lines().any(|l| l == r#"env = { REGION = "${REGION:-us-east-1}" }"#), "{text}");
+}
+
 #[test]
 fn only_gemini_expands_a_bare_name() {
     use tauri_app_lib::mcp::registry::expands_bare_ref;
