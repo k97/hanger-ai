@@ -1037,7 +1037,7 @@ Added 2026-11-30 by the open-items controller (worktree `v092-open`, branch `fea
 | Entry | Where | String | Replaced | Cost if wrong |
 |---|---|---|---|---|
 | T50 | Overview card, Skills, Rules and Subagents rows of an engine with no token figure | `No token figure` | `Not measured` | 15 characters in the 88px value cell (about 81px at 12px): may clip. "Not measured" stays where servers are on and none measured, and before the skills figure arrives. |
-| T50 | The same cell's tooltip | `{Engine}'s {kind} are counted. Their token cost is not measured.` | none | Says "counted" of an engine that reaches none of that kind; the tab beside it carries the real count. |
+| T50 | The same cell's tooltip | `Hanger doesn't measure the token cost of {Engine}'s {kind}.` | none | Plain and true for every engine and kind pair, including ones the engine has none of; it says nothing about counts. |
 | T35 | Headline and engine-row tooltip, where the figure includes skills | `Includes an estimate of what your skills add to each session.` | none | The visible figure carries no mark of its own beyond the existing "≈". |
 | T35 | The same tooltip when the skills part is an upper bound | `Includes an estimate of what your skills add to each session. Hanger does not know your model, so that part is an upper bound.` | none | "At most" appears only in the tooltip on the headline; the Skills row still reads `at most ≈ …`. |
 | T25 | Accessible name of the nested-repositories path list in a repository | `Nested repository paths` | none | A screen reader announces a plain label. |
