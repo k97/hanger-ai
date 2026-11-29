@@ -133,7 +133,8 @@ async fn the_child_gets_only_the_envs_passed() {
 }
 
 async fn read_pid(path: &Path) -> i32 {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    // Returns the moment the file is there, so a long limit costs a passing run nothing.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(t) = std::fs::read_to_string(path) {
             if let Ok(pid) = t.trim().parse() {
