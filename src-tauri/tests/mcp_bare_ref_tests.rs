@@ -305,7 +305,6 @@ async fn a_non_empty_default_under_a_secret_looking_key_is_refused_on_the_copy()
         assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
         let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
         assert_eq!(text, "model = \"x\"\n");
-        assert!(!text.contains("hunter2hunter2"));
     }
 }
 
@@ -549,4 +548,48 @@ async fn an_env_form_that_is_not_one_reference_is_a_literal_the_secret_rules_jud
     copy_to_codex(&m, ".mcp.json").await.unwrap();
     let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
     assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv = { REGION = \"${env:}\" }\n");
+}
+
+// The scan reads `bearer\s+`, so a tab after Bearer is as much a reference as a space. The copy reads the same
+// separator, and a literal after a tab is still a secret on both.
+
+#[tokio::test]
+async fn a_tab_after_bearer_is_a_reference_on_the_scan_and_on_the_copy() {
+    for value in ["Bearer\\t${API_TOKEN}", "bearer \\t ${API_TOKEN}", "Bearer\\t${env:API_TOKEN}"] {
+        let m = machine(&[(".mcp.json", &header_body("Authorization", value))]);
+        assert!(m.findings("claude-code", "s").is_empty(), "{value}");
+        copy_to_codex(&m, ".mcp.json").await.unwrap();
+        let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+        assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n", "{value}");
+    }
+    // Gemini's bare name after a tab.
+    let m = machine(&[(".gemini/settings.json", &header_body("Authorization", "Bearer\\t$API_TOKEN"))]);
+    assert!(m.findings("gemini", "s").is_empty());
+    copy_to_codex(&m, ".gemini/settings.json").await.unwrap();
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nbearer_token_env_var = \"API_TOKEN\"\nurl = \"https://x.example/mcp\"\n");
+}
+
+#[tokio::test]
+async fn a_literal_after_a_tab_is_refused_and_is_not_a_reference_to_a_variable_named_for_it() {
+    for value in ["Bearer\\thunter2hunter2", "Bearer\\t${A}${B:-hunter2hunter2}", "Bearer\\t${env:A}${env:B}"] {
+        let m = machine(&[(".mcp.json", &header_body("Authorization", value))]);
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec!["Authorization"], "{value}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{value}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{value}");
+    }
+}
+
+#[tokio::test]
+async fn two_env_references_in_one_value_are_one_literal_not_a_reference() {
+    // Under a secret-looking key, on an env value and on a header value.
+    for body in [env_body("API_KEY", "${env:A}${env:B}"), header_body("X-Api-Key", "${env:A}${env:B}")] {
+        let m = machine(&[(".mcp.json", &body)]);
+        let key = if body.contains("headers") { "X-Api-Key" } else { "API_KEY" };
+        assert_eq!(keys(&m.findings("claude-code", "s")), vec![key], "{body}");
+        let got = copy_to_codex(&m, ".mcp.json").await;
+        assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry), "{body}");
+        assert_eq!(fs::read_to_string(m.home().join(".codex/config.toml")).unwrap(), NOTHING_WRITTEN, "{body}");
+    }
 }

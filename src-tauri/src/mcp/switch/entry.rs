@@ -225,6 +225,13 @@ fn has_input_reference(v: &str) -> bool {
     v.contains("${input:")
 }
 
+/// The token after a leading `Bearer` and the whitespace that follows it, as the scan reads it
+/// (`findings::BEARER` takes `bearer\s+`), so a tab separates as a space does.
+fn bearer_rest(v: &str) -> Option<&str> {
+    let (word, rest) = (v.get(..6)?, &v[6..]);
+    (word.eq_ignore_ascii_case("bearer") && rest.starts_with(char::is_whitespace)).then(|| rest.trim())
+}
+
 /// A table's values as text. A number or bool is carried as its JSON text;
 /// null, an array or an object is not a value Hanger can copy, and a table
 /// that is present but not an object is refused rather than ignored. A value
@@ -346,13 +353,10 @@ fn split(entry: &Value, dialect: Dialect, host_id: &str) -> Result<(NewServer, L
             }
         }
         for (n, v) in pairs(entry.get("headers"))? {
-            let bearer = n.eq_ignore_ascii_case("authorization")
-                && v.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("bearer "))
-                && reference(v[7..].trim(), bare_ok).is_some();
-            let parsed = if bearer {
-                reference(v[7..].trim(), bare_ok).map(|r| (r, HeaderScheme::Bearer))
-            } else {
-                reference(&v, bare_ok).map(|r| (r, HeaderScheme::Raw))
+            let bearer = n.eq_ignore_ascii_case("authorization").then(|| bearer_rest(&v)).flatten();
+            let parsed = match bearer.and_then(|t| reference(t, bare_ok)) {
+                Some(r) => Some((r, HeaderScheme::Bearer)),
+                None => reference(&v, bare_ok).map(|r| (r, HeaderScheme::Raw)),
             };
             match parsed {
                 Some((var, scheme)) => headers.push(HeaderRef { name: n, var: var.into(), scheme }),
