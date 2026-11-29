@@ -1450,6 +1450,19 @@ pub fn add_targets_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<Ad
         .collect()
 }
 
+/// The list for a repository path that did not resolve (not linked, store
+/// failure). An engine that could write there stays offered, so the form still
+/// answers; none reads as tracked, because Hanger did not ask git. The write
+/// refuses with its own reason (`not_found`).
+pub fn add_targets_unresolved(detected: &HashSet<String>) -> Vec<AddTarget> {
+    add_targets_unresolved_with(ENTRY_WRITES, detected)
+}
+
+#[doc(hidden)]
+pub fn add_targets_unresolved_with(rows: &[EntryRow], detected: &HashSet<String>) -> Vec<AddTarget> {
+    add_targets_with(rows, detected)
+}
+
 /// `add_targets` for one repository: each engine with a `Project` row also
 /// says whether an add there would be refused for a tracked file.
 pub async fn add_targets_in(detected: &HashSet<String>, project: &KnownProject) -> Vec<AddTarget> {

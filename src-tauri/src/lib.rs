@@ -826,20 +826,17 @@ async fn get_engine_contexts(
 /// `get_engine_contexts` lists only engines with a server, so a fresh machine
 /// could not add its first. With `project` (a linked repository), each target
 /// also says whether git tracks that engine's file there
-/// (`add_targets_in`); a path that is no linked repository fails closed, so
-/// every engine that could write there reads as tracked and the list still
-/// answers. Reads folders and runs `git ls-files`, writes nothing.
+/// (`add_targets_in`); a path that is no linked repository leaves every engine
+/// that could write there offered and none read as tracked
+/// (`add_targets_unresolved`): the write refuses with its own reason. Reads
+/// folders and runs `git ls-files`, writes nothing.
 #[tauri::command]
 async fn get_mcp_add_targets(app: AppHandle, project: Option<String>) -> Vec<mcp::switch::ops::AddTarget> {
     let detected: std::collections::HashSet<String> = scanner::get_global_agents().into_iter().map(|a| a.id).collect();
     match known_project(&app, project) {
         Ok(Some(known)) => mcp::switch::ops::add_targets_in(&detected, &known).await,
         Ok(None) => mcp::switch::ops::add_targets(&detected),
-        Err(_) => {
-            let mut targets = mcp::switch::ops::add_targets(&detected);
-            targets.iter_mut().for_each(|t| t.repo_file_tracked = t.can_add_in_project);
-            targets
-        }
+        Err(_) => mcp::switch::ops::add_targets_unresolved(&detected),
     }
 }
 

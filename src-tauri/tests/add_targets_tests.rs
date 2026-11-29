@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 
 use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
-use tauri_app_lib::mcp::switch::ops::{add_targets, add_targets_in_with, add_targets_with};
+use tauri_app_lib::mcp::switch::ops::{add_targets, add_targets_in_with, add_targets_unresolved_with, add_targets_with};
 
 fn detected(ids: &[&str]) -> HashSet<String> {
     ids.iter().map(|s| s.to_string()).collect()
@@ -101,4 +101,16 @@ async fn an_engine_whose_repository_file_git_tracks_is_flagged() {
 #[test]
 fn the_machine_read_flags_nothing() {
     assert!(add_targets(&detected(&["codex", "gemini"])).iter().all(|t| !t.repo_file_tracked));
+}
+
+/// A repository path that did not resolve is not "git tracks this file": the
+/// capability flags stay as the rows give them and no engine reads as tracked.
+#[test]
+fn an_unresolved_repository_flags_no_engine_as_tracked() {
+    let row = |host_id, tier| EntryRow { host_id, tier, file: Some("x"), env_refs: false, header_refs: false, urls: false, confirmed: "" };
+    let rows = [row("codex", ScopeTier::Global), row("gemini", ScopeTier::Project), row("gemini", ScopeTier::Global)];
+    let t = add_targets_unresolved_with(&rows, &detected(&["claude-code", "codex", "gemini"]));
+    let flags: Vec<(&str, bool, bool, bool)> =
+        t.iter().map(|t| (t.engine_id.as_str(), t.can_add, t.can_add_in_project, t.repo_file_tracked)).collect();
+    assert_eq!(flags, [("claude-code", false, false, false), ("codex", true, false, false), ("gemini", true, true, false)]);
 }
