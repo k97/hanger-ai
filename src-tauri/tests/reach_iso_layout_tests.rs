@@ -23,6 +23,8 @@ fn the_key_join_maps_each_row_to_its_own_annotation_in_a_symlinked_layout() {
     unix_fs::symlink(a.join("skills"), c.join("skills")).unwrap();
     unix_fs::symlink(a.join("agents"), c.join("agents")).unwrap();
     unix_fs::symlink(a.join("CLAUDE.md"), c.join("CLAUDE.md")).unwrap();
+    // An engine whose directory links nothing into the store: the Reach card's "Not linked" row.
+    fs::create_dir_all(h.join(".codex")).unwrap();
 
     std::env::set_var("HANGER_TEST_HOME", &h);
     let project = tempfile::tempdir().unwrap();
@@ -55,4 +57,20 @@ fn the_key_join_maps_each_row_to_its_own_annotation_in_a_symlinked_layout() {
         assert_eq!((n.as_str(), cat.as_str()), (want_name, want_cat), "{want_cat} row {raw} resolved to another asset's key {key}");
         assert!(anns.iter().any(|a| a.asset_path == key), "{want_cat}: {key} is not an annotation key");
     }
+
+    // Each row's via_root is the symlink that carries it: the skills root for a skill, the agents root for a
+    // subagent, never the CLAUDE.md link that merely also resolves into the same store.
+    let claude_reach = |category: &str, key: &str| {
+        let ann = anns.iter().find(|a| a.asset_path == key).unwrap_or_else(|| panic!("{category}: no annotation for {key}"));
+        ann.reach.iter().find(|r| r.engine_key == "claude_code").unwrap_or_else(|| panic!("{category}: no claude_code reach")).clone()
+    };
+    let skill_reach = claude_reach("skill", &asset_key_for(&conn, &skill.path).unwrap());
+    assert_eq!(skill_reach.via_root.as_deref(), Some(c.join("skills").to_str().unwrap()), "skill via_root");
+    let agent_reach = claude_reach("subagent", &asset_key_for(&conn, &agent.path).unwrap());
+    assert_eq!(agent_reach.via_root.as_deref(), Some(c.join("agents").to_str().unwrap()), "subagent via_root");
+
+    // The card's "Not linked" line is the other engines: Codex has a directory and no link into the store.
+    let skill_ann = anns.iter().find(|a| a.asset_path == asset_key_for(&conn, &skill.path).unwrap()).unwrap();
+    let codex = skill_ann.reach.iter().find(|r| r.engine_key == "codex").expect("codex has a reach verdict");
+    assert!(!codex.reached && codex.reason.as_deref() == Some("root_not_linked"), "codex: {codex:?}");
 }

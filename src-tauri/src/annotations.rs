@@ -225,8 +225,9 @@ pub fn asset_annotations_on(conn: &Connection) -> Result<Vec<AssetAnnotation>, S
     // ---- Engine reachability, from the filesystem at read time — the same
     // walk the link map does: each engine root's top-level symlinks that
     // resolve under a store root. An engine may link several stores, so
-    // every pair is kept. (engine id → [(link path, store root id)])
-    let mut engine_links: BTreeMap<i64, Vec<(String, i64)>> = BTreeMap::new();
+    // every pair is kept, with where the link resolves so a row can be matched to the
+    // link that actually carries it. (engine id → [(link path, store root id, resolved)])
+    let mut engine_links: BTreeMap<i64, Vec<(String, i64, String)>> = BTreeMap::new();
     for engine_root in roots
         .iter()
         .filter(|r| r.kind == "engine_global" && r.engine_id.is_some())
@@ -253,7 +254,7 @@ pub fn asset_annotations_on(conn: &Connection) -> Result<Vec<AssetAnnotation>, S
                     engine_links
                         .entry(engine_root.engine_id.unwrap())
                         .or_default()
-                        .push((entry.to_string_lossy().to_string(), store_root.id));
+                        .push((entry.to_string_lossy().to_string(), store_root.id, resolved.clone()));
                     break;
                 }
             }
@@ -585,7 +586,7 @@ fn beyond_note(links: &[LinkRow], dir_places: &[String]) -> Option<BeyondNote> {
 fn engine_reach(
     asset: &AssetRow,
     engines: &[EngineRow],
-    engine_links: &BTreeMap<i64, Vec<(String, i64)>>,
+    engine_links: &BTreeMap<i64, Vec<(String, i64, String)>>,
     root_by_id: &BTreeMap<i64, &RootRow>,
     shared_store: &str,
 ) -> Vec<EngineReach> {
@@ -636,14 +637,18 @@ fn engine_reach(
             }
 
             // A store asset: reached when one of the engine's root symlinks
-            // resolves into the store that carries it.
+            // resolves to a path the asset lives under. Sharing the store is not
+            // enough: ~/.claude/CLAUDE.md resolves into the same ~/.agents as
+            // ~/.claude/skills, and named as a skill's route it is wrong.
             let into_this_store = engine_links.get(&engine.id).and_then(|pairs| {
                 pairs
                     .iter()
-                    .find(|(_, store_root_id)| Some(*store_root_id) == asset_root.map(|r| r.id))
+                    .find(|(_, store_root_id, resolved)| {
+                        Some(*store_root_id) == asset_root.map(|r| r.id) && path_under(&asset.abs_path, resolved)
+                    })
             });
             match into_this_store {
-                Some((link_path, _)) => EngineReach {
+                Some((link_path, _, _)) => EngineReach {
                     engine_id: engine.id,
                     engine_key: engine.key.clone(),
                     engine_name: engine.name.clone(),
