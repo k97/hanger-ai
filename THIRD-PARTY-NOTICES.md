@@ -39,11 +39,12 @@ SOFTWARE.
 
 ## Vercel AI Elements
 
-The Agent screen's question box, tool lines and proposal confirmation are
-trimmed copies of three components from
+The Agent screen's question box, tool lines, proposal confirmation,
+conversation and messages are trimmed copies of five components from
 [AI Elements](https://github.com/vercel/ai-elements) by Vercel, Inc.
 (`packages/elements/src/prompt-input.tsx`, `tool.tsx` and `confirmation.tsx`,
-commit `ca8be600bfd01b3131f9bf6134b51602a71f4374`), copied on 2026-11-29 into
+copied on 2026-11-29; `conversation.tsx` and `message.tsx`, copied on
+2026-11-30; all at commit `ca8be600bfd01b3131f9bf6134b51602a71f4374`) into
 `src/components/ui/`. Each file's header names its origin and lists what was
 changed or removed. No AI Elements package is installed. The repository has no
 NOTICE file.

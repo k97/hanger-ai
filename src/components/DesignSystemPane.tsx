@@ -60,6 +60,8 @@ import ProposalBand from "./ProposalBand";
 import { AgentPanelView } from "./AgentPanel";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
+import { Conversation, ConversationContent, ConversationEmptyState } from "./ui/conversation";
+import { Message, MessageContent } from "./ui/message";
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from "./ui/confirmation";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
@@ -1735,6 +1737,34 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   <ConfirmationAction className={miniBtnClass}>Sample decline</ConfirmationAction>
                 </ConfirmationActions>
               </Confirmation>
+            </div>
+          </Specimen>
+
+          <Specimen name="Conversation" file="ui/conversation.tsx" note="the Agent screen's scroll region, trimmed from Vercel AI Elements (Apache-2.0): a log that stays pinned to its foot while the reader is there and lets go once they scroll up, with an empty state beneath. No scroll button, no export. Sample lines and words">
+            <div className="flex max-w-[384px] flex-col gap-3">
+              <div className="flex h-32 rounded-control border border-line">
+                <Conversation aria-label="Sample conversation">
+                  <ConversationContent>
+                    {["Sample line one", "Sample line two", "Sample line three", "Sample line four", "Sample line five", "Sample line six"].map((t) => (
+                      <p key={t} className={captionClass}>{t}</p>
+                    ))}
+                  </ConversationContent>
+                </Conversation>
+              </div>
+              <div className="flex h-24 rounded-control border border-line">
+                <ConversationEmptyState title="Sample empty title" description="Sample empty description" />
+              </div>
+            </div>
+          </Specimen>
+
+          <Specimen name="Message" file="ui/message.tsx" note="one side of the exchange on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): the person's message in a plate set to the right, the answer plain and to the left. Text only, never parsed. Sample words">
+            <div className="flex max-w-[384px] flex-col gap-3">
+              <Message from="user">
+                <MessageContent>Sample question</MessageContent>
+              </Message>
+              <Message from="assistant">
+                <MessageContent>Sample answer in plain text</MessageContent>
+              </Message>
             </div>
           </Specimen>
         </Section>

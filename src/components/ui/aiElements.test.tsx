@@ -3,6 +3,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./prompt-input";
 import { Tool, ToolHeader } from "./tool";
+import { Conversation, ConversationContent, ConversationEmptyState } from "./conversation";
+import { Message, MessageContent } from "./message";
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from "./confirmation";
 
 afterEach(cleanup);
@@ -87,5 +89,94 @@ describe("confirmation (trimmed from Vercel AI Elements)", () => {
   it("draws nothing without an approval", () => {
     const { container } = card(undefined);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("conversation (trimmed from Vercel AI Elements)", () => {
+  // happy-dom lays nothing out, so the geometry the effect reads is stated.
+  const geometry = (el: HTMLElement, scrollHeight: number, clientHeight: number) => {
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+  };
+
+  it("is a log that holds its children", () => {
+    render(
+      <Conversation aria-label="Sample">
+        <ConversationContent>
+          <p>one line</p>
+        </ConversationContent>
+      </Conversation>,
+    );
+    expect(screen.getByRole("log", { name: "Sample" }).textContent).toBe("one line");
+  });
+
+  it("follows new content until the reader scrolls up, and again once they return", () => {
+    const view = (n: number) => (
+      <Conversation>
+        <ConversationContent>{n} lines</ConversationContent>
+      </Conversation>
+    );
+    const { rerender } = render(view(1));
+    const log = screen.getByRole("log");
+    geometry(log, 500, 100);
+    rerender(view(2));
+    expect(log.scrollTop).toBe(500);
+
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    geometry(log, 900, 100);
+    rerender(view(3));
+    expect(log.scrollTop).toBe(0);
+
+    log.scrollTop = 800;
+    fireEvent.scroll(log);
+    geometry(log, 1200, 100);
+    rerender(view(4));
+    expect(log.scrollTop).toBe(1200);
+  });
+
+  it("still calls the host's onScroll", () => {
+    const onScroll = vi.fn();
+    render(<Conversation onScroll={onScroll} />);
+    fireEvent.scroll(screen.getByRole("log"));
+    expect(onScroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("the empty state shows the host's words, and an icon only when given one", () => {
+    const { rerender } = render(<ConversationEmptyState title="Sample title" description="Sample description" />);
+    expect(screen.getByText("Sample title")).toBeTruthy();
+    expect(screen.getByText("Sample description")).toBeTruthy();
+    expect(screen.queryByTestId("mark")).toBeNull();
+    rerender(<ConversationEmptyState title="Sample title" icon={<i data-testid="mark" />} />);
+    expect(screen.getByTestId("mark")).toBeTruthy();
+    expect(screen.queryByText("Sample description")).toBeNull();
+  });
+});
+
+describe("message (trimmed from Vercel AI Elements)", () => {
+  it("sets the person's message apart from the answer, and renders model text as text", () => {
+    const hostile = '<img src=x onerror=boom> **bold**';
+    const { container } = render(
+      <>
+        <Message from="user">
+          <MessageContent>Sample question</MessageContent>
+        </Message>
+        <Message from="assistant">
+          <MessageContent>{hostile}</MessageContent>
+        </Message>
+      </>,
+    );
+    const rows = container.querySelectorAll(":scope > div");
+    expect(rows[0].className).toContain("is-user");
+    expect(rows[0].className).toContain("ml-auto");
+    expect(rows[1].className).toContain("is-assistant");
+    expect(rows[1].className).not.toContain("ml-auto");
+    expect(container.querySelector("img")).toBeNull();
+    expect(rows[1].textContent).toBe(hostile);
+  });
+
+  it("does not pass `from` to the DOM", () => {
+    const { container } = render(<Message from="user" />);
+    expect(container.firstElementChild?.hasAttribute("from")).toBe(false);
   });
 });
