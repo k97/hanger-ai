@@ -476,7 +476,9 @@ async fn run_files_are_0600_in_0700_folders() {
 #[test]
 fn the_agent_code_never_reaches_telemetry() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files: Vec<PathBuf> = fs::read_dir(root.join("agent")).unwrap().flatten().map(|e| e.path()).collect();
+    // Every file under src/agent/, subdirectories included (agent/wire/ is one).
+    let mut files: Vec<PathBuf> =
+        walkdir::WalkDir::new(root.join("agent")).into_iter().map(Result::unwrap).filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
     files.push(root.join("mcp_server/agent.rs"));
     let names: Vec<String> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into()).collect();
     for expected in ["run.rs", "claude.rs", "key.rs", "agent.rs"] {

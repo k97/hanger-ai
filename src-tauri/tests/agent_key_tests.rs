@@ -153,8 +153,9 @@ async fn settings_are_never_read_for_a_key() {
 fn the_agent_module_never_names_a_settings_key_source() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent");
     let mut seen = 0;
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+    // Every file under src/agent/, subdirectories included (agent/wire/ is one).
+    for entry in walkdir::WalkDir::new(&dir).into_iter().map(Result::unwrap).filter(|e| e.file_type().is_file()) {
+        let text = std::fs::read_to_string(entry.path()).unwrap();
         seen += 1;
         for token in ["apiKeyHelper", "settings.json"] {
             assert!(!text.contains(token), "src/agent mentions {token}");
