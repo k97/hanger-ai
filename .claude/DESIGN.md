@@ -2057,7 +2057,8 @@ toggles `overview_hidden`; otherwise on means the popover is open, and the
 button carries `aria-haspopup="dialog"` and `aria-expanded`. The popover is
 `ui/popover`'s `PopoverContent`, anchored to the button (`side="bottom"
 align="end"`, 6px under it), `bg-transparent` around the card's own frost,
-`rounded-plane shadow-overlay`. Base UI portals it, names it a dialog
+`rounded-plane shadow-overlay`, capped at `max-h-(--available-height)` with
+`overflow-y-auto` so a tall card scrolls instead of running off the window (T31). Base UI portals it, names it a dialog
 (`aria-label="Overview"`), and closes it on Esc or on the click that ends a
 press outside. A press on the button itself is cancelled as an outside
 press, so the button's own click toggles it. It renders only while open:
