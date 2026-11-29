@@ -1050,3 +1050,73 @@ Reused as signed, no new wording: T37 shows the signed `repo_file_tracked` line 
 
 - **O1. A Gemini value is a variable reference only when it is `$NAME` in upper case** (T42). The identifier rule cannot tell a lowercase secret such as `$ecret123` from a variable name, so it is judged as a possible secret. Cost if wrong: a lowercase variable name on Gemini draws a finding and is refused on copy.
 - **O2. Gemini CLI is detected only when `settings.json` or `projects.json` sits in `~/.gemini`** (T24). Antigravity's `agy` creates `config/` there and neither file. Cost if wrong: skills put in `~/.gemini/skills` by hand, with Gemini never run, are not scanned.
+
+## 0.9.2 Agent providers and AI keys: strings
+
+Added 2026-11-30 by the Agent-providers controller (worktree `v092-agent`, branch `feat/agent-providers`), by explicit path. Decided under Karthik's standing order of 2026-11-28 and his order of 2026-11-30 (revamp the Agent, keys in Settings, OpenAI and Gemini beside Claude, no questions). Every line got a `/humanizer` pass: it cut "Enable"-style prefixes, an "ever" claim the code cannot back, and two lines that restated the control beside them. Nothing here was shown on screen to Karthik. Strings that were signed earlier and still apply are listed under "Kept". Where a string names the provider it takes the provider's name as a parameter.
+
+Plan: `docs/plans/2026-11-30-agent-providers-plan.md`. The AI keys section replaces the placeholder `AI provider keys can't be added in this build.` (S6 above).
+
+### Settings, the AI keys section
+
+| Where | String | Notes |
+|---|---|---|
+| Section title | `AI keys` | Unchanged (S2); the section id stays `ai-keys`. |
+| Section lead | `The Agent uses these keys. Hanger keeps them in your Keychain, never shows one again, and sends each only to its own provider.` | True of the code: no command returns a key, and a key goes in one request header to that provider's origin. |
+| Row label | `Anthropic`, `OpenAI`, `Gemini` | The company is the account the key belongs to. See A2. |
+| State, key in Keychain | `Saved in your Keychain.` | |
+| State, key found in the login shell | `Found in your shell profile. A key saved here takes priority.` | True: the Keychain wins (decision 2 of the rulings). |
+| State, no key | `No key saved.` | |
+| Key field, accessible name | `{Provider} API key` | The field is write-only; it has no visible label because the row label above it names it. |
+| Key field, placeholder | `Paste a key` | |
+| Buttons | `Save`, `Remove` | Remove shows only for a key in the Keychain. |
+| While saving | `Saving…` | |
+| After a save or a remove | `Saved.`, `Removed.` | One short line under the row, replaced by the next action. |
+| Model row label | `Model` | |
+| Model row line | `The Agent runs this model from {Provider}.` | |
+| While the list loads | `Loading models…` | |
+| Save refused, empty | `Paste a key first.` | `empty_key` |
+| Save refused, long | `That's too long to be a key.` | `key_too_long` |
+| Keychain unreachable | `Hanger couldn't reach the Keychain.` | `keychain_unavailable`, which also covers a denied Keychain prompt. |
+| Any other save failure | `Hanger couldn't save that key.` | |
+| Remove failed | `Hanger couldn't remove that key.` | |
+| Key status unreadable | `Hanger couldn't check your keys.` | |
+| Model list failed | `Hanger couldn't load {Provider}'s models.` | |
+| Model list empty | `{Provider} listed no models Hanger can use.` | |
+| Model save failed | `Hanger couldn't save that model.` | |
+
+### The Agent screen
+
+| Where | String | Replaces |
+|---|---|---|
+| No key in any provider | `Add an AI key in Settings to use the Agent.` and the button `Open Settings` | `The agent needs an ANTHROPIC_API_KEY, and Hanger can't see one in your login shell. Add this line to your shell profile:`, the export line, its note, `Copy` and `Copied` |
+| Provider picker label | `Run with` (kept) and the options `Anthropic`, `OpenAI`, `Gemini` | the engine picker and `Pick an engine to run the agent.` |
+| Ready line | `Using {model} from {Provider}.` | `Ready. The agent runs through Claude Code with your API key.` |
+| Empty conversation, title and line | `Ask a question` and `The Agent answers from what Hanger has scanned on this Mac.` | none |
+| Message labels | `You` and `Agent` | none |
+| Answered | `Answered. {n} turns, {t} tokens.` or `Answered. {n} turns.` or `Answered.` | `Answered. {n} turns, about ${cost}.` |
+| Token limit | `Stopped at the 200,000-token limit before it finished.` | `Stopped at the $0.50 budget before it finished.` |
+| Run failed: key refused | `{Provider} didn't accept the key. Check it in Settings.` | none |
+| Run failed: rate limited | `{Provider} is limiting requests. Try again in a minute.` | none |
+| Run failed: provider error | `{Provider} returned an error.` | none |
+| Run failed: unreachable | `Hanger couldn't reach {Provider}.` | none |
+| Run failed: refusal | `{Provider} declined to answer that.` | none |
+| Run failed: no answer | `{Provider} ended without an answer.` | none |
+| Run failed: no model | `Hanger couldn't find a model to use. Pick one in Settings.` | none |
+| Run failed: tool Hanger didn't offer | `Stopped because {Provider} tried a tool Hanger didn't offer.` | `Stopped because {engine} tried a tool Hanger didn't offer.` |
+| Run failed: bad answer | unchanged: `The answer didn't match the format Hanger accepts, so it isn't shown.` | |
+| Start refused, no key | `Add an AI key in Settings to use the Agent.` | the readiness line carried it |
+| Start refused, no model | the "no model" line above | none |
+
+Kept as signed: `Agent`, `About`, `Ask`, `Cancel`, `Question`, the question placeholder, `Working`, the turn-cap line, `Cancelled. Anything it filed stays waiting until you decide on it or it expires.`, the 10-minute line, `Didn't finish.`, the busy, empty and too-long lines, the start-error lines for a missing scan, an unknown engine, an unreadable store and unwritable run files, `Hanger couldn't check whether the agent can run.`, `Check again`, `Hanger couldn't save that choice.`, `Checking whether the agent can run.`, `Hanger couldn't read its settings.`, `Not available now`.
+
+Retired with the claude path: the not-installed, needs-update, version-unknown, subscription and subscription-unknown lines, the export line and its note, `Copy`, `Copied`, `Pick an engine to run the agent.`, the budget line and `Hanger couldn't read what {engine} sent back.`
+
+### Rulings
+
+- **A1. Settings holds every key field.** The Agent screen shows a line and a button to Settings when no provider has a key. Cost if wrong: one extra click for a person who wants to paste a key from the Agent screen.
+- **A2. The provider names are the companies' names.** A person who thinks "Claude key" finds the key under Anthropic, and the model dropdown shows ids that begin `claude-`. Cost if wrong: a row label of `Anthropic (Claude)`.
+- **A3. The lead sentence names three things Hanger does with a key** (keeps it in the Keychain, never shows it, sends it only to its provider). Each is true of the code and pinned by `ai_key_leak_tests.rs`. Cost if wrong: if a later change breaks one, the sentence is false until the test fails first.
+- **A4. A token limit replaces the dollar limit.** Hanger knows no prices across three providers, so the line cannot quote a cost. Cost if wrong: one constant and one line.
+- **A5. The state line for a shell key says a saved key takes priority.** It is what the Keychain-first rule does, and it answers the question a person has on seeing two sources. Cost if wrong: one sentence.
+- **A6. Failure lines name the provider and say what is true**, not what the model did. A refusal and an empty reply are different lines because only one of them is the provider saying no.
