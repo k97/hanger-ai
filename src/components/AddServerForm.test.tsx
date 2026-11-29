@@ -46,6 +46,17 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("AddServerForm", () => {
+  it("says the engines could not be read only when that is why the list is empty", () => {
+    const line = "Hanger couldn't read the engines.";
+    const none = { engines: [] as AddEngine[] };
+    const view = render(<AddServerForm {...none} enginesUnreadable onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(line)).not.toBeNull();
+    view.rerender(<AddServerForm {...none} onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(line)).toBeNull();
+    view.rerender(<AddServerForm engines={ENGINES} enginesUnreadable onAdded={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
   it("preselects an engine when the targets arrive after the form is open", () => {
     const view = render(<AddServerForm engines={[]} onAdded={vi.fn()} onCancel={vi.fn()} />);
     view.rerender(<AddServerForm engines={ENGINES} onAdded={vi.fn()} onCancel={vi.fn()} />);

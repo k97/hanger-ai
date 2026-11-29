@@ -1666,7 +1666,9 @@ engine Hanger detects, with or without a server, read when the column opens
 and once per scan; the contexts hold only engines that have a server); an
 engine whose target says `can_add: false`
 has its choice disabled and its `no_entry_write` line beside it in
-`captionClass`, secondary ink, no danger colour. Opened from the MCP servers
+`captionClass`, secondary ink, no danger colour. When the read fails and the list is empty, the fieldset says
+"Hanger couldn't read the engines." in `captionClass` (App's `addTargetsFailed`,
+the form's `enginesUnreadable`); a stale non-empty list stays, with no line. Opened from the MCP servers
 head's or empty state's Add server button, or from a row's Copy to…, which
 reads the entry into the same form (button "Copy", a preview line naming the
 engine chosen) and drops the search. Picking a row or another screen closes it.

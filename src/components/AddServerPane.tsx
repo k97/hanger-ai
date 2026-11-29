@@ -26,9 +26,11 @@ export interface AddServerPaneProps {
   onCancel: () => void;
   api?: AddServerApi;
   registryApi?: RegistryApi;
+  /** `get_mcp_add_targets` failed: the form says so over an empty "Add to" list. */
+  enginesUnreadable?: boolean;
 }
 
-export default function AddServerPane({ engines, repository, copyFrom, onAdded, onCancel, api, registryApi }: AddServerPaneProps) {
+export default function AddServerPane({ engines, repository, copyFrom, onAdded, onCancel, api, registryApi, enginesUnreadable }: AddServerPaneProps) {
   // A Registry entry fills the form; a new fill remounts it so its fields start from the entry.
   const [filled, setFilled] = useState<{ server: NewServer; nonce: number } | null>(null);
   const [copied, setCopied] = useState<EntryFill | null>(null);
@@ -60,6 +62,7 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
           <AddServerForm
             key={copyFrom.key}
             engines={engines}
+            enginesUnreadable={enginesUnreadable}
             initial={copied.server}
             copyFrom={copyFrom.key}
             submitLabel="Copy"
@@ -86,6 +89,7 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
       <AddServerForm
         key={filled?.nonce ?? 0}
         engines={engines}
+        enginesUnreadable={enginesUnreadable}
         repository={repository}
         initial={filled?.server}
         onAdded={onAdded}

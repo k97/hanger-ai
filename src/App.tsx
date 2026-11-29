@@ -1171,12 +1171,15 @@ export default function App() {
   // machine could not add its first. Read when the column opens and once per
   // scan, beside the contexts; a read that fails keeps what was there.
   const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
+  const [addTargetsFailed, setAddTargetsFailed] = useState(false);
   const refreshAddTargets = async () => {
     try {
       const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
       if (Array.isArray(reply)) setAddTargets(reply);
+      setAddTargetsFailed(!Array.isArray(reply));
     } catch {
       // The targets stay as they were.
+      setAddTargetsFailed(true);
     }
   };
   const addColumnOpen = addPane !== null;
@@ -2838,6 +2841,7 @@ export default function App() {
               <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 <AddServerPane
                   engines={addEngines}
+                  enginesUnreadable={addTargetsFailed}
                   repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
                   copyFrom={addPane.copyFrom}
                   onAdded={(reply, engine, server, project) => {

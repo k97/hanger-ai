@@ -60,6 +60,8 @@ export interface AddServerFormProps {
   submitLabel?: string;
   /** Drawn above the fields, from the engine chosen so far. */
   preview?: (engine: AddEngine | undefined) => ReactNode;
+  /** The add targets could not be read: an empty list is then Hanger's failure, not a finding. */
+  enginesUnreadable?: boolean;
 }
 
 type HeaderRow = { name: string; var: string; bearer: boolean };
@@ -123,6 +125,7 @@ export default function AddServerForm({
   api = liveApi,
   submitLabel = "Add",
   preview,
+  enginesUnreadable = false,
 }: AddServerFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
   const [kind, setKind] = useState<"command" | "url">(initial?.launch.kind ?? "command");
@@ -234,6 +237,7 @@ export default function AddServerForm({
 
       <fieldset className="flex flex-col gap-1.5 min-w-0">
         <legend className={`${rowLabelClass} mb-1.5`}>Add to</legend>
+        {enginesUnreadable && userEngines.length === 0 && <p className={captionClass}>Hanger couldn't read the engines.</p>}
         {engines.map((e) => (
           <div key={e.id} className="flex flex-col gap-0.5">
             <label className={`flex items-center gap-2 ${e.refused ? "text-ink-3" : "text-ink-1 cursor-pointer"}`}>
