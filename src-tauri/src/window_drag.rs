@@ -63,6 +63,30 @@ pub fn below_menu_bar(origin: (f64, f64), frame_height: f64, visible_top: f64) -
     (origin.0, origin.1.min(visible_top - frame_height))
 }
 
+/// A screen frame as (x, y, width, height), AppKit screen points.
+pub type Frame = (f64, f64, f64, f64);
+
+/// The index of the frame the pointer is on. Edges count as inside: dragging
+/// up past the menu bar pins the pointer exactly on the top edge, the case the
+/// clamp exists for. A pointer on none (a gap between displays) takes the
+/// nearest frame, the first listed (the main screen) on a tie.
+pub fn frame_under(point: (f64, f64), frames: &[Frame]) -> Option<usize> {
+    // Distance to a closed rectangle is 0 anywhere on it, edges included.
+    let gap = |f: &Frame| {
+        let dx = (f.0 - point.0).max(point.0 - (f.0 + f.2)).max(0.0);
+        let dy = (f.1 - point.1).max(point.1 - (f.1 + f.3)).max(0.0);
+        dx.hypot(dy)
+    };
+    let mut best: Option<(usize, f64)> = None;
+    for (i, f) in frames.iter().enumerate() {
+        let d = gap(f);
+        if best.is_none_or(|(_, b)| d < b) {
+            best = Some((i, d));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
 fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
@@ -116,15 +140,16 @@ mod macos {
     /// screen's limit would stop it at the seam.
     fn visible_top_under(point: (f64, f64)) -> Option<f64> {
         let mtm = objc2::MainThreadMarker::new()?;
-        NSScreen::screens(mtm).iter().find_map(|screen| {
-            let f = screen.frame();
-            let inside = point.0 >= f.origin.x
-                && point.0 < f.origin.x + f.size.width
-                && point.1 >= f.origin.y
-                && point.1 < f.origin.y + f.size.height;
-            let v = screen.visibleFrame();
-            inside.then_some(v.origin.y + v.size.height)
-        })
+        let screens = NSScreen::screens(mtm);
+        let frames: Vec<super::Frame> = screens
+            .iter()
+            .map(|s| {
+                let f = s.frame();
+                (f.origin.x, f.origin.y, f.size.width, f.size.height)
+            })
+            .collect();
+        let v = screens.objectAtIndex(super::frame_under(point, &frames)?).visibleFrame();
+        Some(v.origin.y + v.size.height)
     }
 
     /// Follow one drag event: once the Window Server has evidently not taken
@@ -232,7 +257,7 @@ pub fn start_window_drag(window: tauri::WebviewWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::{below_menu_bar, followed_origin, left_button_held, native_drag_can_start, should_take_over};
+    use super::{below_menu_bar, followed_origin, frame_under, left_button_held, native_drag_can_start, should_take_over};
 
     #[test]
     fn the_native_drag_starts_only_while_the_pointer_is_still_at_the_press() {
@@ -264,6 +289,24 @@ mod tests {
     fn the_window_follows_the_pointer_from_where_it_was_pressed() {
         assert_eq!(followed_origin((100.0, 200.0), (150.0, 170.0), (300.0, 400.0)), (350.0, 370.0));
         assert_eq!(followed_origin((100.0, 200.0), (100.0, 200.0), (300.0, 400.0)), (300.0, 400.0));
+    }
+
+    #[test]
+    fn a_pointer_on_a_frames_top_edge_is_on_that_frame() {
+        let main = (0.0, 0.0, 1000.0, 800.0);
+        assert_eq!(frame_under((500.0, 800.0), &[main]), Some(0));
+        assert_eq!(frame_under((1000.0, 400.0), &[main]), Some(0));
+        assert_eq!(frame_under((0.0, 0.0), &[main]), Some(0));
+    }
+
+    #[test]
+    fn a_pointer_on_no_frame_takes_the_nearest_then_the_first() {
+        let main = (0.0, 0.0, 1000.0, 800.0);
+        let right = (1100.0, 0.0, 1000.0, 800.0);
+        assert_eq!(frame_under((1090.0, 400.0), &[main, right]), Some(1));
+        assert_eq!(frame_under((1050.0, 400.0), &[main, right]), Some(0));
+        assert_eq!(frame_under((500.0, 900.0), &[main, right]), Some(0));
+        assert_eq!(frame_under((500.0, 900.0), &[]), None);
     }
 
     #[test]
