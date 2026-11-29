@@ -5,6 +5,7 @@ pub mod dev_icon;
 pub mod diagnostics;
 pub mod domain;
 pub mod editors;
+pub mod engine_kinds;
 pub mod engine_status;
 pub mod linkmap;
 pub mod mcp;
@@ -388,7 +389,7 @@ fn report_unmapped_engine(app: AppHandle, engine_key: String, engine_name: Optio
 }
 
 /// The webview reports the screen it is showing, once per change
-/// (`src/App.tsx`, the effect on `selectedSidebarItem`). Only one of the seven
+/// (`src/App.tsx`, the effect on `selectedSidebarItem`). Only one of the
 /// names in `telemetry::SCREENS` becomes a `page_view` — a repository screen
 /// arrives as `repo`, and anything else is dropped here, so a path can never
 /// leave the machine as a title. Consent, client id and the debug endpoint
@@ -1617,6 +1618,14 @@ fn get_asset_annotations(app: AppHandle) -> Result<Vec<annotations::AssetAnnotat
     annotations::asset_annotations(&get_db_path(&app))
 }
 
+/// Per engine, the kinds its tabs show, the engine's own word for each where it
+/// differs from Hanger's, and the backend's count of each it reaches
+/// (`engine_kinds.rs`). One entry per MCP host, whether or not it is installed.
+#[tauri::command(async)]
+fn get_engine_kinds(app: AppHandle) -> Result<Vec<engine_kinds::EngineKinds>, String> {
+    engine_kinds::engine_kinds(&get_db_path(&app))
+}
+
 /// For each inventory path the store holds an asset under, the key its annotation carries. A row's
 /// path is the spelling the walk found; the annotation's is the stored, canonicalised one, and
 /// they differ wherever a symlink sits in between. Paths the store does not hold are left out.
@@ -2843,6 +2852,7 @@ pub fn run() {
             get_tree_counts,
             link_graph,
             get_asset_annotations,
+            get_engine_kinds,
             resolve_asset_keys,
             get_skill_budgets,
             deploy_asset,

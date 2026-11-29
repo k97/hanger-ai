@@ -1,9 +1,9 @@
-import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon, SparklesIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon, HomeIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "settings" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
@@ -19,7 +19,7 @@ interface IconRailProps {
    *  it under import.meta.env.DEV and the entry does not otherwise exist
    *  (Karthik's ruling, 2026-08-16). */
   onSelectDesign?: () => void;
-  onOpenSettings: () => void;
+  onSelectSettings: () => void;
 }
 
 // 32×32, radius 10 (--radius-soft), quiet --sidebar-sel fill on current: a
@@ -47,7 +47,7 @@ export default function IconRail({
   onSelectAgent,
   onOpenSearch,
   onSelectDesign,
-  onOpenSettings,
+  onSelectSettings,
 }: IconRailProps) {
   return (
     <nav
@@ -89,7 +89,7 @@ export default function IconRail({
           onClick={onSelectMachine}
           className={active === "machine" ? railBtnActiveClass : railBtnClass}
         >
-          <ComputerDesktopIcon size={16} aria-hidden="true" />
+          <HomeIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 
@@ -128,7 +128,7 @@ export default function IconRail({
           onClick={onSelectAgent}
           className={active === "agent" ? railBtnActiveClass : railBtnClass}
         >
-          <SparklesIcon size={16} aria-hidden="true" />
+          <ComputerDesktopIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 
@@ -190,7 +190,12 @@ export default function IconRail({
       )}
 
       <Tooltip label="Settings">
-        <button aria-label="Settings" onClick={onOpenSettings} className={railBtnClass}>
+        <button
+          aria-label="Settings"
+          aria-current={active === "settings" ? "true" : undefined}
+          onClick={onSelectSettings}
+          className={active === "settings" ? railBtnActiveClass : railBtnClass}
+        >
           <Cog6ToothIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>

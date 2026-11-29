@@ -19,9 +19,6 @@ import { describe, expect, it } from "vitest";
 // stops matching fails the run so the list cannot go stale.
 const ROLE_FILES = ["AssetDetail.tsx", "ReachCard.tsx", "McpServerDetail.tsx", "MarkdownDoc.tsx", "Flyout.tsx", "ReviewInspector.tsx", "ListCard.tsx", "InspectorCap.tsx", "Sidebar.tsx", "ReviewSidebar.tsx", "DesignSystemSidebar.tsx", "SummaryStrip.tsx"];
 const ALLOW: { file: string; lineText: string; reason: string }[] = [
-  { file: "src/App.tsx", lineText: 'bg-plane text-state-danger border border-line text-small leading-normal font-mono break-all animate-fade-in', reason: "pre-dates the roles; App.tsx pass pending" },
-  { file: "src/App.tsx", lineText: 'bg-plane text-state-success border border-line text-small leading-normal animate-fade-in', reason: "pre-dates the roles; App.tsx pass pending" },
-  { file: "src/App.tsx", lineText: 'border-line text-small leading-normal flex flex-col gap-2 animate-fade-in', reason: "pre-dates the roles; App.tsx pass pending" },
   { file: "src/components/DiffChooser.tsx", lineText: "Updating project inventory constellation", reason: "pre-dates the roles; DiffChooser.tsx pass pending" },
   { file: "src/components/DiffChooser.tsx", lineText: "flex justify-between items-center text-xs text-ink-2 font-medium font-sans", reason: "pre-dates the roles; DiffChooser.tsx pass pending" },
   { file: "src/components/DiffChooser.tsx", lineText: "rounded-inner text-xs font-medium whitespace-nowrap cursor-pointer", reason: "pre-dates the roles; DiffChooser.tsx pass pending" },
@@ -37,7 +34,6 @@ const ALLOW: { file: string; lineText: string; reason: string }[] = [
   { file: "src/components/RepoPane.tsx", lineText: '<p className="text-small text-ink-2 leading-relaxed">', reason: "pre-dates the roles; RepoPane.tsx pass pending (3 identical sites: lines 493/545/550)" },
   { file: "src/components/SidebarScanModal.tsx", lineText: "text-small text-ink-3 leading-relaxed", reason: "pre-dates the roles; SidebarScanModal.tsx pass pending" },
   { file: "src/App.tsx", lineText: '<p className="text-small text-ink-2 leading-[1.65]">', reason: "pre-dates the roles; App.tsx pass pending (2 identical sites: lines 1141/1159)" },
-  { file: "src/App.tsx", lineText: "text-small text-ink-3 leading-[1.65]", reason: "pre-dates the roles; App.tsx pass pending" },
   { file: "src/components/DesignSystemPane.tsx", lineText: "px-3 pb-4 text-small text-ink-2 leading-[1.55] max-w-[74ch]", reason: "pre-dates the roles; DesignSystemPane.tsx pass pending" },
   { file: "src/components/DesignSystemPane.tsx", lineText: '<p className="text-small text-ink-2 leading-[1.55] max-w-[74ch]">', reason: "pre-dates the roles; DesignSystemPane.tsx pass pending" },
   { file: "src/components/FindingPopover.tsx", lineText: "text-small leading-[1.5]", reason: "pre-dates the roles; moved out of FindingChip.tsx by the Task 3 popover-extraction refactor (2026-08-28), pass still pending" },
@@ -51,7 +47,6 @@ const ALLOW: { file: string; lineText: string; reason: string }[] = [
   // The 22 surviving `uppercase` sites the case check now reaches outside
   // ROLE_FILES, once the ROLE_FILES gate on CAPS was dropped (commit
   // "the guard's case check reaches every file", 2026-08-28).
-  { file: "src/App.tsx", lineText: "text-micro font-medium uppercase tracking-[.06em] text-ink-3 font-flex", reason: "pre-dates the roles; App.tsx pass pending (2 identical sites: lines 2107/2132)" },
   { file: "src/components/DesignSystemPane.tsx", lineText: "font-flex text-micro font-medium tracking-[.06em] uppercase text-ink-3", reason: "pre-dates the roles; DesignSystemPane.tsx pass pending" },
   { file: "src/components/DesignSystemPane.tsx", lineText: '<span className="ml-auto uppercase tracking-[.06em]">sample</span>', reason: "pre-dates the roles; DesignSystemPane.tsx pass pending" },
   { file: "src/components/DesignSystemPane.tsx", lineText: "the utility voice is font-flex, micro, uppercase and tracked.", reason: "pre-dates the roles; DesignSystemPane.tsx pass pending -- prose describing the utility voice, not a class, but the guard reads every line" },

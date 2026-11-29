@@ -76,7 +76,7 @@ import {
   ExclamationTriangleIcon,
   AdjustmentsHorizontalIcon,
   PuzzlePieceIcon,
-  SparklesIcon,
+  HomeIcon,
   ClockIcon,
   FolderClockIcon,
   FolderIcon,
@@ -94,6 +94,7 @@ import { BRAND_IDS } from "../data/brands";
 import EmptyState from "./EmptyState";
 import EditorPicker from "./EditorPicker";
 import EditorSetting from "./EditorSetting";
+import SettingsPane from "./SettingsPane";
 import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
 import type { EngineStatusReply } from "../types/engineStatus";
 import type { StateFilter } from "../utils/linkStateCounts";
@@ -459,10 +460,10 @@ const ICON_SIZE_BANDS = [12, 13, 14, 16, 20, 24];
 /** The rail's marks in the rail's order (IconRail.tsx), where four stack at
  *  one size and any optical mismatch reads as a wobble. */
 const RAIL_MARKS: { name: string; Icon: ComponentType<{ size?: number }> }[] = [
-  { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
+  { name: "HomeIcon", Icon: HomeIcon },
   { name: "FolderSymlinkIcon", Icon: FolderSymlinkIcon },
   { name: "PuzzlePieceIcon", Icon: PuzzlePieceIcon },
-  { name: "SparklesIcon", Icon: SparklesIcon },
+  { name: "ComputerDesktopIcon", Icon: ComputerDesktopIcon },
   { name: "ExclamationTriangleIcon", Icon: ExclamationTriangleIcon },
   { name: "ClockIcon", Icon: ClockIcon },
   { name: "AdjustmentsHorizontalIcon", Icon: AdjustmentsHorizontalIcon },
@@ -875,7 +876,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="CategoryFilterCards" file="CategoryFilterCards.tsx" note="press one; empty categories hide">
+          <Specimen name="CategoryFilterCards" file="CategoryFilterCards.tsx" note="press one; empty categories hide; Global with no engine hides MCP servers at zero too (mcpZeroExempt), and an engine picked draws its own kinds (kinds)">
             <CategoryFilterCards
               {...SAMPLE_CATEGORY_COUNTS}
               selectedCategory={category}
@@ -1161,6 +1162,30 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             <div className="flex flex-col gap-4 max-w-[420px]">
               <EditorSetting editors={SAMPLE_EDITORS} chosen={SAMPLE_EDITORS[2].name} onChoose={() => {}} onChooseOther={() => {}} />
               <EditorSetting editors={[]} chosen={null} onChoose={() => {}} onChooseOther={() => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="SettingsPane"
+            file="SettingsPane.tsx"
+            note="the Settings screen's body, fed fixture props; export and import call the native file dialogs only on a click, so it renders here without IPC"
+          >
+            <div className="h-[420px] overflow-hidden flex flex-col">
+              <SettingsPane
+                themePref="auto"
+                onTheme={() => {}}
+                detectedEditors={SAMPLE_EDITORS}
+                chosenEditor={SAMPLE_EDITORS[2].name}
+                onChooseEditor={() => {}}
+                onChooseOtherApp={() => {}}
+                updateChecksOn
+                onUpdateChecks={() => {}}
+                consentCrash
+                onConsentCrash={() => {}}
+                consentUsage={false}
+                onConsentUsage={() => {}}
+                onImported={() => {}}
+              />
             </div>
           </Specimen>
         </Section>

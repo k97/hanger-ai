@@ -183,7 +183,7 @@ describe("ProfilePane Component-Level Filtering Integration", () => {
     // content keeps from its left edge -- because Karthik read the 14/18
     // pair as inconsistent next to Needs review, whose strip sits at 18 on
     // both sides. See src/__tests__/shell_first_gap.test.tsx.
-    expect(trackBox.className).toBe("px-[18px] pt-[18px] pb-3.5");
+    expect(trackBox.className).toBe("px-[18px] pt-[18px] pb-3.5 max-w-[var(--main-visible,100%)]");
   });
 
   it("the card's legend follows the selected category: the skill split, beside the whole store's total", () => {
@@ -209,7 +209,7 @@ describe("ProfilePane Component-Level Filtering Integration", () => {
     render(
       <ProfilePane
         inventory={mockInventory}
-        assetCounts={{ total: 3, byCategory: { tool: { total: 2, global: 2, project: 0 } }, engines: {} }}
+        assetCounts={{ total: 4, byCategory: { skill: { total: 1, global: 1, project: 0 }, tool: { total: 2, global: 2, project: 0 } }, engines: {} }}
         selectedCategory="Tools"
         mcpServers={mcpServers as never}
         serverGrouping="server"

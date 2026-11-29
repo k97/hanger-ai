@@ -2,6 +2,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import IconRail from "./IconRail";
+import { HomeIcon, ComputerDesktopIcon } from "./icons";
 
 const base = {
   needsReviewCount: 0,
@@ -13,7 +14,7 @@ const base = {
   onSelectPlugins: vi.fn(),
   onSelectAgent: vi.fn(),
   onOpenSearch: vi.fn(),
-  onOpenSettings: vi.fn(),
+  onSelectSettings: vi.fn(),
 };
 
 afterEach(cleanup);
@@ -89,5 +90,20 @@ describe("IconRail Agent entry", () => {
     render(<IconRail {...base} onSelectAgent={onSelectAgent} active="machine" />);
     fireEvent.click(screen.getByLabelText("Agent"));
     expect(onSelectAgent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("IconRail glyphs", () => {
+  const glyph = (label: string) => screen.getByLabelText(label).querySelector("svg")!.innerHTML;
+  const drawn = (el: React.ReactElement) => render(el).container.querySelector("svg")!.innerHTML;
+
+  it("My machine draws the home glyph and Agent draws the desktop", () => {
+    render(<IconRail {...base} active="machine" />);
+    const machine = glyph("My machine");
+    const agent = glyph("Agent");
+    cleanup();
+    expect(machine).toBe(drawn(<HomeIcon size={16} aria-hidden="true" />));
+    cleanup();
+    expect(agent).toBe(drawn(<ComputerDesktopIcon size={16} aria-hidden="true" />));
   });
 });

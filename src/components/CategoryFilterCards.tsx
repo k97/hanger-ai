@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from "./ui/tabs";
 import { LoaderCircleIcon } from "./icons";
+import type { EngineKind } from "../types/engineKinds";
 
 export type CategoryType = "Skills" | "Agents" | "Tools" | "Rules" | "Subagents";
 
@@ -22,10 +23,26 @@ interface CategoryFilterCardsProps {
   toolsCount?: number;
   rulesCount?: number;
   subagentsCount?: number;
+  /** One picked engine's tabs, from `get_engine_kinds`, in the backend's order.
+   *  Present, they are the whole strip: every listed kind shows (a modelled
+   *  kind at zero included) under its `label ?? TAB_LABELS`, with its backend
+   *  count. `allCount` is the backend's `all`. Absent, the strip is the
+   *  machine-wide one. */
+  kinds?: EngineKind[];
+  /** Whether the MCP servers tab stays at zero (default true). Global passes
+   *  false: with no engine picked, zero servers is an empty kind like the rest. */
+  mcpZeroExempt?: boolean;
   selectedCategory: CategoryType | null;
   onSelectCategory: (category: CategoryType | null) => void;
   loading: boolean;
 }
+
+const CATEGORY_TAB: Record<EngineKind["category"], Exclude<CategoryType, "Agents">> = {
+  skill: "Skills",
+  tool: "Tools",
+  rule: "Rules",
+  subagent: "Subagents",
+};
 
 /** The category decision line — M3 filter-chip behaviour on the mono palette.
  *
@@ -56,19 +73,32 @@ export default function CategoryFilterCards({
   toolsCount,
   rulesCount,
   subagentsCount,
+  kinds,
+  mcpZeroExempt = true,
   selectedCategory,
   onSelectCategory,
   loading,
 }: CategoryFilterCardsProps) {
-  const chips: Array<{ id: CategoryType | null; label: string; count: number | undefined }> = [
-    { id: null, label: "All", count: allCount },
-    { id: "Skills", label: TAB_LABELS.Skills, count: skillsCount },
-    { id: "Tools", label: TAB_LABELS.Tools, count: toolsCount },
-    { id: "Rules", label: TAB_LABELS.Rules, count: rulesCount },
-    { id: "Subagents", label: TAB_LABELS.Subagents, count: subagentsCount },
-  ];
+  const chips: Array<{ id: CategoryType | null; label: string; count: number | undefined }> = kinds
+    ? [
+        { id: null, label: "All", count: allCount },
+        ...kinds.map((k) => ({
+          id: CATEGORY_TAB[k.category],
+          label: k.label ?? TAB_LABELS[CATEGORY_TAB[k.category]],
+          count: k.count,
+        })),
+      ]
+    : [
+        { id: null, label: "All", count: allCount },
+        { id: "Skills", label: TAB_LABELS.Skills, count: skillsCount },
+        { id: "Tools", label: TAB_LABELS.Tools, count: toolsCount },
+        { id: "Rules", label: TAB_LABELS.Rules, count: rulesCount },
+        { id: "Subagents", label: TAB_LABELS.Subagents, count: subagentsCount },
+      ];
 
-  const visibleChips = chips.filter((chip) => {
+  // A picked engine's listed kinds all show, at zero too: the backend lists a
+  // kind only where Hanger models it for that engine.
+  const visibleChips = kinds ? [...chips] : chips.filter((chip) => {
     // "All" is the way back to an unfiltered view; it never hides.
     if (chip.id === null) return true;
     // A selected chip stays, or clearing the filter becomes impossible.
@@ -78,9 +108,17 @@ export default function CategoryFilterCards({
     if (chip.count === undefined) return true;
     // Exemption (see the comment above): zero MCP servers is a finding, not
     // an empty category, so the Tools chip stays even at zero.
-    if (chip.id === "Tools") return true;
+    if (chip.id === "Tools" && mcpZeroExempt) return true;
     return chip.count > 0;
   });
+  // A selected kind the engine does not list stays, so the filter can be cleared.
+  if (kinds && selectedCategory && !visibleChips.some((c) => c.id === selectedCategory)) {
+    visibleChips.push({
+      id: selectedCategory,
+      label: TAB_LABELS[selectedCategory as Exclude<CategoryType, "Agents">] ?? selectedCategory,
+      count: 0,
+    });
+  }
 
   /* A press on the selected tab clears the filter, as the chips always have.
      Base UI fires onValueChange only on a change, so the re-press is caught
@@ -95,10 +133,16 @@ export default function CategoryFilterCards({
   /* When the track scrolls (a narrow pane), keep the selected tab in view,
      including a selection made from elsewhere. */
   const listRef = useRef<HTMLDivElement>(null);
+  // Scrolls the list's own scrollLeft: scrollIntoView also scrolls every
+  // scrollable ancestor, which slid the sideways-scrolling main column.
   useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>("[data-active]")
-      ?.scrollIntoView?.({ inline: "nearest", block: "nearest", behavior: "smooth" });
+    const list = listRef.current;
+    const tab = list?.querySelector<HTMLElement>("[data-active]");
+    if (!list || !tab) return;
+    const l = list.getBoundingClientRect();
+    const t = tab.getBoundingClientRect();
+    const delta = t.left < l.left ? t.left - l.left : t.right > l.right ? t.right - l.right : 0;
+    if (delta !== 0) list.scrollTo?.({ left: list.scrollLeft + delta, behavior: "smooth" });
   }, [selectedCategory]);
 
   return (

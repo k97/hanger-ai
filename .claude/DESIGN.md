@@ -654,12 +654,12 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "settings" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
 `onSelectAgent`,
 `onSelectDesign?`,
-`onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
+`onOpenSearch`, `onSelectSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
 beside the link map, was removed whole in the same round (its pane, sidebar,
@@ -676,7 +676,7 @@ Fixed 56px column (`w-14`). Buttons are
 The hanger mark at the top is the home button — it fires `onSelectMachine`,
 same as the machine button (ruled 2026-08-15). `onSelectDesign` is optional
 because the entry it renders — the Design system page, below the spacer
-beside Settings — exists in dev builds only; the shell passes it under
+beside Settings (the rail's last entry, which keeps its place at the foot and takes `aria-current` like the others) — exists in dev builds only; the shell passes it under
 `import.meta.env.DEV` (ruled 2026-08-16, see §9).
 Every new high-level screen gets an entry here when it is built, not only a
 palette item or a menu link; placement stays provisional until the IA is
@@ -1200,8 +1200,21 @@ reads `get_claude_plugins` when it mounts, never on a scan, and draws its notice
 through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 `useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
 
+**Settings is a screen, not an overlay** (0.9.1, round 58 of
+`docs/plans/2026-11-29-decisions-round-58.md`). The foot entry "Settings" opens
+`selectedSidebarItem` `settings`, a sheet screen like Agent (`SHEET_SCREENS`, both top
+corners through `sheetClass`, crumb "My machine › Settings", eleventh telemetry screen
+name, ⌘K "Go to" entry through `SETTINGS_HEADING`). `SettingsPane` holds what the
+overlay held, with the same sections and strings: export and import (a pending import is
+an inline confirm, never a blocking dialog, and its state lives in the pane, so leaving
+the screen drops it), Appearance, Editor, Update checks and Telemetry & Analytics
+consent. It has no close button; the rail leaves it. The detected-editors list is read
+while the screen is selected. Its section labels are sentence case, as `EditorSetting`'s
+always were, because a new file cannot join `type-roles.test.ts`'s ALLOW list. Pinned by
+`settings_route.test.tsx`; it has a specimen on the Design system page.
+
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
-is one `AgentPanel` mounted in two places. The rail entry "Agent" (`SparklesIcon`,
+is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
 directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
 `aria-current` when current) opens `selectedSidebarItem` `agent`, a sheet screen like
 Plugins (`SHEET_SCREENS`, both top corners through `sheetClass`, crumb "My machine ›
@@ -2278,7 +2291,27 @@ inspector open at the default window, the tabs ran past the track's edge and
 cut "Subagents 302" off (F1, 2026-11-25). A press on the selected tab clears
 the filter. Base UI calls `onValueChange` only on a change, so the re-press is
 caught by the tab's own `onClick`. A selection from elsewhere scrolls its tab
-into view. The class strings that used to draw
+into view by setting the track's own `scrollLeft` (never `scrollIntoView`,
+which also scrolls the sideways-scrolling main column; happy-dom cannot
+measure either, so it goes to the screenshot steps). The track only
+scrolls if the strip is narrower than its tabs: App's sideways-scrolling
+column (floored at `MAIN_MIN_WIDTH`) publishes its visible width as
+`--main-visible` (`usePublishVisibleWidth`, a callback ref, because the column mounts after the onboarding early-return), and both panes cap the
+strip's padded wrapper at `max-w-[var(--main-visible,100%)]`, the visible
+width, not the 520px column. Without it the strip was as wide as the column
+and "Subagents" sat clipped under the inspector at 1024px with nothing to
+scroll. The column is deliberately not an `@container`: that implies layout
+containment, which would make it the containing block for the `fixed`
+Tooltip. `stripFit.test.ts` pins the classes only. Two opt-in props make the
+strip contextual (T4 of `docs/plans/2026-11-29-v091-nav-plan.md`); only
+`ProfilePane` passes them, so a repository's strip keeps every rule above.
+`mcpZeroExempt={false}` ends the MCP servers zero exemption: on Global with no
+engine picked the tab hides at zero like the others, and stays when selected.
+`kinds` (an engine's `get_engine_kinds` entry, passed with an engine picked)
+replaces the five chips with that engine's listed kinds under `label ??
+TAB_LABELS`, each at its backend count (a modelled kind at zero included),
+`allCount` taking the backend's `all`. Until that reply lands the strip is the
+machine-wide one. The class strings that used to draw
 pressed/unpressed chips by hand, `chipBaseClass` / `chipPressedClass`, are
 gone with them; `chipClasses.ts`'s `chipBaseClass` serves an unrelated,
 non-tablist chip row (§6, Pane composition) — the two were never the same

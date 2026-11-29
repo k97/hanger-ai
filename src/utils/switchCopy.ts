@@ -625,6 +625,8 @@ export function recentChangeLine(c: RecentChange): string {
 // ---------------------------------------------------------------------------
 
 export const PRESETS_HEADING = "Presets";
+/** The Settings screen's name: the rail tooltip, the crumb and ⌘K's Go to entry. */
+export const SETTINGS_HEADING = "Settings";
 
 /** ⌘K's "Go to" rule: the query is a prefix of the heading, or every
  *  whitespace-separated part of it begins one of the heading's words. */

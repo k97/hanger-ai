@@ -1,8 +1,9 @@
+import { usePublishVisibleWidth } from "./hooks/usePublishVisibleWidth";
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { save, open } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import { info, warn, error } from "@tauri-apps/plugin-log";
 import { screenNameFor } from "./utils/screenName";
 import { posthogAppLogger, setPostHogConsent } from "./posthog";
@@ -36,12 +37,8 @@ function forwardConsole() {
 forwardConsole();
 
 import {
-  SunIcon,
-  MoonIcon,
-  ComputerDesktopIcon,
   ExclamationTriangleIcon,
   XMarkIcon,
-  GlobeAltIcon,
   ShieldCheckIcon,
   Disc3Icon,
   RotateCcwIcon,
@@ -54,6 +51,7 @@ import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
 import AgentPanel from "./components/AgentPanel";
+import SettingsPane, { type ThemePref } from "./components/SettingsPane";
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
@@ -101,9 +99,10 @@ import { unaccountedProcesses, type ProcessMatch } from "./utils/mcpServerView";
 import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
 import type { AddTarget, EngineContext, KeptOff } from "./types/engineContext";
+import type { EngineKinds } from "./types/engineKinds";
 import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
-import { PRESETS_HEADING, RECENT_CHANGES_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
+import { PRESETS_HEADING, RECENT_CHANGES_HEADING, SETTINGS_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
 import { declaredNamed, proposalPlace, switchRequestFor, switchableNamed } from "./utils/switchTargets";
 import { useMcpProposals } from "./hooks/useMcpProposals";
 import ProposalPill from "./components/ProposalPill";
@@ -121,9 +120,7 @@ import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
 import type { EngineStatusReply } from "./types/engineStatus";
-import { UPDATE_CHECKS_DESCRIPTION, UPDATE_CHECKS_LABEL } from "./utils/overviewCopy";
 import EditorPicker, { type DetectedEditor } from "./components/EditorPicker";
-import EditorSetting from "./components/EditorSetting";
 import DisclosureBanner from "./components/DisclosureBanner";
 import { captionClass } from "./components/typeRoles";
 import { onCapMouseDown, onCapMouseUp } from "./windowDrag";
@@ -137,7 +134,7 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "agent"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "agent", "settings"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -261,20 +258,12 @@ export interface CategoryCounts {
   engines?: Record<string, number>;
 }
 
-type ThemePref = "light" | "dark" | "auto";
-
 // A webview without media query support is treated as light rather than as a
 // reason to crash on startup.
 const prefersDark = (): boolean =>
   typeof window !== "undefined" && typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-color-scheme: dark)").matches
     : false;
-
-const THEME_OPTIONS: { value: ThemePref; label: string; Icon: typeof SunIcon }[] = [
-  { value: "light", label: "Light", Icon: SunIcon },
-  { value: "dark", label: "Dark", Icon: MoonIcon },
-  { value: "auto", label: "Auto", Icon: ComputerDesktopIcon },
-];
 
 /** The folder holding a file — what "Reveal in Finder" reveals. Moved here
  *  from AssetDetail.tsx, which no longer needs it: the cap owns Reveal now. */
@@ -419,6 +408,8 @@ export default function App() {
   // it away — so it is measured rather than derived, and the effect below
   // owns it from the first commit. inspectorLayout.ts owns what it means.
   const [room, setRoom] = useState<number>(0);
+  // Declared here, not with the onboarding state: the room effect depends on it.
+  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
   // <main> is display:none while the inspector is expanded, so its rect reads
   // all zeros there; the aside starts at exactly the main column's left edge
   // in that state, so it is the measurable one.
@@ -449,7 +440,15 @@ export default function App() {
     const observer = new ResizeObserver(remeasure);
     observer.observe(column);
     return () => observer.disconnect();
-  }, [inspectorExpanded, measureRoom]);
+    // onboardingComplete: both columns mount only after the loading early-return.
+  }, [inspectorExpanded, measureRoom, onboardingComplete]);
+  // The scroll column's visible width, published as --main-visible for the
+  // category strip's cap (ProfilePane, RepoPane). A CSS variable, not a size
+  // container: a size container implies layout containment, which would make
+  // this column the containing block for the fixed-position Tooltip.
+  // A callback ref: this column mounts after the onboarding early-return.
+  // happy-dom's observer is a no-op, so geometry is screenshot territory.
+  const mainScrollRef = usePublishVisibleWidth();
   const [searchOpen, setSearchOpen] = useState(false);
   // The design-system page exists in dev builds only (Karthik's ruling,
   // 2026-08-16): the rail entry is not rendered otherwise, and a persisted
@@ -611,14 +610,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // Settings & maintenance Modal State
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
-  // Two-step destructive confirm for settings import: picker first, then an
-  // inline confirm state — never a blocking dialog.
-  const [pendingImportPath, setPendingImportPath] = useState<string | null>(null);
-
   // The asset the inspector should arrive on its link screen for. Distinct
   // from selectedAsset, which only says what is being inspected.
   const [linkingAsset, setLinkingAsset] = useState<any | null>(null);
@@ -764,7 +755,6 @@ export default function App() {
   };
 
   // Onboarding & Consent states
-  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
   const [onboardingStep, setOnboardingStep] = useState<number>(1);
   const [consentCrash, setConsentCrash] = useState<boolean>(false);
   // Usage analytics default to on; crash reporting does not. The onboarding
@@ -848,6 +838,7 @@ export default function App() {
             await refreshKeptOff();
             await refreshKeptSkills();
             await refreshEngineContexts();
+            await refreshEngineKinds();
             await refreshAddTargets();
             await refreshEngineStatus();
           })(),
@@ -888,6 +879,7 @@ export default function App() {
     // starts. The scan re-reads it on completion; this early read is what lets
     // a docked card list its engines during the scan's initial stages.
     void refreshEngineContexts(true);
+    void refreshEngineKinds();
     void refreshSkillBudgets();
     void refreshEngineStatus();
     invoke<string | null>("get_preference", { key: "engine_update_checks" })
@@ -1105,6 +1097,18 @@ export default function App() {
       }
     } catch {
       // The contexts stay as they were.
+    }
+  };
+  // Each engine's own tabs for Global's strip, counted by the backend and
+  // read on the same cadence as the contexts. A read that fails keeps what
+  // was there; until it answers, the strip stays machine-wide.
+  const [engineKinds, setEngineKinds] = useState<EngineKinds[] | null>(null);
+  const refreshEngineKinds = async () => {
+    try {
+      const reply = await invoke<EngineKinds[]>("get_engine_kinds");
+      if (Array.isArray(reply)) setEngineKinds(reply);
+    } catch {
+      // The kinds stay as they were.
     }
   };
   // Claude Code's skill-listing figure for the overview card's Skills row,
@@ -1340,7 +1344,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets" | "plugins" | "agent") => {
+  const openSheet = (item: "recent" | "presets" | "plugins" | "agent" | "settings") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -1353,6 +1357,7 @@ export default function App() {
     const sheets = [
       { item: "recent" as const, label: RECENT_CHANGES_HEADING },
       { item: "presets" as const, label: PRESETS_HEADING },
+      { item: "settings" as const, label: SETTINGS_HEADING },
     ];
     const ask = askAboutMachineAction(query, () => {
       setSearchOpen(false);
@@ -1454,16 +1459,16 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Settings' own Editor row needs the detected list too, refreshed on open
-  // so it reflects an app installed since launch. `?? []` guards a command
+  // Settings' own Editor row needs the detected list too, refreshed while the
+  // screen is selected so it reflects an app installed since launch. `?? []` guards a command
   // that resolves rather than rejects with nothing (a test double, or a
   // backend hiccup) from handing EditorSetting a null `editors.length`.
   useEffect(() => {
-    if (!showSettingsModal) return;
+    if (selectedSidebarItem !== "settings") return;
     invoke<DetectedEditor[]>("detect_editors")
       .then((found) => setDetectedEditors(found ?? []))
       .catch(() => {});
-  }, [showSettingsModal]);
+  }, [selectedSidebarItem]);
 
   // Shared by the steady-state open (the cap's plain click, every open after
   // the first) and applyEditorChoice's first-use/Option-picker open — a
@@ -2166,6 +2171,8 @@ export default function App() {
       ? ["My machine", "Plugins"]
       : selectedSidebarItem === "agent"
       ? ["My machine", "Agent"]
+      : selectedSidebarItem === "settings"
+      ? ["My machine", "Settings"]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2341,6 +2348,8 @@ export default function App() {
               ? "plugins"
               : selectedSidebarItem === "agent"
               ? "agent"
+              : selectedSidebarItem === "settings"
+              ? "settings"
               : selectedSidebarItem === "design"
               ? "design"
               : "machine"
@@ -2371,7 +2380,7 @@ export default function App() {
                 }
               : undefined
           }
-          onOpenSettings={() => setShowSettingsModal(true)}
+          onSelectSettings={() => openSheet("settings")}
         />
 
         {noSourceList ? null : selectedSidebarItem === "design" ? (
@@ -2504,7 +2513,7 @@ export default function App() {
               banner keeps its absolute positioning against <main>. The inner
               column carries the floor as an inline width so the constant in
               inspectorLayout.ts stays the only copy of it. */}
-          <div className="flex-1 min-h-0 overflow-x-auto">
+          <div ref={mainScrollRef} className="flex-1 min-h-0 overflow-x-auto">
             <div className="h-full flex flex-col min-h-0" style={{ minWidth: MAIN_MIN_WIDTH }}>
           {/* Render Active Main Pane */}
           {(selectedSidebarItem === "profile" || selectedSidebarItem.startsWith("global")) && (
@@ -2570,6 +2579,7 @@ export default function App() {
                 />
               }
               engineContexts={listedContexts}
+              engineKinds={engineKinds}
               skillBudgets={skillBudgets}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
@@ -2664,6 +2674,35 @@ export default function App() {
                 <AgentPanel subject={{ kind: "machine" }} subjectName="My machine" {...agentHost} />
               </div>
             </div>
+          )}
+
+          {selectedSidebarItem === "settings" && (
+            <SettingsPane
+              themePref={themePref}
+              onTheme={applyTheme}
+              detectedEditors={detectedEditors}
+              chosenEditor={chosenEditor}
+              onChooseEditor={(name) => {
+                setChosenEditor(name);
+                invoke("set_preference", { key: "editor_app", value: name }).catch(() => {});
+              }}
+              onChooseOtherApp={chooseOtherApp}
+              updateChecksOn={updateChecksOn}
+              onUpdateChecks={chooseUpdateChecks}
+              consentCrash={consentCrash}
+              onConsentCrash={(val) => {
+                setConsentCrash(val);
+                setPostHogConsent(consentUsage, val);
+                void invoke("set_preference", { key: "consent_crash", value: val ? "true" : "false" });
+              }}
+              consentUsage={consentUsage}
+              onConsentUsage={(val) => {
+                setConsentUsage(val);
+                setPostHogConsent(val, consentCrash);
+                void invoke("set_preference", { key: "consent_usage", value: val ? "true" : "false" });
+              }}
+              onImported={triggerScan}
+            />
           )}
 
           {selectedSidebarItem === "review" && (
@@ -3006,12 +3045,11 @@ export default function App() {
         />
       )}
 
-      {/* A launch failure can originate from the cap on any screen, with
-          Settings closed -- the common case, since the plain click is the
+      {/* A launch failure can originate from the cap on any screen, not only
+          Settings -- the common case, since the plain click is the
           steady-state open. The plan had this banner rendered only inside
-          the Settings modal's own conditional, so a failure there was never
-          seen at all outside Settings. A fixed toast, z above the modal's
-          z-[100], is reachable from wherever the app is and stays visible if
+          Settings, so a failure elsewhere was never seen at all. A fixed
+          toast is reachable from wherever the app is and stays visible if
           Settings is opened afterward too. */}
       {editorNotice && (
         <div className="fixed inset-x-0 bottom-4 z-[110] flex justify-center px-4 pointer-events-none font-sans">
@@ -3035,221 +3073,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Settings Modal Overlay */}
-      {showSettingsModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-scrim p-4 animate-fade-in font-sans">
-          <div className="w-full max-w-md bg-page border border-line rounded-plane p-[18px] flex flex-col gap-4 animate-drop">
-            <div className="flex justify-between items-center border-b border-line pb-3">
-              <h3 className="text-base-app font-medium text-ink-1 flex items-center gap-2">
-                <GlobeAltIcon size={16} className="text-ink-2" />
-                Hanger Settings & Maintenance
-              </h3>
-              <button
-                onClick={() => {
-                  setShowSettingsModal(false);
-                  setSettingsError(null);
-                  setSettingsNotice(null);
-                  setPendingImportPath(null);
-                }}
-                className="w-[27px] h-[27px] rounded-pill grid place-items-center text-ink-3 hover:text-ink-1 hover:bg-plane-2 transition-colors duration-hover ease-spring cursor-pointer"
-              >
-                <XMarkIcon size={14} />
-              </button>
-            </div>
-
-            <p className="text-small text-ink-3 leading-[1.65]">
-              Export Hanger's local configurations, classifications, target-memory links, and drift checksums to a portable JSON backup file, or restore them atomically.
-            </p>
-
-            {settingsError && (
-              <div className="p-2.5 rounded-inner bg-plane text-state-danger border border-line text-small leading-normal font-mono break-all animate-fade-in">
-                {settingsError}
-              </div>
-            )}
-
-            {settingsNotice && (
-              <div className="p-2.5 rounded-inner bg-plane text-state-success border border-line text-small leading-normal animate-fade-in">
-                {settingsNotice}
-              </div>
-            )}
-
-            <div className="flex flex-col gap-3 mt-2">
-              <button
-                onClick={async () => {
-                  setSettingsError(null);
-                  setSettingsNotice(null);
-                  try {
-                    const exportPath = await save({
-                      title: "Export Hanger Settings",
-                      filters: [{ name: "JSON Backup", extensions: ["json"] }]
-                    });
-                    if (exportPath) {
-                      await invoke("export_preferences", { targetPath: exportPath });
-                      setSettingsNotice(`Settings exported to ${exportPath}`);
-                    }
-                  } catch (err: any) {
-                    setSettingsError(`Export failed: ${err}`);
-                  }
-                }}
-                className="w-full h-[30px] px-4 rounded-pill bg-fill text-on-fill font-medium text-small text-center cursor-pointer transition-transform duration-press ease-spring active:scale-[0.96]"
-              >
-                Export Settings to JSON...
-              </button>
-
-              {pendingImportPath && (
-                <div
-                  data-testid="import-confirm"
-                  className="p-2.5 rounded-inner bg-plane border border-line text-small leading-normal flex flex-col gap-2 animate-fade-in"
-                >
-                  <span className="text-state-danger">
-                    Importing {pendingImportPath.split("/").pop()} overwrites classifications, target mappings, and checksums. The import is local and atomic.
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={async () => {
-                        setSettingsError(null);
-                        try {
-                          await invoke("import_preferences", { sourcePath: pendingImportPath });
-                          setPendingImportPath(null);
-                          setSettingsNotice("Settings imported — rescanning.");
-                          triggerScan();
-                        } catch (err: any) {
-                          setPendingImportPath(null);
-                          setSettingsError(`Import failed: ${err}`);
-                        }
-                      }}
-                      className="h-[27px] px-3 rounded-pill bg-fill text-on-fill font-medium text-small cursor-pointer transition-transform duration-press ease-spring active:scale-[0.96]"
-                    >
-                      Confirm Import
-                    </button>
-                    <button
-                      onClick={() => setPendingImportPath(null)}
-                      className="h-[27px] px-3 rounded-pill border border-line-2 text-ink-2 hover:text-ink-1 hover:bg-plane-2 font-medium text-small cursor-pointer transition-colors duration-hover ease-spring"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <button
-                onClick={async () => {
-                  setSettingsError(null);
-                  setSettingsNotice(null);
-                  try {
-                    const importPath = await open({
-                      title: "Import Hanger Settings",
-                      multiple: false,
-                      filters: [{ name: "JSON Backup", extensions: ["json"] }]
-                    });
-                    if (importPath && typeof importPath === "string") {
-                      setPendingImportPath(importPath);
-                    }
-                  } catch (err: any) {
-                    setSettingsError(`Import failed: ${err}`);
-                  }
-                }}
-                className="w-full h-[30px] px-4 rounded-pill border border-line-2 hover:bg-plane-2 text-ink-2 hover:text-ink-1 font-medium text-small text-center cursor-pointer transition-colors duration-hover ease-spring"
-              >
-                Import Settings from JSON...
-              </button>
-
-              <div className="border-t border-line pt-4 mt-2 flex flex-col gap-3">
-                <span className="text-micro font-medium uppercase tracking-[.06em] text-ink-3 font-flex">
-                  Appearance
-                </span>
-                <div className="flex gap-1.5 w-full" role="group" aria-label="Theme colour">
-                  {THEME_OPTIONS.map(({ value, label, Icon }) => (
-                    <button
-                      key={value}
-                      // Reflects the preference, not the painted result, so Auto
-                      // reads as chosen even while it is resolving to dark.
-                      aria-pressed={themePref === value}
-                      onClick={() => applyTheme(value)}
-                      className={
-                        themePref === value
-                          ? "flex-1 h-[30px] rounded-pill border border-transparent bg-tint text-tint-ink font-medium text-small font-flex cursor-pointer transition-colors duration-nav ease-spring inline-flex items-center justify-center gap-1.5"
-                          : "flex-1 h-[30px] rounded-pill border border-line-2 text-ink-2 text-small font-flex cursor-pointer transition-colors duration-nav ease-spring hover:bg-plane-2 inline-flex items-center justify-center gap-1.5"
-                      }
-                    >
-                      <Icon size={13} />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <EditorSetting
-                editors={detectedEditors}
-                chosen={chosenEditor}
-                onChoose={(name) => {
-                  setChosenEditor(name);
-                  invoke("set_preference", { key: "editor_app", value: name }).catch(() => {});
-                }}
-                onChooseOther={chooseOtherApp}
-              />
-
-              <div className="border-t border-line pt-4 mt-2 flex flex-col gap-3">
-                <span className="text-micro font-medium tracking-[.06em] text-ink-3 font-flex">{UPDATE_CHECKS_LABEL}</span>
-                <div className="flex gap-1.5" role="group" aria-label={UPDATE_CHECKS_LABEL}>
-                  {([true, false] as const).map((on) => (
-                    <button
-                      key={String(on)}
-                      type="button"
-                      aria-pressed={updateChecksOn === on}
-                      onClick={() => chooseUpdateChecks(on)}
-                      className={
-                        updateChecksOn === on
-                          ? "h-[30px] px-3 rounded-pill border border-transparent bg-tint text-tint-ink font-medium text-small font-flex cursor-pointer transition-colors duration-nav ease-spring inline-flex items-center justify-center gap-1.5"
-                          : "h-[30px] px-3 rounded-pill border border-line-2 text-ink-2 text-small font-flex cursor-pointer transition-colors duration-nav ease-spring hover:bg-plane-2 inline-flex items-center justify-center gap-1.5"
-                      }
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </div>
-                <p className={captionClass}>{UPDATE_CHECKS_DESCRIPTION}</p>
-              </div>
-
-              <div className="border-t border-line pt-4 mt-2 flex flex-col gap-3">
-                <span className="text-micro font-medium uppercase tracking-[.06em] text-ink-3 font-flex">
-                  Telemetry & Analytics Consent
-                </span>
-                <div className="flex flex-col gap-2.5">
-                  <label className="flex items-center justify-between text-small text-ink-2 select-none cursor-pointer">
-                    <span>Enable Crash Reporting</span>
-                    <input
-                      type="checkbox"
-                      checked={consentCrash}
-                      onChange={async (e) => {
-                        const val = e.target.checked;
-                        setConsentCrash(val);
-                        setPostHogConsent(consentUsage, val);
-                        await invoke("set_preference", { key: "consent_crash", value: val ? "true" : "false" });
-                      }}
-                      className="w-4 h-4 accent-[var(--fill)] cursor-pointer"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between text-small text-ink-2 select-none cursor-pointer">
-                    <span>Enable Usage Analytics</span>
-                    <input
-                      type="checkbox"
-                      checked={consentUsage}
-                      onChange={async (e) => {
-                        const val = e.target.checked;
-                        setConsentUsage(val);
-                        setPostHogConsent(val, consentCrash);
-                        await invoke("set_preference", { key: "consent_usage", value: val ? "true" : "false" });
-                      }}
-                      className="w-4 h-4 accent-[var(--fill)] cursor-pointer"
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
       {/* The switch notice belongs to the window, not to a pane: a direct
           child of the root, never inside <main>, which is `hidden` while the
           inspector is expanded. It positions itself (fixed, bottom centre). */}

@@ -128,7 +128,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       return null;
     }
     if (cmd === "get_linked_directories") return [];
-    if (cmd === "get_asset_counts") return { total: 0, byCategory: {}, engines: {} };
+    if (cmd === "get_asset_counts") return { total_assets: 4, skill: { total: 1, global: 1, project: 0 }, tool: { total: 1, global: 1, project: 0 }, rule: { total: 1, global: 1, project: 0 }, subagent: { total: 1, global: 1, project: 0 }, engines: {} };
     if (cmd === "get_asset_annotations") return ANNOTATIONS;
     if (cmd === "get_kept_off_servers") return KEPT;
     if (cmd === "get_engine_context") return contextOf(args.engineId, NAMES[args.engineId] ?? args.engineId);
@@ -283,6 +283,12 @@ describe("the engines in the overview card", () => {
     await completeScan();
     await waitFor(() => expect(chip("Engine G").getAttribute("aria-current")).toBe("true"));
     await waitFor(() => expect(vi.mocked(invoke).mock.calls.some((c) => c[0] === "get_engine_contexts")).toBe(true));
+  });
+
+  it("reads each engine's own tabs once per scan, beside the contexts", async () => {
+    render(<App />);
+    await completeScan();
+    await waitFor(() => expect(vi.mocked(invoke).mock.calls.some((c) => c[0] === "get_engine_kinds")).toBe(true));
   });
 
   it("fall back to All engines when the stored engine is not in the list", async () => {

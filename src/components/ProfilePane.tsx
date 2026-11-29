@@ -48,6 +48,7 @@ import EmptyState from "./EmptyState";
 import { annotationStateCounts, linkStateCounts, matchesStateFilter, StateFilter } from "../utils/linkStateCounts";
 import { categoryNoun, joinNames, joinNamesTruncated } from "../utils/prose";
 import type { EngineContext, EngineListEntry, KeptOff } from "../types/engineContext";
+import type { EngineKinds } from "../types/engineKinds";
 import type { SkillBudget } from "../types/skillBudget";
 import type { EngineReachInfo, TileSwitch } from "./EngineReachTiles";
 import { busyKeyOf, type McpSwitch } from "../hooks/useMcpSwitch";
@@ -190,6 +191,9 @@ interface ProfilePaneProps {
    *  replies land: every tile stays display only. The picked engine's is
    *  what its MCP rows are filtered by. */
   engineContexts?: EngineContext[] | null;
+  /** `get_engine_kinds`: each engine's own tabs, for the strip when an engine
+   *  is picked. `null` before the reply lands; the strip stays machine-wide. */
+  engineKinds?: EngineKinds[] | null;
   /** `get_skill_budgets`, for the overview card's Skills row. */
   skillBudgets?: SkillBudget[];
   /** App's one switch state (`useMcpSwitch`). */
@@ -498,6 +502,7 @@ export default function ProfilePane({
   selectedEngine = null,
   onSelectEngine,
   engineContexts = null,
+  engineKinds = null,
   skillBudgets,
   switcher,
   onEngineContext,
@@ -725,6 +730,7 @@ export default function ProfilePane({
      matched exactly on the context's `engine_key`, so until that context
      lands no other asset is shown under the engine's name either. */
   const engine = selectedEngine !== null ? engines?.find((e) => e.engine_id === selectedEngine) ?? null : null;
+  const engineKindsFor = engine ? engineKinds?.find((k) => k.engine_id === engine.engine_id) : undefined;
   const contextFor = (engineId: string): EngineContext | null =>
     engineContexts?.find((c) => c.engine_id === engineId) ?? null;
   const filterContext = engine ? contextFor(engine.engine_id) : null;
@@ -1428,16 +1434,18 @@ export default function ProfilePane({
     <div ref={setPaneEl} className="relative flex-1 flex flex-col min-h-0 overflow-hidden font-sans">
       {/* Facet chips, in the list's lane so they share the rows' left edge. */}
       <div className={laneBoxClass(dockedCardShown)}>
-      <div className="px-[18px] pt-[18px] pb-3.5">
+      <div className="px-[18px] pt-[18px] pb-3.5 max-w-[var(--main-visible,100%)]">
         <div className={laneClass(laneWide)}>
           <CategoryFilterCards
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
-            allCount={sumGlobalAssets(assetCounts)}
-            skillsCount={assetCounts?.byCategory.skill?.global}
-            toolsCount={assetCounts?.byCategory.tool?.global}
-            rulesCount={assetCounts?.byCategory.rule?.global}
-            subagentsCount={assetCounts?.byCategory.subagent?.global}
+            allCount={engineKindsFor?.all ?? sumGlobalAssets(assetCounts)}
+            skillsCount={assetCounts ? (assetCounts.byCategory.skill?.global ?? 0) : undefined}
+            toolsCount={assetCounts ? (assetCounts.byCategory.tool?.global ?? 0) : undefined}
+            rulesCount={assetCounts ? (assetCounts.byCategory.rule?.global ?? 0) : undefined}
+            subagentsCount={assetCounts ? (assetCounts.byCategory.subagent?.global ?? 0) : undefined}
+            kinds={engineKindsFor?.kinds}
+            mcpZeroExempt={engine !== null}
             loading={loading}
           />
         </div>
