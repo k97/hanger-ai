@@ -632,12 +632,12 @@ fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
 
 /// What the agent's three commands may put on the wire. The readiness reply
 /// has a fixed set of fields and `key` is a source, never a value; the events
-/// are a closed enum of ids, tool names and codes. `SpawnAuth` has no
+/// are a closed enum of ids, tool names and codes. `SecretKey` has no
 /// `Serialize`, and its `compile_fail` doctest keeps it that way. The text half
 /// reads `lib.rs`: the three wrappers format no error and send codes alone.
 #[test]
 fn agent_readiness_and_events_never_carry_a_key_or_helper() {
-    use tauri_app_lib::agent::claude::{AgentEvent, Outcome};
+    use tauri_app_lib::agent::event::{AgentEvent, Outcome};
     use tauri_app_lib::agent::key::KeySource;
     use tauri_app_lib::agent::run::{AgentReadiness, Subscription, VersionCheck};
 
@@ -662,7 +662,7 @@ fn agent_readiness_and_events_never_carry_a_key_or_helper() {
         AgentEvent::Started { run_id: "r".into() },
         AgentEvent::ToolCalled { tool: "reach".into() },
         AgentEvent::ProposalFiled { proposal_id: "p".into() },
-        AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into() }, turns: Some(1), cost_usd_estimate: Some(0.01) },
+        AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into() }, turns: Some(1), tokens: Some(1200) },
         AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![] } },
     ];
     let shapes: Vec<Vec<String>> = events
@@ -677,7 +677,7 @@ fn agent_readiness_and_events_never_carry_a_key_or_helper() {
     assert_eq!(shapes[0], ["kind", "run_id"]);
     assert_eq!(shapes[1], ["kind", "tool"]);
     assert_eq!(shapes[2], ["kind", "proposal_id"]);
-    assert_eq!(shapes[3], ["cost_usd_estimate", "kind", "outcome", "turns"]);
+    assert_eq!(shapes[3], ["kind", "outcome", "tokens", "turns"]);
     assert_eq!(shapes[4], ["answer", "kind"]);
 
     let lib = include_str!("../src/lib.rs");

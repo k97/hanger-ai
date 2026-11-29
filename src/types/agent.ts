@@ -4,7 +4,7 @@
  * (docs/ipc.md entries 56 to 58).
  *
  * A hand-written mirror of `agent::run` (`Subject`, `AgentReadiness`),
- * `agent::claude` (`AgentEvent`, `Outcome`) and `agent::answer` (`Answer`,
+ * `agent::event` (`AgentEvent`, `Outcome`) and `agent::answer` (`Answer`,
  * `Block`). Every Rust enum is a union on its serde tag. The Channel's
  * payload and the readiness reply are parsed here, at the boundary, so a
  * shape the backend never sends cannot reach a component.
@@ -28,7 +28,7 @@ export interface Answer {
 
 export type Outcome =
   | { kind: "answered" }
-  | { kind: "budget_reached" }
+  | { kind: "tokens_reached" }
   | { kind: "turns_reached" }
   | { kind: "cancelled" }
   | { kind: "timed_out" }
@@ -40,7 +40,7 @@ export type AgentEvent =
   | { kind: "tool_called"; tool: string }
   | { kind: "proposal_filed"; proposal_id: string }
   | { kind: "answered"; answer: Answer }
-  | { kind: "finished"; outcome: Outcome; turns: number | null; cost_usd_estimate: number | null };
+  | { kind: "finished"; outcome: Outcome; turns: number | null; tokens: number | null };
 
 /** What asking the engine for its version came to (docs/ipc.md entry 56).
  *  `unknown` is a timeout or an unreadable answer, never "too old". */
@@ -88,6 +88,11 @@ export const START_ERROR_CODES = [
   "settings_unreadable",
   "busy",
   "no_key",
+  "no_model",
+  "authentication_failed",
+  "rate_limited",
+  "provider_error",
+  "unreachable",
   "unknown_engine",
   "not_found",
   "not_scanned_yet",
@@ -126,7 +131,7 @@ function parseOutcome(v: unknown): Outcome | null {
   if (!isRec(v)) return null;
   switch (v.kind) {
     case "answered":
-    case "budget_reached":
+    case "tokens_reached":
     case "turns_reached":
     case "cancelled":
     case "timed_out":
@@ -157,8 +162,8 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
     }
     case "finished": {
       const outcome = parseOutcome(v.outcome);
-      return outcome && isNumOrNull(v.turns) && isNumOrNull(v.cost_usd_estimate)
-        ? { kind: "finished", outcome, turns: v.turns, cost_usd_estimate: v.cost_usd_estimate }
+      return outcome && isNumOrNull(v.turns) && isNumOrNull(v.tokens)
+        ? { kind: "finished", outcome, turns: v.turns, tokens: v.tokens }
         : null;
     }
     default:

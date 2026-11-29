@@ -8,13 +8,13 @@ describe("parseAgentEvent", () => {
     expect(parseAgentEvent({ kind: "proposal_filed", proposal_id: "p1" })).toEqual({ kind: "proposal_filed", proposal_id: "p1" });
     const answer = { blocks: [{ kind: "text", text: "hi" }, { kind: "asset", asset_id: "a" }, { kind: "engine", engine_id: "e" }, { kind: "proposal", proposal_id: "p" }] };
     expect(parseAgentEvent({ kind: "answered", answer })).toEqual({ kind: "answered", answer });
-    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "failed", code: "unexpected_tool" }, turns: 3, cost_usd_estimate: 0.5 })).toEqual({
+    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "failed", code: "unexpected_tool" }, turns: 3, tokens: 1200 })).toEqual({
       kind: "finished",
       outcome: { kind: "failed", code: "unexpected_tool" },
       turns: 3,
-      cost_usd_estimate: 0.5,
+      tokens: 1200,
     });
-    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "cancelled" }, turns: null, cost_usd_estimate: null })).toMatchObject({
+    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "cancelled" }, turns: null, tokens: null })).toMatchObject({
       outcome: { kind: "cancelled" },
       turns: null,
     });
@@ -23,9 +23,9 @@ describe("parseAgentEvent", () => {
     expect(parseAgentEvent({ kind: "thinking", text: "x" })).toBeNull();
     expect(parseAgentEvent({ kind: "started" })).toBeNull();
     expect(parseAgentEvent({ kind: "tool_called", tool: 4 })).toBeNull();
-    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "failed" }, turns: null, cost_usd_estimate: null })).toBeNull();
-    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "exploded" }, turns: null, cost_usd_estimate: null })).toBeNull();
-    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "answered" }, turns: "3", cost_usd_estimate: null })).toBeNull();
+    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "failed" }, turns: null, tokens: null })).toBeNull();
+    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "exploded" }, turns: null, tokens: null })).toBeNull();
+    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "answered" }, turns: "3", tokens: null })).toBeNull();
     expect(parseAgentEvent(null)).toBeNull();
     expect(parseAgentEvent("started")).toBeNull();
   });
@@ -76,6 +76,10 @@ describe("startErrorCode", () => {
   it("passes the documented codes and folds anything else", () => {
     expect(startErrorCode("no_key")).toBe("no_key");
     expect(startErrorCode("question_too_long")).toBe("question_too_long");
+    // The codes `prepare` returns once a provider, not `claude`, runs the question (docs/ipc.md entry 57).
+    for (const code of ["no_model", "authentication_failed", "rate_limited", "provider_error", "unreachable"]) {
+      expect(startErrorCode(code)).toBe(code);
+    }
     expect(startErrorCode("disk on fire")).toBe("unknown");
     expect(startErrorCode(new Error("x"))).toBe("unknown");
   });

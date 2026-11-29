@@ -197,21 +197,21 @@ describe("running", () => {
     await mount({ pending: pending("p-1") });
     await runStarted();
     emit({ kind: "proposal_filed", proposal_id: "p-1" });
-    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, cost_usd_estimate: null });
+    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, tokens: null });
     expect(screen.getByText(copy.CANCELLED_LINE)).toBeTruthy();
     expect(screen.getByTestId("proposal-band")).toBeTruthy();
   });
 });
 
 describe("outcomes", () => {
-  const finish = async (outcome: unknown, turns: number | null = null, cost: number | null = null) => {
+  const finish = async (outcome: unknown, turns: number | null = null, tokens: number | null = null) => {
     await mount();
     await runStarted();
-    emit({ kind: "finished", outcome, turns, cost_usd_estimate: cost });
+    emit({ kind: "finished", outcome, turns, tokens });
   };
 
   it.each([
-    ["budget_reached", copy.budgetReachedLine],
+    ["tokens_reached", copy.tokensReachedLine],
     ["turns_reached", copy.turnsReachedLine],
     ["cancelled", copy.CANCELLED_LINE],
     ["timed_out", copy.TIMED_OUT_LINE],
@@ -231,9 +231,9 @@ describe("outcomes", () => {
     expect(screen.queryByText(code)).toBeNull();
   });
 
-  it("answered says the backend's turns and cost", async () => {
-    await finish({ kind: "answered" }, 4, 0.1234);
-    expect(screen.getByText("Answered. 4 turns, about $0.12.")).toBeTruthy();
+  it("answered says the backend's turns and tokens", async () => {
+    await finish({ kind: "answered" }, 4, 12345);
+    expect(screen.getByText("Answered. 4 turns, 12,345 tokens.")).toBeTruthy();
   });
 });
 
@@ -243,7 +243,7 @@ describe("the answer", () => {
     await mount(props);
     await runStarted();
     emit(answerOf(blocks));
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 2, cost_usd_estimate: 0.05 });
+    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 2, tokens: 5100 });
   };
 
   it("draws text as plain text, never parsed", async () => {
@@ -303,7 +303,7 @@ describe("the specimen's states", () => {
     "A change waits for approval": "Hanger will change ~/.codex/config.toml:",
     Answered: "Two engines read it, through the shared skills folder.",
     "Answered, with a change": "I asked to read the engine's servers.",
-    "Budget reached": copy.budgetReachedLine,
+    "Token limit reached": copy.tokensReachedLine,
     "Turns reached": copy.turnsReachedLine,
     Cancelled: copy.CANCELLED_LINE,
     "Timed out": copy.TIMED_OUT_LINE,
@@ -342,7 +342,7 @@ describe("the specimen's states", () => {
     const only = SAMPLE_AGENT_STATES.find((s) => s.label === "Cancelled")!;
     const { container } = draw(only);
     expect(container.textContent).not.toContain(copy.TIMED_OUT_LINE);
-    expect(container.textContent).not.toContain(copy.budgetReachedLine);
+    expect(container.textContent).not.toContain(copy.tokensReachedLine);
   });
 
   it("the too-long sample really is over the backend's cap", () => {
@@ -358,7 +358,7 @@ describe("announcing", () => {
     expect(region.getAttribute("aria-live")).toBe("polite");
     expect(region.textContent).toContain(copy.readyLine("Claude Code"));
     await runStarted();
-    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, cost_usd_estimate: null });
+    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, tokens: null });
     expect(screen.getByRole("status")).toBe(region);
     expect(region.textContent).toContain(copy.CANCELLED_LINE);
   });
@@ -403,7 +403,7 @@ describe("announcing", () => {
   it("after a finish, Ask is inert until the question changes", async () => {
     await mount();
     await runStarted();
-    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: null, cost_usd_estimate: null });
+    emit({ kind: "finished", outcome: { kind: "cancelled" }, turns: null, tokens: null });
     // The button that read Cancel now reads Ask, and a second click of a double-click lands on it.
     const ask = screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
     fireEvent.click(ask);
@@ -421,6 +421,7 @@ describe("announcing", () => {
     ["store_unreadable", copy.STORE_UNREADABLE_LINE],
     ["not_saved", copy.NOT_SAVED_LINE],
     ["no_executable", copy.NO_EXECUTABLE_LINE],
+    ["no_model", copy.NO_MODEL_LINE],
   ])("a refused start with %s says what is true, not that it didn't finish", async (code, line) => {
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "get_agent_readiness") return READY;
@@ -447,9 +448,10 @@ describe("announcing", () => {
     expect(screen.getByRole("status").textContent).toContain(copy.PICK_FAILED_LINE);
   });
 
-  it("keeps the turn count when the cost is unknown", () => {
+  it("keeps the turn count when the token count is unknown", () => {
     expect(copy.answeredLine(4, null)).toBe("Answered. 4 turns.");
-    expect(copy.answeredLine(null, 0.1)).toBe("Answered.");
+    expect(copy.answeredLine(null, 1200)).toBe("Answered.");
+    expect(copy.answeredLine(4, 12400)).toBe("Answered. 4 turns, 12,400 tokens.");
   });
 });
 

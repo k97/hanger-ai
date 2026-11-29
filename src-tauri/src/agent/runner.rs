@@ -35,6 +35,11 @@ const ENDING: &str = "End by calling submit_answer with your answer. Plain text 
 const NUDGE: &str = "Call submit_answer with your answer. Plain text isn't an answer.";
 const BAD_ARGUMENTS: &str = "Those arguments weren't a JSON object. Call the tool again with one.";
 
+/// Provider requests a run may make.
+pub const TURN_CAP: u32 = 12;
+/// Tokens a run may use, summed over the provider's usage figures.
+pub const TOKEN_CAP: u64 = 200_000;
+
 /// What a run may spend. Hanger knows no prices, so none of it is money.
 pub struct Caps {
     /// Provider requests.
@@ -49,7 +54,7 @@ pub struct Caps {
 
 impl Default for Caps {
     fn default() -> Self {
-        Caps { turns: 12, tokens: 200_000, request: Duration::from_secs(120), wall: RUN_TIMEOUT }
+        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT }
     }
 }
 
@@ -204,6 +209,6 @@ fn transport(e: &reqwest::Error) -> Outcome {
 }
 
 /// The child's codes pass through as the failure code, except the cancel the child saw itself.
-fn from_mcp(code: String) -> Outcome {
+pub fn from_mcp(code: String) -> Outcome {
     if code == "mcp_cancelled" { Outcome::Cancelled } else { Outcome::Failed { code } }
 }

@@ -7,7 +7,7 @@ export type RunState =
   | { phase: "idle" }
   | { phase: "starting" }
   | { phase: "running"; runId: string; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null }
-  | { phase: "finished"; outcome: Outcome; turns: number | null; costUsdEstimate: number | null; filedProposalIds: string[]; answer: Answer | null };
+  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; filedProposalIds: string[]; answer: Answer | null };
 
 type Action = AgentEvent | { kind: "starting" } | { kind: "not_started" };
 
@@ -31,7 +31,7 @@ export function reduceRun(state: RunState, action: Action): RunState {
         phase: "finished",
         outcome: action.outcome,
         turns: action.turns,
-        costUsdEstimate: action.cost_usd_estimate,
+        tokens: action.tokens,
         // Kept so the panel can still show what the run filed: a cancelled run leaves it waiting.
         filedProposalIds: state.phase === "running" ? state.filedProposalIds : [],
         answer: state.phase === "running" ? state.answer : null,

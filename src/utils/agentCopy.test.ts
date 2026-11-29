@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
-import { QUESTION_CAP, MIN_CLAUDE, MAX_BUDGET, MAX_TURNS, RUN_TIMEOUT_MINUTES, TOOL_TITLES, toolTitle } from "./agentCopy";
+import { QUESTION_CAP, MIN_CLAUDE, MAX_TOKENS, MAX_TURNS, RUN_TIMEOUT_MINUTES, TOOL_TITLES, toolTitle } from "./agentCopy";
 
 const rust = (f: string) => fs.readFileSync(path.resolve(__dirname, "../../src-tauri/src", f), "utf8");
 
@@ -11,9 +11,9 @@ describe("agentCopy mirrors the Rust limits", () => {
     expect(run).toContain(`pub const QUESTION_CAP: usize = ${QUESTION_CAP};`);
     expect(run).toContain(`pub const MIN_CLAUDE: &str = "${MIN_CLAUDE}";`);
     expect(run).toContain(`Duration::from_secs(${RUN_TIMEOUT_MINUTES * 60})`);
-    const claude = rust("agent/claude.rs");
-    expect(claude).toContain(`"--max-turns", "${MAX_TURNS}"`);
-    expect(claude).toContain(`"--max-budget-usd", "${MAX_BUDGET.slice(1)}"`);
+    const runner = rust("agent/runner.rs");
+    expect(runner).toContain(`pub const TURN_CAP: u32 = ${MAX_TURNS};`);
+    expect(runner).toContain(`pub const TOKEN_CAP: u64 = ${String(MAX_TOKENS).replace(/\B(?=(\d{3})+(?!\d))/g, "_")};`);
   });
 
   it("titles every tool the server lists, with the server's own words", () => {

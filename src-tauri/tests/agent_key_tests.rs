@@ -1,4 +1,4 @@
-//! `key_from_shell` and `spawn_auth` against fake shells. Every value here is
+//! `key_from_shell`, `resolve_key` and `key_status` against fake shells. Every value here is
 //! a made-up string; no real key is read, and the fakes run with the
 //! developer's environment left alone because they take nothing from it.
 
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tauri_app_lib::agent::key::{
-    clear_key, key_from_shell, key_source_in_shell, key_states_in_shell, key_status, resolve_key, save_key, spawn_auth, KeySource,
+    clear_key, key_from_shell, key_source_in_shell, key_states_in_shell, key_status, resolve_key, save_key, KeySource,
 };
 use tauri_app_lib::agent::keystore::{KeyError, KeyStore, MemoryStore, Provider, SecretKey};
 
@@ -78,28 +78,6 @@ async fn an_empty_key_is_none() {
     assert_eq!(key_from_shell(&shell, Provider::Anthropic, QUICK).await, None);
 }
 
-#[tokio::test]
-async fn no_key_is_none() {
-    let tmp = tempfile::tempdir().unwrap();
-    let shell = script(tmp.path(), "fakeshell", "true");
-    let (source, auth) = spawn_auth(&shell, QUICK).await;
-    assert_eq!(source, KeySource::None);
-    assert!(auth.is_none());
-}
-
-#[tokio::test]
-async fn a_key_in_the_shell_is_shell_sourced_and_passed_as_the_env() {
-    let tmp = tempfile::tempdir().unwrap();
-    let shell = script(
-        tmp.path(),
-        "fakeshell",
-        "printf '__HANGER_KEY_START__sk-ant-test-0000__HANGER_KEY_END__'",
-    );
-    let (source, auth) = spawn_auth(&shell, QUICK).await;
-    assert_eq!(source, KeySource::Shell);
-    assert_eq!(auth.unwrap().env(), ("ANTHROPIC_API_KEY", "sk-ant-test-0000"));
-}
-
 /// Tests in this file share one process environment; whoever edits HOME or
 /// CLAUDE_CONFIG_DIR holds this for the whole test.
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -144,9 +122,9 @@ async fn settings_are_never_read_for_a_key() {
     .unwrap();
     let _env = EnvRestore::set(&[("HOME", tmp.path()), ("CLAUDE_CONFIG_DIR", &claude)]);
     let shell = script(tmp.path(), "fakeshell", "true");
-    let (source, auth) = spawn_auth(&shell, QUICK).await;
-    assert_eq!(source, KeySource::None);
-    assert!(auth.is_none());
+    // Neither the Keychain (empty) nor the shell has one, and the settings file must not stand in.
+    assert!(resolve_key(&MemoryStore::default(), &shell, Provider::Anthropic, QUICK).await.is_none());
+    assert_eq!(key_source_in_shell(&shell, QUICK).await, KeySource::None);
 }
 
 #[test]

@@ -99,6 +99,8 @@ function startErrorLine(code: StartErrorCode): string | null {
       return copy.NOT_SAVED_LINE;
     case "no_executable":
       return copy.NO_EXECUTABLE_LINE;
+    case "no_model":
+      return copy.NO_MODEL_LINE;
     // The readiness line already says these, and the wired panel asks it again.
     case "no_engine":
     case "not_installed":
@@ -112,12 +114,12 @@ function startErrorLine(code: StartErrorCode): string | null {
   }
 }
 
-function outcomeLine(o: Outcome, turns: number | null, cost: number | null, engine: string): string {
+function outcomeLine(o: Outcome, turns: number | null, tokens: number | null, engine: string): string {
   switch (o.kind) {
     case "answered":
-      return copy.answeredLine(turns, cost);
-    case "budget_reached":
-      return copy.budgetReachedLine;
+      return copy.answeredLine(turns, tokens);
+    case "tokens_reached":
+      return copy.tokensReachedLine;
     case "turns_reached":
       return copy.turnsReachedLine;
     case "cancelled":
@@ -267,7 +269,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         {errLine && <p className={warnClass}>{errLine}</p>}
         {run.phase === "finished" && (
           <p className={run.outcome.kind === "failed" ? warnClass : captionClass}>
-            {outcomeLine(run.outcome, run.turns, run.costUsdEstimate, engine)}
+            {outcomeLine(run.outcome, run.turns, run.tokens, engine)}
           </p>
         )}
       </div>

@@ -1,39 +1,186 @@
-//! One agent run, end to end, against a fake `claude`: the folder it gets, the
-//! scope it is given, what it is allowed to see in its environment, and what
-//! is recorded. No Tauri runtime: the orchestration takes a sink.
+//! One agent run, end to end, against a mock provider on a loopback port and a
+//! stand-in for Hanger's own MCP server: the folder it gets, the scope it is
+//! given, what the MCP child is started with, and what is recorded. No Tauri
+//! runtime: the orchestration takes a sink. The three providers' wire formats
+//! and the loop itself are `agent_wire_tests.rs` and `agent_runner_tests.rs`;
+//! this file runs Anthropic's shape only, because what it proves (slot, scope,
+//! record, files, events) does not depend on the provider.
 //!
-//! Every child here starts from a cleared environment (the fake is spawned by
-//! `run_streaming`, which clears it), and every key is a made-up string.
+//! The readiness half still asks a fake `claude` (it goes with Task 12). Every
+//! child here starts from a cleared environment, and every key is a made-up
+//! string; the Keychain is a `MemoryStore`.
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::fs as unix_fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri_app_lib::agent::claude::{AgentEvent, Outcome};
-use tauri_app_lib::agent::key::{spawn_auth, KeySource};
+use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA};
+use tauri_app_lib::agent::event::{AgentEvent, Outcome};
+use tauri_app_lib::agent::key::KeySource;
+use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider};
 use tauri_app_lib::agent::run::{
-    child_env, prepare, readiness, scope_for, RunConfig, RunRecord, Runs, Subject, Subscription, VersionCheck, AGENT_ENGINES, MIN_CLAUDE,
+    prepare, readiness, scope_for, Providers, RunConfig, RunRecord, Runs, Subject, Subscription, VersionCheck, AGENT_ENGINES, MIN_CLAUDE,
 };
-use tauri_app_lib::engine_status::stream::{run_streaming, CancelToken};
 use tauri_app_lib::domain::RegistrationKey;
-use tauri_app_lib::mcp_server::agent::filed_path;
-use tauri_app_lib::mcp_server::tools::public_key;
+use tauri_app_lib::mcp_server::agent::Scope;
 use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at, ServerPlaces};
+use tauri_app_lib::mcp_server::tools::public_key;
 use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 
 const KEY: &str = "sk-ant-test-0000";
-const ONE_TOOL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/agent/one_tool.jsonl");
+const MODEL: &str = "claude-haiku-test";
+const PROPOSAL: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
+
+// ---- the mock provider (Anthropic's shape) --------------------------------------------
+
+#[derive(Clone)]
+enum Step {
+    Json(u16, Value),
+    /// Read the request, then never answer.
+    Hold,
+}
+
+struct Seen {
+    target: String,
+    body: String,
+}
+
+struct Mock {
+    base: String,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+impl Mock {
+    /// `list` answers `GET /v1/models` (not counted); `script` answers `POST /v1/messages` in order, the last step again once it runs out.
+    async fn start(list: Step, script: Vec<Step>) -> Mock {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (log, count) = (seen.clone(), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else { return };
+                let (list, script, log, count) = (list.clone(), script.clone(), log.clone(), count.clone());
+                tokio::spawn(async move { serve(stream, &list, &script, &log, &count).await });
+            }
+        });
+        Mock { base, seen }
+    }
+
+    /// Requests to `/v1/messages` so far.
+    fn count(&self) -> usize {
+        count_in(&self.seen)
+    }
+
+    fn generation_body(&self, i: usize) -> Value {
+        let seen = self.seen.lock().unwrap();
+        serde_json::from_str(&seen.iter().filter(|s| s.target == "/v1/messages").nth(i).expect("no such request").body).unwrap()
+    }
+
+    async fn until(&self, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.count() < n {
+            assert!(Instant::now() < deadline, "the mock never saw request {n}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+fn count_in(seen: &Mutex<Vec<Seen>>) -> usize {
+    seen.lock().unwrap().iter().filter(|s| s.target == "/v1/messages").count()
+}
+
+async fn serve(mut stream: TcpStream, list: &Step, script: &[Step], log: &Mutex<Vec<Seen>>, count: &std::sync::atomic::AtomicUsize) {
+    let Some((target, authed, body)) = read_request(&mut stream).await else { return };
+    log.lock().unwrap().push(Seen { target: target.clone(), body });
+    let step = if target.starts_with("/v1/models") {
+        list
+    } else {
+        &script[count.fetch_add(1, std::sync::atomic::Ordering::SeqCst).min(script.len() - 1)]
+    };
+    let (status, text) = match (step, authed) {
+        (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
+        (Step::Hold, true) => std::future::pending().await,
+        (Step::Json(status, v), true) => (*status, v.to_string()),
+    };
+    let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+    let _ = stream.write_all(reply.as_bytes()).await;
+}
+
+/// The request line's target, whether `x-api-key` was the test key, and the body.
+async fn read_request(stream: &mut TcpStream) -> Option<(String, bool, String)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let head_end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let target = lines.next()?.split(' ').nth(1)?.to_string();
+    let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
+    let len = headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<usize>().ok()).unwrap_or(0);
+    let mut body = buf[head_end + 4..].to_vec();
+    while body.len() < len {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    let authed = headers.iter().any(|(k, v)| k == "x-api-key" && v == KEY);
+    Some((target, authed, String::from_utf8_lossy(&body).into_owned()))
+}
+
+fn calls(calls: &[(&str, &str, Value)], tokens: u64) -> Step {
+    Step::Json(
+        200,
+        json!({
+            "id": "msg_fake", "type": "message", "role": "assistant",
+            "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
+            "stop_reason": "tool_use", "usage": {"input_tokens": tokens, "output_tokens": 0}
+        }),
+    )
+}
+
+fn list_engines(tokens: u64) -> Step {
+    calls(&[("call_list", "list_engines", json!({}))], tokens)
+}
+
+fn submit(args: Value, tokens: u64) -> Step {
+    calls(&[("call_submit", "submit_answer", args)], tokens)
+}
+
+fn good_answer() -> Value {
+    json!({"blocks": [{"kind": "text", "text": "Codex is set up on this Mac."}]})
+}
+
+fn models_list() -> Step {
+    Step::Json(200, json!({"data": [{"id": MODEL, "created_at": "2026-01-01T00:00:00Z", "type": "model", "display_name": "Haiku"}], "has_more": false}))
+}
+
+// ---- the bench ----------------------------------------------------------------------------
 
 struct Bench {
     _tmp: tempfile::TempDir,
     home: PathBuf,
     log: PathBuf,
     cfg: RunConfig,
+    mock: Mock,
 }
 
 fn script(path: &Path, body: &str) {
@@ -42,42 +189,81 @@ fn script(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A `claude` that answers `--version` and `auth status`, and otherwise logs
-/// how it was started into `log` and then runs `body`.
-fn fake_claude(path: &Path, log: &Path, version: &str, body: &str) {
+/// A `claude` that answers `--version` and `auth status`. Only readiness runs it.
+fn fake_claude(path: &Path, version: &str) {
     script(
         path,
         &format!(
             r#"case "$1" in
 --version) echo "{version} (Claude Code)"; exit 0;;
 auth) echo '{{"loggedIn":true,"authMethod":"claude.ai"}}'; exit 0;;
-esac
-LOG='{log}'
-echo "$@" > "$LOG/argv"
-env > "$LOG/env"
-pwd > "$LOG/pwd"
-ls -A > "$LOG/cwdlist"
-cat > "$LOG/stdin"
-{body}"#,
-            log = log.display()
+esac"#
         ),
     );
 }
 
+/// A stand-in for `<app> mcp --agent <run-id>`: it answers the handshake and
+/// `tools/list` (one tool, `list_engines`), logs how it was started into `$LOG`,
+/// runs `on_start` before the handshake and `on_call` on every `tools/call`,
+/// and answers every call "ok". `$FILED` is the run's `filed` file.
+fn fake_server(path: &Path, log: &Path, runs: &Path, on_start: &str, on_call: &str) {
+    let template = r#"LOG='@LOG@'
+FILED='@RUNS@/'"$3"'/filed'
+echo $$ > "$LOG/mcp-pid"
+env > "$LOG/mcp-env"
+echo "$@" > "$LOG/mcp-argv"
+@START@
+read -r l
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}'
+read -r l
+n=1
+while read -r l; do
+  n=$((n+1))
+  case "$l" in
+    *tools/list*) echo '{"jsonrpc":"2.0","id":'$n',"result":{"tools":[{"name":"list_engines","description":"d","inputSchema":{"type":"object"}}]}}' ;;
+    *tools/call*)
+      @CALL@
+      echo '{"jsonrpc":"2.0","id":'$n',"result":{"content":[{"type":"text","text":"ok"}]}}' ;;
+  esac
+done"#;
+    let body = template
+        .replace("@LOG@", &log.to_string_lossy())
+        .replace("@RUNS@", &runs.to_string_lossy())
+        .replace("@START@", on_start)
+        .replace("@CALL@", on_call);
+    script(path, &body);
+}
+
 struct Opts<'a> {
     version: &'a str,
+    /// The `agent_engine` preference, which only readiness reads.
     engine: Option<&'a str>,
+    /// `ANTHROPIC_API_KEY` in the fake login shell.
     shell_key: Option<&'a str>,
-    body: String,
+    /// The key saved in the (in-memory) Keychain.
+    saved_key: Option<&'a str>,
+    script: Vec<Step>,
+    models: Step,
+    on_start: &'a str,
+    on_call: &'a str,
 }
 
 impl Default for Opts<'_> {
     fn default() -> Self {
-        Opts { version: MIN_CLAUDE, engine: Some("claude-code"), shell_key: Some(KEY), body: format!("cat '{ONE_TOOL}'") }
+        Opts {
+            version: MIN_CLAUDE,
+            engine: Some("claude-code"),
+            shell_key: None,
+            saved_key: Some(KEY),
+            script: vec![list_engines(100), submit(good_answer(), 50)],
+            models: models_list(),
+            on_start: "",
+            on_call: "",
+        }
     }
 }
 
-fn bench(o: Opts) -> Bench {
+async fn bench(o: Opts<'_>) -> Bench {
     let tmp = tempfile::tempdir().unwrap();
     let base = fs::canonicalize(tmp.path()).unwrap();
     let home = base.join("home");
@@ -90,29 +276,34 @@ fn bench(o: Opts) -> Bench {
     if let Some(engine) = o.engine {
         store.set_preference("agent_engine", engine).unwrap();
     }
-    fake_claude(&base.join("bin/claude"), &log, o.version, &o.body);
+    fake_claude(&base.join("bin/claude"), o.version);
+    let server = base.join("bin/hanger-mcp");
+    fake_server(&server, &log, &places.agent_runs, o.on_start, o.on_call);
     let shell = base.join("fakeshell");
     // The real key script runs, as a login shell would run it, over an environment that has the key
     // or not; what it printed is kept so a test can see what crossed the pipe.
     let export = o.shell_key.map(|k| format!("ANTHROPIC_API_KEY='{k}'\nexport ANTHROPIC_API_KEY\n")).unwrap_or_default();
     script(&shell, &format!("echo ran >> '{log}/shell'\n{export}eval \"$4\" | tee -a '{log}/shout'", log = log.display()));
+    let keys = Arc::new(MemoryStore::default());
+    if let Some(k) = o.saved_key {
+        keys.set(Provider::Anthropic, k).unwrap();
+    }
+    let mock = Mock::start(o.models, o.script).await;
     let cfg = RunConfig {
         places,
-        app_exe: PathBuf::from("/Applications/Hanger AI.app/Contents/MacOS/tauri-app"),
+        app_exe: server,
         shell,
         path_env: format!("{}:/usr/bin:/bin:/opt/login-shell-marker", base.join("bin").display()),
         timeout: Duration::from_secs(60),
+        providers: Providers::all_at(&mock.base, keys),
     };
-    Bench { _tmp: tmp, home, log, cfg }
+    Bench { _tmp: tmp, home, log, cfg, mock }
 }
 
 type Events = Arc<Mutex<Vec<AgentEvent>>>;
 
 async fn go(b: &Bench, runs: &Runs, question: &str) -> Result<(String, RunRecord, Vec<AgentEvent>), String> {
-    let prepared = match prepare(&b.cfg, runs, Subject::Machine, question).await {
-        Ok(p) => p,
-        Err(code) => return Err(code),
-    };
+    let prepared = prepare(&b.cfg, runs, Subject::Machine, question).await?;
     let id = prepared.run_id().to_string();
     let seen: Events = Events::default();
     let sink = seen.clone();
@@ -129,19 +320,25 @@ fn read(path: impl AsRef<Path>) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
+fn failed(code: &str) -> Outcome {
+    Outcome::Failed { code: code.into() }
+}
+
+// ---- readiness (goes with Task 12) -------------------------------------------------------
+
 #[tokio::test]
 async fn readiness_reports_missing_old_and_ready() {
-    let none = bench(Opts { engine: None, ..Opts::default() });
+    let none = bench(Opts { engine: None, ..Opts::default() }).await;
     let r = readiness(&none.cfg, &Runs::default()).await.unwrap();
     assert_eq!(r.engine_id, None);
 
-    let old = bench(Opts { version: "2.1.331", ..Opts::default() });
+    let old = bench(Opts { version: "2.1.331", ..Opts::default() }).await;
     let r = readiness(&old.cfg, &Runs::default()).await.unwrap();
     assert_eq!(r.engine_id.as_deref(), Some("claude-code"));
     assert!(r.installed);
     assert_eq!(r.version, Some(VersionCheck::Known { version: "2.1.331".into(), ok: false }));
 
-    let ready = bench(Opts::default());
+    let ready = bench(Opts { shell_key: Some(KEY), ..Opts::default() }).await;
     let r = readiness(&ready.cfg, &Runs::default()).await.unwrap();
     assert!(r.installed);
     assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
@@ -151,74 +348,164 @@ async fn readiness_reports_missing_old_and_ready() {
 }
 
 #[tokio::test]
-async fn there_is_no_default_engine() {
-    let b = bench(Opts { engine: None, ..Opts::default() });
-    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("no_engine"));
-    // An engine id that is not one Hanger can run is no engine either.
-    let b = bench(Opts { engine: Some("not-an-engine"), ..Opts::default() });
-    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("no_engine"));
+async fn an_engine_that_is_not_one_hanger_can_run_is_no_engine() {
+    let b = bench(Opts { engine: Some("not-an-engine"), ..Opts::default() }).await;
+    assert_eq!(readiness(&b.cfg, &Runs::default()).await.unwrap().engine_id, None);
     assert_eq!(AGENT_ENGINES, &["claude-code"]);
 }
 
 #[tokio::test]
-async fn start_refuses_what_it_cannot_run() {
-    let old = bench(Opts { version: "2.1.331", ..Opts::default() });
-    assert_eq!(go(&old, &Runs::default(), "hello").await.err().as_deref(), Some("needs_update"));
-    let keyless = bench(Opts { shell_key: None, ..Opts::default() });
+async fn readiness_asks_whether_a_key_is_set_and_never_for_its_value() {
+    let b = bench(Opts { shell_key: Some(KEY), ..Opts::default() }).await;
+    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    assert_eq!(r.key, KeySource::Shell);
+    let printed = read(b.log.join("shout"));
+    assert!(printed.contains("__HANGER_KEY_PRESENT__"), "{printed}");
+    assert!(!printed.contains(KEY), "readiness made the shell print the key");
+    let none = bench(Opts::default()).await;
+    assert_eq!(readiness(&none.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
+}
+
+/// A `claude` that sleeps past `COMMAND_TIMEOUT` when asked `slow` (`--version` or
+/// `auth`) and answers the other as `fake_claude` does. `exec` so the kill reaches the sleeper.
+fn slow_claude(b: &Bench, slow: &str) {
+    let bin = b.log.parent().unwrap().join("bin/claude");
+    script(
+        &bin,
+        &format!(
+            r#"case "$1" in
+--version) if [ "{slow}" = "--version" ]; then exec sleep 60; fi; echo "{MIN_CLAUDE} (Claude Code)"; exit 0;;
+auth) if [ "{slow}" = "auth" ]; then exec sleep 60; fi; echo '{{"loggedIn":true,"authMethod":"claude.ai"}}'; exit 0;;
+esac"#
+        ),
+    );
+}
+
+#[tokio::test]
+async fn a_version_that_times_out_is_not_too_old() {
+    let b = bench(Opts { shell_key: Some(KEY), ..Opts::default() }).await;
+    slow_claude(&b, "--version");
+    let t = Instant::now();
+    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    // It waited out the timeout rather than failing at once.
+    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
+    assert!(r.installed);
+    assert_eq!(r.version, Some(VersionCheck::Unknown));
+    // The other probes still answered.
+    assert_eq!(r.subscription, Some(Subscription::Yes));
+    assert_eq!(r.key, KeySource::Shell);
+}
+
+#[tokio::test]
+async fn a_sign_in_check_that_times_out_is_not_no_key() {
+    let b = bench(Opts::default()).await;
+    slow_claude(&b, "auth");
+    let t = Instant::now();
+    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
+    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
+    assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
+    assert_eq!(r.subscription, Some(Subscription::Unknown));
+}
+
+#[tokio::test]
+async fn a_store_that_will_not_open_is_not_no_engine() {
+    let b = bench(Opts::default()).await;
+    // A directory where the database should be: the open fails, the way a locked or damaged file does.
+    fs::remove_file(&b.cfg.places.db_path).unwrap();
+    fs::create_dir(&b.cfg.places.db_path).unwrap();
+    assert_eq!(readiness(&b.cfg, &Runs::default()).await.err().as_deref(), Some("settings_unreadable"));
+    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("settings_unreadable"));
+}
+
+#[tokio::test]
+async fn the_readiness_reply_names_what_was_checked() {
+    let b = bench(Opts { version: "2.1.331", ..Opts::default() }).await;
+    let wire = serde_json::to_value(readiness(&b.cfg, &Runs::default()).await.unwrap()).unwrap();
+    assert_eq!(wire["version"], json!({ "kind": "known", "version": "2.1.331", "ok": false }));
+    assert_eq!(wire["subscription"], "yes");
+    let none = bench(Opts { engine: None, ..Opts::default() }).await;
+    let wire = serde_json::to_value(readiness(&none.cfg, &Runs::default()).await.unwrap()).unwrap();
+    assert!(wire["version"].is_null() && wire["subscription"].is_null(), "{wire}");
+}
+
+// ---- what a start refuses ------------------------------------------------------------------
+
+#[tokio::test]
+async fn start_refuses_what_it_cannot_run_and_leaves_no_folder() {
+    let keyless = bench(Opts { saved_key: None, ..Opts::default() }).await;
     assert_eq!(go(&keyless, &Runs::default(), "hello").await.err().as_deref(), Some("no_key"));
-    let mut missing = bench(Opts::default());
-    missing.cfg.path_env = "/usr/bin:/bin".into();
-    assert_eq!(go(&missing, &Runs::default(), "hello").await.err().as_deref(), Some("not_installed"));
-    // A refused start leaves no run folder behind.
     assert!(!keyless.cfg.places.agent_runs.exists());
+
+    // The provider lists no model Hanger can use.
+    let empty = bench(Opts { models: Step::Json(200, json!({"data": [], "has_more": false})), ..Opts::default() }).await;
+    let runs = Runs::default();
+    assert_eq!(go(&empty, &runs, "hello").await.err().as_deref(), Some("no_model"));
+    assert!(!empty.cfg.places.agent_runs.exists());
+    assert!(!runs.is_live(), "a refused start kept the slot");
+
+    // The provider will not list its models: the list's own code comes back, and nothing is started.
+    for (status, code) in [(401, "authentication_failed"), (429, "rate_limited"), (500, "provider_error")] {
+        let b = bench(Opts { models: Step::Json(status, json!({"error": "leaky-body-text"})), ..Opts::default() }).await;
+        assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some(code));
+        assert_eq!(b.mock.count(), 0, "a run request went out after the list failed");
+    }
 }
 
 #[tokio::test]
-async fn a_run_starts_in_an_empty_cwd_under_the_data_dir() {
-    let b = bench(Opts::default());
-    let (id, record, events) = go(&b, &Runs::default(), "what reaches claude?").await.unwrap();
-    let expected = b.cfg.places.agent_runs.join(&id).join("cwd");
-    assert!(expected.starts_with(data_dir_for(&b.home)));
-    assert_eq!(read(b.log.join("pwd")).trim(), expected.to_string_lossy());
-    assert_eq!(read(b.log.join("cwdlist")), "", "the cwd held a file at spawn");
-    assert_eq!(events.first(), Some(&AgentEvent::Started { run_id: id }));
+async fn the_provider_is_the_stored_pick_else_the_first_with_a_key() {
+    // OpenAI is picked but only Anthropic has a key, so Anthropic runs. The model is the list's default, now stored.
+    let b = bench(Opts::default()).await;
+    PreferencesStore::new(&b.cfg.places.db_path).unwrap().set_preference("agent_provider", "openai").unwrap();
+    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!((record.engine_id.as_str(), record.engine_version.as_deref()), ("anthropic", Some(MODEL)));
+    assert_eq!(record.key_source, KeySource::Keychain);
     assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Answered, .. })));
+    let prefs = PreferencesStore::new(&b.cfg.places.db_path).unwrap();
+    assert_eq!(prefs.get_preference("agent_model_anthropic").unwrap().as_deref(), Some(MODEL));
+    assert_eq!(b.mock.generation_body(0)["model"], MODEL);
+}
+
+#[tokio::test]
+async fn a_key_in_the_login_shell_runs_when_the_keychain_has_none() {
+    let b = bench(Opts { saved_key: None, shell_key: Some(KEY), ..Opts::default() }).await;
+    let (_, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(record.key_source, KeySource::Shell);
     assert_eq!(record.outcome, Some(Outcome::Answered));
-    assert_eq!(record.tools_called, ["list_engines"]);
 }
 
 #[tokio::test]
-async fn the_child_gets_the_key_in_env_and_nowhere_else() {
-    let body = format!("[ \"$ANTHROPIC_API_KEY\" = '{KEY}' ] || exit 3\ncp \"$HOME/scope.json\" \"$HOME/mcp-config.json\" \"$LOG/\"\ncat '{ONE_TOOL}'");
-    let b = bench(Opts { body, ..Opts::default() });
-    let (id, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    assert_eq!(record.outcome, Some(Outcome::Answered), "the child did not get the key");
-    assert!(read(b.log.join("env")).contains(&format!("ANTHROPIC_API_KEY={KEY}")), "the fake never saw the key");
-    let dir = run_dir(&b, &id);
-    // scope.json and mcp-config.json are gone after the run, so the fake copied them while it was live.
-    for file in ["scope.json", "mcp-config.json"] {
-        let copy = read(b.log.join(file));
-        assert!(!copy.is_empty() && !copy.contains(KEY), "{file} is missing or holds the key");
-    }
-    assert!(!read(dir.join("record.json")).contains(KEY), "record.json holds the key");
-    assert!(!read(filed_path(&b.cfg.places.agent_runs, &id)).contains(KEY));
-    assert!(!read(b.log.join("argv")).contains(KEY), "the key is on the command line");
-    assert!(!format!("{events:?}{record:?}").contains(KEY), "the key reached an event or the record");
-    let readiness = serde_json::to_string(&readiness(&b.cfg, &Runs::default()).await.unwrap()).unwrap();
-    assert!(!readiness.contains(KEY));
+async fn a_question_over_2000_characters_is_refused() {
+    let b = bench(Opts::default()).await;
+    let runs = Runs::default();
+    // 2001 characters, 4002 bytes: the cap counts characters.
+    assert_eq!(go(&b, &runs, &"é".repeat(2001)).await.err().as_deref(), Some("question_too_long"));
+    assert_eq!(go(&b, &runs, "  \n ").await.err().as_deref(), Some("empty_question"));
+    assert!(go(&b, &runs, &"é".repeat(2000)).await.is_ok());
 }
 
 #[tokio::test]
-async fn the_child_gets_the_login_shell_path() {
-    let b = bench(Opts::default());
-    go(&b, &Runs::default(), "q").await.unwrap();
-    let env = read(b.log.join("env"));
-    assert!(env.lines().any(|l| l == format!("PATH={}", b.cfg.path_env)), "PATH is not the login shell's: {env}");
-    // Exactly PATH, HOME and the key, plus what a shell adds for itself.
-    for name in ["CLAUDE_CODE_CHILD_SESSION", "USER", "SHELL", "TMPDIR"] {
-        assert!(!env.lines().any(|l| l.starts_with(&format!("{name}="))), "{name} leaked: {env}");
-    }
+async fn a_bad_subject_never_runs_the_key_shell() {
+    let b = bench(Opts::default()).await;
+    let runs = Runs::default();
+    let prep = |s| prepare(&b.cfg, &runs, s, "q");
+    assert_eq!(prep(Subject::Engine { engine_id: "nobody".into() }).await.err().as_deref(), Some("unknown_engine"));
+    assert_eq!(prep(Subject::Asset { asset_id: "/no/such/asset".into() }).await.err().as_deref(), Some("not_found"));
+    assert!(!b.log.join("shell").exists(), "the key shell ran for a subject that was refused");
+    assert!(!runs.is_live(), "a refused start kept the slot");
 }
+
+#[tokio::test]
+async fn a_second_run_while_one_is_live_is_busy() {
+    let b = bench(Opts::default()).await;
+    let runs = Runs::default();
+    let first = prepare(&b.cfg, &runs, Subject::Machine, "one").await.ok().unwrap();
+    assert!(readiness(&b.cfg, &runs).await.unwrap().busy);
+    assert_eq!(go(&b, &runs, "two").await.err().as_deref(), Some("busy"));
+    drop(first);
+    assert!(go(&b, &runs, "three").await.is_ok(), "a dropped run still holds the slot");
+}
+
+// ---- what the MCP child is given -------------------------------------------------------------
 
 fn tree(root: &Path, skip: &Path, out: &mut Vec<(PathBuf, u64, std::time::SystemTime)>) {
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
@@ -235,51 +522,428 @@ fn tree(root: &Path, skip: &Path, out: &mut Vec<(PathBuf, u64, std::time::System
 }
 
 #[tokio::test]
-async fn the_child_runs_with_the_run_folder_as_home() {
-    let b = bench(Opts { body: format!("cp \"$HOME/mcp-config.json\" \"$LOG/\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
+async fn the_mcp_child_gets_the_real_home_the_login_shell_path_and_no_key() {
+    let b = bench(Opts::default()).await;
+    // A variable in Hanger's own environment must not reach the child (the key rides in a header, not here).
+    std::env::set_var("HANGER_STALE_PROBE", "stale-0000");
     let skip = data_dir_for(&b.home);
     let mut before = Vec::new();
     tree(&b.home, &skip, &mut before);
-    let (id, _, _) = go(&b, &Runs::default(), "q").await.unwrap();
-    let dir = run_dir(&b, &id);
-    let env = read(b.log.join("env"));
-    assert!(env.lines().any(|l| l == format!("HOME={}", dir.display())), "HOME is not the run folder: {env}");
+    let (id, record, events) = go(&b, &Runs::default(), "what reaches codex?").await.unwrap();
+    std::env::remove_var("HANGER_STALE_PROBE");
+
+    let env = read(b.log.join("mcp-env"));
+    assert!(env.lines().any(|l| l == format!("HOME={}", b.home.display())), "HOME is not the real home: {env}");
+    assert!(env.lines().any(|l| l == format!("PATH={}", b.cfg.path_env)), "PATH is not the login shell's: {env}");
+    for name in ["HANGER_STALE_PROBE", "CLAUDE_CODE_CHILD_SESSION", "USER", "SHELL", "TMPDIR"] {
+        assert!(!env.lines().any(|l| l.starts_with(&format!("{name}="))), "{name} leaked: {env}");
+    }
+    assert!(!env.contains("API_KEY") && !env.contains(KEY), "a key reached the child: {env}");
+    assert_eq!(read(b.log.join("mcp-argv")).trim(), format!("mcp --agent {id}"));
     let mut after = Vec::new();
     tree(&b.home, &skip, &mut after);
     assert_eq!(before, after, "something under the real home changed");
 
-    // The file is gone once the run ends; the fake copied it (a copy keeps the 0600 mode) while it was live.
-    let config_path = dir.join("mcp-config.json");
-    let copy = b.log.join("mcp-config.json");
-    assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
-    let config: serde_json::Value = serde_json::from_str(&read(&copy)).unwrap();
-    assert_eq!(config["mcpServers"]["hanger"]["env"]["HOME"], b.home.to_string_lossy().as_ref());
-    let argv = read(b.log.join("argv"));
-    assert!(argv.contains(&config_path.to_string_lossy().to_string()), "the config path is not on argv: {argv}");
-    // The run folder sits under the real home, so the config path is taken out before looking for the home.
-    let rest = argv.replace(&config_path.to_string_lossy().to_string(), "");
-    assert!(!rest.contains(&b.home.to_string_lossy().to_string()), "the real home is on the command line: {argv}");
+    assert_eq!(events.first(), Some(&AgentEvent::Started { run_id: id }));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Answered, .. })));
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert_eq!(record.tools_called, ["list_engines"]);
 }
 
 #[tokio::test]
-async fn a_stale_key_in_hangers_own_environment_never_reaches_the_child() {
-    let b = bench(Opts::default());
-    std::env::set_var("ANTHROPIC_API_KEY", "sk-ant-stale");
-    let dir = b.home.join("cwd");
-    fs::create_dir_all(&dir).unwrap();
-    let envs = child_env(&b.cfg.path_env, &b.home, None);
-    assert_eq!(envs.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["PATH", "HOME"]);
-    let claude = b.cfg.path_env.split(':').next().map(|d| Path::new(d).join("claude")).unwrap();
-    run_streaming(&claude, &[], Some(b"q"), &envs, &dir, Duration::from_secs(20), CancelToken::new(), |_| {}).await;
-    std::env::remove_var("ANTHROPIC_API_KEY");
-    let env = read(b.log.join("env"));
-    assert!(env.contains("PATH="), "the fake did not run: {env:?}");
-    assert!(!env.contains("ANTHROPIC_API_KEY"), "a stale key reached the child: {env}");
-    // And with a key, it is the one entry added.
-    let (_, auth) = spawn_auth(&b.cfg.shell, Duration::from_secs(5)).await;
-    let with = child_env(&b.cfg.path_env, &b.home, auth.as_ref());
-    assert_eq!(with.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["PATH", "HOME", "ANTHROPIC_API_KEY"]);
+async fn a_child_that_will_not_start_ends_the_run_with_its_own_code() {
+    let mut b = bench(Opts::default()).await;
+    b.cfg.app_exe = b.home.join("no-such-binary");
+    let runs = Runs::default();
+    let (id, record, events) = go(&b, &runs, "q").await.unwrap();
+    assert_eq!(record.outcome, Some(failed("mcp_start")));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome, .. }) if *outcome == failed("mcp_start")));
+    assert_eq!(b.mock.count(), 0, "a request went out with no tools to offer");
+    assert!(!run_dir(&b, &id).join("scope.json").exists());
+    assert!(!runs.is_live());
 }
+
+// ---- the record and the files ---------------------------------------------------------------
+
+#[tokio::test]
+async fn the_record_holds_hashes_not_text() {
+    let b = bench(Opts::default()).await;
+    let question = "what-is-the-zebra-quartz-skill?";
+    let (id, record, _) = go(&b, &Runs::default(), question).await.unwrap();
+    assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())));
+    let text = read(run_dir(&b, &id).join("record.json"));
+    assert!(!text.contains("zebra-quartz"), "the question is in the record: {text}");
+    assert!(!text.contains(KEY), "the key is in the record: {text}");
+    let on_disk: RunRecord = serde_json::from_str(&text).unwrap();
+    assert_eq!(on_disk.run_id, id);
+    assert_eq!((on_disk.engine_id.as_str(), on_disk.engine_version.as_deref()), ("anthropic", Some(MODEL)));
+    assert_eq!(on_disk.key_source, KeySource::Keychain);
+    assert!(on_disk.ended_ms.is_some() && on_disk.started_ms <= on_disk.ended_ms.unwrap());
+    assert_eq!((on_disk.turns, on_disk.tokens), (Some(2), Some(150)));
+    let wire: Value = serde_json::from_str(&text).unwrap();
+    assert!(wire.get("cost_usd_estimate").is_none(), "{wire}");
+}
+
+#[tokio::test]
+async fn filed_proposals_reach_the_sink_and_the_record() {
+    // The id lands in `filed` while the tool call is in flight and the call takes two seconds, so the
+    // watcher, not the end-of-run read, has to be what sends it: only one request has gone out by then.
+    let b = bench(Opts { on_call: &format!("echo {PROPOSAL} >> \"$FILED\"\n      sleep 2"), ..Opts::default() }).await;
+    let runs = Runs::default();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let (at, seen) = (Arc::new(Mutex::new(None)), b.mock.seen.clone());
+    let probe = at.clone();
+    let events: Events = Events::default();
+    let sink = events.clone();
+    let record = prepared
+        .run(move |e| {
+            if matches!(e, AgentEvent::ProposalFiled { .. }) {
+                *probe.lock().unwrap() = Some(count_in(&seen));
+            }
+            sink.lock().unwrap().push(e);
+        })
+        .await;
+    assert_eq!(*at.lock().unwrap(), Some(1), "the watcher did not run while the child ran");
+    let events = events.lock().unwrap().clone();
+    assert!(events.contains(&AgentEvent::ProposalFiled { proposal_id: PROPOSAL.into() }));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { .. })));
+    assert_eq!(record.proposal_ids, [PROPOSAL]);
+}
+
+#[tokio::test]
+async fn a_line_that_is_not_a_uuid_or_not_finished_is_never_emitted() {
+    let good = "0b1c2d3e-0000-4000-8000-0000000000a2";
+    let on_call = format!("printf 'not-a-uuid\\n../../etc\\n%s\\n%s' '{good}' '0b1c2d3e-0000-4000-8000-0000000000a3' >> \"$FILED\"");
+    let b = bench(Opts { on_call: &on_call, ..Opts::default() }).await;
+    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    // Only the finished uuid line counts; the last line has no newline yet.
+    assert_eq!(record.proposal_ids, [good]);
+    let filed: Vec<_> = events.iter().filter(|e| matches!(e, AgentEvent::ProposalFiled { .. })).collect();
+    assert_eq!(filed, [&AgentEvent::ProposalFiled { proposal_id: good.into() }]);
+}
+
+#[tokio::test]
+async fn run_files_are_0600_in_0700_folders() {
+    let b = bench(Opts { on_call: &format!("echo {PROPOSAL} >> \"$FILED\"\n      ls -l \"$(dirname \"$FILED\")\" > \"$LOG/live\""), ..Opts::default() }).await;
+    let (id, _, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let dir = run_dir(&b, &id);
+    assert_eq!(mode(dir.clone()), 0o700);
+    assert_eq!(mode(b.cfg.places.agent_runs.clone()), 0o700);
+    assert_eq!(mode(dir.join("record.json")), 0o600);
+    // scope.json is removed with the run; while it was live it was 0600.
+    let live = read(b.log.join("live"));
+    assert!(live.lines().any(|l| l.starts_with("-rw-------") && l.ends_with("scope.json")), "{live}");
+    // `filed` is the server's file; the fake's `echo >>` follows the umask, so only its existence is pinned here.
+    assert!(dir.join("filed").exists());
+    // No temp file is left from the record's rewrite.
+    assert!(!dir.join("record.json.tmp").exists());
+}
+
+fn tidy(dir: &Path) -> bool {
+    !dir.join("scope.json").exists()
+}
+
+/// The scope file is listed by the fake while the child is alive: the agent-mode server reads it.
+const LISTS_SCOPE: &str = "[ -f \"$(dirname \"$FILED\")/scope.json\" ] && echo scope > \"$LOG/live\"";
+
+#[tokio::test]
+async fn an_answered_run_keeps_its_record_and_drops_the_scope() {
+    let b = bench(Opts { on_call: LISTS_SCOPE, ..Opts::default() }).await;
+    let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    let dir = run_dir(&b, &id);
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert_eq!(read(b.log.join("live")).trim(), "scope", "a live run lost a file its child reads");
+    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
+    assert_eq!(kept.outcome, Some(Outcome::Answered));
+    assert!(tidy(&dir), "the scope file outlived the run");
+}
+
+#[tokio::test]
+async fn a_failed_run_keeps_its_record_and_drops_the_scope() {
+    let b = bench(Opts { script: vec![Step::Json(429, json!({"error": "leaky-body-text"}))], ..Opts::default() }).await;
+    let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
+    let dir = run_dir(&b, &id);
+    assert_eq!(record.outcome, Some(failed("rate_limited")));
+    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
+    assert_eq!(kept.outcome, record.outcome);
+    assert!(tidy(&dir));
+}
+
+#[tokio::test]
+async fn a_cleanup_that_cannot_remove_a_file_changes_nothing_about_the_outcome() {
+    // The fake swaps scope.json for a non-empty folder, which remove_file cannot delete.
+    let on_call = "D=\"$(dirname \"$FILED\")\"\n      rm \"$D/scope.json\"\n      mkdir -p \"$D/scope.json\"\n      touch \"$D/scope.json/x\"";
+    let b = bench(Opts { on_call, ..Opts::default() }).await;
+    let (id, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    let dir = run_dir(&b, &id);
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Answered, .. })));
+    assert!(dir.join("scope.json/x").exists(), "the plant was not undeletable");
+    assert!(dir.join("record.json").exists());
+}
+
+// ---- how a run ends ----------------------------------------------------------------------------
+
+/// Gone or a zombie: with the runtime frozen nothing reaps the killed child.
+fn dead(pid: i32) -> bool {
+    let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    stat.trim().is_empty() || stat.trim().starts_with('Z')
+}
+
+/// The child is killed when the run drops it; reaping can lag a moment.
+async fn dies_soon(pid: i32) -> bool {
+    for _ in 0..100 {
+        if dead(pid) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+async fn live_until_cancelled(b: &Bench, runs: &Runs) -> (RunRecord, Vec<AgentEvent>, i32) {
+    let prepared = prepare(&b.cfg, runs, Subject::Machine, "q").await.ok().unwrap();
+    let id = prepared.run_id().to_string();
+    let seen: Events = Events::default();
+    let sink = seen.clone();
+    let task = tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await });
+    // The provider has the request and is holding it: the child is up and the run is mid-turn.
+    b.mock.until(1).await;
+    let pid: i32 = read(b.log.join("mcp-pid")).trim().parse().expect("the fake server never started");
+    assert!(runs.cancel(&id), "the live run was not found");
+    let record = tokio::time::timeout(Duration::from_secs(20), task).await.expect("the run did not end").unwrap();
+    let events = seen.lock().unwrap().clone();
+    (record, events, pid)
+}
+
+#[tokio::test]
+async fn a_cancelled_run_records_cancelled_leaves_no_process_and_sends_no_answer() {
+    let b = bench(Opts { script: vec![Step::Hold], on_call: LISTS_SCOPE, ..Opts::default() }).await;
+    let runs = Runs::default();
+    let (record, events, pid) = live_until_cancelled(&b, &runs).await;
+    assert_eq!(record.outcome, Some(Outcome::Cancelled));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Cancelled, .. })));
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+    assert!(dies_soon(pid).await, "the child outlived its run");
+    assert!(!runs.cancel("anything"), "a finished run is still cancellable");
+    let dir = fs::read_dir(&b.cfg.places.agent_runs).unwrap().next().unwrap().unwrap().path();
+    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
+    assert_eq!(kept.outcome, Some(Outcome::Cancelled));
+    assert!(tidy(&dir));
+    assert!(go(&bench(Opts::default()).await, &runs, "next").await.is_ok(), "the slot was not released");
+}
+
+#[tokio::test]
+async fn a_tool_hanger_did_not_offer_ends_the_run_and_stops_the_child() {
+    let b = bench(Opts { script: vec![calls(&[("call_x", "Bash", json!({}))], 10)], ..Opts::default() }).await;
+    let started = Instant::now();
+    let (id, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert_eq!(record.outcome, Some(failed("unexpected_tool")));
+    assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::Finished { .. })).count(), 1);
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::ToolCalled { .. })), "{events:?}");
+    assert!(dies_soon(read(b.log.join("mcp-pid")).trim().parse().unwrap()).await);
+    assert!(tidy(&run_dir(&b, &id)));
+}
+
+#[tokio::test]
+async fn a_capped_run_sends_no_answered() {
+    // Over the token cap on the first reply, so the call and the answer behind it never happen.
+    let script = vec![calls(&[("call_list", "list_engines", json!({}))], 250_000), submit(good_answer(), 10)];
+    let b = bench(Opts { script, ..Opts::default() }).await;
+    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(record.outcome, Some(Outcome::TokensReached));
+    assert_eq!(record.tokens, Some(250_000));
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::TokensReached, tokens: Some(250_000), .. })));
+}
+
+#[tokio::test]
+async fn finished_goes_out_after_the_slot_is_free() {
+    let b = bench(Opts::default()).await;
+    let runs = Runs::default();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let live_at_finished = Arc::new(Mutex::new(None));
+    let (seen, probe) = (live_at_finished.clone(), runs.clone());
+    prepared.run(move |e| if matches!(e, AgentEvent::Finished { .. }) { *seen.lock().unwrap() = Some(probe.is_live()) }).await;
+    assert_eq!(*live_at_finished.lock().unwrap(), Some(false), "Finished went out while the slot was held");
+}
+
+/// A real quit ends the process with `std::process::exit`: no destructor and no
+/// task runs again. So the runtime that owns the run is frozen here, and the
+/// kill must work from another thread without it.
+#[test]
+fn killing_the_live_group_ends_the_child_and_its_grandchild_with_the_run_task_frozen() {
+    let runs = Runs::default();
+    let (up_tx, up_rx) = std::sync::mpsc::channel();
+    let thread_runs = runs.clone();
+    let worker = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let on_start = "sleep 300 &\necho $! > \"$LOG/gc\"";
+            let b = bench(Opts { script: vec![Step::Hold], on_start, ..Opts::default() }).await;
+            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q").await.ok().unwrap();
+            let task = tokio::spawn(prepared.run(|_| {}));
+            b.mock.until(1).await;
+            up_tx.send(b.log.clone()).unwrap();
+            // The runtime's only thread is held: nothing in it can run, as after `process::exit`.
+            std::thread::sleep(Duration::from_secs(4));
+            // The provider is still holding its answer; end the run so the test does not wait out its clock.
+            task.abort();
+            let _ = task.await;
+        });
+    });
+    let log = up_rx.recv_timeout(Duration::from_secs(30)).expect("the fake server never started");
+    let (pid, gc): (i32, i32) = (read(log.join("mcp-pid")).trim().parse().unwrap(), read(log.join("gc")).trim().parse().unwrap());
+    assert!(!dead(pid) && !dead(gc));
+    assert!(runs.kill_live_group());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline && !(dead(pid) && dead(gc)) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(dead(pid), "the child outlived the kill");
+    assert!(dead(gc), "the grandchild outlived the kill");
+    worker.join().unwrap();
+}
+
+#[test]
+fn killing_with_no_live_run_signals_nothing() {
+    assert!(!Runs::default().kill_live_group());
+}
+
+// ---- what the model is told ------------------------------------------------------------------
+
+/// The text of the first message sent to the provider.
+fn first_message(b: &Bench) -> String {
+    let content = b.mock.generation_body(0)["messages"][0]["content"].clone();
+    content.as_str().map(str::to_string).unwrap_or_else(|| content.to_string())
+}
+
+#[tokio::test]
+async fn the_question_follows_one_line_naming_the_machine() {
+    let b = bench(Opts::default()).await;
+    let question = "what reaches codex?";
+    let (_, record, _) = go(&b, &Runs::default(), question).await.unwrap();
+    assert_eq!(first_message(&b), format!("This question is about the whole machine.\n\n{question}"));
+    assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())), "the hash is of the question alone");
+}
+
+#[tokio::test]
+async fn an_asset_question_names_the_asset_by_its_public_id_and_no_home_path() {
+    let (tmp, places, shared, _, _) = engine_fixture();
+    let mut b = bench(Opts::default()).await;
+    b.cfg.places = places;
+    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?").await.ok().unwrap();
+    prepared.run(|_| {}).await;
+    let first = first_message(&b);
+    assert!(first.starts_with("This question is about "), "{first}");
+    assert!(first.contains(&public_key(&shared)), "{first}");
+    let home = fs::canonicalize(tmp.path()).unwrap();
+    assert!(!first.contains(home.to_str().unwrap()) && !first.contains(&shared), "a raw path reached the model: {first}");
+}
+
+// ---- the answer ----------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_answer_is_validated_in_the_run_and_sent_before_finished() {
+    let args = json!({"blocks": [
+        {"kind": "text", "text": "ok\u{1b}[0m"},
+        {"kind": "proposal", "proposal_id": PROPOSAL},
+        {"kind": "proposal", "proposal_id": "0b1c2d3e-0000-4000-8000-0000000000ff"},
+        {"kind": "asset", "asset_id": "/not/in/scope"},
+    ]});
+    // Machine scope: nothing is out of scope here; the scope filter itself is pinned below.
+    let b = bench(Opts { script: vec![list_engines(10), submit(args, 10)], on_call: &format!("echo {PROPOSAL} >> \"$FILED\""), ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    let at = events.iter().position(|e| matches!(e, AgentEvent::Answered { .. })).expect("no Answered");
+    assert!(matches!(events[at + 1], AgentEvent::Finished { outcome: Outcome::Answered, .. }));
+    let AgentEvent::Answered { answer } = &events[at] else { unreachable!() };
+    // A machine run is in scope everywhere, so only the text, the filed proposal and the asset survive.
+    let wire = serde_json::to_string(answer).unwrap();
+    assert!(wire.contains(PROPOSAL) && !wire.contains("0000000000ff") && !wire.contains('\u{1b}'), "{wire}");
+}
+
+#[tokio::test]
+async fn an_answer_that_fails_the_schema_is_failed_not_shown() {
+    for bad in [json!({"blocks": "nope"}), json!({"blocks": [{"kind": "html", "text": "<b>"}]}), json!({"blocks": []}), json!({})] {
+        let b = bench(Opts { script: vec![submit(bad.clone(), 10)], ..Opts::default() }).await;
+        let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })), "{bad}");
+        let want = failed("unreadable_answer");
+        assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome, .. }) if *outcome == want), "{bad}");
+        assert_eq!(record.outcome, Some(want));
+    }
+}
+
+#[test]
+fn the_agent_code_never_reaches_telemetry() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // Every file under src/agent/, subdirectories included (agent/wire/ is one).
+    let mut files: Vec<PathBuf> =
+        walkdir::WalkDir::new(root.join("agent")).into_iter().map(Result::unwrap).filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
+    files.push(root.join("mcp_server/agent.rs"));
+    let names: Vec<String> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into()).collect();
+    for expected in ["run.rs", "runner.rs", "key.rs", "agent.rs"] {
+        assert!(names.iter().any(|n| n == expected), "the guard no longer reads {expected}: {names:?}");
+    }
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        for needle in ["crate::telemetry", "telemetry::"] {
+            assert!(!text.contains(needle), "{} reaches telemetry ({needle})", file.display());
+        }
+    }
+}
+
+// ---- the debug-only mock override (plan decision 6) ---------------------------------------------
+
+/// Every line of `src/` that names `name`, outside comments, with the item it sits in: the lines of
+/// that item's header (attributes and signature, up to its opening brace) joined.
+fn items_naming(name: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for entry in walkdir::WalkDir::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).into_iter().map(Result::unwrap) {
+        if !entry.file_type().is_file() || entry.path().extension().map_or(true, |e| e != "rs") {
+            continue;
+        }
+        let lines: Vec<String> = fs::read_to_string(entry.path()).unwrap().lines().map(str::to_string).collect();
+        for (i, line) in lines.iter().enumerate() {
+            if !line.contains(name) || line.trim_start().starts_with("//") {
+                continue;
+            }
+            // Walk up to the `fn` that holds the line, then up through its attributes and doc comments.
+            let fn_at = (0..=i).rev().find(|&j| lines[j].trim_start().starts_with("fn ") || lines[j].contains(" fn ")).expect("not inside a function");
+            let mut top = fn_at;
+            while top > 0 && (lines[top - 1].trim_start().starts_with("#[") || lines[top - 1].trim_start().starts_with("//")) {
+                top -= 1;
+            }
+            found.push((entry.path().display().to_string(), lines[top..=fn_at].join("\n")));
+        }
+    }
+    found
+}
+
+/// Whether an item header carries the attribute that compiles it out of a release build.
+fn is_debug_only(header: &str) -> bool {
+    header.lines().any(|l| l.trim() == "#[cfg(debug_assertions)]")
+}
+
+#[test]
+fn the_mock_provider_variable_is_named_once_and_only_in_a_debug_build_item() {
+    let name = "HANGER_AI_MOCK_PROVIDER";
+    let found = items_naming(name);
+    assert_eq!(found.len(), 1, "the variable must be named in one place: {found:?}");
+    let (file, header) = &found[0];
+    assert!(file.ends_with("lib.rs"), "{file}");
+    assert!(is_debug_only(header), "the item that reads {name} is not debug-only:\n{header}");
+    // The check can fail: the same item with no attribute, behind `not(...)`, or behind another cfg is refused.
+    for planted in ["fn mock() {", "#[cfg(not(debug_assertions))]\nfn mock() {", "#[cfg(test)]\nfn mock() {"] {
+        assert!(!is_debug_only(planted), "{planted}");
+    }
+    assert!(is_debug_only("#[cfg(debug_assertions)]\nfn mock() {"));
+}
+
+// ---- scope_for ---------------------------------------------------------------------------------------
 
 fn engine_fixture() -> (tempfile::TempDir, ServerPlaces, String, String, String) {
     let tmp = tempfile::tempdir().unwrap();
@@ -347,483 +1011,157 @@ fn scope_for_an_asset_resolves_the_rows_raw_path_to_its_stored_key() {
     assert!(scope.engine_ids.contains("claude-code"), "{:?}", scope.engine_ids);
 }
 
-#[tokio::test]
-async fn the_record_holds_hashes_not_text() {
-    let b = bench(Opts { body: format!("cp \"$HOME/scope.json\" \"$LOG/\"\ncat '{ONE_TOOL}'"), ..Opts::default() });
-    let question = "what-is-the-zebra-quartz-skill?";
-    let (id, record, _) = go(&b, &Runs::default(), question).await.unwrap();
-    assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())));
-    let text = read(run_dir(&b, &id).join("record.json"));
-    assert!(!text.contains("zebra-quartz"), "the question is in the record: {text}");
-    let on_disk: RunRecord = serde_json::from_str(&text).unwrap();
-    assert_eq!(on_disk.run_id, id);
-    assert_eq!(on_disk.engine_id, "claude-code");
-    assert_eq!(on_disk.engine_version.as_deref(), Some(MIN_CLAUDE));
-    assert_eq!(on_disk.key_source, KeySource::Shell);
-    assert!(on_disk.ended_ms.is_some() && on_disk.started_ms <= on_disk.ended_ms.unwrap());
-    assert_eq!((on_disk.turns, on_disk.cost_usd_estimate), (Some(2), Some(0.0123)));
-    // The scope file is removed with the run; the fake copied it while it was live.
-    let scope: serde_json::Value = serde_json::from_str(&read(b.log.join("scope.json"))).unwrap();
-    assert_eq!(scope["machine"], true);
-}
+// ---- answer validation (moved here from agent_claude_tests.rs with that file) -----------------------
 
-#[tokio::test]
-async fn filed_proposals_reach_the_sink_and_the_record() {
-    // The id lands in `filed` two seconds before the stream prints anything, so
-    // the watcher, not the end-of-run read, has to be what sends it.
-    let b = bench(Opts { body: format!("echo 0b1c2d3e-0000-4000-8000-0000000000a1 >> \"$HOME/filed\"\nsleep 2\ncat '{ONE_TOOL}'"), ..Opts::default() });
-    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    let filed = events.iter().position(|e| *e == AgentEvent::ProposalFiled { proposal_id: "0b1c2d3e-0000-4000-8000-0000000000a1".into() }).expect("no ProposalFiled");
-    let called = events.iter().position(|e| matches!(e, AgentEvent::ToolCalled { .. })).unwrap();
-    assert!(filed < called, "the watcher did not run while the child ran: {events:?}");
-    assert!(matches!(events.last(), Some(AgentEvent::Finished { .. })));
-    assert_eq!(record.proposal_ids, ["0b1c2d3e-0000-4000-8000-0000000000a1"]);
-}
-
-#[tokio::test]
-async fn a_second_run_while_one_is_live_is_busy() {
-    let b = bench(Opts::default());
-    let runs = Runs::default();
-    let first = prepare(&b.cfg, &runs, Subject::Machine, "one").await.ok().unwrap();
-    assert_eq!(readiness(&b.cfg, &runs).await.unwrap().busy, true);
-    assert_eq!(go(&b, &runs, "two").await.err().as_deref(), Some("busy"));
-    drop(first);
-    assert!(go(&b, &runs, "three").await.is_ok(), "a dropped run still holds the slot");
-}
-
-async fn live_until_cancelled(b: &Bench, runs: &Runs) -> (RunRecord, Vec<AgentEvent>, i32) {
-    let prepared = prepare(&b.cfg, runs, Subject::Machine, "q").await.ok().unwrap();
-    let id = prepared.run_id().to_string();
-    let seen: Events = Events::default();
-    let sink = seen.clone();
-    let task = tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await });
-    let pid_file = b.log.join("pid");
-    for _ in 0..100 {
-        if pid_file.exists() && !read(&pid_file).trim().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+fn scope(machine: bool, engines: &[&str], assets: &[&str]) -> Scope {
+    Scope {
+        machine,
+        engine_ids: engines.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(),
+        asset_ids: assets.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(),
     }
-    let pid: i32 = read(&pid_file).trim().parse().expect("the fake never started");
-    assert!(runs.cancel(&id), "the live run was not found");
-    let record = tokio::time::timeout(Duration::from_secs(20), task).await.expect("the run did not end").unwrap();
-    let events = seen.lock().unwrap().clone();
-    (record, events, pid)
-}
-
-fn gone(pid: i32) -> bool {
-    // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) == -1 }
-}
-
-#[tokio::test]
-async fn a_cancelled_run_records_cancelled_and_leaves_no_process() {
-    let b = bench(Opts { body: "echo $$ > \"$LOG/pid\"\nexec sleep 30".into(), ..Opts::default() });
-    let runs = Runs::default();
-    let (record, events, pid) = live_until_cancelled(&b, &runs).await;
-    assert_eq!(record.outcome, Some(Outcome::Cancelled));
-    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Cancelled, .. })));
-    assert!(gone(pid), "the child outlived its run");
-    assert!(!runs.cancel("anything"), "a finished run is still cancellable");
-    assert!(go(&bench(Opts::default()), &runs, "next").await.is_ok(), "the slot was not released");
-}
-
-#[tokio::test]
-async fn an_unexpected_tool_stops_the_child_and_is_recorded() {
-    let line = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}"#;
-    let b = bench(Opts { body: format!("echo $$ > \"$LOG/pid\"\nprintf '%s\\n' '{line}'\nexec sleep 30"), ..Opts::default() });
-    let started = std::time::Instant::now();
-    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    assert!(started.elapsed() < Duration::from_secs(20), "the child was left running");
-    assert_eq!(record.outcome, Some(Outcome::Failed { code: "unexpected_tool".into() }));
-    assert!(matches!(events.last(), Some(AgentEvent::Finished { .. })));
-    assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::Finished { .. })).count(), 1);
-    assert!(gone(read(b.log.join("pid")).trim().parse().unwrap()));
-}
-
-#[tokio::test]
-async fn a_question_over_2000_characters_is_refused() {
-    let b = bench(Opts::default());
-    let runs = Runs::default();
-    // 2001 characters, 4002 bytes: the cap counts characters.
-    assert_eq!(go(&b, &runs, &"é".repeat(2001)).await.err().as_deref(), Some("question_too_long"));
-    assert_eq!(go(&b, &runs, "  \n ").await.err().as_deref(), Some("empty_question"));
-    assert!(go(&b, &runs, &"é".repeat(2000)).await.is_ok());
-}
-
-#[tokio::test]
-async fn run_files_are_0600_in_0700_folders() {
-    let body = format!("echo 0b1c2d3e-0000-4000-8000-0000000000a1 >> \"$HOME/filed\"\nls -l \"$HOME\" > \"$LOG/live\"\ncat '{ONE_TOOL}'");
-    let b = bench(Opts { body, ..Opts::default() });
-    let (id, _, _) = go(&b, &Runs::default(), "q").await.unwrap();
-    let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-    let dir = run_dir(&b, &id);
-    assert_eq!(mode(dir.clone()), 0o700);
-    assert_eq!(mode(dir.join("cwd")), 0o700);
-    assert_eq!(mode(b.cfg.places.agent_runs.clone()), 0o700);
-    assert_eq!(mode(dir.join("record.json")), 0o600);
-    // scope.json and mcp-config.json are removed with the run; while it was live they were 0600.
-    let live = read(b.log.join("live"));
-    for file in ["scope.json", "mcp-config.json"] {
-        assert!(live.lines().any(|l| l.starts_with("-rw-------") && l.ends_with(file)), "{file}: {live}");
-    }
-    // `filed` is the server's file; the fake's `echo >>` follows the umask, so only its folder is pinned here.
-    assert!(dir.join("filed").exists());
-    // No temp file is left from the record's rewrite.
-    assert!(!dir.join("record.json.tmp").exists());
 }
 
 #[test]
-fn the_agent_code_never_reaches_telemetry() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    // Every file under src/agent/, subdirectories included (agent/wire/ is one).
-    let mut files: Vec<PathBuf> =
-        walkdir::WalkDir::new(root.join("agent")).into_iter().map(Result::unwrap).filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
-    files.push(root.join("mcp_server/agent.rs"));
-    let names: Vec<String> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into()).collect();
-    for expected in ["run.rs", "claude.rs", "key.rs", "agent.rs"] {
-        assert!(names.iter().any(|n| n == expected), "the guard no longer reads {expected}: {names:?}");
-    }
-    for file in files {
-        let text = fs::read_to_string(&file).unwrap();
-        for needle in ["crate::telemetry", "telemetry::"] {
-            assert!(!text.contains(needle), "{} reaches telemetry ({needle})", file.display());
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_line_that_is_not_a_uuid_or_not_finished_is_never_emitted() {
-    let good = "0b1c2d3e-0000-4000-8000-0000000000a2";
-    let body = format!("printf 'not-a-uuid\\n../../etc\\n%s\\n%s' '{good}' '0b1c2d3e-0000-4000-8000-0000000000a3' >> \"$HOME/filed\"\ncat '{ONE_TOOL}'");
-    let b = bench(Opts { body, ..Opts::default() });
-    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    // Only the finished uuid line counts; the last line has no newline yet.
-    assert_eq!(record.proposal_ids, [good]);
-    let filed: Vec<_> = events.iter().filter(|e| matches!(e, AgentEvent::ProposalFiled { .. })).collect();
-    assert_eq!(filed, [&AgentEvent::ProposalFiled { proposal_id: good.into() }]);
-}
-
-#[tokio::test]
-async fn a_bad_subject_never_runs_the_key_shell() {
-    let b = bench(Opts::default());
-    let runs = Runs::default();
-    let prep = |s| prepare(&b.cfg, &runs, s, "q");
-    assert_eq!(prep(Subject::Engine { engine_id: "nobody".into() }).await.err().as_deref(), Some("unknown_engine"));
-    assert_eq!(prep(Subject::Asset { asset_id: "/no/such/asset".into() }).await.err().as_deref(), Some("not_found"));
-    assert!(!b.log.join("shell").exists(), "the key shell ran for a subject that was refused");
-    assert!(!runs.is_live(), "a refused start kept the slot");
-}
-
-#[tokio::test]
-async fn finished_goes_out_after_the_slot_is_free() {
-    let b = bench(Opts::default());
-    let runs = Runs::default();
-    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
-    let live_at_finished = Arc::new(Mutex::new(None));
-    let (seen, probe) = (live_at_finished.clone(), runs.clone());
-    prepared.run(move |e| if matches!(e, AgentEvent::Finished { .. }) { *seen.lock().unwrap() = Some(probe.is_live()) }).await;
-    assert_eq!(*live_at_finished.lock().unwrap(), Some(false), "Finished went out while the slot was held");
-}
-
-const PROPOSAL: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
-
-/// The fixture's result line with its `structured_output` swapped for `answer`.
-fn with_answer(answer: &str) -> String {
-    let stream = fs::read_to_string(ONE_TOOL).unwrap();
-    let (head, last) = stream.trim_end().rsplit_once('\n').unwrap();
-    let (before, _) = last.split_once(r#""structured_output":"#).unwrap();
-    let (_, after) = last.split_once(r#","num_turns""#).unwrap();
-    let path = std::env::temp_dir().join(format!("answer-{}.jsonl", uuid::Uuid::new_v4()));
-    fs::write(&path, format!("{head}\n{before}\"structured_output\":{answer},\"num_turns\"{after}\n")).unwrap();
-    path.to_string_lossy().into_owned()
-}
-
-#[tokio::test]
-async fn the_answer_is_validated_in_the_run_and_sent_before_finished() {
-    let stream = with_answer(&format!(
-        r#"{{"blocks":[{{"kind":"text","text":"ok\u001b[0m"}},{{"kind":"proposal","proposal_id":"{PROPOSAL}"}},{{"kind":"proposal","proposal_id":"0b1c2d3e-0000-4000-8000-0000000000ff"}},{{"kind":"asset","asset_id":"/not/in/scope"}}]}}"#
-    ));
-    // Machine scope: nothing is out of scope here; the scope filter itself is pinned in agent_claude_tests.
-    let b = bench(Opts { body: format!("echo {PROPOSAL} >> \"$HOME/filed\"\ncat '{stream}'"), ..Opts::default() });
-    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Machine, "q").await.unwrap();
-    let seen: Events = Events::default();
-    let sink = seen.clone();
-    prepared.run(move |e| sink.lock().unwrap().push(e)).await;
-    let events = seen.lock().unwrap().clone();
-    let at = events.iter().position(|e| matches!(e, AgentEvent::Answered { .. })).expect("no Answered");
-    assert!(matches!(events[at + 1], AgentEvent::Finished { outcome: Outcome::Answered, .. }));
-    let AgentEvent::Answered { answer } = &events[at] else { unreachable!() };
-    // A machine run is in scope everywhere, so only the text, the filed proposal and the asset survive.
-    let wire = serde_json::to_string(answer).unwrap();
-    assert!(wire.contains(PROPOSAL) && !wire.contains("0000000000ff") && !wire.contains('\u{1b}'), "{wire}");
-}
-
-#[tokio::test]
-async fn an_answer_that_fails_the_schema_is_failed_not_shown() {
-    for bad in [r#"{"blocks":"nope"}"#, r#"{"blocks":[{"kind":"html","text":"<b>"}]}"#, r#"{"blocks":[]}"#] {
-        let stream = with_answer(bad);
-        let b = bench(Opts { body: format!("cat '{stream}'"), ..Opts::default() });
-        let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })), "{bad}");
-        let want = Outcome::Failed { code: "unreadable_answer".into() };
-        assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome, .. }) if *outcome == want), "{bad}");
-        assert_eq!(record.outcome, Some(want));
-    }
-}
-
-#[tokio::test]
-async fn an_answer_missing_from_the_result_is_unreadable() {
-    let stream = with_answer("null");
-    let b = bench(Opts { body: format!("cat '{stream}'"), ..Opts::default() });
-    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
-    assert_eq!(record.outcome, Some(Outcome::Failed { code: "unreadable_answer".into() }));
-}
-
-#[tokio::test]
-async fn a_run_that_did_not_answer_never_sends_answered() {
-    // The fixture's answer is valid, but the run is cancelled before the result lands.
-    let b = bench(Opts { body: format!("sleep 30\ncat '{ONE_TOOL}'"), ..Opts::default() });
-    let runs = Runs::default();
-    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.unwrap();
-    let id = prepared.run_id().to_string();
-    let seen: Events = Events::default();
-    let sink = seen.clone();
-    let canceller = runs.clone();
-    let task = tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await });
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    assert!(canceller.cancel(&id));
-    task.await.unwrap();
-    let events = seen.lock().unwrap().clone();
-    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
-    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Cancelled, .. })));
-}
-
-#[tokio::test]
-async fn a_capped_run_with_a_valid_answer_sends_no_answered() {
-    for (sub, want) in [("error_max_turns", Outcome::TurnsReached), ("error_max_budget_usd", Outcome::BudgetReached)] {
-        let path = with_answer(r#"{"blocks":[{"kind":"text","text":"hi"}]}"#);
-        fs::write(&path, fs::read_to_string(&path).unwrap().replace(r#""subtype":"success","is_error":false"#, &format!(r#""subtype":"{sub}","is_error":false"#))).unwrap();
-        let b = bench(Opts { body: format!("cat '{path}'"), ..Opts::default() });
-        let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })), "{sub}");
-        assert_eq!(record.outcome, Some(want), "{sub}");
-    }
-}
-
-/// Gone or a zombie: with the runtime frozen nothing reaps the killed child.
-fn dead(pid: i32) -> bool {
-    let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
-    let stat = String::from_utf8_lossy(&out.stdout);
-    stat.trim().is_empty() || stat.trim().starts_with('Z')
-}
-
-/// A real quit ends the process with `std::process::exit`: no destructor and no
-/// task runs again. So the runtime that owns the run is frozen here, and the
-/// kill must work from another thread without it.
-#[test]
-fn killing_the_live_group_ends_the_child_and_its_grandchild_with_the_run_task_frozen() {
-    let b = bench(Opts { body: "sleep 300 &\necho $! > \"$LOG/gc\"\necho $$ > \"$LOG/pid\"\nwait".into(), ..Opts::default() });
-    let (log, runs) = (b.log.clone(), Runs::default());
-    let (up_tx, up_rx) = std::sync::mpsc::channel();
-    let thread_runs = runs.clone();
-    let worker = std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        rt.block_on(async {
-            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q").await.ok().unwrap();
-            let task = tokio::spawn(prepared.run(|_| {}));
-            let gc = b.log.join("gc");
-            loop {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                if !read(&gc).trim().is_empty() && !read(b.log.join("pid")).trim().is_empty() {
-                    break;
-                }
-            }
-            up_tx.send(()).unwrap();
-            // The runtime's only thread is held: nothing in it can run, as after `process::exit`.
-            std::thread::sleep(Duration::from_secs(4));
-            let _ = task.await;
-        });
-    });
-    up_rx.recv_timeout(Duration::from_secs(20)).expect("the fake never started");
-    let (pid, gc): (i32, i32) = (read(log.join("pid")).trim().parse().unwrap(), read(log.join("gc")).trim().parse().unwrap());
-    assert!(!dead(pid) && !dead(gc));
-    assert!(runs.kill_live_group());
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while std::time::Instant::now() < deadline && !(dead(pid) && dead(gc)) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(dead(pid), "the child outlived the kill");
-    assert!(dead(gc), "the grandchild outlived the kill");
-    worker.join().unwrap();
-}
-
-#[test]
-fn killing_with_no_live_run_signals_nothing() {
-    assert!(!Runs::default().kill_live_group());
-}
-
-#[tokio::test]
-async fn readiness_asks_whether_a_key_is_set_and_never_for_its_value() {
-    let b = bench(Opts::default());
-    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
-    assert_eq!(r.key, KeySource::Shell);
-    let printed = read(b.log.join("shout"));
-    assert!(printed.contains("__HANGER_KEY_PRESENT__"), "{printed}");
-    assert!(!printed.contains(KEY), "readiness made the shell print the key");
-    let none = bench(Opts { shell_key: None, ..Opts::default() });
-    assert_eq!(readiness(&none.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
-}
-
-#[tokio::test]
-async fn the_question_follows_one_line_naming_the_machine() {
-    let b = bench(Opts::default());
-    let question = "what reaches claude?";
-    let (_, record, _) = go(&b, &Runs::default(), question).await.unwrap();
-    let stdin = read(b.log.join("stdin"));
-    assert!(stdin.starts_with("This question is about the whole machine.\n"), "{stdin}");
-    assert!(stdin.ends_with(&format!("\n\n{question}")), "{stdin}");
-    assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())), "the hash is of the question alone");
-}
-
-#[tokio::test]
-async fn an_asset_question_names_the_asset_by_its_public_id_and_no_home_path() {
-    let (tmp, places, shared, _, _) = engine_fixture();
-    let mut b = bench(Opts::default());
-    PreferencesStore::new(&places.db_path).unwrap().set_preference("agent_engine", "claude-code").unwrap();
-    b.cfg.places = places;
-    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?").await.ok().unwrap();
-    prepared.run(|_| {}).await;
-    let stdin = read(b.log.join("stdin"));
-    assert!(stdin.starts_with("This question is about "), "{stdin}");
-    assert!(stdin.contains(&public_key(&shared)), "{stdin}");
-    let home = fs::canonicalize(tmp.path()).unwrap();
-    assert!(!stdin.contains(home.to_str().unwrap()) && !stdin.contains(&shared), "a raw path reached the model: {stdin}");
-}
-
-fn tidy(dir: &Path) -> bool {
-    !dir.join("mcp-config.json").exists() && !dir.join("scope.json").exists()
-}
-
-/// Both files are listed by the fake while the child is alive: the child and the agent-mode server read them.
-const LISTS_BOTH: &str = "[ -f \"$HOME/mcp-config.json\" ] && [ -f \"$HOME/scope.json\" ] && echo both > \"$LOG/live\"";
-
-#[tokio::test]
-async fn an_answered_run_keeps_its_record_and_drops_the_config_and_scope() {
-    let b = bench(Opts { body: format!("{LISTS_BOTH}\ncat '{ONE_TOOL}'"), ..Opts::default() });
-    let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
-    let dir = run_dir(&b, &id);
-    assert_eq!(record.outcome, Some(Outcome::Answered));
-    assert_eq!(read(b.log.join("live")).trim(), "both", "a live run lost a file its child reads");
-    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
-    assert_eq!(kept.outcome, Some(Outcome::Answered));
-    assert!(tidy(&dir), "the config or scope file outlived the run");
-    assert!(dir.join("cwd").exists());
-}
-
-#[tokio::test]
-async fn a_cancelled_run_keeps_its_record_and_drops_the_config_and_scope() {
-    let b = bench(Opts { body: format!("{LISTS_BOTH}\necho $$ > \"$LOG/pid\"\nexec sleep 30"), ..Opts::default() });
-    let runs = Runs::default();
-    let (record, _, _) = live_until_cancelled(&b, &runs).await;
-    assert_eq!(record.outcome, Some(Outcome::Cancelled));
-    assert_eq!(read(b.log.join("live")).trim(), "both");
-    let dir = fs::read_dir(&b.cfg.places.agent_runs).unwrap().next().unwrap().unwrap().path();
-    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
-    assert_eq!(kept.outcome, Some(Outcome::Cancelled));
-    assert!(tidy(&dir));
-}
-
-#[tokio::test]
-async fn a_failed_run_keeps_its_record_and_drops_the_config_and_scope() {
-    let b = bench(Opts { body: "exit 1".into(), ..Opts::default() });
-    let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
-    let dir = run_dir(&b, &id);
-    assert!(matches!(record.outcome, Some(Outcome::Failed { .. })), "{:?}", record.outcome);
-    let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
-    assert_eq!(kept.outcome, record.outcome);
-    assert!(tidy(&dir));
-}
-
-#[tokio::test]
-async fn a_cleanup_that_cannot_remove_a_file_changes_nothing_about_the_outcome() {
-    // The fake swaps scope.json for a non-empty folder, which remove_file cannot delete.
-    let body = format!("rm \"$HOME/scope.json\"\nmkdir -p \"$HOME/scope.json\"\ntouch \"$HOME/scope.json/x\"\ncat '{ONE_TOOL}'");
-    let b = bench(Opts { body, ..Opts::default() });
-    let (id, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    let dir = run_dir(&b, &id);
-    assert_eq!(record.outcome, Some(Outcome::Answered));
-    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome: Outcome::Answered, .. })));
-    assert!(dir.join("scope.json/x").exists(), "the plant was not undeletable");
-    assert!(!dir.join("mcp-config.json").exists(), "one stuck file stopped the other's removal");
-    assert!(dir.join("record.json").exists());
-}
-
-// ---- Readiness says what it could not check (0.9.1 Part 2) ----
-
-/// A `claude` that sleeps past `COMMAND_TIMEOUT` when asked `slow` (`--version` or
-/// `auth`) and answers the other as `fake_claude` does. `exec` so the kill reaches the sleeper.
-fn slow_claude(b: &Bench, slow: &str) {
-    let bin = b.log.parent().unwrap().join("bin/claude");
-    script(
-        &bin,
-        &format!(
-            r#"case "$1" in
---version) if [ "{slow}" = "--version" ]; then exec sleep 60; fi; echo "{MIN_CLAUDE} (Claude Code)"; exit 0;;
-auth) if [ "{slow}" = "auth" ]; then exec sleep 60; fi; echo '{{"loggedIn":true,"authMethod":"claude.ai"}}'; exit 0;;
-esac"#
-        ),
+fn an_answer_is_validated_before_it_is_sent() {
+    let raw = json!({"blocks": [
+        {"kind": "text", "text": "hello"},
+        {"kind": "asset", "asset_id": "/in/scope/SKILL.md"},
+        {"kind": "asset", "asset_id": "/out/of/scope/SKILL.md"},
+        {"kind": "engine", "engine_id": "claude-code"},
+        {"kind": "engine", "engine_id": "other-engine"},
+        {"kind": "proposal", "proposal_id": PROPOSAL},
+        {"kind": "proposal", "proposal_id": "0b1c2d3e-0000-4000-8000-0000000000ff"},
+        {"kind": "proposal", "proposal_id": "../../etc"},
+    ]});
+    let answer = validate(&raw, &scope(false, &["claude-code"], &["/in/scope/SKILL.md"]), &[PROPOSAL.to_string()]).unwrap();
+    assert_eq!(
+        answer.blocks,
+        [
+            Block::Text { text: "hello".into() },
+            Block::Asset { asset_id: "/in/scope/SKILL.md".into() },
+            Block::Engine { engine_id: "claude-code".into() },
+            Block::Proposal { proposal_id: PROPOSAL.into() },
+        ]
     );
+    // A machine run may name any engine or asset, as the server's reads do.
+    let wide = validate(&json!({"blocks":[{"kind":"asset","asset_id":"/x"},{"kind":"engine","engine_id":"e"}]}), &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(wide.blocks.len(), 2);
 }
 
-#[tokio::test]
-async fn a_version_that_times_out_is_not_too_old() {
-    let b = bench(Opts::default());
-    slow_claude(&b, "--version");
-    let t = std::time::Instant::now();
-    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
-    // It waited out the timeout rather than failing at once.
-    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
-    assert!(r.installed);
-    assert_eq!(r.version, Some(VersionCheck::Unknown));
-    // The other probes still answered.
-    assert_eq!(r.subscription, Some(Subscription::Yes));
-    assert_eq!(r.key, KeySource::Shell);
-    // And a start does not call it too old either.
-    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("version_unknown"));
+#[test]
+fn control_characters_are_stripped_and_text_is_capped() {
+    let raw = json!({"blocks": [{"kind": "text", "text": "a\u{1b}[31mb\u{0}\nc\u{7}"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Text { text: "a[31mb\nc".into() }]);
+    let long = "x".repeat(5000);
+    let raw = json!({"blocks": [{"kind": "text", "text": long}]});
+    let Block::Text { text } = &validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks[0] else { panic!() };
+    assert_eq!(text.chars().count(), 4000);
+    // The cap is across blocks, not per block.
+    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(3000)}, {"kind": "text", "text": "z".repeat(3000)}]});
+    let total: usize = validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks.iter().map(|b| match b { Block::Text { text } => text.chars().count(), _ => 0 }).sum();
+    assert_eq!(total, 4000);
 }
 
-#[tokio::test]
-async fn a_sign_in_check_that_times_out_is_not_no_key() {
-    let b = bench(Opts { shell_key: None, ..Opts::default() });
-    slow_claude(&b, "auth");
-    let t = std::time::Instant::now();
-    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
-    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
-    assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
-    // `key` is not asserted: `a_stale_key_in_hangers_own_environment...` sets the process's own key for a while,
-    // and this test runs long enough to overlap it.
-    assert_eq!(r.subscription, Some(Subscription::Unknown));
+#[test]
+fn an_answer_that_fails_the_schema_is_not_an_answer() {
+    let s = scope(true, &[], &[]);
+    for bad in [
+        json!("just a string"),
+        json!({"blocks": "no"}),
+        json!({"blocks": [{"kind": "html", "text": "<b>"}]}),
+        json!({"blocks": [{"kind": "asset"}]}),
+        json!({"blocks": [{"kind": "text", "text": "\u{1b}"}]}),
+        json!({"blocks": []}),
+        Value::Null,
+    ] {
+        assert!(validate(&bad, &s, &[]).is_none(), "{bad}");
+    }
 }
 
-#[tokio::test]
-async fn a_store_that_will_not_open_is_not_no_engine() {
-    let b = bench(Opts::default());
-    // A directory where the database should be: the open fails, the way a locked or damaged file does.
-    fs::remove_file(&b.cfg.places.db_path).unwrap();
-    fs::create_dir(&b.cfg.places.db_path).unwrap();
-    assert_eq!(readiness(&b.cfg, &Runs::default()).await.err().as_deref(), Some("settings_unreadable"));
-    assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("settings_unreadable"));
+#[test]
+fn an_answered_event_serializes_with_validated_blocks_only() {
+    let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }] } };
+    assert_eq!(serde_json::to_value(&ev).unwrap(), json!({"kind":"answered","answer":{"blocks":[{"kind":"asset","asset_id":"/a"}]}}));
 }
 
-#[tokio::test]
-async fn the_readiness_reply_names_what_was_checked() {
-    let b = bench(Opts { version: "2.1.331", shell_key: None, ..Opts::default() });
-    let wire = serde_json::to_value(readiness(&b.cfg, &Runs::default()).await.unwrap()).unwrap();
-    assert_eq!(wire["version"], serde_json::json!({ "kind": "known", "version": "2.1.331", "ok": false }));
-    assert_eq!(wire["subscription"], "yes");
-    let none = bench(Opts { engine: None, ..Opts::default() });
-    let wire = serde_json::to_value(readiness(&none.cfg, &Runs::default()).await.unwrap()).unwrap();
-    assert!(wire["version"].is_null() && wire["subscription"].is_null(), "{wire}");
+#[test]
+fn implausible_ids_are_dropped_even_in_machine_scope() {
+    let raw = json!({"blocks": [
+        {"kind": "text", "text": "keep"},
+        {"kind": "asset", "asset_id": "x".repeat(1_000_000)},
+        {"kind": "asset", "asset_id": "x".repeat(513)},
+        {"kind": "asset", "asset_id": "line\nbreak"},
+        {"kind": "engine", "engine_id": "gpt\u{202e}"},
+        {"kind": "engine", "engine_id": "zero\u{200b}width"},
+        {"kind": "asset", "asset_id": ""},
+        {"kind": "asset", "asset_id": "y".repeat(512)},
+    ]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Text { text: "keep".into() }, Block::Asset { asset_id: "y".repeat(512) }]);
+    assert!(ANSWER_SCHEMA.matches(r#""maxLength":512"#).count() >= 3);
+}
+
+#[test]
+fn format_characters_are_stripped_from_text() {
+    let raw = json!({"blocks": [{"kind": "text", "text": "a\u{202e}b\u{200b}c\nd"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Text { text: "abc\nd".into() }]);
+}
+
+// The model is given public ids (`tools::public_key`), never real keys. Every
+// fixture here builds the id the way the server does, from a real key.
+
+fn real_in_home(rel: &str) -> String {
+    format!("{}/{rel}", std::env::var("HOME").expect("HOME is set"))
+}
+
+fn one_asset(id: &str) -> Value {
+    json!({"blocks": [{"kind": "asset", "asset_id": id}]})
+}
+
+#[test]
+fn an_asset_the_model_names_by_its_public_id_is_sent_by_its_real_key() {
+    let real = real_in_home(".claude/skills/review/SKILL.md");
+    let public = public_key(&real);
+    assert_ne!(public, real, "the fixture must differ from the real key");
+    let a = validate(&one_asset(&public), &scope(false, &[], &[&real, "/opt/other/SKILL.md"]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Asset { asset_id: real }]);
+}
+
+#[test]
+fn a_server_named_by_its_public_id_is_sent_by_its_real_key() {
+    let real = format!("{}:docs", real_in_home(".claude.json"));
+    let a = validate(&one_asset(&public_key(&real)), &scope(false, &[], &[&real]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Asset { asset_id: real }]);
+}
+
+#[test]
+fn a_public_id_two_scope_keys_share_is_dropped_and_so_is_one_outside_the_scope() {
+    // Outside the home a path sanitises to its basename, which these two share.
+    let (a, b) = ("/opt/a/SKILL.md", "/opt/b/SKILL.md");
+    assert_eq!(public_key(a), public_key(b));
+    assert!(validate(&one_asset(&public_key(a)), &scope(false, &[], &[a, b]), &[]).is_none());
+    let outside = public_key(&real_in_home(".claude/skills/other/SKILL.md"));
+    assert!(validate(&one_asset(&outside), &scope(false, &[], &[a]), &[]).is_none());
+}
+
+#[test]
+fn a_machine_run_resolves_against_the_stores_keys_and_drops_a_shared_id() {
+    let real = real_in_home(".claude/skills/review/SKILL.md");
+    let keys = vec![real.clone(), "/opt/a/SKILL.md".to_string(), "/opt/b/SKILL.md".to_string()];
+    let machine = scope(true, &[], &[]);
+    let a = validate_in(&one_asset(&public_key(&real)), &machine, &[], &keys).unwrap();
+    assert_eq!(a.blocks, [Block::Asset { asset_id: real }]);
+    assert!(validate_in(&one_asset(&public_key("/opt/a/SKILL.md")), &machine, &[], &keys).is_none());
+}
+
+#[test]
+fn an_engine_named_by_its_engine_key_is_sent_by_the_registry_id() {
+    let raw = json!({"blocks": [{"kind": "engine", "engine_id": "claude_code"}]});
+    let a = validate(&raw, &scope(false, &["claude-code"], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Engine { engine_id: "claude-code".into() }]);
+    assert!(validate(&raw, &scope(false, &["codex"], &[]), &[]).is_none());
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(a.blocks, [Block::Engine { engine_id: "claude-code".into() }]);
 }

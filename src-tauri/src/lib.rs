@@ -824,6 +824,39 @@ fn get_mcp_add_targets() -> Vec<mcp::switch::ops::AddTarget> {
     mcp::switch::ops::add_targets(&detected)
 }
 
+/// The mock provider's origin, set by whoever drives a debug build for a
+/// screenshot (plan decision 6). It is a separate item so the release build has
+/// no trace of the variable's name; a test pins that.
+#[cfg(debug_assertions)]
+fn mock_provider() -> Option<String> {
+    std::env::var("HANGER_AI_MOCK_PROVIDER").ok().filter(|url| !url.is_empty())
+}
+
+#[cfg(not(debug_assertions))]
+fn mock_provider() -> Option<String> {
+    None
+}
+
+/// Where the provider keys are kept: the Keychain, or in a mock run memory that
+/// every command shares, so a mock run never reaches the Keychain.
+fn key_store() -> std::sync::Arc<dyn agent::keystore::KeyStore> {
+    static STORE: std::sync::OnceLock<std::sync::Arc<dyn agent::keystore::KeyStore>> = std::sync::OnceLock::new();
+    STORE
+        .get_or_init(|| match mock_provider() {
+            Some(_) => std::sync::Arc::new(agent::keystore::MemoryStore::default()),
+            None => std::sync::Arc::new(agent::keystore::KeychainStore),
+        })
+        .clone()
+}
+
+/// Each provider's origin (all of them the mock's, in a mock run) and the key store.
+fn providers() -> agent::run::Providers {
+    match mock_provider() {
+        Some(url) => agent::run::Providers::all_at(&url, key_store()),
+        None => agent::run::Providers::new(key_store()),
+    }
+}
+
 /// Where an agent run happens: Hanger's places, the login shell and its PATH.
 async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> {
     Ok(agent::run::RunConfig {
@@ -832,6 +865,7 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
         shell: engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref()),
         path_env: engine_status::resolve::search_path().await,
         timeout: agent::run::RUN_TIMEOUT,
+        providers: providers(),
     })
 }
 
@@ -851,7 +885,7 @@ async fn start_agent_run(
     runs: tauri::State<'_, agent::run::Runs>,
     subject: agent::run::Subject,
     question: String,
-    on_event: tauri::ipc::Channel<agent::claude::AgentEvent>,
+    on_event: tauri::ipc::Channel<agent::event::AgentEvent>,
 ) -> Result<String, String> {
     let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question).await?;
     let run_id = prepared.run_id().to_string();
@@ -874,14 +908,14 @@ fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) ->
 /// not hold the main thread.
 #[tauri::command]
 async fn set_ai_key(provider: String, key: String) -> Result<(), String> {
-    agent::key::save_key(&agent::keystore::KeychainStore, &provider, &key)
+    agent::key::save_key(&*key_store(), &provider, &key)
 }
 
 /// Removes the saved key for `provider`. A key that is not there is `Ok`. It
 /// does not touch a key in the person's shell.
 #[tauri::command]
 async fn clear_ai_key(provider: String) -> Result<(), String> {
-    agent::key::clear_key(&agent::keystore::KeychainStore, &provider)
+    agent::key::clear_key(&*key_store(), &provider)
 }
 
 /// Where each provider's key comes from: the Keychain, the login shell or
@@ -890,7 +924,7 @@ async fn clear_ai_key(provider: String) -> Result<(), String> {
 #[tauri::command]
 async fn get_ai_key_status() -> Vec<agent::key::AiKeyStatus> {
     let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
-    agent::key::key_status(&agent::keystore::KeychainStore, &shell, engine_status::version::COMMAND_TIMEOUT)
+    agent::key::key_status(&*key_store(), &shell, engine_status::version::COMMAND_TIMEOUT)
         .await
         .into_iter()
         .map(|(provider, state)| agent::key::AiKeyStatus { provider, state })
@@ -900,7 +934,7 @@ async fn get_ai_key_status() -> Vec<agent::key::AiKeyStatus> {
 /// Where each provider's key comes from, asked of the Keychain and then the login shell once.
 async fn ai_key_states() -> Vec<(agent::keystore::Provider, agent::key::KeySource)> {
     let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
-    agent::key::key_status(&agent::keystore::KeychainStore, &shell, engine_status::version::COMMAND_TIMEOUT).await
+    agent::key::key_status(&*key_store(), &shell, engine_status::version::COMMAND_TIMEOUT).await
 }
 
 /// The store holding the provider and model picks; `Err` is `settings_unreadable`.
@@ -918,10 +952,10 @@ fn agent_prefs(app: &AppHandle) -> Result<PreferencesStore, String> {
 async fn list_ai_models(app: AppHandle, provider: String) -> Result<agent::models::ModelChoices, String> {
     let provider = agent::keystore::Provider::parse(&provider).ok_or("unknown_provider")?;
     let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
-    let (key, _) = agent::key::resolve_key(&agent::keystore::KeychainStore, &shell, provider, engine_status::version::COMMAND_TIMEOUT)
+    let (key, _) = agent::key::resolve_key(&*key_store(), &shell, provider, engine_status::version::COMMAND_TIMEOUT)
         .await
         .ok_or("no_key")?;
-    agent::models::model_choices(&agent_prefs(&app)?, provider, agent::wire::wire(provider).origin(), &key).await
+    agent::models::model_choices(&agent_prefs(&app)?, provider, providers().base(provider), &key).await
 }
 
 /// Stores the model the person picked for `provider`. `Err` is `unknown_provider`,

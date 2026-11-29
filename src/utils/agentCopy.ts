@@ -10,8 +10,8 @@
  *  Rust source and fails when one moves. */
 export const QUESTION_CAP = 2000; // agent/run.rs QUESTION_CAP
 export const MIN_CLAUDE = "2.1.332"; // agent/run.rs MIN_CLAUDE
-export const MAX_BUDGET = "$0.50"; // agent/claude.rs --max-budget-usd
-export const MAX_TURNS = 12; // agent/claude.rs --max-turns
+export const MAX_TOKENS = 200_000; // agent/runner.rs TOKEN_CAP
+export const MAX_TURNS = 12; // agent/runner.rs TURN_CAP
 export const RUN_TIMEOUT_MINUTES = 10; // agent/run.rs RUN_TIMEOUT
 
 /** The engines the agent can run through (agent/run.rs AGENT_ENGINES). */
@@ -61,13 +61,14 @@ export const subscriptionUnknownLine = (engine: string) => `Hanger couldn't chec
 export const UNAVAILABLE_LINE = "Not available now";
 
 export const AGENT_RUNNING = "Working";
-/** The "turns only" form is new: the draft's bare "Answered." dropped a count the stream did give. */
-export const answeredLine = (turns: number | null, costUsd: number | null) => {
+/** The "turns only" form is new: the draft's bare "Answered." dropped a count the stream did give. The
+ *  token figure is what the provider reported (naming round, A4: Hanger knows no prices, so no dollars). */
+export const answeredLine = (turns: number | null, tokens: number | null) => {
   if (turns === null) return "Answered.";
   const n = `${turns} ${turns === 1 ? "turn" : "turns"}`;
-  return costUsd === null ? `Answered. ${n}.` : `Answered. ${n}, about $${costUsd.toFixed(2)}.`;
+  return tokens === null ? `Answered. ${n}.` : `Answered. ${n}, ${tokens.toLocaleString("en-US")} tokens.`;
 };
-export const budgetReachedLine = `Stopped at the ${MAX_BUDGET} budget before it finished.`;
+export const tokensReachedLine = `Stopped at the ${MAX_TOKENS.toLocaleString("en-US")}-token limit before it finished.`;
 export const turnsReachedLine = `Stopped after ${MAX_TURNS} turns before it finished.`;
 export const CANCELLED_LINE = "Cancelled. Anything it filed stays waiting until you decide on it or it expires.";
 export const TIMED_OUT_LINE = `Stopped after ${RUN_TIMEOUT_MINUTES} minutes.`;
@@ -78,6 +79,8 @@ export const NOT_FOUND_LINE = "Hanger has no scan record for that, so it can't b
 export const UNKNOWN_ENGINE_LINE = "Hanger doesn't know that engine.";
 export const NOT_SCANNED_LINE = "Hanger hasn't finished a scan yet. Ask again once it has.";
 export const STORE_UNREADABLE_LINE = "Hanger couldn't read its own scan results.";
+/** New (naming round, Agent screen). The provider listed no model Hanger can run. */
+export const NO_MODEL_LINE = "Hanger couldn't find a model to use. Pick one in Settings.";
 export const NOT_SAVED_LINE = "Hanger couldn't write the files a run needs, so nothing started.";
 export const NO_EXECUTABLE_LINE = "Hanger couldn't find its own program, which the agent needs to read your engines.";
 

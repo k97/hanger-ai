@@ -152,29 +152,3 @@ pub fn clear_key(store: &dyn KeyStore, provider: &str) -> Result<(), String> {
     let provider = Provider::parse(provider).ok_or("unknown_provider")?;
     store.delete(provider).map_err(code)
 }
-
-/// The key, held for one spawn. No `Debug`, `Serialize` or `Display`, so it
-/// cannot reach a log or the webview by accident.
-///
-/// ```compile_fail
-/// fn show(auth: tauri_app_lib::agent::key::SpawnAuth) -> String {
-///     format!("{:?}", auth)
-/// }
-/// ```
-pub struct SpawnAuth {
-    key: String,
-}
-
-impl SpawnAuth {
-    /// The one environment entry the child is given.
-    pub fn env(&self) -> (&'static str, &str) {
-        ("ANTHROPIC_API_KEY", &self.key)
-    }
-}
-
-pub async fn spawn_auth(shell: &Path, timeout: Duration) -> (KeySource, Option<SpawnAuth>) {
-    match key_from_shell(shell, Provider::Anthropic, timeout).await {
-        Some(key) => (KeySource::Shell, Some(SpawnAuth { key })),
-        None => (KeySource::None, None),
-    }
-}

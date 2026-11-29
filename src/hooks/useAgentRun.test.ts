@@ -151,8 +151,8 @@ describe("start", () => {
 
     const answer = { blocks: [{ kind: "text", text: "Two." }] };
     emit({ kind: "answered", answer });
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, cost_usd_estimate: 0.12 });
-    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, costUsdEstimate: 0.12, filedProposalIds: ["p1"], answer });
+    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400 });
+    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400, filedProposalIds: ["p1"], answer });
   });
 
   it("drops an event it cannot parse and goes on", async () => {
@@ -201,7 +201,7 @@ describe("start", () => {
     });
     const first = channel!;
     emit({ kind: "started", run_id: "run-1" });
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 1, cost_usd_estimate: null });
+    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null });
     await act(async () => {
       await result.current.start("two");
     });
@@ -250,7 +250,7 @@ describe("a subject change", () => {
     expect(result.current.run).toEqual({ phase: "idle" });
     expect(result.current.startError).toBeNull();
     act(() => old.onmessage({ kind: "tool_called", tool: "reach" }));
-    act(() => old.onmessage({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, cost_usd_estimate: null }));
+    act(() => old.onmessage({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, tokens: null }));
     expect(result.current.run).toEqual({ phase: "idle" });
     // The reducer ignores them while idle; only a new run could be hurt by them.
     await act(async () => {
@@ -263,7 +263,7 @@ describe("a subject change", () => {
   it("loses a finished answer for the old subject", async () => {
     const { result, rerender, old } = await runningOn(MACHINE);
     act(() => old.onmessage({ kind: "answered", answer: { blocks: [{ kind: "text", text: "A" }] } }));
-    act(() => old.onmessage({ kind: "finished", outcome: { kind: "answered" }, turns: 1, cost_usd_estimate: null }));
+    act(() => old.onmessage({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null }));
     expect(result.current.run).toMatchObject({ phase: "finished" });
     rerender({ s: ENGINE });
     await flush();
@@ -335,7 +335,7 @@ describe("reduceRun", () => {
   it("ignores a run's events when no run is live", () => {
     expect(reduceRun(idle, { kind: "tool_called", tool: "x" })).toBe(idle);
     expect(reduceRun(idle, { kind: "started", run_id: "r" })).toBe(idle);
-    expect(reduceRun(idle, { kind: "finished", outcome: { kind: "cancelled" }, turns: null, cost_usd_estimate: null })).toBe(idle);
+    expect(reduceRun(idle, { kind: "finished", outcome: { kind: "cancelled" }, turns: null, tokens: null })).toBe(idle);
   });
   it("takes started only from starting", () => {
     const running: RunState = { phase: "running", runId: "a", toolCalls: ["x"], filedProposalIds: [], answer: null };
@@ -343,11 +343,11 @@ describe("reduceRun", () => {
     expect(reduceRun({ phase: "starting" }, { kind: "started", run_id: "b" })).toMatchObject({ phase: "running", runId: "b" });
   });
   it("finishes a run that never reported started, with no answer", () => {
-    expect(reduceRun({ phase: "starting" }, { kind: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, cost_usd_estimate: null })).toEqual({
+    expect(reduceRun({ phase: "starting" }, { kind: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, tokens: null })).toEqual({
       phase: "finished",
       outcome: { kind: "failed", code: "unreadable_stream" },
       turns: null,
-      costUsdEstimate: null,
+      tokens: null,
       filedProposalIds: [],
       answer: null,
     });

@@ -1,12 +1,14 @@
-//! One agent run: the folder it gets, the scope it is asked about, the single
-//! `claude` child it starts, and the record it leaves (plan
-//! `docs/plans/2026-11-28-phaseB-agent-plan.md`, Decisions 1, 3, 4, 5, 6, 9).
+//! One agent run: the folder it gets, the scope it is asked about, the provider
+//! and model it runs on, the MCP child it starts, and the record it leaves
+//! (plan `docs/plans/2026-11-30-agent-providers-plan.md`, Task 6).
 //!
-//! The key crosses here once: `spawn_auth` hands it over, `child_env` puts it
-//! in the child's environment, and nothing else sees it. It is in no event, no
-//! record, no file and no argument, and `Prepared` has no `Debug`. The
-//! orchestration takes a sink and no Tauri type, so the commands in `lib.rs`
-//! stay thin wrappers around a `Channel`.
+//! The key crosses here once: `resolve_key` hands it to `Prepared`, `runner::drive`
+//! hands it to the provider's request header, and nothing else sees it. It is in
+//! no event, no record, no file, no argument and no child's environment, and
+//! `Prepared` has no `Debug`. The orchestration takes a sink and no Tauri type,
+//! so the commands in `lib.rs` stay thin wrappers around a `Channel`. The
+//! readiness half below (`readiness`, `AgentReadiness`) still asks `claude` and
+//! is replaced by `get_agent_setup`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,14 +24,19 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use super::answer::validate_in;
-use super::claude::{claude_argv, parse_line, write_mcp_config, AgentEvent, Outcome, ParseState};
-use super::key::{key_source_in_shell, spawn_auth, KeySource, SpawnAuth};
+use super::event::{AgentEvent, Outcome};
+use super::key::{key_source_in_shell, key_status, resolve_key, KeySource};
+use super::keystore::{KeyStore, Provider, SecretKey};
+use super::mcp_client::McpChild;
+use super::models::{choose_provider, resolve_model, PROVIDER_PREF};
+use super::runner::{drive, from_mcp, system_prompt, Caps, RunResult};
+use super::wire::wire;
 use crate::annotations::asset_annotations_on;
 use crate::engine_status::auth::{auth_text, parse_auth, AuthState};
 use crate::engine_status::clis::cli_for;
 use crate::engine_status::resolve::resolve_in;
 use crate::engine_status::run::{run_capture, run_capture_both};
-use crate::engine_status::stream::{run_streaming, CancelToken, Ended};
+use crate::engine_status::stream::CancelToken;
 use crate::engine_status::version::{is_newer, parse_version, COMMAND_TIMEOUT};
 use crate::mcp::registry::host_by_engine_key;
 use crate::mcp::switch::ops::context_for;
@@ -48,7 +55,7 @@ pub const MIN_CLAUDE: &str = "2.1.332";
 pub const QUESTION_CAP: usize = 2000;
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Claude refuses some commands inside what it thinks is its own session.
+/// Claude refuses some commands inside what it thinks is its own session. Only readiness runs `claude` now.
 const NOT_A_SESSION: (&str, &str) = ("CLAUDE_CODE_CHILD_SESSION", "");
 
 /// What a run is about.
@@ -119,16 +126,48 @@ fn annotations(p: &ServerPlaces) -> Result<Vec<crate::annotations::AssetAnnotati
     asset_annotations_on(&conn).map_err(|_| "store_unreadable".to_string())
 }
 
+/// Where each provider is reached and where the person's keys are kept. A test
+/// points the three origins at a loopback mock and the store at a `MemoryStore`.
+pub struct Providers {
+    anthropic: String,
+    openai: String,
+    gemini: String,
+    pub store: Arc<dyn KeyStore>,
+}
+
+impl Providers {
+    /// Each provider's own origin.
+    pub fn new(store: Arc<dyn KeyStore>) -> Self {
+        let origin = |p| wire(p).origin().to_string();
+        Providers { anthropic: origin(Provider::Anthropic), openai: origin(Provider::OpenAi), gemini: origin(Provider::Gemini), store }
+    }
+
+    /// All three at one origin, for a mock.
+    pub fn all_at(url: &str, store: Arc<dyn KeyStore>) -> Self {
+        Providers { anthropic: url.into(), openai: url.into(), gemini: url.into(), store }
+    }
+
+    pub fn base(&self, provider: Provider) -> &str {
+        match provider {
+            Provider::Anthropic => &self.anthropic,
+            Provider::OpenAi => &self.openai,
+            Provider::Gemini => &self.gemini,
+        }
+    }
+}
+
 /// Where a run happens, all of it injectable so tests start no Tauri runtime.
 pub struct RunConfig {
     pub places: ServerPlaces,
     /// The binary the agent-mode server is started from.
     pub app_exe: PathBuf,
-    /// The login shell the key is asked of.
+    /// The login shell a key in the person's environment is asked of.
     pub shell: PathBuf,
     /// The login shell's PATH (`resolve::search_path`).
     pub path_env: String,
+    /// The whole run's wall clock.
     pub timeout: Duration,
+    pub providers: Providers,
 }
 
 /// What asking the engine for its version came to. `Unknown` is any answer
@@ -214,7 +253,8 @@ impl Runs {
 }
 
 /// What a run leaves behind. No question, answer, key, helper or config value:
-/// the question is kept as a hash.
+/// the question is kept as a hash. `engine_id` is the provider's id and
+/// `engine_version` the model the run used.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunRecord {
     pub run_id: String,
@@ -228,7 +268,8 @@ pub struct RunRecord {
     pub tools_called: Vec<String>,
     pub proposal_ids: Vec<String>,
     pub turns: Option<u32>,
-    pub cost_usd_estimate: Option<f64>,
+    /// What the provider said the run used; `None` if it never said.
+    pub tokens: Option<u64>,
     pub key_source: KeySource,
 }
 
@@ -236,12 +277,13 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
+fn unreadable<E>(_: E) -> String {
+    "settings_unreadable".to_string()
+}
+
 /// The picked engine, `Ok(None)` when none is picked, and `settings_unreadable`
 /// when the store that holds the pick cannot be read: that is not "no engine".
 fn chosen_engine(p: &ServerPlaces) -> Result<Option<String>, String> {
-    fn unreadable<E>(_: E) -> String {
-        "settings_unreadable".to_string()
-    }
     let store = PreferencesStore::new(&p.db_path).map_err(unreadable)?;
     let pick = store.get_preference(AGENT_ENGINE_PREF).map_err(unreadable)?;
     Ok(pick.filter(|e| AGENT_ENGINES.contains(&e.as_str())))
@@ -300,27 +342,20 @@ pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> Result<AgentReadiness, S
     Ok(out)
 }
 
-/// The child's whole environment (Decision 9): the login shell's PATH, the run
-/// folder as HOME, and the key when there is one. `run_streaming` clears the
-/// rest, so a stale key in Hanger's own environment never reaches the child.
-pub fn child_env(path_env: &str, run_dir: &Path, auth: Option<&SpawnAuth>) -> Vec<(String, String)> {
-    let mut envs = vec![("PATH".to_string(), path_env.to_string()), ("HOME".to_string(), run_dir.to_string_lossy().into_owned())];
-    if let Some((name, value)) = auth.map(SpawnAuth::env) {
-        envs.push((name.to_string(), value.to_string()));
-    }
-    envs
-}
-
 /// A run that has passed every check and holds the slot. No `Debug`: it carries the key.
 pub struct Prepared {
     run_id: String,
     dir: PathBuf,
     filed: PathBuf,
     record: RunRecord,
-    program: PathBuf,
-    argv: Vec<String>,
-    envs: Vec<(String, String)>,
-    /// What goes on stdin: the subject line, then the question.
+    provider: Provider,
+    base_url: String,
+    model: String,
+    key: SecretKey,
+    app_exe: PathBuf,
+    path_env: String,
+    real_home: PathBuf,
+    /// What the first message says: the subject line, then the question.
     question: String,
     places: ServerPlaces,
     cancel: CancelToken,
@@ -358,8 +393,10 @@ fn save_record(dir: &Path, record: &RunRecord) -> std::io::Result<()> {
 
 /// Every check a start makes, in order, then the run's folder, scope and
 /// record. `Err` is a code: `empty_question`, `question_too_long`,
-/// `settings_unreadable`, `no_engine`, `not_installed`, `version_unknown`,
-/// `needs_update`, `busy`, `no_key`, or a scope code.
+/// `settings_unreadable`, `busy`, a scope code, `no_key`, a model-list code
+/// (`authentication_failed`, `rate_limited`, `provider_error`, `unreachable`),
+/// `no_model` or `not_saved`. The provider is the stored pick if it has a key,
+/// else the first that has one (`models::choose_provider`).
 pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &str) -> Result<Prepared, String> {
     if question.trim().is_empty() {
         return Err("empty_question".into());
@@ -367,30 +404,29 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
     if question.chars().count() > QUESTION_CAP {
         return Err("question_too_long".into());
     }
-    let engine_id = chosen_engine(&cfg.places)?.ok_or("no_engine")?;
-    let program = cli_for(&engine_id).and_then(|c| resolve_in(c.bin, &cfg.path_env)).ok_or("not_installed")?;
-    let version = match version_of(&program, &cfg.path_env).await {
-        VersionCheck::Known { version, ok: true } => version,
-        VersionCheck::Known { .. } => return Err("needs_update".into()),
-        VersionCheck::Unknown => return Err("version_unknown".into()),
-    };
+    let prefs = PreferencesStore::new(&cfg.places.db_path).map_err(unreadable)?;
     let run_id = uuid::Uuid::new_v4().to_string();
     let cancel = CancelToken::new();
     let slot = runs.claim(&run_id, &cancel).ok_or("busy")?;
     // Before the key shell: a subject that cannot run must not start one.
     let scope = scope_for(&subject, &cfg.places)?;
     let line = subject_line(&subject);
-    let (key_source, auth) = spawn_auth(&cfg.shell, COMMAND_TIMEOUT).await;
-    let auth = auth.ok_or("no_key")?;
+    let store = &*cfg.providers.store;
+    let status = key_status(store, &cfg.shell, COMMAND_TIMEOUT).await;
+    let stored = prefs.get_preference(PROVIDER_PREF).map_err(unreadable)?;
+    let provider = choose_provider(stored.as_deref(), &status).ok_or("no_key")?;
+    let (key, key_source) = resolve_key(store, &cfg.shell, provider, COMMAND_TIMEOUT).await.ok_or("no_key")?;
+    let base_url = cfg.providers.base(provider).to_string();
+    let model = resolve_model(&prefs, provider, &base_url, &key).await?;
 
     let dir = cfg.places.agent_runs.join(&run_id);
-    let built = (|| -> std::io::Result<(Vec<String>, Vec<(String, String)>, RunRecord)> {
-        private_dir(&dir.join("cwd"))?;
+    let built = (|| -> std::io::Result<RunRecord> {
+        private_dir(&dir)?;
         write_private(&scope_path(&cfg.places.agent_runs, &run_id), &serde_json::to_vec(&scope)?)?;
         let record = RunRecord {
             run_id: run_id.clone(),
-            engine_id,
-            engine_version: Some(version),
+            engine_id: provider.id().to_string(),
+            engine_version: Some(model.clone()),
             subject,
             question_sha256: hex::encode(Sha256::digest(question.as_bytes())),
             started_ms: now_ms(),
@@ -399,14 +435,13 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
             tools_called: vec![],
             proposal_ids: vec![],
             turns: None,
-            cost_usd_estimate: None,
+            tokens: None,
             key_source,
         };
         save_record(&dir, &record)?;
-        let config = write_mcp_config(&dir, &cfg.app_exe, &run_id, &cfg.places.home)?;
-        Ok((claude_argv(&config, &auth), child_env(&cfg.path_env, &dir, Some(&auth)), record))
+        Ok(record)
     })();
-    let (argv, envs, record) = built.map_err(|_| {
+    let record = built.map_err(|_| {
         let _ = fs::remove_dir_all(&dir);
         "not_saved".to_string()
     })?;
@@ -415,9 +450,13 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         run_id,
         dir,
         record,
-        program,
-        argv,
-        envs,
+        provider,
+        base_url,
+        model,
+        key,
+        app_exe: cfg.app_exe.clone(),
+        path_env: cfg.path_env.clone(),
+        real_home: cfg.places.home.clone(),
         question: format!("{line}\n\n{question}"),
         places: cfg.places.clone(),
         cancel,
@@ -449,63 +488,33 @@ fn emit_filed(filed: &Path, sent: &mut Vec<String>, record: &mut RunRecord, sink
     }
 }
 
-/// The parser's own result when it reached one; otherwise how the child ended.
-fn settle(parsed: bool, ended: Ended, state: ParseState) -> (Outcome, Option<u32>, Option<f64>) {
-    let failed = |code: &str| (Outcome::Failed { code: code.into() }, None, None);
-    if !parsed {
-        match ended {
-            Ended::Cancelled => return (Outcome::Cancelled, None, None),
-            Ended::TimedOut => return (Outcome::TimedOut, None, None),
-            Ended::NotStarted => return failed("not_started"),
-            Ended::Exited { .. } => {}
-        }
-    }
-    match state.finish() {
-        AgentEvent::Finished { outcome, turns, cost_usd_estimate } => (outcome, turns, cost_usd_estimate),
-        _ => failed("unreadable_stream"),
-    }
-}
-
 impl Prepared {
-    /// Runs the child to its end and sends: `Started`, then each tool call and
+    /// Runs the loop to its end and sends: `Started`, then each tool call and
     /// filed proposal as it happens, then the validated `Answered` when the run
-    /// gave one, then one `Finished`. The record is
-    /// rewritten before `Finished` goes out. The question is on the child's
-    /// stdin and nowhere else; the child is stopped when its result arrives or
-    /// when it calls a tool Hanger did not offer.
+    /// gave one, then one `Finished`. The record is rewritten before `Finished`
+    /// goes out. The question goes to the provider and nowhere else; the key goes
+    /// into one request header. The MCP child is gone when `drive` returns.
     pub async fn run(self, mut sink: impl FnMut(AgentEvent)) -> RunRecord {
-        let Prepared { run_id, dir, filed, mut record, program, argv, envs, question, places, cancel, timeout, scope, _slot } = self;
-        sink(AgentEvent::Started { run_id });
+        let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, places, cancel, timeout, scope, _slot } =
+            self;
+        sink(AgentEvent::Started { run_id: run_id.clone() });
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let (mut state, mut parsed, mut sent) = (ParseState::default(), false, Vec::new());
-        let (stop, cwd) = (cancel.clone(), dir.join("cwd"));
+        let mut sent = Vec::new();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        let ended = {
-            let mut stream = pin!(run_streaming(
-                &program,
-                &argv,
-                Some(question.as_bytes()),
-                &envs,
-                &cwd,
-                timeout,
-                cancel,
-                |line| {
-                    for ev in parse_line(line, &mut state) {
-                        if matches!(ev, AgentEvent::Finished { .. }) {
-                            // Held back so `Finished` is last; the result ends the child, so stop it.
-                            parsed = true;
-                            stop.cancel();
-                        } else {
-                            let _ = tx.send(ev);
-                        }
+        let caps = Caps { wall: timeout, ..Caps::default() };
+        // A child that would not start ends the run with its own code (`mcp_start`, `mcp_timeout`, ...).
+        let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
+            Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None },
+            Ok(mut child) => {
+                let system = system_prompt();
+                let mut to_loop = |ev| drop(tx.send(ev));
+                let mut working = pin!(drive(wire(provider), &base_url, &model, &key, &mut child, &system, &question, &caps, &cancel, &mut to_loop));
+                loop {
+                    tokio::select! {
+                        r = &mut working => break r,
+                        Some(ev) = rx.recv() => forward(&mut record, &mut sink, ev),
+                        _ = tick.tick() => emit_filed(&filed, &mut sent, &mut record, &mut sink),
                     }
-                },
-            ));
-            loop {
-                tokio::select! {
-                    ended = &mut stream => break ended,
-                    Some(ev) = rx.recv() => forward(&mut record, &mut sink, ev),
-                    _ = tick.tick() => emit_filed(&filed, &mut sent, &mut record, &mut sink),
                 }
             }
         };
@@ -514,8 +523,7 @@ impl Prepared {
         }
         emit_filed(&filed, &mut sent, &mut record, &mut sink);
 
-        let raw = state.take_structured();
-        let (mut outcome, turns, cost) = settle(parsed, ended, state);
+        let mut outcome = result.outcome;
         // An answer that fails the schema is not shown; the run has failed.
         let mut answer = None;
         if outcome == Outcome::Answered {
@@ -525,28 +533,26 @@ impl Prepared {
             } else {
                 vec![]
             };
-            answer = raw.and_then(|r| validate_in(&r, &scope, &sent, &keys));
+            answer = result.answer_raw.and_then(|r| validate_in(&r, &scope, &sent, &keys));
             if answer.is_none() {
                 outcome = Outcome::Failed { code: "unreadable_answer".into() };
             }
         }
         record.ended_ms = Some(now_ms());
         record.outcome = Some(outcome.clone());
-        record.turns = turns;
-        record.cost_usd_estimate = cost;
+        record.turns = Some(result.turns);
+        record.tokens = result.tokens;
         // The audit copy is best effort once the run is over: the answer has been given.
         let _ = save_record(&dir, &record);
-        // The child and its group are gone (`run_streaming` returned), so nothing reads these now. The
-        // config holds the real home path and neither holds a key; the record stays. A failure changes nothing.
-        for name in ["mcp-config.json", "scope.json"] {
-            let _ = fs::remove_file(dir.join(name));
-        }
+        // The child and its group are gone (`drive` returned and dropped it), so nothing reads the scope now.
+        // A failure changes nothing; the record stays.
+        let _ = fs::remove_file(dir.join("scope.json"));
         // The slot goes first, so a client that starts the next run on `Finished` is never `busy`.
         drop(_slot);
         if let Some(answer) = answer {
             sink(AgentEvent::Answered { answer });
         }
-        sink(AgentEvent::Finished { outcome, turns, cost_usd_estimate: cost });
+        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens });
         record
     }
 }
