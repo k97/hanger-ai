@@ -82,8 +82,55 @@ return their strings; the naming addendum is written once, by the controller.
 
 ## Rulings
 
-Recorded as made; see the Results section below.
+Made by the controller under Karthik's order of 2026-11-30; the two that touch
+behaviour are also in the naming round's "0.9.2 open items" section
+(`docs/plans/2026-11-28-naming-round.md`, main checkout).
+
+- **O1 (T42).** A bare `$NAME` is a reference only where the engine's own docs
+  say it expands: Gemini CLI. Claude Code (`${VAR}` only), Codex (named
+  variables, no inline expansion) and Antigravity (undocumented) read it as a
+  literal; the other 13 scanned hosts were not researched and read it as a
+  literal. One table, `registry::expands_bare_ref`, serves the scan and the
+  copy. A Gemini reference must be upper case (`$GITHUB_TOKEN`); a lowercase
+  `$ecret123` is judged as a possible secret.
+- **O2 (T24).** Gemini CLI's root counts only when `settings.json` or
+  `projects.json` sits in `~/.gemini`, from measurements in throwaway homes. The
+  fixture home gained an empty `projects.json`, a forced edit named in
+  `c5b813e9`.
+- **O3 (T33).** An on switch straight after Hanger's own off, with the file
+  untouched since, gives back the bytes the off replaced; after any other edit
+  it writes the key as before. No store migration.
+- **O4 (T35).** The headline sums MCP servers and the skills estimate in Rust
+  (`EngineContext.with_skills`); the "at most" case reads only in the tooltip.
+- **O5 (T37).** An unlinked repository path reads as not tracked; the write still
+  refuses with its own reason.
+- **O6 (T39).** Already done by P3 addendum 2 (`fbb751b9`, `dc130642`); no change.
+- **O7 (T46).** Skipped: the whole sweep is in `src-tauri/src/agent/`, which the
+  other track is rewriting.
 
 ## Results
 
-(Filled in as items land.)
+| Entry | Outcome | Commit |
+|---|---|---|
+| T1 | Done | `0a85abd0` |
+| T3 | Done, summary and chips | `03ee82c0`, `61a0b263` |
+| T14 | Done, class contract; screenshot owed | `cf587efa` |
+| T24 | Done | `c5b813e9` |
+| T25 | Done; screenshot owed | `1e11e1ba` |
+| T26 | Items 2 and 3 done (clamp, capability); item 1 open | `64e8f9ae`, `3477c1c2`, `47ade2b3` |
+| T27 | Stacking done; first-click Decline left open, no cause found | `a83554e5` |
+| T29 | Row source done; tooltip placement left open | `4f144cc5`, `5a40fd66` |
+| T30 | Cause named (syspolicyd kills a binary whose hard link was removed mid-scan); fixed; the SIGINT tail test still flakes once in 30 | `7fd173fd`, `b06b7375` |
+| T31 | Popover now scrolls; screenshot and built-app checks owed | `2e1f07cb` |
+| T33 | Done | `6d732580`, `c790eb52`, `0b2db921` |
+| T35 | Done; screenshot owed | `0dfbc5c7`, `b97f61b6`, `3194a2e8` |
+| T37 | Done; screenshot owed | `a84599ec`, `2ed43488`, `b6f836a7` |
+| T38 | Done for Codex and Gemini CLI (the only engines with a project-scope remove); screenshot owed | `23e0f021`, `bb116a64` |
+| T39 | Already done | `fbb751b9`, `dc130642` |
+| T42 | Done; no live engine run | `061cafe7`, `8899312a`, `db3ed4e5`, `13494c37` |
+| T44 | Done | `2a7a1fbe` |
+| T48 | Done | `a602db50`, `076f3e99` |
+| T50 | Done; screenshot owed | `65546748`, `cfe78194` |
+
+Everything marked WAIT in the table above stays open, with the reason given
+there. The `--dev` review of this branch is `docs/reviews/`.
