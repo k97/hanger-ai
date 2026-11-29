@@ -997,3 +997,126 @@ Added 2026-11-29 by the 0.9.1 Agent-UI controller (worktree `v091-agent`, branch
 | Copy button | `Copy`, then `Copied` after the click | Same word the other copy buttons use, if they have one; the implementer checks. |
 
 Costs if wrong: "settings" may read as the app's Settings screen when it means its store; the two "couldn't check" lines name an engine, so a second engine needs the engine word to stay a parameter.
+
+## 0.9.2 Settings: the redesigned screen's strings
+
+Added 2026-11-30 by the Settings-redesign controller (worktree `v092-settings`, branch `feat/settings-redesign`), by explicit path. Decided under Karthik's standing order of 2026-11-28 (decide, record, keep going); each ruling lists what it costs if wrong. Every string got a `/humanizer` pass: it cut the old page title's restatement of the rail, an "Enable" prefix that a checkbox already says, and a blanket privacy claim that the code does not back. First-time labels took their brief from macOS System Settings, Linear's preferences and VS Code's settings, from common knowledge of those apps and not fetched on the day. Every privacy sentence was checked against `docs/telemetry.md`.
+
+Kept as they were: the Update checks label and paragraph, the import confirm sentence, Confirm Import, Cancel, Choose an app…, Light, Dark, Auto, On, Off, and the group name Theme colour.
+
+| Where | String | Was |
+|---|---|---|
+| Section list's accessible name | `Settings sections` | new |
+| Sections, in order | `General`, `AI keys`, `Privacy`, `Data`, `About` | one flat page |
+| General's second card title | `Engines` | none |
+| Theme row | `Theme` / `Light, dark, or follow your Mac.` | label `Appearance` |
+| Editor row | `Editor` / `The app that opens your files from Hanger.` | label `Editor`, no line |
+| Crash row | `Crash reports` / `Sends a report when Hanger crashes or hits an unhandled error.` | `Enable Crash Reporting` |
+| Usage row | `Usage analytics` / `Sends counts, categories and screen names. Never paths, names or file content.` | `Enable Usage Analytics` |
+| Privacy footer | `Changes take effect at once.` | none |
+| Export row | `Export settings` / `Save a JSON backup of Hanger's local data.` / button `Export…` | button `Export Settings to JSON...` |
+| Import row | `Import settings` / `Restore from a JSON backup. Nothing is overwritten until you confirm.` / button `Import…` | button `Import Settings from JSON...` |
+| Data footer | the old intro paragraph, unchanged | page intro |
+| About row | `Version` | none (the version was shown nowhere) |
+| AI keys placeholder | `AI provider keys can't be added in this build.` | none |
+| Removed | `Hanger Settings & Maintenance`, and `Telemetry & Analytics Consent` | page title and group label |
+
+### Rulings
+
+- **S1. The page title goes.** The crumb ("My machine › Settings › General") and the rail already name the screen, and each section carries its own heading. Cost if wrong: a reader who wants a title on the screen finds only the section's.
+- **S2. "General", "Privacy", "About" are the section names.** They are the names macOS and most apps use; "Data" is the one invented label, chosen over "Backup" because it can hold more than a backup later. Cost if wrong: a rename of one registry entry.
+- **S3. "Engines" titles the card for Update checks.** The check asks the registry about each engine CLI, so the app's own noun says what it covers. Cost if wrong: one string.
+- **S4. The privacy rows say what is sent, in the documents' own words, and no more.** A blanket "nothing carries file paths or credentials" was dropped: the daily npm check and the Agent's provider calls are other requests, and PostHog exceptions are not documented as path-scrubbed. Cost if wrong: the rows say less than a reader might want.
+- **S5. Buttons read `Export…` and `Import…`.** The row beside them names the verb and the object. Cost if wrong: two button labels.
+- **S6. The AI keys placeholder states a fact about this build** and promises nothing. It is replaced when the Agent-providers track merges its key entry. Cost if wrong: one line shown until then.
+
+## 0.9.2 open items: strings from the open-items track
+
+Added 2026-11-30 by the open-items controller (worktree `v092-open`, branch `feat/open-items`), by explicit path. Decided under Karthik's standing order of 2026-11-28 and his order of 2026-11-30 to decide without waiting; each line got a `/humanizer` pass and none changed. Nothing here was shown on screen yet: every row that draws one has a screenshot owed (see the open-items plan, `docs/plans/2026-11-30-open-items-plan.md` on that branch).
+
+| Entry | Where | String | Replaced | Cost if wrong |
+|---|---|---|---|---|
+| T50 | Overview card, Skills, Rules and Subagents rows of an engine with no token figure | `No token figure` | `Not measured` | 15 characters in the 88px value cell (about 81px at 12px): may clip. "Not measured" stays where servers are on and none measured, and before the skills figure arrives. |
+| T50 | The same cell's tooltip | `Hanger doesn't measure the token cost of {Engine}'s {kind}.` | none | Plain and true for every engine and kind pair, including ones the engine has none of; it says nothing about counts. |
+| T35 | Headline and engine-row tooltip, where the figure includes skills | `Includes an estimate of what your skills add to each session.` | none | The visible figure carries no mark of its own beyond the existing "≈". |
+| T35 | The same tooltip when the skills part is an upper bound | `Includes an estimate of what your skills add to each session. Hanger does not know your model, so that part is an upper bound.` | none | "At most" appears only in the tooltip on the headline; the Skills row still reads `at most ≈ …`. |
+| T25 | Accessible name of the nested-repositories path list in a repository | `Nested repository paths` | none | A screen reader announces a plain label. |
+| T29 | Second line of a Global MCP row that shares a server name and an engine with another row | `Declared in {path}`, or `Declared in {path} · {existing line}` | the existing line alone | Names the config file (home shortened to ~) only on the colliding pair; an unambiguous row is unchanged. |
+| T38 | Confirm line for removing a server from a repository's own file | `Remove {server} from {engine} in this repository? Hanger keeps a copy first, so Undo can put it back.` | `Remove {server} from {engine}? Hanger keeps a copy first, so Undo can put it back.` (machine rows keep that line) | One confirm line, with no data effect. |
+
+Reused as signed, no new wording: T37 shows the signed `repo_file_tracked` line on the disabled "This repository"; T39's three approval cards were already signed in P3 addendum 2 (`fbb751b9`, `dc130642`); T3 draws no figure before the first scan, so it adds no string.
+
+### Rulings
+
+- **O1. A Gemini value is a variable reference only when it is `$NAME` in upper case** (T42). The identifier rule cannot tell a lowercase secret such as `$ecret123` from a variable name, so it is judged as a possible secret. Cost if wrong: a lowercase variable name on Gemini draws a finding and is refused on copy.
+- **O2. Gemini CLI is detected only when `settings.json` or `projects.json` sits in `~/.gemini`** (T24). Antigravity's `agy` creates `config/` there and neither file. Cost if wrong: skills put in `~/.gemini/skills` by hand, with Gemini never run, are not scanned.
+
+## 0.9.2 Agent providers and AI keys: strings
+
+Added 2026-11-30 by the Agent-providers controller (worktree `v092-agent`, branch `feat/agent-providers`), by explicit path. Decided under Karthik's standing order of 2026-11-28 and his order of 2026-11-30 (revamp the Agent, keys in Settings, OpenAI and Gemini beside Claude, no questions). Every line got a `/humanizer` pass: it cut "Enable"-style prefixes, an "ever" claim the code cannot back, and two lines that restated the control beside them. Nothing here was shown on screen to Karthik. Strings that were signed earlier and still apply are listed under "Kept". Where a string names the provider it takes the provider's name as a parameter.
+
+Plan: `docs/plans/2026-11-30-agent-providers-plan.md`. The AI keys section replaces the placeholder `AI provider keys can't be added in this build.` (S6 above).
+
+### Settings, the AI keys section
+
+| Where | String | Notes |
+|---|---|---|
+| Section title | `AI keys` | Unchanged (S2); the section id stays `ai-keys`. |
+| Section lead | `The Agent uses these keys. Hanger keeps them in your Keychain, never shows one again, and sends each only to its own provider.` | True of the code: no command returns a key, and a key goes in one request header to that provider's origin. |
+| Row label | `Anthropic`, `OpenAI`, `Gemini` | The company is the account the key belongs to. See A2. |
+| State, key in Keychain | `Saved in your Keychain.` | |
+| State, key found in the login shell | `Found in your shell profile. A key saved here takes priority.` | True: the Keychain wins (decision 2 of the rulings). |
+| State, no key | `No key saved.` | |
+| Key field, accessible name | `{Provider} API key` | The field is write-only; it has no visible label because the row label above it names it. |
+| Key field, placeholder | `Paste a key` | |
+| Buttons | `Save`, `Remove` | Remove shows only for a key in the Keychain. |
+| While saving | `Saving…` | |
+| After a save or a remove | `Saved.`, `Removed.` | One short line under the row, replaced by the next action. |
+| Model row label | `Model` | |
+| Model row line | `The Agent runs this model from {Provider}.` | |
+| While the list loads | `Loading models…` | |
+| Save refused, empty | `Paste a key first.` | `empty_key` |
+| Save refused, long | `That's too long to be a key.` | `key_too_long` |
+| Keychain unreachable | `Hanger couldn't reach the Keychain.` | `keychain_unavailable`, which also covers a denied Keychain prompt. |
+| Any other save failure | `Hanger couldn't save that key.` | |
+| Remove failed | `Hanger couldn't remove that key.` | |
+| Key status unreadable | `Hanger couldn't check your keys.` | |
+| Model list failed | `Hanger couldn't load {Provider}'s models.` | |
+| Model list empty | `{Provider} listed no models Hanger can use.` | |
+| Model save failed | `Hanger couldn't save that model.` | |
+
+### The Agent screen
+
+| Where | String | Replaces |
+|---|---|---|
+| No key in any provider | `Add an AI key in Settings to use the Agent.` and the button `Open Settings` | `The agent needs an ANTHROPIC_API_KEY, and Hanger can't see one in your login shell. Add this line to your shell profile:`, the export line, its note, `Copy` and `Copied` |
+| Provider picker label | `Run with` (kept) and the options `Anthropic`, `OpenAI`, `Gemini` | the engine picker and `Pick an engine to run the agent.` |
+| Ready line | `Using {model} from {Provider}.` | `Ready. The agent runs through Claude Code with your API key.` |
+| Empty conversation, title and line | `Ask a question` and `The Agent answers from what Hanger has scanned on this Mac.` | none |
+| Message labels | `You` and `Agent` | none |
+| Answered | `Answered. {n} turns, {t} tokens.` or `Answered. {n} turns.` or `Answered.` | `Answered. {n} turns, about ${cost}.` |
+| Token limit | `Stopped at the 200,000-token limit before it finished.` | `Stopped at the $0.50 budget before it finished.` |
+| Run failed: key refused | `{Provider} didn't accept the key. Check it in Settings.` | none |
+| Run failed: rate limited | `{Provider} is limiting requests. Try again in a minute.` | none |
+| Run failed: provider error | `{Provider} returned an error.` | none |
+| Run failed: unreachable | `Hanger couldn't reach {Provider}.` | none |
+| Run failed: refusal | `{Provider} declined to answer that.` | none |
+| Run failed: no answer | `{Provider} ended without an answer.` | none |
+| Run failed: no model | `Hanger couldn't find a model to use. Pick one in Settings.` | none |
+| Run failed: tool Hanger didn't offer | `Stopped because {Provider} tried a tool Hanger didn't offer.` | `Stopped because {engine} tried a tool Hanger didn't offer.` |
+| Run failed: bad answer | unchanged: `The answer didn't match the format Hanger accepts, so it isn't shown.` | |
+| Start refused, no key | `Add an AI key in Settings to use the Agent.` | the readiness line carried it |
+| Start refused, no model | the "no model" line above | none |
+
+Kept as signed: `Agent`, `About`, `Ask`, `Cancel`, `Question`, the question placeholder, `Working`, the turn-cap line, `Cancelled. Anything it filed stays waiting until you decide on it or it expires.`, the 10-minute line, `Didn't finish.`, the busy, empty and too-long lines, the start-error lines for a missing scan, an unknown engine, an unreadable store and unwritable run files, `Hanger couldn't check whether the agent can run.`, `Check again`, `Hanger couldn't save that choice.`, `Checking whether the agent can run.`, `Hanger couldn't read its settings.`, `Not available now`.
+
+Retired with the claude path: the not-installed, needs-update, version-unknown, subscription and subscription-unknown lines, the export line and its note, `Copy`, `Copied`, `Pick an engine to run the agent.`, the budget line and `Hanger couldn't read what {engine} sent back.`
+
+### Rulings
+
+- **A1. Settings holds every key field.** The Agent screen shows a line and a button to Settings when no provider has a key. Cost if wrong: one extra click for a person who wants to paste a key from the Agent screen.
+- **A2. The provider names are the companies' names.** A person who thinks "Claude key" finds the key under Anthropic, and the model dropdown shows ids that begin `claude-`. Cost if wrong: a row label of `Anthropic (Claude)`.
+- **A3. The lead sentence names three things Hanger does with a key** (keeps it in the Keychain, never shows it, sends it only to its provider). Each is true of the code and pinned by `ai_key_leak_tests.rs`. Cost if wrong: if a later change breaks one, the sentence is false until the test fails first.
+- **A4. A token limit replaces the dollar limit.** Hanger knows no prices across three providers, so the line cannot quote a cost. Cost if wrong: one constant and one line.
+- **A5. The state line for a shell key says a saved key takes priority.** It is what the Keychain-first rule does, and it answers the question a person has on seeing two sources. Cost if wrong: one sentence.
+- **A6. Failure lines name the provider and say what is true**, not what the model did. A refusal and an empty reply are different lines because only one of them is the provider saying no.

@@ -52,6 +52,7 @@ import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
 import AgentPanel from "./components/AgentPanel";
 import SettingsPane, { type ThemePref } from "./components/SettingsPane";
+import { DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from "./components/settings/sections";
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
@@ -326,6 +327,8 @@ export default function App() {
 
   // Sidebar and Panel Navigation State
   const [selectedSidebarItem, setSelectedSidebarItem] = useState<string>("profile");
+  // The Settings section, as saved: resolved at render, so an unknown id shows the first.
+  const [settingsSection, setSettingsSection] = useState<string>(DEFAULT_SETTINGS_SECTION);
   // True once the stored selection has been read, so the first page_view
   // names the screen the user actually lands on, not the "profile" default
   // that exists only until then.
@@ -976,6 +979,8 @@ export default function App() {
           setThemePref("light");
         }
       }
+      const settingsSectionPref = await invoke<string | null>("get_preference", { key: "settings_section" });
+      if (settingsSectionPref) setSettingsSection(settingsSectionPref);
       const inspectorPref = await invoke<string | null>("get_preference", { key: "inspector_open" });
       if (inspectorPref === "true") {
         setInspectorOpen(true);
@@ -2172,7 +2177,7 @@ export default function App() {
       : selectedSidebarItem === "agent"
       ? ["My machine", "Agent"]
       : selectedSidebarItem === "settings"
-      ? ["My machine", "Settings"]
+      ? ["My machine", "Settings", settingsSectionLabel(settingsSection)]
       : selectedSidebarItem === "design"
       ? ["Design system"]
       : selectedSidebarItem.includes(":")
@@ -2702,6 +2707,11 @@ export default function App() {
                 void invoke("set_preference", { key: "consent_usage", value: val ? "true" : "false" });
               }}
               onImported={triggerScan}
+              section={settingsSection}
+              onSection={(id) => {
+                setSettingsSection(id);
+                invoke("set_preference", { key: "settings_section", value: id }).catch(() => {});
+              }}
             />
           )}
 
