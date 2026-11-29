@@ -1400,9 +1400,9 @@ and which `env_vars` cannot carry anyway. `${VAR:-}` and `${VAR}` stay reference
 pin `$Ecret123` and a `$AKIA...` value that only the value pattern flags; the scan-only test
 no T42 mutation could fail is gone; the `expands_bare_ref` comment now says the upper-case
 and env-and-headers limits are Hanger's own. The copy trims padding as the scan does (both
-`str::trim`, not one function). Still open: `$AKIAIOSFODNN7EXAMPLE` is flagged at scan but a
-Gemini copy into Codex writes it as a variable name when the key matches it (the detector
-sees only launch arguments and URL there), so scan and copy still differ for a reference-shaped value that matches a pattern.
+`str::trim`, not one function). `4f994b49`: a token-shaped value (`$AKIA...` or `${AKIA...}`)
+is a literal on the copy too, so it is refused with `secret_in_entry` instead of being written
+as a variable name; the scan and the copy read the same `VALUE_PATTERNS`.
 
 ## T43 — Repository rows' header and URL flags are unproven
 
