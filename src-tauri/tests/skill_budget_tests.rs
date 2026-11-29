@@ -147,7 +147,7 @@ mod budget {
     use std::os::unix::fs as unix_fs;
     use std::path::PathBuf;
     use tauri_app_lib::preferences::PreferencesStore;
-    use tauri_app_lib::skill_budget::claude_budget;
+    use tauri_app_lib::skill_budget::{claude_budget, claude_budget_at};
 
     struct Fx {
         base: PathBuf,
@@ -191,6 +191,21 @@ mod budget {
 
     fn run(f: &Fx) -> tauri_app_lib::skill_budget::SkillBudget {
         claude_budget(&f.store.connect().unwrap(), &f.settings)
+    }
+
+    /// The path form is what the commands run on a blocking thread. It opens
+    /// the store itself, and a store it cannot open gives no estimate.
+    #[test]
+    fn the_path_form_opens_the_store_and_degrades_to_no_estimate() {
+        let f = fx("hanger_budget_at", None);
+        skill(&f, "a", "bcd", None);
+        let db = f.base.join("t.db");
+        assert_eq!(claude_budget_at(&db, &f.settings), run(&f));
+        assert_eq!(run(&f).skills_counted, 1);
+
+        let gone = f.base.join("no-such-dir").join("t.db");
+        let none = claude_budget_at(&gone, &f.settings);
+        assert_eq!((none.skills_counted, none.estimated_tokens, none.over_cap, none.at_most), (0, None, false, false));
     }
 
     #[test]

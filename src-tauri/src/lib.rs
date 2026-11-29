@@ -769,7 +769,7 @@ async fn get_engine_context(
         Some(project) => mcp::switch::ops::context_in(&places, &engine_id, &project, probe).await,
         None => {
             let mut ctx = mcp::switch::ops::context_for(&places, &engine_id, probe);
-            fold_claude_skills(&app, [&mut ctx]);
+            fold_claude_skills(&app, [&mut ctx]).await;
             ctx
         }
     })
@@ -815,7 +815,7 @@ async fn get_engine_contexts(
         Some(project) => mcp::switch::ops::contexts_in(&places, &project, probe).await,
         None => {
             let mut contexts = mcp::switch::ops::contexts_for(&places, probe);
-            fold_claude_skills(&app, &mut contexts);
+            fold_claude_skills(&app, &mut contexts).await;
             contexts
         }
     })
@@ -942,7 +942,7 @@ async fn set_mcp_server_enabled(
     mcp_server::approve::invalidate_previews();
     let mut reply = reply.map_err(|failure| failure.code().to_string())?;
     if known.is_none() {
-        fold_claude_skills(&app, [&mut reply.context]);
+        fold_claude_skills(&app, [&mut reply.context]).await;
     }
     Ok(reply)
 }
@@ -969,7 +969,7 @@ async fn undo_mcp_switch(
     mcp_server::approve::invalidate_previews();
     let mut reply = reply.map_err(|failure| failure.code().to_string())?;
     if known.is_none() {
-        fold_claude_skills(&app, [&mut reply.context]);
+        fold_claude_skills(&app, [&mut reply.context]).await;
     }
     Ok(reply)
 }
@@ -1042,7 +1042,7 @@ async fn add_mcp_server(
     mcp_server::approve::invalidate_previews();
     let mut reply = reply.map_err(|failure| failure.code().to_string())?;
     if known.is_none() {
-        fold_claude_skills(&app, [&mut reply.context]);
+        fold_claude_skills(&app, [&mut reply.context]).await;
     }
     Ok(reply)
 }
@@ -1066,7 +1066,7 @@ async fn remove_mcp_server(
     mcp_server::approve::invalidate_previews();
     let mut reply = reply.map_err(|failure| failure.code().to_string())?;
     if known.is_none() {
-        fold_claude_skills(&app, [&mut reply.context]);
+        fold_claude_skills(&app, [&mut reply.context]).await;
     }
     Ok(reply)
 }
@@ -1084,7 +1084,7 @@ async fn measure_engine_context(
 ) -> Result<mcp::switch::context::EngineContext, String> {
     let db_path = get_db_path(&app);
     let mut ctx = mcp::switch::ops::measure_for(&switch_places(&app), &engine_id, &db_path, now_ms()).await;
-    fold_claude_skills(&app, [&mut ctx]);
+    fold_claude_skills(&app, [&mut ctx]).await;
     Ok(ctx)
 }
 
@@ -1684,28 +1684,21 @@ fn get_skill_budgets(app: AppHandle) -> Result<Vec<skill_budget::SkillBudget>, S
 /// the figure the first read gave. A project context takes none: the budget
 /// reads user settings and global roots only. Another engine's context
 /// costs nothing here: the store and the SKILL.md files are read only for
-/// Claude Code's.
-fn fold_claude_skills<'a>(app: &AppHandle, contexts: impl IntoIterator<Item = &'a mut mcp::switch::context::EngineContext>) {
-    let mut budget: Option<skill_budget::SkillBudget> = None;
-    for ctx in contexts {
-        if ctx.engine_id != "claude-code" {
-            continue;
-        }
-        let budget = budget.get_or_insert_with(|| {
-            let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
-            match rusqlite::Connection::open(get_db_path(app)) {
-                Ok(conn) => skill_budget::claude_budget(&conn, &settings),
-                // The store cannot be read: no estimate, so the headline stays MCP-only.
-                Err(_) => skill_budget::SkillBudget {
-                    engine_id: "claude-code".into(),
-                    skills_counted: 0,
-                    estimated_tokens: None,
-                    over_cap: false,
-                    at_most: false,
-                },
-            }
-        });
-        skill_budget::fold_skills(ctx, budget);
+/// Claude Code's, and on a blocking thread, so a toggle or an Undo does not
+/// hold a runtime worker while they are read. A read that fails to run leaves
+/// the headline MCP-only.
+async fn fold_claude_skills<'a>(app: &AppHandle, contexts: impl IntoIterator<Item = &'a mut mcp::switch::context::EngineContext>) {
+    let mut claude: Vec<_> = contexts.into_iter().filter(|ctx| ctx.engine_id == "claude-code").collect();
+    if claude.is_empty() {
+        return;
+    }
+    let db_path = get_db_path(app);
+    let settings = agents::engine_base(&scanner::get_home_dir(), ".claude").join("settings.json");
+    let Ok(budget) = tauri::async_runtime::spawn_blocking(move || skill_budget::claude_budget_at(&db_path, &settings)).await else {
+        return;
+    };
+    for ctx in &mut claude {
+        skill_budget::fold_skills(ctx, &budget);
     }
 }
 

@@ -135,6 +135,20 @@ pub struct SkillBudget {
     pub at_most: bool,
 }
 
+fn no_estimate() -> SkillBudget {
+    SkillBudget { engine_id: "claude-code".into(), skills_counted: 0, estimated_tokens: None, over_cap: false, at_most: false }
+}
+
+/// `claude_budget` on a store path: it opens the connection itself, so a
+/// caller can run the whole read on a blocking thread. A store that cannot be
+/// opened gives no estimate, and the headline stays MCP-only.
+pub fn claude_budget_at(db_path: &std::path::Path, settings_path: &std::path::Path) -> SkillBudget {
+    match rusqlite::Connection::open(db_path) {
+        Ok(conn) => claude_budget(&conn, settings_path),
+        Err(_) => no_estimate(),
+    }
+}
+
 /// Claude Code's skill-listing budget from user settings and the store.
 ///
 /// The skills are the `asset_annotations_on` rows (which read only
@@ -147,13 +161,7 @@ pub struct SkillBudget {
 /// parse gives no figure (`estimated_tokens: None`, `at_most: false`).
 // shortcut: user settings only; project, local and managed settings also set skillOverrides; upgrade when the card gains a per-project view.
 pub fn claude_budget(conn: &rusqlite::Connection, settings_path: &std::path::Path) -> SkillBudget {
-    let mut budget = SkillBudget {
-        engine_id: "claude-code".into(),
-        skills_counted: 0,
-        estimated_tokens: None,
-        over_cap: false,
-        at_most: false,
-    };
+    let mut budget = no_estimate();
     let (settings, model) = match std::fs::read_to_string(settings_path) {
         Ok(text) => {
             let Ok(s) = parse_listing_settings(&text) else { return budget };
