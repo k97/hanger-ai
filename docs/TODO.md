@@ -1423,8 +1423,8 @@ The placeholder takes only a valid variable spelling after `env:`, so `${env:}`,
 as the scan does. Left known and unfixed: the older placeholder exemptions `^your[-_ ]?` and `^<.+>$`
 (`yourhunter2hunter2`, `<hunter2hunter2>` are placeholders under a secret-looking key, so neither is
 a finding nor refused on the copy). Still owed: a screenshot of the `input_reference` line in the add
-form, and the MCP agent's copy proposal reports an `input_reference` source as `not_found`
-(`mcp_server/proposals.rs` maps only the codes it lists).
+form. The MCP agent's copy proposal reports an `input_reference` source as `input_reference`
+(`9627aa07`), with its own sentence, instead of `not_found`.
 
 ## T43 — Repository rows' header and URL flags are unproven
 
