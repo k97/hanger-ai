@@ -155,7 +155,7 @@ describe("Editor launch failures reach the screen (App.tsx)", () => {
     await screen.findByText(`Hanger couldn't find ${SKILL_PATH}.`);
     // Settings was never touched in this flow -- the notice does not
     // depend on it having been opened.
-    expect(screen.queryByText("Hanger Settings & Maintenance")).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Settings sections" })).toBeNull();
   });
 
   it("finding #2: the steady-state open (every open after the first) surfaces a failure too", async () => {
@@ -168,7 +168,7 @@ describe("Editor launch failures reach the screen (App.tsx)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
 
     await screen.findByText(`Hanger couldn't open ${SKILL_PATH} in Cursor.`);
-    expect(screen.queryByText("Hanger Settings & Maintenance")).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Settings sections" })).toBeNull();
   });
 
   it("clears the notice once a subsequent open succeeds", async () => {

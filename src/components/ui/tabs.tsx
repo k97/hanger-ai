@@ -19,7 +19,10 @@ import { cn } from "../../lib/utils";
      tokens), and one global focus ring that outranks any utility
      (.claude/rules/invariants.md).
    - `TabsIndicator` is added: Base UI's indicator, drawn as the capsule.
-   - `TabsContent` is left out until something has a panel to show. */
+   - `TabsContent` is added for the Settings screen, the first caller with a
+     panel to show (docs/plans/2026-11-30-settings-plan.md, T1).
+   - The `list` variant is added beside the pill track: a bare vertical
+     column with no track, for SettingsNav. Its tabs draw their own rows. */
 
 function Tabs({ className, ...props }: TabsPrimitive.Root.Props) {
   return <TabsPrimitive.Root data-slot="tabs" className={cn("group/tabs", className)} {...props} />;
@@ -32,6 +35,8 @@ const tabsListVariants = cva("group/tabs-list relative inline-flex max-w-full", 
          resort with its scrollbar hidden. */
       default:
         "p-1 rounded-pill bg-plane border border-line overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+      /* A bare column: no track, no border. The caller sets the width. */
+      list: "flex-col items-stretch gap-0.5",
     },
   },
   defaultVariants: {
@@ -84,4 +89,9 @@ function TabsIndicator({ className, ...props }: TabsPrimitive.Indicator.Props) {
   );
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsIndicator, tabsListVariants };
+/** The panel for one tab; Base UI hides the others and labels it by its tab. */
+function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
+  return <TabsPrimitive.Panel data-slot="tabs-content" className={cn(className)} {...props} />;
+}
+
+export { Tabs, TabsList, TabsTrigger, TabsIndicator, TabsContent, tabsListVariants };

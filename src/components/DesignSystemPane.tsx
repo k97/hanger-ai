@@ -17,7 +17,7 @@ import OverviewPopover from "./OverviewPopover";
 import OverviewHost from "./OverviewHost";
 import { ScanStatusIndicator } from "./ScanStatusIndicator";
 import HangerMark from "./HangerMark";
-import { Tabs, TabsIndicator, TabsList, TabsTrigger } from "./ui/tabs";
+import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from "./ui/tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./ui/hover-card";
 import { Toggle } from "./ui/toggle";
@@ -98,6 +98,10 @@ import EmptyState from "./EmptyState";
 import EditorPicker from "./EditorPicker";
 import EditorSetting from "./EditorSetting";
 import SettingsPane from "./SettingsPane";
+import SettingsSection from "./SettingsSection";
+import SettingsGroup from "./SettingsGroup";
+import SettingsRow from "./SettingsRow";
+import SettingsNav from "./SettingsNav";
 import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
 import type { EngineStatusReply } from "../types/engineStatus";
 import type { StateFilter } from "../utils/linkStateCounts";
@@ -281,6 +285,27 @@ const SAMPLE_TICK_GROUPS: (TickGroup & { rows: string[] })[] = [
   { id: "ds-ticks-rules", label: "Rules", count: 3, rows: ["house-style", "commit-messages", "review"] },
   { id: "ds-ticks-subagents", label: "Subagents", count: 302, rows: ["code-reviewer", "planner", "researcher", "tester"] },
 ];
+
+const SAMPLE_SETTINGS_SECTIONS = [
+  { id: "general", label: "General", icon: Icons.Cog6ToothIcon },
+  { id: "ai-keys", label: "AI keys", icon: Icons.KeyIcon },
+  { id: "privacy", label: "Privacy", icon: Icons.ShieldCheckIcon },
+];
+
+/** Its own Tabs root: SettingsNav draws inside the one its caller owns. */
+function SettingsNavSpecimen() {
+  const [section, setSection] = useState("general");
+  return (
+    <Tabs orientation="vertical" value={section} onValueChange={(value) => setSection(String(value))} className="flex gap-6">
+      <SettingsNav sections={SAMPLE_SETTINGS_SECTIONS} />
+      {SAMPLE_SETTINGS_SECTIONS.map((s) => (
+        <TabsContent key={s.id} value={s.id} className={`min-w-0 flex-1 ${captionClass}`}>
+          The {s.label} section's body goes here.
+        </TabsContent>
+      ))}
+    </Tabs>
+  );
+}
 
 function GroupTicksSpecimen() {
   return (
@@ -566,6 +591,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
   const [replay, setReplay] = useState(0);
   const [selectedRow, setSelectedRow] = useState<string | null>(SAMPLE_ASSET.id ?? null);
   const [segment, setSegment] = useState(SAMPLE_SEGMENTS[0].id);
+  const [settingsSection, setSettingsSection] = useState("general");
   const [tab, setTab] = useState(SAMPLE_TABS[0].id);
   const [grouping, setGrouping] = useState<ServerGrouping>("server");
   const [sort, setSort] = useState<ServerSort>("attention");
@@ -973,7 +999,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </Collapsible>
           </Specimen>
 
-          <Specimen name="Tabs" file="ui/tabs.tsx" note="shadcn's Tabs on Base UI, in Hanger's tokens: the track under CategoryFilterCards; the capsule slides on the nav beat">
+          <Specimen name="Tabs" file="ui/tabs.tsx" note="shadcn's Tabs on Base UI, in Hanger's tokens: the track under CategoryFilterCards; the capsule slides on the nav beat. A `list` variant on TabsList is the bare vertical column SettingsNav uses, and TabsContent is its panel">
             <Tabs value={segment} onValueChange={(value) => setSegment(String(value))}>
               <TabsList aria-label="Sample segments">
                 <TabsIndicator />
@@ -1160,7 +1186,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="EditorSetting"
             file="EditorSetting.tsx"
-            note="the Settings row that changes the remembered editor after the first pick; an ordinary root, so no contain-paint trap is needed — both states shown live"
+            note="the control inside Settings' Editor row: the chips, or Choose an app… when nothing was detected. No label, border or margin of its own; the row supplies them. Both states shown live"
           >
             <div className="flex flex-col gap-4 max-w-[420px]">
               <EditorSetting editors={SAMPLE_EDITORS} chosen={SAMPLE_EDITORS[2].name} onChoose={() => {}} onChooseOther={() => {}} />
@@ -1171,7 +1197,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen's body, fed fixture props; export and import call the native file dialogs only on a click, so it renders here without IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, so it renders here without IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1188,8 +1214,74 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 consentUsage={false}
                 onConsentUsage={() => {}}
                 onImported={() => {}}
+                section={settingsSection}
+                onSection={setSettingsSection}
               />
             </div>
+          </Specimen>
+
+          <Specimen
+            name="SettingsSection"
+            file="SettingsSection.tsx"
+            note="a Settings section: a level-3 heading in the section-head role over a column of groups"
+          >
+            <div className="max-w-[420px]">
+              <SettingsSection title="Privacy">
+                <SettingsGroup>
+                  <SettingsRow label="Usage analytics">
+                    <span className={captionClass}>Off</span>
+                  </SettingsRow>
+                </SettingsGroup>
+              </SettingsSection>
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="SettingsGroup"
+            file="SettingsGroup.tsx"
+            note="a flat card with a --line border and the inner radius; titled it is a group named by its title, a rule between rows, an optional note under the card"
+          >
+            <div className="flex flex-col gap-6 max-w-[420px]">
+              <SettingsGroup title="Engines" footer="Changes take effect at once.">
+                <SettingsRow label="Update checks" description="Looks for new versions of your engines.">
+                  <span className={captionClass}>On</span>
+                </SettingsRow>
+                <SettingsRow label="Crash reports">
+                  <span className={captionClass}>Off</span>
+                </SettingsRow>
+              </SettingsGroup>
+              <SettingsGroup>
+                <SettingsRow label="Untitled group">
+                  <span className={captionClass}>One row, no rule</span>
+                </SettingsRow>
+              </SettingsGroup>
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="SettingsRow"
+            file="SettingsRow.tsx"
+            note="label and optional description on the left, the control on the right; a native field takes its label through htmlFor, and `below` draws full width under the row"
+          >
+            <div className="max-w-[420px] border border-line rounded-inner">
+              <SettingsRow label="Crash reports" description="Sends a report when Hanger crashes." htmlFor="ds-settings-row-crash">
+                <input id="ds-settings-row-crash" type="checkbox" />
+              </SettingsRow>
+              <Separator />
+              <SettingsRow label="Import settings" below={<p className={captionClass}>Nothing is overwritten until you confirm.</p>}>
+                <button type="button" className={miniBtnClass}>
+                  Import…
+                </button>
+              </SettingsRow>
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="SettingsNav"
+            file="SettingsNav.tsx"
+            note="the Settings section list: Base UI tabs, vertical, on the sidebar's own rows; arrows select, Home and End jump. Drawn inside a Tabs root the caller owns"
+          >
+            <SettingsNavSpecimen />
           </Specimen>
         </Section>
 

@@ -1211,15 +1211,48 @@ through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 **Settings is a screen, not an overlay** (0.9.1, round 58 of
 `docs/plans/2026-11-29-decisions-round-58.md`). The foot entry "Settings" opens
 `selectedSidebarItem` `settings`, a sheet screen like Agent (`SHEET_SCREENS`, both top
-corners through `sheetClass`, crumb "My machine › Settings", eleventh telemetry screen
-name, ⌘K "Go to" entry through `SETTINGS_HEADING`). `SettingsPane` holds what the
-overlay held, with the same sections and strings: export and import (a pending import is
-an inline confirm, never a blocking dialog, and its state lives in the pane, so leaving
-the screen drops it), Appearance, Editor, Update checks and Telemetry & Analytics
-consent. It has no close button; the rail leaves it. The detected-editors list is read
-while the screen is selected. Its section labels are sentence case, as `EditorSetting`'s
-always were, because a new file cannot join `type-roles.test.ts`'s ALLOW list. Pinned by
-`settings_route.test.tsx`; it has a specimen on the Design system page.
+corners through `sheetClass`, eleventh telemetry screen name, ⌘K "Go to" entry through
+`SETTINGS_HEADING`). It has no close button; the rail leaves it. The detected-editors
+list is read while the screen is selected, whichever section shows. `SettingsPane` is the
+shell: a vertical `Tabs` root holding the section list (`SettingsNav`) and, beside it, a
+column that scrolls on its own (`max-w-[640px]`) with one `TabsContent` per section.
+The sections are the `SETTINGS_SECTIONS` registry in `src/components/settings/sections.tsx`
+(`{ id, label, icon, component }`: General, AI keys, Privacy, Data, About); a new section is
+one entry, and the nav, the panels and the crumb all read it. Each `component` takes
+`SettingsSectionProps` (`settings/types.ts`) and uses the props it needs: `GeneralSection`
+(Theme and Editor in one group, Update checks in a group titled Engines), `PrivacySection`
+(the two consent checkboxes, each named through its row's `htmlFor`), `DataSection`
+(export and import, with the pending-import inline confirm in the Import row's `below`
+slot, never a blocking dialog), `AboutSection` (the version, drawn only once
+`getVersion()` resolves to a non-empty string) and `AiKeysPlaceholder`. Only the chosen
+section is mounted, so a section's own state, a pending import, is dropped when the
+person moves to another one. The chosen section is `settingsSection` in `App`, restored
+from the `settings_section` preference with the others and written when the nav changes
+it; the stored string is resolved at render by `resolveSettingsSection`, so an unknown id
+shows the first section, and the crumb's last segment is `settingsSectionLabel`: "My
+machine › Settings › General". `settings_section` is a preference like
+`selected_sidebar_item`: a person's choice, kept across launches. `EditorSetting` draws
+the control only (the chips, or "Choose an app…"); its row supplies the label and
+description. Pinned by `settings_route.test.tsx`, `settings_sections.test.tsx` and
+`settings/sections.test.tsx`; `SettingsPane` has a specimen on the Design system page.
+
+**Settings' screen system** (`docs/plans/2026-11-30-settings-ia.md`, "The screen system";
+four flat components in `src/components/`, so the design-system coverage guard reaches
+them, each with a specimen). `SettingsSection` is a level-3 heading in `sectionHeadClass`
+over a column of groups. `SettingsGroup` is an optional title in `groupLabelClass` above a
+flat card (`border-line`, `rounded-inner`, no fill) whose children are separated by
+`Separator`, with an optional footer in `captionClass` under it; a titled card is a `group`
+named by its title, an untitled one carries no role. `SettingsRow` is a label (body, `text-ink-1`;
+a real `<label>` only when `htmlFor` is given) and an optional description in `captionClass`
+on the left, the control in a `shrink-0` slot on the right, wrapping under the label when
+narrow, and a `below` slot at full width. `SettingsNav` draws the section list as Base UI
+tabs through `ui/tabs.tsx` inside a `Tabs` root its caller owns (vertical, controlled by
+value): `TabsList` takes `variant="list"` (a bare column, no pill track; `default` is
+unchanged), `activateOnFocus` and the name "Settings sections", and each `TabsTrigger` is a
+14px icon and a label on the sidebar's own row (`h-8`, `rounded-pill`, `bg-sidebar-sel
+text-sidebar-sel-ink font-medium` when `data-active`, `text-sidebar-ink` otherwise). `ui/tabs.tsx`
+also gains `TabsContent`, the panel. Pinned by the `Settings*.test.tsx` files beside them;
+`SettingsClassContract.test.tsx` pins class strings only, since happy-dom measures no layout.
 
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
 is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
