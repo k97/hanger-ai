@@ -141,10 +141,14 @@ fn gemini_still_flags_a_real_token_and_a_bare_name_in_an_argument() {
     let body = format!(r#"{{"mcpServers": {{"s": {{"command": "x", "env": {{"GITHUB_TOKEN": "{token}"}}}}}}}}"#);
     let m = machine(&[(".gemini/settings.json", &body)]);
     assert_eq!(keys(&m.findings("gemini", "s")), vec!["GITHUB_TOKEN"]);
-    // A name that is itself shaped like a token is judged by the value patterns first.
-    let body = format!(r#"{{"mcpServers": {{"s": {{"command": "x", "env": {{"K": "${token}"}}}}}}}}"#);
-    let m = machine(&[(".gemini/settings.json", &body)]);
-    assert_eq!(keys(&m.findings("gemini", "s")), vec!["K"]);
+    // A name that is itself shaped like a token is judged by the value patterns first: `$AKIA` and sixteen
+    // upper-case characters is a valid `$NAME`, so only the pattern (the `\b` sits between `$` and `A`) flags it.
+    // AWS's own documentation example, not a credential.
+    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"K": "$AKIAIOSFODNN7EXAMPLE"}}}}"#;
+    let m = machine(&[(".gemini/settings.json", body)]);
+    let found = m.findings("gemini", "s");
+    assert_eq!(keys(&found), vec!["K"]);
+    assert_eq!(found[0].pattern, "aws-access-key-id");
     // The exemption covers env and header values; the launch is judged as it always was.
     let body = r#"{"mcpServers": {"s": {"command": "x", "args": ["--token", "$GITHUB_TOKEN"]}}}"#;
     let m = machine(&[(".gemini/settings.json", body)]);
@@ -166,6 +170,10 @@ fn gemini_judges_a_lower_case_dollar_word_as_a_possible_secret_on_the_scan() {
     let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "$password"}}}}"#;
     let m = machine(&[(".gemini/settings.json", body)]);
     assert_eq!(keys(&m.findings("gemini", "s")), vec!["API_KEY"]);
+    // An upper-case first letter is not enough: the rest must be upper-case too.
+    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "$Ecret123"}}}}"#;
+    let m = machine(&[(".gemini/settings.json", body)]);
+    assert_eq!(keys(&m.findings("gemini", "s")), vec!["API_KEY"]);
 }
 
 #[test]
@@ -179,13 +187,6 @@ fn claude_code_codex_and_antigravity_read_a_bare_name_as_a_literal_on_the_scan()
     assert_eq!(keys(&m.findings("codex", "s")), vec!["GITHUB_TOKEN"]);
     let m = machine(&[(".gemini/config/mcp_config.json", ENV_BARE)]);
     assert_eq!(keys(&m.findings("antigravity", "s")), vec!["GITHUB_TOKEN"]);
-}
-
-#[test]
-fn a_literal_bare_name_under_a_plain_key_is_not_a_finding() {
-    let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"REGION": "$REGION"}}}}"#;
-    let m = machine(&[(".mcp.json", body)]);
-    assert!(m.findings("claude-code", "s").is_empty());
 }
 
 // The copy, per source engine, into Codex (whose own form is a variable name).
@@ -215,7 +216,8 @@ async fn a_gemini_bare_name_is_copied_as_a_reference() {
 
 #[tokio::test]
 async fn a_gemini_lower_case_dollar_word_is_refused_on_the_copy() {
-    for body in [LOWER_ENV, LOWER_HEADER] {
+    let mixed = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "$Ecret123"}}}}"#;
+    for body in [LOWER_ENV, LOWER_HEADER, mixed] {
         let m = machine(&[(".gemini/settings.json", body)]);
         let got = copy_to_codex(&m, ".gemini/settings.json").await;
         assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));

@@ -93,6 +93,10 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
 /// - `gemini`: yes. "POSIX/Bash syntax: `$VARIABLE_NAME` or `${VARIABLE_NAME}`"
 ///   (github.com/google-gemini/gemini-cli, docs/tools/mcp-server.md, "Environment variable expansion").
 ///   That section names `env`; headers rest on configuration.md's "String values within your `settings.json`".
+///   Gemini's docs give no case rule and say nothing on `args` or `url`. Reading only an upper-case
+///   `$NAME`, and only in `env` and `headers`, is Hanger's own narrowing (`findings::bare_ref_name`), not
+///   Gemini's: a lower-case `$word` is judged as a possible secret (geminicli.com/docs/tools/mcp-server,
+///   read 2026-11-30).
 /// - `claude-code`: no. Its two forms are `${VAR}` and `${VAR:-default}`; bare `$VAR` is not mentioned
 ///   (code.claude.com/docs/en/mcp, "Environment variable expansion in .mcp.json").
 /// - `codex`: no. It names variables (`env_vars`, `bearer_token_env_var`, `env_http_headers`) and documents
