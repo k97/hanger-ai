@@ -167,8 +167,10 @@ export function entryLine(kind: "added" | "copied" | "removed" | "undo_added" | 
   }
 }
 
-export function removeConfirmLine(n: Names): string {
-  return `Remove ${n.server} from ${n.engine}? Hanger keeps a copy first, so Undo can put it back.`;
+/** `inRepository`: the repository's own file is the target, not the machine's. */
+export function removeConfirmLine(n: Names, inRepository = false): string {
+  const where = inRepository ? " in this repository" : "";
+  return `Remove ${n.server} from ${n.engine}${where}? Hanger keeps a copy first, so Undo can put it back.`;
 }
 
 export function copyPreviewLine(n: Names): string {

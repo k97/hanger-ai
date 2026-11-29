@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import {
@@ -175,6 +175,14 @@ export default function RepoPane({
   const hereSwitch = useMcpSwitch({ onChanged: onRefresh });
   // The row whose Remove waits for an answer, as `busyKeyOf(engine, key)`.
   const [removing, setRemoving] = useState<string | null>(null);
+  const removeConfirmRef = useRef<HTMLButtonElement>(null);
+  // The menu hands focus back to its trigger as it closes, a tick after the
+  // confirm renders; the confirm takes it from there.
+  useEffect(() => {
+    if (!removing) return;
+    const timer = setTimeout(() => removeConfirmRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [removing]);
   const addServerButton = onAddServer && (
     <button type="button" className={miniBtnClass} onClick={() => onAddServer(repoPath)}>
       <PlusIcon size={12} aria-hidden="true" />
@@ -726,9 +734,10 @@ export default function RepoPane({
     if (!t || removing !== busyKeyOf(t.ctx.engine_id, t.item.key)) return null;
     return (
       <div className="flex flex-col gap-1.5 px-3 py-1.5" data-testid="remove-confirm">
-        <span className={captionClass}>{removeConfirmLine({ server: t.item.name, engine: t.ctx.engine_name })}</span>
+        <span className={captionClass}>{removeConfirmLine({ server: t.item.name, engine: t.ctx.engine_name }, true)}</span>
         <div className="flex gap-2">
           <button
+            ref={removeConfirmRef}
             type="button"
             className={miniBtnClass}
             onClick={() => {

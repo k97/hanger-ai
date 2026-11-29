@@ -113,7 +113,7 @@ describe("Remove on a repository's server row", () => {
     fireEvent.click(within(r).getByRole("button", { name: "More actions, Codex, delta" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
 
-    expect(screen.getByText(removeConfirmLine({ server: "delta", engine: "Codex" }))).toBeTruthy();
+    expect(screen.getByText(removeConfirmLine({ server: "delta", engine: "Codex" }, true))).toBeTruthy();
     expect(removeCalls()).toEqual([]);
 
     fireEvent.click(within(screen.getByTestId("remove-confirm")).getByRole("button", { name: "Remove" }));
@@ -127,6 +127,19 @@ describe("Remove on a repository's server row", () => {
         ["undo_mcp_switch", { engineId: "codex", receiptId: "r-rm", project: ROOT }],
       ])
     );
+  });
+
+  it("moves focus to the confirm's first button once Remove is picked", async () => {
+    renderPane();
+    const r = await row("delta");
+    fireEvent.click(within(r).getByRole("button", { name: "More actions, Codex, delta" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    const first = within(screen.getByTestId("remove-confirm")).getAllByRole("button")[0];
+    expect(first.textContent).toBe("Remove");
+    // The menu hands focus back to its trigger as it closes, after the confirm renders.
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(first);
   });
 
   it("Cancel sends nothing", async () => {
