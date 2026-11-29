@@ -43,6 +43,8 @@ export interface AgentPanelHost {
 export interface AgentPanelViewProps extends AgentPanelHost {
   readiness: AgentReadiness | null;
   readinessFailed: boolean;
+  /** With `readinessFailed`: the store holding the engine pick would not open. */
+  settingsUnreadable?: boolean;
   run: RunState;
   startError: StartErrorCode | null;
   question: string;
@@ -61,14 +63,19 @@ export interface AgentPanelViewProps extends AgentPanelHost {
 
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
-/** The line and whether Ask may run, from one walk, so they cannot disagree. */
-function readinessState(r: AgentReadiness): { line: string; ready: boolean } {
-  if (r.engine_id === null) return { line: copy.AGENT_PICKER_EMPTY, ready: false };
+/** The line, whether Ask may run and whether a check could not be made (Check again), from one walk, so they cannot disagree. */
+function readinessState(r: AgentReadiness): { line: string; ready: boolean; again: boolean } {
+  const no = (line: string, again = false) => ({ line, ready: false, again });
+  if (r.engine_id === null) return no(copy.AGENT_PICKER_EMPTY);
   const engine = copy.engineName(r.engine_id);
-  if (!r.installed) return { line: copy.notInstalledLine(engine), ready: false };
-  if (!r.version_ok) return { line: copy.needsUpdateLine(engine, r.version), ready: false };
-  if (r.key === "none") return { line: r.signed_in_with_subscription ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE, ready: false };
-  return r.busy ? { line: copy.AGENT_BUSY_LINE, ready: false } : { line: copy.readyLine(engine), ready: true };
+  if (!r.installed) return no(copy.notInstalledLine(engine));
+  if (r.version.kind === "unknown") return no(copy.versionUnknownLine(engine), true);
+  if (!r.version.ok) return no(copy.needsUpdateLine(engine, r.version.version));
+  if (r.key === "none") {
+    if (r.subscription === "unknown") return no(copy.subscriptionUnknownLine(engine), true);
+    return no(r.subscription === "yes" ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE);
+  }
+  return r.busy ? no(copy.AGENT_BUSY_LINE) : { line: copy.readyLine(engine), ready: true, again: false };
 }
 
 function startErrorLine(code: StartErrorCode): string | null {
@@ -96,6 +103,8 @@ function startErrorLine(code: StartErrorCode): string | null {
     case "not_installed":
     case "needs_update":
     case "no_key":
+    case "settings_unreadable":
+    case "version_unknown":
       return null;
     default:
       return copy.FAILED_LINE;
@@ -150,7 +159,10 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   const live = run.phase === "starting" || run.phase === "running";
   // A failed ask beats a stale answer: `readiness` may still hold the last good one.
   const state = readiness ? readinessState(readiness) : null;
-  const line = readinessFailed ? copy.READINESS_FAILED_LINE : (state?.line ?? null);
+  const failedLine = props.settingsUnreadable ? copy.SETTINGS_UNREADABLE_LINE : copy.READINESS_FAILED_LINE;
+  // Pending is not a finding: until the first ask answers, the line says it is out.
+  const line = readinessFailed ? failedLine : (state?.line ?? (readiness === null ? copy.READINESS_PENDING_LINE : null));
+  const checkAgain = readinessFailed || state?.again === true;
   const ready = !readinessFailed && state !== null && state.ready && props.askSpent !== true;
   const errLine = startError ? startErrorLine(startError) : null;
   const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
@@ -230,7 +242,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           </p>
         )}
       </div>
-      {readinessFailed && (
+      {checkAgain && (
         <div className={miniSetClass}>
           <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
             {copy.CHECK_AGAIN}
@@ -258,7 +270,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
 }
 
 export default function AgentPanel({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
-  const { readiness, readinessFailed, refreshReadiness, run, startError, start, cancel } = useAgentRun(subject);
+  const { readiness, readinessFailed, settingsUnreadable, refreshReadiness, run, startError, start, cancel } = useAgentRun(subject);
   const [question, setQuestion] = useState("");
   const [pickFailed, setPickFailed] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -293,6 +305,7 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
       {...host}
       readiness={readiness}
       readinessFailed={readinessFailed}
+      settingsUnreadable={settingsUnreadable}
       run={run}
       startError={startError}
       question={question}

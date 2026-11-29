@@ -48,7 +48,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       return new Promise(() => {});
     }
     if (cmd === "get_agent_readiness")
-      return { engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false };
+      return { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
     if (cmd === "search_assets")
       return { hits: [{ kind, id: RAW(), path: RAW(), name: "pdf-forms", server: null, place: "global", snippet: "pdf-forms", rank: 0 }], total: 1 };
     return null;

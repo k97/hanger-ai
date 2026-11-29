@@ -534,9 +534,9 @@ export const SAMPLE_PLUGINS_NOT_INSTALLED: Plugins = {
 /** The Agent panel, one specimen per state of an ask. The ids in the answer
  *  resolve through `SAMPLE_AGENT_ASSETS`; the last two are unknown on purpose. */
 const AGENT_READY: AgentReadiness = {
-  engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false,
+  engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false,
 };
-const AGENT_UNREACHED = { installed: false, version: null, version_ok: false, key: "none", signed_in_with_subscription: false, busy: false } as const;
+const AGENT_UNREACHED = { installed: false, version: null, key: "none", subscription: null, busy: false } as const;
 const AGENT_QUESTION = "Which engines read writing-great-skills?";
 export const SAMPLE_AGENT_ASSETS: Record<string, { name: string; kind: "skill" | "rule" | "subagent" | "server" }> = {
   "agent-sample-skill": { name: "writing-great-skills", kind: "skill" },
@@ -547,17 +547,22 @@ export const SAMPLE_AGENT_STATES: {
   label: string;
   readiness: AgentReadiness | null;
   readinessFailed?: boolean;
+  settingsUnreadable?: boolean;
   pickFailed?: boolean;
   run?: RunState;
   startError?: StartErrorCode;
   question?: string;
 }[] = [
+  { label: "Checking readiness", readiness: null },
   { label: "No engine picked", readiness: { engine_id: null, ...AGENT_UNREACHED } },
   { label: "Not installed", readiness: { engine_id: "claude-code", ...AGENT_UNREACHED } },
-  { label: "Needs an update", readiness: { ...AGENT_READY, version: "2.0.1", version_ok: false } },
+  { label: "Needs an update", readiness: { ...AGENT_READY, version: { kind: "known", version: "2.0.1", ok: false } } },
+  { label: "Version couldn't be checked", readiness: { ...AGENT_READY, version: { kind: "unknown" } } },
   { label: "No key", readiness: { ...AGENT_READY, key: "none" } },
-  { label: "No key, signed in with a subscription", readiness: { ...AGENT_READY, key: "none", signed_in_with_subscription: true } },
+  { label: "Sign-in couldn't be checked", readiness: { ...AGENT_READY, key: "none", subscription: "unknown" } },
+  { label: "No key, signed in with a subscription", readiness: { ...AGENT_READY, key: "none", subscription: "yes" } },
   { label: "Readiness failed", readiness: AGENT_READY, readinessFailed: true },
+  { label: "Settings couldn't be read", readiness: null, readinessFailed: true, settingsUnreadable: true },
   { label: "Setting the engine failed", readiness: { engine_id: null, ...AGENT_UNREACHED }, pickFailed: true },
   { label: "Ready", readiness: AGENT_READY, question: AGENT_QUESTION },
   { label: "Another run is live", readiness: { ...AGENT_READY, busy: true } },

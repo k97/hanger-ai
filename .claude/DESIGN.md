@@ -2667,9 +2667,17 @@ per state) and the default export wires it to `useAgentRun(subject)` and
 (`rowLabelClass`, `sectionHeadClass`); **Run with**, a radio per
 `AGENT_ENGINES` entry with nothing checked until the person picks (no default;
 picking sets `agent_engine`, then readiness is asked again); the readiness line
-(`captionClass`: not installed, needs an update, no key, no key with a
-subscription sign-in, ready, busy, or "couldn't check" with **Check again**,
-which beats a stale ready); the question, a `PromptInput` (`ui/prompt-input.tsx`)
+(`captionClass`: "Checking whether the agent can run." until the first ask
+answers (pending is not blank, and Ask waits); then not installed, needs an
+update, no key, no key with a subscription sign-in, ready or busy. Three things
+Hanger could not check each draw their own line and **Check again**, never
+"too old" or "no key": the engine's version (a timeout or an unreadable
+answer), the sign-in status (read only when there is no key), and the settings
+store that holds the engine pick (`settings_unreadable`, from the readiness ask
+or a refused start). A failed ask draws "couldn't check whether the agent can
+run" with **Check again** and beats a stale ready. `version` and `subscription`
+are three-valued on the wire (docs/ipc.md entry 56), and `parseReadiness` narrows
+them at the boundary); the question, a `PromptInput` (`ui/prompt-input.tsx`)
 under its visible "Question" label (tied to the field by `htmlFor`): a form around
 one bordered group (`bg-page`, `border-line-2`, `rounded-control`), a borderless
 `PromptInputTextarea` (3 rows, `resize-y`, no `maxLength`: the backend's

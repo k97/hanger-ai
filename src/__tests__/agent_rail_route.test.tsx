@@ -26,7 +26,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (cmd === "get_linked_directories") return [];
     if (cmd === "start_scan") return "mock-scan-id";
-    if (cmd === "get_agent_readiness") return { engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false };
+    if (cmd === "get_agent_readiness") return { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
     return null;
   }),
 }));

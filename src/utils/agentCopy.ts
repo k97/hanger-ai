@@ -44,6 +44,13 @@ export const READINESS_FAILED_LINE = "Hanger couldn't check whether the agent ca
 /** New. `set_preference` refused the engine pick. */
 export const PICK_FAILED_LINE = "Hanger couldn't save that choice.";
 export const CHECK_AGAIN = "Check again";
+/** New (0.9.1). The first readiness ask is out; the status area was blank, with Ask disabled and nothing saying why. */
+export const READINESS_PENDING_LINE = "Checking whether the agent can run.";
+/** New (0.9.1). The store holding the engine pick would not open: not the same as no pick. */
+export const SETTINGS_UNREADABLE_LINE = "Hanger couldn't read its settings.";
+/** New (0.9.1). A check that timed out says it couldn't check, not "too old" or "no key". */
+export const versionUnknownLine = (engine: string) => `Hanger couldn't check ${engine}'s version.`;
+export const subscriptionUnknownLine = (engine: string) => `Hanger couldn't check whether you're signed in to ${engine}.`;
 /** New. A reference in an answer that the backend no longer knows. */
 export const UNAVAILABLE_LINE = "Not available now";
 

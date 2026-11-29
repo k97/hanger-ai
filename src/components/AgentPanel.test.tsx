@@ -24,9 +24,9 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 const READY: AgentReadiness = {
-  engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false,
+  engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false,
 };
-const UNREACHED = { installed: false, version: null, version_ok: false, key: "none", signed_in_with_subscription: false, busy: false } as const;
+const UNREACHED = { installed: false, version: null, key: "none", subscription: null, busy: false } as const;
 const MACHINE: Subject = { kind: "machine" };
 const flush = () => act(async () => {});
 const emit = (raw: unknown) => act(() => channel!.onmessage(raw));
@@ -93,9 +93,9 @@ describe("readiness", () => {
 
   it.each([
     ["not installed", { engine_id: "claude-code", ...UNREACHED }, copy.notInstalledLine("Claude Code")],
-    ["too old", { ...READY, version: "2.0.1", version_ok: false }, copy.needsUpdateLine("Claude Code", "2.0.1")],
+    ["too old", { ...READY, version: { kind: "known", version: "2.0.1", ok: false } }, copy.needsUpdateLine("Claude Code", "2.0.1")],
     ["no key", { ...READY, key: "none" }, copy.NO_KEY_LINE],
-    ["subscription, no key", { ...READY, key: "none", signed_in_with_subscription: true }, copy.subscriptionLine("Claude Code")],
+    ["subscription, no key", { ...READY, key: "none", subscription: "yes" }, copy.subscriptionLine("Claude Code")],
     ["ready", READY, copy.readyLine("Claude Code")],
     ["busy", { ...READY, busy: true }, copy.AGENT_BUSY_LINE],
   ])("%s renders its signed-off line", async (_n, readiness, line) => {
@@ -283,6 +283,10 @@ describe("the answer", () => {
 describe("the specimen's states", () => {
   // Each state is paired with the string only it can draw, so a state drawn as another fails.
   const EXPECT: Record<string, string> = {
+    "Checking readiness": copy.READINESS_PENDING_LINE,
+    "Version couldn't be checked": copy.versionUnknownLine("Claude Code"),
+    "Sign-in couldn't be checked": copy.subscriptionUnknownLine("Claude Code"),
+    "Settings couldn't be read": copy.SETTINGS_UNREADABLE_LINE,
     "No engine picked": copy.AGENT_PICKER_EMPTY,
     "Not installed": copy.notInstalledLine("Claude Code"),
     "Needs an update": copy.needsUpdateLine("Claude Code", "2.0.1"),
@@ -312,6 +316,7 @@ describe("the specimen's states", () => {
     render(
       <AgentPanelView {...base} pending={SAMPLE_AGENT_PENDING} resolveAsset={(id) => SAMPLE_AGENT_ASSETS[id] ?? null}
         resolveEngine={sampleAgentEngine} readiness={s.readiness} readinessFailed={s.readinessFailed ?? false}
+        settingsUnreadable={s.settingsUnreadable ?? false}
         run={s.run ?? { phase: "idle" }} startError={s.startError ?? null} pickFailed={s.pickFailed ?? false}
         question={s.question ?? ""} onQuestion={() => {}} onAsk={() => {}} onCancel={() => {}}
         onPick={() => {}} onCheckAgain={() => {}} />,
@@ -445,6 +450,79 @@ describe("announcing", () => {
   it("keeps the turn count when the cost is unknown", () => {
     expect(copy.answeredLine(4, null)).toBe("Answered. 4 turns.");
     expect(copy.answeredLine(null, 0.1)).toBe("Answered.");
+  });
+});
+
+describe("what readiness could not tell (0.9.1)", () => {
+  const checkAgain = () => screen.queryByRole("button", { name: copy.CHECK_AGAIN });
+  const askBtn = () => screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
+
+  it("says so while the first ask is out, and Ask waits", async () => {
+    invoke.mockImplementation((cmd: string) => (cmd === "get_agent_readiness" ? new Promise(() => {}) : Promise.resolve(null)));
+    await mount();
+    expect(screen.getByText(copy.READINESS_PENDING_LINE)).toBeTruthy();
+    expect(askBtn().disabled).toBe(true);
+    expect(screen.queryByText(copy.READINESS_FAILED_LINE)).toBeNull();
+  });
+
+  it("drops the pending line when the answer lands", async () => {
+    await mount();
+    expect(screen.queryByText(copy.READINESS_PENDING_LINE)).toBeNull();
+    expect(screen.getByText(copy.readyLine("Claude Code"))).toBeTruthy();
+  });
+
+  it("a store that will not open reads as settings, not as no engine, and offers Check again", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_agent_readiness") throw "settings_unreadable";
+      return null;
+    });
+    await mount();
+    expect(screen.getByText(copy.SETTINGS_UNREADABLE_LINE)).toBeTruthy();
+    expect(screen.queryByText(copy.READINESS_FAILED_LINE)).toBeNull();
+    expect(screen.queryByText(copy.AGENT_PICKER_EMPTY)).toBeNull();
+    expect(askBtn().disabled).toBe(true);
+    fireEvent.click(checkAgain()!);
+    await flush();
+    expect(invoke.mock.calls.filter(([c]) => c === "get_agent_readiness")).toHaveLength(2);
+  });
+
+  it("a version that could not be read is not too old, and offers Check again", async () => {
+    backend({ ...READY, version: { kind: "unknown" } });
+    await mount();
+    expect(screen.getByText(copy.versionUnknownLine("Claude Code"))).toBeTruthy();
+    expect(screen.queryByText(copy.needsUpdateLine("Claude Code", null))).toBeNull();
+    expect(askBtn().disabled).toBe(true);
+    expect(checkAgain()).toBeTruthy();
+  });
+
+  it("a sign-in check that gave no result is not no key, and offers Check again", async () => {
+    backend({ ...READY, key: "none", subscription: "unknown" });
+    await mount();
+    expect(screen.getByText(copy.subscriptionUnknownLine("Claude Code"))).toBeTruthy();
+    expect(screen.queryByText(copy.NO_KEY_LINE)).toBeNull();
+    expect(askBtn().disabled).toBe(true);
+    expect(checkAgain()).toBeTruthy();
+  });
+
+  it("an unchecked sign-in does not matter once a key is there", async () => {
+    backend({ ...READY, subscription: "unknown" });
+    await mount();
+    expect(screen.getByText(copy.readyLine("Claude Code"))).toBeTruthy();
+    expect(askBtn().disabled).toBe(false);
+    expect(checkAgain()).toBeNull();
+  });
+
+  it.each(["settings_unreadable", "version_unknown"])("a start refused as %s asks readiness again and draws its own line", async (code) => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_agent_readiness") return READY;
+      if (cmd === "start_agent_run") throw code;
+      return null;
+    });
+    await mount();
+    fireEvent.click(askBtn());
+    await flush();
+    expect(invoke.mock.calls.filter(([c]) => c === "get_agent_readiness")).toHaveLength(2);
+    expect(screen.queryByText(copy.FAILED_LINE)).toBeNull();
   });
 });
 

@@ -75,7 +75,7 @@ beforeEach(() => {
       return Promise.resolve({ path: `${SKILL}/SKILL.md`, text: "# a", bytes: 3, lines: 1, estimated_tokens: 1, always_on_bytes: null, always_on_estimated_tokens: null, modified_ms: null });
     if (cmd === "list_asset_dir") return Promise.resolve([]);
     if (cmd === "get_agent_readiness") {
-      return Promise.resolve({ engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false });
+      return Promise.resolve({ engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false });
     }
     return Promise.resolve(null);
   });
@@ -183,7 +183,7 @@ describe("Flyout — the Agent tab", () => {
   it("a live run survives flipping Details, Agent and Content", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "get_agent_readiness")
-        return Promise.resolve({ engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false });
+        return Promise.resolve({ engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false });
       if (cmd === "start_agent_run") return new Promise(() => {});
       if (cmd === "read_asset_body") return Promise.resolve(null);
       if (cmd === "list_asset_dir") return Promise.resolve([]);

@@ -40,7 +40,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "start_scan") return "mock-scan-id";
     if (cmd === "get_agent_readiness") {
       readiness++;
-      return { engine_id: "claude-code", installed: true, version: "2.1.340", version_ok: true, key: "shell", signed_in_with_subscription: false, busy: false };
+      return { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
     }
     if (cmd === "search_assets")
       return { hits: [{ kind: "skill", id: SKILL, path: SKILL, name: "pdf-forms", server: null, place: "global", snippet: "pdf-forms", rank: 0 }], total: 1 };

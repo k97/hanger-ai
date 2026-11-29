@@ -1661,6 +1661,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                     isBusy={() => false}
                     readiness={s.readiness}
                     readinessFailed={s.readinessFailed ?? false}
+                    settingsUnreadable={s.settingsUnreadable ?? false}
                     pickFailed={s.pickFailed ?? false}
                     run={s.run ?? { phase: "idle" }}
                     startError={s.startError ?? null}
