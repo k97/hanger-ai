@@ -60,7 +60,9 @@ static VALUE_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
 });
 
 /// Whether `v` has the shape of a known credential. The scan flags it under any key, and the copy never
-/// reads it as a reference (`switch::entry::reference`), so a token-shaped string cannot be written as a variable name.
+/// reads an env or header value of it as a reference (`switch::entry::reference`). Codex's own `env_vars`,
+/// `bearer_token_env_var` and `env_http_headers` are taken as variable names without this check, and the
+/// scan never reads those keys.
 pub(crate) fn matches_value_pattern(v: &str) -> bool {
     VALUE_PATTERNS.iter().any(|(_, r)| r.is_match(v))
 }

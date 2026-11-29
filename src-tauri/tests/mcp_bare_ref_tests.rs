@@ -312,7 +312,9 @@ async fn an_empty_default_is_copied_and_a_benign_default_is_carried_whole() {
     let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"API_KEY": "${API_KEY:-}"}}}}"#;
     let m = machine(&[(".mcp.json", body)]);
     copy_to_codex(&m, ".mcp.json").await.unwrap();
-    assert_eq!(env_vars_of(&m.home().join(".codex/config.toml")), "");
+    // An empty default carries no value, so the copy writes the reference, not the literal.
+    let text = fs::read_to_string(m.home().join(".codex/config.toml")).unwrap();
+    assert_eq!(text, "model = \"x\"\n\n[mcp_servers.s]\nargs = []\ncommand = \"x\"\nenv_vars = [\"API_KEY\"]\n");
     let body = r#"{"mcpServers": {"s": {"command": "x", "env": {"REGION": "${REGION:-us-east-1}"}}}}"#;
     let m = machine(&[(".mcp.json", body)]);
     copy_to_codex(&m, ".mcp.json").await.unwrap();

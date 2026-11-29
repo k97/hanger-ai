@@ -196,7 +196,8 @@ fn reference(v: &str, bare_ok: bool) -> Option<&str> {
         return None;
     }
     match v.strip_prefix("${") {
-        Some(rest) => rest.strip_suffix('}').filter(|n| var_is_valid(n)),
+        // `${NAME:-}`: an empty default carries no value, so it is a reference to NAME.
+        Some(rest) => rest.strip_suffix('}').map(|n| n.strip_suffix(":-").unwrap_or(n)).filter(|n| var_is_valid(n)),
         None => bare_ok.then(|| bare_ref_name(v)).flatten(),
     }
 }
