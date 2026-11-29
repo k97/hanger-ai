@@ -47,9 +47,10 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
     };
   }, [copyFrom?.key]);
 
+  // pb-20: the dev-only annotation toolbar floats over the bottom right; the last line must scroll clear of it.
   if (copyFrom) {
     return (
-      <div className="flex flex-col gap-4 px-[18px] py-4">
+      <div className="flex flex-col gap-4 px-[18px] pt-4 pb-20">
         {readFailure && (
           <p role="alert" className="text-small text-state-danger leading-caption">
             {readFailure}
@@ -80,7 +81,7 @@ export default function AddServerPane({ engines, repository, copyFrom, onAdded, 
   }
 
   return (
-    <div className="flex flex-col gap-5 px-[18px] py-4">
+    <div className="flex flex-col gap-5 px-[18px] pt-4 pb-20">
       <RegistrySearch onFill={(server) => setFilled({ server, nonce: (filled?.nonce ?? 0) + 1 })} api={registryApi} />
       <AddServerForm
         key={filled?.nonce ?? 0}
