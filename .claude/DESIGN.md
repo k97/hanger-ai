@@ -2289,7 +2289,18 @@ inspector open at the default window, the tabs ran past the track's edge and
 cut "Subagents 302" off (F1, 2026-11-25). A press on the selected tab clears
 the filter. Base UI calls `onValueChange` only on a change, so the re-press is
 caught by the tab's own `onClick`. A selection from elsewhere scrolls its tab
-into view. The class strings that used to draw
+into view by setting the track's own `scrollLeft` (never `scrollIntoView`,
+which also scrolls the sideways-scrolling main column; happy-dom cannot
+measure either, so it goes to the screenshot steps). Two opt-in props make the
+strip contextual (T4 of `docs/plans/2026-11-29-v091-nav-plan.md`); only
+`ProfilePane` passes them, so a repository's strip keeps every rule above.
+`mcpZeroExempt={false}` ends the MCP servers zero exemption: on Global with no
+engine picked the tab hides at zero like the others, and stays when selected.
+`kinds` (an engine's `get_engine_kinds` entry, passed with an engine picked)
+replaces the five chips with that engine's listed kinds under `label ??
+TAB_LABELS`, each at its backend count (a modelled kind at zero included),
+`allCount` taking the backend's `all`. Until that reply lands the strip is the
+machine-wide one. The class strings that used to draw
 pressed/unpressed chips by hand, `chipBaseClass` / `chipPressedClass`, are
 gone with them; `chipClasses.ts`'s `chipBaseClass` serves an unrelated,
 non-tablist chip row (§6, Pane composition) — the two were never the same

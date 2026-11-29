@@ -238,3 +238,46 @@ describe("CategoryFilterCards on shadcn Tabs", () => {
     expect(skills.querySelector("svg")?.getAttribute("width")).toBe("12");
   });
 });
+
+// The contextual strip (T4 of docs/plans/2026-11-29-v091-nav-plan.md): two
+// opt-in props, so a caller that passes neither keeps every rule above.
+describe("CategoryFilterCards, contextual strip", () => {
+  const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
+
+  it("drops the MCP servers tab at zero when the caller ends the exemption", () => {
+    render(<CategoryFilterCards {...props} toolsCount={0} mcpZeroExempt={false} />);
+    expect(screen.queryByText("MCP servers")).toBeNull();
+  });
+
+  it("keeps a selected MCP servers tab at zero even with the exemption ended", () => {
+    render(<CategoryFilterCards {...props} toolsCount={0} mcpZeroExempt={false} selectedCategory="Tools" />);
+    expect(screen.getByText("MCP servers")).toBeTruthy();
+  });
+
+  it("draws one engine's kinds under its own words, with the backend's figures and All", () => {
+    render(
+      <CategoryFilterCards
+        {...props}
+        allCount={9}
+        kinds={[
+          { category: "skill", label: "Agent Skills", count: 5 },
+          { category: "tool", label: null, count: 4 },
+          { category: "rule", label: "Memory", count: 0 },
+        ]}
+      />
+    );
+    // A modelled kind at zero still shows: the backend lists it on purpose.
+    expect(tabNames()).toEqual(["All9", "Agent Skills5", "MCP servers4", "Memory0"]);
+  });
+
+  it("keeps a selected kind the engine does not list, so the filter can be cleared", () => {
+    render(
+      <CategoryFilterCards
+        {...props}
+        selectedCategory="Subagents"
+        kinds={[{ category: "tool", label: null, count: 4 }]}
+      />
+    );
+    expect(tabNames()).toEqual(["All12", "MCP servers4", "Subagents0"]);
+  });
+});

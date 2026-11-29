@@ -285,6 +285,12 @@ describe("the engines in the overview card", () => {
     await waitFor(() => expect(vi.mocked(invoke).mock.calls.some((c) => c[0] === "get_engine_contexts")).toBe(true));
   });
 
+  it("reads each engine's own tabs once per scan, beside the contexts", async () => {
+    render(<App />);
+    await completeScan();
+    await waitFor(() => expect(vi.mocked(invoke).mock.calls.some((c) => c[0] === "get_engine_kinds")).toBe(true));
+  });
+
   it("fall back to All engines when the stored engine is not in the list", async () => {
     mockPreferences.selected_engine = "cursor";
     render(<App />);

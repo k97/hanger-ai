@@ -876,7 +876,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="CategoryFilterCards" file="CategoryFilterCards.tsx" note="press one; empty categories hide">
+          <Specimen name="CategoryFilterCards" file="CategoryFilterCards.tsx" note="press one; empty categories hide; Global with no engine hides MCP servers at zero too (mcpZeroExempt), and an engine picked draws its own kinds (kinds)">
             <CategoryFilterCards
               {...SAMPLE_CATEGORY_COUNTS}
               selectedCategory={category}

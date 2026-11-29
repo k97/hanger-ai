@@ -98,6 +98,7 @@ import { unaccountedProcesses, type ProcessMatch } from "./utils/mcpServerView";
 import { isTextEntryTarget } from "./utils/textEntry";
 import type { McpServerRow } from "./utils/serverRows";
 import type { AddTarget, EngineContext, KeptOff } from "./types/engineContext";
+import type { EngineKinds } from "./types/engineKinds";
 import type { SkillBudget } from "./types/skillBudget";
 import type { KeptSkills } from "./types/skillSwitch";
 import { PRESETS_HEADING, RECENT_CHANGES_HEADING, SETTINGS_HEADING, goToFinds, paletteActionLabel } from "./utils/switchCopy";
@@ -826,6 +827,7 @@ export default function App() {
             await refreshKeptOff();
             await refreshKeptSkills();
             await refreshEngineContexts();
+            await refreshEngineKinds();
             await refreshAddTargets();
             await refreshEngineStatus();
           })(),
@@ -866,6 +868,7 @@ export default function App() {
     // starts. The scan re-reads it on completion; this early read is what lets
     // a docked card list its engines during the scan's initial stages.
     void refreshEngineContexts(true);
+    void refreshEngineKinds();
     void refreshSkillBudgets();
     void refreshEngineStatus();
     invoke<string | null>("get_preference", { key: "engine_update_checks" })
@@ -1083,6 +1086,18 @@ export default function App() {
       }
     } catch {
       // The contexts stay as they were.
+    }
+  };
+  // Each engine's own tabs for Global's strip, counted by the backend and
+  // read on the same cadence as the contexts. A read that fails keeps what
+  // was there; until it answers, the strip stays machine-wide.
+  const [engineKinds, setEngineKinds] = useState<EngineKinds[] | null>(null);
+  const refreshEngineKinds = async () => {
+    try {
+      const reply = await invoke<EngineKinds[]>("get_engine_kinds");
+      if (Array.isArray(reply)) setEngineKinds(reply);
+    } catch {
+      // The kinds stay as they were.
     }
   };
   // Claude Code's skill-listing figure for the overview card's Skills row,
@@ -2549,6 +2564,7 @@ export default function App() {
                 />
               }
               engineContexts={listedContexts}
+              engineKinds={engineKinds}
               skillBudgets={skillBudgets}
               switcher={mcpSwitch}
               onEngineContext={recordContext}
