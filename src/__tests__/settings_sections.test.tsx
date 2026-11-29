@@ -145,6 +145,10 @@ describe("Settings sections: behaviour carried over", () => {
     render(<Pane />);
     fireEvent.click(screen.getByRole("button", { name: "Export…" }));
     await waitFor(() => expect(callsOf("export_preferences")).toEqual([{ targetPath: "/tmp/backup.json" }]));
+    expect(pickSave).toHaveBeenCalledWith({
+      title: "Export Hanger Settings",
+      filters: [{ name: "JSON Backup", extensions: ["json"] }],
+    });
     expect(await screen.findByText("Settings exported to /tmp/backup.json")).toBeTruthy();
   });
 
@@ -162,6 +166,11 @@ describe("Settings sections: behaviour carried over", () => {
     render(<Pane onImported={onImported} />);
     fireEvent.click(screen.getByRole("button", { name: "Import…" }));
     const confirm = await screen.findByTestId("import-confirm");
+    expect(pickOpen).toHaveBeenCalledWith({
+      title: "Import Hanger Settings",
+      multiple: false,
+      filters: [{ name: "JSON Backup", extensions: ["json"] }],
+    });
     expect(within(confirm).getByText(/Importing backup\.json overwrites/)).toBeTruthy();
     expect(callsOf("import_preferences")).toEqual([]);
     fireEvent.click(within(confirm).getByRole("button", { name: "Confirm Import" }));
@@ -238,6 +247,27 @@ describe("Settings sections: behaviour carried over", () => {
     expect(within(group).getByRole("button", { name: "Light" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(within(group).getByRole("button", { name: "Light" }));
     expect(onTheme).toHaveBeenCalledWith("light");
+  });
+
+  it("a detected editor's chip reports the choice, not the Choose an app path", () => {
+    const onChooseEditor = vi.fn();
+    const onChooseOtherApp = vi.fn();
+    render(
+      <Pane
+        section="general"
+        detectedEditors={[{ name: "Cursor", bundleId: "a", path: "/Applications/Cursor.app" }]}
+        onChooseEditor={onChooseEditor}
+        onChooseOtherApp={onChooseOtherApp}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cursor" }));
+    expect(onChooseEditor).toHaveBeenCalledWith("Cursor");
+    expect(onChooseOtherApp).not.toHaveBeenCalled();
+  });
+
+  it("the section's panel is a tabpanel named by its tab", () => {
+    render(<Pane section="privacy" />);
+    expect(screen.getByRole("tabpanel", { name: "Privacy" })).toBeTruthy();
   });
 
   it("General's second group is titled Engines", () => {

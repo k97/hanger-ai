@@ -591,6 +591,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
   const [replay, setReplay] = useState(0);
   const [selectedRow, setSelectedRow] = useState<string | null>(SAMPLE_ASSET.id ?? null);
   const [segment, setSegment] = useState(SAMPLE_SEGMENTS[0].id);
+  const [settingsSection, setSettingsSection] = useState("general");
   const [tab, setTab] = useState(SAMPLE_TABS[0].id);
   const [grouping, setGrouping] = useState<ServerGrouping>("server");
   const [sort, setSort] = useState<ServerSort>("attention");
@@ -1213,8 +1214,8 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 consentUsage={false}
                 onConsentUsage={() => {}}
                 onImported={() => {}}
-                section="general"
-                onSection={() => {}}
+                section={settingsSection}
+                onSection={setSettingsSection}
               />
             </div>
           </Specimen>
