@@ -1308,6 +1308,19 @@ Gemini expand `${NAME}`). The gate asked for a ruling before release.
 its docs or a throwaway-home run, and both paths follow one rule per engine,
 pinned by tests.
 
+**Done 2026-11-30 (`061cafe7`):** ruled from each engine's docs, one table
+(`registry::expands_bare_ref`) read by the scan and the copy. Documented: Gemini
+CLI expands a bare `$NAME` (`docs/tools/mcp-server.md`, "Environment variable
+expansion"; headers rest on `configuration.md`'s general sentence about string
+values). Documented as not expanding it: Claude Code (`${VAR}` and `${VAR:-default}`
+only), Codex (names variables, no inline expansion). Undocumented, so treated as
+a literal: Antigravity CLI, and every host Hanger scans but does not write. A
+literal bare `$NAME` is a finding only where the usual heuristics call it a
+secret, and a copy of one refuses with `secret_in_entry`; a plain-key one is
+carried verbatim, never written as a reference. Still owed: a throwaway-home run
+of Gemini and Claude Code reading a bare `$NAME` (the docs are the evidence),
+and the refusal says "secret", not "will not be expanded".
+
 ## T43 — Repository rows' header and URL flags are unproven
 
 P3's repository live runs (2026-11-28) proved variable references only. The
