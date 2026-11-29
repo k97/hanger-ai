@@ -1113,6 +1113,16 @@ the card in three forms. The G3 agent only saw them after enlarging the window
 window size in a built app, the card keeps one position, and a built app has
 fetched a fresh `engine_latest:*` row under a Finder PATH.
 
+**Done 2026-11-30 (`2e1f07cb`):** the popover form's popup had no max height
+or overflow (the docked frame had both); it now takes
+`max-h-(--available-height) overflow-y-auto`, pinned by a class-contract test.
+Nothing above the docked frame swallows wheel events by the markup (it is
+`absolute z-10` in the pane's `relative overflow-hidden` root, with its own
+`overflow-y-auto`). Still owed, needs a built app: a screenshot of the Status
+rows reached by wheel at 1024x700 in both forms, the two card positions, the
+`engine_latest:*` fetch under a Finder PATH, Refresh and Update checks Off in a
+built app, and `opencode upgrade` drawn.
+
 ## T32 — A `claude` spawned with `CLAUDECODE` inherited refuses Hanger's writes
 
 Found 2026-11-28 by P4's V1/V2 live check. A dev app launched from inside a
