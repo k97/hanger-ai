@@ -1434,7 +1434,7 @@ export default function ProfilePane({
     <div ref={setPaneEl} className="relative flex-1 flex flex-col min-h-0 overflow-hidden font-sans">
       {/* Facet chips, in the list's lane so they share the rows' left edge. */}
       <div className={laneBoxClass(dockedCardShown)}>
-      <div className="px-[18px] pt-[18px] pb-3.5 max-w-[100cqw]">
+      <div className="px-[18px] pt-[18px] pb-3.5 max-w-[var(--main-visible,100%)]">
         <div className={laneClass(laneWide)}>
           <CategoryFilterCards
             selectedCategory={selectedCategory}

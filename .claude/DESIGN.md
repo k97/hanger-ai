@@ -2295,11 +2295,14 @@ into view by setting the track's own `scrollLeft` (never `scrollIntoView`,
 which also scrolls the sideways-scrolling main column; happy-dom cannot
 measure either, so it goes to the screenshot steps). The track only
 scrolls if the strip is narrower than its tabs: App's sideways-scrolling
-column (floored at `MAIN_MIN_WIDTH`) is an `@container`, and both panes cap the
-strip's padded wrapper at `max-w-[100cqw]`, the
-visible width, not the 520px column. Without it the strip was as wide as the
-column and "Subagents" sat clipped under the inspector at 1024px with nothing
-to scroll (`stripFit.test.ts` pins the classes only). Two opt-in props make the
+column (floored at `MAIN_MIN_WIDTH`) publishes its visible width as
+`--main-visible` (`usePublishVisibleWidth`, a callback ref, because the column mounts after the onboarding early-return), and both panes cap the
+strip's padded wrapper at `max-w-[var(--main-visible,100%)]`, the visible
+width, not the 520px column. Without it the strip was as wide as the column
+and "Subagents" sat clipped under the inspector at 1024px with nothing to
+scroll. The column is deliberately not an `@container`: that implies layout
+containment, which would make it the containing block for the `fixed`
+Tooltip. `stripFit.test.ts` pins the classes only. Two opt-in props make the
 strip contextual (T4 of `docs/plans/2026-11-29-v091-nav-plan.md`); only
 `ProfilePane` passes them, so a repository's strip keeps every rule above.
 `mcpZeroExempt={false}` ends the MCP servers zero exemption: on Global with no

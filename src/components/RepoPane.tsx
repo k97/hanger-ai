@@ -743,7 +743,7 @@ export default function RepoPane({
           cannot regroup its own rows would be inert chrome, not a fix. In
           the list's lane box, as on Global, so a docked card keeps clear. */}
       <div className={laneBoxClass(dockedCardShown)}>
-      <div className="px-[18px] pt-[18px] pb-3.5 max-w-[100cqw]">
+      <div className="px-[18px] pt-[18px] pb-3.5 max-w-[var(--main-visible,100%)]">
         {/* No `?? 0` here. The chip distinguishes "not counted yet"
             (undefined) from "empty" (0) so it can keep a chip through a scan
             and hide it only on a known zero. Collapsing undefined to 0 erased

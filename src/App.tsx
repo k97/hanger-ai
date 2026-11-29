@@ -1,3 +1,4 @@
+import { usePublishVisibleWidth } from "./hooks/usePublishVisibleWidth";
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -438,6 +439,13 @@ export default function App() {
     observer.observe(column);
     return () => observer.disconnect();
   }, [inspectorExpanded, measureRoom]);
+  // The scroll column's visible width, published as --main-visible for the
+  // category strip's cap (ProfilePane, RepoPane). A CSS variable, not a size
+  // container: a size container implies layout containment, which would make
+  // this column the containing block for the fixed-position Tooltip.
+  // A callback ref: this column mounts after the onboarding early-return.
+// happy-dom's observer is a no-op, so geometry is screenshot territory.
+  const mainScrollRef = usePublishVisibleWidth();
   const [searchOpen, setSearchOpen] = useState(false);
   // The design-system page exists in dev builds only (Karthik's ruling,
   // 2026-08-16): the rail entry is not rendered otherwise, and a persisted
@@ -2503,7 +2511,7 @@ export default function App() {
               banner keeps its absolute positioning against <main>. The inner
               column carries the floor as an inline width so the constant in
               inspectorLayout.ts stays the only copy of it. */}
-          <div className="@container flex-1 min-h-0 overflow-x-auto">
+          <div ref={mainScrollRef} className="flex-1 min-h-0 overflow-x-auto">
             <div className="h-full flex flex-col min-h-0" style={{ minWidth: MAIN_MIN_WIDTH }}>
           {/* Render Active Main Pane */}
           {(selectedSidebarItem === "profile" || selectedSidebarItem.startsWith("global")) && (
