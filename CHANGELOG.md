@@ -13,6 +13,37 @@ internal-refactor commits are omitted.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-29
+
+- **A home icon for My machine** ([88213f8](https://github.com/k97/hanger-ai/commit/88213f8)). The
+  computer icon moves to the Agent entry.
+- **Settings is a screen** ([ceb9dd0](https://github.com/k97/hanger-ai/commit/ceb9dd0)), not an
+  overlay: on the rail and in ⌘K's go-to list, and restored on a cold start
+  like every other screen.
+- **Category tabs follow the machine and the picked engine** ([6575ac3](https://github.com/k97/hanger-ai/commit/6575ac3), [c95f467](https://github.com/k97/hanger-ai/commit/c95f467), [2fa7572](https://github.com/k97/hanger-ai/commit/2fa7572), [94d326a](https://github.com/k97/hanger-ai/commit/94d326a)).
+  Global drops a kind empty everywhere, MCP servers included. An engine shows
+  its own kinds under its own words (Codex's Custom agents and AGENTS.md,
+  Gemini CLI's Context files), counted by `get_engine_kinds` in the backend.
+- **The Agent screen on Vercel AI Elements** ([fcf76c9](https://github.com/k97/hanger-ai/commit/fcf76c9), [144710d](https://github.com/k97/hanger-ai/commit/144710d)).
+  Trimmed copies of the prompt input, tool line and confirmation draw the
+  question box, tool lines and approval cards. Strings and handlers are
+  unchanged; the licence is in `THIRD-PARTY-NOTICES.md`.
+- **The no-key screen shows the export line** ([809eddb](https://github.com/k97/hanger-ai/commit/809eddb)).
+  `export ANTHROPIC_API_KEY=<your key>` with Copy, and Check again. The line is
+  a placeholder: Hanger neither reads nor accepts a key there. Still no
+  subscription route.
+- **Readiness says what it could not check** ([d2a58f6](https://github.com/k97/hanger-ai/commit/d2a58f6), [293fa3b](https://github.com/k97/hanger-ai/commit/293fa3b)).
+  A timed-out version or sign-in check reads as unknown, not too old or no
+  key; an unopenable preferences store is `settings_unreadable`, not "Pick an
+  engine". A pending line shows until the first check answers.
+- **Small fixes**: the overview card's kind rows fit its 264px ([ed6965d](https://github.com/k97/hanger-ai/commit/ed6965d));
+  a selected row no longer scrolls main sideways at 1024px ([b4add9b](https://github.com/k97/hanger-ai/commit/b4add9b));
+  Add server's refusal clears on an engine change ([976feb0](https://github.com/k97/hanger-ai/commit/976feb0))
+  and an unreadable engine list says so ([7379f26](https://github.com/k97/hanger-ai/commit/7379f26));
+  a kept skill offers Switch on instead of Install ([51eec15](https://github.com/k97/hanger-ai/commit/51eec15)).
+
+Curated notes: `docs/release-notes/0.9.1.md`.
+
 ## [0.9.0] - 2026-11-29
 
 - **Proposals, approved in Hanger's window** ([f0dd1e3](https://github.com/k97/hanger-ai/commit/f0dd1e3), [139f9b5](https://github.com/k97/hanger-ai/commit/139f9b5), [a57082c](https://github.com/k97/hanger-ai/commit/a57082c)).
