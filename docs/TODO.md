@@ -1327,3 +1327,14 @@ grep for the key that never prints it.
 
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
+
+## T50 — "Not measured" on Codex's Skills, Rules and Subagents reads like a missing figure
+
+Found 2026-11-29 by the merged dev build's read-only check. On the overview card
+with Codex picked, Skills, Rules and Subagents read "Not measured", beside a
+tab count of 562 skills. Only Claude Code has a skills token figure (P5b), so
+the line is true, but it reads as if Hanger failed to count. The wording should
+say what isn't measured: the token cost, not the assets.
+
+**Done when:** the card's wording separates "no token figure for this engine"
+from a missing count, signed through the naming round, with a screenshot.
