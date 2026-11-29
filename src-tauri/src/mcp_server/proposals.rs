@@ -256,6 +256,7 @@ pub fn propose_add(
         SwitchFailure::LaunchMismatch => Some(Refusal::LaunchMismatch),
         SwitchFailure::RefsUnconfirmed => Some(Refusal::RefsUnconfirmed),
         SwitchFailure::UrlUnconfirmed => Some(Refusal::UrlUnconfirmed),
+        SwitchFailure::InputReference => Some(Refusal::InputReference),
         _ => None,
     };
     entry_for_key(&p.switch, &key).map_err(|failure| own(failure).unwrap_or(Refusal::NotFound))?;
