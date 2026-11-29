@@ -209,7 +209,7 @@ describe("ProfilePane Component-Level Filtering Integration", () => {
     render(
       <ProfilePane
         inventory={mockInventory}
-        assetCounts={{ total: 3, byCategory: { tool: { total: 2, global: 2, project: 0 } }, engines: {} }}
+        assetCounts={{ total: 4, byCategory: { skill: { total: 1, global: 1, project: 0 }, tool: { total: 2, global: 2, project: 0 } }, engines: {} }}
         selectedCategory="Tools"
         mcpServers={mcpServers as never}
         serverGrouping="server"

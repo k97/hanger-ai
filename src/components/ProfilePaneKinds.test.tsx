@@ -71,4 +71,21 @@ describe("ProfilePane, tabs by lens", () => {
     renderPane({ engines: [ctx], selectedEngine: "codex", engineContexts: [ctx], engineKinds: null });
     expect(tabNames()).toEqual(["All11", "Skills7", "MCP servers0", "Rules4"]);
   });
+
+  it("with no engine picked, hides kinds the backend reports as null (empty everywhere)", () => {
+    const nulls = { total: 7, byCategory: { skill: { global: 7, project: 0 }, rule: null, tool: null, subagent: null } } as never;
+    renderPane({ assetCounts: nulls });
+    expect(tabNames()).toEqual(["All7", "Skills7"]);
+  });
+
+  it("while counts have not arrived, keeps every kind tab", () => {
+    renderPane({ assetCounts: null as never, loading: true });
+    expect(tabNames().map((n) => n?.replace(/\d+$/, ""))).toEqual(["All", "Skills", "MCP servers", "Rules", "Subagents"]);
+  });
+
+  it("keeps a kind the backend reports as null while its tab is the selected one", () => {
+    const nulls = { total: 7, byCategory: { skill: { global: 7, project: 0 }, rule: null, tool: null, subagent: null } } as never;
+    renderPane({ assetCounts: nulls, selectedCategory: "Rules" });
+    expect(tabNames().map((n) => n?.replace(/\d+$/, ""))).toContain("Rules");
+  });
 });

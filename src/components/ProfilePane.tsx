@@ -1440,10 +1440,10 @@ export default function ProfilePane({
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
             allCount={engineKindsFor?.all ?? sumGlobalAssets(assetCounts)}
-            skillsCount={assetCounts?.byCategory.skill?.global}
-            toolsCount={assetCounts?.byCategory.tool?.global}
-            rulesCount={assetCounts?.byCategory.rule?.global}
-            subagentsCount={assetCounts?.byCategory.subagent?.global}
+            skillsCount={assetCounts ? (assetCounts.byCategory.skill?.global ?? 0) : undefined}
+            toolsCount={assetCounts ? (assetCounts.byCategory.tool?.global ?? 0) : undefined}
+            rulesCount={assetCounts ? (assetCounts.byCategory.rule?.global ?? 0) : undefined}
+            subagentsCount={assetCounts ? (assetCounts.byCategory.subagent?.global ?? 0) : undefined}
             kinds={engineKindsFor?.kinds}
             mcpZeroExempt={engine !== null}
             loading={loading}
