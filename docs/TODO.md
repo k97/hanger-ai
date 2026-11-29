@@ -981,6 +981,20 @@ The fix is detecting Gemini CLI by a file such as `~/.gemini/settings.json`.
 **Done when:** an Antigravity-only home shows no Gemini CLI engine, pinned by
 a test.
 
+**Measured 2026-11-30, not fixed:** in throwaway homes, `agy` 1.5.19 left
+nothing for `mcp list` and `conversations list`, `.gemini/antigravity-cli/`
+for `agents`, and `.gemini/config/mcp_config.json` for `mcp add`; it ignored a
+`~/.gemini/settings.json` placed beside it. `gemini` 0.71.1 left
+`.gemini/projects.json`, `history/` and `tmp/` for `mcp list`, and only an empty
+`.gemini` with temp files for `--version`. So `settings.json` or `projects.json`
+separates the two. The rule (a root counts only when one of those files sits in
+it) is small, but it stops detecting `tests/fixtures/home/.gemini/mcp.json`, a
+home with neither file: `scanner_tests::test_count_assets_ground_truth` then
+counts 3 global tools, not 4 (the rest of that file then failed on the
+poisoned lock, so what else moved is unmeasured). Needs a ruling: change that fixture, or accept `mcp.json` as a third
+marker, which no measurement supports. A first interactive `agy` run was not
+measured.
+
 ## T25 — A repository's nested-paths list can't be scrolled with the keyboard
 
 Found by the repo-view parity plan's final review on 2026-11-27 and parked
@@ -1105,6 +1119,20 @@ suspect).
 
 **Done when:** the test has either survived 50 consecutive full-suite runs, or
 its cause is named in a commit.
+
+**Done 2026-11-30 (`7fd173fd`):** reproduced under 40 CPU burners (5 failures in
+about 150 runs): the server died of SIGKILL before answering. The unified log
+(`/usr/bin/log show`, not zsh's `log`) read `syspolicyd: Unable (errno: 2) to
+read file` then `Terminating process due to Malware rejection`; the harness
+hard-linked the binary once per test, so a finished test's removed name was
+probably the one the scan asked for. The harness now copies it. The proof is the
+log line plus 39 clean runs at a load average near 300, not a hard-link versus
+copy comparison: a second hard-link run of 120 passed too, so the rate depends
+on how busy syspolicyd is. Also fixed: the 2 s stdin-close wait (4 failures in 40
+runs) and `dropping_the_run_kills_the_child_and_its_group`'s fixed 800 ms. Still
+open: `the_tail_printed_after_sigint_is_delivered` lost its last line once in 30
+runs under 20 burners (not reproduced again; the 1 s `DRAIN` in `stream.rs` is
+the suspect). The 50 full-suite runs were not done.
 
 ## T31 — Engine status: the Status rows sit below the fold at the default window size
 
