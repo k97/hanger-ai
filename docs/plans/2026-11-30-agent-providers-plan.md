@@ -78,9 +78,33 @@ Copied from the order and `.claude/rules/`; every task is held to them.
    newline, Cmd+Enter asks.
 8. **`Conversation` is copied without `use-stick-to-bottom`.** It is a scroller
    that follows new content with a small effect; no new dependency.
-9. **Order of work.** 1, 2 (and 10 beside them, it touches no Rust), 3, 4, 5, 6,
-   checkpoint; 7, 8, 9, 11, checkpoint; 12 and the final gates. Rust tasks run
-   one at a time because they share `target/` and the index.
+9. **Order of work.** 1, 2 (and 10 beside them, it touches no Rust), 3, 7, 4, 5, 6,
+   checkpoint; 8, 9, 11, checkpoint; 12 and the final gates. Task 7 (models) runs
+   before the runner so `prepare` can resolve a model the moment it is wired.
+   Rust tasks run one at a time because they share `target/` and the index.
+10. **The tree stays green at every commit.** Task 5 adds `event.rs` with the new
+    types beside the old ones in `claude.rs` (two modules, two sets of names) and
+    touches nothing that reads the old ones. Task 6 is where `lib.rs`, `run.rs`
+    and the tests switch over and `claude.rs` goes; the guards that read the old
+    shapes (`ipc_boundary_tests.rs`, `agentCopy.test.ts`, `designSystemFixtures.ts`)
+    change in that same commit, because no ordering leaves both halves passing
+    (`verification.md`, Checkpoints); the commit body names each forced edit and its cause.
+11. **Provider keys and redirects.** Every provider request is built with
+    `redirect::Policy::none()` and the key header marked sensitive
+    (`HeaderValue::set_sensitive(true)`): reqwest strips only `Authorization` and
+    `Cookie` across origins, and `x-api-key` and `x-goog-api-key` would be forwarded.
+12. **UI exit criteria are human-gated.** Tasks 9, 10 and 11 cannot be proved by
+    happy-dom for geometry, and the app is never started here. Their tests prove
+    structure and the key-handling properties; the screenshots are owed to Karthik
+    and reported as steps (isolated HOME, `HANGER_AI_MOCK_PROVIDER`).
+13. **docs/ipc.md numbering.** New entries are appended after the highest number
+    on the branch at the time; a merge with `feat/open-items` keeps main's numbers
+    and renumbers ours (`shared-checkout.md`). A removed entry keeps its number as
+    a one-line tombstone ("removed in 0.9.2, see entry N") so citations in
+    `DESIGN.md` and `src/types/` still resolve.
+14. **The naming-round addendum is committed in the main checkout**, by explicit
+    path, as the 0.9.1 navigation work did; it is the one commit this plan makes
+    outside the worktree, and it is checked clean before and after.
 
 ## New dependencies
 
@@ -161,6 +185,19 @@ new `src-tauri/tests/ai_key_leak_tests.rs`.
      and no captured log line (a test logger installed in this test binary). The
      run-level half of the sentinel test lands in Task 6.
 - Red first for the Rust changes under `src/`.
+- `key_from_shell` changes signature but its live callers (`spawn_auth`, and
+  `readiness` through `key_source_in_shell`) keep compiling: keep thin Anthropic
+  wrappers with the old signatures until Tasks 6 and 12 remove them.
+- Scope of the reply scan, ruled: the strict pattern (the words `key`, `secret`,
+  `password`, `token`, `credential`, `api_key` as whole words or snake_case parts)
+  applies to every Serialize type under `src/agent/` with the two-name allowlist;
+  an app-wide pass over every Serialize type in `src/` uses only `secret`,
+  `password`, `credential`, `api_key`, `apikey`, `bearer`, and an allowlist of
+  exact names (`asset_key`, `engine_key`, `public_key`, `ConfigFinding.key` and
+  the like) with a reason beside each. Types are found by their definition, not
+  by reachability from a command, so a nested or renamed type cannot hide. A
+  reply built from `json!` is also scanned for those literals; the test notes
+  that it cannot see a field name built at run time.
 
 ### Task 3: Provider wire formats (Rust)
 
@@ -196,6 +233,13 @@ pure functions and no I/O:
 - `models_request(base_url) -> Request` and `parse_models(body) -> Vec<ModelInfo
   { id, created }>`; `base_url` defaults to each provider's public origin. Base
   URLs are an argument so the Task 5 mock server can stand in.
+- Every request is built for a client with `redirect::Policy::none()`, and the key
+  header value is `set_sensitive(true)`. The Task 5 mock server answers a 302 and
+  the test asserts the redirect is not followed and the key header never reaches
+  the second URL.
+- Fixtures taken from documentation examples use obviously fake values; run both
+  gitleaks commands after adding them. An allowlist change is a guard edit and is
+  reported, not made quietly.
 - Tests: for each provider, one recorded-shape fixture per case taken from the
   documentation's own examples (a tool call, a plain answer, a refusal or block,
   a 401, a 429, a usage block) asserting parsed fields; the request carries the key
@@ -214,9 +258,14 @@ stdio transport speaks it. Read the rmcp server code and the MCP specification
 
 - `McpChild::start(app_exe, run_id, real_home, path_env, cancel) -> Result`: spawn
   `<app_exe> mcp --agent <run_id>` with `env_clear`, `HOME` = the real home, `PATH`;
-  nothing else (no `CLAUDE*`, no key). It starts in its own process group, reuses
-  `engine_status::stream`'s `CancelToken` and group-kill so `Runs::cancel` and
-  `kill_live_group` still stop it, and is killed on drop. Stderr goes to null.
+  nothing else (no `CLAUDE*`, no key). It starts in its own process group (`setsid` or `process_group(0)`) and is
+  killed on drop. `CancelToken`'s group id is private and only `run_streaming` sets
+  it, and `run_streaming` is one-shot, so `engine_status/stream.rs` gets one
+  additive change: a public `CancelToken::watch_group(pgid)` that records a group
+  id (and clears it) the same way `run_streaming` does. That file is shared with
+  engine status; the edit is additive, its own commit, and its existing tests
+  stay green. With it, `Runs::cancel` and `kill_live_group` reach the MCP child.
+  Stderr goes to null.
 - `initialize` then `notifications/initialized`, `tools/list` (returns name,
   description, input schema), `tools/call(name, args) -> String` (the content text,
   or the structured content serialised; an error result is returned as text the
@@ -231,8 +280,9 @@ stdio transport speaks it. Read the rmcp server code and the MCP specification
 ### Task 5: The runner loop and the mock-server tests (Rust)
 
 Files: new `src-tauri/src/agent/runner.rs`, new `src-tauri/src/agent/event.rs`
-(`AgentEvent`, `Outcome` and `Finished` moved out of `claude.rs`; `Finished` now
-carries `tokens: Option<u64>`; `Outcome::BudgetReached` is `TokensReached`);
+(`AgentEvent`, `Outcome`, with `Finished` carrying `tokens: Option<u64>` and
+`Outcome::TokensReached` in place of `BudgetReached`; `claude.rs` keeps its own
+copies until Task 6, so nothing that reads the old shapes changes here);
 tests `src-tauri/tests/agent_runner_tests.rs` with a tiny in-test HTTP server.
 
 `runner::drive(provider wire, base_url, model, key, mcp, system, question, caps,
@@ -266,8 +316,13 @@ Files: edit `src-tauri/src/agent/run.rs`, `mod.rs`, `src-tauri/src/lib.rs`; dele
 `src-tauri/src/agent/claude.rs` and `src-tauri/tests/agent_claude_tests.rs`; edit
 `src-tauri/tests/agent_run_tests.rs`, `agent_mode_tests.rs` where they read the old
 types; minimal edits to `src/types/agent.ts`, `src/hooks/useAgentRun.ts`,
-`src/components/AgentPanel.tsx`, `src/utils/agentCopy.ts` and their tests so
-`tsc` and `vitest` stay green (`budget_reached` becomes `tokens_reached`,
+`src/components/AgentPanel.tsx`, `src/utils/agentCopy.ts`,
+`src/data/designSystemFixtures.ts` and their tests, plus the guards that read the
+old shapes: `src-tauri/tests/ipc_boundary_tests.rs` (pins `Finished` and
+`AgentReadiness`) and `src/utils/agentCopy.test.ts` (reads `agent/claude.rs` for
+`--max-turns` and `--max-budget-usd`; repointed at the runner's `TURN_CAP`,
+`TOKEN_CAP`), each a forced edit named in the commit body, so `tsc` and `vitest`
+stay green (`budget_reached` becomes `tokens_reached`,
 `cost_usd_estimate` becomes `tokens`; the new start-error codes join
 `START_ERROR_CODES`). The panel is rewritten in Task 11, so keep this to the
 compile and the strings the old state still needs.
@@ -275,8 +330,8 @@ compile and the strings the old state still needs.
 - `run::prepare(cfg, runs, store, subject, question)`: empty and long question
   checks, provider choice (the `agent_provider` preference if that provider has a
   key, else the first of Anthropic, OpenAI, Gemini that has one; none is `no_key`),
-  `resolve_key`, model (the `agent_model_<provider>` preference; `no_model` when
-  there is none, Task 7 fills it), the slot (`busy`), `scope_for`, the run folder,
+  `resolve_key`, model through Task 7's `models::resolve_model` (`no_model` only
+  when the list endpoint gave nothing usable), the slot (`busy`), `scope_for`, the run folder,
   `scope.json` and `record.json` exactly as before. `RunRecord` keeps its shape with
   `engine_id` now the provider id, `engine_version` the model, `key_source` the new
   `KeySource`, and `cost_usd_estimate` replaced by `tokens`. No key in the record.
@@ -300,10 +355,10 @@ compile and the strings the old state still needs.
   error string, every captured log line, and the mock server's seen URL and body;
   the sentinel appears in none, and appears in exactly the auth header (positive
   control).
-- `docs/ipc.md` entry 57 (`start_agent_run`) and 56's replaced fields updated for
-  the new error codes and the `Finished` shape.
+- `docs/ipc.md` entry 57 (`start_agent_run`) updated for the new error codes and
+  the `Finished` shape.
 
-### Task 7: Models (Rust)
+### Task 7: Models (Rust; runs after Task 3 and before Task 4)
 
 Files: new `src-tauri/src/agent/models.rs`; edit `lib.rs`, `run.rs`,
 `docs/ipc.md`; tests `src-tauri/tests/agent_models_tests.rs`.
@@ -321,15 +376,16 @@ Files: new `src-tauri/src/agent/models.rs`; edit `lib.rs`, `run.rs`,
   version number parsed from the name. No match gives `None`, never a hard-coded id.
   Fixtures come from the documentation examples (cite).
 - `resolve_model(store, provider, ...)`: the stored `agent_model_<provider>` if it
-  is still in the list, else the default, which is then stored. `prepare` calls it
-  when the preference is unset (shell-key-only users never open Settings), so
-  `no_model` remains only when the list endpoint gave nothing usable.
+  is still in the list, else the default, which is then stored. Task 6's `prepare`
+  calls it (shell-key-only users never open Settings), so `no_model` remains only
+  when the list endpoint gave nothing usable.
 - Commands: `list_ai_models(provider) -> {models: [id], selected: id | null}`
   (resolves and stores the default when none is stored), `set_ai_model(provider,
   model)` (the model must match `[A-Za-z0-9._:/-]{1,100}`), `set_agent_provider(provider)`
   (only a provider that has a key), and `get_agent_readiness` is replaced by
   `get_agent_setup() -> { providers: [{provider, state, model}], selected, busy }`
-  for the Agent screen. The old `get_agent_readiness` stays registered until Task 12.
+  for the Agent screen. The old `get_agent_readiness` stays registered until Task 12, with its
+  `key_source_in_shell` caller untouched.
   Errors are fixed codes. All in `docs/ipc.md` (entries 63 to 66).
 - Tests against the mock server and a `MemoryStore`/temp preferences file: each
   provider's default pick from a fixture list; the filter; a stored model that is
@@ -340,7 +396,7 @@ Files: new `src-tauri/src/agent/models.rs`; edit `lib.rs`, `run.rs`,
 ### Task 8: Copy and the naming-round addendum (controller)
 
 Files: `/Users/karthik/Work/Labs/hanger-ai/docs/plans/2026-11-28-naming-round.md`
-(main checkout, by explicit path, appended section "Agent providers and AI keys,
+(main checkout, by explicit path, committed there per decision 14; appended section "Agent providers and AI keys,
 2026-11-30"); `src/utils/agentCopy.ts`.
 
 Every new or changed string for Tasks 9, 11 and 12, each through `/humanizer`,
@@ -368,6 +424,14 @@ tests beside each.
   and `localStorage` and `sessionStorage` hold nothing.
 - Failures are the fixed codes mapped to the addendum's lines. No blocking dialog;
   Remove acts at once and shows its result inline.
+- Sentry check, before the section ships: read `src/instrument.ts` and the
+  installed `@sentry/*` version's handling of fetch bodies (Tauri IPC rides fetch,
+  so `set_ai_key`'s request body is the key) for the breadcrumb, tracing and replay
+  integrations. If any default can capture a request body, add the smallest
+  scrub (a `beforeBreadcrumb`/`beforeSend` or a replay `networkDetail` setting
+  that excludes it), prove it with a test that feeds a sentinel through the hook,
+  and report the `instrument.ts` edit as its own commit. If none can, say so with
+  the file and version read.
 - One specimen on the Design system page for `AiKeysSection` (the coverage guard
   names the file). `DESIGN.md` gets the section.
 
@@ -422,6 +486,8 @@ Files: edit `src-tauri/src/agent/run.rs`, `key.rs`, `lib.rs`, `mod.rs`; delete t
 claude readiness code; edit `src/types/agent.ts`, `src/utils/agentClient.ts`,
 `src/utils/agentCopy.ts` and tests, `src/__tests__/*` guards that name removed
 symbols (repoint, never delete a guard; say so in the commit), `docs/ipc.md`,
+`src/__tests__/brand-coverage.test.ts` (its floor reads `agent/run.rs
+AGENT_ENGINES`; the symbol goes, so repoint or lower it with the change reported),
 `docs/TODO.md` if an entry's premise is gone, README figures
 (`~/.bun/bin/bun run src/__tests__/readmeCounts.ts`); new
 `scripts/dev-mock-provider.mjs`.
@@ -431,6 +497,7 @@ symbols (repoint, never delete a guard; say so in the commit), `docs/ipc.md`,
   `AGENT_ENGINE_PREF`, `key_source_in_shell` and the single-provider shell reader if
   nothing calls it, the `get_agent_readiness` command, and their TS mirrors and
   tests. A stale `agent_engine` preference row is left alone (it is inert).
+  Entry 56 in `docs/ipc.md` becomes a tombstone that keeps its number.
 - `agentCopy.test.ts` mirrors Rust constants by reading the source: repoint it at
   the new constants (`TURN_CAP`, `TOKEN_CAP`, `RUN_TIMEOUT`, `QUESTION_CAP`).
 - `scripts/dev-mock-provider.mjs`: a tiny Bun/Node HTTP server (no dependencies)
