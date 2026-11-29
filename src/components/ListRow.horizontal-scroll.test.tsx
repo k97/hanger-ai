@@ -26,7 +26,11 @@ import { laneClass, LIST_INSET } from "../utils/listLane";
  * selects a row, which is when it showed.
  */
 describe("a selected row's scrollIntoView does not slide the main column sideways", () => {
-  afterEach(cleanup);
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    cleanup();
+  });
 
   it("the arithmetic: main is narrower than the floor, so main scrolls sideways", () => {
     const main = 1024 - (56 + 216) - INSPECTOR_MIN_WIDTH;
@@ -45,7 +49,11 @@ describe("a selected row's scrollIntoView does not slide the main column sideway
     const spy = vi.fn(() => {
       scroller.scrollLeft = LIST_INSET + 12;
     });
+    const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = spy;
+    restore = () => {
+      Element.prototype.scrollIntoView = original;
+    };
 
     render(
       <ListRow kind="skill" name="a" reach={null} selected={true} onSelect={() => {}} />,
