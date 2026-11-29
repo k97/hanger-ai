@@ -94,6 +94,7 @@ import { BRAND_IDS } from "../data/brands";
 import EmptyState from "./EmptyState";
 import EditorPicker from "./EditorPicker";
 import EditorSetting from "./EditorSetting";
+import SettingsPane from "./SettingsPane";
 import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
 import type { EngineStatusReply } from "../types/engineStatus";
 import type { StateFilter } from "../utils/linkStateCounts";
@@ -1161,6 +1162,30 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             <div className="flex flex-col gap-4 max-w-[420px]">
               <EditorSetting editors={SAMPLE_EDITORS} chosen={SAMPLE_EDITORS[2].name} onChoose={() => {}} onChooseOther={() => {}} />
               <EditorSetting editors={[]} chosen={null} onChoose={() => {}} onChooseOther={() => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="SettingsPane"
+            file="SettingsPane.tsx"
+            note="the Settings screen's body, fed fixture props; export and import call the native file dialogs only on a click, so it renders here without IPC"
+          >
+            <div className="h-[420px] overflow-hidden flex flex-col">
+              <SettingsPane
+                themePref="auto"
+                onTheme={() => {}}
+                detectedEditors={SAMPLE_EDITORS}
+                chosenEditor={SAMPLE_EDITORS[2].name}
+                onChooseEditor={() => {}}
+                onChooseOtherApp={() => {}}
+                updateChecksOn
+                onUpdateChecks={() => {}}
+                consentCrash
+                onConsentCrash={() => {}}
+                consentUsage={false}
+                onConsentUsage={() => {}}
+                onImported={() => {}}
+              />
             </div>
           </Specimen>
         </Section>

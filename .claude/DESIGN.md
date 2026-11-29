@@ -654,12 +654,12 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "settings" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
 `onSelectAgent`,
 `onSelectDesign?`,
-`onOpenSearch`, `onOpenSettings`. Recent changes sits below Needs review in
+`onOpenSearch`, `onSelectSettings`. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
 beside the link map, was removed whole in the same round (its pane, sidebar,
@@ -676,7 +676,7 @@ Fixed 56px column (`w-14`). Buttons are
 The hanger mark at the top is the home button — it fires `onSelectMachine`,
 same as the machine button (ruled 2026-08-15). `onSelectDesign` is optional
 because the entry it renders — the Design system page, below the spacer
-beside Settings — exists in dev builds only; the shell passes it under
+beside Settings (the rail's last entry, which keeps its place at the foot and takes `aria-current` like the others) — exists in dev builds only; the shell passes it under
 `import.meta.env.DEV` (ruled 2026-08-16, see §9).
 Every new high-level screen gets an entry here when it is built, not only a
 palette item or a menu link; placement stays provisional until the IA is
@@ -1199,6 +1199,19 @@ and Plugin cache rows that exist only when the path does. The default export
 reads `get_claude_plugins` when it mounts, never on a scan, and draws its notice
 through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 `useClaudePlugins.test.ts` and `plugins_rail_route.test.tsx`.
+
+**Settings is a screen, not an overlay** (0.9.1, round 58 of
+`docs/plans/2026-11-29-decisions-round-58.md`). The foot entry "Settings" opens
+`selectedSidebarItem` `settings`, a sheet screen like Agent (`SHEET_SCREENS`, both top
+corners through `sheetClass`, crumb "My machine › Settings", eleventh telemetry screen
+name, ⌘K "Go to" entry through `SETTINGS_HEADING`). `SettingsPane` holds what the
+overlay held, with the same sections and strings: export and import (a pending import is
+an inline confirm, never a blocking dialog, and its state lives in the pane, so leaving
+the screen drops it), Appearance, Editor, Update checks and Telemetry & Analytics
+consent. It has no close button; the rail leaves it. The detected-editors list is read
+while the screen is selected. Its section labels are sentence case, as `EditorSetting`'s
+always were, because a new file cannot join `type-roles.test.ts`'s ALLOW list. Pinned by
+`settings_route.test.tsx`; it has a specimen on the Design system page.
 
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
 is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,

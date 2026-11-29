@@ -108,10 +108,10 @@ pub fn build_payload(
     })
 }
 
-/// The ten names a `page_view` may carry. The webview maps its sidebar ids
+/// The eleven names a `page_view` may carry. The webview maps its sidebar ids
 /// onto these (`src/utils/screenName.ts`); a repository screen is `repo`,
 /// never its path.
-pub const SCREENS: [&str; 10] = [
+pub const SCREENS: [&str; 11] = [
     "my_machine",
     "needs_review",
     "link_map",
@@ -119,13 +119,14 @@ pub const SCREENS: [&str; 10] = [
     "presets",
     "plugins",
     "agent",
+    "settings",
     "engines",
     "design_system",
     "repo",
 ];
 
 /// The `page_title` and `page_location` for a screen name the webview
-/// reports, or `None` for anything outside the ten. Exact match, no
+/// reports, or `None` for anything outside the eleven. Exact match, no
 /// trimming or case-folding: a path can never become a title.
 pub fn screen_page(raw: &str) -> Option<(String, String)> {
     SCREENS

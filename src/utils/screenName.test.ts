@@ -3,7 +3,7 @@ import { screenNameFor } from "./screenName";
 
 /**
  * The sidebar's selected item is a screen id, or a repository path. GA4 gets
- * one of ten fixed names for it — never the path, which is the promise
+ * one of eleven fixed names for it — never the path, which is the promise
  * docs/telemetry.md makes about what leaves the machine.
  */
 describe("screenNameFor", () => {
@@ -16,6 +16,7 @@ describe("screenNameFor", () => {
     expect(screenNameFor("presets")).toBe("presets");
     expect(screenNameFor("plugins")).toBe("plugins");
     expect(screenNameFor("agent")).toBe("agent");
+    expect(screenNameFor("settings")).toBe("settings");
     // Discovery is gone; a stored id of it is not a screen and never leaves as itself.
     expect(screenNameFor("discovery")).toBe("repo");
     expect(screenNameFor("design")).toBe("design_system");
@@ -32,7 +33,7 @@ describe("screenNameFor", () => {
   });
 
   it("never lets an unknown id through as itself", () => {
-    expect(screenNameFor("settings")).toBe("repo");
+    expect(screenNameFor("not-a-screen")).toBe("repo");
     expect(screenNameFor("")).toBe("repo");
   });
 });

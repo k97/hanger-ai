@@ -8,7 +8,7 @@
 //! The session is a pure state machine fed a clock, so these tests pin the
 //! boundary GA4 itself uses (30 minutes without an event starts a new session)
 //! without sleeping. The screen allowlist is pinned here too: `page_view` may
-//! carry only one of ten fixed names, never a path.
+//! carry only one of eleven fixed names, never a path.
 
 use tauri_app_lib::telemetry::{build_payload, screen_page, Session, SessionParams, SESSION_TIMEOUT_MS};
 
@@ -83,7 +83,7 @@ fn an_empty_params_object_still_gets_the_session() {
 }
 
 #[test]
-fn the_ten_screens_map_to_a_title_and_a_hanger_url() {
+fn the_eleven_screens_map_to_a_title_and_a_hanger_url() {
     for name in [
         "my_machine",
         "needs_review",
@@ -92,6 +92,7 @@ fn the_ten_screens_map_to_a_title_and_a_hanger_url() {
         "presets",
         "plugins",
         "agent",
+        "settings",
         "engines",
         "design_system",
         "repo",
@@ -104,7 +105,7 @@ fn the_ten_screens_map_to_a_title_and_a_hanger_url() {
 }
 
 #[test]
-fn anything_that_is_not_one_of_the_ten_names_is_dropped() {
+fn anything_that_is_not_one_of_the_eleven_names_is_dropped() {
     for raw in [
         "",
         "Link Map",
@@ -113,7 +114,7 @@ fn anything_that_is_not_one_of_the_ten_names_is_dropped() {
         "repo/",
         " repo",
         "my_machine\n",
-        "settings",
+        "not-a-screen",
         // The Discovery page was removed (round 50, 2026-11-28).
         "discovery",
     ] {

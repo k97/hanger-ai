@@ -74,7 +74,7 @@ describe("the rail's brand mark", () => {
         onSelectPlugins={() => {}}
         onSelectAgent={() => {}}
         onOpenSearch={() => {}}
-        onOpenSettings={() => {}}
+        onSelectSettings={() => {}}
       />
     );
 
@@ -108,7 +108,7 @@ describe("the rail's brand mark", () => {
         onSelectPlugins={() => {}}
         onSelectAgent={() => {}}
         onOpenSearch={() => {}}
-        onOpenSettings={() => {}}
+        onSelectSettings={() => {}}
       />
     );
     expect(screen.getAllByRole("button")).toHaveLength(10);

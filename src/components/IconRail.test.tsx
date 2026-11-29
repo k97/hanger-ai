@@ -14,7 +14,7 @@ const base = {
   onSelectPlugins: vi.fn(),
   onSelectAgent: vi.fn(),
   onOpenSearch: vi.fn(),
-  onOpenSettings: vi.fn(),
+  onSelectSettings: vi.fn(),
 };
 
 afterEach(cleanup);

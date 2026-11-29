@@ -61,7 +61,7 @@ describe("shell marks are 16px boxes (I2)", () => {
         onSelectAgent: () => {},
         onOpenSearch: () => {},
         onSelectDesign: () => {},
-        onOpenSettings: () => {},
+        onSelectSettings: () => {},
       })
     );
     const expected: [string, string][] = [
