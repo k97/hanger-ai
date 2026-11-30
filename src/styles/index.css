@@ -191,6 +191,12 @@
    is on, so turning that off restores opaque cards too. */
 .inspector-on-shell {
   --card: var(--card-shell);
+  /* The shell's tint lets the desktop through, so the inspector's bare-ground text takes the darker (light) or
+     lighter (dark) inks. The --color-* names, not --ink-*: @theme (plain) registers them on :root, where the value
+     is already substituted. See inspector_text_contrast.test.ts. */
+  --color-ink-2: var(--ink-2-shell);
+  --color-ink-3: var(--ink-3-shell);
+  --color-state-warning: var(--state-warning-shell);
 }
 
 /* Registered `inline`, so each utility reads the variable where it is used.

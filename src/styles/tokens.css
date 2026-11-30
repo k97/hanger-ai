@@ -17,6 +17,12 @@
                                             shell shows through and the card reads lighter than an opaque slab.
                                             Light needs the higher alpha: at .5 --ink-3 fell to 3.95:1 over a
                                             black backdrop, and .7 holds 4.5:1 over any (inspector_card_fill.test). */
+  /* Text on the inspector's bare shell ground, where --sidebar's tint lets the desktop through: the three inks
+     `.inspector-on-shell` swaps in (index.css). One step darker than --ink-2, --ink-3 and --state-warning, because on
+     a 64 desktop those compute to 4.37, 3.10 and 3.06:1 against 4.5. inspector_text_contrast.test.ts holds them over 64-192. */
+  --ink-2-shell: #404040;
+  --ink-3-shell: #4a4a4a;
+  --state-warning-shell: #644100;
   --plane: #f7f7f7;          /* the plane is a value step, not a colour */
   --plane-2: #efefef;
   --tint: #e8e8e8;           /* tonal container for selection, neutral */
@@ -220,6 +226,10 @@
                                            the card lifts toward the shell's lighter value: --ink-3 is 5.5:1 on the
                                            opaque page and 4.6:1 at this alpha over the worst backdrop. Do not
                                            lower it without rerunning inspector_card_fill.test. */
+  /* The same three inks one step lighter: the dark shell is the ground, and --ink-3 was 4.15:1 on it, 3.3:1 over a pale desktop. */
+  --ink-2-shell: #b8b8b8;
+  --ink-3-shell: #a0a0a0;
+  --state-warning-shell: var(--state-warning);
   --plane: #1c1c1c;
   --plane-2: #232323;
   --tint: #2c2c2c;

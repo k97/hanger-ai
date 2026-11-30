@@ -33,6 +33,7 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--sidebar-ink` | `#3e4144` | `#cfd1d3` | sidebar rows and icons, one shade up from `--ink-2` |
 | `--card` | `var(--page)` | `var(--page)` | a card's fill (`bg-card`, shadcn's own name): the page everywhere, and `--card-shell` inside `.inspector-on-shell` |
 | `--card-shell` | `rgba(255,255,255,.7)` | `rgba(20,20,20,.6)` | a card's fill where the ground is the shell: `--page` at partial alpha, so the shell shows through. The alphas are the lowest that hold 4.5:1 for `--ink-3` over any backdrop (`inspector_card_fill.test.tsx`) |
+| `--ink-2-shell`, `--ink-3-shell`, `--state-warning-shell` | `#404040`, `#4a4a4a`, `#644100` | `#b8b8b8`, `#a0a0a0`, `var(--state-warning)` | the inks of text set directly on the inspector's shell ground, one step off `--ink-2`, `--ink-3` and `--state-warning`; `.inspector-on-shell` re-points `--color-ink-2`, `--color-ink-3` and `--color-state-warning` at them for its subtree only. Held at 4.5:1 over a 64-192 desktop (`inspector_text_contrast.test.ts`) |
 | `--plane` | `#f7f7f7` | `#1c1c1c` | list and card surface |
 | `--plane-2` | `#efefef` | `#232323` | hover / press step |
 | `--tint` | `#e8e8e8` | `#2c2c2c` | tonal container for selection |
@@ -3099,8 +3100,8 @@ what tells reached from unreached), code wells, chips and controls. The switch
 is `INSPECTOR_ON_SHELL`: false drops the scope class and the cards go back to
 `--page`. Text sits on the card, so ink pairs are measured on the composite;
 `inspector_card_fill.test.tsx` holds 4.5:1 for `--ink-1`, `--ink-2` and
-`--ink-3` over backdrops from black to white. Only text set directly on the
-ground reads on `--sidebar` rather than `--page`, and hover steps
+`--ink-3` over backdrops from black to white. Text set directly on the
+ground reads on `--sidebar` rather than `--page`: it took 3.1:1 (amber line, grey captions) in light and 4.15:1 (captions) in dark, so the same scope swaps in the `-shell` inks (`--ink-2-shell`, `--ink-3-shell`, `--state-warning-shell`), checked over a 64, 128 and 192 desktop in `inspector_text_contrast.test.ts`; over a pure black desktop light does not reach 4.5:1 and over pure white dark's captions read 4.28:1. Hover steps
 (`bg-plane-2`) now step off a grey rather than a white ground. How a card reads
 over the shell is a screenshot claim, owed in light and dark; `sheet_corners.test.tsx`
 pins the tokens.
