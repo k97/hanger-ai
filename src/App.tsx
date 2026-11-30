@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useId, useRef, lazy,
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { rememberTheme } from "./utils/themeBoot";
 import { open } from "@tauri-apps/plugin-dialog";
 import { info, warn, error } from "@tauri-apps/plugin-log";
 import { screenNameFor } from "./utils/screenName";
@@ -397,6 +398,7 @@ export default function App() {
   // explicit Light or Dark still survives a restart.
   const applyTheme = (pref: ThemePref) => {
     setThemePref(pref);
+    rememberTheme(pref);
     invoke("set_preference", { key: "theme", value: pref }).catch(() => {});
   };
 
@@ -1017,12 +1019,17 @@ export default function App() {
       const themeStored = await invoke<string | null>("get_preference", { key: "theme" });
       if (themeStored === "light" || themeStored === "dark" || themeStored === "auto") {
         setThemePref(themeStored);
+        rememberTheme(themeStored);
       } else {
         const darkPref = await invoke<string | null>("get_preference", { key: "dark_mode" });
         if (darkPref === "true") {
           setThemePref("dark");
+          rememberTheme("dark");
         } else if (darkPref === "false") {
           setThemePref("light");
+          rememberTheme("light");
+        } else {
+          rememberTheme(null);
         }
       }
       const settingsSectionPref = await invoke<string | null>("get_preference", { key: "settings_section" });
