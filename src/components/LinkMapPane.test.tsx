@@ -471,9 +471,9 @@ describe("LinkMapPane", () => {
     expect(rows.map((r) => r.getAttribute("aria-pressed"))).toEqual(["true", "true", "false"]);
     // A switch, not a check mark: every row carries the 26×16 glyph.
     for (const row of rows) {
-      const sw = row.querySelector('svg[data-testid="layer-switch"]')!;
-      expect(sw.getAttribute("width")).toBe("26");
-      expect(sw.getAttribute("height")).toBe("16");
+      const sw = row.querySelector('[data-testid="layer-switch"]')!;
+      expect(sw.className).toContain("w-6.5");
+      expect(sw.className).toContain("h-4");
     }
     expect(panel.querySelector('[data-testid="chip-projects"]')).toBeTruthy();
   });
