@@ -188,7 +188,7 @@ describe("ReachCard", () => {
     expect(card.className).toContain("border-line");
     expect(card.className).toContain("rounded-inner");
     expect(card.contains(answer())).toBe(true);
-    expect(answer().className).toContain("bg-plane");
+    expect(answer().className).toContain("bg-card");
     expect(card.querySelector("ul")).toBeNull();
   });
 

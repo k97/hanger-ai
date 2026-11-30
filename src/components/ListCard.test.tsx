@@ -17,7 +17,7 @@ describe("ListCard — the section format", () => {
     const card = screen.getByTestId("card");
     expect(card.className).toContain("border-line");
     expect(card.className).toContain("rounded-inner");
-    expect(card.className).toContain("bg-page");
+    expect(card.className).toContain("bg-card");
     // The divider is the card's own rule on every row after the first, so a
     // one-row card has none and the last row never carries one below it.
     expect(card.className).toContain("[&>*+*]:border-t");
