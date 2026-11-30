@@ -1,0 +1,98 @@
+// @vitest-environment happy-dom
+/** The content sheet's corners with the source list open and the inspector
+ *  open — the state of Karthik's annotated frame of 2026-11-30 (Global, light).
+ *
+ *  The sheet is the white (--page) surface. The source list is a card on the
+ *  shell's material with no ground of its own, so with it open the first
+ *  *white* column after it is <main> — and <main> must carry the 16px
+ *  top-left corner and the left edge there. It used to leave both to the
+ *  source list's own outline, so the white began square.
+ *
+ *  happy-dom lays nothing out: this pins the class contract only. The curve
+ *  itself, in light and dark, is a real-app capture (verifying-ui.md). */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import App from "../App";
+
+let mockPreferences: Record<string, string> = {};
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string, args?: any) => {
+    if (cmd === "get_preference") return mockPreferences[args?.key] ?? null;
+    if (cmd === "set_preference") {
+      if (args?.key) mockPreferences[args.key] = String(args.value);
+      return null;
+    }
+    if (cmd === "get_linked_directories") return ["/home/user/project"];
+    if (cmd === "get_asset_counts") return { total: 0, byCategory: {}, engines: {} };
+    if (cmd === "get_inventory")
+      return { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] };
+    if (cmd === "get_detected_engines" || cmd === "get_known_engines") return [];
+    if (cmd === "get_asset_annotations") return [];
+    if (cmd === "get_mcp_processes") return [];
+    return null;
+  }),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async () => () => {}),
+}));
+
+const classes = (el: Element | null) => (el?.className ?? "").toString().split(/\s+/).filter(Boolean);
+const main = () => document.querySelector("main")!;
+const aside = () => document.querySelector("aside")!;
+const sheets = () => [...document.querySelectorAll("[data-testid='content-sheet'], [data-testid='inspector-sheet']")];
+const carrying = (cls: string) => sheets().filter((s) => classes(s).includes(cls));
+
+beforeEach(() => {
+  cleanup();
+  mockPreferences = {
+    onboarding_complete: "true",
+    consent_crash: "true",
+    consent_usage: "true",
+    sidebar_collapsed: "false",
+    selected_sidebar_item: "review",
+    inspector_open: "true",
+  };
+});
+afterEach(cleanup);
+
+describe("Source list open, inspector open", () => {
+  it("exactly one sheet carries the leading corner and the left edge: <main>'s", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(document.querySelector("[data-testid='sidebar'], [data-testid='review-sidebar']")).not.toBeNull();
+    expect(carrying("rounded-tl-plane")).toEqual([main().querySelector(":scope > [data-testid='content-sheet']")]);
+    expect(carrying("border-l")).toEqual([main().querySelector(":scope > [data-testid='content-sheet']")]);
+  });
+
+  it("exactly one sheet carries the trailing corner and the right edge: the inspector's", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(carrying("rounded-tr-plane")).toEqual([aside().querySelector(":scope > [data-testid='inspector-sheet']")]);
+    expect(carrying("border-r")).toEqual([aside().querySelector(":scope > [data-testid='inspector-sheet']")]);
+  });
+
+  it("expanded, the inspector alone leads and trails, and <main>'s sheet is gone from the count", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
+    expect(classes(main())).toContain("hidden");
+    const own = aside().querySelector(":scope > [data-testid='inspector-sheet']");
+    for (const c of ["rounded-tl-plane", "border-l", "rounded-tr-plane", "border-r"]) {
+      expect(classes(own), `the inspector's sheet is missing ${c}`).toContain(c);
+    }
+  });
+
+  it("no pane root or host layer paints a ground over the corners", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    const ground = ["bg-page", "bg-sidebar", "bg-plane"];
+    const paneRoot = main().querySelector(":scope > div.overflow-x-auto > div > *");
+    const layer = screen.queryByTestId("ask-bar");
+    // The layer only: the idle pill inside it is a card of its own, over the list by design.
+    for (const el of [paneRoot, layer]) {
+      if (!el) continue;
+      for (const g of ground) expect(classes(el), `${el.tagName} paints ${g} over the sheet`).not.toContain(g);
+    }
+  });
+});

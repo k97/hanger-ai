@@ -2987,15 +2987,20 @@ ease during a drag went with it; `src/__tests__/sidebar_resize_motion.test.tsx`
 pins that no width transition exists to fight.
 
 Exactly one column after the icon rail draws the sheet's left edge and its
-16px top-left corner (`border-l rounded-tl-plane`), the treatment
-`SourceListShell` has always given the source list (`SourceListShell.tsx:107`):
-the source list when it is open; otherwise `<main>` (`mainLeads`,
-`App.tsx:1452` — collapsed, or the link map, which has no source list); and
-when `<main>` is `hidden` behind an expanded inspector, the inspector
-(`asideLeads`, `:1596`). `src/__tests__/window_chrome_sheet.test.tsx` pins
-the class contract for all four states and that no column tints twice; that
-the corner meets the rail is a screenshot claim, `happy-dom` lays nothing
-out.
+16px top-left corner (`border-l rounded-tl-plane`): `<main>` (`mainLeads`,
+`App.tsx`), whether the source list is open or collapsed, and the inspector
+when `<main>` is `hidden` behind an expanded inspector (`asideLeads`). The
+sheet is the white `--page` surface and the source list is a card on the
+shell's material with no ground of its own (`SourceListShell`: `border-t
+border-l rounded-tl-plane`, no fill), so with it open the first white column
+is `<main>`. Until 2026-11-30 the corner was handed to the source list when
+open: its outline curved on the grey while the white began square at
+`<main>`'s edge — Karthik circled it on a Global frame. The source list's own
+outline is unchanged. `src/__tests__/window_chrome_sheet.test.tsx` and
+`sheet_corners.test.tsx` pin the class contract (exactly one leading column,
+exactly one trailing, no pane or host layer painting a ground over them) and
+that no column tints twice; that the corner meets the source list is a
+screenshot claim, `happy-dom` lays nothing out.
 
 **The divider is the band's material (2026-08-29).** What separates `<main>`
 from the inspector beside it is not a rule but a one-pixel gap: the

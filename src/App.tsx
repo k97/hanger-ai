@@ -2226,18 +2226,20 @@ export default function App() {
       : ["My machine", selectedSidebarItem.split("/").pop() || selectedSidebarItem];
 
 
-  /* Which column comes first after the icon rail. The source list already
-     draws the sheet's top-left corner and left edge when it is open
-     (SourceListShell); when it is not — collapsed, or the link map, which
-     has none — <main> leads and draws them, and when <main> is `hidden`
-     behind an expanded inspector, the inspector does. One column, never
-     two, and never none. */
+  /* Which column is the first sheet after the icon rail. The sheet is the
+     white (--page) surface, and the source list is a card on the shell's
+     material with no ground of its own — so open or collapsed, the first
+     white column is <main>, and it draws the left edge and the 16px corner;
+     when <main> is `hidden` behind an expanded inspector, the inspector
+     does. One column, never two, and never none. (The source list used to
+     be handed the corner when open; its outline curved on the grey while
+     the white began square — Karthik's frame, 2026-11-30.) */
   /* The screens with no source list: the link map, Recent changes and
      Presets (Gates L1, Option C, and L2 of
      docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
   const noSourceList = SHEET_SCREENS.has(selectedSidebarItem);
-  const mainLeads = noSourceList || sidebarCollapsed;
-  const asideLeads = inspectorExpanded && sidebarCollapsed;
+  const mainLeads = true;
+  const asideLeads = inspectorExpanded;
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
      <main>. Never the source list; a content column always follows it. */
