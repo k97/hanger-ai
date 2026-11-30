@@ -61,7 +61,7 @@ describe("ProfilePreview", () => {
     ]);
 
     invoke.mockResolvedValue({ ...PLAN, change_count: 4 });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Turn everything else off" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Turn everything else off" }));
     await waitFor(() => expect(invoke).toHaveBeenLastCalledWith("preview_profile", { name: "Mixed", everythingElseOff: true }));
     expect(await screen.findByText("4 will change")).toBeTruthy();
 
@@ -78,7 +78,7 @@ describe("ProfilePreview", () => {
     await screen.findByText("3 will change");
     const load = () => screen.getByRole("button", { name: "Load" }) as HTMLButtonElement;
     expect(load().disabled).toBe(false);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Turn everything else off" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Turn everything else off" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
     expect(load().disabled).toBe(true);
     fireEvent.click(load());

@@ -32,7 +32,7 @@ describe("EditorPicker", () => {
   it("does not remember when the box is cleared", () => {
     const onPick = vi.fn();
     render(<EditorPicker assetName="x" editors={EDITORS} onPick={onPick} onChooseOther={vi.fn()} onCancel={vi.fn()} />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Always open assets here" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Always open assets here" }));
     fireEvent.click(screen.getByRole("button", { name: "Zed" }));
     expect(onPick).toHaveBeenCalledWith("Zed", false);
   });
@@ -80,7 +80,7 @@ describe("EditorPicker", () => {
         defaultRemember={false}
       />
     );
-    fireEvent.click(screen.getByRole("checkbox", { name: "Always open assets here" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Always open assets here" }));
     fireEvent.click(screen.getByRole("button", { name: "Cursor" }));
     expect(onPick).toHaveBeenCalledWith("Cursor", true);
   });

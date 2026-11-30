@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import DisclosureBanner from "./DisclosureBanner";
 import EngineLabel from "./EngineLabel";
 import { PlusIcon, XMarkIcon } from "./icons";
 import Tooltip from "./Tooltip";
+import { Switch } from "./ui/switch";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
 import type { SwitchReply } from "../types/engineContext";
@@ -130,6 +131,7 @@ export default function AddServerForm({
   preview,
   enginesUnreadable = false,
 }: AddServerFormProps) {
+  const formId = useId();
   const [name, setName] = useState(initial?.name ?? "");
   const [kind, setKind] = useState<"command" | "url">(initial?.launch.kind ?? "command");
   const [command, setCommand] = useState(initial?.launch.kind === "command" ? initial.launch.command : "");
@@ -375,10 +377,10 @@ export default function AddServerForm({
                 </button>
               </div>
               {isAuthorization(row.name) && (
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input type="checkbox" checked={row.bearer} onChange={(e) => patchHeader(i, { bearer: e.target.checked })} />
-                  <span className={captionClass}>Send as a Bearer token</span>
-                </label>
+                <div className="flex items-center gap-2">
+                  <Switch id={`${formId}-bearer-${i}`} checked={row.bearer} onCheckedChange={(on) => patchHeader(i, { bearer: on })} />
+                  <label htmlFor={`${formId}-bearer-${i}`} className={`${captionClass} cursor-pointer select-none`}>Send as a Bearer token</label>
+                </div>
               )}
             </div>
           ))}

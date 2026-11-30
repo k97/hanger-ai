@@ -1,5 +1,5 @@
 import { usePublishVisibleWidth } from "./hooks/usePublishVisibleWidth";
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useId, useRef, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -125,6 +125,7 @@ import type { EngineStatusReply } from "./types/engineStatus";
 import EditorPicker, { type DetectedEditor } from "./components/EditorPicker";
 import DisclosureBanner from "./components/DisclosureBanner";
 import { captionClass } from "./components/typeRoles";
+import { Switch } from "./components/ui/switch";
 import { onCapMouseDown, onCapMouseUp } from "./windowDrag";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
@@ -277,6 +278,22 @@ const prefersDark = (): boolean =>
 function parentDirOf(path: string): string {
   const cut = path.lastIndexOf("/");
   return cut > 0 ? path.slice(0, cut) : path;
+}
+
+// One onboarding consent row. The label names the switch (htmlFor) and its
+// ::after covers the row, so a click anywhere on it toggles; the switch sits
+// above that cover (`relative`) and takes its own clicks.
+function ConsentRow({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="relative flex items-center justify-between text-small text-ink-2 select-none bg-page border border-line p-3 rounded-inner hover:border-line-2 transition-colors duration-hover">
+      <label htmlFor={id} className="flex flex-col cursor-pointer after:absolute after:inset-0 after:content-['']">
+        <span className="font-medium text-ink-1">{label}</span>
+        <span className="text-micro text-ink-3">{hint}</span>
+      </label>
+      <Switch id={id} className="relative" checked={checked} onCheckedChange={(on) => onChange(on)} />
+    </div>
+  );
 }
 
 export default function App() {
@@ -1955,31 +1972,8 @@ export default function App() {
             </div>
 
             <div className="flex flex-col gap-3">
-              <label className="flex items-center justify-between text-small text-ink-2 select-none cursor-pointer bg-page border border-line p-3 rounded-inner hover:border-line-2 transition-colors duration-hover">
-                <div className="flex flex-col">
-                  <span className="font-medium text-ink-1">Enable crash reporting</span>
-                  <span className="text-micro text-ink-3">Send anonymised error traces.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={consentCrash}
-                  onChange={(e) => setConsentCrash(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--fill)] cursor-pointer"
-                />
-              </label>
-
-              <label className="flex items-center justify-between text-small text-ink-2 select-none cursor-pointer bg-page border border-line p-3 rounded-inner hover:border-line-2 transition-colors duration-hover">
-                <div className="flex flex-col">
-                  <span className="font-medium text-ink-1">Enable usage analytics</span>
-                  <span className="text-micro text-ink-3">Share anonymised feature usage events.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={consentUsage}
-                  onChange={(e) => setConsentUsage(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--fill)] cursor-pointer"
-                />
-              </label>
+              <ConsentRow label="Enable crash reporting" hint="Send anonymised error traces." checked={consentCrash} onChange={setConsentCrash} />
+              <ConsentRow label="Enable usage analytics" hint="Share anonymised feature usage events." checked={consentUsage} onChange={setConsentUsage} />
             </div>
 
             <button

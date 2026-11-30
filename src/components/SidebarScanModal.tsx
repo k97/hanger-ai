@@ -175,7 +175,7 @@ export default function SidebarScanModal({
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => {}}
-                        className="mt-0.5 accent-[var(--fill)]"
+                        className="mt-0.5 shrink-0 size-4 appearance-none rounded-inner border border-line-2 bg-plane cursor-pointer checked:bg-fill checked:border-transparent after:content-[''] after:hidden checked:after:block after:mx-auto after:mt-px after:w-1 after:h-2 after:rotate-45 after:border-r-2 after:border-b-2 after:border-on-fill"
                       />
                       <div className="flex-1 min-w-0">
                         <span className="text-base-app font-medium text-ink-1 block truncate">
