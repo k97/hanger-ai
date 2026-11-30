@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Switch } from "./ui/switch";
 import { captionClass, rowValueClass, sectionHeadClass } from "./typeRoles";
 
 export interface DetectedEditor {
@@ -32,6 +33,7 @@ export default function EditorPicker({
   defaultRemember,
 }: EditorPickerProps) {
   const [remember, setRemember] = useState(defaultRemember ?? true);
+  const rememberId = useId();
   const hasEditors = editors.length > 0;
 
   return (
@@ -56,14 +58,12 @@ export default function EditorPicker({
               ))}
             </div>
 
-            <label className="flex items-center gap-2.5 border-t border-line pt-3 select-none cursor-pointer">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-              />
-              <span className={captionClass}>Always open assets here</span>
-            </label>
+            <div className="flex items-center gap-2.5 border-t border-line pt-3">
+              <Switch id={rememberId} checked={remember} onCheckedChange={(on) => setRemember(on)} />
+              <label htmlFor={rememberId} className={`${captionClass} select-none cursor-pointer`}>
+                Always open assets here
+              </label>
+            </div>
           </>
         ) : (
           <button

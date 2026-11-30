@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { captionClass, groupLabelClass, rowValueClass, sectionHeadClass } from "./typeRoles";
 import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
 import { cn } from "../lib/utils";
+import { Switch } from "./ui/switch";
 import type { PlannedSwitch, ProfilePlan } from "../types/profiles";
 import {
   codeOf,
@@ -73,6 +74,7 @@ export function ProfilePreview({
 }: ProfilePreviewProps) {
   const headId = useId();
   const hintId = useId();
+  const switchId = useId();
   if (!plan && !error) return null;
   const nothing = plan !== null && plan.change_count === 0;
   return (
@@ -100,17 +102,18 @@ export function ProfilePreview({
             <Group head={presetSkippedHead(plan.skipped_count)} lines={plan.skipped.map(skippedLine)} />
           )}
           <div className="flex flex-col">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
+            <div className="flex items-center gap-2">
+              <Switch
+                id={switchId}
                 checked={everythingElseOff}
-                onChange={(e) => onToggleEverythingElseOff(e.target.checked)}
+                onCheckedChange={(on) => onToggleEverythingElseOff(on)}
                 aria-describedby={hintId}
-                className="w-3.5 h-3.5 accent-ink-1 cursor-pointer"
               />
-              <span className={rowValueClass}>{EVERYTHING_ELSE_OFF}</span>
-            </label>
-            <span id={hintId} className={cn(captionClass, "pl-[22px]")}>
+              <label htmlFor={switchId} className={`${rowValueClass} cursor-pointer select-none`}>
+                {EVERYTHING_ELSE_OFF}
+              </label>
+            </div>
+            <span id={hintId} className={cn(captionClass, "pl-11")}>
               {EVERYTHING_ELSE_OFF_HINT}
             </span>
           </div>
