@@ -67,7 +67,6 @@ describe("The sheet's top hairline", () => {
     const panels = [
       ["the source list", screen.getByTestId("sidebar")],
       ["<main>'s sheet", sheetOf(main())!],
-      ["the inspector's sheet", sheetOf(aside())!],
     ] as const;
     for (const [name, el] of panels) {
       expect(classes(el), `${name} has no top edge`).toContain("border-t");
@@ -77,6 +76,16 @@ describe("The sheet's top hairline", () => {
     // stroke and the translucent --line vanishes against the band.
     expect(classes(sheetOf(main())), "the ground paints under <main>'s border").toContain("bg-clip-padding");
     expect(classes(sheetOf(main()))).not.toContain("border-transparent");
+  });
+
+  it("beside <main>, the inspector's sheet draws the same top edge in the same token", async () => {
+    // The inspector renders on the review screen without waiting for a scan.
+    mockPreferences.selected_sidebar_item = "review";
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(classes(sheetOf(aside()))).toContain("border-t");
+    expect(classes(sheetOf(aside()))).toContain("border-line");
+    expect(classes(sheetOf(main()))).toContain("bg-clip-padding");
   });
 
   it("with the source list closed, <main> still has its top edge and keeps its ground off the stroke", async () => {

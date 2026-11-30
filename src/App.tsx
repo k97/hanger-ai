@@ -2281,9 +2281,16 @@ export default function App() {
      a `border-l border-line` on the column ran the full height, through
      the band, in a different colour (Karthik, 2026-08-29: match the
      menubar, and no line apparent on it). Only the inspector beside <main>
-     asks for it; a leading or expanded column starts at its own edge. */
+     asks for it; a leading or expanded column starts at its own edge.
+
+     `bg-clip-padding`: the ground stops at the border's inner edge. --line is
+     a translucent stroke, and a border paints over its own element's
+     background by default, so on --page it composited to rgb 49 against the
+     band's 44 and the top edge and both corners read as missing (measured on
+     the 2026-11-30 screenshot; the inspector's stroke, over the shell's
+     ground, read 70). Clipped, every edge composites over --sidebar. */
   const sheetClass = (leads: boolean, trails: boolean, seam = false, ground = "bg-page") =>
-    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
+    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} bg-clip-padding border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
 
   // Where the Ask bar is not drawn: it hides itself there, and the switch notice stays at the foot instead of clearing it.
   const askHidden = selectedSidebarItem === "settings" || selectedSidebarItem === "design" || inspectorExpanded;
