@@ -122,7 +122,9 @@ fn turn_json_is_written_0600() {
 #[test]
 fn a_thread_id_is_a_uuid_or_bad_thread() {
     assert_eq!(check(T1), Ok(()));
-    for bad in ["", "not-a-uuid", "../../etc", "7a1b2c3d", &format!("{T1}/..")] {
+    // Other spellings of a valid uuid parse too; only the lowercase hyphenated one is a thread's id.
+    let (upper, simple, braced, urn) = (T1.to_uppercase(), T1.replace('-', ""), format!("{{{T1}}}"), format!("urn:uuid:{T1}"));
+    for bad in ["", "not-a-uuid", "../../etc", "7a1b2c3d", &format!("{T1}/.."), &upper, &simple, &braced, &urn] {
         assert_eq!(check(bad), Err("bad_thread".to_string()), "{bad:?}");
     }
     let (_tmp, dir) = runs();

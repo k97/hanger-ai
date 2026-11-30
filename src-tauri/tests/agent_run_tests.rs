@@ -3,8 +3,9 @@
 //! given, what the MCP child is started with, and what is recorded. No Tauri
 //! runtime: the orchestration takes a sink. The three providers' wire formats
 //! and the loop itself are `agent_wire_tests.rs` and `agent_runner_tests.rs`;
-//! this file runs Anthropic's shape only, because what it proves (slot, scope,
-//! record, files, events) does not depend on the provider.
+//! this file runs Anthropic's shape, because what it proves (slot, scope,
+//! record, files, events) does not depend on the provider; the one exception is
+//! thread memory, whose replayed turns take each provider's own shape.
 //!
 //! Every child here starts from a cleared environment, and every key is a
 //! made-up string; the Keychain is a `MemoryStore`.
@@ -36,7 +37,7 @@ const KEY: &str = "sk-ant-test-0000";
 const MODEL: &str = "claude-haiku-test";
 const PROPOSAL: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
 
-// ---- the mock provider (Anthropic's shape) --------------------------------------------
+// ---- the mock provider (Anthropic's shape unless a bench names another) --------------------------------------------
 
 #[derive(Clone)]
 enum Step {
@@ -56,8 +57,8 @@ struct Mock {
 }
 
 impl Mock {
-    /// `list` answers `GET /v1/models` (not counted); `script` answers `POST /v1/messages` in order, the last step again once it runs out.
-    async fn start(list: Step, script: Vec<Step>) -> Mock {
+    /// `list` answers the model listing (not counted); `script` answers the provider's generation endpoint in order, the last step again once it runs out.
+    async fn start(p: Provider, list: Step, script: Vec<Step>) -> Mock {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -66,20 +67,20 @@ impl Mock {
             loop {
                 let Ok((stream, _)) = listener.accept().await else { return };
                 let (list, script, log, count) = (list.clone(), script.clone(), log.clone(), count.clone());
-                tokio::spawn(async move { serve(stream, &list, &script, &log, &count).await });
+                tokio::spawn(async move { serve(stream, p, &list, &script, &log, &count).await });
             }
         });
         Mock { base, seen }
     }
 
-    /// Requests to `/v1/messages` so far.
+    /// Generation requests so far.
     fn count(&self) -> usize {
         count_in(&self.seen)
     }
 
     fn generation_body(&self, i: usize) -> Value {
         let seen = self.seen.lock().unwrap();
-        serde_json::from_str(&seen.iter().filter(|s| s.target == "/v1/messages").nth(i).expect("no such request").body).unwrap()
+        serde_json::from_str(&seen.iter().filter(|s| !is_listing(&s.target)).nth(i).expect("no such request").body).unwrap()
     }
 
     async fn until(&self, n: usize) {
@@ -91,14 +92,29 @@ impl Mock {
     }
 }
 
-fn count_in(seen: &Mutex<Vec<Seen>>) -> usize {
-    seen.lock().unwrap().iter().filter(|s| s.target == "/v1/messages").count()
+fn is_listing(target: &str) -> bool {
+    target.starts_with("/v1/models") || target.starts_with("/v1beta/models?")
 }
 
-async fn serve(mut stream: TcpStream, list: &Step, script: &[Step], log: &Mutex<Vec<Seen>>, count: &std::sync::atomic::AtomicUsize) {
-    let Some((target, authed, body)) = read_request(&mut stream).await else { return };
+fn count_in(seen: &Mutex<Vec<Seen>>) -> usize {
+    seen.lock().unwrap().iter().filter(|s| !is_listing(&s.target)).count()
+}
+
+/// The header that carries the key and the whole value the provider expects.
+fn auth_header(p: Provider) -> (&'static str, String) {
+    match p {
+        Provider::Anthropic => ("x-api-key", KEY.to_string()),
+        Provider::OpenAi => ("authorization", format!("Bearer {KEY}")),
+        Provider::Gemini => ("x-goog-api-key", KEY.to_string()),
+    }
+}
+
+async fn serve(mut stream: TcpStream, p: Provider, list: &Step, script: &[Step], log: &Mutex<Vec<Seen>>, count: &std::sync::atomic::AtomicUsize) {
+    let Some((target, headers, body)) = read_request(&mut stream).await else { return };
+    let (name, want) = auth_header(p);
+    let authed = headers.iter().any(|(k, v)| *k == name && *v == want);
     log.lock().unwrap().push(Seen { target: target.clone(), body });
-    let step = if target.starts_with("/v1/models") {
+    let step = if is_listing(&target) {
         list
     } else {
         &script[count.fetch_add(1, std::sync::atomic::Ordering::SeqCst).min(script.len() - 1)]
@@ -112,8 +128,8 @@ async fn serve(mut stream: TcpStream, list: &Step, script: &[Step], log: &Mutex<
     let _ = stream.write_all(reply.as_bytes()).await;
 }
 
-/// The request line's target, whether `x-api-key` was the test key, and the body.
-async fn read_request(stream: &mut TcpStream) -> Option<(String, bool, String)> {
+/// The request line's target, the headers (names lowercased) and the body.
+async fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<(String, String)>, String)> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -139,19 +155,34 @@ async fn read_request(stream: &mut TcpStream) -> Option<(String, bool, String)> 
         }
         body.extend_from_slice(&chunk[..n]);
     }
-    let authed = headers.iter().any(|(k, v)| k == "x-api-key" && v == KEY);
-    Some((target, authed, String::from_utf8_lossy(&body).into_owned()))
+    Some((target, headers, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// A reply that calls tools, in `p`'s shape.
+fn calls_for(p: Provider, calls: &[(&str, &str, Value)], tokens: u64) -> Step {
+    Step::Json(
+        200,
+        match p {
+            Provider::Anthropic => json!({
+                "id": "msg_fake", "type": "message", "role": "assistant",
+                "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
+                "stop_reason": "tool_use", "usage": {"input_tokens": tokens, "output_tokens": 0}
+            }),
+            Provider::OpenAi => json!({
+                "id": "resp_fake", "status": "completed",
+                "output": calls.iter().map(|(id, name, args)| json!({"id": format!("fc_{id}"), "call_id": id, "type": "function_call", "name": name, "arguments": args.to_string(), "status": "completed"})).collect::<Vec<_>>(),
+                "usage": {"input_tokens": tokens, "output_tokens": 0, "total_tokens": tokens}
+            }),
+            Provider::Gemini => json!({
+                "candidates": [{"content": {"role": "model", "parts": calls.iter().map(|(id, name, args)| json!({"functionCall": {"id": id, "name": name, "args": args}})).collect::<Vec<_>>()}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": tokens, "candidatesTokenCount": 0, "totalTokenCount": tokens}
+            }),
+        },
+    )
 }
 
 fn calls(calls: &[(&str, &str, Value)], tokens: u64) -> Step {
-    Step::Json(
-        200,
-        json!({
-            "id": "msg_fake", "type": "message", "role": "assistant",
-            "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
-            "stop_reason": "tool_use", "usage": {"input_tokens": tokens, "output_tokens": 0}
-        }),
-    )
+    calls_for(Provider::Anthropic, calls, tokens)
 }
 
 fn list_engines(tokens: u64) -> Step {
@@ -168,6 +199,14 @@ fn good_answer() -> Value {
 
 fn models_list() -> Step {
     Step::Json(200, json!({"data": [{"id": MODEL, "created_at": "2026-01-01T00:00:00Z", "type": "model", "display_name": "Haiku"}], "has_more": false}))
+}
+
+fn models_for(p: Provider) -> Step {
+    match p {
+        Provider::Anthropic => models_list(),
+        Provider::OpenAi => Step::Json(200, json!({"object": "list", "data": [{"id": "gpt-5-mini", "object": "model", "created": 1_760_000_000}]})),
+        Provider::Gemini => Step::Json(200, json!({"models": [{"name": "models/gemini-test-flash", "supportedGenerationMethods": ["generateContent"]}]})),
+    }
 }
 
 // ---- the bench ----------------------------------------------------------------------------
@@ -221,8 +260,10 @@ done"#;
 struct Opts<'a> {
     /// `ANTHROPIC_API_KEY` in the fake login shell.
     shell_key: Option<&'a str>,
-    /// The key saved in the (in-memory) Keychain.
+    /// The key saved in the (in-memory) Keychain, under `provider`.
     saved_key: Option<&'a str>,
+    /// The only provider with a key, so the run goes to it; its mock speaks that provider's shape.
+    provider: Provider,
     script: Vec<Step>,
     models: Step,
     on_start: &'a str,
@@ -234,6 +275,7 @@ impl Default for Opts<'_> {
         Opts {
             shell_key: None,
             saved_key: Some(KEY),
+            provider: Provider::Anthropic,
             script: vec![list_engines(100), submit(good_answer(), 50)],
             models: models_list(),
             on_start: "",
@@ -261,9 +303,9 @@ async fn bench(o: Opts<'_>) -> Bench {
     script(&shell, &format!("echo ran >> '{log}/shell'\nprintf '%s\\n' \"$4\" >> '{log}/script'\n{export}eval \"$4\" | tee -a '{log}/shout'", log = log.display()));
     let keys = Arc::new(MemoryStore::default());
     if let Some(k) = o.saved_key {
-        keys.set(Provider::Anthropic, k).unwrap();
+        keys.set(o.provider, k).unwrap();
     }
-    let mock = Mock::start(o.models, o.script).await;
+    let mock = Mock::start(o.provider, o.models, o.script).await;
     let cfg = RunConfig {
         places,
         app_exe: server,
@@ -480,34 +522,70 @@ async fn a_child_that_will_not_start_ends_the_run_with_its_own_code() {
 const THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000bb";
 const OTHER_THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000cc";
 
+fn two_runs_for(p: Provider) -> Opts<'static> {
+    let (list, submit) = (|| calls_for(p, &[("call_list", "list_engines", json!({}))], 100), |a| calls_for(p, &[("call_submit", "submit_answer", a)], 50));
+    Opts {
+        provider: p,
+        models: models_for(p),
+        script: vec![list(), submit(good_answer()), list(), submit(json!({"blocks": [{"kind": "text", "text": "Second answer."}]}))],
+        ..Opts::default()
+    }
+}
+
 fn two_runs() -> Opts<'static> {
-    Opts { script: vec![list_engines(100), submit(good_answer(), 50), list_engines(100), submit(json!({"blocks": [{"kind": "text", "text": "Second answer."}]}), 50)], ..Opts::default() }
+    two_runs_for(Provider::Anthropic)
+}
+
+/// A request body's conversation, from the field `p` keeps it in.
+fn history_of(p: Provider, body: &Value) -> Vec<Value> {
+    let field = match p {
+        Provider::Anthropic => "messages",
+        Provider::OpenAi => "input",
+        Provider::Gemini => "contents",
+    };
+    body[field].as_array().unwrap_or_else(|| panic!("no {field} in {body}")).clone()
+}
+
+/// One history entry's role and text, in `p`'s shape; `None` when the entry is not plain text.
+fn role_and_text(p: Provider, entry: &Value) -> (String, Option<String>) {
+    let text = match p {
+        Provider::Gemini => entry["parts"].as_array().filter(|parts| parts.len() == 1).and_then(|parts| parts[0]["text"].as_str()),
+        _ => entry["content"].as_str(),
+    };
+    (entry["role"].as_str().unwrap_or_default().to_string(), text.map(str::to_string))
 }
 
 #[tokio::test]
 async fn a_second_question_in_a_thread_carries_the_first_turn_and_no_tool_result() {
-    let b = bench(two_runs()).await;
-    let runs = Runs::default();
-    let (first, record, _) = go_in(&b, &runs, "Which engines are on this Mac?", Some(THREAD)).await.unwrap();
-    assert_eq!(record.thread_id.as_deref(), Some(THREAD));
-    // The first run has nothing to replay: the question alone, with its subject line.
-    assert_eq!(b.mock.generation_body(0)["messages"].as_array().unwrap().len(), 1);
+    for p in [Provider::Anthropic, Provider::OpenAi, Provider::Gemini] {
+        let b = bench(two_runs_for(p)).await;
+        let runs = Runs::default();
+        let (first, record, _) = go_in(&b, &runs, "Which engines are on this Mac?", Some(THREAD)).await.unwrap();
+        assert_eq!(record.thread_id.as_deref(), Some(THREAD), "{p:?}");
+        assert_eq!(record.outcome, Some(Outcome::Answered), "{p:?}");
+        // The first run has nothing to replay: the question alone, with its subject line.
+        assert_eq!(history_of(p, &b.mock.generation_body(0)).len(), 1, "{p:?}");
 
-    let (second, _, _) = go_in(&b, &runs, "And Claude?", Some(THREAD)).await.unwrap();
-    assert_ne!(first, second);
-    // The second run's own first request (the third the mock saw): earlier question, earlier answer text, then the new question.
-    let m = b.mock.generation_body(2)["messages"].clone();
-    let m = m.as_array().unwrap();
-    assert_eq!(m.len(), 3, "{m:?}");
-    assert_eq!(m[0], json!({"role": "user", "content": "Which engines are on this Mac?"}));
-    assert_eq!(m[1], json!({"role": "assistant", "content": "Codex is set up on this Mac."}));
-    assert_eq!(m[2]["role"], "user");
-    let last = m[2]["content"].as_str().unwrap();
-    assert!(last.starts_with("This question is about the whole machine.") && last.ends_with("And Claude?"), "{last}");
-    // Only the subject line of the new question: the replayed one has none, and no earlier tool call or result came along.
-    assert_eq!(m.iter().filter(|x| x["content"].as_str().is_some_and(|c| c.contains("This question is about"))).count(), 1);
-    let sent = b.mock.generation_body(2).to_string();
-    assert!(!sent.contains("tool_use") && !sent.contains("tool_result") && !sent.contains("list_engines\",\"id"), "{sent}");
+        let (second, _, _) = go_in(&b, &runs, "And Claude?", Some(THREAD)).await.unwrap();
+        assert_ne!(first, second);
+        // The second run's own first request (the third the mock saw): earlier question, earlier answer text, then the new question.
+        let h = history_of(p, &b.mock.generation_body(2));
+        assert_eq!(h.len(), 3, "{p:?}: {h:?}");
+        let model = if p == Provider::Gemini { "model" } else { "assistant" };
+        let texts: Vec<_> = h.iter().map(|e| role_and_text(p, e)).collect();
+        assert_eq!(texts[0], ("user".to_string(), Some("Which engines are on this Mac?".to_string())), "{p:?}");
+        assert_eq!(texts[1], (model.to_string(), Some("Codex is set up on this Mac.".to_string())), "{p:?}");
+        let (role, last) = &texts[2];
+        let last = last.as_deref().unwrap_or_default();
+        assert_eq!(role, "user");
+        assert!(last.starts_with("This question is about the whole machine.") && last.ends_with("And Claude?"), "{p:?}: {last}");
+        // Only the subject line of the new question: the replayed one has none, and no earlier tool call or result came along.
+        assert_eq!(texts.iter().filter(|(_, t)| t.as_deref().is_some_and(|c| c.contains("This question is about"))).count(), 1, "{p:?}");
+        let sent = serde_json::to_string(&h).unwrap();
+        for marker in ["tool_use", "tool_result", "function_call", "functionCall", "functionResponse", "list_engines"] {
+            assert!(!sent.contains(marker), "{p:?}: {marker} in {sent}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -523,7 +601,8 @@ async fn another_threads_turn_is_not_replayed() {
 async fn a_thread_id_that_is_not_a_uuid_is_bad_thread_and_starts_nothing() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    for bad in ["", "x", "../..", "7a1b2c3d-0000-4000-8000-0000000000bb/.."] {
+    // Every other spelling of a valid uuid parses too, and would store a second id for the same thread.
+    for bad in ["", "x", "../..", "7a1b2c3d-0000-4000-8000-0000000000bb/..", "7A1B2C3D-0000-4000-8000-0000000000BB", "7a1b2c3d0000400080000000000000bb", "{7a1b2c3d-0000-4000-8000-0000000000bb}", "urn:uuid:7a1b2c3d-0000-4000-8000-0000000000bb"] {
         assert_eq!(go_in(&b, &runs, "q", Some(bad)).await.err().as_deref(), Some("bad_thread"), "{bad:?}");
     }
     assert_eq!(b.mock.count(), 0);
@@ -567,6 +646,7 @@ async fn the_record_holds_a_hash_and_a_title_not_the_question() {
     assert!(!text.contains(KEY), "the key is in the record: {text}");
     let on_disk: RunRecord = serde_json::from_str(&text).unwrap();
     assert_eq!(on_disk.run_id, id);
+    assert_eq!(on_disk.title.as_deref(), Some("w".repeat(60).as_str()), "the title on disk");
     assert_eq!((on_disk.engine_id.as_str(), on_disk.engine_version.as_deref()), ("anthropic", Some(MODEL)));
     assert_eq!(on_disk.key_source, KeySource::Keychain);
     assert!(on_disk.ended_ms.is_some() && on_disk.started_ms <= on_disk.ended_ms.unwrap());

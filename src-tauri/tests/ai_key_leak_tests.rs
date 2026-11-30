@@ -30,10 +30,11 @@ use tokio::net::{TcpListener, TcpStream};
 
 // ---- the source scan ----------------------------------------------------
 
-/// Words that name a secret, matched as whole words or snake_case parts (a
-/// plural counts: `tokens`). Applies to every type under `src/agent/`.
 /// The thread every leak scenario's run belongs to, so `record.json` carries a thread id and a title.
 const THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000aa";
+
+/// Words that name a secret, matched as whole words or snake_case parts (a
+/// plural counts: `tokens`). Applies to every type under `src/agent/`.
 const STRICT_WORDS: [&str; 6] = ["key", "secret", "password", "token", "credential", "api_key"];
 /// Substrings that name a secret anywhere in `src/`. Weaker on purpose: `key`
 /// alone is an ordinary word elsewhere (`engine_key`, `asset_key`).
