@@ -2721,7 +2721,9 @@ hover and disabled while its request runs, shown only when the notice is
 wording of App's editor-notice dismiss). `miniBtnClass` is not used: it is a
 white button and would sit inside the black pill. The notice does not time
 out, because it carries Undo; a new switch replaces it. The default export is
-a `fixed` band at the foot (`bottom-[22px]`, `z-[110]` as App's editor notice)
+a `fixed` band at the foot (`bottom-[22px]`, `z-[110]` as App's editor notice; with `aboveAsk`, passed
+by App wherever the Ask bar is drawn, `bottom-[calc(var(--ask-clearance)+0.5rem)]` so it rises above the idle pill — the
+0.5rem is the transparent bottom border under `<main>`, which `--ask-clearance` is measured from)
 carrying `role="status"` and `pointer-events-none`, always in the document and
 empty when there is nothing to say, so a screen reader hears each new line;
 only the pills take clicks (`pointer-events-auto`). The band is a centred
@@ -2821,13 +2823,14 @@ in order: the no-key line, the length warning, the setup lines (pending, failed,
 unreadable), a refused pick or chat, a refused start, "Working", the outcome line and the
 provider's own words (untrusted, a clamped text node with the whole of it in the title). **Open
 Settings**, **Check again** and **Try again** are `miniBtnClass` buttons after that region, drawn
-only while the card is open. The field is a `textarea` that grows to `max-h-40`: Enter sends,
+only while the card is open. The region and those buttons start 25px in (`FIELD_INSET`: the form's `px-3`, the group's
+1px border and the field's `p-3`), level with the field's text. The field is a `textarea` that grows to `max-h-36` (six lines at the 20px leading, then it scrolls): Enter sends,
 Shift+Enter is a newline, and an IME's confirming Enter sends nothing. With no key it is `readOnly`
 and `aria-disabled`, not `disabled`, because WKWebView sends no click to a disabled field and the
 person could never open the card; the click and the Enter that follow open the card and send
 nothing. Open, the field is `ui/prompt-input.tsx`'s `PromptInput`: one bordered group inset in the
-card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, growing to
-`max-h-40`) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
+card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, `flex-none` so it sizes from the height the layout effect writes,
+growing to `max-h-36`; the pill's field is `flex-1` in its row) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
 (the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
 live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
 the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
@@ -2851,8 +2854,10 @@ centred column, `max-w-[44rem]` (`COLUMN_CLASS`, `mx-auto w-full`; at 1024px it 
 its gutters), holds the list's content, the status region, the action buttons, the approval band
 and the composer (`pb-4`); the list is the scroll node and fills the rest, so its scrollbar sits
 at the window edge and the scroll-to-bottom pill centres on the column's foot. The question is the
-muted right-aligned bubble and the answer plain text, as in the card. No suggestion chips, even
-for an empty thread: they belong to the focused card. **Collapse** and Esc step back to the card
+muted right-aligned bubble and the answer plain text, as in the card. Once a thread has a turn
+there are no suggestion chips. An empty thread, which was a blank column with only the field, draws the
+card's chips row (the same chips and "All suggestions", one row, in `COLUMN_CLASS`) above the field,
+without a second History button (the header has it), and none with no key. **Collapse** and Esc step back to the card
 with the thread intact (a second Esc collapses the card), and a press outside does not dismiss
 it, because the window's drag region is outside the surface. Collapsing the card by any route
 (⌘J from the field, a change of screen, a second Esc) also clears the size, so the next open is the
@@ -2916,7 +2921,9 @@ system page keeps its specimen. `Conversation` is the scroll node itself (no
 separate scroller) and has two modes. By default it follows its foot with one layout effect while
 the reader is within 8px of it, letting go when they scroll up (only the Design system specimen draws
 this). With `follow={false}`, the Ask bar's mode, it pins the message named by `anchorKey`, keeps a
-spacer under it and draws the scroll-to-bottom pill. It jumps and never animates, and a child that
+spacer under it and draws the scroll-to-bottom pill. The spacer is sized by subtracting its own height from `scrollHeight`, not by
+zeroing it first (the zeroing made the browser clamp `scrollTop`, so a status line that shortened the list slid the pinned question
+down). It jumps and never animates, and a child that
 grows with no host render (an image loading) is not followed. `Message`'s `from` sets the plate and the side; it parses
 nothing, and `MessageContent` renders whatever `ReactNode` it is given, so the host passes
 text. `Streamdown`, branches, actions and the rest of the package are not

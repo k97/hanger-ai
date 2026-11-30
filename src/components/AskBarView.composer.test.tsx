@@ -129,6 +129,57 @@ describe("AskBarView, the composer's two rows", () => {
   });
 });
 
+// D8: the layout effect writes the field's height from its scrollHeight; a flex item with a 0% basis in the open card's
+// auto-height column ignores that height, so the field stayed one line tall and clipped. happy-dom lays nothing out:
+// this pins the class contract only (the open field sizes from its own height and caps at six lines, the pill's field
+// still takes the row). That the box really grows is for a screenshot of the real app.
+describe("AskBarView, the field's growth", () => {
+  const classes = () => field().className.split(" ");
+
+  it("sizes the open field from its own height, not a flex basis, and caps it at six lines", () => {
+    draw();
+    expect(classes()).toContain("flex-none");
+    expect(classes()).not.toContain("flex-1");
+    // 12px padding either side and 20px leading: six lines is 144px.
+    expect(classes()).toContain("max-h-36");
+  });
+
+  it("sizes the full-screen field the same way", () => {
+    draw({ turns: [answered], expanded: true });
+    expect(classes()).toContain("flex-none");
+    expect(classes()).not.toContain("flex-1");
+  });
+
+  it("keeps the pill's field filling its row", () => {
+    draw({ open: false });
+    expect(classes()).toContain("flex-1");
+    expect(classes()).not.toContain("flex-none");
+  });
+});
+
+// D6: the no-key line and Open Settings began 9px left of the field's text. The text sits at the form's px-3, the group's
+// 1px border and the field's p-3: 25px in. A class contract (happy-dom lays nothing out); the alignment itself needs a frame.
+describe("AskBarView, the status lines' left edge", () => {
+  const INSET = "px-[25px]";
+
+  it("starts the no-key line and Open Settings at the field's text, in the card", () => {
+    draw({ setup: NONE_SETUP });
+    expect((field().closest("form") as HTMLElement).className).toContain("px-3");
+    expect(field().className.split(" ")).toContain("p-3");
+    expect(screen.getByRole("status").className.split(" ")).toContain(INSET);
+    const actions = screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement;
+    expect(actions.className.split(" ")).toContain(INSET);
+    expect(screen.getByRole("status").className).not.toContain("px-4");
+    expect(actions.className).not.toContain("px-4");
+  });
+
+  it("does the same in full screen", () => {
+    draw({ setup: NONE_SETUP, turns: [answered], expanded: true });
+    expect(screen.getByRole("status").className.split(" ")).toContain(INSET);
+    expect((screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement).className.split(" ")).toContain(INSET);
+  });
+});
+
 describe("AskBarView, the bar's lift", () => {
   it("sits 40px up, clear of the pane's 30px foot line, and no longer at 16px", () => {
     draw();
@@ -183,10 +234,34 @@ describe("AskBarView, full screen", () => {
     expect(lastControl(toolbar()).getAttribute("aria-label")).toBe("Send");
   });
 
-  it("shows no suggestion chips, even for an empty thread, and keeps the way back out", () => {
-    full({ turns: [] });
+  it("shows no suggestion chips once there is a thread, and keeps the way back out", () => {
+    full();
     expect(screen.queryByText("What's broken?")).toBeNull();
     expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+  });
+
+  // The empty chat used to be a blank column with the field in it. Where the row sits on screen is a screenshot's question.
+  describe("with nothing asked yet", () => {
+    it("shows the chips row above the field, in the reading column, and keeps the way back out", () => {
+      full({ turns: [] });
+      const chips = screen.getByTestId("ask-chips");
+      expect(within(chips).getByText("What's broken?")).toBeTruthy();
+      expect(chips.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(chips.closest(".max-w-\\[44rem\\]")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+    });
+
+    it("sends a chip's text as asked, and does not repeat History beside the header's", () => {
+      const { p } = full({ turns: [], threads: [{ threadId: "t1", title: "Earlier", startedMs: 0 }] });
+      fireEvent.click(within(screen.getByTestId("ask-chips")).getByText("What's broken?"));
+      expect(p.onSend).toHaveBeenCalledWith("What's broken?");
+      expect(screen.getAllByRole("button", { name: "Recent chats" })).toHaveLength(1);
+    });
+
+    it("draws no chips when there is no key to run them", () => {
+      full({ turns: [], setup: NONE_SETUP });
+      expect(screen.queryByTestId("ask-chips")).toBeNull();
+    });
   });
 
   it("is not full when closed or not expanded", () => {

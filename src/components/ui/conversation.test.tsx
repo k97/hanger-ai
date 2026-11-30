@@ -84,6 +84,48 @@ describe("Conversation, pinned to the new question", () => {
   });
 });
 
+// D9: a status line appearing under the list shrinks it. The spacer was zeroed before it was measured, and the browser
+// clamps scrollTop the moment layout reads scrollHeight, so the pinned question slid down to the foot and stayed there.
+// happy-dom has no layout; this stands in a small one (the spacer adds to scrollHeight, and scrollTop is clamped to it
+// when written and when scrollHeight is read) to pin the order of the reads. That the question really stays at the top
+// of a live list is for a screenshot of the real app.
+describe("Conversation, a list that shrinks under a pinned question", () => {
+  it("keeps the question where it was pinned when the view gets shorter", () => {
+    const { rerender } = render(view(undefined));
+    const log = screen.getByRole("log");
+    const spacer = log.querySelector("[data-conversation-spacer]") as HTMLElement;
+    const px = (el: HTMLElement) => parseFloat(el.style.height) || 0;
+    const CONTENT = 450;
+    let client = 300;
+    let top = 0;
+    const clamp = () => Math.min(top, Math.max(0, CONTENT + px(spacer) - client));
+    Object.defineProperty(spacer, "offsetHeight", { configurable: true, get: () => px(spacer) });
+    Object.defineProperty(log, "clientHeight", { configurable: true, get: () => client });
+    Object.defineProperty(log, "scrollHeight", {
+      configurable: true,
+      get: () => {
+        top = clamp();
+        return CONTENT + px(spacer);
+      },
+    });
+    Object.defineProperty(log, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+        top = clamp();
+      },
+    });
+    place(log, log.querySelector('[data-anchor-key="b"]')!, 300);
+    rerender(view("b"));
+    expect(log.scrollTop).toBe(292);
+    client = 250; // a status block appears under the list
+    rerender(view("b", 2));
+    expect(log.scrollTop).toBe(292);
+    expect(spacer.style.height).toBe("92px");
+  });
+});
+
 describe("Conversation, the scroll-to-bottom pill", () => {
   const pill = () => screen.queryByRole("button", { name: "Scroll to bottom" });
 

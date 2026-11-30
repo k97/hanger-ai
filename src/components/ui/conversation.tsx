@@ -37,7 +37,10 @@
  *   tail unseen in the frame run.
  * - A spacer at the foot (`data-conversation-spacer`) is sized on every
  *   render to leave exactly the room the pin needs under a short answer, and
- *   shrinks to nothing once the answer is long enough.
+ *   shrinks to nothing once the answer is long enough. It is measured by
+ *   subtracting its own height from scrollHeight, never by zeroing it first:
+ *   the zeroing made the browser clamp scrollTop, so a status line that
+ *   shortened the list slid the pinned question to the foot.
  * - A scroll-to-bottom pill (ConversationScrollButton, upstream's idea in
  *   Hanger's tokens and icons) shows while more than 20px sit below the
  *   view. It is sticky inside the scroll node, so there is one element and
@@ -86,8 +89,9 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, sc
     const target = anchorKey === undefined ? null : el.querySelector(`[data-anchor-key="${CSS.escape(anchorKey)}"]`);
     if (target && spacer.current) {
       const at = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - ANCHOR_GAP;
-      spacer.current.style.height = "0px";
-      spacer.current.style.height = `${Math.max(0, el.clientHeight - (el.scrollHeight - at))}px`;
+      // The spacer is subtracted, not zeroed: shrinking it first makes the browser clamp scrollTop at the next read.
+      const content = el.scrollHeight - spacer.current.offsetHeight;
+      spacer.current.style.height = `${Math.max(0, el.clientHeight - (content - at))}px`;
       if (anchored.current !== anchorKey) el.scrollTop = at;
     }
     anchored.current = anchorKey;

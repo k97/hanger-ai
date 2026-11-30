@@ -38,6 +38,10 @@ const LIST_CLASS = "h-80";
 /** Full screen's reading column and its composer: one cap, centred. At 1024px the column is the width minus its gutters. */
 const COLUMN_CLASS = "mx-auto w-full max-w-[44rem]";
 
+/** Where the field's text begins: the form's `px-3`, the group's 1px border and the field's `p-3`. The status lines and
+ *  the action buttons start here, so the no-key line reads as the field's own first line. */
+const FIELD_INSET = "px-[25px]";
+
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 const iconBtnClass =
   "size-7 shrink-0 inline-flex items-center justify-center rounded-control text-ink-3 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-3";
@@ -301,7 +305,8 @@ export function AskBarView(props: AskBarViewProps) {
   const empty = turns.length === 0;
   const chipsRow = (
     <div data-testid="ask-chips" className="flex items-start gap-1.5 px-3 pb-1 pt-3">
-      {props.threads.length > 0 && <HistoryMenu threads={props.threads} now={now} disabled={false} onOpenThread={props.onOpenThread} iconOnly />}
+      {/* Full screen's header already carries History. */}
+      {props.threads.length > 0 && !full && <HistoryMenu threads={props.threads} now={now} disabled={false} onOpenThread={props.onOpenThread} iconOnly />}
       {/* One row and no measuring: the list wraps inside a one-chip height, so what does not fit is clipped, and "All suggestions" lists every question. */}
       <div className="flex h-7 min-w-0 flex-1 flex-wrap justify-between gap-x-1.5 overflow-hidden">
         {props.suggestions.map((s) => (
@@ -384,6 +389,8 @@ export function AskBarView(props: AskBarViewProps) {
               })}
             </ConversationContent>
           </Conversation>
+          {/* Nothing asked yet: the chips sit above the field so the column is not blank. */}
+          {empty && !noKey && <div className={COLUMN_CLASS}>{chipsRow}</div>}
         </>
       )}
       {waiting.length > 0 && (
@@ -394,7 +401,7 @@ export function AskBarView(props: AskBarViewProps) {
     </div>
   );
   const actions = open && (noKey || setupFailed || retry) && (
-    <div className={cn("flex gap-1.5 px-4 pb-1.5", full && COLUMN_CLASS)}>
+    <div className={cn("flex gap-1.5 pb-1.5", FIELD_INSET, full && COLUMN_CLASS)}>
       {noKey && (
         <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
           {copy.OPEN_SETTINGS_LABEL}
@@ -437,7 +444,7 @@ export function AskBarView(props: AskBarViewProps) {
         onClick={() => !open && props.onOpen()}
       >
         {card}
-        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && "px-4 pb-1 pt-2", full && COLUMN_CLASS)}>
+        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && `${FIELD_INSET} pb-1 pt-2`, full && COLUMN_CLASS)}>
           {shown}
         </div>
         {actions}
@@ -454,7 +461,9 @@ export function AskBarView(props: AskBarViewProps) {
               aria-label={copy.ASK_PLACEHOLDER}
               aria-keyshortcuts="Meta+J"
               rows={1}
-              className={cn("min-w-0 max-h-40 flex-1 bg-transparent leading-body aria-disabled:cursor-default", open ? "p-3" : "px-0 py-1.5")}
+              // Open, the group is an auto-height column, where a flex basis of 0 ignores the height the layout effect sets: the field
+              // sizes from that height (`flex-none`) and scrolls past six lines. The pill is a row and fills it.
+              className={cn("min-w-0 max-h-36 bg-transparent leading-body aria-disabled:cursor-default", open ? "flex-none p-3" : "flex-1 px-0 py-1.5")}
               placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
               value={question}
               // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
