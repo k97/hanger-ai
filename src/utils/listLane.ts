@@ -22,3 +22,11 @@ export const laneClass = (wide: boolean) => `mx-auto w-full max-w-[736px] ${wide
 export function laneIsWide(paneWidth: number, laneArea: number): boolean {
   return paneWidth === 0 || laneArea >= LANE_MIN_WIDTH;
 }
+
+/** A box inside the lane that must stay in the scroll column's visible width
+ *  (`--main-visible`, published by App) when an open inspector covers the
+ *  rest: the visible width less the lane's left offset (18px inset plus 48 or
+ *  12px of lane padding) and the same inset again on the right. Literals,
+ *  because Tailwind reads classes as text. */
+export const visibleBoxClass = (wide: boolean) =>
+  wide ? "max-w-[calc(var(--main-visible,100%)-84px)]" : "max-w-[calc(var(--main-visible,100%)-48px)]";

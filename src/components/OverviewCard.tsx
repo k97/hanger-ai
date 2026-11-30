@@ -433,7 +433,7 @@ function EngineSection({
           <span className="text-lg-app font-medium text-ink-3">{NOT_MEASURED_FIGURE}</span>
         ) : (
           <span className="flex items-center gap-2" title={headlineNote(ctx) ?? undefined}>
-            <span className="text-lg-app font-medium tabular text-ink-1">{headline.figure}</span>
+            <span className="text-lg-app font-medium tabular text-ink-1 whitespace-nowrap shrink-0">{headline.figure}</span>
             <span className="text-small text-ink-2">{ENGINES_CAPTION}</span>
           </span>
         )}

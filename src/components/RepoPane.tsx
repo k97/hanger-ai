@@ -19,7 +19,7 @@ import ListRow, { type ListRowKind } from "./ListRow";
 import GroupHead from "./GroupHead";
 import GroupTicks, { type TickGroup } from "./GroupTicks";
 import { repoRowDetail, repoRowFigure, type AssetItem } from "../utils/listRowCopy";
-import { LIST_INSET, laneClass, laneIsWide } from "../utils/listLane";
+import { LIST_INSET, laneClass, laneIsWide, visibleBoxClass } from "../utils/listLane";
 import { usePaneWidth } from "../hooks/usePaneWidth";
 import { Inventory, CategoryCounts } from "../App";
 import { filterRepoAssets } from "../utils/filterPredicate";
@@ -733,7 +733,7 @@ export default function RepoPane({
     const t = switchableTarget(item);
     if (!t || removing !== busyKeyOf(t.ctx.engine_id, t.item.key)) return null;
     return (
-      <div className="flex flex-col gap-1.5 px-3 py-1.5" data-testid="remove-confirm">
+      <div className={`flex flex-col gap-1.5 px-3 py-1.5 ${visibleBoxClass(laneWide)}`} data-testid="remove-confirm">
         <span className={captionClass}>{removeConfirmLine({ server: t.item.name, engine: t.ctx.engine_name }, true)}</span>
         <div className="flex gap-2">
           <button
