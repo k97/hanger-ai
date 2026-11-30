@@ -136,3 +136,63 @@ describe("AskBarView, the bar's lift", () => {
     expect(wrap).not.toContain("bottom-4");
   });
 });
+
+// Full screen is the expanded state: it fills the content column, one centred reading column, the same composer.
+// Column width, centring, the scroll pill's place and the composer sitting at the foot are layout and are NOT proven
+// here (happy-dom lays nothing out); they need a screenshot of the real app.
+describe("AskBarView, full screen", () => {
+  const SUGGESTIONS = [{ id: "broken", text: "What's broken?" }];
+  const full = (over: Partial<AskBarViewProps> = {}) => draw({ turns: [answered], expanded: true, suggestions: SUGGESTIONS, ...over });
+
+  it("fills the content column instead of floating 40px up", () => {
+    full();
+    const wrap = screen.getByTestId("ask-bar").className.split(" ");
+    for (const c of ["absolute", "inset-0", "z-20", "pointer-events-auto"]) expect(wrap).toContain(c);
+    expect(wrap).not.toContain("bottom-10");
+    const surface = screen.getByTestId("ask-surface").className;
+    expect(surface).not.toContain("shadow-overlay");
+    expect(surface).not.toContain("rounded-plane");
+  });
+
+  it("is a slim top row: History at the left, then New chat and Collapse, and no subject line", () => {
+    const { p } = full({ threads: [{ threadId: "t1", title: "Earlier", startedMs: 0 }] });
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names.indexOf("Recent chats")).toBeLessThan(names.indexOf("New chat"));
+    expect(names.indexOf("New chat")).toBeLessThan(names.indexOf("Collapse"));
+    expect(screen.queryByText("About my machine")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    expect(p.onToggleExpand).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps the reading column and the composer at the same width, centred", () => {
+    full();
+    const log = screen.getByRole("log");
+    expect(log.className).toContain("flex-1");
+    expect(log.className).not.toContain("h-80");
+    const column = screen.getByTestId("ask-answer").closest(".max-w-\\[44rem\\]") as HTMLElement;
+    expect(column.className).toContain("mx-auto");
+    const form = field().closest("form") as HTMLElement;
+    expect(form.className).toContain("max-w-[44rem]");
+    expect(form.className).toContain("mx-auto");
+  });
+
+  it("keeps the same two-row composer, Send last", () => {
+    full();
+    expect(toolbar()).not.toBeNull();
+    expect(lastControl(toolbar()).getAttribute("aria-label")).toBe("Send");
+  });
+
+  it("shows no suggestion chips, even for an empty thread, and keeps the way back out", () => {
+    full({ turns: [] });
+    expect(screen.queryByText("What's broken?")).toBeNull();
+    expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+  });
+
+  it("is not full when closed or not expanded", () => {
+    draw({ turns: [answered], expanded: false });
+    expect(screen.getByTestId("ask-bar").className).toContain("bottom-10");
+    cleanup();
+    draw({ open: false, expanded: true, turns: [answered] });
+    expect(screen.getByTestId("ask-bar").className).toContain("bottom-10");
+  });
+});

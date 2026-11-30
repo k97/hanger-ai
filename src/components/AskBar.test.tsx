@@ -446,6 +446,50 @@ describe("AskBar, a new chat and the history", () => {
   });
 });
 
+describe("AskBar, full screen", () => {
+  const expand = async () => {
+    await mount();
+    await start();
+    answered();
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+  };
+
+  it("Esc leaves full screen for the card with the thread intact, and a second Esc collapses", async () => {
+    await expand();
+    expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+    key({ key: "Escape" });
+    expect(card()).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Expand" })).toBeTruthy();
+    expect(screen.getByText("Three engines read it.")).toBeTruthy();
+    key({ key: "Escape" });
+    expect(card()).toBeNull();
+  });
+
+  it("does not collapse on a press outside the surface while full, and tells the shell when it is full", async () => {
+    const onFullChange = vi.fn();
+    await mount({ onFullChange });
+    await start();
+    answered();
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(onFullChange).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerDown(document.body);
+    expect(card()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    expect(onFullChange).toHaveBeenLastCalledWith(false);
+    fireEvent.pointerDown(document.body);
+    expect(card()).toBeNull();
+  });
+
+  it("a collapse (Cmd+J from the field) resets the size, so the next open is the card", async () => {
+    await expand();
+    act(() => field().focus());
+    key({ key: "j", metaKey: true });
+    expect(card()).toBeNull();
+    key({ key: "j", metaKey: true });
+    expect(screen.getByRole("button", { name: "Expand" })).toBeTruthy();
+  });
+});
+
 describe("AskBar, hidden and navigation", () => {
   it("draws nothing and answers no key while hidden, and keeps the thread for when it returns", async () => {
     const { again } = await mount();
