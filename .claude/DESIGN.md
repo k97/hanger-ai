@@ -2848,7 +2848,18 @@ carries the corners). `App.tsx` takes the inspector's column with it: `AskBar` r
 selection and its state are as they were), the panes' wrapper is `invisible`, and `<main>` trails
 the sheet's corner. The icon rail and the window chrome stay. The same thread, the same field element
 and the same two-row composer are used: nothing is forked. The top row is History (clock and
-chevron) at the left, **New chat** and **Collapse** at the right, with no subject line. One
+chevron) at the left, **New chat** and **Collapse** at the right, with no subject line. While the left
+sidebar is open the History control is not drawn there: the sidebar's body is the chat list instead
+(`AskHistoryList` in `AskBarView.tsx`, drawn by `App.tsx` inside `SourceListShell` as `ask-history`, in
+place of Scope and Repositories or whichever list the screen has). `AskBar` hands over `AskHistory`
+(`onHistoryChange`: the same `threads`, the open thread's id, whether a run is live, and the same load
+handler the menu calls, so `ask_history_opened` and the "couldn't open that chat" line are shared) only
+while the bar is full screen and `historyInSidebar` is true; any other time it hands over `null` and the
+sidebar is its own again, selection untouched, since only the rendered list swaps. Rows are the
+repository rows' voice (`h-8`, `rounded-pill`, `bg-sidebar-sel` for the open chat, the title truncated,
+`threadTimeLabel` in `text-ink-3`) under a "Recent chats" group label; an empty list says "No chats to
+show". With the sidebar closed the clock stays in the header, so the history is never unreachable. Row
+truncation, the column's look and the swap itself are screenshot claims. One
 centred column, `max-w-[44rem]` (`COLUMN_CLASS`, `mx-auto w-full`; at 1024px it is the width less
 its gutters), holds the list's content, the status region, the action buttons, the approval band
 and the composer (`pb-4`); the list is the scroll node and fills the rest, so its scrollbar sits

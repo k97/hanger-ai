@@ -55,8 +55,10 @@ import { AI_KEYS_SECTION, DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from 
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
 import { askSubject } from "./utils/askSubject";
 import AskBar from "./components/AskBar";
+import { AskHistoryList, type AskHistory } from "./components/AskBarView";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
+import SourceListShell from "./components/SourceListShell";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
 import RepoPane from "./components/RepoPane";
 import type { DesignSectionId } from "./data/designSystemFixtures";
@@ -419,6 +421,8 @@ export default function App() {
   // The Ask bar at full screen (Expand) fills the content column and takes the inspector's too. The column is
   // hidden, not unmounted, so the selection and the inspector's own state are as they were when the bar steps back.
   const [askFull, setAskFull] = useState(false);
+  // While the bar is full screen and the sidebar is open, the chats the bar lists; the sidebar draws them in place of its own list.
+  const [askHistory, setAskHistory] = useState<AskHistory | null>(null);
   const inspectorRenders =
     inspectorOpen &&
     !SHEET_SCREENS.has(selectedSidebarItem) &&
@@ -2448,7 +2452,17 @@ export default function App() {
           onSelectSettings={() => openSheet("settings")}
         />
 
-        {noSourceList ? null : selectedSidebarItem === "design" ? (
+        {noSourceList ? null : askHistory ? (
+          <SourceListShell
+            testId="ask-history"
+            width={sidebarWidth}
+            setWidth={setSidebarWidth}
+            collapsed={sidebarCollapsed}
+            setCollapsed={setSidebarCollapsed}
+          >
+            <AskHistoryList history={askHistory} />
+          </SourceListShell>
+        ) : selectedSidebarItem === "design" ? (
           DesignSystemSidebar && (
             <Suspense fallback={null}>
               <DesignSystemSidebar
@@ -2869,6 +2883,8 @@ export default function App() {
             subject={ask.subject}
             subjectName={ask.subjectName}
             onFullChange={setAskFull}
+            historyInSidebar={!noSourceList && !sidebarCollapsed}
+            onHistoryChange={setAskHistory}
           />
         </main>
 

@@ -11,7 +11,7 @@ import { Message, MessageContent } from "./ui/message";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { captionClass, quietLineClass } from "./typeRoles";
+import { captionClass, groupLabelClass, quietLineClass } from "./typeRoles";
 import { cn } from "../lib/utils";
 import type { Turn } from "../hooks/useAgentRun";
 import type { AgentSetup, Answer, StartErrorCode, ThreadSummary } from "../types/agent";
@@ -57,6 +57,17 @@ function ProviderMark({ provider }: { provider: AiProvider }) {
   return <BrandIcon engineKey={provider === "anthropic" ? "claude_ai" : "gemini"} size={14} />;
 }
 
+/** What full screen hands the left sidebar to draw in place of its own list: the same threads and the same load
+ *  handler as the header menu, so the two cannot disagree. */
+export interface AskHistory {
+  threads: readonly ThreadSummary[];
+  /** The chat on screen, if it is one of the listed. */
+  currentId: string | null;
+  /** A run is live: the menu is disabled then, and so are the rows. */
+  disabled: boolean;
+  onOpen: (id: string) => void;
+}
+
 export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending" | "onDecide" | "isBusy" | "onOpenSettings"> {
   /** The card is showing: the field is focused, or a thread is open. Closed is the pill alone. */
   open: boolean;
@@ -79,6 +90,8 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
   allSuggestions: readonly Suggestion[];
   /** The newest threads the backend lists; the history icon shows only when there is one. */
   threads: readonly ThreadSummary[];
+  /** The sidebar is open and lists the history while this bar is full screen, so the header drops its clock. */
+  historyInSidebar?: boolean;
   /** For the history menu's relative times; the wired bar leaves it out. */
   now?: number;
   fieldRef: RefObject<HTMLTextAreaElement | null>;
@@ -149,6 +162,39 @@ function HistoryMenu({ threads, now, disabled, onOpenThread, iconOnly }: { threa
         )
       }
     </OverflowMenu>
+  );
+}
+
+/** The history as the left sidebar's body while the bar is full screen: the rows are the sidebar's own repository rows. */
+export function AskHistoryList({ history, now = Date.now() }: { history: AskHistory; now?: number }) {
+  return (
+    <>
+      <div className={`flex items-center px-2.5 pt-[11px] pb-[5px] ${groupLabelClass}`}>{copy.ASK_HISTORY_LABEL}</div>
+      {history.threads.length === 0 ? (
+        <div className="px-3 py-2 text-small leading-caption text-ink-3">{copy.ASK_NO_CHATS_LINE}</div>
+      ) : (
+        <div className="flex flex-col gap-px">
+          {history.threads.slice(0, 30).map((t) => {
+            const current = t.threadId === history.currentId;
+            return (
+              <button
+                key={t.threadId}
+                type="button"
+                disabled={history.disabled}
+                aria-current={current ? "true" : undefined}
+                onClick={() => history.onOpen(t.threadId)}
+                className={`flex h-8 w-full items-center gap-2 rounded-pill px-3 text-left transition-colors duration-nav ease-spring disabled:cursor-default ${
+                  current ? "bg-sidebar-sel text-sidebar-sel-ink" : "text-sidebar-ink hover:bg-sidebar-sel cursor-pointer"
+                }`}
+              >
+                <span className={`min-w-0 flex-1 truncate text-base-app ${current ? "font-medium" : ""}`}>{t.title}</span>
+                <span className={`text-small tabular font-flex shrink-0 ${current ? "text-sidebar-sel-ink opacity-70" : "text-ink-3"}`}>{threadTimeLabel(t.startedMs, now)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -343,7 +389,7 @@ export function AskBarView(props: AskBarViewProps) {
       ) : (
         <>
           <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", scrolled ? "border-line" : "border-transparent")}>
-            <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />
+            {!(full && props.historyInSidebar) && <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />}
             {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
             <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>
               <PencilSquareIcon size={14} aria-hidden="true" />

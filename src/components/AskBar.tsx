@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { AskBarView } from "./AskBarView";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AskBarView, type AskHistory } from "./AskBarView";
 import type { AskHost } from "./AgentReference";
 import { useAgentRun } from "../hooks/useAgentRun";
 import type { Subject, ThreadSummary } from "../types/agent";
@@ -31,6 +31,10 @@ export interface AskBarProps extends Omit<AskHost, "subjectName"> {
   subjectName: string;
   /** Told whenever the bar is full screen (open and expanded), so the shell can give it the inspector's column too. */
   onFullChange?: (full: boolean) => void;
+  /** The left sidebar is open, so while full screen it lists the history and the header's clock steps aside. */
+  historyInSidebar?: boolean;
+  /** The history for the sidebar to draw: set while full screen with `historyInSidebar`, `null` otherwise. */
+  onHistoryChange?: (history: AskHistory | null) => void;
 }
 
 // A press inside any of these is not a press outside the bar: a menu's portal, and the approval band wherever it is drawn.
@@ -38,7 +42,7 @@ const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-tes
 // An open menu or the search palette answers Esc itself; the bar must not take it first.
 const OWNS_ESC = '[role="menu"], [cmdk-root]';
 
-export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, onFullChange, ...host }: AskBarProps) {
+export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, onFullChange, historyInSidebar = false, onHistoryChange, ...host }: AskBarProps) {
   const run = useAgentRun();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -150,6 +154,22 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
     onFullChange?.(full);
   }, [full, onFullChange]);
   useEffect(() => () => onFullChange?.(false), [onFullChange]);
+  // One load handler for the header menu and the sidebar's rows; the ref keeps what the sidebar holds stable.
+  const openThread = (id: string) => {
+    setThreadFailed(false);
+    run.openThread(id).then(
+      () => openBar("pill"),
+      () => setThreadFailed(true),
+    );
+  };
+  const openThreadRef = useRef(openThread);
+  openThreadRef.current = openThread;
+  const openFromSidebar = useCallback((id: string) => openThreadRef.current(id), []);
+  const listedInSidebar = full && historyInSidebar;
+  useEffect(() => {
+    onHistoryChange?.(listedInSidebar ? { threads, currentId: run.threadId, disabled: live, onOpen: openFromSidebar } : null);
+  }, [listedInSidebar, threads, run.threadId, live, onHistoryChange, openFromSidebar]);
+  useEffect(() => () => onHistoryChange?.(null), [onHistoryChange]);
   // A click on Expand or Collapse leaves focus on that button; put the caret back in the field.
   useEffect(() => {
     if (open) focusField();
@@ -232,13 +252,8 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
         focusField();
       }}
       onToggleExpand={() => changeExpanded(!expanded)}
-      onOpenThread={(id) => {
-        setThreadFailed(false);
-        run.openThread(id).then(
-          () => openBar("pill"),
-          () => setThreadFailed(true),
-        );
-      }}
+      onOpenThread={openThread}
+      historyInSidebar={historyInSidebar}
       onPick={(provider: AiProvider) => {
         setPickFailed(false);
         run.pickProvider(provider).catch(() => setPickFailed(true));
