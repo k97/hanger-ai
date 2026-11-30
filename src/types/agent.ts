@@ -1,12 +1,14 @@
 /**
  * What Hanger's agent commands send and receive: `get_agent_setup`,
  * `set_agent_provider`, `start_agent_run` and its `Channel<AgentEvent>`,
- * `cancel_agent_run` (docs/ipc.md entries 57, 58, 65, 66). Entry 56,
- * `get_agent_readiness`, is gone.
+ * `cancel_agent_run` (docs/ipc.md entries 57, 58, 65, 66), and the thread
+ * commands `list_agent_threads` and `get_agent_thread` (entries 67, 68).
+ * Entry 56, `get_agent_readiness`, is gone.
  *
  * A hand-written mirror of `agent::run` (`Subject`), `agent::models`
  * (`AgentSetup`), `agent::event` (`AgentEvent`, `Outcome`) and `agent::answer`
- * (`Answer`, `Block`). Every Rust enum is a union on its serde tag. The
+ * (`Answer`, `Block`) and `agent::thread` (`ThreadSummary`, `ThreadTurn`).
+ * Every Rust enum is a union on its serde tag. The
  * Channel's payload and the setup reply are parsed here, at the boundary, so a
  * shape the backend never sends cannot reach a component.
  */
@@ -27,6 +29,8 @@ export type Block =
 
 export interface Answer {
   blocks: Block[];
+  /** Text was cut, or a block dropped, for lack of room. Rust sends the key only when true; absent reads as false. */
+  shortened: boolean;
 }
 
 export type Outcome =
@@ -55,8 +59,27 @@ export type AgentEvent =
   | { kind: "answered"; answer: Answer }
   | { kind: "finished"; outcome: Outcome; turns: number | null; tokens: number | null };
 
+/** One row of the history list (docs/ipc.md entry 67), mapped from snake_case. */
+export interface ThreadSummary {
+  threadId: string;
+  title: string;
+  startedMs: number;
+}
+
+/** One turn of a reopened thread (entry 68): what a finished run kept, in the shape the run's events build. */
+export interface ThreadTurn {
+  runId: string;
+  question: string;
+  toolCalls: string[];
+  answer: Answer | null;
+  outcome: Outcome;
+}
+
 /** `get_agent_setup`'s `Err` when the store holding the preferences will not open. */
 export const SETTINGS_UNREADABLE = "settings_unreadable";
+
+/** What `openThread` rejects with when `get_agent_thread` answers with a shape the backend never builds. */
+export const THREAD_UNREADABLE = "thread_unreadable";
 
 /** What `get_agent_setup` answers (docs/ipc.md entry 66): where each provider's key comes from
  *  (never the key), the model stored for it, the provider a run would use, and whether one is live. */
@@ -85,6 +108,7 @@ export const START_ERROR_CODES = [
   "store_unreadable",
   "not_saved",
   "no_executable",
+  "bad_thread",
 ] as const;
 export type StartErrorCode = (typeof START_ERROR_CODES)[number] | "unknown";
 
@@ -141,6 +165,14 @@ function parseOutcome(v: unknown): Outcome | null {
   }
 }
 
+/** `null` for an answer with one bad block, or a `shortened` that is present and not a boolean. */
+function parseAnswer(v: unknown): Answer | null {
+  if (!isRec(v) || !Array.isArray(v.blocks)) return null;
+  if (v.shortened !== undefined && typeof v.shortened !== "boolean") return null;
+  const blocks = v.blocks.map(parseBlock);
+  return blocks.every((b) => b !== null) ? { blocks, shortened: v.shortened === true } : null;
+}
+
 /** `null` for anything that is not an event the backend sends, so an unknown
  *  kind is dropped and never half-drawn. An answer with one bad block is
  *  dropped whole: Rust validated it as a unit. */
@@ -154,9 +186,8 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
     case "proposal_filed":
       return isStr(v.proposal_id) ? { kind: "proposal_filed", proposal_id: v.proposal_id } : null;
     case "answered": {
-      if (!isRec(v.answer) || !Array.isArray(v.answer.blocks)) return null;
-      const blocks = v.answer.blocks.map(parseBlock);
-      return blocks.every((b) => b !== null) ? { kind: "answered", answer: { blocks } } : null;
+      const answer = parseAnswer(v.answer);
+      return answer ? { kind: "answered", answer } : null;
     }
     case "finished": {
       const outcome = parseOutcome(v.outcome);
@@ -183,4 +214,31 @@ export function parseAgentSetup(v: unknown): AgentSetup | null {
   if (v.selected === null) return { providers, selected: null, busy: v.busy };
   const held = providers.find((p) => p.provider === v.selected);
   return held && held.state !== "none" ? { providers, selected: held.provider, busy: v.busy } : null;
+}
+
+/** `list_agent_threads`' reply: `[]` for anything but an array, and a row the backend never builds is dropped
+ *  (the list is only a way back in, so a bad row costs one entry). */
+export function parseThreadList(v: unknown): ThreadSummary[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((row) =>
+    isRec(row) && isStr(row.thread_id) && isStr(row.title) && typeof row.started_ms === "number" && Number.isFinite(row.started_ms)
+      ? [{ threadId: row.thread_id, title: row.title, startedMs: row.started_ms }]
+      : [],
+  );
+}
+
+function parseThreadTurn(v: unknown): ThreadTurn | null {
+  if (!isRec(v) || !isStr(v.run_id) || !isStr(v.question) || !Array.isArray(v.tool_calls) || !v.tool_calls.every(isStr)) return null;
+  const outcome = parseOutcome(v.outcome);
+  const answer = v.answer === null ? null : parseAnswer(v.answer);
+  if (!outcome || (v.answer !== null && !answer)) return null;
+  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome };
+}
+
+/** `get_agent_thread`'s reply, whole or `null`: a turn dropped from the middle would show a conversation that
+ *  never happened, so one bad turn spoils the thread. */
+export function parseThreadTurns(v: unknown): ThreadTurn[] | null {
+  if (!Array.isArray(v)) return null;
+  const turns = v.map(parseThreadTurn);
+  return turns.every((t) => t !== null) ? turns : null;
 }

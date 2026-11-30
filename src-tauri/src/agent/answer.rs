@@ -8,12 +8,12 @@ use crate::mcp::registry::host_by_engine_key;
 use crate::mcp_server::agent::Scope;
 use crate::mcp_server::tools::public_key;
 
-pub const TEXT_CAP: usize = 4000;
+pub const TEXT_CAP: usize = 16_000;
 const MAX_BLOCKS: usize = 50;
 
 /// What `claude --json-schema` is told to produce. Validation below does not
 /// trust the model to have honoured it.
-pub const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"blocks":{"type":"array","maxItems":50,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["text","asset","engine","proposal"]},"text":{"type":"string"},"asset_id":{"type":"string","maxLength":512},"engine_id":{"type":"string","maxLength":512},"proposal_id":{"type":"string","maxLength":512}},"required":["kind"]}}},"required":["blocks"]}"#;
+pub const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"blocks":{"type":"array","maxItems":50,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["text","asset","engine","proposal"]},"text":{"type":"string","maxLength":16000},"asset_id":{"type":"string","maxLength":512},"engine_id":{"type":"string","maxLength":512},"proposal_id":{"type":"string","maxLength":512}},"required":["kind"]}}},"required":["blocks"]}"#;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -27,6 +27,9 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     pub blocks: Vec<Block>,
+    /// Text was cut, or a text block dropped, for lack of room. The full text is not kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shortened: bool,
 }
 
 const ID_CAP: usize = 512;
@@ -72,6 +75,21 @@ fn real_engine(id: &str, scope: &Scope) -> Option<String> {
     (scope.machine || scope.engine_ids.contains(id)).then(|| id.to_string())
 }
 
+/// `text` cut to at most `room` characters at the last paragraph break, else line break, else
+/// whitespace that leaves something before it; at the cap only for one unbroken run.
+/// `None` when it already fits.
+fn cut(text: &str, room: usize) -> Option<&str> {
+    let (end, _) = text.char_indices().nth(room)?;
+    let head = &text[..end];
+    let kept = |i: &usize| !head[..*i].trim().is_empty();
+    let at = if text[end..].starts_with(char::is_whitespace) {
+        end
+    } else {
+        head.rfind("\n\n").filter(kept).or_else(|| head.rfind('\n').filter(kept)).or_else(|| head.rfind(char::is_whitespace).filter(kept)).unwrap_or(end)
+    };
+    Some(head[..at].trim_end())
+}
+
 /// `validate` for a caller with no store to ask: a machine run keeps an asset id it cannot resolve.
 pub fn validate(raw: &serde_json::Value, scope: &Scope, filed: &[String]) -> Option<Answer> {
     validate_in(raw, scope, filed, &[])
@@ -85,14 +103,26 @@ pub fn validate(raw: &serde_json::Value, scope: &Scope, filed: &[String]) -> Opt
 /// id `machine_keys` does not know. Engines go by registry id. Proposal ids go only if
 /// filed by this run.
 pub fn validate_in(raw: &serde_json::Value, scope: &Scope, filed: &[String], machine_keys: &[String]) -> Option<Answer> {
-    let Answer { blocks } = serde_json::from_value(raw.clone()).ok()?;
+    let Answer { blocks, .. } = serde_json::from_value(raw.clone()).ok()?;
     let mut room = TEXT_CAP;
+    let mut shortened = false;
     let kept: Vec<Block> = blocks
         .into_iter()
         .filter_map(|b| match b {
             Block::Text { text } => {
-                let text: String = text.chars().filter(|c| *c == '\n' || plain(*c)).take(room).collect();
-                room -= text.chars().count();
+                let text: String = text.chars().filter(|c| *c == '\n' || plain(*c)).collect();
+                let text = match cut(&text, room) {
+                    Some(head) if !text.trim().is_empty() => {
+                        shortened = true;
+                        let head = head.to_string();
+                        room = 0; // nothing later may fill the gap the cut leaves
+                        head
+                    }
+                    _ => {
+                        room = room.saturating_sub(text.chars().count());
+                        text
+                    }
+                };
                 (!text.trim().is_empty()).then_some(Block::Text { text })
             }
             Block::Asset { asset_id } if plausible(&asset_id) => {
@@ -109,5 +139,5 @@ pub fn validate_in(raw: &serde_json::Value, scope: &Scope, filed: &[String], mac
         })
         .take(MAX_BLOCKS)
         .collect();
-    (!kept.is_empty()).then_some(Answer { blocks: kept })
+    (!kept.is_empty()).then_some(Answer { blocks: kept, shortened })
 }

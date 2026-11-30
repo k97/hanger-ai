@@ -363,7 +363,7 @@ export function SearchPalettePanel({
 }
 
 /**
- * The search palette: ⌘K or the rail's Search button. A wash over the app,
+ * The search palette: ⌘K or the sidebar's Search row. A wash over the app,
  * a top-aligned panel, and a cmdk list the backend has already ranked
  * (`shouldFilter={false}`). Hits come back as one ranked list from the
  * backend and are grouped by kind under headings, in fixed group order,

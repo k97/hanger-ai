@@ -30,6 +30,9 @@ use tokio::net::{TcpListener, TcpStream};
 
 // ---- the source scan ----------------------------------------------------
 
+/// The thread every leak scenario's run belongs to, so `record.json` carries a thread id and a title.
+const THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000aa";
+
 /// Words that name a secret, matched as whole words or snake_case parts (a
 /// plural counts: `tokens`). Applies to every type under `src/agent/`.
 const STRICT_WORDS: [&str; 6] = ["key", "secret", "password", "token", "credential", "api_key"];
@@ -736,7 +739,7 @@ async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
     let events: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
     let mut texts: Vec<(String, String)> = Vec::new();
     let (mut outcome, mut start_error) = (None, None);
-    match prepare(&cfg, &runs, Subject::Machine, "Which engines are on this Mac?").await {
+    match prepare(&cfg, &runs, Subject::Machine, "Which engines are on this Mac?", Some(THREAD)).await {
         Err(code) => {
             texts.push(("start error".into(), code.clone()));
             start_error = Some(code);
@@ -817,6 +820,21 @@ async fn a_sentinel_key_in_a_whole_run_is_in_the_auth_header_and_nowhere_else() 
             assert!(ev.texts.iter().any(|(n, _)| n.starts_with("file ")), "{label}: no file was captured");
             let found: Vec<&str> = ev.texts.iter().filter(|(_, t)| t.contains(&sentinel)).map(|(n, _)| n.as_str()).collect();
             assert!(found.is_empty(), "{label}: the sentinel reached {found:?}");
+            // The two files that now hold a question: both were captured (or the absence above says nothing about them),
+            // and neither names an auth header or carries a key's text.
+            if ev.outcome.is_some() {
+                for name in ["turn.json", "record.json"] {
+                    let body: Vec<&str> = ev.texts.iter().filter(|(n, _)| n.starts_with("file ") && n.ends_with(&format!("/{name}"))).map(|(_, t)| t.as_str()).collect();
+                    assert_eq!(body.len(), 1, "{label}: {name} was not captured exactly once");
+                    let lower = body[0].to_lowercase();
+                    for header in ["x-api-key", "x-goog-api-key", "authorization", "bearer"] {
+                        assert!(!lower.contains(header), "{label}: {name} names {header}");
+                    }
+                    // The positive controls: turn.json holds the question, record.json the thread (and a short title).
+                    let marker = if name == "turn.json" { "Which engines are on this Mac?" } else { THREAD };
+                    assert!(body[0].contains(marker), "{label}: {name} lacks {marker}");
+                }
+            }
             let logged = LOG.lock().unwrap().clone();
             assert!(leaks(&sentinel, &logged).is_empty(), "{label}: the sentinel reached a log line: {logged:?}");
             runs_seen += 1;

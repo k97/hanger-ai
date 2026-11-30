@@ -88,9 +88,9 @@ describe("AiKeysSection layout", () => {
     render(<AiKeysSection />);
     expect(screen.getByRole("heading", { name: "AI keys" })).toBeTruthy();
     expect(screen.getByText(AI_KEYS_LEAD)).toBeTruthy();
-    // Signed (naming round A10), spelled out here so a changed constant cannot pass itself.
+    // Signed (naming round A10, widened by A11), spelled out here so a changed constant cannot pass itself.
     const sends = screen.getByText(
-      "The Agent sends your question, and what it reads from Hanger to answer it, to the provider you pick.",
+      "The Agent sends your question, what it reads from Hanger to answer it, and the chat's recent earlier questions and answers to the provider you pick.",
     );
     expect(sends.parentElement).toBe(screen.getByText(AI_KEYS_LEAD).parentElement);
     const groups = PROVIDERS.map((p) => screen.getByRole("group", { name: NAMES[p] }));
@@ -299,6 +299,44 @@ describe("AiKeysSection remove", () => {
     expect(await g.findByText("No key saved.")).toBeTruthy();
     expect(g.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(g.queryByRole("combobox")).toBeNull();
+  });
+
+  it("shows only the last act's line on a row: Save then Remove says Removed alone, Remove then Save says Saved alone", async () => {
+    render(<AiKeysSection />);
+    const g = await group("gemini");
+    await g.findByText("No key saved.");
+    fireEvent.change(field(g, "gemini"), { target: { value: SENTINEL } });
+    fireEvent.click(g.getByRole("button", { name: "Save" }));
+    await g.findByText("Saved.");
+    fireEvent.click(await g.findByRole("button", { name: "Remove" }));
+    await g.findByText("Removed.");
+    expect(g.queryByText("Saved.")).toBeNull();
+    fireEvent.change(field(g, "gemini"), { target: { value: SENTINEL } });
+    fireEvent.click(g.getByRole("button", { name: "Save" }));
+    await g.findByText("Saved.");
+    expect(g.queryByText("Removed.")).toBeNull();
+  });
+
+  it("keeps each provider's own line: each row's line follows its own act, and another row's act never changes it", async () => {
+    render(<AiKeysSection />);
+    const gem = await group("gemini");
+    await gem.findByText("No key saved.");
+    fireEvent.change(field(gem, "gemini"), { target: { value: SENTINEL } });
+    fireEvent.click(gem.getByRole("button", { name: "Save" }));
+    await gem.findByText("Saved.");
+    const ant = await group("anthropic");
+    fireEvent.click(await ant.findByRole("button", { name: "Remove" }));
+    await ant.findByText("Removed.");
+    // Gemini's row still carries its own line, and Anthropic's act put none of its own there.
+    expect(gem.getByText("Saved.")).toBeTruthy();
+    expect(gem.queryByText("Removed.")).toBeNull();
+    // Anthropic's own Save then gives its row the Saved line, in place of its Removed, and leaves Gemini's alone.
+    fireEvent.change(field(ant, "anthropic"), { target: { value: SENTINEL } });
+    fireEvent.click(ant.getByRole("button", { name: "Save" }));
+    await ant.findByText("Saved.");
+    expect(ant.queryByText("Removed.")).toBeNull();
+    expect(gem.getByText("Saved.")).toBeTruthy();
+    expect(gem.queryByText("Removed.")).toBeNull();
   });
 
   it("returns focus to the key field after a remove, since the Remove button it was on is gone", async () => {

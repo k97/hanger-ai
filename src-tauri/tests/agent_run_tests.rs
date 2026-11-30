@@ -3,8 +3,9 @@
 //! given, what the MCP child is started with, and what is recorded. No Tauri
 //! runtime: the orchestration takes a sink. The three providers' wire formats
 //! and the loop itself are `agent_wire_tests.rs` and `agent_runner_tests.rs`;
-//! this file runs Anthropic's shape only, because what it proves (slot, scope,
-//! record, files, events) does not depend on the provider.
+//! this file runs Anthropic's shape, because what it proves (slot, scope,
+//! record, files, events) does not depend on the provider; the one exception is
+//! thread memory, whose replayed turns take each provider's own shape.
 //!
 //! Every child here starts from a cleared environment, and every key is a
 //! made-up string; the Keychain is a `MemoryStore`.
@@ -19,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA};
+use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA, TEXT_CAP};
 use tauri_app_lib::agent::event::{AgentEvent, Outcome, ProviderDetail};
 use tauri_app_lib::agent::key::KeySource;
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider};
@@ -36,7 +37,7 @@ const KEY: &str = "sk-ant-test-0000";
 const MODEL: &str = "claude-haiku-test";
 const PROPOSAL: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
 
-// ---- the mock provider (Anthropic's shape) --------------------------------------------
+// ---- the mock provider (Anthropic's shape unless a bench names another) --------------------------------------------
 
 #[derive(Clone)]
 enum Step {
@@ -56,8 +57,8 @@ struct Mock {
 }
 
 impl Mock {
-    /// `list` answers `GET /v1/models` (not counted); `script` answers `POST /v1/messages` in order, the last step again once it runs out.
-    async fn start(list: Step, script: Vec<Step>) -> Mock {
+    /// `list` answers the model listing (not counted); `script` answers the provider's generation endpoint in order, the last step again once it runs out.
+    async fn start(p: Provider, list: Step, script: Vec<Step>) -> Mock {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -66,20 +67,20 @@ impl Mock {
             loop {
                 let Ok((stream, _)) = listener.accept().await else { return };
                 let (list, script, log, count) = (list.clone(), script.clone(), log.clone(), count.clone());
-                tokio::spawn(async move { serve(stream, &list, &script, &log, &count).await });
+                tokio::spawn(async move { serve(stream, p, &list, &script, &log, &count).await });
             }
         });
         Mock { base, seen }
     }
 
-    /// Requests to `/v1/messages` so far.
+    /// Generation requests so far.
     fn count(&self) -> usize {
         count_in(&self.seen)
     }
 
     fn generation_body(&self, i: usize) -> Value {
         let seen = self.seen.lock().unwrap();
-        serde_json::from_str(&seen.iter().filter(|s| s.target == "/v1/messages").nth(i).expect("no such request").body).unwrap()
+        serde_json::from_str(&seen.iter().filter(|s| !is_listing(&s.target)).nth(i).expect("no such request").body).unwrap()
     }
 
     async fn until(&self, n: usize) {
@@ -91,14 +92,29 @@ impl Mock {
     }
 }
 
-fn count_in(seen: &Mutex<Vec<Seen>>) -> usize {
-    seen.lock().unwrap().iter().filter(|s| s.target == "/v1/messages").count()
+fn is_listing(target: &str) -> bool {
+    target.starts_with("/v1/models") || target.starts_with("/v1beta/models?")
 }
 
-async fn serve(mut stream: TcpStream, list: &Step, script: &[Step], log: &Mutex<Vec<Seen>>, count: &std::sync::atomic::AtomicUsize) {
-    let Some((target, authed, body)) = read_request(&mut stream).await else { return };
+fn count_in(seen: &Mutex<Vec<Seen>>) -> usize {
+    seen.lock().unwrap().iter().filter(|s| !is_listing(&s.target)).count()
+}
+
+/// The header that carries the key and the whole value the provider expects.
+fn auth_header(p: Provider) -> (&'static str, String) {
+    match p {
+        Provider::Anthropic => ("x-api-key", KEY.to_string()),
+        Provider::OpenAi => ("authorization", format!("Bearer {KEY}")),
+        Provider::Gemini => ("x-goog-api-key", KEY.to_string()),
+    }
+}
+
+async fn serve(mut stream: TcpStream, p: Provider, list: &Step, script: &[Step], log: &Mutex<Vec<Seen>>, count: &std::sync::atomic::AtomicUsize) {
+    let Some((target, headers, body)) = read_request(&mut stream).await else { return };
+    let (name, want) = auth_header(p);
+    let authed = headers.iter().any(|(k, v)| *k == name && *v == want);
     log.lock().unwrap().push(Seen { target: target.clone(), body });
-    let step = if target.starts_with("/v1/models") {
+    let step = if is_listing(&target) {
         list
     } else {
         &script[count.fetch_add(1, std::sync::atomic::Ordering::SeqCst).min(script.len() - 1)]
@@ -112,8 +128,8 @@ async fn serve(mut stream: TcpStream, list: &Step, script: &[Step], log: &Mutex<
     let _ = stream.write_all(reply.as_bytes()).await;
 }
 
-/// The request line's target, whether `x-api-key` was the test key, and the body.
-async fn read_request(stream: &mut TcpStream) -> Option<(String, bool, String)> {
+/// The request line's target, the headers (names lowercased) and the body.
+async fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<(String, String)>, String)> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -139,19 +155,34 @@ async fn read_request(stream: &mut TcpStream) -> Option<(String, bool, String)> 
         }
         body.extend_from_slice(&chunk[..n]);
     }
-    let authed = headers.iter().any(|(k, v)| k == "x-api-key" && v == KEY);
-    Some((target, authed, String::from_utf8_lossy(&body).into_owned()))
+    Some((target, headers, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// A reply that calls tools, in `p`'s shape.
+fn calls_for(p: Provider, calls: &[(&str, &str, Value)], tokens: u64) -> Step {
+    Step::Json(
+        200,
+        match p {
+            Provider::Anthropic => json!({
+                "id": "msg_fake", "type": "message", "role": "assistant",
+                "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
+                "stop_reason": "tool_use", "usage": {"input_tokens": tokens, "output_tokens": 0}
+            }),
+            Provider::OpenAi => json!({
+                "id": "resp_fake", "status": "completed",
+                "output": calls.iter().map(|(id, name, args)| json!({"id": format!("fc_{id}"), "call_id": id, "type": "function_call", "name": name, "arguments": args.to_string(), "status": "completed"})).collect::<Vec<_>>(),
+                "usage": {"input_tokens": tokens, "output_tokens": 0, "total_tokens": tokens}
+            }),
+            Provider::Gemini => json!({
+                "candidates": [{"content": {"role": "model", "parts": calls.iter().map(|(id, name, args)| json!({"functionCall": {"id": id, "name": name, "args": args}})).collect::<Vec<_>>()}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": tokens, "candidatesTokenCount": 0, "totalTokenCount": tokens}
+            }),
+        },
+    )
 }
 
 fn calls(calls: &[(&str, &str, Value)], tokens: u64) -> Step {
-    Step::Json(
-        200,
-        json!({
-            "id": "msg_fake", "type": "message", "role": "assistant",
-            "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
-            "stop_reason": "tool_use", "usage": {"input_tokens": tokens, "output_tokens": 0}
-        }),
-    )
+    calls_for(Provider::Anthropic, calls, tokens)
 }
 
 fn list_engines(tokens: u64) -> Step {
@@ -168,6 +199,14 @@ fn good_answer() -> Value {
 
 fn models_list() -> Step {
     Step::Json(200, json!({"data": [{"id": MODEL, "created_at": "2026-01-01T00:00:00Z", "type": "model", "display_name": "Haiku"}], "has_more": false}))
+}
+
+fn models_for(p: Provider) -> Step {
+    match p {
+        Provider::Anthropic => models_list(),
+        Provider::OpenAi => Step::Json(200, json!({"object": "list", "data": [{"id": "gpt-5-mini", "object": "model", "created": 1_760_000_000}]})),
+        Provider::Gemini => Step::Json(200, json!({"models": [{"name": "models/gemini-test-flash", "supportedGenerationMethods": ["generateContent"]}]})),
+    }
 }
 
 // ---- the bench ----------------------------------------------------------------------------
@@ -221,8 +260,10 @@ done"#;
 struct Opts<'a> {
     /// `ANTHROPIC_API_KEY` in the fake login shell.
     shell_key: Option<&'a str>,
-    /// The key saved in the (in-memory) Keychain.
+    /// The key saved in the (in-memory) Keychain, under `provider`.
     saved_key: Option<&'a str>,
+    /// The only provider with a key, so the run goes to it; its mock speaks that provider's shape.
+    provider: Provider,
     script: Vec<Step>,
     models: Step,
     on_start: &'a str,
@@ -234,6 +275,7 @@ impl Default for Opts<'_> {
         Opts {
             shell_key: None,
             saved_key: Some(KEY),
+            provider: Provider::Anthropic,
             script: vec![list_engines(100), submit(good_answer(), 50)],
             models: models_list(),
             on_start: "",
@@ -261,9 +303,9 @@ async fn bench(o: Opts<'_>) -> Bench {
     script(&shell, &format!("echo ran >> '{log}/shell'\nprintf '%s\\n' \"$4\" >> '{log}/script'\n{export}eval \"$4\" | tee -a '{log}/shout'", log = log.display()));
     let keys = Arc::new(MemoryStore::default());
     if let Some(k) = o.saved_key {
-        keys.set(Provider::Anthropic, k).unwrap();
+        keys.set(o.provider, k).unwrap();
     }
-    let mock = Mock::start(o.models, o.script).await;
+    let mock = Mock::start(o.provider, o.models, o.script).await;
     let cfg = RunConfig {
         places,
         app_exe: server,
@@ -278,7 +320,11 @@ async fn bench(o: Opts<'_>) -> Bench {
 type Events = Arc<Mutex<Vec<AgentEvent>>>;
 
 async fn go(b: &Bench, runs: &Runs, question: &str) -> Result<(String, RunRecord, Vec<AgentEvent>), String> {
-    let prepared = prepare(&b.cfg, runs, Subject::Machine, question).await?;
+    go_in(b, runs, question, None).await
+}
+
+async fn go_in(b: &Bench, runs: &Runs, question: &str, thread: Option<&str>) -> Result<(String, RunRecord, Vec<AgentEvent>), String> {
+    let prepared = prepare(&b.cfg, runs, Subject::Machine, question, thread).await?;
     let id = prepared.run_id().to_string();
     let seen: Events = Events::default();
     let sink = seen.clone();
@@ -395,7 +441,7 @@ async fn a_question_over_2000_characters_is_refused() {
 async fn a_bad_subject_never_runs_the_key_shell() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    let prep = |s| prepare(&b.cfg, &runs, s, "q");
+    let prep = |s| prepare(&b.cfg, &runs, s, "q", None);
     assert_eq!(prep(Subject::Engine { engine_id: "nobody".into() }).await.err().as_deref(), Some("unknown_engine"));
     assert_eq!(prep(Subject::Asset { asset_id: "/no/such/asset".into() }).await.err().as_deref(), Some("not_found"));
     assert!(!b.log.join("shell").exists(), "the key shell ran for a subject that was refused");
@@ -406,7 +452,7 @@ async fn a_bad_subject_never_runs_the_key_shell() {
 async fn a_second_run_while_one_is_live_is_busy() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    let first = prepare(&b.cfg, &runs, Subject::Machine, "one").await.ok().unwrap();
+    let first = prepare(&b.cfg, &runs, Subject::Machine, "one", None).await.ok().unwrap();
     assert!(runs.is_live());
     assert_eq!(go(&b, &runs, "two").await.err().as_deref(), Some("busy"));
     drop(first);
@@ -473,17 +519,134 @@ async fn a_child_that_will_not_start_ends_the_run_with_its_own_code() {
 
 // ---- the record and the files ---------------------------------------------------------------
 
+const THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000bb";
+const OTHER_THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000cc";
+
+fn two_runs_for(p: Provider) -> Opts<'static> {
+    let (list, submit) = (|| calls_for(p, &[("call_list", "list_engines", json!({}))], 100), |a| calls_for(p, &[("call_submit", "submit_answer", a)], 50));
+    Opts {
+        provider: p,
+        models: models_for(p),
+        script: vec![list(), submit(good_answer()), list(), submit(json!({"blocks": [{"kind": "text", "text": "Second answer."}]}))],
+        ..Opts::default()
+    }
+}
+
+fn two_runs() -> Opts<'static> {
+    two_runs_for(Provider::Anthropic)
+}
+
+/// A request body's conversation, from the field `p` keeps it in.
+fn history_of(p: Provider, body: &Value) -> Vec<Value> {
+    let field = match p {
+        Provider::Anthropic => "messages",
+        Provider::OpenAi => "input",
+        Provider::Gemini => "contents",
+    };
+    body[field].as_array().unwrap_or_else(|| panic!("no {field} in {body}")).clone()
+}
+
+/// One history entry's role and text, in `p`'s shape; `None` when the entry is not plain text.
+fn role_and_text(p: Provider, entry: &Value) -> (String, Option<String>) {
+    let text = match p {
+        Provider::Gemini => entry["parts"].as_array().filter(|parts| parts.len() == 1).and_then(|parts| parts[0]["text"].as_str()),
+        _ => entry["content"].as_str(),
+    };
+    (entry["role"].as_str().unwrap_or_default().to_string(), text.map(str::to_string))
+}
+
 #[tokio::test]
-async fn the_record_holds_hashes_not_text() {
+async fn a_second_question_in_a_thread_carries_the_first_turn_and_no_tool_result() {
+    for p in [Provider::Anthropic, Provider::OpenAi, Provider::Gemini] {
+        let b = bench(two_runs_for(p)).await;
+        let runs = Runs::default();
+        let (first, record, _) = go_in(&b, &runs, "Which engines are on this Mac?", Some(THREAD)).await.unwrap();
+        assert_eq!(record.thread_id.as_deref(), Some(THREAD), "{p:?}");
+        assert_eq!(record.outcome, Some(Outcome::Answered), "{p:?}");
+        // The first run has nothing to replay: the question alone, with its subject line.
+        assert_eq!(history_of(p, &b.mock.generation_body(0)).len(), 1, "{p:?}");
+
+        let (second, _, _) = go_in(&b, &runs, "And Claude?", Some(THREAD)).await.unwrap();
+        assert_ne!(first, second);
+        // The second run's own first request (the third the mock saw): earlier question, earlier answer text, then the new question.
+        let h = history_of(p, &b.mock.generation_body(2));
+        assert_eq!(h.len(), 3, "{p:?}: {h:?}");
+        let model = if p == Provider::Gemini { "model" } else { "assistant" };
+        let texts: Vec<_> = h.iter().map(|e| role_and_text(p, e)).collect();
+        assert_eq!(texts[0], ("user".to_string(), Some("Which engines are on this Mac?".to_string())), "{p:?}");
+        assert_eq!(texts[1], (model.to_string(), Some("Codex is set up on this Mac.".to_string())), "{p:?}");
+        let (role, last) = &texts[2];
+        let last = last.as_deref().unwrap_or_default();
+        assert_eq!(role, "user");
+        assert!(last.starts_with("This question is about the whole machine.") && last.ends_with("And Claude?"), "{p:?}: {last}");
+        // Only the subject line of the new question: the replayed one has none, and no earlier tool call or result came along.
+        assert_eq!(texts.iter().filter(|(_, t)| t.as_deref().is_some_and(|c| c.contains("This question is about"))).count(), 1, "{p:?}");
+        let sent = serde_json::to_string(&h).unwrap();
+        for marker in ["tool_use", "tool_result", "function_call", "functionCall", "functionResponse", "list_engines"] {
+            assert!(!sent.contains(marker), "{p:?}: {marker} in {sent}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn another_threads_turn_is_not_replayed() {
+    let b = bench(two_runs()).await;
+    let runs = Runs::default();
+    go_in(&b, &runs, "in the other thread", Some(OTHER_THREAD)).await.unwrap();
+    go_in(&b, &runs, "mine", Some(THREAD)).await.unwrap();
+    assert_eq!(b.mock.generation_body(2)["messages"].as_array().unwrap().len(), 1, "another thread's turn was replayed");
+}
+
+#[tokio::test]
+async fn a_thread_id_that_is_not_a_uuid_is_bad_thread_and_starts_nothing() {
     let b = bench(Opts::default()).await;
-    let question = "what-is-the-zebra-quartz-skill?";
+    let runs = Runs::default();
+    // Every other spelling of a valid uuid parses too, and would store a second id for the same thread.
+    for bad in ["", "x", "../..", "7a1b2c3d-0000-4000-8000-0000000000bb/..", "7A1B2C3D-0000-4000-8000-0000000000BB", "7a1b2c3d0000400080000000000000bb", "{7a1b2c3d-0000-4000-8000-0000000000bb}", "urn:uuid:7a1b2c3d-0000-4000-8000-0000000000bb"] {
+        assert_eq!(go_in(&b, &runs, "q", Some(bad)).await.err().as_deref(), Some("bad_thread"), "{bad:?}");
+    }
+    assert_eq!(b.mock.count(), 0);
+    assert!(!b.cfg.places.agent_runs.exists(), "a refused start left a folder");
+    assert!(!runs.is_live());
+    // A uuid with no runs is a fresh thread.
+    assert!(go_in(&b, &runs, "q", Some(THREAD)).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_run_leaves_a_turn_file_with_the_question_the_tools_and_the_answer() {
+    let b = bench(Opts::default()).await;
+    let (id, _, _) = go_in(&b, &Runs::default(), "Which engines are on this Mac?", Some(THREAD)).await.unwrap();
+    let path = run_dir(&b, &id).join("turn.json");
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let turn: Value = serde_json::from_str(&read(&path)).unwrap();
+    assert_eq!(turn["question"], "Which engines are on this Mac?", "the question as asked, without its subject line");
+    assert_eq!(turn["tool_calls"], json!(["list_engines"]));
+    assert_eq!(turn["answer"], json!({"blocks": [{"kind": "text", "text": "Codex is set up on this Mac."}]}));
+    assert_eq!(turn["outcome"], json!({"kind": "answered"}));
+    assert!(!run_dir(&b, &id).join("turn.json.tmp").exists());
+    // A run that failed leaves a turn too, with no answer: reopening shows the question.
+    let bad = bench(Opts { script: vec![Step::Json(500, json!({}))], ..Opts::default() }).await;
+    let (id, _, _) = go(&bad, &Runs::default(), "will fail").await.unwrap();
+    let turn: Value = serde_json::from_str(&read(run_dir(&bad, &id).join("turn.json"))).unwrap();
+    assert_eq!((turn["answer"].clone(), turn["outcome"]["kind"].clone()), (Value::Null, json!("failed")));
+}
+
+
+#[tokio::test]
+async fn the_record_holds_a_hash_and_a_title_not_the_question() {
+    let b = bench(Opts::default()).await;
+    // The title is the first 60 characters, so the part that must stay out of the record sits past them.
+    let question = format!("{} what-is-the-zebra-quartz-skill?", "w".repeat(60));
+    let question = question.as_str();
     let (id, record, _) = go(&b, &Runs::default(), question).await.unwrap();
     assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())));
     let text = read(run_dir(&b, &id).join("record.json"));
     assert!(!text.contains("zebra-quartz"), "the question is in the record: {text}");
+    assert_eq!(record.title.as_deref(), Some("w".repeat(60).as_str()));
     assert!(!text.contains(KEY), "the key is in the record: {text}");
     let on_disk: RunRecord = serde_json::from_str(&text).unwrap();
     assert_eq!(on_disk.run_id, id);
+    assert_eq!(on_disk.title.as_deref(), Some("w".repeat(60).as_str()), "the title on disk");
     assert_eq!((on_disk.engine_id.as_str(), on_disk.engine_version.as_deref()), ("anthropic", Some(MODEL)));
     assert_eq!(on_disk.key_source, KeySource::Keychain);
     assert!(on_disk.ended_ms.is_some() && on_disk.started_ms <= on_disk.ended_ms.unwrap());
@@ -498,7 +661,7 @@ async fn filed_proposals_reach_the_sink_and_the_record() {
     // watcher, not the end-of-run read, has to be what sends it: only one request has gone out by then.
     let b = bench(Opts { on_call: &format!("echo {PROPOSAL} >> \"$FILED\"\n      sleep 2"), ..Opts::default() }).await;
     let runs = Runs::default();
-    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q", None).await.ok().unwrap();
     let (at, seen) = (Arc::new(Mutex::new(None)), b.mock.seen.clone());
     let probe = at.clone();
     let events: Events = Events::default();
@@ -614,7 +777,7 @@ async fn dies_soon(pid: i32) -> bool {
 }
 
 async fn live_until_cancelled(b: &Bench, runs: &Runs) -> (RunRecord, Vec<AgentEvent>, i32) {
-    let prepared = prepare(&b.cfg, runs, Subject::Machine, "q").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, runs, Subject::Machine, "q", None).await.ok().unwrap();
     let id = prepared.run_id().to_string();
     let seen: Events = Events::default();
     let sink = seen.clone();
@@ -674,7 +837,7 @@ async fn a_capped_run_sends_no_answered() {
 async fn finished_goes_out_after_the_slot_is_free() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q", None).await.ok().unwrap();
     let live_at_finished = Arc::new(Mutex::new(None));
     let (seen, probe) = (live_at_finished.clone(), runs.clone());
     prepared.run(move |e| if matches!(e, AgentEvent::Finished { .. }) { *seen.lock().unwrap() = Some(probe.is_live()) }).await;
@@ -694,7 +857,7 @@ fn killing_the_live_group_ends_the_child_and_its_grandchild_with_the_run_task_fr
         rt.block_on(async {
             let on_start = "sleep 300 &\necho $! > \"$LOG/gc\"";
             let b = bench(Opts { script: vec![Step::Hold], on_start, ..Opts::default() }).await;
-            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q").await.ok().unwrap();
+            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q", None).await.ok().unwrap();
             let task = tokio::spawn(prepared.run(|_| {}));
             b.mock.until(1).await;
             up_tx.send(b.log.clone()).unwrap();
@@ -745,7 +908,7 @@ async fn an_asset_question_names_the_asset_by_its_public_id_and_no_home_path() {
     let (tmp, places, shared, _, _) = engine_fixture();
     let mut b = bench(Opts::default()).await;
     b.cfg.places = places;
-    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?", None).await.ok().unwrap();
     prepared.run(|_| {}).await;
     let first = first_message(&b);
     assert!(first.starts_with("This question is about "), "{first}");
@@ -963,14 +1126,106 @@ fn control_characters_are_stripped_and_text_is_capped() {
     let raw = json!({"blocks": [{"kind": "text", "text": "a\u{1b}[31mb\u{0}\nc\u{7}"}]});
     let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
     assert_eq!(a.blocks, [Block::Text { text: "a[31mb\nc".into() }]);
-    let long = "x".repeat(5000);
+    let long = "x".repeat(17_000);
     let raw = json!({"blocks": [{"kind": "text", "text": long}]});
     let Block::Text { text } = &validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks[0] else { panic!() };
-    assert_eq!(text.chars().count(), 4000);
+    assert_eq!(text.chars().count(), 16_000);
     // The cap is across blocks, not per block.
-    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(3000)}, {"kind": "text", "text": "z".repeat(3000)}]});
+    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(10_000)}, {"kind": "text", "text": "z".repeat(10_000)}]});
     let total: usize = validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks.iter().map(|b| match b { Block::Text { text } => text.chars().count(), _ => 0 }).sum();
-    assert_eq!(total, 4000);
+    assert_eq!(total, 16_000);
+}
+
+fn text_of(a: &Answer) -> Vec<&str> {
+    a.blocks.iter().filter_map(|b| if let Block::Text { text } = b { Some(text.as_str()) } else { None }).collect()
+}
+
+#[test]
+fn a_long_answer_is_cut_at_a_word_and_says_so() {
+    let word = "lorem ";
+    let long = word.repeat(20_000 / word.len() + 1)[..20_000].to_string();
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": long}]}), &scope(true, &[], &[]), &[]).unwrap();
+    let [text] = text_of(&a)[..] else { panic!() };
+    assert!(text.chars().count() <= TEXT_CAP);
+    assert!(text.ends_with("lorem"), "cut mid-word: {:?}", &text[text.len() - 8..]);
+    assert!(long[text.len()..].starts_with(char::is_whitespace));
+    assert!(a.shortened);
+}
+
+#[test]
+fn a_cut_prefers_a_paragraph_then_a_line_then_a_space_and_only_then_the_cap() {
+    let s = scope(true, &[], &[]);
+    let cut = |text: String| text_of(&validate(&json!({"blocks": [{"kind": "text", "text": text}]}), &s, &[]).unwrap()).concat();
+    let run = |n: usize| "x".repeat(n);
+    // A paragraph break, though a later line break and space exist.
+    assert_eq!(cut(format!("{}\n\n{}\n{} {}", run(100), run(100), run(100), run(20_000))), run(100));
+    // No paragraph break: the last line break, though a later space exists.
+    assert_eq!(cut(format!("{}\n{} {}", run(100), run(100), run(20_000))), run(100));
+    // No line break: the last space.
+    assert_eq!(cut(format!("{} {} {}", run(100), run(100), run(20_000))), format!("{} {}", run(100), run(100)));
+    // One unbroken run longer than the cap: at the cap.
+    assert_eq!(cut(run(20_000)).chars().count(), TEXT_CAP);
+}
+
+#[test]
+fn a_cut_in_multibyte_text_lands_on_a_character_and_a_whitespace_boundary() {
+    let s = scope(true, &[], &[]);
+    // 2- and 3-byte characters, a unit whose length does not divide the cap so the cap falls inside a word.
+    for unit in ["\u{e9}\u{e9}\u{e9} ", "\u{65e5}\u{672c}\u{8a9e}\u{65e5}\u{672c} "] {
+        let long = unit.repeat(20_000 / unit.chars().count() + 1);
+        assert!(long.len() > long.chars().count() && long.chars().count() > TEXT_CAP);
+        let a = validate(&json!({"blocks": [{"kind": "text", "text": long}]}), &s, &[]).unwrap();
+        let [text] = text_of(&a)[..] else { panic!() };
+        assert!(text.chars().count() <= TEXT_CAP && !text.is_empty());
+        assert!(long.starts_with(text) && !text.ends_with(char::is_whitespace));
+        assert!(long[text.len()..].starts_with(char::is_whitespace), "cut inside a word: {:?}", &long[text.len()..text.len() + 8]);
+        assert!(a.shortened);
+    }
+    // One unbroken multibyte run: at the cap, on a character.
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": "\u{65e5}".repeat(20_000)}]}), &s, &[]).unwrap();
+    let [text] = text_of(&a)[..] else { panic!() };
+    assert_eq!(text.chars().count(), TEXT_CAP);
+    assert!(a.shortened);
+}
+
+#[test]
+fn a_block_that_no_longer_fits_marks_the_answer_shortened() {
+    let raw = json!({"blocks": [{"kind": "text", "text": "y ".repeat(5_000)}, {"kind": "text", "text": "z ".repeat(3_500)}, {"kind": "text", "text": "after"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert!(a.shortened);
+    // Once something is cut, nothing after it is let through to fill the gap.
+    assert_eq!(text_of(&a).len(), 2);
+    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(16_000)}, {"kind": "text", "text": "dropped"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(text_of(&a).len(), 1);
+    assert!(a.shortened);
+}
+
+#[test]
+fn an_answer_under_the_cap_is_not_shortened_and_the_flag_stays_off_the_wire() {
+    let raw = json!({"blocks": [{"kind": "text", "text": "short"}, {"kind": "text", "text": "  "}], "shortened": true});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    // A model that sets the flag itself is not believed.
+    assert!(!a.shortened);
+    assert!(serde_json::to_value(&a).unwrap().get("shortened").is_none());
+    // A whole-answer exactly at the cap is not cut either.
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": "y".repeat(16_000)}]}), &scope(true, &[], &[]), &[]).unwrap();
+    assert!(!a.shortened);
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": "y"}]}), &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(serde_json::to_value(&a).unwrap(), json!({"blocks": [{"kind": "text", "text": "y"}]}));
+}
+
+#[test]
+fn an_answer_saved_before_the_flag_existed_still_reads_and_a_true_flag_is_written() {
+    let old: Answer = serde_json::from_value(json!({"blocks": [{"kind": "text", "text": "old"}]})).unwrap();
+    assert!(!old.shortened);
+    let cut = Answer { shortened: true, ..old };
+    assert_eq!(serde_json::to_value(&cut).unwrap()["shortened"], json!(true));
+}
+
+#[test]
+fn the_schema_tells_the_model_the_text_cap() {
+    assert!(ANSWER_SCHEMA.contains(&format!(r#""maxLength":{TEXT_CAP}"#)));
 }
 
 #[test]
@@ -991,7 +1246,7 @@ fn an_answer_that_fails_the_schema_is_not_an_answer() {
 
 #[test]
 fn an_answered_event_serializes_with_validated_blocks_only() {
-    let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }] } };
+    let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }], shortened: false } };
     assert_eq!(serde_json::to_value(&ev).unwrap(), json!({"kind":"answered","answer":{"blocks":[{"kind":"asset","asset_id":"/a"}]}}));
 }
 

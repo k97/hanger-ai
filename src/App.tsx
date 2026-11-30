@@ -50,10 +50,11 @@ import SearchPalette, { type PaletteAction, type SearchHit } from "./components/
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
-import AgentPanel from "./components/AgentPanel";
 import SettingsPane, { type ThemePref } from "./components/SettingsPane";
 import { AI_KEYS_SECTION, DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from "./components/settings/sections";
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
+import { askSubject } from "./utils/askSubject";
+import AskBar from "./components/AskBar";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -135,10 +136,15 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "agent", "settings"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "settings"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
+
+/** Every screen a stored `selected_sidebar_item` can still name, besides Global's tabs and a repository's path.
+ *  Anything else (a screen since removed, a value from a newer build) lands on Global. */
+const STORED_SCREENS: ReadonlySet<string> = new Set(["review", "linkmap", "recent", "presets", "plugins", "settings", "design"]);
+const isKnownItem = (item: string) => STORED_SCREENS.has(item) || isGlobalItem(item) || item.startsWith("/") || item.startsWith("~");
 
 // --- Types ---
 export interface Scope {
@@ -933,8 +939,13 @@ export default function App() {
         // lands on Global and is written back as `profile`.
         setSelectedSidebarItem("profile");
         invoke("set_preference", { key: "selected_sidebar_item", value: "profile" }).catch(() => {});
-      } else if (activeItem) {
+      } else if (activeItem && isKnownItem(activeItem)) {
         setSelectedSidebarItem(activeItem);
+      } else if (activeItem) {
+        // A screen since removed (the Agent screen went with the Ask bar) or a value this build does not know:
+        // land on Global and write that back, so the next launch does not meet it again.
+        setSelectedSidebarItem("profile");
+        invoke("set_preference", { key: "selected_sidebar_item", value: "profile" }).catch(() => {});
       }
       setSidebarRestored(true);
       posthogAppLogger.info("hanger renderer initialized", {
@@ -1269,7 +1280,7 @@ export default function App() {
   };
   const proposalBusy = (id: string) => mcpSwitch.busyKeys.has(busyKeyOf("proposals", id));
 
-  // What the Agent panel draws names with and decides through: the inventory
+  // What the Ask bar draws names with and decides through: the inventory
   // and engine list this component already holds and the one proposals poll
   // above. Ids in an answer are the backend's store keys.
   const agentHost = {
@@ -1301,8 +1312,8 @@ export default function App() {
       openSheet("settings");
     },
   };
-  // "Ask about {name}" in ⌘K: the pick's own route to the asset, then the Agent tab.
-  const [pendingAgentAsk, setPendingAgentAsk] = useState(false);
+  // ⌘K's "Ask about …" opens the Ask bar on its field: a tick the bar answers by opening and focusing.
+  const [askFocus, setAskFocus] = useState(0);
 
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
@@ -1361,7 +1372,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets" | "plugins" | "agent" | "settings") => {
+  const openSheet = (item: "recent" | "presets" | "plugins" | "settings") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -1378,7 +1389,7 @@ export default function App() {
     ];
     const ask = askAboutMachineAction(query, () => {
       setSearchOpen(false);
-      openSheet("agent");
+      setAskFocus((n) => n + 1);
     });
     const goTo = sheets
       .filter((sheet) => goToFinds(query, sheet.label))
@@ -1796,8 +1807,18 @@ export default function App() {
   /** A palette hit: go where it lives, then open it, exactly as a row
    *  click would. A tool hit opens its server; the detail lists the tools. */
   /** A run about an asset needs the backend's annotation for it (agent/run.rs `scope_for`), so
-   *  the Agent tab and the palette's "Ask about" are offered only where one exists. */
+   *  the bar's asset questions and the palette's "Ask about" are offered only where one exists. */
   const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === annotationKey(assetId)) ?? false;
+  // What the Ask bar is about: read when a question is sent, so a row clicked while an answer streams moves nothing.
+  const ask = askSubject({
+    selectedAsset,
+    annotated: hasAnnotation,
+    selectedEngine,
+    selectedEngineName,
+    onGlobal: isGlobalItem(selectedSidebarItem),
+    inventory,
+    sidebarItem: selectedSidebarItem,
+  });
 
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
@@ -2186,8 +2207,6 @@ export default function App() {
       ? ["My machine", "Presets"]
       : selectedSidebarItem === "plugins"
       ? ["My machine", "Plugins"]
-      : selectedSidebarItem === "agent"
-      ? ["My machine", "Agent"]
       : selectedSidebarItem === "settings"
       ? ["My machine", "Settings", settingsSectionLabel(settingsSection)]
       : selectedSidebarItem === "design"
@@ -2363,8 +2382,6 @@ export default function App() {
               ? "presets"
               : selectedSidebarItem === "plugins"
               ? "plugins"
-              : selectedSidebarItem === "agent"
-              ? "agent"
               : selectedSidebarItem === "settings"
               ? "settings"
               : selectedSidebarItem === "design"
@@ -2387,8 +2404,6 @@ export default function App() {
             openSheet("presets");
           }}
           onSelectPlugins={() => openSheet("plugins")}
-          onSelectAgent={() => openSheet("agent")}
-          onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
               ? () => {
@@ -2685,14 +2700,6 @@ export default function App() {
             />
           )}
 
-          {selectedSidebarItem === "agent" && (
-            <div className="flex-1 min-h-0 overflow-y-auto">
-              <div className="px-12 pt-5 pb-4 max-w-[640px]">
-                <AgentPanel subject={{ kind: "machine" }} subjectName="My machine" {...agentHost} />
-              </div>
-            </div>
-          )}
-
           {selectedSidebarItem === "settings" && (
             <SettingsPane
               themePref={themePref}
@@ -2817,6 +2824,23 @@ export default function App() {
               }}
             />
           )}
+          {/* The last child of <main>, which is relative, overflow-hidden and isolated, and the inspector's column is a
+              sibling of it: so the bar spans the content column only and sits under every overlay outside <main>.
+              Settings and the Design system draw none; an expanded inspector
+              hides <main> and the bar with it, so the keys are left alone there too. The thread survives all of it. */}
+          <AskBar
+            {...agentHost}
+            hidden={
+              selectedSidebarItem === "settings" ||
+              selectedSidebarItem === "design" ||
+              inspectorExpanded
+            }
+            navKey={selectedSidebarItem}
+            focusRequest={askFocus}
+            context={ask.context}
+            subject={ask.subject}
+            subjectName={ask.subjectName}
+          />
         </main>
 
       {/* ══ Inspector column: one surface with its own cap regardless of
@@ -2966,10 +2990,6 @@ export default function App() {
                    forgotten between screens; this is the screen. */
                 screen={selectedSidebarItem}
                 landingNonce={landingNonce}
-                agentHost={agentHost}
-                agentAnnotated={hasAnnotation}
-                agentAsk={pendingAgentAsk}
-                onAgentAskHandled={() => setPendingAgentAsk(false)}
                 /* The MCP server panel's switches go through the one switch
                    state, and read App's one copy of the contexts. */
                 switcher={mcpSwitch}
@@ -3038,7 +3058,7 @@ export default function App() {
           annotatedKey(hasAnnotation, hit.id)
             ? askAboutAction(hit, (h) => {
                 openSearchHit(h);
-                setPendingAgentAsk(true);
+                setAskFocus((n) => n + 1);
               })
             : null
         }

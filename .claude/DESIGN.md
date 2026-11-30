@@ -654,12 +654,13 @@ and the rows it drew are the hero's band now (Panes, below).
 ### Shell
 
 **`IconRail`** (`IconRail.tsx`, `interface IconRailProps`) — `active:
-"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "settings" | "design"`,
+"machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "settings" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
-`onSelectAgent`,
-`onSelectDesign?`,
-`onOpenSearch`, `onSelectSettings`. Recent changes sits below Needs review in
+`onSelectDesign?`, `onSelectSettings`. The rail once carried a Search button
+beneath the mark and an Agent entry after Plugins; both went with the Ask
+bar (0.9.2): ⌘K and the sidebar's Search row open the palette, and the Ask
+bar replaces the Agent screen. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
 beside the link map, was removed whole in the same round (its pane, sidebar,
@@ -680,8 +681,7 @@ beside Settings (the rail's last entry, which keeps its place at the foot and ta
 `import.meta.env.DEV` (ruled 2026-08-16, see §9).
 Every new high-level screen gets an entry here when it is built, not only a
 palette item or a menu link; placement stays provisional until the IA is
-reworked (Karthik, round 50, 2026-11-28; applied in
-`docs/plans/2026-11-28-phaseB-agent-plan.md`).
+reworked (Karthik, round 50, 2026-11-28).
 
 **`SourceListShell`** (`SourceListShell.tsx:4-11`) — `testId`, `width`,
 `setWidth`, `collapsed`, `setCollapsed`, `children`. Owns the second column's
@@ -1198,8 +1198,8 @@ the field focused, on its list, or Recent changes. Pinned by
 **`PluginsPane`** (`PluginsPane.tsx`) is Claude Code's plugins as their own
 screen: `selectedSidebarItem` `plugins`, a rail item (`PuzzlePieceIcon`, directly
 after Link map, above the divider), the same sheet mechanism as Presets
-(`noSourceList`, both corners), crumb "My machine › Plugins", ninth telemetry
-screen name. `PluginsList` is the host-agnostic body: Plugins and Marketplaces
+(`noSourceList`, both corners), crumb "My machine › Plugins", telemetry screen
+name `plugins`. `PluginsList` is the host-agnostic body: Plugins and Marketplaces
 headings whose figures are the backend's `count` and `marketplace_count`, a row
 per plugin (Turn on or Turn off, Update, Uninstall; Update and Uninstall ask
 inline in a `bg-plane` panel, never a dialog), and a Files group of Hooks file
@@ -1210,8 +1210,8 @@ through `SwitchNotice`. Pinned by `PluginsPane.test.tsx`,
 
 **Settings is a screen, not an overlay** (0.9.1, round 58 of
 `docs/plans/2026-11-29-decisions-round-58.md`). The foot entry "Settings" opens
-`selectedSidebarItem` `settings`, a sheet screen like Agent (`SHEET_SCREENS`, both top
-corners through `sheetClass`, eleventh telemetry screen name, ⌘K "Go to" entry through
+`selectedSidebarItem` `settings`, a sheet screen like Plugins (`SHEET_SCREENS`, both top
+corners through `sheetClass`, telemetry screen name `settings`, ⌘K "Go to" entry through
 `SETTINGS_HEADING`). It has no close button; the rail leaves it. The detected-editors
 list is read while the screen is selected, whichever section shows. `SettingsPane` is the
 shell: a vertical `Tabs` root holding the section list (`SettingsNav`) and, beside it, a
@@ -1296,26 +1296,13 @@ system page's `AiKeysSection` specimen draws the View from `SAMPLE_AI_KEYS_API`.
 guard reads only `src/components/*.tsx`, so it cannot see this file; the specimen is by hand.
 Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
 
-**The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
-is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
-directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
-`aria-current` when current) opens `selectedSidebarItem` `agent`, a sheet screen like
-Plugins (`SHEET_SCREENS`, both top corners through `sheetClass`, crumb "My machine ›
-Agent", tenth telemetry screen name) whose panel is about "My machine"
-(`Subject::Machine`). The inspector gains an Agent tab beside Content and Details on
-`AssetDetail` and `McpServerDetail`: `Flyout` owns the tab (`"agent"` joins `"primary"`
-and `"details"`, so it persists across assets the way they do) and builds the subject,
-`Subject::Asset` with the asset's path, or an MCP server's first annotated registration
-key. The tab is drawn only where the backend has an annotation for that key
-(`agentAnnotated`, from `get_asset_annotations`; `scope_for` refuses an asset with none, and
-annotations cover only engine-global roots), so a project asset has no Agent tab.
-`AgentTabPanel` mounts the panel on the first visit and keeps it, hidden, so a live run
-is not cancelled by a glance at Details and the setup is not asked again. ⌘K offers
-"Ask about {name}" (caption "Opens the Agent tab") for the top hit when that hit is
-annotated, and "Ask about my
-machine" (found by the Go to rule, before any scan). An engine has no inspector, so
-there is no engine Agent tab yet. Pinned by `FlyoutAgentTab.test.tsx`,
-`SearchPaletteAsk.test.tsx` and `agent_rail_route.test.tsx`.
+**The Agent has no screen and no inspector tab.** Both went in 0.9.2 with the Ask
+bar (plan R13): the rail has no Agent entry, `selectedSidebarItem` has no `agent`
+value, and a stored one lands on Global and is written back as `profile`
+(`isKnownItem` in `App.tsx`; pinned by `ask_bar_shell.test.tsx`). `AssetDetail` and
+`McpServerDetail` carry two tabs, Content or Tools and Details, and `Flyout` holds no
+agent state. The telemetry allowlist `SCREENS` lost `agent` the same day, so ten names
+remain. The Ask bar (Surfaces and controls, below) is how the Agent is asked.
 
 **`ProfilePreview`** (`ProfilePreview.tsx`, props at `interface
 ProfilePreviewProps`) — `name`, `plan`, `error`, `everythingElseOff`,
@@ -2585,14 +2572,11 @@ utility is layered under `@layer utilities` and cannot outrank the unlayered
 global ring (CSS Cascade 5), so the input's `className` carries no focus
 utility at all (`:144`); a comment at the input row explains why
 (`:132-137`; see §3 "Focus" for the same exception).
-It opens from the rail's Search button, placed beneath the mark and above the
-places because the palette is an action over the whole machine rather than
-one screen (Karthik's ruling, 2026-08-28, superseding the earlier placement
-beneath Needs review) (`IconRail.tsx:66-74`) — the button takes
-`railBtnClass` like every other rail control but never `aria-current`, since
-it is an action, not a place (`:14`, `:71`) — or from ⌘K, the second branch
-of the shell's keydown effect (`App.tsx:562-565`). The expanded sidebar
-carries the same action as its own row, above the Scope group label: the
+It opens from ⌘K, the second branch of the shell's keydown effect
+(`App.tsx`), or from the expanded sidebar's own row. The rail's Search button,
+which sat beneath the mark from 2026-08-28 until the Ask bar (0.9.2), is gone; the
+route test that remains is `icon_rail.test.tsx`'s "⌘K opens the palette and
+Escape closes it". The sidebar carries the action as a row, above the Scope group label: the
 row idiom's 46px height and `rounded-pill`, but with no selected state — a
 `role="button"` action never reads as current (`Sidebar.tsx:121-140`).
 Rows sit under a heading per kind rather than leading with a glyph
@@ -2791,78 +2775,88 @@ goes down `useMcpSwitch.decideProposal`, so the same notice then carries Undo
 the Design system page shows them under Composites with sample labels (the
 `SwitchNoticePill` split).
 
-**`AgentPanel`** (`AgentPanel.tsx`) — the one panel Hanger's agent is asked
-through; option C mounts it twice (the inspector's Agent tab at 384px, the
-rail's Agent screen at 640px), so width is the host's and no prop carries it.
-`AgentPanelView` draws a state it is given (the Design system specimen, one
-per state, `SAMPLE_AGENT_STATES`) and the default export wires it to
-`useAgentRun(subject)`. The hook asks `get_agent_setup` (docs/ipc.md entry 66:
-where each provider's key comes from, never the key; the stored model; the
-provider a run would use; whether one is live) on mount and on a subject change,
-and again only on **Check again** and after a provider pick: each ask runs the
-login shell once, so there is no timer. `parseAgentSetup` narrows it at the
-boundary. Top to bottom: **About** and the host's `subjectName`
-(`rowLabelClass`, `sectionHeadClass`); **Run with**, a native `<select>`
-(`selectClass`, a native select like the Settings model picker) over the providers that hold a
-key, drawn only for a person with a key in two or more, on the backend's pick,
-disabled while a run is live; picking writes `set_agent_provider` and asks the
-setup again (a refused pick draws "Hanger couldn't save that choice."); the
-`Conversation`; the waiting proposals' `ProposalBand`; the status region; and the
-`PromptInput` with its visible "Question" label.
+**`AskBar`** (`AskBar.tsx`) and **`AskBarView`** (`AskBarView.tsx`) — the one way Hanger's
+agent is asked (plan `docs/plans/2026-11-30-floating-ask-plan.md`, rulings R1 to R15).
+`AskBarView` draws what it is given; `AskBar` wires it to `useAgentRun` and owns whether
+the card is open, the keys and the press-outside collapse. The Design system page draws
+the view once per state; `AskBar` itself is exempt there because it calls IPC.
 
-The **`Conversation`** (`ui/conversation.tsx`, `role="log"`, `max-h-96`, a
-`rounded-control` `border-line` frame) holds the exchange. Before anything is
-asked it is a `ConversationEmptyState`: "Ask a question" and "The Agent answers from
-what Hanger has scanned on this Mac." Once a run starts it holds, in order, the
-question as a `Message from="user"` (`ui/message.tsx`: the `bg-plane-2` plate, set to the
-right, labelled "You"), one `Tool` per tool the run called (`ui/tool.tsx`: the wrench
-mark and the `toolCalls` title from `toolTitle`, Hanger's titles from `strings.rs`,
-never the raw id; static, no button and no state words; a finished run keeps its
-`toolCalls`), then the answer as a `Message from="assistant"` labelled "Agent" whose
-`MessageContent` carries `data-testid="agent-answer"`. The person's message is the
-question as it was sent (`asked`, snapshotted at Ask by the wired panel), not the
-field, which is live again once the run ends. Answer blocks are `rowProseClass` text
-with `whitespace-pre-wrap`, never parsed, and `AgentPanel.test.tsx` plants an `<img
-onerror>`, `**bold**` and a `javascript:` link and asserts they are literal text with
-no element made from them; an asset reference is a `ListRow` with no reach, an engine an
-`EngineLabel`, a proposal its `askLine`, but only while that proposal still waits in
-the host's pending list (a decided one reads "Not available now", as does any id the
-host's resolvers cannot resolve). Proposals the run filed (`filedProposalIds`, kept past
-`finished` so a cancelled run's stay visible) draw the existing `ProposalBand`
-(`Confirmation`, `ConfirmationTitle`, `ConfirmationRequest`, `ConfirmationActions`,
-below), fed by the host's pending list and decision.
+*Where it is.* `AskBar` is the last child of `<main>` in `App.tsx`, which is `relative
+overflow-hidden isolate`; the inspector's `<aside>` is a sibling after it. So the bar spans
+the content column only and sits under every overlay drawn outside `<main>`. Its wrapper is
+`pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center` (16px off the foot);
+the surface inside it is `pointer-events-auto`, `w-[min(100%-1rem,43rem)]`, `border-line
+bg-page shadow-overlay`, `rounded-pill` closed and `rounded-plane` open. It is mounted for
+the life of the app, so the thread and a live run survive every navigation: `hidden` (Settings,
+the Design system page, an expanded inspector, whose `<main>` is `display: none`) only stops it
+drawing and answering keys. Placement, the 16px gap, `z-20` against the overview card and the
+proposal and switch overlays, and focus returning after the palette closes are screenshot claims;
+`happy-dom` lays nothing out, so `AskBarView.test.tsx` pins the class contract and says so.
 
-The status region (`role="status"`, `aria-live="polite"`, never holding the log) carries
-the setup line (`captionClass`): "Checking whether the agent can run." until the first ask
-answers (pending is not blank, and Ask waits); "Hanger couldn't check whether the agent
-can run." with **Check again**, or "Hanger couldn't read its settings." when the store
-holding the preferences would not open, either of which beats a stale ready; with no key in
-any provider "Add an AI key in Settings to use the Agent." and **Open Settings**
-(`onOpenSettings` on `AgentPanelHost`, which `App` routes to Settings on the AI keys
-section, saving `settings_section` the way a pick there does; nothing on this screen takes
-a key); a live run elsewhere as "The agent is already answering a question."; otherwise
-"Using {model} from {Provider}." for the stored model and "Using {Provider}." when none is
-stored yet (`readyLine` in `agentCopy.ts` takes a null model; the run picks a default; the line is
-in the naming-round addendum). Then
-"Working", a refused start (`startErrorLine`; `no_key` and `settings_unreadable` draw
-nothing of their own, the wired panel asks the setup again and its line says it), and the
-outcome line (a failure in the warning ink). A failed run's line comes from
-`failedLine(code, provider)` and names the provider the run used, not the one the picker
-holds afterwards; a code it does not know, an MCP child's included, is "Didn't finish."
+*States.* Closed it is the pill: the field and a `⌘J` hint (`ASK_OPEN_KEY`). Open it is a card
+above the field row. Before a thread exists the card holds the chips row: the history icon
+(only when there are earlier chats), up to five suggested questions in two rows at most (what
+does not fit is clipped), and **All suggestions**, a menu of every question for the context
+(`askSuggestions` and `askAllSuggestions`, chosen by screen and selection, fixed strings, an
+asset's name only ever interpolated as text). With no key the card shows no chips. Once a
+thread exists it shows a `h-10` header (the history menu with its chevron, "About {name}",
+**New chat** with `⌘N`, **Expand** or **Collapse**), whose bottom border appears once the list has
+scrolled, then the `Conversation`, `h-80` or, expanded, `h-[calc(100vh-14rem)] max-h-[44rem]`.
+The list holds, per turn: the question as a `Message from="user"`; one `Tool` line per tool the
+run called (`toolTitle`, Hanger's titles, never the raw id); the answer as a `Message
+from="assistant"` (`data-testid="ask-answer"`) whose text blocks are `whitespace-pre-wrap` text
+nodes, never parsed, and whose asset, engine and proposal blocks are `Reference`s (`AgentReference.tsx`:
+a name from the host's resolvers, a proposal drawn as its ask line only while it still waits,
+"Not available now" otherwise); the shortened line when the answer was cut; and the outcome line
+for an earlier turn that did not answer. Proposals the run filed draw the `ProposalBand` inside
+the card. A new question is pinned near the top of the list with a spacer under it (`anchorKey`,
+8px gap), and a scroll-to-bottom pill shows while more than 20px sit below the view and is hidden
+while a run is live. One `role="status" aria-live="polite"` region is mounted whether or not the
+card is open (a live region that appears with its text is not reliably announced) and carries,
+in order: the no-key line, the length warning, the setup lines (pending, failed, settings
+unreadable), a refused pick or chat, a refused start, "Working", the outcome line and the
+provider's own words (untrusted, a clamped text node with the whole of it in the title). **Open
+Settings**, **Check again** and **Try again** are `miniBtnClass` buttons after that region, drawn
+only while the card is open. The field is a `textarea` that grows to `max-h-40`: Enter sends,
+Shift+Enter is a newline, and an IME's confirming Enter sends nothing. With no key it is `readOnly`
+and `aria-disabled`, not `disabled`, because WKWebView sends no click to a disabled field and the
+person could never open the card; the click and the Enter that follow open the card and send
+nothing. **Send** (the arrow pill) becomes **Stop** while a run is live, and the provider picker
+beside it is text for one keyed provider and a radio menu for two or more, disabled while live.
 
-The question is a `PromptInput` (`ui/prompt-input.tsx`): a form around one bordered group
-(`bg-page`, `border-line-2`, `rounded-control`), a borderless `PromptInputTextarea` (3
-rows, `resize-y`, no `maxLength`: the backend's `question_too_long` line is the cap, drawn
-in `text-state-warning`) and a `PromptInputFooter` holding the `PromptInputSubmit`: **Ask**
-as `miniBtnFillClass`, disabled unless the agent is ready, or **Cancel** (`miniBtnClass`)
-while a run is live. Enter is a newline; Cmd+Enter asks. Both the form's `onSubmit` and
-Cmd+Enter go through one `submit()`: Cancel while a run can be cancelled, nothing while one
-is live otherwise, and Ask only when ready (so neither can start a run Ask would refuse,
-nor repeat a spent question); the button carries no `onClick` and is `aria-disabled` while
-there is nothing to cancel, so keyboard focus stays on it. Its own strings are
-`agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Layout
-claims (the two widths, truncation, wrapping, the conversation staying at its foot) are
-not provable in happy-dom and go to the screenshots stage.
+*Keys.* ⌘J opens and focuses the field when closed, collapses and blurs it when it holds focus,
+and focuses it when open but unfocused. ⌘N is a new chat, and while a run is live it only opens
+the bar and focuses the field. On a Mac only Command counts, because Ctrl+J and Ctrl+N move the
+caret in a field; elsewhere Control does (`isMac`, `utils/platform.ts`). Esc collapses the card
+and is taken in the capture phase, `preventDefault`ed, so the inspector's own Esc, which skips a
+handled event, does not also fire; an open menu (`[role="menu"]`) or the palette (`[cmdk-root]`)
+keeps its Esc. A press outside the surface collapses it, except inside a menu's portal or the
+approval band. A change of screen collapses it and never stops a run. The palette's "Ask about
+{name}" selects the asset by the existing route and then ticks `focusRequest`, which opens the bar
+on its field; "Ask about my machine" closes the palette and ticks it with no navigation. The shell
+builds the question's subject with `askSubject` (an annotated asset, else the engine picked on
+Global, else the machine), read when a question is sent, so a row clicked while an answer streams
+moves nothing.
+
+*The setup.* `get_agent_setup` runs the login shell, so the bar mounts without asking it: the hook
+never asks on mount, and `AskBar` asks when the card first opens (the field focused, a chip, Cmd+J
+or a palette route). Nobody who never opens the bar pays for a shell. After that it asks when the
+bar comes back from a hidden screen, on a change of screen only while the last answer was no key,
+a failure or still pending, and after a provider pick, Check again or a `no_key` refusal. While
+the first answer is pending the card shows the pending line and Send and the chips stay disabled.
+`refreshSetup` shares an ask already in flight; a pick always asks afresh, because the answer in
+flight predates it.
+
+*Focus and motion.* The field opts out of the global focus ring by one unlayered rule,
+`[data-ask-field]:focus-visible { outline: none; }` in `index.css`, beside the palette's
+`[cmdk-input]` one and for the same reason (§3 "Focus"); the surface shows focus instead, its
+border darkening to `--ink-3` on `focus-within`. Motion is two beats and nothing else: the card
+and the scroll pill enter with `animate-rise` (the press beat on the shared spring), and
+the surface, header border and buttons ease their colour on `duration-hover`. The list jumps
+rather than scrolling smoothly. Both are removed under `prefers-reduced-motion`. Its strings are
+`agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Pinned by
+`AskBarView.test.tsx`, `AskBar.test.tsx`, `askSubject.test.ts`, `ask_bar_shell.test.tsx` and
+`useAgentRun.test.ts`.
 
 **`ui/prompt-input.tsx`, `ui/tool.tsx`, `ui/confirmation.tsx`, `ui/message.tsx`,
 `ui/conversation.tsx`** — trimmed copies of five components from Vercel AI Elements
@@ -2875,17 +2869,20 @@ removed or changed (Apache-2.0 section 4); the licence text is in
 `THIRD-PARTY-NOTICES.md`. They take their words as props, so every string stays
 `agentCopy.ts`'s and `proposalCopy`'s, and they style with tokens only (`cn` from
 `src/lib/utils`, the mini button strings from `miniButton.ts`, the mark from `icons.tsx`).
-Where each is used, with the symbols to find them by: `PromptInput` and its four parts,
-`Conversation`, `ConversationContent`, `ConversationEmptyState`, `Message`,
-`MessageContent` and `Tool`/`ToolHeader` in `AgentPanelView`; `Confirmation` and its four
-parts in `ProposalBand`, so the Agent screen and Global's shared approval band draw the
-same card. `Conversation` is the scroll node itself (no separate scroller) and follows its
-foot with one layout effect while the reader is within 8px of it, letting go when they scroll
-up; it jumps and never animates, and a child that grows with no host render (an image
-loading) is not followed. `Message`'s `from` sets the plate and the side; it parses
+Where each is used, with the symbols to find them by: `Conversation`, `ConversationContent`,
+`Message`, `MessageContent` and `Tool`/`ToolHeader` in `AskBarView`; `Confirmation` and its four
+parts in `ProposalBand`, so the Ask bar and Global's shared approval band draw the same card.
+`PromptInput` and `ConversationEmptyState` are drawn by no screen now (the Ask bar has its own field
+and chips); the Design system page keeps their specimens. `Conversation` is the scroll node itself (no
+separate scroller) and has two modes. By default it follows its foot with one layout effect while
+the reader is within 8px of it, letting go when they scroll up (only the Design system specimen draws
+this). With `follow={false}`, the Ask bar's mode, it pins the message named by `anchorKey`, keeps a
+spacer under it and draws the scroll-to-bottom pill. It jumps and never animates, and a child that
+grows with no host render (an image loading) is not followed. `Message`'s `from` sets the plate and the side; it parses
 nothing, and `MessageContent` renders whatever `ReactNode` it is given, so the host passes
-text. `Streamdown`, branches, actions, the scroll button and the rest of the package are not
-copied. The Design system page shows one specimen of each.
+text. `Streamdown`, branches, actions and the rest of the package are not
+copied; the scroll button is, drawn only in the Ask bar's mode. The Design system page shows one specimen of each (`Conversation` twice: the log that
+follows its foot, and the Ask bar's mode).
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;
@@ -3459,6 +3456,15 @@ appends FTS5's prefix operator (`search.rs:200-215`) against a `porter
 unicode61` tokenizer (`preferences.rs:664`); a misspelled term simply misses,
 the way `"depl"*` finds "deploy" but a transposed "deploly" would not.
 
+**What the Ask bar does not do.** It takes text only: no attachment, no voice input. A chat in the
+history menu can be opened but not renamed, pinned or deleted (`ThreadSummary` carries a title the
+backend derives and nothing to edit it with). The card has two heights, `h-80` and the Expand
+toggle's taller one, and no resize handle. The field has no typed-slash menu and no mention
+picker: a subject comes from the selection, never from something typed. The thread history lists
+the newest chats only, and nothing searches it. A refused or failed question can be tried again and
+a cancelled one can be sent again, but there is no editing of a question already sent. These are
+recorded so nobody expects them of the bar.
+
 ---
 
 ## 9. The Design system page (dev builds)
@@ -3521,7 +3527,23 @@ engines, and before the first scan. Task 3 of
 `docs/plans/2026-11-26-global-list.md` added `CollapsibleGroup` under
 Composites and `ui/collapsible` with `ui/separator` under Controls; the
 OverflowMenu specimen draws its items with `ui/dropdown-menu`.
-`McpEngineSummary`'s specimen left with the component it drew. Nothing on it is a picture, so nothing on it can drift from the
+`McpEngineSummary`'s specimen left with the component it drew. The Ask bar
+(`docs/plans/2026-11-30-floating-ask-plan.md`) took the place of the Agent panel's
+specimen under Composites on 2026-11-30: `AskBarView` once per state
+(`SAMPLE_ASK_STATES`, eleven: at rest; focused before a thread with its chips, All
+suggestions and the history icon; two providers, which draws the picker; no key;
+streaming, with Stop where Send was; expanded, with tool lines, an answer and its
+references; a change waiting in the approval band; an answer cut for length; a refusal;
+a busy provider with its own words under the line; and a thread with no earlier chats),
+each the real bar in a fixed-height box that stands in for the main column, because the bar
+is `absolute` at the foot of its parent and needs one (`AskBarSpecimen`; `design_system_pane.test.tsx`
+asks each box for its own `data-testid` and the copy constants the bar draws from, so a
+state that stopped drawing what it names fails there); `AgentReference` with an asset, an
+engine, a proposal and an unknown asset; and `ui/conversation` shown a second time in the
+bar's mode (`follow={false}`), with a list tall enough to overflow. The history menu opens
+on a click, so its empty state is a thread with no earlier chats and a note to click the
+clock; the scroll-to-bottom pill is measured, so it draws only in the app. Composites holds
+49 specimens, counted from the page. Nothing on it is a picture, so nothing on it can drift from the
 app; after a pull, one page shows every component in the current theme.
 
 **Every component is on the page, or says why not — enforced.** From
@@ -3564,7 +3586,8 @@ shared exports (the pill pair's other copy went with Discovery); the page repeat
 longer carries a search field — it moved to `SearchPalette`, which now has
 its own specimen. Panes, modals, the map canvas and the inspector *panels*
 (`AssetDetail`, `McpServerDetail`, `ReviewInspector`) are not on the page —
-they need real inventory or graph data; the inspector *cap* is, because it
+they need real inventory or graph data; `AskBar`, the wired bar, is exempt for the same
+reason (it calls IPC through `useAgentRun`) and its view, `AskBarView`, is the specimen; the inspector *cap* is, because it
 takes a category, a place string and callbacks and nothing else. `IconRail`
 itself is not rendered as a specimen: it would put a second navigation
 landmark, with duplicate control names, on the page. `MarkdownDoc` predates the page, takes only props, and is still owed a

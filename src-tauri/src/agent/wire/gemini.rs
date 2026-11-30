@@ -166,6 +166,10 @@ impl Wire for Gemini {
         history.extend(reply.turn.iter().cloned());
     }
 
+    fn push_assistant_text(&self, history: &mut Vec<Value>, text: &str) {
+        history.push(json!({"role": "model", "parts": [{"text": text}]}));
+    }
+
     fn push_results(&self, history: &mut Vec<Value>, results: &[ToolResult]) {
         let parts: Vec<Value> = results
             .iter()

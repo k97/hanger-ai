@@ -666,7 +666,7 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
         AgentEvent::ToolCalled { tool: "reach".into() },
         AgentEvent::ProposalFiled { proposal_id: "p".into() },
         AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into(), detail: None }, turns: Some(1), tokens: Some(1200) },
-        AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![] } },
+        AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![], shortened: false } },
     ];
     let shapes: Vec<Vec<String>> = events
         .iter()
@@ -684,7 +684,7 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
     assert_eq!(shapes[4], ["answer", "kind"]);
 
     let lib = include_str!("../src/lib.rs");
-    for name in ["get_agent_setup", "start_agent_run", "cancel_agent_run"] {
+    for name in ["get_agent_setup", "start_agent_run", "cancel_agent_run", "list_agent_threads", "get_agent_thread"] {
         let start = ["async fn ", "fn "].iter().find_map(|k| lib.find(&format!("{k}{name}("))).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
         let rest = &lib[start..];
         let body: String = rest[..rest.find("\n}\n").expect("no end")].lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");

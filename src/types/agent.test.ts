@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseAgentEvent, parseAgentSetup, startErrorCode } from "./agent";
+import { parseAgentEvent, parseAgentSetup, parseThreadList, parseThreadTurns, startErrorCode } from "./agent";
 
 describe("parseAgentEvent", () => {
   it("reads each documented kind", () => {
@@ -7,7 +7,7 @@ describe("parseAgentEvent", () => {
     expect(parseAgentEvent({ kind: "tool_called", tool: "list_engines" })).toEqual({ kind: "tool_called", tool: "list_engines" });
     expect(parseAgentEvent({ kind: "proposal_filed", proposal_id: "p1" })).toEqual({ kind: "proposal_filed", proposal_id: "p1" });
     const answer = { blocks: [{ kind: "text", text: "hi" }, { kind: "asset", asset_id: "a" }, { kind: "engine", engine_id: "e" }, { kind: "proposal", proposal_id: "p" }] };
-    expect(parseAgentEvent({ kind: "answered", answer })).toEqual({ kind: "answered", answer });
+    expect(parseAgentEvent({ kind: "answered", answer })).toEqual({ kind: "answered", answer: { ...answer, shortened: false } });
     expect(parseAgentEvent({ kind: "finished", outcome: { kind: "failed", code: "unexpected_tool" }, turns: 3, tokens: 1200 })).toEqual({
       kind: "finished",
       outcome: { kind: "failed", code: "unexpected_tool" },
@@ -47,6 +47,82 @@ describe("parseAgentEvent", () => {
   it("drops an answer with an unknown block rather than showing part of it", () => {
     expect(parseAgentEvent({ kind: "answered", answer: { blocks: [{ kind: "html", html: "<b>" }] } })).toBeNull();
     expect(parseAgentEvent({ kind: "answered", answer: { blocks: [{ kind: "text" }] } })).toBeNull();
+  });
+});
+
+describe("an answer's shortened flag", () => {
+  const text = [{ kind: "text", text: "hi" }];
+  const parse = (answer: unknown) => parseAgentEvent({ kind: "answered", answer });
+  it("is false when the key is absent, as Rust serialises it only when true", () => {
+    expect(parse({ blocks: text })).toMatchObject({ answer: { shortened: false } });
+  });
+  it("keeps true, and accepts an explicit false", () => {
+    expect(parse({ blocks: text, shortened: true })).toMatchObject({ answer: { shortened: true } });
+    expect(parse({ blocks: text, shortened: false })).toMatchObject({ answer: { shortened: false } });
+  });
+  it("drops the answer when the flag is present and not a boolean", () => {
+    for (const bad of [null, "true", 1, 0, {}]) expect(parse({ blocks: text, shortened: bad })).toBeNull();
+  });
+});
+
+describe("startErrorCode bad_thread", () => {
+  it("is a documented code (docs/ipc.md entry 57)", () => {
+    expect(startErrorCode("bad_thread")).toBe("bad_thread");
+  });
+});
+
+describe("parseThreadList", () => {
+  const row = { thread_id: "7f0e6d8a-0000-4000-8000-000000000001", title: "What reads figma?", started_ms: 1_795_000_000_000 };
+  it("maps the snake_case rows of entry 67 and keeps their order", () => {
+    const other = { ...row, thread_id: "7f0e6d8a-0000-4000-8000-000000000002", title: "Older", started_ms: 5 };
+    expect(parseThreadList([row, other])).toEqual([
+      { threadId: row.thread_id, title: row.title, startedMs: row.started_ms },
+      { threadId: other.thread_id, title: "Older", startedMs: 5 },
+    ]);
+  });
+  it("is empty for anything that is not an array, and drops a row the backend never sends", () => {
+    for (const bad of [null, undefined, {}, "x", 3]) expect(parseThreadList(bad)).toEqual([]);
+    const bad = [
+      { ...row, title: 4 },
+      { ...row, thread_id: undefined },
+      { ...row, started_ms: "1" },
+      { ...row, started_ms: Number.NaN },
+      null,
+    ];
+    expect(parseThreadList([...bad, row])).toEqual([{ threadId: row.thread_id, title: row.title, startedMs: row.started_ms }]);
+  });
+});
+
+describe("parseThreadTurns", () => {
+  const turn = {
+    run_id: "r1",
+    question: "what reaches figma?",
+    tool_calls: ["list_engines", "reach"],
+    answer: { blocks: [{ kind: "text", text: "Two." }], shortened: true },
+    outcome: { kind: "answered" },
+  };
+  it("maps a turn of entry 68, with its answer parsed like an event's", () => {
+    expect(parseThreadTurns([turn])).toEqual([
+      { runId: "r1", question: turn.question, toolCalls: ["list_engines", "reach"], answer: { blocks: [{ kind: "text", text: "Two." }], shortened: true }, outcome: { kind: "answered" } },
+    ]);
+    expect(parseThreadTurns([{ ...turn, answer: null, outcome: { kind: "failed", code: "unreachable" } }])).toEqual([
+      { runId: "r1", question: turn.question, toolCalls: ["list_engines", "reach"], answer: null, outcome: { kind: "failed", code: "unreachable" } },
+    ]);
+    expect(parseThreadTurns([])).toEqual([]);
+  });
+  it("is null for a reply the backend never builds, and one bad turn spoils the whole thread", () => {
+    for (const bad of [null, {}, "x", [null]]) expect(parseThreadTurns(bad)).toBeNull();
+    for (const over of [
+      { run_id: 1 },
+      { question: undefined },
+      { tool_calls: "reach" },
+      { tool_calls: ["a", 2] },
+      { answer: { blocks: [{ kind: "html" }] } },
+      { answer: undefined },
+      { outcome: { kind: "exploded" } },
+    ]) {
+      expect(parseThreadTurns([turn, { ...turn, ...over }])).toBeNull();
+    }
   });
 });
 

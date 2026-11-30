@@ -106,7 +106,8 @@ describe("The switch wiring in App", () => {
     await screen.findByLabelText("My machine");
     await completeScan();
 
-    const status = screen.getByRole("status");
+    // The Ask bar keeps a live region of its own inside <main>; the notice's is the one outside it.
+    const status = screen.getAllByRole("status").find((el) => !el.closest("main"))!;
     expect(status.textContent).toBe("");
     expect(document.querySelector("main"), "no <main> rendered").not.toBeNull();
     expect(status.closest("main"), "the switch notice is inside <main>").toBeNull();

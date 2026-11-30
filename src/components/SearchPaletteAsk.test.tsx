@@ -37,7 +37,7 @@ describe("⌘K — Ask about", () => {
   it("offers 'Ask about {name}' with its caption for the top hit, and runs it", async () => {
     const { onAsk } = await open([hit("skill", "pdf-forms"), hit("rule", "pdf-style")]);
     const row = await screen.findByText("Ask about pdf-forms");
-    expect(row.closest("[cmdk-item]")?.textContent).toContain("Opens the Agent tab");
+    expect(row.closest("[cmdk-item]")?.textContent).toContain("Opens the Ask bar");
     expect(screen.queryByText("Ask about pdf-style")).toBeNull();
     fireEvent.click(row);
     expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ name: "pdf-forms" }));

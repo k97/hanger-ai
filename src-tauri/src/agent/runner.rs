@@ -97,6 +97,13 @@ fn failed(code: &str) -> Outcome {
     Outcome::Failed { code: code.into(), detail: None }
 }
 
+/// An earlier run of the thread: the question as asked and the text of its answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PriorTurn {
+    pub question: String,
+    pub answer: String,
+}
+
 /// What the loop knows so far; outside the loop's future so a timeout or a cancel can still report it.
 #[derive(Default)]
 struct Progress {
@@ -104,7 +111,8 @@ struct Progress {
     tokens: Option<u64>,
 }
 
-/// Run `question` to an end. `mcp` is a started child; `cancel` is the token it was started with.
+/// Run `question` to an end after the thread's `prior` turns, which go in as plain text with no
+/// tool calls or results. `mcp` is a started child; `cancel` is the token it was started with.
 #[allow(clippy::too_many_arguments)]
 pub async fn drive(
     wire: &dyn Wire,
@@ -114,6 +122,7 @@ pub async fn drive(
     mcp: &mut McpChild,
     system: &str,
     question: &str,
+    prior: &[PriorTurn],
     caps: &Caps,
     cancel: &CancelToken,
     sink: &mut impl FnMut(AgentEvent),
@@ -122,7 +131,7 @@ pub async fn drive(
     let mut watch = cancel.clone();
     let (outcome, answer_raw) = tokio::select! {
         biased;
-        r = turns(wire, base_url, model, key, mcp, system, question, caps, sink, &mut progress) => r,
+        r = turns(wire, base_url, model, key, mcp, system, question, prior, caps, sink, &mut progress) => r,
         _ = watch.cancelled() => (Outcome::Cancelled, None),
         _ = tokio::time::sleep(caps.wall) => (Outcome::TimedOut, None),
     };
@@ -138,6 +147,7 @@ async fn turns(
     mcp: &mut McpChild,
     system: &str,
     question: &str,
+    prior: &[PriorTurn],
     caps: &Caps,
     sink: &mut impl FnMut(AgentEvent),
     progress: &mut Progress,
@@ -151,6 +161,10 @@ async fn turns(
     tools.push(ToolDef { name: SUBMIT_ANSWER.into(), description: SUBMIT_ANSWER_DESCRIPTION.into(), schema });
 
     let mut history = Vec::new();
+    for t in prior {
+        wire.push_user(&mut history, &t.question);
+        wire.push_assistant_text(&mut history, &t.answer);
+    }
     wire.push_user(&mut history, question);
     let mut nudged = false;
     loop {

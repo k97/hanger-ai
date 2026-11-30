@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-/** ⌘K's "Ask about {name}" lands on the Agent tab even when the inspector
+/** ⌘K's "Ask about {name}" selects the asset and focuses the Ask bar's field, even when the inspector
  *  mounts in the same batch as the pick (it was closed, or a sheet screen was
- *  showing). A unit-level mock of the Tauri API: logic, not UI evidence. */
+ *  showing); it no longer lands on the inspector's Agent tab. A unit-level mock of the Tauri API: logic, not UI evidence. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-library/react";
 import App from "../App";
@@ -77,7 +77,8 @@ const search = async () => {
   await screen.findAllByText("pdf-forms");
 };
 
-const agentSelected = () => screen.getByRole("tab", { name: "Agent" }).getAttribute("aria-selected") === "true";
+const agentSelected = () => screen.queryByRole("tab", { name: "Agent" })?.getAttribute("aria-selected") === "true";
+const barFocused = () => document.activeElement === screen.getByRole("textbox", { name: "Ask about your setup" });
 
 describe("⌘K Ask about", () => {
   beforeEach(() => {
@@ -88,16 +89,16 @@ describe("⌘K Ask about", () => {
   });
   afterEach(cleanup);
 
-  it("lands on the Agent tab with the inspector closed", async () => {
+  it("focuses the bar with the inspector closed, and leaves the Agent tab alone", async () => {
     await open("profile", "false");
-    await waitFor(() => expect(agentSelected()).toBe(true));
-    await waitFor(() => expect(setupAsks).toBe(1));
+    await waitFor(() => expect(barFocused()).toBe(true));
+    expect(agentSelected()).toBe(false);
   });
 
-  it("lands on the Agent tab from a sheet screen", async () => {
+  it("focuses the bar from a sheet screen, and leaves the Agent tab alone", async () => {
     await open("plugins", "true");
-    await waitFor(() => expect(agentSelected()).toBe(true));
-    await waitFor(() => expect(setupAsks).toBe(1));
+    await waitFor(() => expect(barFocused()).toBe(true));
+    expect(agentSelected()).toBe(false);
   });
 
   it("offers no Ask about for a hit the backend has no annotation for", async () => {

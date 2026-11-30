@@ -1,5 +1,5 @@
 import type { PaletteAction, SearchHit } from "../components/SearchPalette";
-import { ASK_ABOUT_MACHINE, OPENS_AGENT_TAB, askAboutLine } from "./agentCopy";
+import { ASK_ABOUT_MACHINE, OPENS_ASK_BAR, askAboutLine } from "./agentCopy";
 import { goToFinds } from "./switchCopy";
 
 const GROUP = "Actions";
@@ -9,7 +9,7 @@ export function askAboutAction(hit: SearchHit, onRun: (hit: SearchHit) => void):
   return {
     id: `ask:${hit.kind}:${hit.id}`,
     label: askAboutLine(hit.server ?? hit.name),
-    detail: OPENS_AGENT_TAB,
+    detail: OPENS_ASK_BAR,
     group: GROUP,
     onRun: () => onRun(hit),
   };

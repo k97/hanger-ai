@@ -43,8 +43,8 @@ describe("shell marks are 16px boxes (I2)", () => {
   it("every rail mark pins its own width — 16 × its optical factor", () => {
     // Attribute contract, per mark, not a band: a band wide enough to hold
     // every factor (1 to 1.2) also holds a reverted 17px box for any mark
-    // whose factor exceeds 16/17 ≈ 0.94 — ComputerDesktop, GlobeAlt,
-    // ExclamationTriangle and Cog6Tooth (1.12/1.09/1.04/1.12) all render
+    // whose factor exceeds 16/17 ≈ 0.94 — GlobeAlt,
+    // ExclamationTriangle and Cog6Tooth (1.09/1.04/1.12) all render
     // inside [16, 19.2] at size 17 too. Pinning each mark's exact width by
     // its button's aria-label means a revert of any one mark fails its own
     // row, not a shared range every factor happens to fit.
@@ -58,8 +58,6 @@ describe("shell marks are 16px boxes (I2)", () => {
         onSelectRecent: () => {},
         onSelectPresets: () => {},
         onSelectPlugins: () => {},
-        onSelectAgent: () => {},
-        onOpenSearch: () => {},
         onSelectDesign: () => {},
         onSelectSettings: () => {},
       })
@@ -68,11 +66,9 @@ describe("shell marks are 16px boxes (I2)", () => {
       ["My machine", "16"], // HomeIcon, factor 1
       ["Link map", "16"], // FolderSymlinkIcon, factor 1
       ["Plugins", "16"], // PuzzlePieceIcon, factor 1
-      ["Agent", "17.92"], // ComputerDesktopIcon, factor 1.12
       ["Recent changes", "16"], // ClockIcon, factor 1
       ["Presets", "16"], // AdjustmentsHorizontalIcon, factor 1
       ["Needs review — 0 flagged", "16.64"], // ExclamationTriangleIcon, factor 1.04
-      ["Search", "16"], // MagnifyingGlassIcon, factor 1
       ["Design system", "16"], // SwatchIcon, factor 1
       ["Settings", "17.92"], // Cog6ToothIcon, factor 1.12
     ];

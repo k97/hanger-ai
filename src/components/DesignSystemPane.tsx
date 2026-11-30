@@ -58,7 +58,8 @@ import { PresetMenu, ProfileControl } from "./ProfileControl";
 import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
-import { AgentPanelView } from "./AgentPanel";
+import { AskBarView } from "./AskBarView";
+import { Reference } from "./AgentReference";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
 import { Conversation, ConversationContent, ConversationEmptyState } from "./ui/conversation";
@@ -137,7 +138,12 @@ import {
   SAMPLE_SWITCH_NOTICES,
   SAMPLE_PENDING,
   SAMPLE_PROPOSALS,
-  SAMPLE_AGENT_STATES,
+  SAMPLE_ASK_STATES,
+  SAMPLE_ASK_NOW,
+  SAMPLE_ASK_SUGGESTIONS,
+  SAMPLE_ASK_ALL_SUGGESTIONS,
+  SAMPLE_CONVERSATION_LINES,
+  type AskState,
   SAMPLE_AGENT_ASSETS,
   SAMPLE_AGENT_PENDING,
   sampleAgentEngine,
@@ -240,6 +246,54 @@ function Section({
  *  renderings so a figure on this page is never read as the machine.
  *  `unclipped` is for a specimen whose menu or popover opens below its
  *  trigger: the box's scroll container would otherwise swallow it. */
+const SAMPLE_AGENT_HOST = {
+  resolveAsset: (id: string) => SAMPLE_AGENT_ASSETS[id] ?? null,
+  resolveEngine: sampleAgentEngine,
+  pending: SAMPLE_AGENT_PENDING,
+};
+
+/** One state of the Ask bar: the real `AskBarView` in a relative, fixed-height box, because the bar is
+ *  `absolute` at the foot of the main column and needs a column to sit in. Every handler does nothing. */
+function AskBarSpecimen({ s }: { s: AskState }) {
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  return (
+    <div className="flex max-w-[46rem] flex-col gap-2">
+      <span className="font-flex text-micro text-ink-3">{s.label}</span>
+      <div data-testid={`ask-state-${s.id}`} className={`relative w-full overflow-hidden rounded-control border border-line bg-sidebar ${s.box}`}>
+        <AskBarView
+          {...SAMPLE_AGENT_HOST}
+          open={s.open}
+          expanded={s.expanded ?? false}
+          subjectName="writing-great-skills"
+          setup={s.setup}
+          setupFailed={false}
+          turns={s.turns}
+          startError={null}
+          question=""
+          suggestions={SAMPLE_ASK_SUGGESTIONS}
+          allSuggestions={SAMPLE_ASK_ALL_SUGGESTIONS}
+          threads={s.threads ?? []}
+          now={SAMPLE_ASK_NOW}
+          fieldRef={fieldRef}
+          onDecide={() => {}}
+          isBusy={() => false}
+          onOpenSettings={() => {}}
+          onOpen={() => {}}
+          onQuestion={() => {}}
+          onSend={() => {}}
+          onStop={() => {}}
+          onNewChat={() => {}}
+          onToggleExpand={() => {}}
+          onOpenThread={() => {}}
+          onPick={() => {}}
+          onRetry={() => {}}
+          onCheckAgain={() => {}}
+        />
+      </div>
+    </div>
+  );
+}
+
 function Specimen({
   name,
   file,
@@ -1794,39 +1848,24 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AgentPanel" file="AgentPanel.tsx" note="the Agent tab's and the Agent screen's one panel, once per state of an ask, at the inspector's 384px: the subject, Run with (only for a person with a key in two providers), the conversation (the question as the person's message, Hanger's titles for the tool lines, the answer as the Agent's), the setup line (no key sends a person to Settings), then the question and Ask or Cancel. An answer's text is plain and its references draw from backend names, an id the backend no longer knows reads as unavailable. Sample data; the buttons do nothing">
-            <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(384px, 384px))" }}>
-              {SAMPLE_AGENT_STATES.map((s) => (
-                <div key={s.label} className="flex flex-col gap-2">
-                  <span className="font-flex text-micro text-ink-3">{s.label}</span>
-                  <AgentPanelView
-                    subjectName="writing-great-skills"
-                    resolveAsset={(id) => SAMPLE_AGENT_ASSETS[id] ?? null}
-                    resolveEngine={sampleAgentEngine}
-                    pending={SAMPLE_AGENT_PENDING}
-                    onDecide={() => {}}
-                    isBusy={() => false}
-                    onOpenSettings={() => {}}
-                    setup={s.setup}
-                    setupFailed={s.setupFailed ?? false}
-                    settingsUnreadable={s.settingsUnreadable ?? false}
-                    pickFailed={s.pickFailed ?? false}
-                    run={s.run ?? { phase: "idle" }}
-                    asked={s.asked ?? null}
-                    startError={s.startError ?? null}
-                    question={s.question ?? ""}
-                    onQuestion={() => {}}
-                    onAsk={() => {}}
-                    onCancel={() => {}}
-                    onPick={() => {}}
-                    onCheckAgain={() => {}}
-                  />
-                </div>
+          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the provider picker for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was; the expanded card with tool lines, an answer and its references; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
+            <div className="flex flex-col gap-6">
+              {SAMPLE_ASK_STATES.map((s) => (
+                <AskBarSpecimen key={s.id} s={s} />
               ))}
             </div>
           </Specimen>
 
-          <Specimen name="PromptInput" file="ui/prompt-input.tsx" note="the question box on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): a form around a bordered group, a borderless field and a footer holding the submit button. Enter is a newline; the button takes its look from the host (the fill mini here). Sample text; the button does nothing">
+          <Specimen name="AgentReference" file="AgentReference.tsx" note="what an answer's asset, engine and proposal blocks draw as: the asset as a list row, the engine by its mark and name, a proposal by the ask line the approval band uses. The blocks carry ids and the names are the backend's, so an id the backend no longer knows reads as unavailable (the last row). Sample ids; nothing is a link">
+            <div data-testid="agent-reference-specimen" className="flex max-w-[384px] flex-col gap-3">
+              <Reference block={{ kind: "asset", asset_id: "agent-sample-skill" }} host={SAMPLE_AGENT_HOST} />
+              <Reference block={{ kind: "engine", engine_id: "claude-code" }} host={SAMPLE_AGENT_HOST} />
+              <Reference block={{ kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }} host={SAMPLE_AGENT_HOST} />
+              <Reference block={{ kind: "asset", asset_id: "agent-sample-gone" }} host={SAMPLE_AGENT_HOST} />
+            </div>
+          </Specimen>
+
+          <Specimen name="PromptInput" file="ui/prompt-input.tsx" note="a question box, trimmed from Vercel AI Elements (Apache-2.0): a form around a bordered group, a borderless field and a footer holding the submit button. Enter is a newline; the button takes its look from the host (the fill mini here). Sample text; the button does nothing. No screen draws it now: the Ask bar has its own field">
             <div className="max-w-[384px]">
               <PromptInput onSubmit={() => {}}>
                 <PromptInputBody>
@@ -1839,7 +1878,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="Tool" file="ui/tool.tsx" note="one streamed tool line on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): the mark and Hanger's title for the tool. Static: no button, no state. Sample title">
+          <Specimen name="Tool" file="ui/tool.tsx" note="one streamed tool line in the Ask bar, trimmed from Vercel AI Elements (Apache-2.0): the mark and Hanger's title for the tool. Static: no button, no state. Sample title">
             <div className="max-w-[384px]">
               <Tool>
                 <ToolHeader title="Sample tool title" />
@@ -1862,12 +1901,21 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="Conversation" file="ui/conversation.tsx" note="the Agent screen's scroll region, trimmed from Vercel AI Elements (Apache-2.0): a log that stays pinned to its foot while the reader is there and lets go once they scroll up, with an empty state beneath. No scroll button, no export. Sample lines and words">
-            <div className="flex max-w-[384px] flex-col gap-3">
+          <Specimen name="Conversation" file="ui/conversation.tsx" note="the Ask bar's scroll region, trimmed from Vercel AI Elements (Apache-2.0), in its two modes. Top: the log that stays pinned to its foot while the reader is there and lets go once they scroll up, with an empty state beneath. Middle: the bar's mode (follow off), which pins the new question to the top instead, leaves a spacer under a short answer, and draws a scroll-to-bottom pill while more than 20px sit below the view; the pill is measured, so it shows only in the app and only at the top of a list this tall. No export. Sample lines and words">
+            <div data-testid="conversation-specimens" className="flex max-w-[384px] flex-col gap-3">
               <div className="flex h-32 rounded-control border border-line">
                 <Conversation aria-label="Sample conversation">
                   <ConversationContent>
                     {["Sample line one", "Sample line two", "Sample line three", "Sample line four", "Sample line five", "Sample line six"].map((t) => (
+                      <p key={t} className={captionClass}>{t}</p>
+                    ))}
+                  </ConversationContent>
+                </Conversation>
+              </div>
+              <div data-testid="conversation-ask-specimen" className="flex h-32 rounded-control border border-line">
+                <Conversation follow={false} aria-label="Sample conversation that does not follow">
+                  <ConversationContent>
+                    {SAMPLE_CONVERSATION_LINES.map((t) => (
                       <p key={t} className={captionClass}>{t}</p>
                     ))}
                   </ConversationContent>
@@ -1879,7 +1927,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="Message" file="ui/message.tsx" note="one side of the exchange on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): the person's message in a plate set to the right, the answer plain and to the left. Text only, never parsed. Sample words">
+          <Specimen name="Message" file="ui/message.tsx" note="one side of the exchange in the Ask bar, trimmed from Vercel AI Elements (Apache-2.0): the person's message in a plate set to the right, the answer plain and to the left. Text only, never parsed. Sample words">
             <div className="flex max-w-[384px] flex-col gap-3">
               <Message from="user">
                 <MessageContent>Sample question</MessageContent>

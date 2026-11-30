@@ -5,7 +5,13 @@
 //! The key crosses here once: `resolve_key` hands it to `Prepared`, `runner::drive`
 //! hands it to the provider's request header, and nothing else sees it. It is in
 //! no event, no record, no file, no argument and no child's environment, and
-//! `Prepared` has no `Debug`. The orchestration takes a sink and no Tauri type,
+//! `Prepared` has no `Debug`. A run's folder holds `record.json` (a hash of the
+//! question and a `title`, the question's first 60 characters as one line) and
+//! `turn.json` (the question as asked, the tool names, the validated answer and the
+//! outcome: see `thread`); neither holds a key or a header. The question is on disk in
+//! both, whole in `turn.json` and its opening in the title. The only provider text
+//! besides the validated answer is a failed outcome's `detail` in `turn.json`, which
+//! `wire::provider_detail` has already made safe to show. The orchestration takes a sink and no Tauri type,
 //! so the commands in `lib.rs` stay thin wrappers around a `Channel`.
 
 use std::collections::BTreeSet;
@@ -27,7 +33,8 @@ use super::key::{key_status, resolve_key, store_key, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
 use super::mcp_client::McpChild;
 use super::models::{choose_provider, resolve_model, PROVIDER_PREF};
-use super::runner::{drive, from_mcp, system_prompt, Caps, RunResult};
+use super::runner::{drive, from_mcp, system_prompt, Caps, PriorTurn, RunResult};
+use super::thread::{self, TurnFile};
 use super::wire::wire;
 use crate::annotations::asset_annotations_on;
 use crate::engine_status::stream::CancelToken;
@@ -221,8 +228,9 @@ impl Runs {
     }
 }
 
-/// What a run leaves behind. No question, answer, key, helper or config value:
-/// the question is kept as a hash. `engine_id` is the provider's id and
+/// What a run leaves behind. No answer, key, helper or config value, and of the
+/// question only a hash and its first 60 characters as the `title` (the question
+/// and the answer proper are `turn.json`). `engine_id` is the provider's id and
 /// `engine_version` the model the run used.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunRecord {
@@ -240,6 +248,12 @@ pub struct RunRecord {
     /// What the provider said the run used; `None` if it never said.
     pub tokens: Option<u64>,
     pub key_source: KeySource,
+    /// The thread this run continues or begins; `None` before threads existed.
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    /// The question's first 60 characters on one line, for the history list.
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 fn now_ms() -> i64 {
@@ -265,6 +279,10 @@ pub struct Prepared {
     real_home: PathBuf,
     /// What the first message says: the subject line, then the question.
     question: String,
+    /// The question as asked, for `turn.json`.
+    asked: String,
+    /// The thread's earlier turns, replayed before `question`.
+    prior: Vec<PriorTurn>,
     places: ServerPlaces,
     cancel: CancelToken,
     timeout: Duration,
@@ -283,7 +301,7 @@ fn private_dir(path: &Path) -> std::io::Result<()> {
 }
 
 /// Temp file and rename, 0600 from the first byte.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = PathBuf::from(format!("{}.tmp", path.display()));
     match fs::remove_file(&tmp) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
@@ -303,14 +321,17 @@ fn save_record(dir: &Path, record: &RunRecord) -> std::io::Result<()> {
 /// record. `Err` is a code: `empty_question`, `question_too_long`,
 /// `settings_unreadable`, `busy`, a scope code, `no_key`, a model-list code
 /// (`authentication_failed`, `rate_limited`, `provider_error`, `unreachable`),
-/// `no_model` or `not_saved`. The provider is the stored pick if it has a key,
+/// `no_model`, `bad_thread` (a `thread_id` that is not a uuid) or `not_saved`. The provider is the stored pick if it has a key,
 /// else the first that has one (`models::choose_provider`).
-pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &str) -> Result<Prepared, String> {
+pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &str, thread_id: Option<&str>) -> Result<Prepared, String> {
     if question.trim().is_empty() {
         return Err("empty_question".into());
     }
     if question.chars().count() > QUESTION_CAP {
         return Err("question_too_long".into());
+    }
+    if let Some(id) = thread_id {
+        thread::check(id)?;
     }
     let prefs = PreferencesStore::new(&cfg.places.db_path).map_err(unreadable)?;
     let run_id = uuid::Uuid::new_v4().to_string();
@@ -319,6 +340,8 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
     // Before the key shell: a subject that cannot run must not start one.
     let scope = scope_for(&subject, &cfg.places)?;
     let line = subject_line(&subject);
+    // A uuid with no runs yet is a new thread: nothing to replay.
+    let prior = thread_id.map(|id| thread::replay(&cfg.places.agent_runs, id)).unwrap_or_default();
     let status = cfg.providers.key_status(&cfg.shell, COMMAND_TIMEOUT).await;
     let stored = prefs.get_preference(PROVIDER_PREF).map_err(unreadable)?;
     let provider = choose_provider(stored.as_deref(), &status).ok_or("no_key")?;
@@ -344,6 +367,8 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
             turns: None,
             tokens: None,
             key_source,
+            thread_id: thread_id.map(str::to_string),
+            title: Some(thread::title_of(question)),
         };
         save_record(&dir, &record)?;
         Ok(record)
@@ -365,6 +390,8 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         path_env: cfg.path_env.clone(),
         real_home: cfg.places.home.clone(),
         question: format!("{line}\n\n{question}"),
+        asked: question.to_string(),
+        prior,
         places: cfg.places.clone(),
         cancel,
         timeout: cfg.timeout,
@@ -402,7 +429,7 @@ impl Prepared {
     /// goes out. The question goes to the provider and nowhere else; the key goes
     /// into one request header. The MCP child is gone when `drive` returns.
     pub async fn run(self, mut sink: impl FnMut(AgentEvent)) -> RunRecord {
-        let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, places, cancel, timeout, scope, _slot } =
+        let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, asked, prior, places, cancel, timeout, scope, _slot } =
             self;
         sink(AgentEvent::Started { run_id: run_id.clone() });
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -415,7 +442,7 @@ impl Prepared {
             Ok(mut child) => {
                 let system = system_prompt();
                 let mut to_loop = |ev| drop(tx.send(ev));
-                let mut working = pin!(drive(wire(provider), &base_url, &model, &key, &mut child, &system, &question, &caps, &cancel, &mut to_loop));
+                let mut working = pin!(drive(wire(provider), &base_url, &model, &key, &mut child, &system, &question, &prior, &caps, &cancel, &mut to_loop));
                 loop {
                     tokio::select! {
                         r = &mut working => break r,
@@ -451,6 +478,7 @@ impl Prepared {
         record.tokens = result.tokens;
         // The audit copy is best effort once the run is over: the answer has been given.
         let _ = save_record(&dir, &record);
+        let _ = thread::write_turn(&dir, &TurnFile { question: asked, tool_calls: record.tools_called.clone(), answer: answer.clone(), outcome: outcome.clone() });
         // The child and its group are gone (`drive` returned and dropped it), so nothing reads the scope now.
         // A failure changes nothing; the record stays.
         let _ = fs::remove_file(dir.join("scope.json"));

@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AgentTabPanel } from "./AgentPanel";
+import { useEffect, useRef, useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { MANAGE_URL } from "../utils/mcpServerView";
 import { diffLaunch, type LaunchDiffToken } from "../utils/launchDiff";
@@ -187,13 +186,9 @@ interface Props {
    *  can make by re-rendering this prop, since nothing here re-reads it once
    *  mounted. "primary" is this panel's first tab, Tools. This panel only
    *  reports a user-driven switch back up, through `onTabChange`. */
-  tab?: "primary" | "details" | "agent";
+  tab?: "primary" | "details";
   /** The user moved to another tab. */
-  onTabChange?: (tab: "primary" | "details" | "agent") => void;
-  /** The Agent tab's body, mounted by `Flyout`; absent draws no such tab. */
-  agent?: ReactNode;
-  /** Names the Agent tab's subject, so a hidden tab drops its panel when it changes. */
-  agentKey?: string;
+  onTabChange?: (tab: "primary" | "details") => void;
   /**
    * Open a config file in whatever editor the app opens assets in.
    *
@@ -609,8 +604,6 @@ export default function McpServerDetail({
   verifying = NONE_IN_FLIGHT,
   tab: tabProp,
   onTabChange,
-  agent,
-  agentKey,
   onOpenConfig,
   switches,
   onSwitch,
@@ -627,8 +620,8 @@ export default function McpServerDetail({
   // user's question and survives the walk down a table -- and lands back on
   // Tools for a search-palette pick, because both of those are Flyout's
   // calls to make, not this panel's.
-  const tab: "tools" | "details" | "agent" = tabProp === "details" ? "details" : tabProp === "agent" && agent ? "agent" : "tools";
-  const changeTab = (next: "tools" | "details" | "agent") => {
+  const tab: "tools" | "details" = tabProp === "details" ? "details" : "tools";
+  const changeTab = (next: "tools" | "details") => {
     onTabChange?.(next === "tools" ? "primary" : next);
   };
 
@@ -997,10 +990,9 @@ export default function McpServerDetail({
             count: soloResult?.kind === "answered" ? soloResult.cost?.toolCount : undefined,
           },
           { id: "details", label: "Details" },
-          ...(agent ? [{ id: "agent", label: "Agent" }] : []),
         ]}
         active={tab}
-        onChange={(id) => changeTab(id === "details" ? "details" : id === "agent" ? "agent" : "tools")}
+        onChange={(id) => changeTab(id === "details" ? "details" : "tools")}
         ariaLabel="Inspector view"
       />
 
@@ -1664,7 +1656,6 @@ export default function McpServerDetail({
         )}
         </div>
       ) : null}
-      {agent && <AgentTabPanel active={tab === "agent"} subjectKey={agentKey}>{agent}</AgentTabPanel>}
       </div>
     </div>
   );

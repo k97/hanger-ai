@@ -560,6 +560,25 @@ mod gemini {
 // ---- the three together -----------------------------------------------------------
 
 #[test]
+fn an_earlier_answer_goes_back_as_plain_assistant_text_in_each_providers_shape() {
+    // OpenAI: developers.openai.com/api/docs/guides/conversation-state (read 2026-11-30) writes a prior
+    // turn by hand as {"role": "assistant", "content": "<string>"}; the reference's EasyInputMessage
+    // takes a string, and its array form lists input_text/input_image/input_file, not output_text.
+    let want = [
+        (Provider::Anthropic, json!([{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}])),
+        (Provider::OpenAi, json!([{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}])),
+        (Provider::Gemini, json!([{"role": "user", "parts": [{"text": "q1"}]}, {"role": "model", "parts": [{"text": "a1"}]}])),
+    ];
+    for (p, expected) in want {
+        let mut h = Vec::new();
+        wire(p).push_user(&mut h, "q1");
+        wire(p).push_assistant_text(&mut h, "a1");
+        assert_eq!(Value::Array(h), expected, "{p:?}");
+    }
+}
+
+
+#[test]
 fn every_provider_has_a_wire_on_its_public_origin() {
     let origins: Vec<&str> = Provider::ALL.iter().map(|p| wire(*p).origin()).collect();
     assert_eq!(origins, ["https://api.anthropic.com", "https://api.openai.com", "https://generativelanguage.googleapis.com"]);

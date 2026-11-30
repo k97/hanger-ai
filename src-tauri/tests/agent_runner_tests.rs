@@ -27,7 +27,7 @@ use tauri_app_lib::agent::answer::{validate, Block};
 use tauri_app_lib::agent::event::{AgentEvent, Outcome, ProviderDetail};
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::mcp_client::McpChild;
-use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, RunResult};
+use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, PriorTurn, RunResult};
 use tauri_app_lib::agent::wire::wire;
 use tauri_app_lib::engine_status::stream::CancelToken;
 use tauri_app_lib::mcp_server::agent::{scope_path, Scope};
@@ -368,9 +368,13 @@ struct Ran {
 }
 
 async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken) -> Ran {
+    go_after(p, mock, child, caps, cancel, &[]).await
+}
+
+async fn go_after(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken, prior: &[PriorTurn]) -> Ran {
     let mut events = Vec::new();
     let began = Instant::now();
-    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(), QUESTION, caps, cancel, &mut |e| events.push(e)).await;
+    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(), QUESTION, prior, caps, cancel, &mut |e| events.push(e)).await;
     Ran { result, events, elapsed: began.elapsed() }
 }
 
@@ -752,6 +756,39 @@ async fn a_redirect_is_not_followed(p: Provider) {
     assert_eq!(elsewhere.count(), 0, "the redirect was followed, key and all");
 }
 
+/// The earlier turns go in first, as plain text in this provider's own shape, ahead of the new question,
+/// and an earlier run's tool result is not among them.
+async fn earlier_turns_come_before_the_question_as_plain_text(p: Provider) {
+    let mock = Mock::start(p, vec![submit(p, 10)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let prior = [
+        PriorTurn { question: "first question".into(), answer: "first answer".into() },
+        PriorTurn { question: "second question".into(), answer: "second answer".into() },
+    ];
+    let ran = go_after(p, &mock, &mut child, &caps(), &cancel, &prior).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    let body = mock.body(0);
+    let (text_of, who): (fn(&Value) -> String, [&str; 2]) = match p {
+        Provider::Anthropic => (|m| m["content"].as_str().unwrap().to_string(), ["user", "assistant"]),
+        Provider::OpenAi => (|m| m["content"].as_str().unwrap().to_string(), ["user", "assistant"]),
+        Provider::Gemini => (|m| m["parts"][0]["text"].as_str().unwrap().to_string(), ["user", "model"]),
+    };
+    let history = body[match p { Provider::Anthropic => "messages", Provider::OpenAi => "input", Provider::Gemini => "contents" }].as_array().unwrap();
+    assert_eq!(history.len(), 5, "{history:?}");
+    let roles: Vec<&str> = history.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, [who[0], who[1], who[0], who[1], who[0]]);
+    let texts: Vec<String> = history.iter().map(text_of).collect();
+    assert_eq!(texts[..4], ["first question", "first answer", "second question", "second answer"]);
+    assert_eq!(texts[4], QUESTION);
+    let sent = body.to_string();
+    for call in ["function_call", "tool_result", "functionResponse", "tool_use", "functionCall"] {
+        assert!(!sent.contains(call), "{call} came along: {sent}");
+    }
+    mock.assert_key_only_in_the_header(p);
+}
+
 macro_rules! every_provider {
     ($($name:ident),* $(,)?) => {
         mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }
@@ -785,4 +822,5 @@ every_provider!(
     no_listener_is_unreachable,
     a_redirect_is_not_followed,
     a_reply_body_over_4_mib_is_a_provider_error,
+    earlier_turns_come_before_the_question_as_plain_text,
 );

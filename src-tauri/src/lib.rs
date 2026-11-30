@@ -893,16 +893,17 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
     })
 }
 
-/// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
+/// Starts one run, in `thread_id`'s thread when one is given, and returns its id; its events arrive on `on_event`. `Err` is a code.
 #[tauri::command]
 async fn start_agent_run(
     app: AppHandle,
     runs: tauri::State<'_, agent::run::Runs>,
     subject: agent::run::Subject,
     question: String,
+    thread_id: Option<String>,
     on_event: tauri::ipc::Channel<agent::event::AgentEvent>,
 ) -> Result<String, String> {
-    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question).await?;
+    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question, thread_id.as_deref()).await?;
     let run_id = prepared.run_id().to_string();
     tauri::async_runtime::spawn(async move {
         prepared.run(move |event| drop(on_event.send(event))).await;
@@ -914,6 +915,18 @@ async fn start_agent_run(
 #[tauri::command]
 fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) -> Result<(), String> {
     if runs.cancel(&run_id) { Ok(()) } else { Err("not_running".to_string()) }
+}
+
+/// The history list: the newest 30 threads that have a title, newest first (`agent::thread::list`).
+#[tauri::command]
+async fn list_agent_threads(app: AppHandle) -> Vec<agent::thread::ThreadSummary> {
+    agent::thread::list(&server_places(&app).agent_runs)
+}
+
+/// One thread's turns, oldest first. `Err` is `bad_thread` for an id that is not a uuid.
+#[tauri::command]
+async fn get_agent_thread(app: AppHandle, thread_id: String) -> Result<Vec<agent::thread::ThreadTurn>, String> {
+    agent::thread::turns(&server_places(&app).agent_runs, &thread_id)
 }
 
 /// Saves the key the person typed for `provider` in the Keychain. This is the
@@ -980,14 +993,14 @@ fn set_ai_model(app: AppHandle, provider: String, model: String) -> Result<(), S
     agent::models::set_model(&agent_prefs(&app)?, &provider, &model)
 }
 
-/// Remembers which provider the Agent screen runs. Only one that has a key:
+/// Remembers which provider the Ask bar runs. Only one that has a key:
 /// `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
 #[tauri::command]
 async fn set_agent_provider(app: AppHandle, provider: String) -> Result<(), String> {
     agent::models::set_provider(&agent_prefs(&app)?, &ai_key_states().await, &provider)
 }
 
-/// What the Agent screen needs to know before it asks: each provider's key
+/// What the Ask bar needs to know before it asks: each provider's key
 /// source and stored model, the provider a run would use, and whether a run is
 /// live. Never a key. Asks the login shell once, so it takes a moment.
 #[tauri::command]
@@ -2977,6 +2990,8 @@ pub fn run() {
             get_engine_status,
             start_agent_run,
             cancel_agent_run,
+            list_agent_threads,
+            get_agent_thread,
             set_ai_key,
             clear_ai_key,
             get_ai_key_status,
