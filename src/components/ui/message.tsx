@@ -13,7 +13,7 @@
  * - MessageActions, MessageAction, the version branches (MessageBranch and
  *   its parts), MessageResponse and its Streamdown, cjk, code, math and
  *   mermaid imports, MessageToolbar, and the Button, ButtonGroup, Tooltip,
- *   `ai` and lucide imports they needed. The Agent screen shows one exchange with no actions, and model
+ *   `ai` and lucide imports they needed. The Ask bar shows exchanges with no actions, and model
  *   text is drawn as plain text, never parsed as markup, so no markdown or
  *   highlighter dependency comes with this file.
  * - `from` is "user" or "assistant", not the `ai` UIMessage role.

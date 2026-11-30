@@ -126,7 +126,7 @@ describe("Conversation, the scroll-to-bottom pill", () => {
     expect(pill()).toBeNull();
   });
 
-  it("is not drawn in the following mode the Agent panel uses", () => {
+  it("is not drawn in the following mode, the default", () => {
     render(
       <Conversation>
         <ConversationContent>lines</ConversationContent>

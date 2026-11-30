@@ -12,8 +12,8 @@
  *
  * Changed or removed:
  * - ConversationScrollButton, ConversationDownload, messagesToMarkdown, and
- *   the `ai`, lucide and Button imports they needed: the Agent screen shows
- *   one exchange, so there is nothing to export and the pane is short.
+ *   the `ai`, lucide and Button imports they needed: the Ask bar shows
+ *   short exchanges, so there is nothing to export and the list is short.
  * - `use-stick-to-bottom` (StickToBottom and its context): Conversation is
  *   the scroll node itself and keeps a small effect of its own. It stays
  *   pinned to the foot while the reader is within a few pixels of it, and
@@ -28,7 +28,7 @@
  *   (src/lib/utils). Spacing and text are Hanger's tokens and type roles.
  *
  * Changed again for the Ask bar (2026-11-30), as an opt-in (`follow={false}`)
- * so the Agent panel keeps the behaviour above until Task 6 removes it:
+ * so the behaviour above stays the default (only the Design system specimen draws it now):
  * - It does not follow the foot. `anchorKey` names the question to pin: when
  *   it changes, the element carrying `data-anchor-key` with that value is
  *   scrolled to the top of the list (a small gap above it), and nothing moves
@@ -58,7 +58,7 @@ const PILL_BELOW = 20;
 const ANCHOR_GAP = 8;
 
 export type ConversationProps = Omit<ComponentProps<"div">, "ref"> & {
-  /** Stay at the foot while the reader is within a few pixels of it (the Agent panel). `false`: pin `anchorKey`
+  /** Stay at the foot while the reader is within a few pixels of it (the default; only the Design system specimen draws it). `false`: pin `anchorKey`
    *  and draw the spacer and the scroll-to-bottom pill (the Ask bar). */
   follow?: boolean;
   /** With `follow={false}`: the `data-anchor-key` of the message to put at the top when this changes. */
