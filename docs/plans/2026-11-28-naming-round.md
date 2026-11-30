@@ -1166,3 +1166,88 @@ Added 2026-11-30 by the Settings-switch track (worktree `v092-switch`, branch `f
 - **S7. Privacy becomes a group in General, not a section.** Read from "move this into GENERAL" beside the content column: the Privacy section held two rows, too few to be a section of its own, and General already holds the other on/off row. The group keeps the footer `Changes take effect at once.` A saved `settings_section` of `privacy` resolves to General, so nobody lands on a missing section. About and Data stay as they were. Cost if wrong: if he meant another section (a different destination, or the note was about something else on that column), the group's three rows move to it in one file, and the registry keeps its retired-id map for the old id.
 - **S8. A switch carries no words.** State is shown by the thumb's position and the track's tint, the way macOS and Linear draw it; the row label names it for a screen reader, so there is nothing for an `On` or `Off` to add. Cost if wrong: one visible word per switch.
 - **S9. The group is titled `Privacy`, the section's old name.** It is what a person who knew the section looks for, and it is what the two rows are about. Cost if wrong: one string.
+
+## 0.9.2 floating Ask bar: strings
+
+Added 2026-11-30 by the Ask-bar controller (worktree `v092-ask`, branch `feat/floating-ask`), by explicit path, under the standing order of 2026-11-28 and Karthik's order of 2026-11-30 (round 60: the Agent leaves the rail and becomes a bar). Plan: `docs/plans/2026-11-30-floating-ask-plan.md`. Every line got a `/humanizer` pass and was read against the code in the branch tree; four were wrong and were changed with their tests (A11 to A14), one commit each. Nothing was shown on screen to Karthik. The constants live in `src/utils/agentCopy.ts` unless noted. The Agent screen's own strings (`Ask a question`, the picker's engine copy, the empty-conversation title) left with the screen.
+
+### Suggested questions
+
+Fixed strings chosen by screen and selection (`askSuggestions.ts`), at most five on the card; `All suggestions` lists every one that fits the screen. A chip's text is the question that is sent. Each is one the Agent's tools can answer (`mcp_server/strings.rs`; the tool behind each is in the Task 3 report).
+
+| Where | String | Was |
+|---|---|---|
+| Global, Review, Repository | `What's broken?` | new |
+| Repository, second chip | `What's broken on this Mac?` | new |
+| Review | `What should I fix first?` | new |
+| Review, Repository | `Which files couldn't Hanger parse?` | new |
+| Global | `Which MCP servers cost the most tokens?` | new |
+| Global | `Which MCP servers are switched off?` | new |
+| Global | `Which MCP servers are set up in more than one engine?` | new |
+| An annotated skill, rule or subagent | `Which engines read this skill?` (`rule`, `subagent`) | new |
+| An annotated skill, rule or subagent | `Is this still intact, or has it drifted?` | new |
+| An annotated skill, rule or subagent | `Which engines would lose this if I remove it?` | new |
+| An annotated MCP server | `Which engines have this server switched on?` | new |
+| An annotated MCP server | `How many tools does it expose?` | new, first drafted `What tools does it expose?` |
+| An annotated MCP server | `What does this server cost in tokens?` | new |
+| Global with an engine selected | `Which MCP servers does {engine} have, and are they on?` | new |
+| Global with an engine selected | `What's broken for {engine}?` | new |
+| A repository | `Which files in {repo} couldn't Hanger parse?` | new |
+
+### The bar and its card
+
+| Where | String | Was |
+|---|---|---|
+| Field, at rest and with a thread open (also its accessible name) | `Ask about your setup` | draft `Ask anything` (A12) |
+| Field while an answer streams | `Type your next question while this answers` | new |
+| Send button (name and tooltip) | `Send` | new |
+| Stop button (name and tooltip) | `Stop` | new |
+| New chat button | `New chat`, tooltip `New chat ⌘N` | new |
+| Expand and collapse toggle | `Expand`, `Collapse` | new |
+| History button and its menu | `Recent chats` | draft `Chat history` (A13) |
+| History menu, no rows | `No chats to show` | draft `No chats yet` (A13) |
+| History menu, a row's time | `Today`, `Yesterday`, else `Nov 29` (`Nov 29, 2025` in another year) | new |
+| Suggestions menu trigger | `All suggestions` | new |
+| Card header | `About {name}`: an asset's or server's name, an engine's name, or `About my machine` | new; `My machine` in draft (A14) |
+| Shortcut hint in the closed pill | `⌘J` | new |
+| Scroll button in the conversation | `Scroll to bottom` | new |
+| After an answer the Agent cut | `Part of this answer was left out because it ran too long.` | new |
+| After a cancelled run, a failure with no provider answer, or a busy provider | button `Try again` | new |
+| A chat in the history that will not load | `Hanger couldn't open that chat.` | new |
+| A run the provider called busy (HTTP 503) | `{Provider} is busy right now. Trying again may work.` | `{Provider} returned an error.` |
+| A run the provider limited (HTTP 429) | `{Provider} is limiting requests right now.` (fix round 3: see A17) | `{Provider} is limiting requests. Try again in a minute.` when no status came back |
+| Under a failure the provider answered | the provider's own message or status, as plain text, two lines, the whole of it in the tooltip | none; not a constant |
+
+### The palette
+
+| Where | String | Was |
+|---|---|---|
+| Top hit's action | `Ask about {name}` (an MCP tool's server name for a tool) | unchanged |
+| Its detail | `Opens the Ask bar` | `Opens the Agent tab` |
+| Action found by `Go to` | `Ask about my machine` | unchanged |
+
+### Settings, the AI keys section
+
+| Where | String | Was |
+|---|---|---|
+| Second line under the lead (A10, widened) | `The Agent sends your question, what it reads from Hanger to answer it, and the chat's recent earlier questions and answers to the provider you pick.` | `The Agent sends your question, and what it reads from Hanger to answer it, to the provider you pick.` (A10) |
+
+Reused unchanged, signed above or earlier: `Add an AI key in Settings to use the Agent.`, `Open Settings`, `Run with` and the provider names, `Checking whether the agent can run.`, `Hanger couldn't check whether the agent can run.`, `Check again`, `Hanger couldn't read its settings.`, `Hanger couldn't save that choice.`, `Working`, the answered, limit, cancelled, timed-out and failed lines, `Type a question first.`, the question-length line, the start-refusal lines, `Not available now`, `Approve` and `Decline` on the band, and the tool titles.
+
+### Rulings
+
+- **A11. The AI keys sentence names the chat's earlier turns.** A chat replays its earlier questions and the text of their answers with each new question: the last six turns, within 12,000 characters, each answer cut at 2,000 (`agent/thread.rs`, `replay`; `agent/runner.rs`, `drive`). Earlier turns' tool results do not go. "Recent" stands for those caps rather than quoting figures that would go stale. Humanizer pass: cut "also", kept one sentence. Before and after are in the table above; commit `510032e3` with its test. Cost if wrong: one sentence.
+- **A12. The field says `Ask about your setup`, not `Ask anything`.** The Agent answers from five read tools (`list_engines`, `engine_context`, `find_assets`, `reach`, `findings`) and can file proposals; `Ask anything` promises a general assistant and the first off-topic question breaks it. Karthik's mock used `Ask anything` as direction, not as a string. The accessible name is the same constant. Cost if wrong: one constant; six test files named the literal and were repointed with it (commit `13718778`).
+- **A13. The history menu is `Recent chats`, and its empty line is `No chats to show`.** The list is the newest 30 threads, taken from the newest 300 run folders (`thread.rs`, `LIST_THREADS`, `FOLDERS_READ`), so `Chat history` claimed a record the menu does not hold. The empty line shows only inside an open chat (the suggestion row's history button appears only when there is a thread), and there a failed or unfinished list read looks the same as an empty list, so `No chats yet` asserted an absence the code cannot know. Commit `c1c43da4`. Cost if wrong: two constants and two test literals.
+- **A14. The header says `About my machine`.** `My machine` is the rail's label; in the middle of a sentence it read as a title-case slip and disagreed with the palette's `Ask about my machine`. The producer (`askSubject.ts`) lowercases the label, and an asset's or engine's name is shown as it is. Commit `59ad9f0c`. Cost if wrong: one expression and four test literals.
+- **A15. The chips are the questions the tools can answer, not the draft's list.** `What changed recently?` is gone (no tool returns history), `Which skills are duplicated or unused?` is gone (`findings` leaves duplicates out and no tool reports usage), `Where does this come from?` became `Is this still intact, or has it drifted?` (`reach` gives the mechanism, not an origin), and `What would break if I remove this?` became `Which engines would lose this if I remove it?`. Cost if wrong: Karthik may want a question back once a tool exists.
+- **A16. Two chips ask for figures only a measured server has.** `Which MCP servers cost the most tokens?` and `What does this server cost in tokens?` rest on `engine_context`, which carries a cost for servers Hanger has measured. The Agent says so when it has none; the chip is not hidden. Cost if wrong: an answer that says "not measured" under a chip that looked certain.
+- **A17. Two busy lines, one per status.** A 429 or a 503 arrives after the runner already tried once more (`743c27af`), so `Trying again may work` is the honest ending, and `Try again` shows beside it. A failure with no status keeps the signed `Try again in a minute` line. The provider's own words sit under either, untouched. Cost if wrong: one constant.
+  - *Correction (fix round 3, 2026-11-30):* the 429 line no longer ends `Trying again may work.` A 429 can be a daily quota that asking again will not lift, so it reads `{Provider} is limiting requests right now.` and the provider's own words sit under it. The 503 line keeps `Trying again may work.` `Try again` still shows for a 429; the button is an offer, not a promise.
+- *Correction (fix round 3, 2026-11-30):* `Using {model} from {Provider}.` and `Using {Provider}.` (A9) are retired. The Agent screen drew them; the Ask bar never did, and `readyLine` went with its only reader.
+- **A18. The palette detail says what the pick does now.** `Opens the Ask bar` is true: the pick selects the asset and focuses the bar's field. Cost if wrong: one constant.
+- **A19. The `⌘` hints are always `⌘`.** Hanger is macOS only (`README.md`, platform support), and the handler answers Command there. Cost if wrong: a hint that names the wrong key on a platform Hanger does not ship for.
+- **A20. `this Mac` and `my machine` both stay.** `What's broken on this Mac?` is the repository screen's second chip, whose run covers the whole machine, not the repo; `this Mac` is the signed word in `The Agent answers from what Hanger has scanned on this Mac.` `My machine` is the rail and subject label. Cost if wrong: one chip reworded.
+- **A21. Times in the history are `Today`, `Yesterday`, and a short English date.** A thread's time is its latest run's start, so a continued chat rises with the new time. The format is fixed to English like the rest of the app's strings. Cost if wrong: one function.
+
+Strings not verified against the code: whether the live placeholder reads as an invitation rather than a promise (the field accepts text during a run; Enter and Send do nothing until it ends), how any line wraps or clips in the card (no screenshot of the bar was seen), the `⌘J` and `⌘N` keys in the built app (only the key handlers were read), and whether each chip's answer is complete once a real model is asked (the tool behind each was read, none was run).
