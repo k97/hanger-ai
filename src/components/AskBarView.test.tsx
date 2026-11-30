@@ -188,14 +188,14 @@ describe("AskBarView, expanded", () => {
     expect(status.textContent).toBe(copy.answeredLine(2, 1500));
   });
 
-  it("toggles the taller card: Expand, then Collapse, and calls the host", () => {
+  it("toggles full screen: Expand, then Collapse, and calls the host", () => {
     const p = draw({ turns });
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(p.onToggleExpand).toHaveBeenCalledTimes(1);
     cleanup();
     draw({ turns, expanded: true });
     expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
-    expect(screen.getByRole("log").className).toContain("max-h-[44rem]");
+    expect(screen.getByRole("log").className).toContain("flex-1");
   });
 
   it("starts a new chat from the header button", () => {
