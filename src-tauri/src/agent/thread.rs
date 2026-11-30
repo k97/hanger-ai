@@ -2,7 +2,7 @@
 //! id and sends it with each question; the backend builds the earlier turns from
 //! the run folders, so the webview never sends turn text and cannot forge history.
 //!
-//! Each run leaves `record.json` (the thread id and a title, no question) and
+//! Each run leaves `record.json` (the thread id and a title, the question's first 60 characters) and
 //! `turn.json` (the question, the tool names, the validated answer, the outcome).
 //! Listing reads `record.json` alone; replay and reopening read `turn.json` for
 //! the one thread asked about. Both look only at the 300 most recently modified

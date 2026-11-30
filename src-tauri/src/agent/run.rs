@@ -6,9 +6,12 @@
 //! hands it to the provider's request header, and nothing else sees it. It is in
 //! no event, no record, no file, no argument and no child's environment, and
 //! `Prepared` has no `Debug`. A run's folder holds `record.json` (a hash of the
-//! question and a one-line title, never the question) and `turn.json` (the question,
-//! the tool names, the validated answer: see `thread`); neither holds a key, a header
-//! or provider text beyond that answer. The orchestration takes a sink and no Tauri type,
+//! question and a `title`, the question's first 60 characters as one line) and
+//! `turn.json` (the question as asked, the tool names, the validated answer and the
+//! outcome: see `thread`); neither holds a key or a header. The question is on disk in
+//! both, whole in `turn.json` and its opening in the title. The only provider text
+//! besides the validated answer is a failed outcome's `detail` in `turn.json`, which
+//! `wire::provider_detail` has already made safe to show. The orchestration takes a sink and no Tauri type,
 //! so the commands in `lib.rs` stay thin wrappers around a `Channel`.
 
 use std::collections::BTreeSet;
