@@ -1321,5 +1321,5 @@ The turns of one thread, for display, oldest first by `started_ms`. It reads `tu
 - `run_id`: `string`
 - `question`: `string` (as asked, without the subject line)
 - `tool_calls`: `string[]` (Hanger's tool names, in call order)
-- `answer`: `{ blocks } | null` (the validated answer of entry 57's `AgentEvent` schema; `null` when the run gave none)
-- `outcome`: the `outcome` of entry 57's `AgentEvent` schema (`answered`, `tokens_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`)
+- `answer`: `{ blocks, shortened? } | null` (the validated answer of entry 57's `AgentEvent` schema, `shortened` included when it was `true`; `null` when the run gave none)
+- `outcome`: the `outcome` of entry 57's `AgentEvent` schema (`answered`, `tokens_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code, detail? }`, the `detail` of a provider's failed reply kept as the run ended)

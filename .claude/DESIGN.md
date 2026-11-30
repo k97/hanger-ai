@@ -2794,8 +2794,9 @@ the Design system page shows them under Composites with sample labels (the
 **`AgentPanel`** (`AgentPanel.tsx`) — the one panel Hanger's agent is asked
 through; option C mounts it twice (the inspector's Agent tab at 384px, the
 rail's Agent screen at 640px), so width is the host's and no prop carries it.
-`AgentPanelView` draws a state it is given (the Design system specimen, one
-per state, `SAMPLE_AGENT_STATES`) and the default export wires it to
+`AgentPanelView` draws a state it is given (`AgentPanel.test.tsx` draws one
+per state of `SAMPLE_AGENT_STATES`; the Design system page no longer shows the panel, the
+Ask bar's states took its place) and the default export wires it to
 `useAgentRun(subject)`. The hook asks `get_agent_setup` (docs/ipc.md entry 66:
 where each provider's key comes from, never the key; the stored model; the
 provider a run would use; whether one is live) on mount and on a subject change,
@@ -2884,8 +2885,9 @@ foot with one layout effect while the reader is within 8px of it, letting go whe
 up; it jumps and never animates, and a child that grows with no host render (an image
 loading) is not followed. `Message`'s `from` sets the plate and the side; it parses
 nothing, and `MessageContent` renders whatever `ReactNode` it is given, so the host passes
-text. `Streamdown`, branches, actions, the scroll button and the rest of the package are not
-copied. The Design system page shows one specimen of each.
+text. `Streamdown`, branches, actions and the rest of the package are not
+copied; the scroll button is, drawn only in the Ask bar's mode. The Design system page shows one specimen of each (`Conversation` twice: the log that
+follows its foot, and the Ask bar's mode).
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;
@@ -3521,7 +3523,23 @@ engines, and before the first scan. Task 3 of
 `docs/plans/2026-11-26-global-list.md` added `CollapsibleGroup` under
 Composites and `ui/collapsible` with `ui/separator` under Controls; the
 OverflowMenu specimen draws its items with `ui/dropdown-menu`.
-`McpEngineSummary`'s specimen left with the component it drew. Nothing on it is a picture, so nothing on it can drift from the
+`McpEngineSummary`'s specimen left with the component it drew. The Ask bar
+(`docs/plans/2026-11-30-floating-ask-plan.md`) took the place of the Agent panel's
+specimen under Composites on 2026-11-30: `AskBarView` once per state
+(`SAMPLE_ASK_STATES`, eleven: at rest; focused before a thread with its chips, All
+suggestions and the history icon; two providers, which draws the picker; no key;
+streaming, with Stop where Send was; expanded, with tool lines, an answer and its
+references; a change waiting in the approval band; an answer cut for length; a refusal;
+a busy provider with its own words under the line; and a thread with no earlier chats),
+each the real bar in a fixed-height box that stands in for the main column, because the bar
+is `absolute` at the foot of its parent and needs one (`AskBarSpecimen`; `design_system_pane.test.tsx`
+asks each box for its own `data-testid` and the copy constants the bar draws from, so a
+state that stopped drawing what it names fails there); `AgentReference` with an asset, an
+engine, a proposal and an unknown asset; and `ui/conversation` shown a second time in the
+bar's mode (`follow={false}`), with a list tall enough to overflow. The history menu opens
+on a click, so its empty state is a thread with no earlier chats and a note to click the
+clock; the scroll-to-bottom pill is measured, so it draws only in the app. Composites holds
+49 specimens, counted from the page. Nothing on it is a picture, so nothing on it can drift from the
 app; after a pull, one page shows every component in the current theme.
 
 **Every component is on the page, or says why not — enforced.** From
@@ -3564,7 +3582,8 @@ shared exports (the pill pair's other copy went with Discovery); the page repeat
 longer carries a search field — it moved to `SearchPalette`, which now has
 its own specimen. Panes, modals, the map canvas and the inspector *panels*
 (`AssetDetail`, `McpServerDetail`, `ReviewInspector`) are not on the page —
-they need real inventory or graph data; the inspector *cap* is, because it
+they need real inventory or graph data; `AskBar`, the wired bar, is exempt for the same
+reason (it calls IPC through `useAgentRun`) and its view, `AskBarView`, is the specimen; the inspector *cap* is, because it
 takes a category, a place string and callbacks and nothing else. `IconRail`
 itself is not rendered as a specimen: it would put a second navigation
 landmark, with duplicate control names, on the page. `MarkdownDoc` predates the page, takes only props, and is still owed a
