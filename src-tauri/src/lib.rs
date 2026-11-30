@@ -917,6 +917,18 @@ fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) ->
     if runs.cancel(&run_id) { Ok(()) } else { Err("not_running".to_string()) }
 }
 
+/// The history list: the newest 30 threads that have a title, newest first (`agent::thread::list`).
+#[tauri::command]
+async fn list_agent_threads(app: AppHandle) -> Vec<agent::thread::ThreadSummary> {
+    agent::thread::list(&server_places(&app).agent_runs)
+}
+
+/// One thread's turns, oldest first. `Err` is `bad_thread` for an id that is not a uuid.
+#[tauri::command]
+async fn get_agent_thread(app: AppHandle, thread_id: String) -> Result<Vec<agent::thread::ThreadTurn>, String> {
+    agent::thread::turns(&server_places(&app).agent_runs, &thread_id)
+}
+
 /// Saves the key the person typed for `provider` in the Keychain. This is the
 /// one command that takes a secret in: nothing sends one back, and `Err` is a
 /// code (`unknown_provider`, `empty_key`, `key_too_long`, `keychain_unavailable`),
@@ -2978,6 +2990,8 @@ pub fn run() {
             get_engine_status,
             start_agent_run,
             cancel_agent_run,
+            list_agent_threads,
+            get_agent_thread,
             set_ai_key,
             clear_ai_key,
             get_ai_key_status,

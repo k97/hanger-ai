@@ -684,7 +684,7 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
     assert_eq!(shapes[4], ["answer", "kind"]);
 
     let lib = include_str!("../src/lib.rs");
-    for name in ["get_agent_setup", "start_agent_run", "cancel_agent_run"] {
+    for name in ["get_agent_setup", "start_agent_run", "cancel_agent_run", "list_agent_threads", "get_agent_thread"] {
         let start = ["async fn ", "fn "].iter().find_map(|k| lib.find(&format!("{k}{name}("))).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
         let rest = &lib[start..];
         let body: String = rest[..rest.find("\n}\n").expect("no end")].lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
