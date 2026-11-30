@@ -301,6 +301,36 @@ describe("AiKeysSection remove", () => {
     expect(g.queryByRole("combobox")).toBeNull();
   });
 
+  it("shows only the last act's line on a row: Save then Remove says Removed alone, Remove then Save says Saved alone", async () => {
+    render(<AiKeysSection />);
+    const g = await group("gemini");
+    await g.findByText("No key saved.");
+    fireEvent.change(field(g, "gemini"), { target: { value: SENTINEL } });
+    fireEvent.click(g.getByRole("button", { name: "Save" }));
+    await g.findByText("Saved.");
+    fireEvent.click(await g.findByRole("button", { name: "Remove" }));
+    await g.findByText("Removed.");
+    expect(g.queryByText("Saved.")).toBeNull();
+    fireEvent.change(field(g, "gemini"), { target: { value: SENTINEL } });
+    fireEvent.click(g.getByRole("button", { name: "Save" }));
+    await g.findByText("Saved.");
+    expect(g.queryByText("Removed.")).toBeNull();
+  });
+
+  it("keeps each provider's own line: removing one does not touch another's Saved", async () => {
+    render(<AiKeysSection />);
+    const gem = await group("gemini");
+    await gem.findByText("No key saved.");
+    fireEvent.change(field(gem, "gemini"), { target: { value: SENTINEL } });
+    fireEvent.click(gem.getByRole("button", { name: "Save" }));
+    await gem.findByText("Saved.");
+    const ant = await group("anthropic");
+    fireEvent.click(await ant.findByRole("button", { name: "Remove" }));
+    await ant.findByText("Removed.");
+    expect(gem.getByText("Saved.")).toBeTruthy();
+    expect(ant.queryByText("Saved.")).toBeNull();
+  });
+
   it("returns focus to the key field after a remove, since the Remove button it was on is gone", async () => {
     render(<AiKeysSection />);
     const g = await group("anthropic");
