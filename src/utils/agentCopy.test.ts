@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
-import { QUESTION_CAP, MAX_TOKENS, MAX_TURNS, RUN_TIMEOUT_MINUTES, TOOL_TITLES, toolTitle } from "./agentCopy";
+import { QUESTION_CAP, MAX_TOKENS, MAX_TURNS, RUN_TIMEOUT_MINUTES, TOOL_TITLES, providerBusyLine, toolTitle } from "./agentCopy";
 
 const rust = (f: string) => fs.readFileSync(path.resolve(__dirname, "../../src-tauri/src", f), "utf8");
 
@@ -27,5 +27,13 @@ describe("agentCopy mirrors the Rust limits", () => {
 
   it("never shows a raw tool id", () => {
     expect(toolTitle("mystery_tool")).not.toContain("mystery_tool");
+  });
+});
+
+describe("providerBusyLine", () => {
+  it("promises nothing for a 429, which can be a daily quota, and does for a 503", () => {
+    expect(providerBusyLine(429, "Anthropic")).toBe("Anthropic is limiting requests right now.");
+    expect(providerBusyLine(429, "Anthropic")).not.toMatch(/again/i);
+    expect(providerBusyLine(503, "Anthropic")).toBe("Anthropic is busy right now. Trying again may work.");
   });
 });
