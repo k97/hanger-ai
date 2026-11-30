@@ -2823,7 +2823,8 @@ in order: the no-key line, the length warning, the setup lines (pending, failed,
 unreadable), a refused pick or chat, a refused start, "Working", the outcome line and the
 provider's own words (untrusted, a clamped text node with the whole of it in the title). **Open
 Settings**, **Check again** and **Try again** are `miniBtnClass` buttons after that region, drawn
-only while the card is open. The field is a `textarea` that grows to `max-h-36` (six lines at the 20px leading, then it scrolls): Enter sends,
+only while the card is open. The region and those buttons start 25px in (`FIELD_INSET`: the form's `px-3`, the group's
+1px border and the field's `p-3`), level with the field's text. The field is a `textarea` that grows to `max-h-36` (six lines at the 20px leading, then it scrolls): Enter sends,
 Shift+Enter is a newline, and an IME's confirming Enter sends nothing. With no key it is `readOnly`
 and `aria-disabled`, not `disabled`, because WKWebView sends no click to a disabled field and the
 person could never open the card; the click and the Enter that follow open the card and send

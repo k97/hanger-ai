@@ -157,6 +157,29 @@ describe("AskBarView, the field's growth", () => {
   });
 });
 
+// D6: the no-key line and Open Settings began 9px left of the field's text. The text sits at the form's px-3, the group's
+// 1px border and the field's p-3: 25px in. A class contract (happy-dom lays nothing out); the alignment itself needs a frame.
+describe("AskBarView, the status lines' left edge", () => {
+  const INSET = "px-[25px]";
+
+  it("starts the no-key line and Open Settings at the field's text, in the card", () => {
+    draw({ setup: NONE_SETUP });
+    expect((field().closest("form") as HTMLElement).className).toContain("px-3");
+    expect(field().className.split(" ")).toContain("p-3");
+    expect(screen.getByRole("status").className.split(" ")).toContain(INSET);
+    const actions = screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement;
+    expect(actions.className.split(" ")).toContain(INSET);
+    expect(screen.getByRole("status").className).not.toContain("px-4");
+    expect(actions.className).not.toContain("px-4");
+  });
+
+  it("does the same in full screen", () => {
+    draw({ setup: NONE_SETUP, turns: [answered], expanded: true });
+    expect(screen.getByRole("status").className.split(" ")).toContain(INSET);
+    expect((screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement).className.split(" ")).toContain(INSET);
+  });
+});
+
 describe("AskBarView, the bar's lift", () => {
   it("sits 40px up, clear of the pane's 30px foot line, and no longer at 16px", () => {
     draw();
