@@ -14,8 +14,13 @@
 //   - no key (the provider's auth header missing or empty): 401, that provider's error shape
 //   - the first user message mentions "refuse": that provider's refusal shape
 //   - otherwise turn one calls `list_engines`, and once a tool result is in the
-//     request the next turn calls `submit_answer` with one text block.
-// It never produces any other tool name.
+//     request the next turn calls `submit_answer` with one text block that says
+//     how many earlier turns the request carried ("Earlier turns seen: N"), so a
+//     follow-up in a thread is visibly remembered. N is the user messages in the
+//     request minus the new question; a tool result is not a turn.
+// It never produces any other tool name. In particular it files no write
+// proposal: every propose_* tool takes ids only Hanger's own tools can give it
+// (an engine id and a server key, a saved preset), so a mock run shows no proposal frame.
 
 import http from "node:http";
 
@@ -25,17 +30,19 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   process.exit(2);
 }
 
-const ANSWER = { blocks: [{ kind: "text", text: "This is a mock answer." }] };
+const answer = (earlier) => ({ blocks: [{ kind: "text", text: `This is a mock answer. Earlier turns seen: ${earlier}.` }] });
 
 // ---- the three providers ------------------------------------------------------------------
 // `history` finds the conversation in a request body; `result` is what a tool result looks
-// like in it; `models`, `calls`, `refusal` and `denied` build the replies.
+// like in it; `isTurn` says whether one history entry is a person's message (not a tool
+// result, which Anthropic and Gemini also send as a user entry); `models`, `calls`, `refusal` and `denied` build the replies.
 
 const providers = {
   anthropic: {
     header: "x-api-key",
     history: (b) => b.messages,
     result: '"tool_result"',
+    isTurn: (m) => m.role === "user" && !JSON.stringify(m.content).includes('"tool_result"'),
     models: () => ({
       data: [
         { id: "claude-mock-haiku-1", created_at: "2026-09-21T00:00:00Z", display_name: "Claude Mock Haiku (mock)", type: "model" },
@@ -59,6 +66,7 @@ const providers = {
     header: "authorization",
     history: (b) => b.input,
     result: '"function_call_output"',
+    isTurn: (m) => m.role === "user",
     models: () => ({
       object: "list",
       data: [
@@ -82,6 +90,7 @@ const providers = {
     header: "x-goog-api-key",
     history: (b) => b.contents,
     result: '"functionResponse"',
+    isTurn: (m) => m.role === "user" && !JSON.stringify(m.parts).includes('"functionResponse"'),
     models: () => ({
       models: [
         { name: "models/gemini-mock-flash", displayName: "Gemini Mock Flash (mock)", supportedGenerationMethods: ["generateContent", "countTokens"] },
@@ -123,7 +132,8 @@ function reply(provider, body) {
   const first = JSON.stringify(history[0] ?? "").toLowerCase();
   if (first.includes("refuse")) return p.refusal();
   const answered = JSON.stringify(history).includes(p.result);
-  return answered ? p.calls("submit_answer", ANSWER) : p.calls("list_engines", {});
+  const earlier = Math.max(0, history.filter(p.isTurn).length - 1);
+  return answered ? p.calls("submit_answer", answer(earlier)) : p.calls("list_engines", {});
 }
 
 const server = http.createServer((req, res) => {

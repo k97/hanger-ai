@@ -23,7 +23,7 @@ use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::mcp_client::McpChild;
 use tauri_app_lib::agent::models::{default_model, list_models};
-use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, RunResult};
+use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, PriorTurn, RunResult};
 use tauri_app_lib::agent::wire::{http_client, wire};
 use tauri_app_lib::engine_status::stream::CancelToken;
 use tauri_app_lib::mcp_server::agent::{scope_path, Scope};
@@ -122,13 +122,17 @@ struct Ran {
 
 /// One run of `question` on `provider` against the script, with the model the script's own list defaults to.
 async fn ask(script: &Script, provider: Provider, question: &str) -> Ran {
+    ask_after(script, provider, question, &[]).await
+}
+
+async fn ask_after(script: &Script, provider: Provider, question: &str, prior: &[PriorTurn]) -> Ran {
     let fx = fixture();
     let cancel = CancelToken::new();
     let mut child = McpChild::start(&fx.exe, RUN, &fx.home, PATH_ENV, &cancel).await.unwrap();
     let listed = list_models(provider, &script.base, &key()).await.expect("the script lists models");
     let model = default_model(provider, &listed).expect("the list has a model Hanger would pick");
     let mut events = Vec::new();
-    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(), question, &[], &Caps::default(), &cancel, &mut |e| events.push(e)).await;
+    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(), question, prior, &Caps::default(), &cancel, &mut |e| events.push(e)).await;
     Ran { result, events }
 }
 
@@ -145,7 +149,27 @@ async fn a_question_reaches_an_answer_on_every_provider() {
         assert_eq!(ran.result.turns, 2, "{provider:?}");
         let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
         let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
-        assert_eq!(answer.blocks, [Block::Text { text: "This is a mock answer.".into() }], "{provider:?}");
+        assert_eq!(answer.blocks, [Block::Text { text: "This is a mock answer. Earlier turns seen: 0.".into() }], "{provider:?}");
+    }
+}
+
+/// The answer says how many earlier turns the request carried, counted in each provider's own history shape.
+/// The tool result of the run's own first turn is a user entry in Anthropic and Gemini and is not a turn.
+#[tokio::test]
+async fn the_answer_counts_the_earlier_turns_it_was_sent() {
+    let Some(script) = start() else { return };
+    let prior = [
+        PriorTurn { question: "one".into(), answer: "first".into() },
+        PriorTurn { question: "two".into(), answer: "second".into() },
+    ];
+    for provider in Provider::ALL {
+        for (sent, want) in [(&prior[..], 2), (&prior[..1], 1)] {
+            let ran = ask_after(&script, provider, "and then?", sent).await;
+            assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
+            let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+            let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
+            assert_eq!(answer.blocks, [Block::Text { text: format!("This is a mock answer. Earlier turns seen: {want}.") }], "{provider:?}");
+        }
     }
 }
 
