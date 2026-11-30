@@ -2796,10 +2796,13 @@ proposal and switch overlays, and focus returning after the palette closes are s
 
 *States.* Closed it is the pill: the field and a `⌘J` hint (`ASK_OPEN_KEY`). Open it is a card
 above the field row. Before a thread exists the card holds the chips row: the history icon
-(only when there are earlier chats), up to five suggested questions in two rows at most (what
-does not fit is clipped), and **All suggestions**, a menu of every question for the context
+(only when there are earlier chats), up to five suggested questions in one row (what does not
+fit is clipped), and **All suggestions**, a menu of every question for the context
 (`askSuggestions` and `askAllSuggestions`, chosen by screen and selection, fixed strings, an
-asset's name only ever interpolated as text). With no key the card shows no chips. Once a
+asset's name only ever interpolated as text). A chip is bare text, no border and no fill: a
+`ChatBubbleOvalLeftIcon` at 14 and the question in `text-ink-2`, going to `text-ink-1` on hover;
+**All suggestions** is drawn the same way, with its chevron. The list is `h-7` and wraps, so a chip
+that does not fit drops to a second line and is clipped. With no key the card shows no chips. Once a
 thread exists it shows a `h-10` header (the history menu with its chevron, "About {name}",
 **New chat** with `⌘N`, **Expand** or **Collapse**), whose bottom border appears once the list has
 scrolled, then the `Conversation`, `h-80`.

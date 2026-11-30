@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Reference, type AskHost } from "./AgentReference";
-import { ArrowUpIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
+import { ArrowUpIcon, ChatBubbleOvalLeftIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
 import OverflowMenu from "./OverflowMenu";
 import ProposalBand from "./ProposalBand";
 import { miniBtnClass } from "./miniButton";
@@ -41,7 +41,7 @@ const warnClass = "font-sans text-small text-state-warning leading-caption";
 const iconBtnClass =
   "size-7 shrink-0 inline-flex items-center justify-center rounded-control text-ink-3 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-3";
 const chipClass =
-  "h-7 max-w-[22rem] px-2.5 inline-flex items-center rounded-pill border border-line font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
+  "h-7 max-w-[22rem] gap-1.5 px-1.5 inline-flex items-center rounded-control font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:text-ink-2";
 
 export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending" | "onDecide" | "isBusy" | "onOpenSettings"> {
   /** The card is showing: the field is focused, or a thread is open. Closed is the pill alone. */
@@ -285,10 +285,11 @@ export function AskBarView(props: AskBarViewProps) {
   const chipsRow = (
     <div data-testid="ask-chips" className="flex items-start gap-1.5 px-3 pb-1 pt-3">
       {props.threads.length > 0 && <HistoryMenu threads={props.threads} now={now} disabled={false} onOpenThread={props.onOpenThread} iconOnly />}
-      {/* Two rows at most and no measuring: what does not fit is clipped, and "All suggestions" lists every question. */}
-      <div className="flex max-h-[62px] min-w-0 flex-1 flex-wrap gap-1.5 overflow-hidden">
+      {/* One row and no measuring: the list wraps inside a one-chip height, so what does not fit is clipped, and "All suggestions" lists every question. */}
+      <div className="flex h-7 min-w-0 flex-1 flex-wrap justify-between gap-x-1.5 overflow-hidden">
         {props.suggestions.map((s) => (
           <button key={s.id} type="button" className={chipClass} disabled={!ready} onClick={() => props.onSend(s.text)}>
+            <ChatBubbleOvalLeftIcon size={14} className="shrink-0" aria-hidden="true" />
             <span className="truncate">{s.text}</span>
           </button>
         ))}

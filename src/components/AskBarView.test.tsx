@@ -122,6 +122,27 @@ describe("AskBarView, focused with nothing sent", () => {
     expect(p.onSend).toHaveBeenCalledTimes(1);
   });
 
+  it("draws each chip as bare text with a leading icon: no border, no fill, ink-2 going to ink-1", () => {
+    draw();
+    const chip = screen.getByRole("button", { name: "Which MCP servers are switched off?" });
+    const classes = chip.className.split(/\s+/);
+    expect(classes.some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+    expect(classes.some((c) => c === "rounded-pill" || (c.startsWith("bg-") && !c.startsWith("hover:")))).toBe(false);
+    expect(classes).toContain("text-ink-2");
+    expect(classes).toContain("hover:text-ink-1");
+    expect(chip.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("keeps the chips to one row: the list wraps inside a one-chip height and clips the rest", () => {
+    draw();
+    const list = screen.getByRole("button", { name: "What's broken?" }).parentElement as HTMLElement;
+    const classes = list.className.split(/\s+/);
+    expect(classes).toContain("h-7");
+    expect(classes).toContain("flex-wrap");
+    expect(classes).toContain("overflow-hidden");
+    expect(classes).not.toContain("max-h-[62px]");
+  });
+
   it("draws no history icon when there are no threads, and one when there is a thread", () => {
     draw();
     expect(screen.queryByRole("button", { name: "Recent chats" })).toBeNull();
