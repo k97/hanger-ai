@@ -1,21 +1,12 @@
-import type { AgentSetup, Outcome, ProviderDetail, StartErrorCode } from "../types/agent";
+import type { Outcome, ProviderDetail, StartErrorCode } from "../types/agent";
 import type { AiProvider } from "./aiKeysClient";
 import * as copy from "./agentCopy";
 
 /**
- * The lines the Ask bar derives from the setup, a refused start and a finished run.
+ * The lines the Ask bar derives from a refused start and a finished run.
  */
 
-/** The line, whether Ask may run, and whether no provider has a key, from one walk, so they cannot disagree.
- *  A provider with no model stored names itself alone: the run picks a default. */
-export function setupState(s: AgentSetup): { line: string | null; ready: boolean; noKey: boolean } {
-  if (s.selected === null) return { line: copy.NO_KEY_LINE, ready: false, noKey: true };
-  if (s.busy) return { line: copy.AGENT_BUSY_LINE, ready: false, noKey: false };
-  const model = s.providers.find((p) => p.provider === s.selected)?.model ?? null;
-  return { line: copy.readyLine(model, copy.providerName(s.selected)), ready: true, noKey: false };
-}
-
-/** `null` for the two codes the setup line already says (the wired panel asks it again). */
+/** `null` for the two codes the bar's setup lines already say (the wired bar asks again). */
 export function startErrorLine(code: StartErrorCode, provider: AiProvider | null): string | null {
   switch (code) {
     case "empty_question":
@@ -71,7 +62,7 @@ export function outcomeLine(o: Outcome, turns: number | null, tokens: number | n
 }
 
 /** 429 or 503: the provider is busy, so asking the same thing again may work. */
-export const isBusyStatus = (d: ProviderDetail) => d.http_status === 429 || d.http_status === 503;
+const isBusyStatus = (d: ProviderDetail) => d.http_status === 429 || d.http_status === 503;
 
 /** The provider's own words for a failed reply: its message, else its status; blanks count as absent. Plain text, untrusted. */
 export const providerText = (d: ProviderDetail | undefined) => d?.message?.trim() || d?.status?.trim() || null;

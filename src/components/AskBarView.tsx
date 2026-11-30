@@ -16,7 +16,7 @@ import type { AgentSetup, Answer, StartErrorCode, ThreadSummary } from "../types
 import type { AiProvider } from "../utils/aiKeysClient";
 import type { Suggestion } from "../utils/askSuggestions";
 import * as copy from "../utils/agentCopy";
-import { outcomeLine, providerText, setupState, startErrorLine, threadTimeLabel } from "../utils/agentLines";
+import { outcomeLine, providerText, startErrorLine, threadTimeLabel } from "../utils/agentLines";
 import { APPROVE, DECLINE } from "../utils/proposalCopy";
 
 /**
@@ -155,7 +155,7 @@ export function AskBarView(props: AskBarViewProps) {
   const last = turns.length > 0 ? turns[turns.length - 1] : null;
   const run = last?.run ?? null;
   const live = run !== null && (run.phase === "starting" || run.phase === "running");
-  const noKey = !setupFailed && setup !== null && setupState(setup).noKey;
+  const noKey = !setupFailed && setup !== null && setup.selected === null;
   const ready = !setupFailed && setup !== null && !noKey;
   const keyed = setup?.providers.filter((p) => p.state !== "none") ?? [];
   const tooLong = [...question].length > copy.QUESTION_CAP;

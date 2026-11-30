@@ -323,6 +323,20 @@ describe("AskBarView, the field", () => {
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  // The bar does not gate Send on `setup.busy`: a real conflict comes back as the `busy` start error and says so.
+  it("keeps Send enabled while the setup says a run is live, and sends", () => {
+    const p = draw({ setup: { ...ONE, busy: true }, question: "hello" });
+    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(p.onSend).toHaveBeenCalledWith("hello");
+  });
+
+  it("says so when the backend answers a start with busy", () => {
+    draw({ setup: { ...ONE, busy: true }, startError: "busy" });
+    expect(screen.getByRole("status").textContent).toBe(copy.AGENT_BUSY_LINE);
+  });
+
   it("enables Send for a question and sends on a click", () => {
     const p = draw({ question: "hello" });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
