@@ -1545,7 +1545,7 @@ red-first test.
 
 **Gemini, live attempts, 2026-11-30 (`src-tauri/tests/agent_live_gemini.rs`,
 `#[ignore]`, key from `GEMINI_KEY`, throwaway HOME, in-memory key store, real
-`generativelanguage.googleapis.com`).** Five runs, none read a model reply, and
+`generativelanguage.googleapis.com`).** Six runs, none read a model reply, and
 no run showed an adapter rejection, so the adapter is unchanged.
 - Confirmed against the real API: the key header is accepted and the model list
   parses (38 listed; `default_model` picks `gemini-3.8-flash`). The MCP child
@@ -1560,10 +1560,18 @@ no run showed an adapter rejection, so the adapter is unchanged.
   `gemini-3.8-flash` as the replacement. A model can be listed and not callable.
 - Run 5 (default model, relay): 503 `UNAVAILABLE`, "This model is currently
   experiencing high demand", after 16 s. Transient and Google's, not the adapter's.
+- Run 6 (default model, direct, after the retry landed): `TimedOut`. The first
+  request got no reply within the 200 s request cap (the same silence as runs 2
+  and 3), so no status was read and the retry, which waits for a 429, 500 or 503
+  reply, never ran. With run 5's 503 after 16 s, `gemini-3.8-flash` under this key
+  either answers 503 or does not answer at all.
 - The picker is not changed: the stable-name rule the default would need is not
   borne out (the only stable-looking older model is refused, and the newest is
-  the one Google recommends). Open: a transient 503/429 ends the run at turn 1
-  with no retry; one retry with a short wait would have a person see an answer.
+  the one Google recommends). A transient 429, 500 or 503 is now retried once per
+  call (2 s plus jitter, or `Retry-After` up to 10 s; `runner.rs`, mock tests for
+  all three providers). Open: a request that gets no reply at all waits the
+  whole request cap (120 s by default, 200 s in the live test) and is not
+  retried; a shorter first-byte wait with one retry is the next lever.
 - Since run 4 a failed reply's status and the provider's own error text reach the
   `failed` outcome as `detail` (`docs/ipc.md`, AgentEvent), so the Agent bar can
   say "503 UNAVAILABLE: high demand" instead of "provider_error".
