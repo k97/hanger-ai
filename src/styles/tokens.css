@@ -17,6 +17,12 @@
                                             shell shows through and the card reads lighter than an opaque slab.
                                             Light needs the higher alpha: at .5 --ink-3 fell to 3.95:1 over a
                                             black backdrop, and .7 holds 4.5:1 over any (inspector_card_fill.test). */
+  /* Text on the inspector's bare shell ground, where --sidebar's tint lets the desktop through: the three inks
+     `.inspector-on-shell` swaps in (index.css). One step darker than --ink-2, --ink-3 and --state-warning, because on
+     a 64 desktop those compute to 4.37, 3.10 and 3.06:1 against 4.5. inspector_text_contrast.test.ts holds them over 64-192. */
+  --ink-2-shell: #404040;
+  --ink-3-shell: #4a4a4a;
+  --state-warning-shell: #644100;
   --plane: #f7f7f7;          /* the plane is a value step, not a colour */
   --plane-2: #efefef;
   --tint: #e8e8e8;           /* tonal container for selection, neutral */
@@ -77,6 +83,14 @@
    * the larger blur and a deeper bottom shade than the idle pill. */
   --glass-fill: rgba(255, 255, 255, 0.76);
   --glass-edge: rgba(255, 255, 255, 1);
+  /* The rest of the edge lighting (index.css `ask-glass`), each a background layer, brightest first: the rim down
+   * the sides fades out by 70% of the height, the glow is a few pixels deep along the inside of the edge, the sheen
+   * crosses the fill diagonally from the top left. The sheen is the only one that sits under text, so its alpha is
+   * in the contrast budget (AskBarView.material.test.tsx): white on a light fill only raises dark ink's contrast, but
+   * dark's is held to what --ink-2 can spare over a white backdrop, which is almost nothing. */
+  --glass-edge-side: rgba(255, 255, 255, 0.7);
+  --glass-glow: rgba(255, 255, 255, 0.5);
+  --glass-sheen: rgba(255, 255, 255, 0.3);
   --glass-depth-thick: rgba(0, 0, 0, 0.06);
   --glass-blur-thin: 20px;
   --glass-blur-thick: 32px;
@@ -220,6 +234,10 @@
                                            the card lifts toward the shell's lighter value: --ink-3 is 5.5:1 on the
                                            opaque page and 4.6:1 at this alpha over the worst backdrop. Do not
                                            lower it without rerunning inspector_card_fill.test. */
+  /* The same three inks one step lighter: the dark shell is the ground, and --ink-3 was 4.15:1 on it, 3.3:1 over a pale desktop. */
+  --ink-2-shell: #b8b8b8;
+  --ink-3-shell: #a0a0a0;
+  --state-warning-shell: var(--state-warning);
   --plane: #1c1c1c;
   --plane-2: #232323;
   --tint: #2c2c2c;
@@ -257,6 +275,9 @@
 
   --glass-fill: rgba(12, 12, 12, 0.78);
   --glass-edge: rgba(255, 255, 255, 0.3);
+  --glass-edge-side: rgba(255, 255, 255, 0.16);
+  --glass-glow: rgba(255, 255, 255, 0.06);
+  --glass-sheen: rgba(255, 255, 255, 0.01);
   --glass-depth-thick: rgba(0, 0, 0, 0.35);
 
   /* Legacy role aliases (dark) */

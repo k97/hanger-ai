@@ -2838,6 +2838,7 @@ export default function App() {
               onLinkFromProfile={handleLinkFromProfile}
               linkedRepos={linkedDirectories}
               onPromoteCandidates={(candidates) => setPromoteCandidates(candidates)}
+              promoting={promoteCandidates !== null}
               overviewSlots={{ cap: capSlot }}
               inspectorOpen={inspectorOpen}
               overviewHidden={overviewHidden}
@@ -2849,29 +2850,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Scan for Repositories Checklist Modal Overlay */}
-          {promoteCandidates && (
-            <SidebarScanModal
-              isOpen={!!promoteCandidates}
-              candidates={promoteCandidates}
-              depthCapped={
-                inventory?.project_scans
-                  .find((p) => p.path === selectedSidebarItem.split(":")[0])
-                  ?.parse_warnings.some((w) => w.includes("Scan depth capped")) ?? false
-              }
-              onClose={() => setPromoteCandidates(null)}
-              onLinked={async () => {
-                await loadLinkedDirectories();
-                // Select newly linked directory if a new one was added
-                const dirs = await invoke<string[]>("get_linked_directories");
-                if (dirs.length > 0) {
-                  const newest = dirs[dirs.length - 1];
-                  setSelectedSidebarItem(newest);
-                  await invoke("set_preference", { key: "selected_sidebar_item", value: newest });
-                }
-              }}
-            />
-          )}
           {/* The last child of <main>, which is relative, overflow-hidden and isolated, and the inspector's column is a
               sibling of it: so the bar spans the content column only and sits under every overlay outside <main>.
               Settings and the Design system draw none; an expanded inspector
@@ -3093,6 +3071,31 @@ export default function App() {
           </div>
         </aside>
       )}
+
+  {/* Scan for Repositories Checklist Modal Overlay. Outside <main>, which is isolated: inside it the modal could
+          not rank above the inspector column or the overview popover (scan_modal_layering.test.tsx). */}
+  {promoteCandidates && (
+    <SidebarScanModal
+      isOpen={!!promoteCandidates}
+      candidates={promoteCandidates}
+      depthCapped={
+        inventory?.project_scans
+          .find((p) => p.path === selectedSidebarItem.split(":")[0])
+          ?.parse_warnings.some((w) => w.includes("Scan depth capped")) ?? false
+      }
+      onClose={() => setPromoteCandidates(null)}
+      onLinked={async () => {
+        await loadLinkedDirectories();
+        // Select newly linked directory if a new one was added
+        const dirs = await invoke<string[]>("get_linked_directories");
+        if (dirs.length > 0) {
+          const newest = dirs[dirs.length - 1];
+          setSelectedSidebarItem(newest);
+          await invoke("set_preference", { key: "selected_sidebar_item", value: newest });
+        }
+      }}
+    />
+  )}
 
       <SearchPalette
         open={searchOpen}

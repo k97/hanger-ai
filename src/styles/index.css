@@ -191,6 +191,12 @@
    is on, so turning that off restores opaque cards too. */
 .inspector-on-shell {
   --card: var(--card-shell);
+  /* The shell's tint lets the desktop through, so the inspector's bare-ground text takes the darker (light) or
+     lighter (dark) inks. The --color-* names, not --ink-*: @theme (plain) registers them on :root, where the value
+     is already substituted. See inspector_text_contrast.test.ts. */
+  --color-ink-2: var(--ink-2-shell);
+  --color-ink-3: var(--ink-3-shell);
+  --color-state-warning: var(--state-warning-shell);
 }
 
 /* Registered `inline`, so each utility reads the variable where it is used.
@@ -312,7 +318,12 @@ mark { background: transparent; }
 /* The Ask bar's material (AskBarView), Apple's Materials guidance applied: a
    translucent --glass-fill over a real backdrop blur and saturate, a bright 1px
    --glass-edge inside the element's own `border-line` outline, and text kept
-   legible by vibrancy rather than a more opaque fill. Every surface that floats
+   legible by vibrancy rather than a more opaque fill. Over flat backgrounds the
+   blur has nothing to show, so the material also reads through its edges, as
+   background layers (never a shadow): the top rim, the same rim fading down both
+   sides (--glass-edge-side), a few pixels of inner glow (--glass-glow) and a
+   diagonal --glass-sheen under the text; reduced transparency and more contrast
+   drop all of them with the blur. Every surface that floats
    over the list wears `ask-glass`; the larger ones (the open card, full
    screen's composer group and header) add `ask-glass-thick` for a stronger
    blur and a deeper bottom shade, so the pill reads as the lighter material.
@@ -329,16 +340,27 @@ mark { background: transparent; }
   background-color: var(--glass-fill);
   background-image:
     linear-gradient(to bottom, var(--glass-edge) 1px, transparent 3px),
+    linear-gradient(to bottom, var(--glass-edge-side), transparent 70%),
+    linear-gradient(to bottom, var(--glass-edge-side), transparent 70%),
+    linear-gradient(to bottom, var(--glass-glow), transparent 4px),
+    linear-gradient(to right, var(--glass-glow), transparent 4px),
+    linear-gradient(to left, var(--glass-glow), transparent 4px),
+    linear-gradient(135deg, var(--glass-sheen), transparent 60%),
     linear-gradient(to top, var(--glass-depth, transparent), transparent 32px);
+  background-size: auto, 1px 100%, 1px 100%, auto, auto, auto, auto, auto;
+  background-position: 0 0, 0 0, 100% 0, 0 0, 0 0, 0 0, 0 0, 0 0;
+  background-repeat: no-repeat;
   -webkit-backdrop-filter: blur(var(--glass-blur, var(--glass-blur-thin))) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur, var(--glass-blur-thin))) saturate(var(--glass-saturate));
   @media (prefers-reduced-transparency: reduce) {
     background-color: var(--page);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   @media (prefers-contrast: more) {
     background-color: var(--page);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     outline: 1px solid var(--ink-2);
@@ -373,10 +395,14 @@ body[data-resizing-inspector] {
 @utility animate-rise {
   animation: hanger-rise var(--dur-press) var(--spring);
 }
-/* The Ask card's arrival: a glass surface materialises, so its blur radius and
-   its scale grow together from the foot of the bar (never from nothing: 0.96)
-   instead of fading. The rise above moves content and cannot do this. Killed
-   by the reduced-motion rule at the foot of this file. */
+/* The Ask card's arrival: a glass surface materialises, so its scale grows from
+   the foot of the bar (never from nothing: 0.96) while its fill arrives, over a
+   backdrop that is blurred at full strength from the first frame. The blur is not
+   animated and neither is the element's opacity: either one let the list's sharp
+   text show through the chat for a frame or two (fourth capture pass). Only
+   `to` is implicit, so the fill lands on whatever the surface's own is (the page
+   under reduced transparency). The rise above moves content and cannot do this.
+   Killed by the reduced-motion rule at the foot of this file. */
 @utility animate-materialize {
   transform-origin: bottom center;
   animation: hanger-materialize var(--dur-press) var(--spring);
@@ -483,15 +509,10 @@ body[data-resizing-inspector] {
 @keyframes hanger-materialize {
   from {
     transform: scale(0.96);
-    opacity: 0.6;
-    -webkit-backdrop-filter: blur(0) saturate(1);
-    backdrop-filter: blur(0) saturate(1);
+    background-color: transparent;
   }
   to {
     transform: none;
-    opacity: 1;
-    -webkit-backdrop-filter: blur(var(--glass-blur-thick)) saturate(var(--glass-saturate));
-    backdrop-filter: blur(var(--glass-blur-thick)) saturate(var(--glass-saturate));
   }
 }
 

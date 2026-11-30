@@ -92,6 +92,8 @@ interface RepoPaneProps {
   /** Every linked root, used to subtract candidates that are already linked. */
   linkedRepos?: string[];
   onPromoteCandidates?: (candidates: string[]) => void;
+  /** The Promote modal is open: the overview popover that opened it is put away. */
+  promoting?: boolean;
   /** This repository's own review issues — the Needs review pill's lines,
    *  alongside the scan warnings that used to have a banner of their own. */
   issues?: ReviewIssue[];
@@ -134,6 +136,7 @@ export default function RepoPane({
   onAddServer,
   linkedRepos = [],
   onPromoteCandidates,
+  promoting = false,
   issues = [],
   onReview,
   overviewSlots,
@@ -870,6 +873,7 @@ export default function RepoPane({
         docked={overviewDocked}
         hidden={overviewHidden}
         onToggleHidden={onToggleOverviewHidden}
+        suspended={promoting}
       />
 
       {/* Anything needing attention, above the list plane. The Engines line,

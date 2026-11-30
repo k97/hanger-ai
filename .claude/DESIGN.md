@@ -33,6 +33,7 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--sidebar-ink` | `#3e4144` | `#cfd1d3` | sidebar rows and icons, one shade up from `--ink-2` |
 | `--card` | `var(--page)` | `var(--page)` | a card's fill (`bg-card`, shadcn's own name): the page everywhere, and `--card-shell` inside `.inspector-on-shell` |
 | `--card-shell` | `rgba(255,255,255,.7)` | `rgba(20,20,20,.6)` | a card's fill where the ground is the shell: `--page` at partial alpha, so the shell shows through. The alphas are the lowest that hold 4.5:1 for `--ink-3` over any backdrop (`inspector_card_fill.test.tsx`) |
+| `--ink-2-shell`, `--ink-3-shell`, `--state-warning-shell` | `#404040`, `#4a4a4a`, `#644100` | `#b8b8b8`, `#a0a0a0`, `var(--state-warning)` | the inks of text set directly on the inspector's shell ground, one step off `--ink-2`, `--ink-3` and `--state-warning`; `.inspector-on-shell` re-points `--color-ink-2`, `--color-ink-3` and `--color-state-warning` at them for its subtree only. Held at 4.5:1 over a 64-192 desktop (`inspector_text_contrast.test.ts`) |
 | `--plane` | `#f7f7f7` | `#1c1c1c` | list and card surface |
 | `--plane-2` | `#efefef` | `#232323` | hover / press step |
 | `--tint` | `#e8e8e8` | `#2c2c2c` | tonal container for selection |
@@ -352,7 +353,8 @@ Four entrance animations exist, each with a stated physical rationale:
 `animate-drop` for a sheet falling from the title bar and `animate-rise` for a
 toast from the foot (`index.css:234-239`, keyframes `:272-281`, `:300-309`);
 `animate-materialize` for the Ask card, a glass surface that arrives by
-growing its blur and its scale together from 0.96 (`index.css`, `AskBarView`);
+growing its scale from 0.96 while its fill arrives, over a backdrop blurred at full strength
+from the first frame (`index.css`, `AskBarView`);
 `animate-tip` for tooltips, which scales from `0.97` rather than `0` because
 "nothing in the world appears from nothing" (`:285-297`); and `animate-fade-in`
 (`:259-269`), the one with no geometry, for a scrim — which has no edge to
@@ -2840,12 +2842,25 @@ token. Vibrancy is one rule: inside the glass `--color-ink-3` is re-pointed at `
 placeholder, the `⌘J` hint and the captions take the next step up instead of a flat grey (`--ink-3`
 itself is 3.4:1 light and 3.0:1 dark over the worst backdrop at this fill). Worst-case ratios over
 white, mid-grey and black, light then dark: `--ink-1` 11.76 and 10.13 at worst; `--ink-2` and the
-placeholder 4.74 and 4.67 at worst. Under `prefers-reduced-transparency: reduce` the utility is the
-plain page with no blur; under `prefers-contrast: more` it is the plain page, no blur, with a 1px
-`--ink-2` outline; the open card's arrival (`animate-materialize`: blur from 0 and scale from 0.96
-together on the press beat and the shared spring, `transform`, `opacity` and `backdrop-filter` only,
-from the foot of the bar) replaces the card content's `animate-rise`, which moves content and cannot
-grow a blur, and is killed with every animation by the global reduced-motion rule at the foot of
+placeholder 4.74 and 4.67 at worst, and 4.54 in dark with the sheen below laid over the fill. The
+material also reads through its edges, because over this app's flat backgrounds the blur has nothing to
+show (pixels under the pill vary 248 to 255 in light and 14 to 18 in dark): four more background
+layers on `ask-glass`, never a shadow, each a token in both themes. The `--glass-edge` top line is
+joined by `--glass-edge-side` (the same rim down both sides, fading out by 70% of the height),
+`--glass-glow` (3 gradients, 4px deep, along the inside of the top and the two sides) and
+`--glass-sheen` (a 135deg wash from the top left, clear by 60%). Light's are white at 1, 0.7, 0.5 and
+0.3; dark's are 0.3, 0.16, 0.06 and 0.01. Dark's sheen is that small on purpose: it is the one layer
+under the text, and white on the near-black fill spends `--ink-2`'s margin over a white backdrop
+(4.67 down to 4.54 at 0.01; four times that fails, `AskBarView.material.test.tsx`), so dark's lighting
+is the rim and the glow, and light's white layers only show over a backdrop darker than the fill. The
+saturate was left at 1.8: more would tint a flat white no further. Under
+`prefers-reduced-transparency: reduce` the utility is the
+plain page with no blur and none of those layers; under `prefers-contrast: more` it is the plain page, no blur, none of them, with a 1px
+`--ink-2` outline; the open card's arrival (`animate-materialize`: scale from 0.96 and a fill that
+arrives from transparent, on the press beat and the shared spring, `transform` and `background-color`
+only, from the foot of the bar; the blur and the element's opacity are not animated, because a
+60%-opaque card with no blur let the list's sharp text through the chat for a frame or two) replaces the
+card content's `animate-rise`, which moves content and cannot hold a blur, and is killed with every animation by the global reduced-motion rule at the foot of
 `index.css`. Radii nest:
 the outer surface is `rounded-plane` (16px) open and `rounded-pill` closed; the open card's
 composer group is that minus the 1px border and the form's `px-1.25 pb-1.25` (5px), so 16 − 1 − 5
@@ -2923,7 +2938,9 @@ while the bar is full screen and `historyInSidebar` is true; any other time it h
 sidebar is its own again, selection untouched, since only the rendered list swaps. Rows are the
 repository rows' voice (`h-8`, `rounded-pill`, `bg-sidebar-sel` for the open chat, the title truncated,
 `threadTimeLabel` in `text-ink-3`) under a "Recent chats" group label; an empty list says "No chats to
-show". With the sidebar closed the clock stays in the header, so the history is never unreachable. Row
+show". While a run is live the rows are disabled: the other chats take `aria-disabled`, the
+dimmed `disabled:opacity-50` the bar's buttons carry and no hover fill, and the open chat stays
+at full strength. With the sidebar closed the clock stays in the header, so the history is never unreachable. Row
 truncation, the column's look and the swap itself are screenshot claims. One
 centred column, `max-w-[44rem]` (`COLUMN_CLASS`, `mx-auto w-full`; at 1024px it is the width less
 its gutters), holds the list's content, the status region, the action buttons, the approval band
@@ -3024,6 +3041,12 @@ colour, not the ground" (`:21-32`). It pluralises its own summary from `count`
 (`MarkdownDoc.tsx:175`, takes `blocks: Block[]`), **`ScanStatusIndicator`**,
 **`AssetDetail`**, **`HangerMark`**.
 
+`SidebarScanModal` is rendered in `App.tsx` outside `<main>` (which is `isolate`,
+so a modal inside it could not rank above the inspector column) and takes
+`z-[100]`, the step `EditorPicker` and the search palette use, above the
+overview popover and the Ask layer. Opening it puts the overview popover away
+(`OverviewHost`'s `suspended`, set from `RepoPane`'s `promoting`).
+
 ---
 
 ## 6. Layout patterns
@@ -3091,8 +3114,8 @@ what tells reached from unreached), code wells, chips and controls. The switch
 is `INSPECTOR_ON_SHELL`: false drops the scope class and the cards go back to
 `--page`. Text sits on the card, so ink pairs are measured on the composite;
 `inspector_card_fill.test.tsx` holds 4.5:1 for `--ink-1`, `--ink-2` and
-`--ink-3` over backdrops from black to white. Only text set directly on the
-ground reads on `--sidebar` rather than `--page`, and hover steps
+`--ink-3` over backdrops from black to white. Text set directly on the
+ground reads on `--sidebar` rather than `--page`: it took 3.1:1 (amber line, grey captions) in light and 4.15:1 (captions) in dark, so the same scope swaps in the `-shell` inks (`--ink-2-shell`, `--ink-3-shell`, `--state-warning-shell`), checked over a 64, 128 and 192 desktop in `inspector_text_contrast.test.ts`; over a pure black desktop light does not reach 4.5:1 and over pure white dark's captions read 4.28:1. Hover steps
 (`bg-plane-2`) now step off a grey rather than a white ground. How a card reads
 over the shell is a screenshot claim, owed in light and dark; `sheet_corners.test.tsx`
 pins the tokens.
