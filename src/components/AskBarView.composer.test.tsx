@@ -330,13 +330,13 @@ describe("AskBarView, the provider chip", () => {
   const cls = (el: Element) => el.className.toString().split(/\s+/);
   const GEMINI_ONLY: AgentSetup = { providers: [NONE[0], NONE[1], { provider: "gemini", state: "keychain", model: null }], selected: "gemini", busy: false };
 
-  it("is a non-interactive chip for one key: the mark, then the model's name, no chevron", () => {
+  it("is the model menu's button for one key too: the mark, then the model's name, a chevron", () => {
     draw();
     const chip = screen.getByTestId("ask-provider");
-    expect(chip.tagName).toBe("SPAN");
+    expect(chip.tagName).toBe("BUTTON");
     expect(chip.textContent).toContain("model-a");
     expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
-    expect(chip.querySelectorAll("svg")).toHaveLength(1);
+    expect(chip.querySelectorAll("svg")).toHaveLength(2);
     for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
     expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
   });

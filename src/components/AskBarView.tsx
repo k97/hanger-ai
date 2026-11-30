@@ -1,12 +1,12 @@
 import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Reference, type AskHost } from "./AgentReference";
-import BrandIcon from "./BrandIcon";
-import { ArrowUpIcon, ChatBubbleOvalLeftIcon, ChevronDownIcon, ClockIcon, CollapseIcon, CpuChipIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
+import { ArrowUpIcon, ChatBubbleOvalLeftIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
+import ModelPicker, { type ModelLists } from "./ModelPicker";
 import OverflowMenu from "./OverflowMenu";
 import ProposalBand from "./ProposalBand";
 import { miniBtnClass } from "./miniButton";
 import { Conversation, ConversationContent } from "./ui/conversation";
-import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "./ui/dropdown-menu";
+import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { Message, MessageContent } from "./ui/message";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
@@ -48,15 +48,6 @@ const iconBtnClass =
   "size-7 shrink-0 inline-flex items-center justify-center rounded-pill text-ink-3 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-3";
 const chipClass =
   "h-7 max-w-[22rem] gap-1.5 px-1.5 inline-flex items-center rounded-control font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:text-ink-2";
-
-/** The provider control's look, the suggestion chips' family: borderless, one row height, ink-2. */
-const providerChipClass = "h-7 max-w-[14rem] shrink-0 gap-1.5 px-1.5 inline-flex items-center rounded-control font-sans text-small text-ink-2";
-
-/** A provider's mark. The brand sprite has Claude and Gemini; it has none for OpenAI, so that one is a neutral chip icon. */
-function ProviderMark({ provider }: { provider: AiProvider }) {
-  if (provider === "openai") return <CpuChipIcon size={14} className="shrink-0" aria-hidden="true" />;
-  return <BrandIcon engineKey={provider === "anthropic" ? "claude_ai" : "gemini"} size={14} />;
-}
 
 /** What full screen hands the left sidebar to draw in place of its own list: the same threads and the same load
  *  handler as the header menu, so the two cannot disagree. */
@@ -106,7 +97,12 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
   onNewChat: () => void;
   onToggleExpand: () => void;
   onOpenThread: (id: string) => void;
-  onPick: (provider: AiProvider) => void;
+  /** A row of the model menu: the vendor and the model together. */
+  onPick: (provider: AiProvider, model: string) => void;
+  /** The model menu opened: the host loads each keyed vendor's list the first time and keeps it. */
+  onModels?: () => void;
+  /** What the host has of each vendor's models; a vendor it has not asked for is drawn as loading. */
+  models?: ModelLists;
   onRetry: () => void;
   onCheckAgain: () => void;
 }
@@ -229,7 +225,6 @@ export function AskBarView(props: AskBarViewProps) {
   const live = run !== null && (run.phase === "starting" || run.phase === "running");
   const noKey = !setupFailed && setup !== null && setup.selected === null;
   const ready = !setupFailed && setup !== null && !noKey;
-  const keyed = setup?.providers.filter((p) => p.state !== "none") ?? [];
   const tooLong = [...question].length > copy.QUESTION_CAP;
   const text = question.trim();
   const canSend = ready && !live && text !== "" && !tooLong;
@@ -308,47 +303,8 @@ export function AskBarView(props: AskBarViewProps) {
     </IconButton>
   );
 
-  // The stored model names the chip; a run can replace a stored model that is no longer listed (docs known-debt), so with
-  // none stored the provider's own name stands in.
   const selected = setup?.selected ?? null;
-  const chipLabel = selected ? (setup?.providers.find((p) => p.provider === selected)?.model ?? copy.providerName(selected)) : "";
-  const picker =
-    keyed.length === 0 || !selected ? null : keyed.length === 1 ? (
-      <span data-testid="ask-provider" className={providerChipClass}>
-        <ProviderMark provider={selected} />
-        <span className="truncate">{chipLabel}</span>
-        {chipLabel !== copy.providerName(selected) && <span className="sr-only">{copy.providerName(selected)}</span>}
-      </span>
-    ) : (
-      <OverflowMenu
-        ariaLabel={copy.AGENT_PICKER_LABEL}
-        align="left"
-        className="min-w-40 rounded-plane p-1"
-        trigger={(p) => (
-          <button
-            type="button"
-            {...p}
-            aria-label={`${copy.AGENT_PICKER_LABEL} ${copy.providerName(selected)}`}
-            disabled={live}
-            className={cn(providerChipClass, "cursor-pointer transition-colors duration-hover hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:text-ink-2")}
-          >
-            <ProviderMark provider={selected} />
-            <span className="truncate">{chipLabel}</span>
-            <ChevronDownIcon size={12} className="shrink-0" aria-hidden="true" />
-          </button>
-        )}
-      >
-        {() => (
-          <DropdownMenuRadioGroup value={selected} onValueChange={(v) => props.onPick(v as AiProvider)}>
-            {keyed.map((p) => (
-              <DropdownMenuRadioItem key={p.provider} value={p.provider}>
-                {copy.providerName(p.provider)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        )}
-      </OverflowMenu>
-    );
+  const picker = setup && selected ? <ModelPicker setup={setup} selected={selected} models={props.models ?? {}} live={live} fieldRef={fieldRef} onOpen={() => props.onModels?.()} onPick={props.onPick} /> : null;
 
   const empty = turns.length === 0;
   const chipsRow = (

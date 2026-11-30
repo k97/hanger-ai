@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskBarView, type AskHistory } from "./AskBarView";
+import type { ModelLists } from "./ModelPicker";
 import type { AskHost } from "./AgentReference";
 import { useAgentRun } from "../hooks/useAgentRun";
 import type { Subject, ThreadSummary } from "../types/agent";
-import type { AiProvider } from "../utils/aiKeysClient";
+import { liveAiKeysApi, type AiProvider } from "../utils/aiKeysClient";
 import { isMac } from "../utils/platform";
 import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
 import { captureAsk } from "../askTelemetry";
@@ -50,6 +51,11 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [pickFailed, setPickFailed] = useState(false);
   const [threadFailed, setThreadFailed] = useState(false);
+  // Each keyed vendor's models, asked when the model menu first opens and kept for the session. A vendor absent here is
+  // drawn as loading. shortcut: a key replaced in Settings keeps the old list until the app restarts; the list is only
+  // names, and a pick of one the new key lacks is replaced by the backend at the next run.
+  const [models, setModels] = useState<ModelLists>({});
+  const modelsAsked = useRef(new Set<AiProvider>());
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   // What the window-level handlers read: they are bound once per `hidden`, so they cannot close over state.
@@ -220,6 +226,33 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
     void run.ask(text, subjectRef.current);
   };
 
+  // One call per keyed vendor, in parallel. A refused or unreadable list is asked again on the next open.
+  const loadModels = () => {
+    for (const { provider, state } of run.setup?.providers ?? []) {
+      if (state === "none" || modelsAsked.current.has(provider)) continue;
+      modelsAsked.current.add(provider);
+      setModels((m) => ({ ...m, [provider]: "loading" }));
+      liveAiKeysApi
+        .listModels(provider)
+        .then((choices) => choices ?? "failed", () => "failed" as const)
+        .then((list) => {
+          if (list === "failed") modelsAsked.current.delete(provider);
+          setModels((m) => ({ ...m, [provider]: list }));
+        });
+    }
+  };
+  // The vendor first, then the model, each only when it changes; either refusal is the one pick-failed line.
+  const pick = async (provider: AiProvider, model: string) => {
+    setPickFailed(false);
+    const { setup } = run;
+    try {
+      if (provider !== setup?.selected) await run.pickProvider(provider);
+      if (model !== setup?.providers.find((p) => p.provider === provider)?.model) await run.pickModel(provider, model);
+    } catch {
+      setPickFailed(true);
+    }
+  };
+
   if (hidden) return null;
   const lastTurn = run.turns.length > 0 ? run.turns[run.turns.length - 1] : null;
 
@@ -254,10 +287,9 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       onToggleExpand={() => changeExpanded(!expanded)}
       onOpenThread={openThread}
       historyInSidebar={historyInSidebar}
-      onPick={(provider: AiProvider) => {
-        setPickFailed(false);
-        run.pickProvider(provider).catch(() => setPickFailed(true));
-      }}
+      onPick={(provider, model) => void pick(provider, model)}
+      onModels={loadModels}
+      models={models}
       onRetry={() => lastTurn && send(lastTurn.question, true)}
       onCheckAgain={() => void refreshSetup()}
     />
