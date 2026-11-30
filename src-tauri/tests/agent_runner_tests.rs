@@ -729,6 +729,19 @@ async fn the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer(p
     mock.assert_key_only_in_the_header(p);
 }
 
+async fn narration_before_a_nudge_is_not_the_answers_text(p: Provider) {
+    let mock = Mock::start(p, vec![text(p, "Let me check the servers.", 10), calls(p, &[("call_submit", "submit_answer", references_only())], 10)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!((ran.result.outcome.clone(), ran.result.turns), (Outcome::Answered, 2));
+    // The nudged reply sent no text of its own, so there is none to lead the answer.
+    assert_eq!(ran.result.answer_text.as_deref().unwrap_or("").trim(), "", "{:?}", ran.result.answer_text);
+    assert_eq!(ran.result.answer_raw, Some(references_only()));
+    assert_eq!(mock.count(), 2);
+}
+
 async fn the_turn_cap(p: Provider) {
     let mock = Mock::start(p, vec![calls(p, &[("call_list", "list_engines", json!({}))], 10)]).await;
     let fx = fixture();
@@ -848,6 +861,7 @@ every_provider!(
     text_twice_is_no_answer,
     a_nudge_can_still_get_an_answer,
     the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer,
+    narration_before_a_nudge_is_not_the_answers_text,
     the_turn_cap,
     the_token_cap,
     no_listener_is_unreachable,

@@ -193,6 +193,14 @@ fn submit(args: Value, tokens: u64) -> Step {
     calls(&[("call_submit", "submit_answer", args)], tokens)
 }
 
+/// An Anthropic reply with prose and no call.
+fn said(said: &str, tokens: u64) -> Step {
+    Step::Json(200, json!({
+        "id": "msg_fake", "type": "message", "role": "assistant", "content": [{"type": "text", "text": said}],
+        "stop_reason": "end_turn", "usage": {"input_tokens": tokens, "output_tokens": 0}
+    }))
+}
+
 /// An Anthropic reply with prose and a call to `submit_answer` together.
 fn said_and_submitted(said: &str, args: Value, tokens: u64) -> Step {
     Step::Json(200, json!({
@@ -976,6 +984,37 @@ async fn the_reply_text_leads_the_answer_and_the_call_attaches_the_references() 
     // What is saved is the same validated answer: the text is in `turn.json`, which a thread replays.
     let turn = read(run_dir(&b, &record.run_id).join("turn.json"));
     assert!(turn.contains("Codex is set up on this Mac."), "{turn}");
+}
+
+#[tokio::test]
+async fn narration_before_a_nudge_is_not_in_the_answer() {
+    // "Let me check the servers." was nudged; the next reply calls with references and no text of its own.
+    let b = bench(Opts { script: vec![said("Let me check the servers.", 10), submit(references_only(), 10)], ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(answered_blocks(&events), [Block::Engine { engine_id: "codex".into() }]);
+    assert!(!serde_json::to_string(&events).unwrap().contains("Let me check"));
+    // With nothing resolvable either, there is no answer at all, and the narration does not stand in for one.
+    let b = bench(Opts { script: vec![said("Let me check the servers.", 10), submit(json!({"blocks": []}), 10)], ..Opts::default() }).await;
+    let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(record.outcome, Some(failed("unreadable_answer")));
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+}
+
+#[tokio::test]
+async fn a_call_that_still_carries_text_blocks_gives_exactly_the_old_answer() {
+    let old = json!({"blocks": [{"kind": "text", "text": "The old shape's own text."}, {"kind": "engine", "engine_id": "codex"}]});
+    let b = bench(Opts { script: vec![said_and_submitted("Prose the call's text replaces.", old.clone(), 10)], ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "The old shape's own text.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    // Without any reply text it is what it always was.
+    let b = bench(Opts { script: vec![submit(old, 10)], ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "The old shape's own text.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    // A text block with nothing in it is not text: the reply's prose still leads.
+    let blank = json!({"blocks": [{"kind": "text", "text": "  \n"}, {"kind": "engine", "engine_id": "codex"}]});
+    let b = bench(Opts { script: vec![said_and_submitted("Prose after a blank block.", blank, 10)], ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "Prose after a blank block.".into() }, Block::Engine { engine_id: "codex".into() }]);
 }
 
 #[tokio::test]
