@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { cancelAgentRun, getAgentReadiness, startAgentRun } from "../utils/agentClient";
-import { SETTINGS_UNREADABLE, startErrorCode, type AgentEvent, type AgentReadiness, type Answer, type Outcome, type StartErrorCode, type Subject } from "../types/agent";
+import { cancelAgentRun, getAgentSetup, setAgentProvider, startAgentRun } from "../utils/agentClient";
+import type { AiProvider } from "../utils/aiKeysClient";
+import { SETTINGS_UNREADABLE, startErrorCode, type AgentEvent, type AgentSetup, type Answer, type Outcome, type StartErrorCode, type Subject } from "../types/agent";
 
 /** One run, reduced from its events. `toolCalls` are Hanger's own tool names. */
 export type RunState =
   | { phase: "idle" }
   | { phase: "starting" }
   | { phase: "running"; runId: string; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null }
-  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; filedProposalIds: string[]; answer: Answer | null };
+  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null };
 
 type Action = AgentEvent | { kind: "starting" } | { kind: "not_started" };
 
@@ -32,7 +33,8 @@ export function reduceRun(state: RunState, action: Action): RunState {
         outcome: action.outcome,
         turns: action.turns,
         tokens: action.tokens,
-        // Kept so the panel can still show what the run filed: a cancelled run leaves it waiting.
+        // Kept so the conversation still shows what the run read, and the panel what it filed: a cancelled run leaves it waiting.
+        toolCalls: state.phase === "running" ? state.toolCalls : [],
         filedProposalIds: state.phase === "running" ? state.filedProposalIds : [],
         answer: state.phase === "running" ? state.answer : null,
       };
@@ -40,13 +42,15 @@ export function reduceRun(state: RunState, action: Action): RunState {
 }
 
 /**
- * Hanger's agent for one subject. Readiness is asked when the hook mounts and
- * when the subject changes, and again only on `refreshReadiness` (a person's
- * act): each ask spawns a login shell, so there is no timer or poll.
+ * Hanger's agent for one subject. The setup (which providers hold a key, the
+ * pick, whether a run is live) is asked when the hook mounts and when the
+ * subject changes, and again only on `refreshSetup` and after `pickProvider`
+ * (a person's act): each ask runs the login shell once, so there is no timer
+ * or poll.
  */
 export function useAgentRun(subject: Subject) {
-  const [readiness, setReadiness] = useState<AgentReadiness | null>(null);
-  const [readinessFailed, setReadinessFailed] = useState(false);
+  const [setup, setSetup] = useState<AgentSetup | null>(null);
+  const [setupFailed, setSetupFailed] = useState(false);
   const [settingsUnreadable, setSettingsUnreadable] = useState(false);
   const [run, dispatch] = useReducer(reduceRun, { phase: "idle" });
   const [startError, setStartError] = useState<StartErrorCode | null>(null);
@@ -59,24 +63,24 @@ export function useAgentRun(subject: Subject) {
   const asked = useRef(0);
   const live = useRef(0);
 
-  const refreshReadiness = useCallback(async () => {
+  const refreshSetup = useCallback(async () => {
     const mine = ++asked.current;
     try {
-      const next = await getAgentReadiness();
+      const next = await getAgentSetup();
       if (mine !== asked.current) return;
-      setReadiness(next);
-      setReadinessFailed(next === null);
+      setSetup(next);
+      setSetupFailed(next === null);
       setSettingsUnreadable(false);
     } catch (err) {
       if (mine !== asked.current) return;
-      setReadiness(null);
-      setReadinessFailed(true);
+      setSetup(null);
+      setSetupFailed(true);
       setSettingsUnreadable(err === SETTINGS_UNREADABLE);
     }
   }, []);
 
   useEffect(() => {
-    void refreshReadiness();
+    void refreshSetup();
     return () => {
       asked.current++;
       // Also the unmount: the old subject's run is cancelled (what it filed stays waiting until it expires) and
@@ -88,7 +92,13 @@ export function useAgentRun(subject: Subject) {
       dispatch({ kind: "not_started" });
       setStartError(null);
     };
-  }, [subjectKey, refreshReadiness]);
+  }, [subjectKey, refreshSetup]);
+
+  /** Rejects with the backend's code when the pick is refused; the setup is asked again either way. */
+  const pickProvider = useCallback(
+    (provider: AiProvider) => setAgentProvider(provider).then(() => undefined).finally(() => void refreshSetup()),
+    [refreshSetup],
+  );
 
   const start = useCallback(async (question: string) => {
     // One run at a time; a second ask would only come back `busy` and reset this one's state.
@@ -115,5 +125,5 @@ export function useAgentRun(subject: Subject) {
     await cancelAgentRun(current.runId).catch(() => {});
   }, []);
 
-  return { readiness, readinessFailed, settingsUnreadable, refreshReadiness, run, startError, start, cancel };
+  return { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, run, startError, start, cancel };
 }

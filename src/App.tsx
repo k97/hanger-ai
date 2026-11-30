@@ -52,7 +52,7 @@ import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
 import AgentPanel from "./components/AgentPanel";
 import SettingsPane, { type ThemePref } from "./components/SettingsPane";
-import { DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from "./components/settings/sections";
+import { AI_KEYS_SECTION, DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from "./components/settings/sections";
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
@@ -1294,6 +1294,12 @@ export default function App() {
     pending: waitingProposals,
     onDecide: decideProposal,
     isBusy: proposalBusy,
+    // The Agent needs a key and none is saved: Settings, on the section that holds the fields (saved like a pick there).
+    onOpenSettings: () => {
+      setSettingsSection(AI_KEYS_SECTION);
+      invoke("set_preference", { key: "settings_section", value: AI_KEYS_SECTION }).catch(() => {});
+      openSheet("settings");
+    },
   };
   // "Ask about {name}" in ⌘K: the pick's own route to the asset, then the Agent tab.
   const [pendingAgentAsk, setPendingAgentAsk] = useState(false);

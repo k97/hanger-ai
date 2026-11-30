@@ -21,7 +21,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const SKILL = "/Users/demo/.claude/skills/pdf-forms";
-let readiness = 0;
+let setupAsks = 0;
 let annotated = true;
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
@@ -38,9 +38,9 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "get_asset_annotations") return annotated ? [{ asset_path: SKILL, mechanism: "linked", reach: [], beyond: null }] : [];
     if (cmd === "get_engine_contexts") return [];
     if (cmd === "start_scan") return "mock-scan-id";
-    if (cmd === "get_agent_readiness") {
-      readiness++;
-      return { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
+    if (cmd === "get_agent_setup") {
+      setupAsks++;
+      return { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false };
     }
     if (cmd === "search_assets")
       return { hits: [{ kind: "skill", id: SKILL, path: SKILL, name: "pdf-forms", server: null, place: "global", snippet: "pdf-forms", rank: 0 }], total: 1 };
@@ -82,7 +82,7 @@ const agentSelected = () => screen.getByRole("tab", { name: "Agent" }).getAttrib
 describe("⌘K Ask about", () => {
   beforeEach(() => {
     cleanup();
-    readiness = 0;
+    setupAsks = 0;
     annotated = true;
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
   });
@@ -91,13 +91,13 @@ describe("⌘K Ask about", () => {
   it("lands on the Agent tab with the inspector closed", async () => {
     await open("profile", "false");
     await waitFor(() => expect(agentSelected()).toBe(true));
-    await waitFor(() => expect(readiness).toBe(1));
+    await waitFor(() => expect(setupAsks).toBe(1));
   });
 
   it("lands on the Agent tab from a sheet screen", async () => {
     await open("plugins", "true");
     await waitFor(() => expect(agentSelected()).toBe(true));
-    await waitFor(() => expect(readiness).toBe(1));
+    await waitFor(() => expect(setupAsks).toBe(1));
   });
 
   it("offers no Ask about for a hit the backend has no annotation for", async () => {

@@ -1778,7 +1778,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AgentPanel" file="AgentPanel.tsx" note="the Agent tab's and the Agent screen's one panel, once per state of an ask, at the inspector's 384px: the subject, the engine picker (nothing chosen until a person picks), the readiness line, the question and Ask or Cancel, then what the run did. Tool calls read by Hanger's titles; an answer's text is plain and its references draw from backend names, an id the backend no longer knows reads as unavailable. Sample data; the buttons do nothing">
+          <Specimen name="AgentPanel" file="AgentPanel.tsx" note="the Agent tab's and the Agent screen's one panel, once per state of an ask, at the inspector's 384px: the subject, Run with (only for a person with a key in two providers), the conversation (the question as the person's message, Hanger's titles for the tool lines, the answer as the Agent's), the setup line (no key sends a person to Settings), then the question and Ask or Cancel. An answer's text is plain and its references draw from backend names, an id the backend no longer knows reads as unavailable. Sample data; the buttons do nothing">
             <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(384px, 384px))" }}>
               {SAMPLE_AGENT_STATES.map((s) => (
                 <div key={s.label} className="flex flex-col gap-2">
@@ -1790,11 +1790,13 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                     pending={SAMPLE_AGENT_PENDING}
                     onDecide={() => {}}
                     isBusy={() => false}
-                    readiness={s.readiness}
-                    readinessFailed={s.readinessFailed ?? false}
+                    onOpenSettings={() => {}}
+                    setup={s.setup}
+                    setupFailed={s.setupFailed ?? false}
                     settingsUnreadable={s.settingsUnreadable ?? false}
                     pickFailed={s.pickFailed ?? false}
                     run={s.run ?? { phase: "idle" }}
+                    asked={s.asked ?? null}
                     startError={s.startError ?? null}
                     question={s.question ?? ""}
                     onQuestion={() => {}}
