@@ -3087,6 +3087,21 @@ ground reads on `--sidebar` rather than `--page`, and hover steps
 over the shell is a screenshot claim, owed in light and dark; `sheet_corners.test.tsx`
 pins the tokens.
 
+**The first-run screens sit on the shell's ground (2026-11-30).** The loading
+splash and the onboarding flow (Welcome, then the consent step) are `App.tsx`'s
+two early returns, and both take `FIRST_RUN_ROOT`: `bg-sidebar`, not `--page`,
+so the splash hands over to Welcome with no colour change and the first-run
+backdrop matches the rail and the inspector. Karthik's page feedback: "lets keep
+this background the one like splash screen or the sidebars". The Welcome and
+consent cards keep `bg-plane` and `border-line`. Measured from the tokens, over
+a vibrancy backdrop from 200 to 255 (light) and 0 to 80 (dark): the splash icon
+(`--ink-2`) reads 7.0 to 8.3:1 in light and 6.4 to 6.9:1 in dark; the card's own
+text is unchanged (`--ink-1` 19.6 and 17.0, `--ink-3` 5.6 and 5.1 on `--plane`).
+The card's fill against the shell is only 1.05 to 1.13:1 in light and 1.14 to
+1.24:1 in dark, so the `--line` border is what draws the card's edge. How it
+looks is a screenshot claim, owed in light and dark from a fresh-HOME first
+launch; `first_run_ground.test.tsx` pins the class only.
+
 **The toggle is instant (2026-08-29).** The rail column carried
 `transition-[width] duration-nav` and eased its collapse over 240ms; the
 sheet's corner changed owner at t=0, so it popped off the rail, travelled

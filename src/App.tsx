@@ -147,6 +147,8 @@ import {
    one switch: false restores the page-ground inspector and <main> squared
    at its right beside it. */
 const INSPECTOR_ON_SHELL = true;
+// The first-run screens (splash, Welcome, consent) share the shell's ground, so the splash hands over without a colour jump.
+const FIRST_RUN_ROOT = "min-h-screen bg-sidebar flex items-center justify-center font-sans";
 
 const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "settings"]);
 
@@ -1941,7 +1943,7 @@ export default function App() {
 
   if (onboardingComplete === null) {
     return (
-      <div className="min-h-screen bg-page flex items-center justify-center font-sans">
+      <div className={FIRST_RUN_ROOT}>
         <Disc3Icon size={32} active className="text-ink-2" />
       </div>
     );
@@ -1949,7 +1951,7 @@ export default function App() {
 
   if (onboardingComplete === false) {
     return (
-      <div className="min-h-screen bg-page flex items-center justify-center font-sans p-4 relative overflow-hidden transition-colors duration-press">
+      <div className={`${FIRST_RUN_ROOT} p-4 relative overflow-hidden transition-colors duration-press`}>
         {/* Step 1: Welcome Screen */}
         {onboardingStep === 1 && (
           <div data-testid="welcome-card" className="w-full max-w-md bg-plane border border-line rounded-plane p-8 flex flex-col gap-6 text-center animate-welcome-card">
