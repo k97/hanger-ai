@@ -165,7 +165,7 @@ describe("start", () => {
     emit({ kind: "proposal_filed", proposal_id: "p1" });
     expect(result.current.run).toEqual({ phase: "running", runId: "run-1", toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer: null });
 
-    const answer = { blocks: [{ kind: "text", text: "Two." }] };
+    const answer = { blocks: [{ kind: "text", text: "Two." }], shortened: false };
     emit({ kind: "answered", answer });
     emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400 });
     expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400, toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer });

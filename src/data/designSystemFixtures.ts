@@ -627,6 +627,7 @@ export const SAMPLE_AGENT_STATES: {
           { kind: "engine", engine_id: "claude-code" },
           { kind: "asset", asset_id: "agent-sample-gone" },
         ],
+        shortened: false,
       },
       ["find_assets", "reach"],
     ),
@@ -638,6 +639,7 @@ export const SAMPLE_AGENT_STATES: {
     asked: AGENT_ASKED,
     run: finished({ kind: "answered" }, 5, 31500, {
       blocks: [{ kind: "text", text: "I asked to read the engine's servers." }, { kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }],
+      shortened: false,
     }),
   },
   { label: "Token limit reached", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "tokens_reached" }, 9, 201400) },

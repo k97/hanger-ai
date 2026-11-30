@@ -108,7 +108,7 @@ export function useAgentRun(subject: Subject) {
     setStartError(null);
     dispatch({ kind: "starting" });
     try {
-      await startAgentRun(subjectRef.current, question, (event) => {
+      await startAgentRun(subjectRef.current, question, null, (event) => {
         if (mine === live.current) dispatch(event);
       });
     } catch (err) {
