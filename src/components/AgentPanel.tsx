@@ -226,7 +226,7 @@ export default function AgentPanel(props: { subject: Subject } & AgentPanelHost)
 function AgentPanelBody({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
   const { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, turns, startError, ask, stop, newThread } = useAgentRun();
   // The panel shows the one run, as before: every ask is a thread of its own.
-  const run: RunState = turns.slice(-1)[0]?.run ??{ phase: "idle" };
+  const run: RunState = turns.slice(-1)[0]?.run ?? { phase: "idle" };
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<AgentPanelViewProps["asked"]>(null);
   const [pickFailed, setPickFailed] = useState(false);

@@ -309,38 +309,29 @@ describe("ask", () => {
     expect(calls("start_agent_run")).toHaveLength(1);
     expect(result.current.turns).toHaveLength(1);
   });
+});
 
-  it("ignores an ask while a run is live, whatever its subject", async () => {
+describe("the subject", () => {
+  it("is read at each ask: another subject asked while a run is live is ignored and cancels nothing", async () => {
     const { result } = renderHook(() => useAgentRun());
     await act(async () => {
       await result.current.ask("one", MACHINE);
     });
-    emit({ kind: "started", run_id: "r" });
-    await act(async () => {
-      await result.current.ask("two", ENGINE);
-    });
-    expect(calls("start_agent_run")).toHaveLength(1);
-    expect(result.current.turns).toHaveLength(1);
-  });
-});
-
-describe("the subject", () => {
-  it("is read at each ask, and moving to another never cancels a run in flight", async () => {
-    const { result, rerender } = renderHook(() => useAgentRun());
-    await act(async () => {
-      await result.current.ask("one", MACHINE);
-    });
     emit({ kind: "started", run_id: "run-A" });
-    rerender(); // the host moved on to another row: the hook is told nothing and does nothing
-    await flush();
-    expect(calls("cancel_agent_run")).toHaveLength(0);
-    expect(result.current.turns[0].run).toMatchObject({ phase: "running", runId: "run-A" });
-    finish();
     await act(async () => {
       await result.current.ask("two", { kind: "asset", asset_id: "a-1" });
     });
+    expect(calls("start_agent_run")).toHaveLength(1);
+    expect(calls("cancel_agent_run")).toHaveLength(0);
+    expect(result.current.turns).toHaveLength(1);
+    expect(result.current.turns[0].run).toMatchObject({ phase: "running", runId: "run-A" });
+    finish();
+    await act(async () => {
+      await result.current.ask("three", { kind: "asset", asset_id: "a-1" });
+    });
     expect(startArgs(0).subject).toEqual(MACHINE);
     expect(startArgs(1).subject).toEqual({ kind: "asset", asset_id: "a-1" });
+    expect(startArgs(1).question).toBe("three");
     expect(calls("cancel_agent_run")).toHaveLength(0);
   });
 });
@@ -448,8 +439,17 @@ describe("newThread", () => {
       await result.current.ask("q", MACHINE);
     });
     expect(result.current.startError).toBe("no_key");
-    act(() => void result.current.newThread());
+    const failedThread = startArgs(0).threadId;
+    backend(); // the next start goes through
+    await act(async () => {
+      result.current.newThread();
+      await result.current.ask("q2", MACHINE);
+    });
     expect(result.current.startError).toBeNull();
+    expect(calls("start_agent_run")).toHaveLength(2);
+    expect(startArgs(1).threadId).toMatch(UUID);
+    expect(startArgs(1).threadId).not.toBe(failedThread);
+    expect(result.current.turns.map((t) => t.question)).toEqual(["q2"]);
   });
 });
 
