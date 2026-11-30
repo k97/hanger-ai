@@ -25,7 +25,7 @@ interface SidebarProps {
   onRefreshGlobalCounts?: () => Promise<void>;
   setError: (err: string) => void;
   /** Opens the search palette; the sidebar's own surface for the same
-   *  action the rail's Search button offers beneath the mark. */
+   *  action ⌘K offers. */
   onOpenSearch: () => void;
 }
 
@@ -120,7 +120,7 @@ export default function Sidebar({
     >
         {/* The palette's second surface (Karthik's ruling, 2026-08-28): the same
             row voice as the places below, but an action — it never reads as
-            current — mirroring the rail's Search beneath the mark. */}
+            current — the same action ⌘K offers. */}
         <div
           role="button"
           tabIndex={0}
