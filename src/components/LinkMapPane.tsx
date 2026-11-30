@@ -35,6 +35,7 @@ import {
   type Camera,
   type Size,
 } from "../utils/linkMapCamera";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 /** The layout's fixed logical width; the camera decides what of it shows. */
 const MAP_WIDTH = 880;
@@ -396,7 +397,7 @@ export default function LinkMapPane({
     // The pane paints no ground of its own: <main>'s sheet is the ground, and a full-bleed bg-page here would square off the sheet's corner from inside (every screen carries the corner — Karthik, 2026-08-28).
     <div className="h-full flex flex-col min-h-0">
       {/* 18 on top to match the 18 at the sides: the sheet's inset is uniform on every screen (Karthik, 2026-08-28). */}
-      <div className="flex-1 min-h-0 px-[18px] pb-2 pt-[18px] flex flex-col">
+      <div className={`flex-1 min-h-0 px-[18px] pt-[18px] flex flex-col ${ASK_CLEARANCE_CLASS}`}>
         <div
           ref={viewportRef}
           className="relative flex-1 min-h-0 border border-line rounded-plane overflow-hidden bg-page"

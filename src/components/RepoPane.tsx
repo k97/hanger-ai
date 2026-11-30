@@ -58,6 +58,7 @@ import {
   turnOffHereTooltip,
   turnOnHereTooltip,
 } from "../utils/switchCopy";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 /** The row action: a text button in line 2's type, so the row keeps its
  *  height beside the link state. */
@@ -1034,7 +1035,7 @@ export default function RepoPane({
             data-testid="asset-list-scroll"
             className="@container flex-1 min-h-0 overflow-y-auto mx-[18px] pb-1.5"
           >
-           <div className={laneBoxClass(dockedCardShown)}>
+           <div className={`${laneBoxClass(dockedCardShown)} ${ASK_CLEARANCE_CLASS}`}>
            <MessageScroller.Content role="list" aria-live="off" data-testid="list-lane" className={laneClass(laneWide)}>
             {/* Skills Group */}
             {showSkills && sortedSkills.length > 0 && (
@@ -1161,7 +1162,7 @@ export default function RepoPane({
           the repository's own files, still true while machine-wide servers
           reach it; those draw here, below the plane (track W, 2026-11-28). */}
       {showGlobalTools && !listDrawn && (
-        <div className={`px-[18px] pb-1.5 shrink-0 max-h-[45%] overflow-y-auto ${laneBoxClass(dockedCardShown)}`}>
+        <div className={`px-[18px] ${ASK_CLEARANCE_CLASS} shrink-0 max-h-[45%] overflow-y-auto ${laneBoxClass(dockedCardShown)}`}>
           <div className={laneClass(laneWide)}>{globalGroup}</div>
         </div>
       )}

@@ -62,6 +62,7 @@ import {
   readOnlyLine,
 } from "../utils/switchCopy";
 import { issueSeverity, type ReviewIssue } from "../utils/reviewIssues";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 /** The frontend's mirror of Rust's `ConfigProblem`
  *  (`src-tauri/src/mcp/discover.rs`), carried on `mcpCoverage.problems`.
@@ -1628,7 +1629,7 @@ export default function ProfilePane({
             data-testid="asset-list-scroll"
             className="@container flex-1 min-h-0 overflow-y-auto mx-[18px] pb-1.5"
           >
-            <div className={laneBoxClass(dockedCardShown)}>
+            <div className={`${laneBoxClass(dockedCardShown)} ${ASK_CLEARANCE_CLASS}`}>
             <MessageScroller.Content role="list" aria-live="off" data-testid="list-lane" className={laneClass(laneWide)}>
             {/* Agents Group */}
             {selectedCategory === "Agents" && (

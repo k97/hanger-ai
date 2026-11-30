@@ -24,6 +24,7 @@ import {
   uninstallConfirmLine,
   updateConfirmLine,
 } from "../utils/pluginCopy";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 const btn = `${miniBtnClass} disabled:opacity-50 disabled:cursor-default`;
 const fillBtn = `${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`;
@@ -314,7 +315,7 @@ export default function PluginsSheet({
     }
   };
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className={`flex-1 min-h-0 overflow-y-auto ${ASK_CLEARANCE_CLASS}`}>
       <PluginsList
         plugins={api.plugins}
         failure={api.failure}

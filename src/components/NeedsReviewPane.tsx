@@ -15,6 +15,7 @@ import {
   type ReviewCounts,
   type ReviewIssue,
 } from "../utils/reviewIssues";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 interface NeedsReviewPaneProps {
   issues: ReviewIssue[];
@@ -230,7 +231,7 @@ export default function NeedsReviewPane({
         })}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto mx-[18px] border border-line rounded-tl-plane rounded-tr-plane">
+      <div className={`flex-1 min-h-0 overflow-y-auto mx-[18px] border border-line rounded-tl-plane rounded-tr-plane ${ASK_CLEARANCE_CLASS}`}>
         <div
           data-testid="review-header-row"
           className="h-8 sticky top-0 z-[2] bg-page border-b border-line grid grid-cols-[1fr_150px_128px_1fr] gap-3 items-center px-3.5 font-flex text-micro tracking-[.06em] uppercase text-ink-3"

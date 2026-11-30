@@ -153,6 +153,13 @@
    strong fill, with `--on-accent` on it. shadcn's own styles use accent for
    a quiet hover; a component that does is restyled to `hover:bg-plane-2`
    when it comes in, the way the menus here already draw it. */
+/* The floating Ask bar's resting extent off the foot of <main>: the idle pill is `bottom-10` (2.5rem) plus `min-h-11`
+   (2.75rem) and its border, with a gap on top. Every scroller under the bar ends with this much padding
+   (utils/askClearance.ts). Move it with the pill in AskBarView.tsx. */
+:root {
+  --ask-clearance: 6rem;
+}
+
 :root,
 .dark {
   --background: var(--page);
