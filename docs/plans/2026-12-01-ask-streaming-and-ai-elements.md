@@ -53,7 +53,7 @@ days. P2b and P3 are not done until each provider has one keyed streaming run (s
 contract above; reasoning summaries stay off (LATER); a stopped, failed or timed-out run
 removes its preview, as today; links in answers are not clickable; Hanger's own
 `Conversation` stays, not MessageScroller; no new dependency (hand-written SSE reader,
-existing markdown subset); eight new strings proposed for sign-off.
+existing markdown subset); new strings proposed for sign-off (section 7.4).
 
 ## 2. What shadcn ships, and what Hanger does with it
 
@@ -204,7 +204,7 @@ allowed). So the time to first text is `ttft_ms`, not a name with "token" in it.
 | `text_delta` | `{ turn: u32, text: String }` | Coalesced preview text of that turn. Filtered by `plain()`, counted against `TEXT_CAP` |
 | `tool_called` | `{ tool }` (unchanged) | The tool is now running on the MCP child |
 | `tool_finished` | `{ tool: String, ok: bool, ms: u64 }` | The tool's result is back. `ok` is `!is_error`. No result text, ever |
-| `turn_ended` | `{ turn: u32, calls: u32 }` | The reply is complete. `calls > 0` means that turn's text was narration, not the answer |
+| `turn_ended` | `{ turn: u32, calls: u32 }` | The reply is complete. `calls` counts the Hanger tools run for that reply and **not** `submit_answer`. `calls > 0` means that turn's text was narration. `calls == 0` means the text is the answer, including a final reply that only attaches references through `submit_answer` |
 | `proposal_filed`, `answered` | unchanged | |
 | `finished` | adds `ttft_ms: Option<u64>` and `worked_ms: u64` | `ttft_ms` is from `started` to the first `text_delta` of the last turn; `None` when nothing streamed |
 
@@ -454,10 +454,11 @@ Risk: low. The honest limit is the spinner on the header, not per tool.
 
 ### P2a: the answer contract, still whole-reply
 
-Files: `src-tauri/src/agent/runner.rs` (end rule, `ENDING`, `NUDGE`),
+Files: `src-tauri/src/agent/runner.rs` (end rule, `ENDING`, `NUDGE`, and `SUBMIT_ANSWER_DESCRIPTION`, which today says "Write it as blocks. Use text blocks for sentences" and must say the tool attaches references),
 `src-tauri/src/mcp_server/strings.rs` (`AGENT_SYSTEM_PROMPT`),
-`src-tauri/src/agent/answer.rs` (`ANSWER_SCHEMA`: references only; text blocks still
-accepted), `src-tauri/src/agent/run.rs` (build the raw answer from the reply's text and
+`src-tauri/src/agent/answer.rs` (`ANSWER_SCHEMA`: `text` leaves the `kind` enum and the
+`text` property goes, so the schema offers references only; if text stayed in the enum,
+models would keep writing their prose inside `submit_answer` and nothing would stream), `src-tauri/src/agent/run.rs` (build the raw answer from the reply's text and
 references), `docs/ipc.md` entry 57.
 
 End rule: a reply with no tool call and non-empty text ends the run as answered, with that
@@ -468,7 +469,7 @@ reply's text becomes the leading block. An empty reply is nudged once, then `no_
 |---|---|
 | T2a.1 Text-only final reply is the answer | `agent_runner_tests.rs`: the case that today expects a nudge and `no_answer` for a text reply now expects `Answered` with the text |
 | T2a.2 `submit_answer` with references only gets the reply's text as its first block | New test over all three providers; `validate_in` output equals the text plus mapped references |
-| T2a.3 Old shape still works | `submit_answer` with text blocks yields exactly today's answer |
+| T2a.3 Old shape still read | The reader stays tolerant: a `submit_answer` that still carries text blocks yields exactly today's answer, shown whole. A model that does this loses streaming on that run and nothing else breaks |
 | T2a.4 Prompt strings | Grep `AGENT_SYSTEM_PROMPT`, `ENDING` and `submit_answer` in `src-tauri/tests/` (found in `agent_dev_mock_tests.rs`, `agent_run_tests.rs`, `agent_runner_tests.rs`, `ai_key_leak_tests.rs` and `agent_live_gemini.rs`) and update what they pin |
 
 Files that break and must be updated or checked: `agent_runner_tests.rs`,
@@ -506,7 +507,7 @@ assembler); `agent/wire/anthropic.rs`; `agent/runner.rs` (`Caps.stream`, `Caps.i
 | T2b.8 `unexpected_tool` | A streamed tool block with an unoffered name emits no tool event and ends `unexpected_tool` |
 | T2b.9 Coalescer | 200 one-character deltas in 100 ms yield fewer than 10 `text_delta` events whose concatenation equals the input; order against `tool_called` holds |
 | T2b.10 Leak test | `ai_key_leak_tests.rs`: a streamed error frame carrying the sentinel key appears nowhere |
-| T2b.11 Webview reducer | `useAgentRun.test.ts`: deltas append once per frame; `answered` replaces the preview; `finished { cancelled }` removes it; `turn_ended { calls > 0 }` moves that turn's text into the steps group |
+| T2b.11 Webview reducer | `useAgentRun.test.ts`: deltas append once per frame; `answered` replaces the preview; `finished { cancelled }` removes it; `turn_ended { calls > 0 }` moves that turn's text into the steps group. A final reply with prose and a references-only `submit_answer` ends `turn_ended { calls: 0 }`, keeps its text as the answer and puts nothing in the steps group (without this case the answer would show twice, once as narration and once as `answered`) |
 | T2b.12 View | `AskBarView.test.tsx`: caret class while streaming and absent after; `aria-busy` set; pill shown while live; tool line state icon follows `tool_finished` |
 | T2b.13 `worked_ms` on `turn.json` | `agent_thread_tests.rs` round trip, and an old file without it still parses |
 
