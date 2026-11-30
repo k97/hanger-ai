@@ -6,6 +6,8 @@ import type { Subject, ThreadSummary } from "../types/agent";
 import type { AiProvider } from "../utils/aiKeysClient";
 import { isMac } from "../utils/platform";
 import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
+import { captureAsk } from "../askTelemetry";
+import { screenNameFor } from "../utils/screenName";
 
 /**
  * The floating Ask bar (plan R1 to R15, docs/plans/2026-11-30-floating-ask-plan.md): `AskBarView` wired to
@@ -56,8 +58,22 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   const newThreadRef = useRef(run.newThread);
   newThreadRef.current = run.newThread;
   const lastSent = useRef("");
+  const navKeyRef = useRef(navKey);
+  navKeyRef.current = navKey;
 
   const focusField = () => fieldRef.current?.focus();
+  // The one way the card opens, so the event fires once however many handlers hear the same act.
+  const openBar = (surface: "pill" | "shortcut" | "palette") => {
+    if (!openRef.current) {
+      openRef.current = true;
+      captureAsk("ask_opened", { surface, screen: screenNameFor(navKeyRef.current) });
+    }
+    setOpen(true);
+  };
+  const changeExpanded = (next: boolean) => {
+    captureAsk("ask_expanded", { full_screen: next });
+    setExpanded(next);
+  };
   const collapse = () => {
     setOpen(false);
     setExpanded(false);
@@ -73,7 +89,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       if (mod && k === "j") {
         e.preventDefault();
         if (!openRef.current) {
-          setOpen(true);
+          openBar("shortcut");
           focusField();
         } else if (document.activeElement === fieldRef.current) collapse();
         else focusField();
@@ -82,13 +98,13 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
         // While a run is live this only opens the bar and focuses the field: nothing is cleared.
         newThreadRef.current();
         setThreadFailed(false);
-        setOpen(true);
+        openBar("shortcut");
         focusField();
       } else if (e.key === "Escape" && openRef.current && !e.defaultPrevented && !document.querySelector(OWNS_ESC)) {
         // Taken in the capture phase so the inspector's Esc (App.tsx), which skips a handled event, never also fires.
         // Full screen steps back to the card first; a second Esc collapses it.
         e.preventDefault();
-        if (expandedRef.current) setExpanded(false);
+        if (expandedRef.current) changeExpanded(false);
         else collapse();
       }
     };
@@ -143,7 +159,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   useEffect(() => {
     if (seenFocus.current === focusRequest) return;
     seenFocus.current = focusRequest;
-    setOpen(true);
+    openBar("palette");
     focusField();
   }, [focusRequest]);
 
@@ -166,12 +182,21 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
     if (startError === "no_key" || startError === "settings_unreadable") void refreshSetup();
   }, [startError, refreshSetup]);
 
-  const send = (text: string) => {
+  const send = (text: string, retry = false) => {
     if (live) return;
+    // The view hands over the text alone, so a suggestion is told by matching one; a typed question that is
+    // word for word a suggestion reads as one.
+    const suggested = askAllSuggestions(context).some((s) => s.text === text);
+    captureAsk("ask_sent", {
+      provider: run.setup?.selected ?? undefined,
+      source: retry ? "retry" : suggested ? "suggestion" : "typed",
+      earlier_turns: run.turns.length,
+      full_screen: open && expanded,
+    });
     lastSent.current = text;
     setThreadFailed(false);
     setQuestion("");
-    setOpen(true);
+    openBar("pill");
     void run.ask(text, subjectRef.current);
   };
 
@@ -197,7 +222,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       threads={threads}
       fieldRef={fieldRef}
       surfaceRef={surfaceRef}
-      onOpen={() => setOpen(true)}
+      onOpen={() => openBar("pill")}
       onQuestion={setQuestion}
       onSend={send}
       onStop={() => void run.stop()}
@@ -206,11 +231,11 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
         run.newThread();
         focusField();
       }}
-      onToggleExpand={() => setExpanded((x) => !x)}
+      onToggleExpand={() => changeExpanded(!expanded)}
       onOpenThread={(id) => {
         setThreadFailed(false);
         run.openThread(id).then(
-          () => setOpen(true),
+          () => openBar("pill"),
           () => setThreadFailed(true),
         );
       }}
@@ -218,7 +243,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
         setPickFailed(false);
         run.pickProvider(provider).catch(() => setPickFailed(true));
       }}
-      onRetry={() => lastTurn && send(lastTurn.question)}
+      onRetry={() => lastTurn && send(lastTurn.question, true)}
       onCheckAgain={() => void refreshSetup()}
     />
   );

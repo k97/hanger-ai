@@ -3,6 +3,7 @@ import SettingsSection from "../SettingsSection";
 import SettingsGroup from "../SettingsGroup";
 import SettingsRow from "../SettingsRow";
 import { miniBtnClass } from "../miniButton";
+import { captureAsk } from "../../askTelemetry";
 import { captionClass } from "../typeRoles";
 import {
   AI_PROVIDERS,
@@ -92,6 +93,7 @@ function ProviderGroup({
     setResult(null);
     try {
       await api.setKey(provider, key);
+      captureAsk("ai_key_saved", { provider });
       setResult({ text: SAVED_LINE, failed: false });
       setReload((n) => n + 1);
       onChanged();
@@ -108,6 +110,7 @@ function ProviderGroup({
     setResult(null);
     try {
       await api.clearKey(provider);
+      captureAsk("ai_key_removed", { provider });
       setResult({ text: REMOVED_LINE, failed: false });
       setReload((n) => n + 1);
       onChanged();
@@ -125,6 +128,7 @@ function ProviderGroup({
     setModels({ ...models, selected: model });
     try {
       await api.setModel(provider, model);
+      captureAsk("ai_model_picked", { provider, model });
     } catch {
       setModels(before);
       setModelResult(MODEL_SAVE_FAILED);
