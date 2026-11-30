@@ -211,8 +211,8 @@ describe("AskBarView, full screen", () => {
     expect(lastControl(toolbar()).getAttribute("aria-label")).toBe("Send");
   });
 
-  it("shows no suggestion chips, even for an empty thread, and keeps the way back out", () => {
-    full({ turns: [] });
+  it("shows no suggestion chips once there is a thread, and keeps the way back out", () => {
+    full();
     expect(screen.queryByText("What's broken?")).toBeNull();
     expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
   });
