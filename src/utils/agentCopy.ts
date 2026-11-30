@@ -125,3 +125,22 @@ export const toolTitle = (tool: string) => TOOL_TITLES[tool] ?? "Reading Hanger"
 export const ASK_ABOUT_MACHINE = "Ask about my machine";
 export const OPENS_AGENT_TAB = "Opens the Agent tab";
 export const askAboutLine = (name: string) => `Ask about ${name}`;
+
+// The Ask bar's suggested questions (askSuggestions.ts). Each is a question the Agent's tools can answer
+// (mcp_server/strings.rs; the tool behind each is listed in the task 3 report).
+export const ASK_Q_BROKEN = "What's broken?";
+export const ASK_Q_BROKEN_MACHINE = "What's broken on this Mac?";
+export const ASK_Q_FIX_FIRST = "What should I fix first?";
+export const ASK_Q_UNPARSED = "Which files couldn't Hanger parse?";
+export const ASK_Q_COSTLIEST_SERVERS = "Which MCP servers cost the most tokens?";
+export const ASK_Q_SERVERS_OFF = "Which MCP servers are switched off?";
+export const ASK_Q_SERVERS_SHARED = "Which MCP servers are set up in more than one engine?";
+export const ASK_Q_ASSET_INTACT = "Is this still intact, or has it drifted?";
+export const ASK_Q_ASSET_REMOVE = "Which engines would lose this if I remove it?";
+export const ASK_Q_SERVER_ENGINES = "Which engines have this server switched on?";
+export const ASK_Q_SERVER_TOOLS = "What tools does it expose?";
+export const ASK_Q_SERVER_COST = "What does this server cost in tokens?";
+export const askQAssetReadBy = (noun: "skill" | "rule" | "subagent") => `Which engines read this ${noun}?`;
+export const askQEngineServers = (engine: string) => `Which MCP servers does ${engine} have, and are they on?`;
+export const askQEngineBroken = (engine: string) => `What's broken for ${engine}?`;
+export const askQRepoUnparsed = (repo: string) => `Which files in ${repo} couldn't Hanger parse?`;
