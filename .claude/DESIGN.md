@@ -1266,7 +1266,8 @@ your shell profile. A key saved here takes priority.`, `No key saved.`; nothing 
 `{Provider} API key`), a `miniBtnClass` Save and, only for a `keychain` key, Remove. The key is
 never in React state: `ProviderGroup`'s `save` reads the field's own value, empties the field in
 the same tick and passes the string to `setKey`, whether the call then succeeds or fails; Enter
-in the field saves too. The result line (`Saved.`, `Removed.` or the mapped failure from
+in the field saves too. Focus returns to that group's key field when a save settles, either way, and
+when a remove succeeds (a disabled Save and an unmounted Remove would otherwise drop it). The result line (`Saved.`, `Removed.` or the mapped failure from
 `saveFailedLine`) sits in the row's `below` slot, `role="status"`, in `text-state-danger` when
 it failed, and the next action replaces it. A provider with a key of any source gets a second row,
 `Model`, holding a native `<select>` (the `LinkPanel` rule picker is the precedent) fed by

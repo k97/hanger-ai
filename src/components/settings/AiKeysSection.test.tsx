@@ -252,6 +252,25 @@ describe("AiKeysSection save", () => {
     expect(await g.findByText("Saved.")).toBeTruthy();
     expect(g.queryByText("Paste a key first.")).toBeNull();
   });
+
+  it("returns focus to the key field once a save settles, whether it worked or was refused", async () => {
+    render(<AiKeysSection />);
+    const g = await group("gemini");
+    await g.findByText("No key saved.");
+    const input = field(g, "gemini");
+    fireEvent.change(input, { target: { value: SENTINEL } });
+    g.getByRole("button", { name: "Save" }).focus();
+    fireEvent.click(g.getByRole("button", { name: "Save" }));
+    await g.findByText("Saved.");
+    expect(document.activeElement).toBe(input);
+
+    handlers.set_ai_key = () => Promise.reject("keychain_unavailable");
+    fireEvent.change(input, { target: { value: SENTINEL } });
+    g.getByRole("button", { name: "Save" }).focus();
+    fireEvent.click(g.getByRole("button", { name: "Save" }));
+    await g.findByText("Hanger couldn't reach the Keychain.");
+    expect(document.activeElement).toBe(input);
+  });
 });
 
 describe("AiKeysSection remove", () => {
@@ -275,6 +294,17 @@ describe("AiKeysSection remove", () => {
     expect(await g.findByText("No key saved.")).toBeTruthy();
     expect(g.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(g.queryByRole("combobox")).toBeNull();
+  });
+
+  it("returns focus to the key field after a remove, since the Remove button it was on is gone", async () => {
+    render(<AiKeysSection />);
+    const g = await group("anthropic");
+    await g.findByText("Saved in your Keychain.");
+    g.getByRole("button", { name: "Remove" }).focus();
+    fireEvent.click(g.getByRole("button", { name: "Remove" }));
+    await g.findByText("No key saved.");
+    expect(g.queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(document.activeElement).toBe(field(g, "anthropic"));
   });
 
   it("says Hanger couldn't remove the key when the Keychain refuses", async () => {

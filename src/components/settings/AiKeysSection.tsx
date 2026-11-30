@@ -98,6 +98,8 @@ function ProviderGroup({
       setResult({ text: saveFailedLine(error), failed: true });
     } finally {
       setBusy(false);
+      // A disabled Save drops focus; the field is where the next key goes.
+      keyRef.current?.focus();
     }
   };
 
@@ -107,6 +109,8 @@ function ProviderGroup({
       await api.clearKey(provider);
       setResult({ text: REMOVED_LINE, failed: false });
       onChanged();
+      // The Remove button unmounts when the state flips; keep focus in the row.
+      keyRef.current?.focus();
     } catch {
       setResult({ text: REMOVE_FAILED, failed: true });
     }
