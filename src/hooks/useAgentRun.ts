@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { cancelAgentRun, getAgentSetup, setAgentProvider, startAgentRun } from "../utils/agentClient";
+import { cancelAgentRun, getAgentSetup, getAgentThread, listAgentThreads, setAgentProvider, startAgentRun } from "../utils/agentClient";
 import type { AiProvider } from "../utils/aiKeysClient";
-import { SETTINGS_UNREADABLE, startErrorCode, type AgentEvent, type AgentSetup, type Answer, type Outcome, type StartErrorCode, type Subject } from "../types/agent";
+import { SETTINGS_UNREADABLE, THREAD_UNREADABLE, startErrorCode, type AgentEvent, type AgentSetup, type Answer, type Outcome, type StartErrorCode, type Subject, type ThreadTurn } from "../types/agent";
 
 /** One run, reduced from its events. `toolCalls` are Hanger's own tool names. */
 export type RunState =
@@ -41,27 +41,76 @@ export function reduceRun(state: RunState, action: Action): RunState {
   }
 }
 
+/** One question and the run that answers it. `provider` is the one that was picked when it was asked (`null` for a
+ *  turn read back from disk, which does not record it). */
+export interface Turn {
+  key: string;
+  question: string;
+  provider: AiProvider | null;
+  run: RunState;
+}
+
+type ThreadAction =
+  | { type: "ask"; turn: Turn }
+  | { type: "event"; key: string; action: Action }
+  | { type: "drop"; key: string }
+  | { type: "replace"; turns: Turn[] };
+
+function reduceThread(turns: Turn[], action: ThreadAction): Turn[] {
+  switch (action.type) {
+    case "ask":
+      return [...turns, action.turn];
+    case "event":
+      return turns.map((t) => (t.key === action.key ? { ...t, run: reduceRun(t.run, action.action) } : t));
+    case "drop":
+      return turns.filter((t) => t.key !== action.key);
+    case "replace":
+      return action.turns;
+  }
+}
+
+/** A turn read back from `get_agent_thread`: a run that is over, with the figures a live one reports left unknown. */
+function persisted(t: ThreadTurn, key: string): Turn {
+  return {
+    key,
+    question: t.question,
+    provider: null,
+    run: { phase: "finished", outcome: t.outcome, turns: null, tokens: null, toolCalls: t.toolCalls, filedProposalIds: [], answer: t.answer },
+  };
+}
+
+const IDLE: RunState = { phase: "idle" };
+
 /**
- * Hanger's agent for one subject. The setup (which providers hold a key, the
- * pick, whether a run is live) is asked when the hook mounts and when the
- * subject changes, and again only on `refreshSetup` and after `pickProvider`
- * (a person's act): each ask runs the login shell once, so there is no timer
- * or poll.
+ * Hanger's agent as a thread of turns. The setup (which providers hold a key, the pick, whether a run is live)
+ * is asked when the hook mounts and again only on `refreshSetup` and after `pickProvider` (a person's act): each
+ * ask runs the login shell once, so there is no timer or poll, and a run starting or ending never asks it or
+ * touches the pick. The subject is the caller's, handed to `ask`: a run does not follow it, so a change of row
+ * never cancels one; only unmounting does.
  */
-export function useAgentRun(subject: Subject) {
+export function useAgentRun() {
   const [setup, setSetup] = useState<AgentSetup | null>(null);
   const [setupFailed, setSetupFailed] = useState(false);
   const [settingsUnreadable, setSettingsUnreadable] = useState(false);
-  const [run, dispatch] = useReducer(reduceRun, { phase: "idle" });
+  const [turns, dispatch] = useReducer(reduceThread, []);
+  const [threadId, setThreadId] = useState<string | null>(null);
   const [startError, setStartError] = useState<StartErrorCode | null>(null);
 
-  const subjectRef = useRef(subject);
-  subjectRef.current = subject;
-  const subjectKey = JSON.stringify(subject);
-  const runRef = useRef(run);
-  runRef.current = run;
+  const last = turns.length > 0 ? turns[turns.length - 1].run : IDLE;
+  const live = last.phase === "starting" || last.phase === "running";
+  // Read in callbacks and set before the render that follows, so a second call in the same tick sees them.
+  const runRef = useRef<RunState>(last);
+  runRef.current = last;
+  const threadRef = useRef<string | null>(null);
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
   const asked = useRef(0);
-  const live = useRef(0);
+  const liveGen = useRef(0);
+  // Bumped by every act that moves the thread, so a slow `openThread` does not land over a newer one.
+  const moves = useRef(0);
+  const turnSeq = useRef(0);
+  const nextKey = () => `turn-${++turnSeq.current}`;
+  const isLive = () => runRef.current.phase === "starting" || runRef.current.phase === "running";
 
   const refreshSetup = useCallback(async () => {
     const mine = ++asked.current;
@@ -83,16 +132,13 @@ export function useAgentRun(subject: Subject) {
     void refreshSetup();
     return () => {
       asked.current++;
-      // Also the unmount: the old subject's run is cancelled (what it filed stays waiting until it expires) and
-      // nothing it sends reaches the new subject.
+      // The unmount: the run in flight is cancelled (what it filed stays waiting until it expires) and nothing it
+      // sends reaches a hook that is gone.
       const current = runRef.current;
       if (current.phase === "running") void cancelAgentRun(current.runId).catch(() => {});
-      live.current++;
-      runRef.current = { phase: "idle" };
-      dispatch({ kind: "not_started" });
-      setStartError(null);
+      liveGen.current++;
     };
-  }, [subjectKey, refreshSetup]);
+  }, [refreshSetup]);
 
   /** Rejects with the backend's code when the pick is refused; the setup is asked again either way. */
   const pickProvider = useCallback(
@@ -100,30 +146,62 @@ export function useAgentRun(subject: Subject) {
     [refreshSetup],
   );
 
-  const start = useCallback(async (question: string) => {
-    // One run at a time; a second ask would only come back `busy` and reset this one's state.
-    if (runRef.current.phase === "starting" || runRef.current.phase === "running") return;
-    const mine = ++live.current;
-    runRef.current = { phase: "starting" }; // before the render, so a second call in this tick sees it
+  const ask = useCallback(async (question: string, subject: Subject) => {
+    // One run at a time; a second ask would only come back `busy`.
+    if (isLive()) return;
+    const mine = ++liveGen.current;
+    moves.current++;
+    runRef.current = { phase: "starting" };
+    if (threadRef.current === null) {
+      threadRef.current = crypto.randomUUID();
+      setThreadId(threadRef.current);
+    }
+    const key = nextKey();
     setStartError(null);
-    dispatch({ kind: "starting" });
+    dispatch({ type: "ask", turn: { key, question, provider: setupRef.current?.selected ?? null, run: { phase: "starting" } } });
     try {
-      await startAgentRun(subjectRef.current, question, null, (event) => {
-        if (mine === live.current) dispatch(event);
+      await startAgentRun(subject, question, threadRef.current, (event) => {
+        if (mine === liveGen.current) dispatch({ type: "event", key, action: event });
       });
     } catch (err) {
-      if (mine !== live.current) return;
+      if (mine !== liveGen.current) return;
       setStartError(startErrorCode(err));
-      dispatch({ kind: "not_started" });
+      dispatch({ type: "drop", key });
     }
   }, []);
 
-  const cancel = useCallback(async () => {
+  const stop = useCallback(async () => {
     const current = runRef.current;
     if (current.phase !== "running") return;
     // `not_running`: the run ended first, and its `finished` event says so.
     await cancelAgentRun(current.runId).catch(() => {});
   }, []);
 
-  return { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, run, startError, start, cancel };
+  /** A fresh thread: `false`, and nothing changes, while a run is live. */
+  const newThread = useCallback(() => {
+    if (isLive()) return false;
+    moves.current++;
+    threadRef.current = null;
+    setThreadId(null);
+    setStartError(null);
+    dispatch({ type: "replace", turns: [] });
+    return true;
+  }, []);
+
+  /** Shows a past thread and makes the next ask continue it. Does nothing while a run is live. Rejects with the
+   *  backend's code, or `thread_unreadable`, and then leaves the current thread as it was. */
+  const openThread = useCallback(async (id: string) => {
+    if (isLive()) return;
+    const mine = ++moves.current;
+    const loaded = await getAgentThread(id);
+    if (loaded === null) throw THREAD_UNREADABLE;
+    // Something else moved the thread while this was loading, or a run started: that act wins.
+    if (mine !== moves.current || isLive()) return;
+    threadRef.current = id;
+    setThreadId(id);
+    setStartError(null);
+    dispatch({ type: "replace", turns: loaded.map((t) => persisted(t, nextKey())) });
+  }, []);
+
+  return { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, turns, threadId, live, startError, ask, stop, newThread, openThread, listThreads: listAgentThreads };
 }

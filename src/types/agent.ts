@@ -68,6 +68,9 @@ export interface ThreadTurn {
 /** `get_agent_setup`'s `Err` when the store holding the preferences will not open. */
 export const SETTINGS_UNREADABLE = "settings_unreadable";
 
+/** What `openThread` rejects with when `get_agent_thread` answers with a shape the backend never builds. */
+export const THREAD_UNREADABLE = "thread_unreadable";
+
 /** What `get_agent_setup` answers (docs/ipc.md entry 66): where each provider's key comes from
  *  (never the key), the model stored for it, the provider a run would use, and whether one is live. */
 export interface AgentSetup {

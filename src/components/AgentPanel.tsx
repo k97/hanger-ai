@@ -323,8 +323,16 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   );
 }
 
-export default function AgentPanel({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
-  const { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, run, startError, start, cancel } = useAgentRun(subject);
+/** Remounted when the subject changes: the hook no longer follows a subject, so this is what keeps the panel to
+ *  one subject's answer (the unmount cancels the run, as a subject change did). Goes with the panel in Task 6. */
+export default function AgentPanel(props: { subject: Subject } & AgentPanelHost) {
+  return <AgentPanelBody key={JSON.stringify(props.subject)} {...props} />;
+}
+
+function AgentPanelBody({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
+  const { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, turns, startError, ask, stop, newThread } = useAgentRun();
+  // The panel shows the one run, as before: every ask is a thread of its own.
+  const run: RunState = turns.slice(-1)[0]?.run ??{ phase: "idle" };
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<AgentPanelViewProps["asked"]>(null);
   const [pickFailed, setPickFailed] = useState(false);
@@ -365,11 +373,12 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
       onQuestion={setQuestion}
       onAsk={() => {
         if (setup?.selected) setAsked({ question, provider: setup.selected });
-        void start(question);
+        newThread();
+        void ask(question, subject);
       }}
       onCancel={() => {
         setCancelling(true);
-        void cancel();
+        void stop();
       }}
       cancelling={cancelling}
       askSpent={spent === question}

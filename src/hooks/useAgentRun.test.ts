@@ -48,27 +48,32 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const THREAD = "7f0e6d8a-0000-4000-8000-000000000001";
+const ENGINE: Subject = { kind: "engine", engine_id: "claude-code" };
+const startArgs = (i: number) => calls("start_agent_run")[i][1] as { subject: Subject; question: string; threadId: string | null; onEvent: unknown };
+const finish = (outcome: unknown = { kind: "answered" }) => emit({ kind: "finished", outcome, turns: 1, tokens: null });
+const stored = (n: number) => ({
+  run_id: `old-${n}`,
+  question: `earlier question ${n}`,
+  tool_calls: ["reach"],
+  answer: { blocks: [{ kind: "text", text: `earlier answer ${n}` }] },
+  outcome: { kind: "answered" },
+});
+
 describe("setup", () => {
-  it("is asked once on mount and again when the subject changes, nowhere else", async () => {
-    const { result, rerender } = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: MACHINE as Subject } });
+  it("is asked once on mount and nowhere else: not on a run, not on a thread move, and not on a timer", async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useAgentRun());
     await flush();
     expect(result.current.setup).toEqual(READY);
     expect(calls("get_agent_setup")).toHaveLength(1);
-
-    rerender({ s: { kind: "machine" } }); // an equal subject is not a change
-    await flush();
-    expect(calls("get_agent_setup")).toHaveLength(1);
-
-    rerender({ s: { kind: "engine", engine_id: "claude-code" } });
-    await flush();
-    expect(calls("get_agent_setup")).toHaveLength(2);
-  });
-
-  it("has no timer or poll: a minute passes and the count does not move", async () => {
-    vi.useFakeTimers();
-    renderHook(() => useAgentRun(MACHINE));
-    await flush();
-    expect(calls("get_agent_setup")).toHaveLength(1);
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    finish();
+    act(() => void result.current.newThread());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
@@ -78,14 +83,14 @@ describe("setup", () => {
 
   it("keeps null, and says it failed, for a reply the backend never builds", async () => {
     backend({ get_agent_setup: () => ({ providers: [], selected: null, busy: false }) });
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await flush();
     expect(result.current.setup).toBeNull();
     expect(result.current.setupFailed).toBe(true);
   });
 
   it("clears the stale setup when a later ask rejects", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await flush();
     expect(result.current.setup).toEqual(READY);
     backend({ get_agent_setup: () => Promise.reject("no_executable") });
@@ -98,7 +103,7 @@ describe("setup", () => {
 
   it("tells a store that will not open from any other failed ask", async () => {
     backend({ get_agent_setup: () => Promise.reject("settings_unreadable") });
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await flush();
     expect(result.current.setupFailed).toBe(true);
     expect(result.current.settingsUnreadable).toBe(true);
@@ -115,22 +120,24 @@ describe("setup", () => {
     expect(result.current.settingsUnreadable).toBe(false);
   });
 
-  it("drops a slow answer for the subject it has left", async () => {
+  it("keeps the later answer when an earlier ask comes back after it", async () => {
     let release: (r: AgentSetup) => void = () => {};
     const slow = new Promise<AgentSetup>((r) => (release = r));
     const fast: AgentSetup = { ...READY, busy: true };
     invoke.mockImplementation(async (cmd: string) =>
       cmd === "get_agent_setup" ? (calls("get_agent_setup").length === 1 ? slow : fast) : null
     );
-    const { result, rerender } = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: MACHINE as Subject } });
-    rerender({ s: { kind: "asset", asset_id: "a" } });
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.refreshSetup();
+    });
     await flush();
     await act(async () => release(READY));
     expect(result.current.setup).toEqual(fast);
   });
 
   it("pickProvider writes the pick, then asks again; a refused pick rejects and still asks again", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await flush();
     await act(async () => {
       await result.current.pickProvider("openai");
@@ -143,206 +150,400 @@ describe("setup", () => {
     });
     expect(calls("get_agent_setup")).toHaveLength(3);
   });
-});
 
-describe("start", () => {
-  it("sends the subject, the question and a Channel, then folds the events into one state", async () => {
-    const subject: Subject = { kind: "engine", engine_id: "claude-code" };
-    const { result } = renderHook(() => useAgentRun(subject));
+  it("a pick survives a run: the run's end neither asks the setup again nor overwrites the pick", async () => {
+    let selected: AgentSetup["selected"] = "anthropic";
+    backend({
+      get_agent_setup: () => ({ ...READY, selected }),
+      set_agent_provider: () => {
+        selected = "openai";
+        return null;
+      },
+    });
+    const { result } = renderHook(() => useAgentRun());
     await flush();
     await act(async () => {
-      await result.current.start("what reaches figma?");
+      await result.current.pickProvider("openai");
     });
-    const [, args] = calls("start_agent_run")[0] as [string, { subject: Subject; question: string; onEvent: unknown }];
-    expect(args.subject).toEqual(subject);
+    expect(result.current.setup?.selected).toBe("openai");
+    const asks = calls("get_agent_setup").length;
+    // The stored value moves behind the hook's back: only a fresh ask could show it, and none may happen.
+    selected = "gemini" as never;
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    emit({ kind: "answered", answer: { blocks: [{ kind: "text", text: "A" }] } });
+    finish();
+    await flush();
+    expect(result.current.turns[0].run).toMatchObject({ phase: "finished" });
+    expect(result.current.setup?.selected).toBe("openai");
+    expect(calls("get_agent_setup")).toHaveLength(asks);
+  });
+
+  it("writes no provider of its own: asking, finishing, a new thread and an opened thread leave set_agent_provider alone", async () => {
+    backend({ get_agent_thread: () => [stored(1)] });
+    const { result } = renderHook(() => useAgentRun());
+    await flush();
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    finish();
+    act(() => void result.current.newThread());
+    await act(async () => {
+      await result.current.openThread(THREAD);
+    });
+    expect(calls("set_agent_provider")).toHaveLength(0);
+  });
+});
+
+describe("ask", () => {
+  it("sends the subject read at ask time, the question, the thread id and a Channel, then folds the events into the turn", async () => {
+    const { result } = renderHook(() => useAgentRun());
+    await flush();
+    await act(async () => {
+      await result.current.ask("what reaches figma?", ENGINE);
+    });
+    const args = startArgs(0);
+    expect(args.subject).toEqual(ENGINE);
     expect(args.question).toBe("what reaches figma?");
+    expect(args.threadId).toMatch(UUID);
     expect(args.onEvent).toBe(channel);
-    expect(result.current.run).toEqual({ phase: "starting" });
+    expect(result.current.threadId).toBe(args.threadId);
+    expect(result.current.live).toBe(true);
+    expect(result.current.turns).toHaveLength(1);
+    expect(result.current.turns[0]).toMatchObject({ question: "what reaches figma?", provider: "anthropic", run: { phase: "starting" } });
 
     emit({ kind: "started", run_id: "run-1" });
     emit({ kind: "tool_called", tool: "list_engines" });
     emit({ kind: "tool_called", tool: "reach" });
     emit({ kind: "proposal_filed", proposal_id: "p1" });
-    expect(result.current.run).toEqual({ phase: "running", runId: "run-1", toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer: null });
+    expect(result.current.turns[0].run).toEqual({ phase: "running", runId: "run-1", toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer: null });
 
     const answer = { blocks: [{ kind: "text", text: "Two." }], shortened: false };
     emit({ kind: "answered", answer });
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400 });
-    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400, toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer });
+    finish();
+    expect(result.current.turns[0].run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null, toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer });
+    expect(result.current.live).toBe(false);
+  });
+
+  it("mints the thread id on the first ask and sends the same one with the second", async () => {
+    const { result } = renderHook(() => useAgentRun());
+    expect(result.current.threadId).toBeNull();
+    await act(async () => {
+      await result.current.ask("one", MACHINE);
+    });
+    emit({ kind: "started", run_id: "run-1" });
+    finish();
+    await act(async () => {
+      await result.current.ask("two", MACHINE);
+    });
+    expect(startArgs(0).threadId).toMatch(UUID);
+    expect(startArgs(1).threadId).toBe(startArgs(0).threadId);
+    expect(result.current.turns.map((t) => t.question)).toEqual(["one", "two"]);
+    expect(new Set(result.current.turns.map((t) => t.key)).size).toBe(2);
   });
 
   it("drops an event it cannot parse and goes on", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     emit({ kind: "started", run_id: "r" });
     emit({ kind: "thinking", text: "hmm" });
     emit({ kind: "tool_called", tool: 5 });
-    expect(result.current.run).toMatchObject({ phase: "running", toolCalls: [] });
+    expect(result.current.turns[0].run).toMatchObject({ phase: "running", toolCalls: [] });
   });
 
-  it.each(["no_key", "busy", "not_found", "question_too_long"])("maps the documented code %s", async (code) => {
+  it.each(["no_key", "busy", "not_found", "question_too_long", "bad_thread"])("maps the documented code %s and leaves no turn behind", async (code) => {
     backend({ start_agent_run: () => Promise.reject(code) });
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     expect(result.current.startError).toBe(code);
-    expect(result.current.run).toEqual({ phase: "idle" });
+    expect(result.current.turns).toEqual([]);
+    expect(result.current.live).toBe(false);
   });
 
-  it("folds a code it does not know, and clears the error on the next start", async () => {
+  it("folds a code it does not know, and clears the error on the next ask", async () => {
     let fail = true;
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "start_agent_run" && fail) throw "disk on fire";
       return cmd === "get_agent_setup" ? READY : "run-2";
     });
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     expect(result.current.startError).toBe("unknown");
     fail = false;
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     expect(result.current.startError).toBeNull();
   });
 
   it("ignores a finished run's channel once another run has started", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("one");
+      await result.current.ask("one", MACHINE);
     });
     const first = channel!;
     emit({ kind: "started", run_id: "run-1" });
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null });
+    finish();
     await act(async () => {
-      await result.current.start("two");
+      await result.current.ask("two", MACHINE);
     });
     act(() => first.onmessage({ kind: "started", run_id: "run-1" }));
-    expect(result.current.run).toEqual({ phase: "starting" });
+    expect(result.current.turns[1].run).toEqual({ phase: "starting" });
+    expect(result.current.turns[0].run).toMatchObject({ phase: "finished" });
   });
 
-  it("lets only one of two starts in the same tick through", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+  it("lets only one of two asks in the same tick through", async () => {
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await Promise.all([result.current.start("one"), result.current.start("two")]);
+      await Promise.all([result.current.ask("one", MACHINE), result.current.ask("two", MACHINE)]);
     });
     expect(calls("start_agent_run")).toHaveLength(1);
+    expect(result.current.turns).toHaveLength(1);
   });
 
-  it("does not start a second run over a live one", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+  it("ignores an ask while a run is live, whatever its subject", async () => {
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("one");
+      await result.current.ask("one", MACHINE);
     });
+    emit({ kind: "started", run_id: "r" });
     await act(async () => {
-      await result.current.start("two");
+      await result.current.ask("two", ENGINE);
     });
     expect(calls("start_agent_run")).toHaveLength(1);
+    expect(result.current.turns).toHaveLength(1);
   });
 });
 
-describe("a subject change", () => {
-  const ENGINE: Subject = { kind: "engine", engine_id: "claude-code" };
-  async function runningOn(subject: Subject) {
-    const hook = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: subject } });
-    await flush();
+describe("the subject", () => {
+  it("is read at each ask, and moving to another never cancels a run in flight", async () => {
+    const { result, rerender } = renderHook(() => useAgentRun());
     await act(async () => {
-      await hook.result.current.start("q");
+      await result.current.ask("one", MACHINE);
     });
-    const old = channel!;
-    act(() => old.onmessage({ kind: "started", run_id: "run-A" }));
-    return { ...hook, old };
-  }
-
-  it("cancels the run in flight, resets the state and the start error, and drops the old channel", async () => {
-    const { result, rerender, old } = await runningOn(MACHINE);
-    rerender({ s: ENGINE });
+    emit({ kind: "started", run_id: "run-A" });
+    rerender(); // the host moved on to another row: the hook is told nothing and does nothing
     await flush();
-    expect(calls("cancel_agent_run")).toEqual([["cancel_agent_run", { runId: "run-A" }]]);
-    expect(result.current.run).toEqual({ phase: "idle" });
-    expect(result.current.startError).toBeNull();
-    act(() => old.onmessage({ kind: "tool_called", tool: "reach" }));
-    act(() => old.onmessage({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, tokens: null }));
-    expect(result.current.run).toEqual({ phase: "idle" });
-    // The reducer ignores them while idle; only a new run could be hurt by them.
-    await act(async () => {
-      await result.current.start("again");
-    });
-    act(() => old.onmessage({ kind: "started", run_id: "run-A" }));
-    expect(result.current.run).toEqual({ phase: "starting" });
-  });
-
-  it("loses a finished answer for the old subject", async () => {
-    const { result, rerender, old } = await runningOn(MACHINE);
-    act(() => old.onmessage({ kind: "answered", answer: { blocks: [{ kind: "text", text: "A" }] } }));
-    act(() => old.onmessage({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null }));
-    expect(result.current.run).toMatchObject({ phase: "finished" });
-    rerender({ s: ENGINE });
-    await flush();
-    expect(result.current.run).toEqual({ phase: "idle" });
     expect(calls("cancel_agent_run")).toHaveLength(0);
-  });
-
-  it("clears a start error", async () => {
-    backend({ start_agent_run: () => Promise.reject("no_key") });
-    const { result, rerender } = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: MACHINE as Subject } });
+    expect(result.current.turns[0].run).toMatchObject({ phase: "running", runId: "run-A" });
+    finish();
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("two", { kind: "asset", asset_id: "a-1" });
     });
-    expect(result.current.startError).toBe("no_key");
-    rerender({ s: ENGINE });
-    await flush();
-    expect(result.current.startError).toBeNull();
+    expect(startArgs(0).subject).toEqual(MACHINE);
+    expect(startArgs(1).subject).toEqual({ kind: "asset", asset_id: "a-1" });
+    expect(calls("cancel_agent_run")).toHaveLength(0);
   });
 });
 
 describe("unmounting", () => {
-  // React 19 shows nothing of a state set after unmount, so "drops later events" cannot be seen from
-  // outside; what can be seen is the cancel, and the live-counter bump is proved by the subject-change tests,
-  // which run the same cleanup.
+  // React 19 shows nothing of a state set after unmount, so "drops later events" cannot be seen from outside;
+  // what can be seen is the cancel.
   it("cancels the run in flight", async () => {
-    const { result, unmount } = renderHook(() => useAgentRun(MACHINE));
+    const { result, unmount } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     act(() => channel!.onmessage({ kind: "started", run_id: "run-U" }));
     unmount();
     expect(calls("cancel_agent_run")).toEqual([["cancel_agent_run", { runId: "run-U" }]]);
   });
+
+  it("cancels nothing when no run is live", async () => {
+    const { result, unmount } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    finish();
+    unmount();
+    expect(calls("cancel_agent_run")).toHaveLength(0);
+  });
 });
 
-describe("cancel", () => {
+describe("stop", () => {
   it("calls cancel_agent_run with the live run's id", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     emit({ kind: "started", run_id: "run-9" });
     await act(async () => {
-      await result.current.cancel();
+      await result.current.stop();
     });
     expect(calls("cancel_agent_run")).toEqual([["cancel_agent_run", { runId: "run-9" }]]);
   });
 
   it("does nothing with no run, and swallows not_running", async () => {
-    const { result } = renderHook(() => useAgentRun(MACHINE));
+    const { result } = renderHook(() => useAgentRun());
     await act(async () => {
-      await result.current.cancel();
+      await result.current.stop();
     });
     expect(calls("cancel_agent_run")).toHaveLength(0);
     backend({ cancel_agent_run: () => Promise.reject("not_running") });
     await act(async () => {
-      await result.current.start("q");
+      await result.current.ask("q", MACHINE);
     });
     emit({ kind: "started", run_id: "r" });
     await act(async () => {
-      await result.current.cancel();
+      await result.current.stop();
     });
     expect(calls("cancel_agent_run")).toHaveLength(1);
+  });
+});
+
+describe("newThread", () => {
+  it("is refused while a run is live: it returns false and changes nothing", async () => {
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    const id = result.current.threadId;
+    let took = true;
+    act(() => {
+      took = result.current.newThread();
+    });
+    expect(took).toBe(false);
+    expect(result.current.threadId).toBe(id);
+    expect(result.current.turns).toHaveLength(1);
+    expect(result.current.live).toBe(true);
+  });
+
+  it("otherwise clears the turns and the thread id and returns true; the next ask starts another thread", async () => {
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("one", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    finish();
+    const id = result.current.threadId;
+    let took = false;
+    act(() => {
+      took = result.current.newThread();
+    });
+    expect(took).toBe(true);
+    expect(result.current.turns).toEqual([]);
+    expect(result.current.threadId).toBeNull();
+    await act(async () => {
+      await result.current.ask("two", MACHINE);
+    });
+    expect(startArgs(1).threadId).toMatch(UUID);
+    expect(startArgs(1).threadId).not.toBe(id);
+  });
+
+  it("clears a start error with the thread it belonged to, and an ask in the same tick starts the new one", async () => {
+    backend({ start_agent_run: () => Promise.reject("no_key") });
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    expect(result.current.startError).toBe("no_key");
+    act(() => void result.current.newThread());
+    expect(result.current.startError).toBeNull();
+  });
+});
+
+describe("openThread", () => {
+  it("loads the persisted turns as finished runs, adopts the thread id and lets the next ask continue it", async () => {
+    backend({ get_agent_thread: () => [stored(1), { ...stored(2), answer: null, outcome: { kind: "failed", code: "unreachable" }, tool_calls: [] }] });
+    const { result } = renderHook(() => useAgentRun());
+    await flush();
+    await act(async () => {
+      await result.current.openThread(THREAD);
+    });
+    expect(calls("get_agent_thread")).toEqual([["get_agent_thread", { threadId: THREAD }]]);
+    expect(result.current.threadId).toBe(THREAD);
+    expect(result.current.turns.map((t) => [t.question, t.provider])).toEqual([["earlier question 1", null], ["earlier question 2", null]]);
+    expect(result.current.turns[0].run).toEqual({
+      phase: "finished",
+      outcome: { kind: "answered" },
+      turns: null,
+      tokens: null,
+      toolCalls: ["reach"],
+      filedProposalIds: [],
+      answer: { blocks: [{ kind: "text", text: "earlier answer 1" }], shortened: false },
+    });
+    expect(result.current.turns[1].run).toMatchObject({ phase: "finished", outcome: { kind: "failed", code: "unreachable" }, answer: null, toolCalls: [] });
+    expect(result.current.live).toBe(false);
+
+    await act(async () => {
+      await result.current.ask("and now?", MACHINE);
+    });
+    expect(startArgs(0).threadId).toBe(THREAD);
+    expect(result.current.turns.map((t) => t.question)).toEqual(["earlier question 1", "earlier question 2", "and now?"]);
+  });
+
+  it("is refused while a run is live, and does not even ask the backend", async () => {
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    const id = result.current.threadId;
+    await act(async () => {
+      await result.current.openThread(THREAD);
+    });
+    expect(calls("get_agent_thread")).toHaveLength(0);
+    expect(result.current.threadId).toBe(id);
+    expect(result.current.turns).toHaveLength(1);
+  });
+
+  it.each([
+    ["a refused load", () => Promise.reject("bad_thread"), "bad_thread"],
+    ["a reply that is not a thread", () => [{ run_id: 3 }], "thread_unreadable"],
+  ])("leaves the current thread as it was and rejects on %s", async (_name, reply, code) => {
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("q", MACHINE);
+    });
+    emit({ kind: "started", run_id: "r" });
+    finish();
+    const id = result.current.threadId;
+    backend({ get_agent_thread: reply as () => unknown });
+    await act(async () => {
+      await expect(result.current.openThread(THREAD)).rejects.toBe(code);
+    });
+    expect(result.current.threadId).toBe(id);
+    expect(result.current.turns.map((t) => t.question)).toEqual(["q"]);
+  });
+
+  it("drops a load that a newer act has overtaken", async () => {
+    let release: (v: unknown) => void = () => {};
+    const slow = new Promise((r) => (release = r));
+    backend({ get_agent_thread: () => slow });
+    const { result } = renderHook(() => useAgentRun());
+    let opening: Promise<void> = Promise.resolve();
+    act(() => {
+      opening = result.current.openThread(THREAD);
+    });
+    await act(async () => {
+      await result.current.ask("typed meanwhile", MACHINE);
+    });
+    const id = result.current.threadId;
+    await act(async () => {
+      release([stored(1)]);
+      await opening.catch(() => {});
+    });
+    expect(result.current.threadId).toBe(id);
+    expect(result.current.turns.map((t) => t.question)).toEqual(["typed meanwhile"]);
+  });
+});
+
+describe("listThreads", () => {
+  it("asks list_agent_threads and hands back the mapped rows", async () => {
+    backend({ list_agent_threads: () => [{ thread_id: THREAD, title: "T", started_ms: 9 }] });
+    const { result } = renderHook(() => useAgentRun());
+    expect(await result.current.listThreads()).toEqual([{ threadId: THREAD, title: "T", startedMs: 9 }]);
   });
 });
 
