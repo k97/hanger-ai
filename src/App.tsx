@@ -136,6 +136,15 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
+/* The try (Karthik, 2026-11-30: "lets try the right inspector panel to be
+   similar to the leftsidebar panel background"): the inspector paints the
+   shell's own ground, the --sidebar the rail and the source list sit on,
+   instead of the sheet's --page. The white sheet is then <main> alone, so it
+   closes its right edge with the corners, as it opens its left. This is the
+   one switch: false restores the page-ground inspector and <main> squared
+   at its right beside it. */
+const INSPECTOR_ON_SHELL = true;
+
 const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "settings"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
@@ -2243,7 +2252,8 @@ export default function App() {
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
      <main>. Never the source list; a content column always follows it. */
-  const mainTrails = !inspectorRenders || askFull;
+  const endsWindow = !inspectorRenders || askFull;
+  const mainTrails = endsWindow || INSPECTOR_ON_SHELL;
   /* The sheet floats in from the window's right and bottom edges so the
      shell's ground shows around it (Karthik, 2026-11-30: "a slight padding
      from the edges"). The inset is a transparent 8px border on the column
@@ -2278,8 +2288,8 @@ export default function App() {
      the band, in a different colour (Karthik, 2026-08-29: match the
      menubar, and no line apparent on it). Only the inspector beside <main>
      asks for it; a leading or expanded column starts at its own edge. */
-  const sheetClass = (leads: boolean, trails: boolean, seam = false) =>
-    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 bg-page border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
+  const sheetClass = (leads: boolean, trails: boolean, seam = false, ground = "bg-page") =>
+    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
 
   return (
     // Provides the origin of the current selection — a row click vs. a
@@ -2487,13 +2497,13 @@ export default function App() {
         </div>
       </div>
 
-      <main ref={mainRef} className={`${inspectorExpanded ? "hidden" : "flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-sidebar isolate " + gutterClass(mainTrails)}`}>
+      <main ref={mainRef} className={`${inspectorExpanded ? "hidden" : "flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-sidebar isolate " + gutterClass(endsWindow)}`}>
         <div data-testid="content-sheet" aria-hidden="true" className={sheetClass(mainLeads, mainTrails)} />
         {/* Content cap: the trailing controls only — the breadcrumb sits in
             the sidebar cap since 2026-08-28, so it does not move with this
             column. A <header> on purpose — it is the content column's banner,
             and the toolbar guards assert against that landmark. */}
-        <header onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className={`relative h-9 shrink-0 flex items-center gap-2.5 select-none z-30 font-flex ${capBleed(mainTrails)}`}>
+        <header onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className={`relative h-9 shrink-0 flex items-center gap-2.5 select-none z-30 font-flex ${capBleed(endsWindow)}`}>
           <div className="ml-auto flex items-center gap-1 pr-3">
             {/* The overview button lands here, portalled by ProfilePane on
                 Global and by RepoPane on a repository. `contents` keeps the
@@ -2880,7 +2890,7 @@ export default function App() {
           <div
             data-testid="inspector-sheet"
             aria-hidden="true"
-            className={sheetClass(asideLeads, /* the inspector always ends the window */ true, /* seam */ !inspectorExpanded)}
+            className={sheetClass(asideLeads, /* the inspector always ends the window */ true, /* seam */ !inspectorExpanded, INSPECTOR_ON_SHELL ? "bg-transparent" : "bg-page")}
           />
           {/* Rendered in both states on purpose: expanded, the panel already
               starts at the main column's left edge, so the handle sits where

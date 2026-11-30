@@ -203,14 +203,16 @@ describe("The content sheet", () => {
     });
   }
 
-  it("the inspector ends the window when it renders: its sheet takes the right corner and <main>'s sheet gives it up", async () => {
+  it("the inspector ends the window when it renders: its sheet takes the right corner, and <main>'s closes the white sheet with the same corner", async () => {
     mockPreferences.selected_sidebar_item = "review";
     render(<App />);
     await screen.findByRole("button", { name: /toggle sidebar/i });
     expect(classes(sheetOf(aside()))).toContain("rounded-tr-plane");
     expect(classes(sheetOf(aside()))).toContain("border-r");
-    expect(classes(sheetOf(main()))).not.toContain("rounded-tr-plane");
-    expect(classes(sheetOf(main()))).not.toContain("border-r");
+    // The inspector paints the shell's ground (INSPECTOR_ON_SHELL), so the
+    // white sheet ends at <main>'s right edge and closes it with the corner.
+    expect(classes(sheetOf(main()))).toContain("rounded-tr-plane");
+    expect(classes(sheetOf(main()))).toContain("border-r");
     // Beside an open source list the inspector's left corner stays square,
     // so its sheet carries the right corner alone.
     expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");

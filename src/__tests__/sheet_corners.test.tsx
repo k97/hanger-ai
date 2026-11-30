@@ -66,11 +66,12 @@ describe("Source list open, inspector open", () => {
     expect(carrying("border-l")).toEqual([main().querySelector(":scope > [data-testid='content-sheet']")]);
   });
 
-  it("exactly one sheet carries the trailing corner and the right edge: the inspector's", async () => {
+  it("the inspector's sheet carries the trailing corner and the right edge at the window", async () => {
     render(<App />);
     await screen.findByRole("button", { name: /toggle sidebar/i });
-    expect(carrying("rounded-tr-plane")).toEqual([aside().querySelector(":scope > [data-testid='inspector-sheet']")]);
-    expect(carrying("border-r")).toEqual([aside().querySelector(":scope > [data-testid='inspector-sheet']")]);
+    for (const c of ["rounded-tr-plane", "border-r"]) {
+      expect(classes(aside().querySelector(":scope > [data-testid='inspector-sheet']"))).toContain(c);
+    }
   });
 
   it("expanded, the inspector alone leads and trails, and <main>'s sheet is gone from the count", async () => {
@@ -113,7 +114,7 @@ describe("The gutter", () => {
       for (const c of ["border-b", "border-line"]) expect(classes(s), `a sheet is missing ${c}`).toContain(c);
     }
     expect(carrying("rounded-bl-plane")).toEqual([own(main())]);
-    expect(carrying("rounded-br-plane")).toEqual([own(aside())]);
+    expect(carrying("rounded-br-plane")).toContain(own(aside()));
   });
 
   it("with the inspector rendered it ends the window: its column carries the right and bottom gutter and <main>'s only the bottom", async () => {
@@ -154,5 +155,45 @@ describe("The gutter", () => {
     for (const c of ["rounded-tl-plane", "rounded-bl-plane", "rounded-tr-plane", "rounded-br-plane"]) {
       expect(classes(own(aside())), `the sheet is missing ${c}`).toContain(c);
     }
+  });
+});
+
+// The try (Karthik, 2026-11-30: "lets try the right inspector panel to be
+// similar to the leftsidebar panel background"). The inspector paints the
+// shell's own ground, the one the rail and the source list paint, instead of
+// the sheet's --page; the white sheet is then <main> alone, so it closes its
+// right edge with the corners the way it opens its left. One switch:
+// INSPECTOR_ON_SHELL in App.tsx.
+describe("The inspector on the shell's ground", () => {
+  const own = (col: Element) => col.querySelector(":scope > [data-testid$='-sheet']");
+
+  it("the inspector's root paints the same --sidebar the rail column does, and its sheet paints no --page over it", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(classes(document.querySelector("[data-rail-column]"))).toContain("bg-sidebar");
+    expect(classes(aside())).toContain("bg-sidebar");
+    expect(classes(own(aside()))).not.toContain("bg-page");
+    expect(classes(own(main()))).toContain("bg-page");
+  });
+
+  it("<main>'s sheet, now the white column's end, takes the trailing corners and edge; the inspector's keeps its outline and the gutter", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    for (const c of ["border-r", "rounded-tr-plane", "rounded-br-plane"]) {
+      expect(classes(own(main())), `<main>'s sheet is missing ${c}`).toContain(c);
+      expect(classes(own(aside())), `the inspector's sheet is missing ${c}`).toContain(c);
+    }
+    // The gutter belongs to the column that ends the window, not to <main>.
+    expect(classes(main())).not.toContain("border-r-8");
+    expect(classes(aside())).toContain("border-r-8");
+    expect(classes(main().querySelector(":scope > header"))).not.toContain("-mr-2");
+  });
+
+  it("no inspector body paints --page over its ground", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    const body = aside().querySelector(":scope > div.flex-1");
+    expect(body, "the inspector rendered no body").not.toBeNull();
+    for (const el of [body, body!.firstElementChild]) expect(classes(el)).not.toContain("bg-page");
   });
 });

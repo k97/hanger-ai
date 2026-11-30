@@ -2974,6 +2974,25 @@ step darker than the cap over the content, with a hard edge at the rail and
 the corner sitting on the darker patch, worst in dark. One token, one paint
 per column, no gradient (Karthik's rulings, 2026-08-28: flat, not option B).
 
+**The inspector on the shell's ground (2026-11-30, a try).** Karthik: "lets
+try the right inspector panel to be similar to the leftsidebar panel
+background". The inspector's root already carries `bg-sidebar`, the token the
+rail column and the source list sit on; its sheet is now `bg-transparent`
+instead of `bg-page`, so that one ground shows through (a `bg-sidebar` sheet
+would stack a second translucent tint on the column's, which is the seam
+above). The sheet stays as the outline — `--line` border, rounded top-right
+and bottom-right — the way the source list's card is. The white sheet is then
+`<main>` alone, so its sheet takes the trailing edge and corners beside the
+inspector too (`mainTrails`), and the gutter stays with the column that ends
+the window (`endsWindow`). The switch is `INSPECTOR_ON_SHELL` at the top of
+`App.tsx`: `false` restores the page-ground inspector and `<main>` squared at
+its right. The inspector's children were left as they are: its cards are
+`bg-plane` and keep their ink pairs (the text sits on the card, not on the
+ground); only text set directly on the ground now reads on `--sidebar`
+rather than `--page`, and hover steps (`bg-plane-2`) now step off a grey
+rather than a white ground. Those are screenshot claims, owed in light and
+dark; `sheet_corners.test.tsx` pins the tokens.
+
 **The toggle is instant (2026-08-29).** The rail column carried
 `transition-[width] duration-nav` and eased its collapse over 240ms; the
 sheet's corner changed owner at t=0, so it popped off the rail, travelled
@@ -3051,8 +3070,8 @@ and keeps the window's edge: it bleeds back over the gutter with `-mr-2`
 curves are screenshot claims (`happy-dom` lays nothing out), owed in dark and
 light. The guard's
 right-corner cases: `<main>` trails on all six screens with the inspector
-closed; the inspector's sheet takes the corner, and `<main>`'s gives it up,
-when the inspector renders; expanded over a collapsed source list its sheet
+closed; the inspector's sheet takes the corner, and `<main>`'s takes it too
+(the inspector paints the shell's ground), when the inspector renders; expanded over a collapsed source list its sheet
 carries both. What the curve looks like against the window edge is a
 screenshot claim.
 
