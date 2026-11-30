@@ -1,9 +1,42 @@
 # Ask streaming and AI elements: plan
 
-Written 2026-12-01 on `k97/ask-streaming-plan`, from `main` at `98aab194`. A plan, not
-code: nothing under `src/` or `src-tauri/` changes in this commit. Every symbol, count
-and entry number below was grepped against that tree. The vendor pages were read on
-2026-12-01; their URLs are in section 11.
+Written 2026-12-01 on `k97/ask-streaming-plan`, from `main` at `98aab194`. Revised the
+same day after the independent plan gate
+(`docs/reviews/2026-12-01-plan-2026-12-01-ask-streaming-and-ai-elements.md`, verdict
+"Needs answers (P1 ready)"), with `main` merged in. A plan, not code: nothing under `src/`
+or `src-tauri/` changes in this commit. Every symbol, count and entry number below was
+grepped against that tree. The vendor pages were read on 2026-12-01; their URLs are in
+section 11.
+
+**Rulings that closed the gate's blocking findings** (the coordinator's, under Karthik's
+standing "decide, don't wait" order). Each is built into the sections it names.
+
+1. **Ruling: a text-only reply is never the answer; the nudge stays.** A run still ends only
+   on a valid `submit_answer`. A reply with prose and no such call gets the existing nudge
+   and the same caps; its streamed text is a preview and is replaced by, or dropped for,
+   the validated `Answered`. Why: "Let me check the servers." followed by a stop would
+   otherwise become the answer, and three existing tests encode the rule. Cost if wrong: a
+   model that habitually ends in prose pays one extra turn and writes its answer twice.
+   Sections 4, 8 (P2a).
+2. **Ruling: the preview uses the same text normalisation as `validate_in`, from one
+   shared function.** Why: `plain()` alone drops newlines that `validate_in` keeps, so
+   every paragraph break would jump when `answered` landed. Cost if wrong: layout jumps on
+   the swap. Sections 4, 5, 8 (P2a, P2b).
+3. **Ruling: Gemini streaming is UNPROVEN and gated on a keyed live probe.** The probe is
+   the first task of P3, and the Gemini adapter's design is conditional on what it
+   observes. Why: the pages the first draft cited now teach the Interactions API.
+   Cost if wrong: Gemini stays whole-reply. Sections 3, 8 (P3).
+4. **Ruling: every provider's assembler is checked against a real recording, not only
+   a fixture the implementer wrote.** A keyed live test records one streamed run per
+   provider into a committed, redacted fixture, and a normal test replays it. Anthropic
+   and OpenAI stay UNPROVEN, and dark in production, until Karthik supplies keys. The
+   mock stream tests are additional. Why: a hand-written fixture builds the author's
+   misreading into both sides of the comparison. Cost if wrong: a provider's streaming
+   waits for a key. Section 8 (recorded fixtures).
+5. **Ruling: the factual slips are fixed.** The shared test piece is a frame writer, not a
+   shared `Step` (section 8, P2b); the T2a.1 test list, the `agent_live_gemini.rs` unwrap,
+   the Gemini citations and the other claims the gate marked wrong are corrected where
+   they stood.
 
 Karthik's order (2026-12-01): "I also need streaming and loading & other AI elements in
 the response, at the moment, its loads like a traditional UI". This overrides the scope
@@ -24,12 +57,14 @@ second. Plain assistant text is
 never shown: `Reply.text` is read by nothing in `runner.rs`, and a reply with text and
 no tool call is nudged once and then fails as `no_answer`.
 
-**Recommendation.** Stream the model's ordinary assistant text on all three providers,
-and demote `submit_answer` to a short, optional call that attaches references (asset,
-engine and proposal ids). The streamed text is a preview. The final `Answered` event,
-built by the unchanged `answer::validate_in`, replaces it. Every provider documents
-token-level text events, so every provider streams. Partial-JSON parsing of
-`submit_answer` (option 2) is the runner-up: it keeps the block order but streams on
+**Recommendation.** Stream the model's ordinary assistant text on all three providers.
+The model writes its answer as prose and, in the same reply, calls `submit_answer` to
+attach references (asset, engine and proposal ids); `submit_answer` is still the only way
+a run ends, and a reply without it is nudged as today. The streamed text is a preview.
+The final `Answered` event, built by `answer::validate_in`, replaces it. Anthropic and
+OpenAI document token-level text events; Gemini's `streamGenerateContent` is documented
+but its chunk behaviour is UNPROVEN until a keyed probe (section 3). Partial-JSON parsing
+of `submit_answer` (option 2) is the runner-up: it keeps the block order but streams on
 OpenAI only by default, and not on Gemini's `generateContent` as far as any page says.
 A reveal animation over a finished answer (option 3) is not streaming and is kept only
 as an honest fallback for a reply that arrives whole.
@@ -39,19 +74,21 @@ as an honest fallback for a reply that arrives whole.
 | Phase | What | Size |
 |---|---|---|
 | P1 | UI only, on today's events: Working shimmer, collapsible "Worked for Ns" steps group, Copy and Try again actions | S, about 1 day |
-| P2a | Answer contract on the current non-streaming path: a final text reply is the answer; `submit_answer` attaches references | M, about 1.5 days |
-| P2b | Event protocol, SSE reader, Anthropic streaming behind the mock, live caret, tool states, scroll pill | L, about 4 days |
-| P3 | OpenAI and Gemini streaming | M, about 3 days |
+| P2a | Answer contract on the current non-streaming path: the call's own reply text leads the answer; `submit_answer` attaches references; the nudge stays | M, about 1.5 days |
+| P2b | Event protocol, SSE reader, shared preview normaliser, Anthropic streaming behind the mock, live caret, tool states, scroll pill, recorded-fixture harness | L, about 4.5 days |
+| P3 | Gemini keyed probe first, then OpenAI and Gemini streaming with recorded fixtures | M, about 4 days |
 | P4 | Safe markdown and code blocks, reusing `skillDocument.toBlocks` and `MarkdownDoc.Blocks` | S, about 1.5 days |
 | P5 | Clickable reference chips and deterministic follow-up chips | M, about 2 days |
 
-Sizes are estimates of focused work with review loops, not measurements. Total about 13
-days. P2b and P3 are not done until each provider has one keyed streaming run (section
-8, T49).
+Sizes are estimates of focused work with review loops, not measurements. Total about
+14.5 days (P2b and P3 each grew half a day or more for the recorded fixtures and the
+probe). A provider streams in production only when its recorded fixture is committed
+(section 8, "Recorded fixtures"). Until then it keeps today's whole-reply path, and only
+the mock provider streams in the dev app.
 
 **Decisions I defaulted for Karthik** (full table with costs in section 9): the answer
 contract above; reasoning summaries stay off (LATER); a stopped, failed or timed-out run
-removes its preview, as today; links in answers are not clickable; Hanger's own
+removes its preview (Karthik should rule on this one, section 9); links in answers are not clickable; Hanger's own
 `Conversation` stays, not MessageScroller; no new dependency (hand-written SSE reader,
 existing markdown subset); new strings proposed for sign-off (section 7.4).
 
@@ -107,20 +144,40 @@ Hanger's wires speak Anthropic Messages, OpenAI Responses and Gemini `generateCo
 |---|---|---|---|---|
 | Anthropic `stream: true` | `content_block_delta` with `text_delta`, token by token | `input_json_delta` with `partial_json`, but "by default, the API buffers each key and value in `input` until it is complete", so one long string value lands whole. `eager_input_streaming: true` on a tool removes the buffer and "you might receive partial or invalid JSON" | `thinking_delta` only with `thinking.display: "summarized"`. On Claude 5 models `display` defaults to `"omitted"`: an empty `thinking` field and one `signature_delta`. "omitted" gives "faster time-to-first-text-token" | `message_stop`. `message_delta.usage` is cumulative. `ping` events are interleaved. An `event: error` (for example `overloaded_error`) can arrive inside an HTTP 200 stream |
 | OpenAI Responses `stream: true` | `response.output_text.delta` | `response.function_call_arguments.delta`, incremental, then `.done` with the whole string | `response.reasoning_summary_text.delta` only when `reasoning.summary` is requested, and only on models that support it | `response.completed` carries `response: Response`, the same object the non-streaming call returns. `response.failed`, `response.incomplete`, `error` also exist |
-| Gemini `streamGenerateContent?alt=sse` | Each SSE chunk is a `GenerateContentResponse`; text arrives in parts | `FunctionCall.args` is documented as one `object`. No page I read says `generateContent` streams partial arguments. Only the Interactions API documents partial arguments | Thought summaries need `thinkingConfig.includeThoughts: true` | Hanger's non-streaming parse reads `finishReason` and `usageMetadata` from one reply. No page I read says which chunk carries them or whether `usageMetadata` is cumulative per chunk; the keyed run confirms it |
+| Gemini `models.streamGenerateContent` (UNPROVEN) | The reference documents `POST /v1beta/models/{model}:streamGenerateContent` with the same request body as `generateContent`, and its response as a `GenerateContentResponse` (`candidates`, `promptFeedback`, `usageMetadata`). That text does not say how chunks split | `FunctionCall.args` is documented as one `object`. No partial-arguments field appears on this page; only the Interactions API pages document partial arguments, and Hanger does not use that API | `thinkingConfig.includeThoughts` ("thoughts are returned only when available"), `Part.thought` and `Part.thoughtSignature` are documented. Nothing says how a signature or a thought splits across chunks | Not documented: which chunk carries `finishReason` and `usageMetadata`, whether usage is cumulative per chunk, that `alt=sse` is a parameter (it appears only in the page's curl examples, with the key as `?key=`; Hanger sends the key in a header and never in a URL), and the `CONTINUATION` finish reason (listed, which Hanger's "anything but STOP fails" rule treats as failure) |
 
-Consequences used below. Text streams on all three. Argument streaming is real on OpenAI,
-conditional on Anthropic, and unproven on Gemini. Anthropic usage must be read as a
-total, not summed across `message_delta` events.
+Gemini sources, read 2026-12-01: the REST reference for `models.streamGenerateContent`,
+https://ai.google.dev/api/generate-content/stream-generate-content (curl examples use
+`:streamGenerateContent?alt=sse`; response schema fields; `thinkingConfig.includeThoughts`;
+`Part.thought`, `Part.thoughtSignature`; `FunctionCall.args`; the `CONTINUATION` finish
+reason); the method list in https://ai.google.dev/api/generate-content; and the thinking
+and text-generation guides at https://ai.google.dev/gemini-api/docs/thinking and
+https://ai.google.dev/gemini-api/docs/text-generation, which now teach the Interactions
+API (`/v1beta/interactions`, `step.delta`, partial arguments) and are not used as evidence
+for `generateContent`. Everything in the last column and the key-in-header question is
+UNPROVEN until the probe in P3 observes it.
+
+Consequences used below. Text streaming is documented for Anthropic and OpenAI and
+UNPROVEN for Gemini. Argument streaming is real on OpenAI, conditional on Anthropic, and
+undocumented on Gemini's `generateContent`. Anthropic usage must be read as a total, not
+summed across `message_delta` events. The assemblers skip event and block types they do
+not know (Anthropic's page says new event types can be added, and a `fallback` block can
+arrive at a server-side model boundary). On OpenAI, `response.refusal.delta` carries
+refusal text: it never enters the preview, and `Reply.refused` is set from the assembled
+body as today. With no `thinking` field sent, Claude 5 models still return signed thinking
+blocks with an empty `thinking` field (`display` defaults to `"omitted"`), and the
+assembler must keep them, signature included.
 
 ## 4. Question A: how the answer streams
 
 ### The three options
 
 **Option 1, stream the model's ordinary text as the answer (recommended).** The reply
-that ends the run (no tool call, or one `submit_answer` with references only) has its
-text streamed as a preview. The final answer is that text plus the references, passed
-through `validate_in` unchanged.
+that ends the run is the one that calls `submit_answer`. Its text is streamed as a
+preview. The final answer is that same reply's text plus the references in the call,
+passed through `validate_in`. A reply with prose and no `submit_answer` is not the end
+(ruling 1): it is nudged, its text stays a preview, and the nudged reply must carry its
+own text and the call.
 
 - Works on all three providers, because it only needs the text events every provider
   documents.
@@ -129,15 +186,18 @@ through `validate_in` unchanged.
   reconcile; that shape is rejected. The recommended shape has one text, the reply's own,
   and `submit_answer` carries no text. A model that still sends text blocks inside
   `submit_answer` (the old shape) is accepted as today: those blocks are the final text
-  and replace the preview.
+  and replace the preview. The answer's text comes only from the reply that carries the
+  call. Text from an earlier, nudged reply is not carried over: the model cannot tell
+  narration from an answer, and neither can Hanger.
 - Cost: the answer's shape changes from interleaved blocks to text first, then
   references. A reference chip sits under the prose, not between sentences. The system
-  prompt, `ENDING` and `NUDGE` in `runner.rs`, and `AGENT_SYSTEM_PROMPT` in
-  `mcp_server/strings.rs` change. Tests that encode "plain text is not an answer" change
-  with them (`agent_runner_tests.rs`, `agent_run_tests.rs`).
-- Risk: a model may skip `submit_answer` when it should have attached references. The
-  answer is then text only. That degrades gracefully but only a keyed run shows how often
-  it happens.
+  prompt, `ENDING` and `NUDGE` in `runner.rs`, `SUBMIT_ANSWER_DESCRIPTION` and
+  `AGENT_SYSTEM_PROMPT` in `mcp_server/strings.rs` change. The nudge tests do **not**
+  change: the rule they pin ("plain text isn't an answer") stays (section 8, P2a).
+- Risk: a model that ends in prose without calling `submit_answer` is nudged and writes
+  its answer a second time inside the nudged reply: one extra turn and double output
+  tokens for that run. Only a keyed run shows how often it happens, and the wording of
+  `ENDING` is where it is fought.
 
 **Option 2, parse `submit_answer`'s arguments as they stream, emit text as blocks
 complete.** Keeps the block order and the one authority. Cost and risk:
@@ -176,9 +236,32 @@ preview, the answer appears whole. A reply that ends before its terminal event
   function's, untouched.
 - Proposal ids are still accepted only if the run filed them (`emit_filed`, `sent`).
   Nothing in the stream path can add one.
-- The preview gets the same character filter (`plain()`) and a running cap of
-  `TEXT_CAP` characters, so a preview never shows a character the answer would have
-  removed.
+- The preview goes through the same normalisation as the answer, from one function.
+  `answer.rs` gains `pub(crate) fn clean_text(text: &str) -> String`, which keeps `\n`
+  and every character `plain()` keeps and drops the rest (what `validate_in` does inline
+  today with `.filter(|c| *c == '\n' || plain(*c))`); `validate_in` calls it, and so does
+  the preview path, delta by delta. It is a per-character filter, so filtering each delta
+  and joining equals filtering the whole. Using `plain()` alone would be wrong: it drops
+  `\n`, which is a control character. The preview also stops growing at `TEXT_CAP`
+  cleaned characters, with no `cut()`: `cut()` looks back for a paragraph break and cannot
+  run on text still arriving.
+- Where a preview and the final text can differ, and what the UI does. The UI keeps
+  one answer slot per turn. `answered` replaces the slot's text in the same state update
+  that clears the preview, so there is never an append and, when the two strings are
+  equal, React changes nothing on screen.
+  1. Equal, for any single text under the cap: both are `clean_text` of the same text.
+     This is the case a red-first test pins (T2b.7).
+  2. Over `TEXT_CAP`: the final text is cut back to a paragraph, line or word break and
+     `shortened` is set, so the preview's last words disappear and the shortened line
+     appears. Accepted: it needs about 4,000 words and the system prompt asks for brief
+     answers.
+  3. The reply's call carries old-shape text blocks: those replace the streamed prose
+     wholesale. Accepted: it loses streaming for that run only.
+  4. An earlier nudged reply's preview: dropped when the nudged reply's own text starts
+     arriving, or replaced by `answered` if it sends none.
+  5. References arrive only with `answered`, so chips appear under unchanged prose. A
+     reference whose id does not resolve is dropped there while the prose may still name
+     it; that is true of answers today.
 - The preview is never written to `record.json` or `turn.json`. It is dropped when the
   run ends in anything but `answered`: `unreadable_answer`, `cancelled`, `timed_out`,
   `failed`, `tokens_reached`, `turns_reached`. That is today's behaviour (a stopped run
@@ -201,10 +284,10 @@ allowed). So the time to first text is `ttft_ms`, not a name with "token" in it.
 | Event | Shape | When |
 |---|---|---|
 | `turn_started` | `{ turn: u32 }` | A provider request begins (the nth reply). A retry is not a new turn. Drives the Working shimmer between tool steps |
-| `text_delta` | `{ turn: u32, text: String }` | Coalesced preview text of that turn. Filtered by `plain()`, counted against `TEXT_CAP` |
+| `text_delta` | `{ turn: u32, text: String }` | Coalesced preview text of that turn. Passed through `clean_text` (the function `validate_in` uses) and counted against `TEXT_CAP` |
 | `tool_called` | `{ tool }` (unchanged) | The tool is now running on the MCP child |
 | `tool_finished` | `{ tool: String, ok: bool, ms: u64 }` | The tool's result is back. `ok` is `!is_error`. No result text, ever |
-| `turn_ended` | `{ turn: u32, calls: u32 }` | The reply is complete. `calls` counts the Hanger tools run for that reply and **not** `submit_answer`. `calls > 0` means that turn's text was narration. `calls == 0` means the text is the answer, including a final reply that only attaches references through `submit_answer` |
+| `turn_ended` | `{ turn: u32, calls: u32 }` | The reply is complete. `calls` counts the Hanger tools run for that reply and **not** `submit_answer`. `calls > 0` means that turn's text was narration. `calls == 0` means the text is a candidate answer: the answer if the same reply called `submit_answer`, a preview to be replaced if it did not (the run is then nudged) |
 | `proposal_filed`, `answered` | unchanged | |
 | `finished` | adds `ttft_ms: Option<u64>` and `worked_ms: u64` | `ttft_ms` is from `started` to the first `text_delta` of the last turn; `None` when nothing streamed |
 
@@ -235,13 +318,19 @@ Choices and why:
   `finished { cancelled }`. A test holds the stream open after two deltas, cancels,
   and asserts the connection closes and `finished { cancelled }` arrives.
 - **One retry.** Unchanged for a status in `RETRIED` (429, 500, 503) and for no headers
-  inside `first_byte`. New rule: a retry is silent only if nothing from that request has
-  reached the sink. An Anthropic `event: error` inside a 200 stream, an OpenAI `error` or
+  inside `first_byte`. The idle limit gets the same one silent retry when it fires before
+  any frame has reached the sink; after one has, it ends the run `unreachable`. New rule:
+  a retry is silent only if nothing from that request has reached the sink. An Anthropic `event: error` inside a 200 stream, an OpenAI `error` or
   `response.failed`, or a connection that drops after a delta ends the run as a failure.
   The error event's text goes through `provider_detail` (key and key-shaped strings
   removed, 200 characters). Anthropic's `{ type: "error", error: { type, message } }`
   already matches the fields `provider_detail` reads; OpenAI's top-level
-  `{ type: "error", code, message }` needs a small adapter.
+  `{ type: "error", code, message }` needs a small adapter. An in-stream error has no
+  HTTP status of its own: `ProviderDetail.http_status` is the stream's own 200, the
+  provider's error type goes in `status` and its message in `message`. The UI shows
+  `providerText` (message, else status), as for any failed run; the 429 and 503 busy
+  lines, which key on `http_status`, do not apply. `ask_finished.http_status` then reads
+  200 on a failed run, which is how an in-stream failure looks in analytics.
 - **Timeouts change meaning.** Today `first_byte` (30 s) is also the longest a reply may
   take, because the reply starts when it is whole (entry 57 says so). With a stream,
   headers arrive at once, so `first_byte` bounds only the headers. And
@@ -287,17 +376,26 @@ Choices and why:
   replay, and the existing wire tests meaningful. The assembler must reproduce what the
   provider's own non-streaming reply would hold, because history is replayed and a
   mistake there is a 400 on the next turn. That is the largest correctness risk in P2b
-  and P3. Per provider:
+  and P3, and a hand-written fixture cannot see it, because the same author writes both
+  sides of the comparison. Section 8's recordings are the check. Per provider:
   - Anthropic: assemble `content` blocks from `content_block_start`, `_delta`, `_stop`,
     including `thinking` blocks with their `signature` (from `signature_delta`) and
     `redacted_thinking` blocks that arrive whole. Usage is `message_start`'s input
     figures plus the last `message_delta`'s cumulative output figure.
   - OpenAI: take the `response` object from `response.completed` (or `response.incomplete`)
     and feed it to `parse` as the body. Each output item arrives complete there.
-  - Gemini: merge chunks' parts. Keep `thoughtSignature` on the exact part it arrived on
-    (`wire/gemini.rs` records that it "must" be returned in the part where it was
-    received). Merge only adjacent plain text parts that carry no signature.
-- `Caps` gains `stream: bool` (production true) and `idle: Duration`. Existing tests build
+  - Gemini: UNPROVEN. The design is conditional on the P3 probe (section 8): the merge
+    rule, the usage rule and the finish rule are written from what the probe observes,
+    not from the reference. The constraints that hold whatever it finds: keep
+    `thoughtSignature` on the exact part it arrived on (`wire/gemini.rs` records that it
+    "must" be returned in the part where it was received), merge only adjacent plain text
+    parts that carry no signature, and send the key in a header or do not stream.
+- `Wire` gains `fn streams(&self) -> bool`, false for every provider at the start and
+  flipped to true in the commit that adds that provider's recorded fixture. `Caps.stream`
+  is `wire.streams()`, or true when the origin is the loopback mock, so the dev app on
+  `HANGER_AI_MOCK_PROVIDER` streams while production does not until a recording exists.
+  A test fails if `streams()` is true for a provider with no recording (section 8).
+- `Caps` gains `stream: bool` and `idle: Duration`. Existing tests build
   `Caps` with `..Caps::default()` (grep: no exhaustive literal outside `Default`), so the
   new fields do not break them, and setting `stream: false` keeps today's whole-body path
   under test.
@@ -311,7 +409,7 @@ no new kind of text, only text earlier. Each invariant below, and what keeps it 
 | Invariant | What keeps it true after this plan |
 |---|---|
 | Model text is shown, never parsed into an action (`answer.rs` header) | The preview and the final text are drawn by React elements only. No handler is attached to text. Links are not clickable in answers (P4 default) |
-| "No event but `answered` carries model text" (entry 57) | Rewritten to: no event but `answered` and `text_delta` carries model text; `text_delta` text has passed `plain()` and the `TEXT_CAP` running count; `answered` replaces it. Entry 57 and `event.rs`'s doc comment change in the same commit as the variant |
+| "No event but `answered` carries model text" (entry 57) | Rewritten to: no event but `answered` and `text_delta` carries model text; `text_delta` text has passed `clean_text` (the function `validate_in` uses) and the `TEXT_CAP` running count; `answered` replaces it. Entry 57 and `event.rs`'s doc comment change in the same commit as the variant |
 | Markup sinks (`no-markup-sinks-in-ask.test.ts`) | Still no `dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, `outerHTML`. The guard's `FILES` list gains each new file that draws an answer (`MarkdownDoc.tsx`, `skillDocument.ts`, and the new steps and actions components), in the same commit that adds them. Its "reads every file it names" test keeps it from scanning nothing |
 | Markdown | The renderer is `skillDocument.toBlocks` and `MarkdownDoc.Blocks`, which "produce plain data that the renderer turns into React elements — no HTML string is ever built". Raw HTML survives as text. Links keep a destination only if it is `http(s)`; any other scheme keeps its label and loses its destination. An image is shown as its alt text; nothing is fetched. `McpServerDetail` already uses it on tool descriptions. No new renderer, and no `rehype-raw`, `react-markdown` or Streamdown |
 | No remote fetch from model text | No `img`, no `iframe`, no `link`. Tauri's `csp` is `null` today (`tauri.conf.json`), so the webview has no second line of defence. A CSP is a separate, risky change and is out of scope here. It is named so nobody assumes one |
@@ -322,7 +420,7 @@ no new kind of text, only text earlier. Each invariant below, and what keeps it 
 | Provider text only as a clamped, redacted detail | Mid-stream error frames pass through `provider_detail` and `shown` (the run's key, key shapes, `observe::redact`'s rules, 200 characters). Same two redactors, same shared predicates (`SECRET_WORDS`, `looks_secret`, `HEADER_FLAGS`); no second copy is added |
 | One secret in, none out (`set_ai_key`) | The SSE reader reads responses; the key still goes into one request header (`Wire::request`). No new event has a key-bearing field name. `ai_key_leak_tests.rs` gets a streamed run whose error frame carries the sentinel key, and asserts it appears in no event, error string or log line. If a provider's own field name (a synthetic body with `input_tokens`) trips the scanner, add an allowlist entry with its reason, as a separate reported commit |
 | No machine path in any event | Hanger-originated fields hold names, counts, milliseconds and booleans only. Model text can contain `~/`-style ids from tool replies, as answers do today |
-| Characters that reorder or hide text | `plain()` and `is_format()` run on every delta in Rust, before it leaves. The webview never sees bidi controls or zero-width characters |
+| Characters that reorder or hide text | `clean_text` (which applies `plain()` and `is_format()`) runs on every delta in Rust, before it leaves. The webview never sees bidi controls or zero-width characters |
 
 **Telemetry** (`docs/telemetry.md`, `src/askTelemetry.ts`). Fixed values only; `CHECKS`
 and `KEYS` pin what may ride. Proposed:
@@ -451,44 +549,66 @@ Gates: four pinned gates. Screenshots from the dev app on the mock provider, bri
 (`verifying-ui.md`): running (shimmer, group open), finished (collapsed), expanded,
 reopened thread, Copy tooltip, dark and light, in both the card and full screen.
 Risk: low. The honest limit is the spinner on the header, not per tool.
+Gate notes, no change of scope: T1.3 and T1.6 also touch `src/hooks/useAgentRun.ts`,
+`src/askTelemetry.ts` with its test, and `docs/telemetry.md`. A commit that adds a test
+file regenerates the README `tests` region in that commit (`readme.md` rule). The
+"N steps" header for a reopened turn must not be a frontend count that the
+`no-frontend-counting` guard misses by name: allowlist it with its reason as a display
+subset, or have Rust send the figure.
 
 ### P2a: the answer contract, still whole-reply
 
-Files: `src-tauri/src/agent/runner.rs` (end rule, `ENDING`, `NUDGE`, and `SUBMIT_ANSWER_DESCRIPTION`, which today says "Write it as blocks. Use text blocks for sentences" and must say the tool attaches references),
-`src-tauri/src/mcp_server/strings.rs` (`AGENT_SYSTEM_PROMPT`),
-`src-tauri/src/agent/answer.rs` (`ANSWER_SCHEMA`: `text` leaves the `kind` enum and the
-`text` property goes, so the schema offers references only; if text stayed in the enum,
-models would keep writing their prose inside `submit_answer` and nothing would stream), `src-tauri/src/agent/run.rs` (build the raw answer from the reply's text and
-references), `docs/ipc.md` entry 57.
+The run still ends only on a valid `submit_answer`, and the nudge stays (ruling 1). What
+changes is where the answer's text comes from.
 
-End rule: a reply with no tool call and non-empty text ends the run as answered, with that
-text. A reply with a `submit_answer` call ends it; if the call has no text block, the
-reply's text becomes the leading block. An empty reply is nudged once, then `no_answer`.
+Files: `src-tauri/src/agent/answer.rs` (the shared `clean_text`, which `validate_in` calls
+instead of its inline filter; `ANSWER_SCHEMA`: `text` leaves the `kind` enum and the
+`text` property goes, so the schema offers references only, because if text stayed in the
+enum models would keep writing their prose inside `submit_answer` and nothing would
+stream); `src-tauri/src/agent/runner.rs` (`RunResult` gains `answer_text: Option<String>`,
+the text of the reply that carried the call; `answer_raw` is unchanged, still the
+arguments as the model wrote them; `ENDING`; `NUDGE`; and `SUBMIT_ANSWER_DESCRIPTION`,
+which today says "Write it as blocks. Use text blocks for sentences" and must say the
+tool attaches references); `src-tauri/src/mcp_server/strings.rs` (`AGENT_SYSTEM_PROMPT`);
+`src-tauri/src/agent/run.rs` (before `validate_in`: if the arguments hold no text block
+and `answer_text` is non-empty, prepend it as a text block; otherwise use the arguments as
+they are); `docs/ipc.md` entry 57.
+
+New wording to write and sign off with the rest of the model-facing strings: `ENDING`
+asks for the answer as prose followed, in the same reply, by `submit_answer` for
+references (an empty `blocks` array is allowed). `NUDGE` says the previous text was not
+an answer and asks for the answer and the call in one reply. A nudged reply that sends a
+call with no text and no resolvable reference ends `failed { unreadable_answer }`, as an
+unreadable answer does today.
 
 | Task | Red-first test |
 |---|---|
-| T2a.1 Text-only final reply is the answer | `agent_runner_tests.rs`: the case that today expects a nudge and `no_answer` for a text reply now expects `Answered` with the text |
-| T2a.2 `submit_answer` with references only gets the reply's text as its first block | New test over all three providers; `validate_in` output equals the text plus mapped references |
-| T2a.3 Old shape still read | The reader stays tolerant: a `submit_answer` that still carries text blocks yields exactly today's answer, shown whole. A model that does this loses streaming on that run and nothing else breaks |
-| T2a.4 Prompt strings | Grep `AGENT_SYSTEM_PROMPT`, `ENDING` and `submit_answer` in `src-tauri/tests/` (found in `agent_dev_mock_tests.rs`, `agent_run_tests.rs`, `agent_runner_tests.rs`, `ai_key_leak_tests.rs` and `agent_live_gemini.rs`) and update what they pin |
+| T2a.1 The nudge stays | The three tests that encode it stay as they are and stay green: `text_twice_is_no_answer`, `a_nudge_can_still_get_an_answer` and `a_reply_body_over_4_mib_is_a_provider_error` (all in `agent_runner_tests.rs`, each over the three providers). If the nudge were removed, so that a text-only reply ended the run: `text_twice_is_no_answer` fails first at `assert_eq!(ran.result.outcome, failed("no_answer"))` (the run would be `Answered`), and its next assertions fail too: `(turns, answer_raw) == (2, None)` and `mock.count() == 2`, and the check that the second request contains "Call submit_answer" finds no second request; `a_nudge_can_still_get_an_answer` fails at `assert_eq!(ran.result.turns, 2)`, because the run would end at turn 1 with `answer_raw == None`. The 4 MiB test would still pass, but its comment ("under the cap it would be a nudge") would be false |
+| T2a.2 `agent_live_gemini.rs` | It calls `result.answer_raw.as_ref().unwrap()` on `Answered`. Because `answer_raw` keeps its meaning and is `Some` whenever the run is `Answered`, the file compiles and passes unchanged. If a builder changes `answer_raw`, that line panics and the file must change in the same commit |
+| T2a.3 The call's reply text leads the answer | New test over all three providers: a reply with prose and a references-only `submit_answer` gives `answer_text == prose`, and `validate_in` of the prepended arguments equals the text block plus the mapped references |
+| T2a.4 Narration is not carried over | A mock script of "Let me check the servers." (no call), then a `submit_answer` reply with no text: `turns == 2`, the answer holds no "Let me check" text (here, no resolvable block, so `unreadable_answer`). Fails if the nudged reply's text were carried |
+| T2a.5 Old shape still read | A `submit_answer` that still carries text blocks yields exactly today's answer, shown whole. A model that does this loses streaming on that run and nothing else breaks |
+| T2a.6 `clean_text` | Unit test: keeps `\n`, drops `\r`, tabs, bidi controls and zero-width characters, equal to the old inline filter on a table of inputs; every existing `validate_in` test stays green (a pure refactor) |
+| T2a.7 Prompt strings | Grep `AGENT_SYSTEM_PROMPT`, `ENDING` and `submit_answer` in `src-tauri/tests/` (found in `agent_dev_mock_tests.rs`, `agent_run_tests.rs`, `agent_runner_tests.rs`, `ai_key_leak_tests.rs` and `agent_live_gemini.rs`) and update what they pin |
 
-Files that break and must be updated or checked: `agent_runner_tests.rs`,
-`agent_run_tests.rs`, `agent_dev_mock_tests.rs`, `ai_key_leak_tests.rs`, `agent_wire_tests.rs`
-(only if `Wire` changes, which P2a avoids), and `agent_live_gemini.rs`, which compiles
-under `cargo test` although it is `#[ignore]` (shared-checkout.md: `drive`'s signature
-change broke it once, `fa1d5ae6`, fixed in `9fc38600`). P2a does not change `drive`'s
-signature, but `agent_live_gemini.rs` reads `RunResult.answer_raw`, so its meaning must
-stay compatible or the file changes in the same commit.
+Files that must be checked: `agent_runner_tests.rs`, `agent_run_tests.rs`,
+`agent_dev_mock_tests.rs`, `ai_key_leak_tests.rs`, `agent_wire_tests.rs` (only if `Wire`
+changes, which P2a avoids) and `agent_live_gemini.rs`, which compiles under `cargo test`
+although it is `#[ignore]` (shared-checkout.md: `drive`'s signature change broke it once,
+`fa1d5ae6`, fixed in `9fc38600`). P2a does not change `drive`'s signature.
 Mock: `scripts/dev-mock-provider.mjs` answers `submit_answer` with a text block today.
-Add a mode where the final turn is plain text with an optional references-only call, and
-keep the old mode for the old-shape test.
+Add a mode where the final reply is prose plus a references-only call, and a mode where
+the first reply is prose alone, then the call. Keep the old mode for T2a.5.
 Gates: four. Screenshot: an answered turn with prose and reference chips below it.
-Risk: models that skip `submit_answer`. Measured only by a keyed run (T49).
+Risk: models that skip `submit_answer`, or that write their answer twice after a nudge.
+Measured only by a keyed run (T49). The gate also notes that P2a changes model-facing
+behaviour with no user-visible gain until P2b: do not release P2a alone without a keyed
+run.
 
 ### P2b: protocol, SSE reader, Anthropic streaming
 
-Files: new `src-tauri/src/agent/sse.rs`; `agent/wire/mod.rs` (the `stream` flag and the
-assembler); `agent/wire/anthropic.rs`; `agent/runner.rs` (`Caps.stream`, `Caps.idle`,
+Files: new `src-tauri/src/agent/sse.rs`; `agent/wire/mod.rs` (the `stream` flag, the
+assembler and `streams()`); `answer.rs` (`clean_text` is already there from P2a); new `tests/common/mod.rs`, `tests/agent_stream_fixture_tests.rs`, `tests/agent_live_anthropic_stream.rs`, `tests/fixtures/stream/`; `agent/wire/anthropic.rs`; `agent/runner.rs` (`Caps.stream`, `Caps.idle`,
 `turns`); `agent/event.rs`; `agent/run.rs` (coalescer, preview filter, `worked_ms`,
 `ttft_ms`); `agent/thread.rs` (`TurnFile`, `ThreadTurn`); `src/types/agent.ts`;
 `src/hooks/useAgentRun.ts`; `AskBarView.tsx`; `conversation.tsx`;
@@ -498,16 +618,16 @@ assembler); `agent/wire/anthropic.rs`; `agent/runner.rs` (`Caps.stream`, `Caps.i
 | Task | Red-first test |
 |---|---|
 | T2b.1 SSE frame reader | Unit tests: `\r\n`, comments, split multi-byte character, multi-line `data:`, a stream over `MAX_BODY_BYTES` |
-| T2b.2 Anthropic assembler | The central test: feed a recorded stream and the same message as non-streaming JSON; assert the two `Reply` values are equal, including `turn` and the thinking `signature`. Fails until the assembler exists |
+| T2b.2 Anthropic assembler | Against the recorded fixture when one exists (section 8, "Recorded fixtures"): the assembled body equals the golden file, and `wire.parse` gives the expected `Reply`, `turn` and thinking `signature` included. Until a keyed recording exists the test runs on a fixture labelled `synthetic`, which proves nothing about the provider and is reported as such. Fails until the assembler exists. Also: an unknown event type and an unknown block type are skipped, a `fallback` block does not break assembly, and a signed empty `thinking` block is kept |
 | T2b.3 Runner streaming path | `agent_runner_tests.rs` with a `Step::Sse` (frames and delays) added to the copy there: text deltas reach the sink in order and before `Answered` |
-| T2b.4 Idle limit | The mock sends two frames then goes silent; the run ends `unreachable` after `idle`; no second request is made after a delta |
+| T2b.4 Idle limit | The mock sends two frames then goes silent; the run ends `unreachable` after `idle`; no second request is made after a delta. A mock that goes silent before any frame gets the one silent retry, then `unreachable`. The test sets `idle` to a few milliseconds and asserts on request counts and the outcome, never on elapsed time |
 | T2b.5 Error mid-stream | An `event: error` after a delta ends the run `failed`; its detail is clamped and redacted; `mock.count() == 1` |
 | T2b.6 Cancel mid-stream | Section 5's test |
-| T2b.7 Preview filter and cap | A delta with a bidi override and a zero-width space arrives without them; a preview past `TEXT_CAP` stops growing |
+| T2b.7 Preview equals the answer | For one input under the cap that holds `\n\n`, a list and a fence, the concatenated `text_delta` text equals the text of the validated `Answered` block, newlines included. Fails if the preview used `plain()` alone. A delta with a bidi override and a zero-width space arrives without them. A preview past `TEXT_CAP` stops growing, and for that input the preview and the answer differ exactly as section 4 says (the answer is shorter and `shortened` is set) |
 | T2b.8 `unexpected_tool` | A streamed tool block with an unoffered name emits no tool event and ends `unexpected_tool` |
-| T2b.9 Coalescer | 200 one-character deltas in 100 ms yield fewer than 10 `text_delta` events whose concatenation equals the input; order against `tool_called` holds |
-| T2b.10 Leak test | `ai_key_leak_tests.rs`: a streamed error frame carrying the sentinel key appears nowhere |
-| T2b.11 Webview reducer | `useAgentRun.test.ts`: deltas append once per frame; `answered` replaces the preview; `finished { cancelled }` removes it; `turn_ended { calls > 0 }` moves that turn's text into the steps group. A final reply with prose and a references-only `submit_answer` ends `turn_ended { calls: 0 }`, keeps its text as the answer and puts nothing in the steps group (without this case the answer would show twice, once as narration and once as `answered`) |
+| T2b.9 Coalescer | The flush interval is a parameter of `run()`, set to a few milliseconds in the test. 200 one-character deltas fed in one burst yield fewer than 200 `text_delta` events whose concatenation equals the input; order against `tool_called` holds. The test counts events and checks order and does not read a clock (`tokio`'s `test-util` is not enabled in `Cargo.toml`, and no test pauses time today); a timing assertion would be the "red only under load" finding of `verification.md` |
+| T2b.10 Leak test | `ai_key_leak_tests.rs`: a streamed error frame carrying the sentinel key appears nowhere. Planted violation: disable the redaction in `shown`, watch this test fail, restore it by inverse edit, then count the green |
+| T2b.11 Webview reducer | `useAgentRun.test.ts`: deltas append once per frame; `answered` replaces the preview in the same state update, never appends; a later turn's first `text_delta` replaces an earlier turn's preview; `finished { cancelled }` removes it; `turn_ended { calls > 0 }` moves that turn's text into the steps group. A final reply with prose and a references-only `submit_answer` ends `turn_ended { calls: 0 }`, keeps its text as the answer and puts nothing in the steps group (without this case the answer would show twice, once as narration and once as `answered`) |
 | T2b.12 View | `AskBarView.test.tsx`: caret class while streaming and absent after; `aria-busy` set; pill shown while live; tool line state icon follows `tool_finished` |
 | T2b.13 `worked_ms` on `turn.json` | `agent_thread_tests.rs` round trip, and an old file without it still parses |
 
@@ -518,36 +638,116 @@ Mock changes (`scripts/dev-mock-provider.mjs`, `HANGER_AI_MOCK_PROVIDER`): honou
 `cut` (close without `message_stop`), `think` (a long gap before the first delta),
 `narrate` (text, a tool call, then the final text). The mock still answers the model
 list and whole-body requests, so P1 and P2a screenshots keep working. In the Rust tests,
-the three copies of the mock harness (`Step`, `Mock`, `serve`, `read_request`) get the
-new `Step::Sse` from one shared module (`tests/common/sse.rs`, imported by each) rather
-than three more copies. Folding the copies into one is the open item in `known-debt.md`
-and stays out of scope.
+there is no `tests/common/` today, and the mock harness is three private `enum Step`
+copies (`agent_run_tests.rs`, `agent_runner_tests.rs`, `ai_key_leak_tests.rs`) plus a
+fourth shape in `agent_dev_mock_tests.rs`, so one module cannot add a variant to them. The
+shared piece is a generic frame writer in a new `src-tauri/tests/common/mod.rs`: a `Frame`
+(delay, bytes), an `sse_frame(event, data)` builder, and `write_sse(&mut TcpStream,
+&[Frame])`, which writes the status line, `content-type: text/event-stream` and each
+pre-built frame after its delay, and returns on a write error so a cancel is seen. Each
+of the three copies adds one `Step::Sse(Vec<Frame>)` variant and one arm in its `serve`
+that calls `write_sse`, and a `mod common;` line. Folding the copies into one is the open
+item in `known-debt.md` and stays out of scope.
 Gates: four. Screenshots: first frame (shimmer), mid-stream with caret, long answer with
 the pill and live dot, narration folded into the group, tool states, stopped run (preview
 removed, outcome line shown), error mid-stream.
-Keyed run: Anthropic (T49).
+Keyed run: Anthropic (T49), UNPROVEN until Karthik supplies a key. Until then
+`streams()` is false for Anthropic and production keeps the whole-reply path.
 Risks, in order: the assembler's replayed history (a wrong `signature` or block order is
 a 400 on turn 2); the idle limit against real latency; frame rate against React
 re-render cost (not measurable in happy-dom).
 
-### P3: OpenAI and Gemini
+### P3: Gemini probe, then OpenAI and Gemini streaming
 
-Files: `wire/openai.rs`, `wire/gemini.rs`, `wire/mod.rs` (Gemini's path becomes
-`:streamGenerateContent?alt=sse`; `endpoint` already takes a path and query),
-`dev-mock-provider.mjs`, the same test files.
+Files: `wire/openai.rs`, `wire/gemini.rs`, `wire/mod.rs` (Gemini's path would become
+`:streamGenerateContent`; `endpoint` already takes a path and query), new
+`src-tauri/tests/agent_live_gemini_stream.rs` and `agent_live_openai_stream.rs`,
+`dev-mock-provider.mjs`, the same test files as P2b.
+
+**T3.0, first and alone: the Gemini keyed probe.** Nothing else in P3's Gemini work starts
+before it runs. It follows the `agent_live_gemini.rs` pattern: `#[ignore]`, key from
+`GEMINI_KEY` in the environment of that one command, held in a `MemoryStore`, a throwaway
+HOME, and output of counts, names and codes only (never a header, a body, or the key).
+It sends the wire's own request body to `:streamGenerateContent`, with the key in
+`x-goog-api-key` as `generateContent` does, once with `?alt=sse` and once without, and
+records:
+
+- the HTTP status and `content-type` of each (does `alt=sse` work with a header key, or
+  does the endpoint demand `?key=`?);
+- the number of SSE `data:` frames; for each frame the kinds of part it holds (text,
+  thought, `functionCall`, signed or not);
+- which frame carries `finishReason` and which carries `usageMetadata`, and whether the
+  usage totals grow, repeat or restate across frames;
+- whether a `functionCall`'s `args` arrive whole in one frame;
+- where `thoughtSignature` sits when the model calls a tool, and whether a text part is
+  ever split across frames.
+
+The design is conditional on the result:
+
+| Probe finds | Then |
+|---|---|
+| 200 with `text/event-stream` and a header key, frames as the reference's schema | Build the adapter as the section 5 constraints say, with the merge, usage and finish rules the probe observed |
+| Only `?key=` works | Do not stream Gemini. A key in a URL breaks the one-secret rule (`invariants.md`: the key goes into one header and nowhere else). Gemini stays whole-reply, and the plan says so in its report |
+| Arguments split across frames | The adapter merges them; the run's tool call must still be a whole object before `parse` runs |
+| Usage restated or per-delta | The usage rule is the observed one; it is pinned by the recording, not by a guess |
+| Signature on a part other than the call | Replay keeps it on that part; the merge rule never moves it |
+| Anything not in the table | Stop, record it in this plan as a finding, and ask before building |
+
+The probe's output is one committed recording (below). Gemini is the only provider with a
+live run on record (seven attempts on 2026-11-30, T49), and that run was non-streaming.
 
 | Task | Red-first test |
 |---|---|
-| T3.1 OpenAI: `stream: true`, take `response.completed.response` as the body | The equivalence test again: the streamed and whole `Reply` match, `turn` included |
+| T3.1 OpenAI: `stream: true`, take `response.completed.response` as the body | The recorded fixture (section 8), when a key exists; otherwise a `synthetic` fixture, reported as such. The assembled body equals the golden. `response.refusal.delta` never enters the preview and `Reply.refused` is set |
 | T3.2 OpenAI error frames: `error` and `response.failed` | As T2b.5, with the top-level shape adapter |
-| T3.3 Gemini assembler | Equivalence test; a `thoughtSignature` on a `functionCall` part survives; two text chunks merge, a signed part does not |
-| T3.4 Gemini's usage figure | A test fixes the rule (last chunk) so a keyed run only has to confirm it |
-| T3.5 Mock routes for `/v1/responses` and `streamGenerateContent` | `agent_dev_mock_tests.rs` drives both with the app's own wires |
+| T3.3 Gemini adapter, per the probe | Written after T3.0 from its recording: the recorded fixture replays to the golden; a `thoughtSignature` survives where it arrived |
+| T3.4 Gemini's usage rule | Pinned by the recording, not by a guess |
+| T3.5 Mock routes for `/v1/responses` and `streamGenerateContent` | `agent_dev_mock_tests.rs` drives both with the app's own wires. Additional to the recordings, not instead |
 
-Keyed runs: Gemini (the only provider with a live run on record, seven attempts on
-2026-11-30, `agent_live_gemini.rs`), then OpenAI. Gates and screenshots as P2b, with the
-provider chip switched.
-Risk: Gemini's chunk shapes are read from the reference, not observed.
+Keyed runs: Gemini first (key available), then OpenAI (UNPROVEN until a key is supplied).
+Gates and screenshots as P2b, with the provider chip switched.
+Risk: Gemini's chunk shapes are UNPROVEN until T3.0, and the plan stops there if they
+differ from the table.
+
+### Recorded fixtures (P2b and P3)
+
+A fixture the implementer writes from the docs builds the implementer's reading into both
+the assembler and its test, so it cannot catch a replay 400 (`verification.md`: "a mock
+that passes says nothing about the provider"). So, per provider:
+
+1. **A keyed live recorder**, `#[ignore]`: `agent_live_gemini_stream.rs`,
+   `agent_live_anthropic_stream.rs`, `agent_live_openai_stream.rs`. Same discipline as
+   `agent_live_gemini.rs`: key from the environment of that one command, a throwaway HOME
+   and `MemoryStore`, counts and codes only. It drives the real runner with streaming on
+   and the T49 question ("Which engines does Hanger know about?"), through a loopback
+   relay that copies each raw SSE frame (the existing `GEMINI_TAP` pattern). Two provider
+   requests happen in that run: turn 1 (a tool call) and turn 2, which replays the
+   assembled history. **That second request being accepted is the real replay check**: the
+   run ending `Answered` proves the provider took the assembled history.
+2. **A committed, redacted recording** per request, in `src-tauri/tests/fixtures/stream/`:
+   `<provider>-turn1.sse` and `<provider>-turn2.sse` (the raw frames) and
+   `<provider>-turn1.golden.json` (the body the assembler produced and the provider
+   accepted on replay). Redaction replaces message and response ids, call ids, request ids,
+   thinking `signature` and `encrypted_content` values with numbered placeholders, the same
+   ones in the frames and in the golden, so the two stay consistent. The recorder refuses
+   to write a file that holds the key or a key-shaped run (24 or more characters with an
+   upper-case letter, a lower-case one and a digit), and both gitleaks commands from
+   `CLAUDE.md` must pass before the commit. No `.gitleaks.toml` change is planned.
+3. **A normal test**, `agent_stream_fixture_tests.rs`, in `cargo test`: reads each
+   recording, runs it through the SSE reader and that provider's assembler, runs
+   `wire.parse` on the result, and compares with the golden and with the expected `Reply`
+   (call names and ids, text, tokens, `refused`). It also fails if `Wire::streams()` is true
+   for a provider with no recording in that directory. That is the enforcement: a provider
+   cannot be switched on without one.
+4. **The mock stream tests stay**, as the other half: they cover errors, stalls, cuts,
+   cancel and coalescing, which a happy-path recording does not. They are additional to
+   the recordings, not instead of them.
+
+Keys: Gemini's recording is possible now. Anthropic and OpenAI recordings need keys from
+Karthik. Until then their recorder tests exist, are `#[ignore]`, and have not been run;
+their assemblers are UNPROVEN against the provider; `streams()` is false for them.
+Hand-written fixtures for those two live under `fixtures/stream/synthetic/` and are named
+so; a phase report does not count them as recordings.
 
 ### P4: markdown and code
 
@@ -562,6 +762,7 @@ coalesced frame and memoises finished blocks), `AskBarView.tsx`, `MarkdownDoc.ts
 | T4.3 Unfinished constructs while streaming | An open fence, an open `**` and half a link render as text, never throw |
 | T4.4 The sink guard | Add the new files to `FILES` in `no-markup-sinks-in-ask.test.ts`. Plant `dangerouslySetInnerHTML` in `AskText.tsx`, watch it fail, remove it by inverse edit (never `git checkout`, shared-checkout.md) |
 | T4.5 Fence copy button | Click copies the fence text only |
+| T4.6 The list cannot go stale | `FILES` is a hand list, so a new file that draws an answer passes unscanned until someone adds it. Add a check that fails when any `src/components/Ask*.tsx`, or any file importing `MarkdownDoc`, is not in `FILES`; plant an unlisted file to see it fail |
 
 Gates: four. Screenshots: lists, a table, a fence, a hostile answer drawn as text, light
 and dark. Backend: none.
@@ -570,6 +771,10 @@ of skill files, not everything a model writes. Anything it does not recognise su
 text, which is the safe failure.
 
 ### P5: sources and follow-ups
+
+Scope note from the gate: clickable chips and follow-up chips were not in Karthik's
+order. They are here because they make Sources and Suggestion real; he should confirm
+they belong in this plan and not in `docs/roadmap.md`.
 
 Files: `AgentReference.tsx`, `AskBarView.tsx`, `src/App.tsx` (a host callback beside
 `resolveAsset`), `askSuggestions.ts`.
@@ -604,12 +809,14 @@ surfaced as a bare `provider_error` (`1922afc8`, `743c27af`, `6bf8f2c1`).
 
 | Provider | Streaming status after P3 |
 |---|---|
-| Gemini | Mock-proven. Needs one keyed streaming run (`agent_live_gemini.rs` gains a streaming assertion: more than one `text_delta` before `finished`, preview equals the validated text up to trimming, key in no event) |
-| Anthropic | Mock-proven only. No key on this machine's shell (T49 notes his sign-in is a subscription). Unproven until someone with a key runs a new `agent_live_anthropic.rs` |
-| OpenAI | Mock-proven only. Same, `agent_live_openai.rs` |
+| Gemini | UNPROVEN until T3.0 runs. If it passes: recording committed, `streams()` true, and the keyed streaming run asserts more than one `text_delta` before `finished`, a preview equal to the validated text, the key in no event, and the run `Answered` on turn 2 |
+| Anthropic | UNPROVEN. No key on this machine's shell (T49 notes his sign-in is a subscription). Assembler written and mock-tested; no recording; `streams()` false; dark in production until Karthik supplies a key and `agent_live_anthropic_stream.rs` is run |
+| OpenAI | UNPROVEN, same, `agent_live_openai_stream.rs` |
 
-A phase report names the providers with no keyed run. A keyed run takes the key from the
-environment of that one command and prints counts and codes only.
+Also unproven for every provider: whether models, given the new prompt, call
+`submit_answer` with references, and how often the nudge fires. A phase report names the
+providers with no keyed run. A keyed run takes the key from the environment of that one
+command and prints counts and codes only.
 
 ## 9. Decisions defaulted for Karthik
 
@@ -617,9 +824,9 @@ Each is reversible. None blocks the plan.
 
 | # | Decision | Default | Cost if wrong |
 |---|---|---|---|
-| 1 | Answer contract | Option 1: stream text; references attach after | If he wants references between sentences, add partial-JSON on top of the same transport (option 2). P2b and P3 are reused; only a parser is new. OpenAI streams it; Anthropic needs `eager_input_streaming`; Gemini falls back to a whole answer |
+| 1 | Answer contract | Option 1: stream the call's reply text; references attach after; the nudge stays (ruling 1) | If he wants references between sentences, add partial-JSON on top of the same transport (option 2). P2b and P3 are reused; only a parser is new. OpenAI streams it; Anthropic needs `eager_input_streaming`; Gemini falls back to a whole answer. A model that ends in prose pays one extra turn |
 | 2 | Reasoning text | Off (P6 if asked) | No visible "thinking" text. The shimmer and elapsed time cover the wait. On Anthropic the default also gives a faster first token |
-| 3 | Preview on stop, failure or timeout | Removed, as today | A stop at 90% loses the text. Keeping it means running `validate_in` on the preview and persisting it, and it is replayed to the model in later turns |
+| 3 | Preview on stop, failure or timeout | Removed. **Karthik should rule on this one.** "As today" is misleading: today nothing was shown, so nothing vanished; with streaming the person reads text that disappears on Stop or on a late failure | A stop at 90% loses text the person was reading. Keeping it needs a "Stopped" label, no persistence and no replay (or `validate_in` on the preview and persistence, which replays it to the model in later turns) |
 | 4 | Links in answers | Text plus URL, not clickable | A person copies instead of clicking. Clickable is one prop; the model could still hide data in a URL, so the host must stay visible |
 | 5 | Scroller | Keep `Conversation`; show the pill during a live run; no auto-follow | Adopting MessageScroller conflicts with `ui-primitives.md` and throws away tested code. Follow later is one condition |
 | 6 | Dependencies | None: hand-written SSE reader; existing markdown subset | An SSE crate or `react-markdown` saves some code and adds a surface to review. Highlighting would need Shiki and a theme of tokens |
@@ -630,13 +837,18 @@ Each is reversible. None blocks the plan.
 | 11 | Strings | Section 7.4, pending naming brief and `/humanizer` | Ship with existing strings only until signed |
 | 12 | Telemetry | `ttft_bucket`, `streamed`, `ask_answer_copied`, `ask_source_opened` | Drop any; none is needed for the feature |
 | 13 | Steps group state | Open while working, collapses when the answer starts, a manual toggle wins | Reopening takes one click |
+| 14 | A provider streams in production | Only with a committed recording (`streams()` gate, enforced by a test) | Anthropic and OpenAI show no streaming outside the mock until keys arrive. Flipping `streams()` without a recording risks a 400 on turn 2 of every tool-using run, shown as `provider_error`; the 0.9.0 and 0.9.1 waiver of T49 is the precedent for accepting that, and it is his to give |
+| 15 | Narration in the answer slot | A tool-using turn's prose shows in the answer slot until `turn_ended { calls > 0 }` moves it into the steps group (the UI cannot know sooner, because a tool block follows the text in the stream) | A brief flash of narration. The alternative, narration streaming into the group first and promoted on the last turn, needs the model to say which turn is last; a screenshot item checks the flash |
 
 ## 10. What I could not verify
 
-- Gemini `generateContent` streaming of function-call arguments: no page I read says they
-  stream, and the reference types `args` as one object. Treated as whole.
-- Whether Gemini's `usageMetadata` is cumulative per chunk, and how `thoughtSignature`
-  behaves across merged text chunks. Both need the keyed run.
+- Gemini streaming as a whole (UNPROVEN, gated on the T3.0 probe): that
+  `streamGenerateContent` works with `alt=sse` and a header key; how chunks split; whether
+  `args` arrive whole (the reference types them as one object); which chunk carries
+  `finishReason` and `usageMetadata`; whether usage is cumulative; how `thoughtSignature`
+  behaves across chunks. The reference's curl examples show `alt=sse` with `?key=`, which
+  Hanger will not send.
+- Anthropic and OpenAI assemblers against the real provider: no keys, no recordings.
 - The exact frames a real `response.completed` carries in `output` (I read the schema
   line `response: Response`, not a recorded example).
 - Whether Claude, GPT and Gemini models, given the new prompt, call `submit_answer` with
@@ -646,6 +858,8 @@ Each is reversible. None blocks the plan.
   under it. Happy-dom cannot lay out or time anything; these are screenshot and hands-on
   claims for Karthik.
 - The shadcn licence terms. No file is copied, so none was needed.
+- The mock provider and fixture tests I describe do not exist yet; none was written or
+  run.
 - I ran no code, no test and no gate: the task forbade the dev app, Vite and `cargo test`.
   Every claim about current behaviour is from reading source.
 
@@ -679,7 +893,11 @@ Providers (read 2026-12-01):
 - https://developers.openai.com/api/docs/guides/function-calling (section "Streaming")
 - https://developers.openai.com/api/docs/guides/reasoning (reasoning summaries)
 - https://developers.openai.com/api/reference/resources/responses/streaming-events
-- https://ai.google.dev/gemini-api/docs/text-generation (streaming, `streamGenerateContent?alt=sse`)
-- https://ai.google.dev/gemini-api/docs/thinking (`includeThoughts`)
-- https://ai.google.dev/api/generate-content (`FunctionCall`, `streamGenerateContent`)
-- https://ai.google.dev/gemini-api/docs/function-calling (the Interactions API streams partial arguments)
+- https://ai.google.dev/api/generate-content/stream-generate-content (the REST reference for
+  `models.streamGenerateContent`: the endpoint, the curl examples with `alt=sse`, the response
+  schema, `thinkingConfig.includeThoughts`, `Part.thought`, `Part.thoughtSignature`,
+  `FunctionCall.args`, the `CONTINUATION` finish reason)
+- https://ai.google.dev/api/generate-content (the method list)
+- https://ai.google.dev/gemini-api/docs/text-generation, https://ai.google.dev/gemini-api/docs/thinking
+  and https://ai.google.dev/gemini-api/docs/function-calling: read, and they now teach the
+  Interactions API; not used as evidence for `generateContent`
