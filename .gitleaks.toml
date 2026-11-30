@@ -33,5 +33,15 @@ paths = [
     # history gate. Accepted because the directory is disposable scratch that
     # is deleted when a plan's final review is clean, and because the entry is
     # anchored to `.superpowers/sdd/` rather than to `.superpowers/` at large.
-    '''(^|/)\.superpowers/sdd/'''
+    '''(^|/)\.superpowers/sdd/''',
+    # Karthik's local keys file at the repository root. `.gitignore` carries
+    # `.env.*`, so it is never tracked and `detect --source .` (history) never
+    # sees it; only the `--no-git` filesystem walk does, and it holds the live
+    # Gemini key he keeps for the Agent's provider checks. Anchored to the root
+    # file, not to `.env*` at large, so a secret in any other file still fails.
+    # Cost, stated plainly: the allowlist is shared by both invocations, so if
+    # this file were ever force-added past `.gitignore`, a real key in it would
+    # also be invisible to the history gate. Accepted: the ignore rule blocks a
+    # plain `git add`, and the file is where he put it.
+    '''^\.env\.local$'''
 ]
