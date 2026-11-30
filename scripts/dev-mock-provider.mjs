@@ -12,7 +12,7 @@
 //
 // What it does, whichever provider asks:
 //   - no key (the provider's auth header missing or empty): 401, that provider's error shape
-//   - the first user message mentions "refuse": that provider's refusal shape
+//   - the newest user message (the question being asked, not a replayed one or a tool result) mentions "refuse": that provider's refusal shape
 //   - otherwise turn one calls `list_engines`, and once a tool result is in the
 //     request the next turn calls `submit_answer` with one text block that says
 //     how many earlier turns the request carried ("Earlier turns seen: N"), so a
@@ -129,10 +129,10 @@ function keyOf(provider, headers) {
 function reply(provider, body) {
   const p = providers[provider];
   const history = Array.isArray(p.history(body)) ? p.history(body) : [];
-  const first = JSON.stringify(history[0] ?? "").toLowerCase();
-  if (first.includes("refuse")) return p.refusal();
+  const turns = history.filter(p.isTurn);
+  if (JSON.stringify(turns.at(-1) ?? "").toLowerCase().includes("refuse")) return p.refusal();
   const answered = JSON.stringify(history).includes(p.result);
-  const earlier = Math.max(0, history.filter(p.isTurn).length - 1);
+  const earlier = Math.max(0, turns.length - 1);
   return answered ? p.calls("submit_answer", answer(earlier)) : p.calls("list_engines", {});
 }
 
