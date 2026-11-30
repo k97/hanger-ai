@@ -2385,8 +2385,6 @@ export default function App() {
               ? "presets"
               : selectedSidebarItem === "plugins"
               ? "plugins"
-              : selectedSidebarItem === "agent"
-              ? "agent"
               : selectedSidebarItem === "settings"
               ? "settings"
               : selectedSidebarItem === "design"
@@ -2409,8 +2407,6 @@ export default function App() {
             openSheet("presets");
           }}
           onSelectPlugins={() => openSheet("plugins")}
-          onSelectAgent={() => openSheet("agent")}
-          onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
               ? () => {

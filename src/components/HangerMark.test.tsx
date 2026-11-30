@@ -72,8 +72,6 @@ describe("the rail's brand mark", () => {
         onSelectRecent={() => {}}
         onSelectPresets={() => {}}
         onSelectPlugins={() => {}}
-        onSelectAgent={() => {}}
-        onOpenSearch={() => {}}
         onSelectSettings={() => {}}
       />
     );
@@ -106,8 +104,6 @@ describe("the rail's brand mark", () => {
         onSelectRecent={() => {}}
         onSelectPresets={() => {}}
         onSelectPlugins={() => {}}
-        onSelectAgent={() => {}}
-        onOpenSearch={() => {}}
         onSelectSettings={() => {}}
       />
     );

@@ -58,8 +58,6 @@ describe("shell marks are 16px boxes (I2)", () => {
         onSelectRecent: () => {},
         onSelectPresets: () => {},
         onSelectPlugins: () => {},
-        onSelectAgent: () => {},
-        onOpenSearch: () => {},
         onSelectDesign: () => {},
         onSelectSettings: () => {},
       })

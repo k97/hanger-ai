@@ -106,14 +106,6 @@ describe("The Ask bar in the shell", () => {
     await waitFor(() => expect(bar()).not.toBeNull());
   });
 
-  it("is absent on the Agent screen while it exists", async () => {
-    start("profile");
-    render(<App />);
-    await waitFor(() => expect(bar()).not.toBeNull());
-    fireEvent.click(screen.getByLabelText("Agent"));
-    await waitFor(() => expect(bar()).toBeNull());
-  });
-
   it("keeps a thread through a visit to Settings", async () => {
     start("profile");
     render(<App />);
@@ -179,7 +171,7 @@ describe("The Ask bar in the shell", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBe("true"));
     expect(screen.queryByTestId("agent-panel")).toBeNull();
-    expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByLabelText("Agent")).toBeNull();
     await waitFor(() => expect(prefs.selected_sidebar_item).toBe("profile"));
     expect(bar()).not.toBeNull();
   });

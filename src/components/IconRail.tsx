@@ -1,9 +1,9 @@
-import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ComputerDesktopIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, MagnifyingGlassIcon, HomeIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ClockIcon, PuzzlePieceIcon, ExclamationTriangleIcon, Cog6ToothIcon, FolderSymlinkIcon, SwatchIcon, HomeIcon } from "./icons";
 import HangerMark from "./HangerMark";
 import Tooltip from "./Tooltip";
 
 interface IconRailProps {
-  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "agent" | "settings" | "design";
+  active: "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "settings" | "design";
   needsReviewCount: number;
   onSelectMachine: () => void;
   onSelectLinkMap: () => void;
@@ -11,10 +11,6 @@ interface IconRailProps {
   onSelectRecent: () => void;
   onSelectPresets: () => void;
   onSelectPlugins: () => void;
-  onSelectAgent: () => void;
-  /** Opens the search palette; ⌘K does the same. An action, not a place —
-   *  it never reads as current. */
-  onOpenSearch: () => void;
   /** The design-system page. Present in dev builds only — the shell passes
    *  it under import.meta.env.DEV and the entry does not otherwise exist
    *  (Karthik's ruling, 2026-08-16). */
@@ -44,8 +40,6 @@ export default function IconRail({
   onSelectRecent,
   onSelectPresets,
   onSelectPlugins,
-  onSelectAgent,
-  onOpenSearch,
   onSelectDesign,
   onSelectSettings,
 }: IconRailProps) {
@@ -65,18 +59,6 @@ export default function IconRail({
           className="mt-[6px] cursor-pointer transition-opacity duration-hover ease-spring hover:opacity-75"
         >
           <HangerMark size={22} />
-        </button>
-      </Tooltip>
-
-      <div className="w-6 h-px bg-line-2 opacity-45 my-[9px]" />
-
-      {/* Beneath the mark and above the places (Karthik's ruling,
-          2026-08-28, superseding 2026-08-27): the palette is an action over
-          the whole machine, so it sits above the places rather than among
-          them — never aria-current. */}
-      <Tooltip label="Search  ⌘K">
-        <button aria-label="Search" onClick={onOpenSearch} className={railBtnClass}>
-          <MagnifyingGlassIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 
@@ -115,20 +97,6 @@ export default function IconRail({
           className={active === "plugins" ? railBtnActiveClass : railBtnClass}
         >
           <PuzzlePieceIcon size={16} aria-hidden="true" />
-        </button>
-      </Tooltip>
-
-      {/* The agent's own screen, about the whole machine (option C of
-          docs/plans/2026-11-28-phaseB-surface-layout.md): a place, so it
-          sits with the others, directly after Plugins. */}
-      <Tooltip label="Agent">
-        <button
-          aria-label="Agent"
-          aria-current={active === "agent" ? "true" : undefined}
-          onClick={onSelectAgent}
-          className={active === "agent" ? railBtnActiveClass : railBtnClass}
-        >
-          <ComputerDesktopIcon size={16} aria-hidden="true" />
         </button>
       </Tooltip>
 
