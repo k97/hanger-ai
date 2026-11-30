@@ -143,7 +143,7 @@ function HistoryMenu({ threads, now, disabled, onOpenThread, iconOnly }: { threa
           {...p}
           aria-label={copy.ASK_HISTORY_LABEL}
           disabled={disabled}
-          className={cn(iconBtnClass, !iconOnly && "w-auto gap-0.5 px-1.5")}
+          className={cn(iconBtnClass, iconOnly ? "border border-line" : "w-auto gap-0.5 px-1.5")}
         >
           <ClockIcon size={14} aria-hidden="true" />
           {!iconOnly && <ChevronDownIcon size={12} aria-hidden="true" />}
@@ -368,7 +368,7 @@ export function AskBarView(props: AskBarViewProps) {
         align="right"
         className="w-[24rem] rounded-plane p-1"
         trigger={(p) => (
-          <button type="button" {...p} className={cn(chipClass, "shrink-0 gap-1")} disabled={!ready}>
+          <button type="button" {...p} className={cn(chipClass, "shrink-0 gap-1 rounded-pill border border-line px-2.5")} disabled={!ready}>
             {copy.ASK_ALL_SUGGESTIONS}
             <ChevronDownIcon size={12} aria-hidden="true" />
           </button>
@@ -384,12 +384,12 @@ export function AskBarView(props: AskBarViewProps) {
   );
 
   const card = open && (
-    <div data-testid="ask-card" className={cn("flex flex-col", full ? "min-h-0 flex-1" : "animate-rise")}>
+    <div data-testid="ask-card" className={cn("flex flex-col", full && "min-h-0 flex-1")}>
       {empty && !full ? (
         !noKey && chipsRow
       ) : (
         <>
-          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass", scrolled ? "border-line" : "border-transparent")}>
+          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass ask-glass-thick", scrolled ? "border-line" : "border-transparent")}>
             {!(full && props.historyInSidebar) && <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />}
             {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
             <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>
@@ -484,8 +484,9 @@ export function AskBarView(props: AskBarViewProps) {
             ? "h-full w-full"
             : cn(
                 "pointer-events-auto w-[min(100%-1rem,43rem)] border border-line ask-glass shadow-overlay transition-colors duration-hover",
-                // Open, the field's own group shows focus; the pill has no group, so it steps its own border.
-                open ? "rounded-plane" : "rounded-pill focus-within:border-line-2",
+                // Open, the field's own group shows focus; the pill has no group, so it steps its own border. The open card is the
+                // thick material and materialises as it opens; the pill is the thin one.
+                open ? "rounded-plane ask-glass-thick animate-materialize" : "rounded-pill focus-within:border-line-2",
               ),
         )}
         onClick={() => !open && props.onOpen()}
@@ -501,7 +502,7 @@ export function AskBarView(props: AskBarViewProps) {
           className={open ? (full ? cn("px-3 pb-4 pt-1.5", COLUMN_CLASS) : "px-1.25 pb-1.25 pt-1.5") : "flex min-h-11 items-center px-4 py-1.5"}
           groupClassName={
             open
-              ? cn("border-line p-0 transition-colors duration-hover focus-within:border-line-2", full ? "rounded-plane ask-glass" : "rounded-soft bg-plane")
+              ? cn("border-line p-0 transition-colors duration-hover focus-within:border-line-2", full ? "rounded-plane ask-glass ask-glass-thick" : "rounded-soft bg-plane")
               : "flex-row items-center gap-2 rounded-pill border-0 bg-transparent p-0"
           }
         >

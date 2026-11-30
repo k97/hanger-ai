@@ -309,25 +309,45 @@ mark { background: transparent; }
   box-shadow: var(--capsule-shadow);
 }
 
-/* The Ask bar's glass: one material for every surface that floats over the
-   list (AskBarView). The page token at 88% over the overview card's blur
-   (--frost-blur) and a saturate, with the --glass-edge line as a gradient
-   layer over the first pixels. 88% is the lowest alpha at which --ink-1 and
-   --ink-2 hold 4.5:1 over a white, mid-grey or black backdrop in both themes
-   (pinned in AskBarView.glass.test.tsx). The shadow stays `shadow-overlay`
-   and the border `border-line`, on the element. Reduced transparency makes
-   it the plain page. Delete this block and every floating surface of the
-   bar loses its fill; nothing else reads it. */
+/* The Ask bar's material (AskBarView), Apple's Materials guidance applied: a
+   translucent --glass-fill over a real backdrop blur and saturate, a bright 1px
+   --glass-edge inside the element's own `border-line` outline, and text kept
+   legible by vibrancy rather than a more opaque fill. Every surface that floats
+   over the list wears `ask-glass`; the larger ones (the open card, full
+   screen's composer group and header) add `ask-glass-thick` for a stronger
+   blur and a deeper bottom shade, so the pill reads as the lighter material.
+   `ask-glass-thick` only sets custom properties, so the two never fight over
+   one declaration. Vibrancy: --color-ink-3 is re-pointed at --ink-2 inside the
+   glass, so the placeholder, the hint key and the captions take the next step
+   up instead of a flat grey (--ink-3 is 3.4:1 over the worst backdrop at this
+   fill; the numbers are pinned in AskBarView.material.test.tsx). The shadow
+   stays `shadow-overlay` on the element. Reduced transparency is the plain page
+   with no blur; more contrast adds a defined outline. Delete both blocks and
+   every floating surface of the bar loses its fill; nothing else reads them. */
 @utility ask-glass {
-  background-color: color-mix(in srgb, var(--page) 88%, transparent);
-  background-image: linear-gradient(to bottom, var(--glass-edge), transparent 3px);
-  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.6);
-  backdrop-filter: blur(var(--frost-blur)) saturate(1.6);
+  --color-ink-3: var(--ink-2);
+  background-color: var(--glass-fill);
+  background-image:
+    linear-gradient(to bottom, var(--glass-edge) 1px, transparent 3px),
+    linear-gradient(to top, var(--glass-depth, transparent), transparent 32px);
+  -webkit-backdrop-filter: blur(var(--glass-blur, var(--glass-blur-thin))) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur, var(--glass-blur-thin))) saturate(var(--glass-saturate));
   @media (prefers-reduced-transparency: reduce) {
     background-color: var(--page);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+  @media (prefers-contrast: more) {
+    background-color: var(--page);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    outline: 1px solid var(--ink-2);
+    outline-offset: -1px;
+  }
+}
+@utility ask-glass-thick {
+  --glass-blur: var(--glass-blur-thick);
+  --glass-depth: var(--glass-depth-thick);
 }
 
 /* The inspector's own resize, and the other half of the same problem. The
@@ -352,6 +372,14 @@ body[data-resizing-inspector] {
 }
 @utility animate-rise {
   animation: hanger-rise var(--dur-press) var(--spring);
+}
+/* The Ask card's arrival: a glass surface materialises, so its blur radius and
+   its scale grow together from the foot of the bar (never from nothing: 0.96)
+   instead of fading. The rise above moves content and cannot do this. Killed
+   by the reduced-motion rule at the foot of this file. */
+@utility animate-materialize {
+  transform-origin: bottom center;
+  animation: hanger-materialize var(--dur-press) var(--spring);
 }
 
 /* The Welcome card's first show. The card drops like any sheet and blooms one
@@ -449,6 +477,21 @@ body[data-resizing-inspector] {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes hanger-materialize {
+  from {
+    transform: scale(0.96);
+    opacity: 0.6;
+    -webkit-backdrop-filter: blur(0) saturate(1);
+    backdrop-filter: blur(0) saturate(1);
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    -webkit-backdrop-filter: blur(var(--glass-blur-thick)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur-thick)) saturate(var(--glass-saturate));
   }
 }
 

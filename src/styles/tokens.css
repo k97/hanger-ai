@@ -65,10 +65,22 @@
    * A radius, not a colour: it reads the same in both themes. */
   --frost-blur: 16px;
 
-  /* The Ask bar's glass edge (`ask-glass`, index.css): the brighter top line
-   * of a lit pane, drawn as a background layer under the --line border.
-   * Light's is nearly white, so it shows over darker content only. */
-  --glass-edge: rgba(255, 255, 255, 0.9);
+  /* The Ask bar's material (`ask-glass`, `ask-glass-thick`, index.css), after Apple's
+   * Materials guidance: a translucent fill over a real backdrop blur and saturate.
+   * The fill is the lowest alpha at which --ink-2 holds 4.5:1 over a white, mid-grey
+   * and black backdrop (AskBarView.material.test.tsx computes it): the opposite-extreme
+   * backdrops, not the list actually behind the bar, set the floor, so lowering it is
+   * a ruling about those backdrops. The edge is the bright 1px top line of a lit pane,
+   * drawn as a background layer inside the --line border; light's is white, so it shows
+   * over darker content only. The blur is a radius and the saturate a factor: both read
+   * the same in either theme, and the thick surfaces (the open card, full screen) take
+   * the larger blur and a deeper bottom shade than the idle pill. */
+  --glass-fill: rgba(255, 255, 255, 0.76);
+  --glass-edge: rgba(255, 255, 255, 1);
+  --glass-depth-thick: rgba(0, 0, 0, 0.06);
+  --glass-blur-thin: 20px;
+  --glass-blur-thick: 32px;
+  --glass-saturate: 1.8;
 
   /* The segmented track's selected capsule (Karthik, 2026-08-22): no
    * border, a tight contact elevation — a second, smaller one beside the
@@ -243,7 +255,9 @@
   --capsule: var(--tint);
   --capsule-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 
-  --glass-edge: rgba(255, 255, 255, 0.22);
+  --glass-fill: rgba(12, 12, 12, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.3);
+  --glass-depth-thick: rgba(0, 0, 0, 0.35);
 
   /* Legacy role aliases (dark) */
   --surface: var(--page);
