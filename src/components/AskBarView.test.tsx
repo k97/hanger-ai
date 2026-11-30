@@ -513,13 +513,13 @@ describe("AskBarView, errors and outcomes", () => {
 
 describe("AskBarView, placement and names", () => {
   // happy-dom lays nothing out, so this reads the class contract that puts the bar where Granola's sits: a
-  // click-through wrapper pinned 16px up (bottom-4) and centred, a surface at min(100% - 16px, 43rem), and one z
+  // click-through wrapper pinned 40px up (bottom-10, over the pane's 30px foot line) and centred, a surface at min(100% - 16px, 43rem), and one z
   // below the palette and the dialogs (z-[100]), the menus (z-50) and the approval band's interactions. Whether
   // that looks right is for the screenshot.
-  it("pins a pointer-transparent wrapper 16px from the bottom, under the overlays", () => {
+  it("pins a pointer-transparent wrapper 40px from the bottom, under the overlays", () => {
     draw({ open: false });
     const wrap = screen.getByTestId("ask-bar");
-    for (const c of ["absolute", "inset-x-0", "bottom-4", "z-20", "flex", "justify-center", "pointer-events-none"]) expect(wrap.className.split(" ")).toContain(c);
+    for (const c of ["absolute", "inset-x-0", "bottom-10", "z-20", "flex", "justify-center", "pointer-events-none"]) expect(wrap.className.split(" ")).toContain(c);
     const surface = screen.getByTestId("ask-surface");
     for (const c of ["pointer-events-auto", "w-[min(100%-1rem,43rem)]", "shadow-overlay"]) expect(surface.className.split(" ")).toContain(c);
   });

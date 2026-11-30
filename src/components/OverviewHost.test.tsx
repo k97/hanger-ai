@@ -55,7 +55,7 @@ describe("OverviewHost", () => {
     render(<Harness docked />);
     const cls = screen.getByTestId("overview-dock").className.split(/\s+/);
     expect(cls).toContain("overflow-y-auto");
-    expect(cls).toContain("max-h-[calc(100%-5.25rem)]");
+    expect(cls).toContain("max-h-[calc(100%-6.75rem)]");
   });
 
   it("docked, draws the card in the pane and no dialog; the button reads Hide overview  ⌘E and asks to hide it", () => {
