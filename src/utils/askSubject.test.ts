@@ -50,8 +50,10 @@ describe("askSubject", () => {
 
   it("names the kind for a rule and a subagent", () => {
     const rule = askSubject({ ...base, selectedAsset: { name: "r", category: "Rules", path: "/r.md" }, annotated: (k) => k === "/r.md" });
+    expect(rule.subject).toEqual({ kind: "asset", asset_id: "/r.md" });
     expect(rule.context.selection).toMatchObject({ asset: "rule", annotated: true });
     const sub = askSubject({ ...base, selectedAsset: { name: "s", category: "Subagents", path: "/s.md" }, annotated: (k) => k === "/s.md" });
+    expect(sub.subject).toEqual({ kind: "asset", asset_id: "/s.md" });
     expect(sub.context.selection).toMatchObject({ asset: "subagent", annotated: true });
   });
 
