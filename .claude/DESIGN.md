@@ -2897,7 +2897,8 @@ focus survives opening. There is no attach button: the bar takes text only.
 *Full screen.* **Expand** (in the thread header, beside **New chat**) is not a taller card: open and
 expanded, `AskBarView` draws `absolute inset-x-0 bottom-0 top-9 z-20` over the whole content
 column, under the 36px cap, and paints nothing of its own (the shell's sheet is the ground and
-carries the corners). `App.tsx` takes the inspector's column with it: `AskBar` reports
+carries the corners; the layer takes the sheet's `rounded-plane` with `overflow-hidden` and a transparent 1px
+border, so the glass header is clipped by the curve and the sheet's outline shows around it). `App.tsx` takes the inspector's column with it: `AskBar` reports
 `onFullChange`, the shell sets `askFull`, the `<aside>` is `hidden` (not unmounted, so the
 selection and its state are as they were), the panes' wrapper is `invisible`, and `<main>` trails
 the sheet's corner. The icon rail and the window chrome stay. The same thread, the same field element
