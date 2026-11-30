@@ -337,9 +337,15 @@ describe("Design system — the Ask bar's specimens", () => {
   it("gives each state a box of its own that is the positioning context for the bar", () => {
     render(<DesignSystemPane section="components" />);
     // Class contract: happy-dom has no layout, so this is all it can say about `absolute`.
-    const box = screen.getByTestId("ask-state-idle");
-    expect(box.className).toMatch(/\brelative\b/);
-    expect(box.contains(screen.getAllByTestId("ask-bar")[0])).toBe(true);
+    const boxes = screen.getAllByTestId(/^ask-state-/);
+    expect(boxes.length).toBeGreaterThan(1);
+    for (const box of boxes) {
+      const id = box.getAttribute("data-testid");
+      expect(box.className, id!).toMatch(/\brelative\b/);
+      // A fixed height: the bar is absolute at the foot and a box with none would collapse around it.
+      expect(box.className, id!).toMatch(/(^|\s)h-/);
+      expect(box.querySelector('[data-testid="ask-bar"]'), id!).not.toBeNull();
+    }
   });
 
   it("draws an asset, an engine and a proposal reference, and replaces the retired AgentPanel specimen", () => {
