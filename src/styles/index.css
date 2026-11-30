@@ -478,6 +478,30 @@ body[data-resizing-inspector] {
   }
 }
 
+/* The Ask bar's "Working" line: the text itself carries a moving highlight, so the wait reads as work under way and
+   not as a frozen label. The text colour is clipped out of a gradient of two ink tokens; only background-position
+   moves, which needs no layout. The gradient rests on the plain ink-3 at both ends, so the reduced-motion rule at the
+   foot of this file, which stops the animation, leaves the line in its ordinary colour. The caller puts it on an
+   inline element that holds only the words. */
+@utility animate-shimmer {
+  color: transparent;
+  background-image: linear-gradient(110deg, var(--color-ink-3) 40%, var(--color-ink-1) 50%, var(--color-ink-3) 60%);
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: hanger-shimmer 1800ms linear infinite;
+}
+
+@keyframes hanger-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 @keyframes hanger-drop {
   from {
     transform: translateY(-16px);

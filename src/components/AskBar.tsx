@@ -291,6 +291,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       onModels={loadModels}
       models={models}
       onRetry={() => lastTurn && send(lastTurn.question, true)}
+      onCopied={() => captureAsk("ask_answer_copied", {})}
       onCheckAgain={() => void refreshSetup()}
     />
   );

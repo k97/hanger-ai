@@ -41,6 +41,19 @@ export const SETTINGS_UNREADABLE_LINE = "Hanger couldn't read its settings.";
 export const UNAVAILABLE_LINE = "Not available now";
 
 export const AGENT_RUNNING = "Working";
+/** The steps group's header once a run is over: the run's measured time, from its started event to its finished
+ *  event, to the nearest second. */
+export function workedLine(ms: number): string {
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m === 0) return `Worked for ${s}s`;
+  return s === 0 ? `Worked for ${m}m` : `Worked for ${m}m ${s}s`;
+}
+/** The same header for a turn read back from disk, which keeps its tool steps but not its time. */
+export const stepsLine = (n: number) => `${n} ${n === 1 ? "step" : "steps"}`;
+export const ASK_COPY_ANSWER = "Copy answer";
+export const ASK_COPIED = "Copied";
 /** The "turns only" form is new: the draft's bare "Answered." dropped a count the stream did give. The
  *  token figure is what the provider reported (naming round, A4: Hanger knows no prices, so no dollars). */
 export const answeredLine = (turns: number | null, tokens: number | null) => {

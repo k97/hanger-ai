@@ -575,7 +575,7 @@ const finished = (
   toolCalls: string[] = [],
   filedProposalIds: string[] = [],
 ): RunState => ({ phase: "finished", outcome, turns, tokens, toolCalls, filedProposalIds, answer });
-const turn = (run: RunState): Turn => ({ key: "ask-sample-turn", question: AGENT_QUESTION, provider: "anthropic", run });
+const turn = (run: RunState, workedMs?: number): Turn => ({ key: "ask-sample-turn", question: AGENT_QUESTION, provider: "anthropic", run, workedMs });
 
 /** One answer that uses every kind of block the bar draws: text, an asset, an engine, and an asset the
  *  backend no longer knows. */
@@ -619,15 +619,23 @@ export const SAMPLE_ASK_STATES: AskState[] = [
   { id: "two-providers", label: "Two providers: the picker beside Send", box: "h-72", open: true, setup: AGENT_TWO_KEYS, turns: [] },
   { id: "no-key", label: "No key", box: "h-64", open: true, setup: { providers: AGENT_NO_KEYS, selected: null, busy: false }, turns: [] },
   {
+    id: "working",
+    label: "Just sent: the Working line alone, before the first step",
+    box: "h-72",
+    open: true,
+    setup: AGENT_ONE_KEY,
+    turns: [turn({ phase: "running", runId: "r", toolCalls: [], filedProposalIds: [], answer: null })],
+  },
+  {
     id: "streaming",
-    label: "Streaming: tool lines, Stop in place of Send",
+    label: "Working: the steps group open with its tool lines, Stop in place of Send",
     box: "h-[34rem]",
     open: true,
     setup: AGENT_ONE_KEY,
     turns: [turn({ phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null })],
     threads: SAMPLE_ASK_THREADS,
   },
-  { id: "expanded", label: "Expanded, with an answer, tool lines and references", box: "h-[40rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: SAMPLE_ASK_THREADS },
+  { id: "expanded", label: "Expanded, with an answer, its closed steps group, references and actions", box: "h-[40rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED, 12_400)], threads: SAMPLE_ASK_THREADS },
   {
     id: "proposal",
     label: "A change waits for approval",

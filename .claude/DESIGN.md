@@ -355,6 +355,11 @@ toast from the foot (`index.css:234-239`, keyframes `:272-281`, `:300-309`);
 `animate-materialize` for the Ask card, a glass surface that arrives by
 growing its scale from 0.96 while its fill arrives, over a backdrop blurred at full strength
 from the first frame (`index.css`, `AskBarView`);
+`animate-shimmer`, which is not an entrance but a status: the Ask bar's "Working" line, whose
+text is clipped out of a gradient of `--color-ink-3` and `--color-ink-1` that only moves its
+`background-position` (no layout), resting on plain ink-3 at both ends so the reduced-motion rule
+at the foot of `index.css`, which stops it, leaves the ordinary colour (`AskSteps`;
+`shimmer-utility.test.ts` pins the contract, and that it moves and reads in both themes is a screenshot claim);
 `animate-tip` for tooltips, which scales from `0.97` rather than `0` because
 "nothing in the world appears from nothing" (`:285-297`); and `animate-fade-in`
 (`:259-269`), the one with no geometry, for a scrim — which has no edge to
@@ -2971,6 +2976,25 @@ it, because the window's drag region is outside the surface. Collapsing the card
 card. Settings and the Design system hide it as before. Which of this is geometry (the column's width and
 centring, the pill's place, the composer at the foot, the corners) is a screenshot claim.
 
+*The steps group and the answer's actions* (P1 of `docs/plans/2026-12-01-ask-streaming-and-ai-elements.md`).
+Under each question, `AskSteps` (`AskSteps.tsx`, on the Base UI `Collapsible`) holds what the run did before it
+answered. While the run is live its header is the shimmering "Working" line (`AGENT_RUNNING`), in the caption role,
+open, with a `Tool` line for each tool step so far; before the first step it is the line alone, with no chevron
+and nothing to open. When the answer begins it closes itself, and a run that is over reads "Worked for 12s" or
+"Worked for 1m 5s" (`workedLine`, the time from the `started` event to the `finished` event, measured in
+`useAgentRun` as `Turn.workedMs`), or, for a chat opened from disk, which keeps its steps and not its time,
+"2 steps" (`stepsLine`, from the stored list's own length). A click on the header wins over the automatic state from
+then on; the chevron turns from down to right as it closes. A finished turn with no tool step draws no group. The
+header cannot say which step is running: the stream reports a call when it starts, not when it ends. The status line
+still announces "Working" once, as a `sr-only` line, so a screen reader hears it without a second visible line.
+Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two mini buttons: **Copy answer**, which
+puts the answer's text blocks on the clipboard, joined by a blank line, with no reference name, and reads "Copied"
+for two seconds once the clipboard took the write (`ask_answer_copied`, no properties), and **Try again**, which
+asks the same question again (`ask_sent` with source `retry`, the path a failed turn's Try again takes). The Design
+system page draws both on their own (`ask-steps-specimen`, `ask-actions-specimen`) and inside the bar's states.
+Model text reaches none of this as markup: both files are in `no-markup-sinks-in-ask.test.ts`. Not yet built: a live
+elapsed time on the Working line, a state per tool step, and text that streams (P2b onward).
+
 *Keys.* ⌘J opens and focuses the field when closed, collapses and blurs it when it holds focus,
 and focuses it when open but unfocused. ⌘N is a new chat, and while a run is live it only opens
 the bar and focuses the field. On a Mac only Command counts, because Ctrl+J and Ctrl+N move the
@@ -3020,7 +3044,7 @@ removed or changed (Apache-2.0 section 4); the licence text is in
 `agentCopy.ts`'s and `proposalCopy`'s, and they style with tokens only (`cn` from
 `src/lib/utils`, the mini button strings from `miniButton.ts`, the mark from `icons.tsx`).
 Where each is used, with the symbols to find them by: `Conversation`, `ConversationContent`,
-`Message`, `MessageContent` and `Tool`/`ToolHeader` in `AskBarView`; `Confirmation` and its four
+`Message` and `MessageContent` in `AskBarView`, `Tool`/`ToolHeader` in `AskSteps`; `Confirmation` and its four
 parts in `ProposalBand`, so the Ask bar and Global's shared approval band draw the same card.
 `PromptInput`, with its textarea, footer and submit, is the Ask bar's composer (`AskBarView`;
 `groupClassName` restyles its group); `ConversationEmptyState` is drawn by no screen now, and the Design
