@@ -11,10 +11,9 @@ use crate::mcp_server::tools::public_key;
 pub const TEXT_CAP: usize = 16_000;
 const MAX_BLOCKS: usize = 50;
 
-/// The `submit_answer` tool's input schema. The answer's text is the reply's own, so the schema offers
-/// references only; an old-shape call that still carries text blocks is read by `validate_in` as before.
-/// Validation below does not trust the model to have honoured the schema.
-pub const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"blocks":{"type":"array","maxItems":50,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["asset","engine","proposal"]},"asset_id":{"type":"string","maxLength":512},"engine_id":{"type":"string","maxLength":512},"proposal_id":{"type":"string","maxLength":512}},"required":["kind"]}}},"required":["blocks"]}"#;
+/// What `claude --json-schema` is told to produce. Validation below does not
+/// trust the model to have honoured it.
+pub const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"blocks":{"type":"array","maxItems":50,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["text","asset","engine","proposal"]},"text":{"type":"string","maxLength":16000},"asset_id":{"type":"string","maxLength":512},"engine_id":{"type":"string","maxLength":512},"proposal_id":{"type":"string","maxLength":512}},"required":["kind"]}}},"required":["blocks"]}"#;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

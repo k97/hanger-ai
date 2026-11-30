@@ -433,7 +433,7 @@ async fn a_tool_call_then_an_answer(p: Provider) {
     assert_eq!(mock.count(), 2);
     assert_result_in(p, &mock.body(1));
     let first = mock.body(0).to_string();
-    assert!(first.contains("list_engines") && first.contains("submit_answer") && first.contains("In that same reply, call submit_answer to attach"));
+    assert!(first.contains("list_engines") && first.contains("submit_answer") && first.contains("End by calling submit_answer"));
     assert!(first.contains(QUESTION));
     assert_eq!(mock.seen.lock().unwrap()[0].target, target_of(p));
     mock.assert_key_only_in_the_header(p);
@@ -742,22 +742,6 @@ async fn narration_before_a_nudge_is_not_the_answers_text(p: Provider) {
     assert_eq!(mock.count(), 2);
 }
 
-/// T2a.7: what the model is asked. The ending, the tool's description and the nudge all say the answer is the
-/// reply's own text and the call attaches references; none still says to write the answer as blocks.
-async fn the_model_is_asked_for_text_then_references(p: Provider) {
-    let mock = Mock::start(p, vec![text(p, "Codex is set up.", 10), submit(p, 10)]).await;
-    let fx = fixture();
-    let cancel = CancelToken::new();
-    let mut child = fx.start(&fx.exe, &cancel).await;
-    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
-    assert_eq!(ran.result.outcome, Outcome::Answered);
-    let (first, second) = (mock.body(0).to_string(), mock.body(1).to_string());
-    assert!(first.contains("In that same reply, call submit_answer to attach") && first.contains("Text without that call isn't an answer"), "{first}");
-    assert!(first.contains("in the same reply as your answer's text"), "the tool description: {first}");
-    assert!(!first.contains("Use text blocks for sentences") && !first.contains("End by calling submit_answer"), "{first}");
-    assert!(second.contains("Call submit_answer in the same reply as your answer's text"), "{second}");
-}
-
 async fn the_turn_cap(p: Provider) {
     let mock = Mock::start(p, vec![calls(p, &[("call_list", "list_engines", json!({}))], 10)]).await;
     let fx = fixture();
@@ -878,7 +862,6 @@ every_provider!(
     a_nudge_can_still_get_an_answer,
     the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer,
     narration_before_a_nudge_is_not_the_answers_text,
-    the_model_is_asked_for_text_then_references,
     the_turn_cap,
     the_token_cap,
     no_listener_is_unreachable,

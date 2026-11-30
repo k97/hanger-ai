@@ -21,7 +21,8 @@
 //     how many earlier turns the request carried ("Earlier turns seen: N"), so a
 //     follow-up in a thread is visibly remembered. N is the user messages in the
 //     request minus the new question; a tool result is not a turn.
-//   - "contract" in the newest user message: the same tool call, then the final reply is prose
+//   - "contract" in the newest user message (an opt-in mode: today's prompt asks for text blocks inside
+//     `submit_answer`, so no real model is known to answer this way, see docs/TODO.md T49): the same tool call, then the final reply is prose
 //     (the sentence above) plus a references-only `submit_answer` (one engine, codex), the contract
 //     of docs/plans/2026-12-01-ask-streaming-and-ai-elements.md section 4
 //   - "nudge": the reply after the tool result is prose and no call, so Hanger nudges, and the one
@@ -177,7 +178,7 @@ function keyOf(provider, headers) {
 function personTurns(provider, body) {
   const p = providers[provider];
   const history = Array.isArray(p.history(body)) ? p.history(body) : [];
-  return history.filter(p.isTurn).filter((m) => !JSON.stringify(m).includes("That text wasn't an answer"));
+  return history.filter(p.isTurn).filter((m) => !JSON.stringify(m).includes("Plain text isn't an answer"));
 }
 
 /** The newest user message, lower-cased: what the keywords below look at. */

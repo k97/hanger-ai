@@ -6,7 +6,8 @@
 //! Ends, in the order they are checked each turn: a refusal (`failed: refused`);
 //! a call to a tool Hanger did not offer (`failed: unexpected_tool`, and nothing
 //! in that reply is called); `submit_answer` (`Answered`; the raw arguments and that reply's
-//! own text go back, for `answer::with_leading_text` and `answer::validate_in`); the token cap; the turn cap. A reply with
+//! own text go back, for `answer::with_leading_text` and `answer::validate_in`; today's prompt asks for text
+//! blocks inside the call, so the reply's text is normally empty and unused); the token cap; the turn cap. A reply with
 //! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
@@ -39,10 +40,10 @@ pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
 
 pub const SUBMIT_ANSWER: &str = "submit_answer";
 /// Model-facing: the `submit_answer` tool's description.
-pub const SUBMIT_ANSWER_DESCRIPTION: &str = "Attach what your answer names, in the same reply as your answer's text. Blocks are references to an asset, an engine or a proposal, by the id a tool gave you, never by name. The array may be empty. Don't put sentences in it: the text of your reply is the answer.";
+pub const SUBMIT_ANSWER_DESCRIPTION: &str = "Send your final answer to the person. Write it as blocks. Use text blocks for sentences. Point to an asset, an engine or a proposal by the id a tool gave you, never by name.";
 /// Appended to `AGENT_SYSTEM_PROMPT`.
-const ENDING: &str = "Write your answer as plain sentences in your reply. In that same reply, call submit_answer to attach the assets, engines and proposals it names, by id, with an empty blocks array if it names none. Text without that call isn't an answer.";
-const NUDGE: &str = "That text wasn't an answer. Call submit_answer in the same reply as your answer's text. Send an empty blocks array if the answer names no asset, engine or proposal.";
+const ENDING: &str = "End by calling submit_answer with your answer. Plain text isn't an answer.";
+const NUDGE: &str = "Call submit_answer with your answer. Plain text isn't an answer.";
 const BAD_ARGUMENTS: &str = "Those arguments weren't a JSON object. Call the tool again with one.";
 
 /// Tool calls run from one reply; the rest are answered with an error and not run.

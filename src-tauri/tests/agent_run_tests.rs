@@ -1302,17 +1302,9 @@ fn an_answer_saved_before_the_flag_existed_still_reads_and_a_true_flag_is_writte
     assert_eq!(serde_json::to_value(&cut).unwrap()["shortened"], json!(true));
 }
 
-/// T2a.7. The model's answer is its reply's own text, so the schema it is offered holds references only.
-/// What it replaces asserted that the schema carried the text cap; the cap is still enforced, by
-/// `validate_in` and not by the schema (`text_over_the_cap_is_cut_even_in_the_old_shape` below).
 #[test]
-fn the_schema_offers_references_only() {
-    let schema: Value = serde_json::from_str(ANSWER_SCHEMA).unwrap();
-    let item = &schema["properties"]["blocks"]["items"];
-    assert_eq!(item["properties"]["kind"]["enum"], json!(["asset", "engine", "proposal"]));
-    assert!(item["properties"].get("text").is_none(), "{item}");
-    assert!(!ANSWER_SCHEMA.contains(&format!(r#""maxLength":{TEXT_CAP}"#)));
-    assert_eq!(schema["required"], json!(["blocks"]));
+fn the_schema_tells_the_model_the_text_cap() {
+    assert!(ANSWER_SCHEMA.contains(&format!(r#""maxLength":{TEXT_CAP}"#)));
 }
 
 #[test]
