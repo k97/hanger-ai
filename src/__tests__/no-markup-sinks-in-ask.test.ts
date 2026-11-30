@@ -13,6 +13,8 @@ const SRC_ROOT = path.resolve(__dirname, "..");
 const FILES = [
   "components/AskBar.tsx",
   "components/AskBarView.tsx",
+  "components/AskSteps.tsx",
+  "components/AskActions.tsx",
   "components/AgentReference.tsx",
   "components/ui/message.tsx",
   "components/ui/conversation.tsx",

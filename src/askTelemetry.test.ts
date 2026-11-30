@@ -45,6 +45,7 @@ const EXPECTED_KEYS: Record<string, string[]> = {
   ask_new_chat: [],
   ask_expanded: ["full_screen"],
   ask_history_opened: [],
+  ask_answer_copied: [],
   ai_key_saved: ["provider"],
   ai_key_removed: ["provider"],
   ai_provider_picked: ["provider"],
@@ -96,6 +97,12 @@ describe("captureAsk", () => {
     expect(capture).toHaveBeenCalledWith("ask_finished", {});
     (captureAsk as (e: string, p: unknown) => void)("ask_opened", { surface: "SENTINEL", screen: "/Users/someone/repo" });
     expect(capture).toHaveBeenLastCalledWith("ask_opened", {});
+  });
+
+  it("sends the copy event with no properties, so the answer's text cannot ride along", async () => {
+    const { captureAsk } = await load();
+    (captureAsk as (e: string, p: unknown) => void)("ask_answer_copied", { text: "SENTINEL-ANSWER", length: 15, thread_id: "t" });
+    expect(capture).toHaveBeenCalledWith("ask_answer_copied", {});
   });
 
   it("leaves out a property that is absent or undefined instead of sending it empty", async () => {

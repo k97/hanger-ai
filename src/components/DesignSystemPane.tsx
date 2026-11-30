@@ -59,6 +59,8 @@ import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
 import { AskBarView } from "./AskBarView";
+import { AskActions } from "./AskActions";
+import { AskSteps } from "./AskSteps";
 import type { AgentSetup } from "../types/agent";
 import type { AiProvider } from "../utils/aiKeysClient";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
@@ -1880,6 +1882,22 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
               {SAMPLE_ASK_STATES.map((s) => (
                 <AskBarSpecimen key={s.id} s={s} />
               ))}
+            </div>
+          </Specimen>
+
+          <Specimen name="AskSteps" file="AskSteps.tsx" note="what a run did before it answered, as one group under the question: while it works, the shimmering Working line, open, with a line for each tool step so far (or the line alone before the first); once the run is over, Worked for its measured time, closed; and for a chat opened from disk, the steps it kept (it has no time). The header is the only control: a click opens or closes the list. Sample tool names; nothing runs">
+            <div data-testid="ask-steps-specimen" className="flex max-w-[384px] flex-col gap-3">
+              <AskSteps calls={["find_assets", "reach"]} live answered={false} />
+              <AskSteps calls={[]} live answered={false} />
+              <AskSteps calls={["find_assets", "reach"]} live={false} answered workedMs={12_400} />
+              <AskSteps calls={["find_assets", "reach"]} live={false} answered workedMs={65_000} />
+              <AskSteps calls={["find_assets", "reach"]} live={false} answered />
+            </div>
+          </Specimen>
+
+          <Specimen name="AskActions" file="AskActions.tsx" note="the row under the last answer: Copy answer, which puts the answer's text blocks on the clipboard and reads Copied for two seconds once the clipboard took it, and Try again, which asks the same question again. References are not text and are not copied. Sample answer; Try again does nothing here">
+            <div data-testid="ask-actions-specimen" className="max-w-[384px]">
+              <AskActions answer={{ blocks: [{ kind: "text", text: "Sample answer text." }], shortened: false }} onRetry={() => {}} />
             </div>
           </Specimen>
 

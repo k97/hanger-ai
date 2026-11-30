@@ -49,11 +49,15 @@ export interface Turn {
   question: string;
   provider: AiProvider | null;
   run: RunState;
+  /** When the `started` event arrived (ms since the epoch), and how long the run then took, set when `finished`
+   *  arrives. Both are absent for a turn read back from disk and for a run that ended before it started. */
+  startedAt?: number;
+  workedMs?: number;
 }
 
 type ThreadAction =
   | { type: "ask"; turn: Turn }
-  | { type: "event"; key: string; action: Action }
+  | { type: "event"; key: string; action: Action; at: number }
   | { type: "drop"; key: string }
   | { type: "replace"; turns: Turn[] };
 
@@ -62,7 +66,13 @@ function reduceThread(turns: Turn[], action: ThreadAction): Turn[] {
     case "ask":
       return [...turns, action.turn];
     case "event":
-      return turns.map((t) => (t.key === action.key ? { ...t, run: reduceRun(t.run, action.action) } : t));
+      return turns.map((t) => {
+        if (t.key !== action.key) return t;
+        const run = reduceRun(t.run, action.action);
+        if (action.action.kind === "started" && run !== t.run) return { ...t, run, startedAt: action.at };
+        if (action.action.kind === "finished" && run !== t.run && t.startedAt !== undefined) return { ...t, run, workedMs: action.at - t.startedAt };
+        return { ...t, run };
+      });
     case "drop":
       return turns.filter((t) => t.key !== action.key);
     case "replace":
@@ -209,7 +219,7 @@ export function useAgentRun() {
             shortened,
           });
         }
-        dispatch({ type: "event", key, action: event });
+        dispatch({ type: "event", key, action: event, at: Date.now() });
       });
     } catch (err) {
       if (mine !== liveGen.current) return;

@@ -153,6 +153,39 @@ describe("ask_sent", () => {
     expect(events("ask_sent")[1]).toMatchObject({ earlier_turns: 1 });
   });
 
+  it("says retry for the Try again under an answer, and sends the same question on the same thread", async () => {
+    await mount();
+    act(() => field().focus());
+    await flush();
+    await submit("first");
+    emit({ kind: "answered", answer: { blocks: [{ kind: "text", text: "Two." }], shortened: false } });
+    finish();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: ASK_TRY_AGAIN }));
+    await flush();
+    expect(events("ask_sent").map((p) => (p as { source: string }).source)).toEqual(["typed", "retry"]);
+    const sent = invoke.mock.calls.filter(([c]) => c === "start_agent_run").map(([, a]) => a as { question: string; threadId: string });
+    expect(sent.map((a) => a.question)).toEqual(["first", "first"]);
+    expect(sent[1].threadId).toBe(sent[0].threadId);
+  });
+
+  it("counts a copied answer with no properties: neither the answer's text nor its length goes out", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    act(() => field().focus());
+    await flush();
+    await submit(SENTINEL_Q);
+    emit({ kind: "answered", answer: { blocks: [{ kind: "text", text: "SENTINEL-ANSWER" }], shortened: false } });
+    finish();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Copy answer" }));
+    await flush();
+    expect(writeText).toHaveBeenCalledWith("SENTINEL-ANSWER");
+    expect(events("ask_answer_copied")).toEqual([{}]);
+    expect(JSON.stringify(ph.capture.mock.calls)).not.toContain("SENTINEL-ANSWER");
+  });
+
   it("sends nothing while a run is live, since the second ask never starts", async () => {
     await mount();
     act(() => field().focus());
