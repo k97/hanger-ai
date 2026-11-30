@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import SwitchNotice from "./SwitchNotice";
@@ -81,6 +82,28 @@ describe("SwitchNotice", () => {
       expect.arrayContaining(["pointer-events-auto", "bg-fill", "text-on-fill", "rounded-pill", "animate-rise"])
     );
   });
+  // D11: the toast sat at the window's foot, across the idle Ask pill. A class contract, not geometry (happy-dom lays
+  // nothing out); whether the toast clears the pill is a screenshot's question.
+  describe("on a screen with the Ask bar", () => {
+    const bottom = () => screen.getByRole("status").className.split(/\s+/).filter((c) => c.startsWith("bottom-"));
+
+    it("stays 22px up where there is no bar", () => {
+      show(DONE);
+      expect(bottom()).toEqual(["bottom-[22px]"]);
+    });
+
+    it("lifts by the bar's clearance, plus the 8px border under the column the bar is measured from", () => {
+      render(<SwitchNotice notice={DONE} onUndo={vi.fn()} onDismiss={vi.fn()} aboveAsk />);
+      expect(bottom()).toEqual(["bottom-[calc(var(--ask-clearance)+0.5rem)]"]);
+    });
+
+    it("is switched on by App exactly where the bar is drawn", () => {
+      const app = readFileSync("src/App.tsx", "utf8");
+      expect(app).toContain("hidden={askHidden}");
+      expect(app).toContain("aboveAsk={!askHidden}");
+    });
+  });
+
   // T27: an Undo's "is back on" line stayed on screen under the next proposal
   // pill. A pill arriving replaces the notice; a notice arriving while a pill
   // is already up stays, because it is the newer thing and sits under it.

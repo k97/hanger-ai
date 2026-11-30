@@ -76,12 +76,15 @@ export default function SwitchNotice({
   onDismiss,
   waiting,
   waitingCount = 0,
+  aboveAsk = false,
 }: {
   notice: SwitchNoticeState | null;
   onUndo: () => void;
   onDismiss: () => void;
   waiting?: ReactNode;
   waitingCount?: number;
+  /** The Ask bar is drawn on this screen: rise above its resting pill instead of sitting across it. */
+  aboveAsk?: boolean;
 }) {
   const seenCount = useRef(waitingCount);
   const shown = useRef({ notice, onDismiss });
@@ -93,7 +96,8 @@ export default function SwitchNotice({
   return (
     <div
       role="status"
-      className="fixed inset-x-0 bottom-[22px] z-[110] flex flex-col items-center gap-2 px-4 pointer-events-none"
+      // `--ask-clearance` is measured from <main>'s padding edge, which sits 8px (its transparent bottom border) above the window.
+      className={`fixed inset-x-0 ${aboveAsk ? "bottom-[calc(var(--ask-clearance)+0.5rem)]" : "bottom-[22px]"} z-[110] flex flex-col items-center gap-2 px-4 pointer-events-none`}
     >
       {waiting}
       {notice && (

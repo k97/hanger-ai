@@ -2721,7 +2721,9 @@ hover and disabled while its request runs, shown only when the notice is
 wording of App's editor-notice dismiss). `miniBtnClass` is not used: it is a
 white button and would sit inside the black pill. The notice does not time
 out, because it carries Undo; a new switch replaces it. The default export is
-a `fixed` band at the foot (`bottom-[22px]`, `z-[110]` as App's editor notice)
+a `fixed` band at the foot (`bottom-[22px]`, `z-[110]` as App's editor notice; with `aboveAsk`, passed
+by App wherever the Ask bar is drawn, `bottom-[calc(var(--ask-clearance)+0.5rem)]` so it rises above the idle pill — the
+0.5rem is the transparent bottom border under `<main>`, which `--ask-clearance` is measured from)
 carrying `role="status"` and `pointer-events-none`, always in the document and
 empty when there is nothing to say, so a screen reader hears each new line;
 only the pills take clicks (`pointer-events-auto`). The band is a centred

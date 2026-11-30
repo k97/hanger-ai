@@ -2285,6 +2285,9 @@ export default function App() {
   const sheetClass = (leads: boolean, trails: boolean, seam = false, ground = "bg-page") =>
     `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
 
+  // Where the Ask bar is not drawn: it hides itself there, and the switch notice stays at the foot instead of clearing it.
+  const askHidden = selectedSidebarItem === "settings" || selectedSidebarItem === "design" || inspectorExpanded;
+
   return (
     // Provides the origin of the current selection — a row click vs. a
     // search-palette pick — down to ListRow, which lands the two
@@ -2853,11 +2856,7 @@ export default function App() {
               hides <main> and the bar with it, so the keys are left alone there too. The thread survives all of it. */}
           <AskBar
             {...agentHost}
-            hidden={
-              selectedSidebarItem === "settings" ||
-              selectedSidebarItem === "design" ||
-              inspectorExpanded
-            }
+            hidden={askHidden}
             navKey={selectedSidebarItem}
             focusRequest={askFocus}
             context={ask.context}
@@ -3151,6 +3150,7 @@ export default function App() {
         }}
         onDismiss={ghSkills.notice ? ghSkills.dismiss : mcpSwitch.dismiss}
         waitingCount={waitingCount}
+        aboveAsk={!askHidden}
         waiting={
           <>
             {/* The band lists what the pill counts; stacked over it the pill sat across the pane's own text. */}
