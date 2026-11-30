@@ -60,6 +60,8 @@ enum Step {
     Redirect(String),
     /// Answer 200 with this body and no `Content-Length`: it ends when the connection does.
     Unsized(Value),
+    /// Answer with this status and body, and a `Retry-After` of this value.
+    After(u16, Value, &'static str),
 }
 
 struct Seen {
@@ -151,6 +153,10 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
         (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
         (Step::Hold, true) => std::future::pending().await,
         (Step::Json(status, v), true) => (*status, v.to_string()),
+        (Step::After(status, v, after), true) => {
+            location = format!("Retry-After: {after}\r\n");
+            (*status, v.to_string())
+        }
         (Step::Redirect(to), true) => {
             location = format!("Location: {to}\r\n");
             (302, String::new())
@@ -368,8 +374,9 @@ async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel:
     Ran { result, events, elapsed: began.elapsed() }
 }
 
+/// The real caps with the retry wait cut to 10 ms, so a retry does not slow a test.
 fn caps() -> Caps {
-    Caps::default()
+    Caps { retry_wait: Duration::from_millis(10), ..Caps::default() }
 }
 
 fn failed(code: &str) -> Outcome {
@@ -508,6 +515,73 @@ async fn a_cancel_mid_request(p: Provider) {
     assert_eq!(ran.result.outcome, Outcome::Cancelled);
     assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
     assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
+}
+
+fn busy(status: u16) -> Step {
+    Step::Json(status, json!({"error": {"status": "UNAVAILABLE", "message": "busy"}}))
+}
+
+async fn run_script(p: Provider, script: Vec<Step>, caps: &Caps) -> (Mock, Ran) {
+    let mock = Mock::start(p, script).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, caps, &cancel).await;
+    (mock, ran)
+}
+
+async fn a_429_500_or_503_then_a_200_succeeds(p: Provider) {
+    for status in [429, 500, 503] {
+        let (mock, ran) = run_script(p, vec![busy(status), submit(p, 50)], &caps()).await;
+        assert_eq!(ran.result.outcome, Outcome::Answered, "{status}");
+        assert_eq!((mock.count(), ran.result.turns), (2, 1), "{status}: one retry, and it is not a turn");
+        mock.assert_key_only_in_the_header(p);
+    }
+}
+
+async fn a_second_failure_is_the_end_and_keeps_its_detail(p: Provider) {
+    for status in [429, 500, 503] {
+        let (mock, ran) = run_script(p, vec![busy(status)], &caps()).await;
+        let code = if status == 429 { "rate_limited" } else { "provider_error" };
+        assert_eq!(ran.result.outcome, failed_with(code, status, Some("UNAVAILABLE"), Some("busy")), "{status}");
+        assert_eq!(mock.count(), 2, "{status}: never a second retry");
+    }
+}
+
+async fn other_failures_are_not_retried(p: Provider) {
+    for status in [400, 401, 403, 404, 502, 504] {
+        let (mock, _) = run_script(p, vec![busy(status), submit(p, 50)], &caps()).await;
+        assert_eq!(mock.count(), 1, "{status} was retried");
+    }
+}
+
+async fn a_cancel_during_the_wait_ends_the_run(p: Provider) {
+    let mock = Mock::start(p, vec![busy(503), submit(p, 50)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let stop = async {
+        mock.until(1).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        cancel.cancel();
+    };
+    let slow = Caps { retry_wait: Duration::from_secs(30), ..caps() };
+    let (ran, ()) = tokio::join!(go(p, &mock, &mut child, &slow, &cancel), stop);
+    assert_eq!(ran.result.outcome, Outcome::Cancelled);
+    assert_eq!(mock.count(), 1, "the retry was sent after the cancel");
+    assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
+}
+
+async fn a_retry_after_is_honoured_up_to_its_cap(p: Provider) {
+    let body = json!({"error": {"message": "busy"}});
+    let waits = Caps { retry_wait: Duration::ZERO, ..caps() };
+    let (mock, ran) = run_script(p, vec![Step::After(503, body.clone(), "1"), submit(p, 50)], &waits).await;
+    assert_eq!((ran.result.outcome, mock.count()), (Outcome::Answered, 2));
+    assert!(ran.elapsed >= Duration::from_secs(1), "Retry-After: 1 waited {:?}", ran.elapsed);
+    let capped = Caps { retry_after_max: Duration::from_millis(100), ..waits };
+    let (_, ran) = run_script(p, vec![Step::After(503, body, "3600"), submit(p, 50)], &capped).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert!(ran.elapsed < Duration::from_secs(5), "Retry-After: 3600 waited {:?}", ran.elapsed);
 }
 
 async fn an_unknown_tool_calls_nothing(p: Provider) {
@@ -679,6 +753,11 @@ every_provider!(
     a_refusal,
     http_401,
     http_429,
+    a_429_500_or_503_then_a_200_succeeds,
+    a_second_failure_is_the_end_and_keeps_its_detail,
+    other_failures_are_not_retried,
+    a_cancel_during_the_wait_ends_the_run,
+    a_retry_after_is_honoured_up_to_its_cap,
     a_rejection_keeps_the_providers_words_without_the_key,
     a_request_that_outlives_its_timeout,
     a_run_that_outlives_the_wall_clock,

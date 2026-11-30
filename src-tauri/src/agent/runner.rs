@@ -15,10 +15,15 @@
 //! provider's reply fails the turn, the outcome also carries `ProviderDetail`: the HTTP
 //! status and the provider's own error status and message, cleaned by
 //! `wire::provider_detail` (the key and key-shaped strings removed, 200 characters).
+//! A provider call that gets 429, 500 or 503 is made once more, after `Caps::retry_wait` plus
+//! jitter, or after the reply's `Retry-After` (whole seconds, at most `Caps::retry_after_max`).
+//! Each call retries at most once, no other status is retried, and a cancel or the wall clock
+//! ends the wait. A retry is not a turn: `Progress::turns` counts the replies asked for.
 //! Nothing here prints or logs.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use reqwest::header::RETRY_AFTER;
 use serde_json::Value;
 
 use super::answer::ANSWER_SCHEMA;
@@ -57,11 +62,15 @@ pub struct Caps {
     pub request: Duration,
     /// The whole run, tool calls included.
     pub wall: Duration,
+    /// The wait before the one retry of a 429, 500 or 503, before jitter (up to a quarter of it).
+    pub retry_wait: Duration,
+    /// The longest a `Retry-After` is honoured.
+    pub retry_after_max: Duration,
 }
 
 impl Default for Caps {
     fn default() -> Self {
-        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT }
+        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10) }
     }
 }
 
@@ -145,21 +154,28 @@ async fn turns(
             return (Outcome::TurnsReached, None);
         }
         progress.turns += 1;
-        let request = match wire.request(base_url, key, model, system, &history, &tools) {
-            Ok(r) => r,
-            Err(f) => return (failed(f.code()), None),
-        };
-        let sent = client.request(request.method, &request.url).headers(request.headers).body(request.body).send().await;
-        let (status, body) = match sent {
-            Ok(res) => {
-                let status = res.status().as_u16();
-                match read_body(res).await {
-                    Ok(body) => (status, body),
-                    Err(BodyError::TooLong) => return (failed("provider_error"), None),
-                    Err(BodyError::Read(e)) => return (transport(&e), None),
-                }
+        let mut retried = false;
+        let (status, body) = loop {
+            let request = match wire.request(base_url, key, model, system, &history, &tools) {
+                Ok(r) => r,
+                Err(f) => return (failed(f.code()), None),
+            };
+            let res = match client.request(request.method, &request.url).headers(request.headers).body(request.body).send().await {
+                Ok(res) => res,
+                Err(e) => return (transport(&e), None),
+            };
+            let status = res.status().as_u16();
+            let retry_after = res.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_string);
+            let body = match read_body(res).await {
+                Ok(body) => body,
+                Err(BodyError::TooLong) => return (failed("provider_error"), None),
+                Err(BodyError::Read(e)) => return (transport(&e), None),
+            };
+            if retried || !RETRIED.contains(&status) {
+                break (status, body);
             }
-            Err(e) => return (transport(&e), None),
+            retried = true;
+            tokio::time::sleep(wait_before_retry(caps, retry_after.as_deref())).await;
         };
         let reply = match wire.parse(status, &body) {
             Ok(r) => r,
@@ -214,6 +230,19 @@ async fn run_tool(mcp: &mut McpChild, call: &ToolCall, sink: &mut impl FnMut(Age
     sink(AgentEvent::ToolCalled { tool: call.name.clone() });
     let reply = mcp.call(&call.name, call.args.clone()).await?;
     Ok(result(reply.text, reply.is_error))
+}
+
+/// Statuses that mean "try again shortly": rate limited, server error, overloaded.
+const RETRIED: [u16; 3] = [429, 500, 503];
+
+/// The reply's `Retry-After` in whole seconds (the date form is not read), cut to `retry_after_max`;
+/// without one, `retry_wait` and up to a quarter of it again.
+fn wait_before_retry(caps: &Caps, retry_after: Option<&str>) -> Duration {
+    if let Some(secs) = retry_after.and_then(|v| v.trim().parse::<u64>().ok()) {
+        return Duration::from_secs(secs).min(caps.retry_after_max);
+    }
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    caps.retry_wait + (caps.retry_wait / 4).mul_f64(f64::from(nanos % 1000) / 1000.0)
 }
 
 /// A request that never got a full answer: out of time, or the provider could not be reached.
