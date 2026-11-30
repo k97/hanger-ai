@@ -259,7 +259,7 @@ function AskBarSpecimen({ s }: { s: AskState }) {
   return (
     <div className="flex max-w-[46rem] flex-col gap-2">
       <span className="font-flex text-micro text-ink-3">{s.label}</span>
-      <div data-testid={`ask-state-${s.id}`} className={`relative w-full overflow-hidden rounded-control border border-line bg-sidebar ${s.box}`}>
+      <div data-testid={`ask-state-${s.id}`} className={`relative w-full overflow-hidden rounded-control border border-line ${s.open && s.expanded ? "bg-page" : "bg-sidebar"} ${s.box}`}>
         <AskBarView
           {...SAMPLE_AGENT_HOST}
           open={s.open}
@@ -1848,7 +1848,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the provider picker for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was; the expanded card with tool lines, an answer and its references; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
+          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the provider picker for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was; full screen (Expand) with tool lines, an answer and its references, the one centred column; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
             <div className="flex flex-col gap-6">
               {SAMPLE_ASK_STATES.map((s) => (
                 <AskBarSpecimen key={s.id} s={s} />

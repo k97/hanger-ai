@@ -620,7 +620,7 @@ export const SAMPLE_ASK_STATES: AskState[] = [
     turns: [turn({ phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null })],
     threads: SAMPLE_ASK_THREADS,
   },
-  { id: "expanded", label: "Expanded, with an answer, tool lines and references", box: "h-[60rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: SAMPLE_ASK_THREADS },
+  { id: "expanded", label: "Expanded, with an answer, tool lines and references", box: "h-[40rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: SAMPLE_ASK_THREADS },
   {
     id: "proposal",
     label: "A change waits for approval",

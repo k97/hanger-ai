@@ -147,7 +147,7 @@ describe("AskBarView, full screen", () => {
   it("fills the content column instead of floating 40px up", () => {
     full();
     const wrap = screen.getByTestId("ask-bar").className.split(" ");
-    for (const c of ["absolute", "inset-0", "z-20", "pointer-events-auto"]) expect(wrap).toContain(c);
+    for (const c of ["absolute", "inset-x-0", "top-9", "bottom-0", "z-20", "pointer-events-auto"]) expect(wrap).toContain(c);
     expect(wrap).not.toContain("bottom-10");
     const surface = screen.getByTestId("ask-surface").className;
     expect(surface).not.toContain("shadow-overlay");

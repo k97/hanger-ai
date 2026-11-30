@@ -2802,7 +2802,7 @@ does not fit is clipped), and **All suggestions**, a menu of every question for 
 asset's name only ever interpolated as text). With no key the card shows no chips. Once a
 thread exists it shows a `h-10` header (the history menu with its chevron, "About {name}",
 **New chat** with `⌘N`, **Expand** or **Collapse**), whose bottom border appears once the list has
-scrolled, then the `Conversation`, `h-80` or, expanded, `h-[calc(100vh-19rem)] max-h-[44rem]`.
+scrolled, then the `Conversation`, `h-80`.
 The list holds, per turn: the question as a `Message from="user"`; one `Tool` line per tool the
 run called (`toolTitle`, Hanger's titles, never the raw id); the answer as a `Message
 from="assistant"` (`data-testid="ask-answer"`) whose text blocks are `whitespace-pre-wrap` text
@@ -2832,14 +2832,35 @@ can be replaced by a run. At rest the same form, group borderless and unpadded, 
 line: the field and `⌘J`, no toolbar. The textarea keeps one place in the tree across both, so
 focus survives opening. There is no attach button: the bar takes text only.
 
+*Full screen.* **Expand** (in the thread header, beside **New chat**) is not a taller card: open and
+expanded, `AskBarView` draws `absolute inset-x-0 bottom-0 top-9 z-20` over the whole content
+column, under the 36px cap, and paints nothing of its own (the shell's sheet is the ground and
+carries the corners). `App.tsx` takes the inspector's column with it: `AskBar` reports
+`onFullChange`, the shell sets `askFull`, the `<aside>` is `hidden` (not unmounted, so the
+selection and its state are as they were), the panes' wrapper is `invisible`, and `<main>` trails
+the sheet's corner. The icon rail and the window chrome stay. The same thread, the same field element
+and the same two-row composer are used: nothing is forked. The top row is History (clock and
+chevron) at the left, **New chat** and **Collapse** at the right, with no subject line. One
+centred column, `max-w-[44rem]` (`COLUMN_CLASS`, `mx-auto w-full`; at 1024px it is the width less
+its gutters), holds the list's content, the status region, the action buttons, the approval band
+and the composer (`pb-4`); the list is the scroll node and fills the rest, so its scrollbar sits
+at the window edge and the scroll-to-bottom pill centres on the column's foot. The question is the
+muted right-aligned bubble and the answer plain text, as in the card. No suggestion chips, even
+for an empty thread: they belong to the focused card. **Collapse** and Esc step back to the card
+with the thread intact (a second Esc collapses the card), and a press outside does not dismiss
+it, because the window's drag region is outside the surface. Collapsing the card by any route
+(⌘J from the field, a change of screen, a second Esc) also clears the size, so the next open is the
+card. Settings and the Design system hide it as before. Which of this is geometry (the column's width and
+centring, the pill's place, the composer at the foot, the corners) is a screenshot claim.
+
 *Keys.* ⌘J opens and focuses the field when closed, collapses and blurs it when it holds focus,
 and focuses it when open but unfocused. ⌘N is a new chat, and while a run is live it only opens
 the bar and focuses the field. On a Mac only Command counts, because Ctrl+J and Ctrl+N move the
-caret in a field; elsewhere Control does (`isMac`, `utils/platform.ts`). Esc collapses the card
+caret in a field; elsewhere Control does (`isMac`, `utils/platform.ts`). Esc steps full screen back to the card, then collapses the card,
 and is taken in the capture phase, `preventDefault`ed, so the inspector's own Esc, which skips a
 handled event, does not also fire; an open menu (`[role="menu"]`) or the palette (`[cmdk-root]`)
-keeps its Esc. A press outside the surface collapses it, except inside a menu's portal or the
-approval band. A change of screen collapses it and never stops a run. The palette's "Ask about
+keeps its Esc. A press outside the surface collapses the card, except inside a menu's portal or the
+approval band, and never while full screen. A change of screen collapses it and never stops a run. The palette's "Ask about
 {name}" selects the asset by the existing route and then ticks `focusRequest`, which opens the bar
 on its field; "Ask about my machine" closes the palette and ticks it with no navigation. The shell
 builds the question's subject with `askSubject` (an annotated asset, else the engine picked on
@@ -3467,8 +3488,8 @@ the way `"depl"*` finds "deploy" but a transposed "deploly" would not.
 
 **What the Ask bar does not do.** It takes text only: no attachment, no voice input. A chat in the
 history menu can be opened but not renamed, pinned or deleted (`ThreadSummary` carries a title the
-backend derives and nothing to edit it with). The card has two heights, `h-80` and the Expand
-toggle's taller one, and no resize handle. The field has no typed-slash menu and no mention
+backend derives and nothing to edit it with). The card has one height, `h-80`, and no
+resize handle; Expand goes full screen instead. The field has no typed-slash menu and no mention
 picker: a subject comes from the selection, never from something typed. The thread history lists
 the newest chats only, and nothing searches it. A refused or failed question can be tried again and
 a cancelled one can be sent again, but there is no editing of a question already sent. These are

@@ -27,6 +27,8 @@ export interface AskBarProps extends Omit<AskHost, "subjectName"> {
   subject: Subject;
   /** What the question is about, for the card's header line. */
   subjectName: string;
+  /** Told whenever the bar is full screen (open and expanded), so the shell can give it the inspector's column too. */
+  onFullChange?: (full: boolean) => void;
 }
 
 // A press inside any of these is not a press outside the bar: a menu's portal, and the approval band wherever it is drawn.
@@ -34,7 +36,7 @@ const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-tes
 // An open menu or the search palette answers Esc itself; the bar must not take it first.
 const OWNS_ESC = '[role="menu"], [cmdk-root]';
 
-export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, ...host }: AskBarProps) {
+export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, onFullChange, ...host }: AskBarProps) {
   const run = useAgentRun();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -47,6 +49,8 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   // What the window-level handlers read: they are bound once per `hidden`, so they cannot close over state.
   const openRef = useRef(open);
   openRef.current = open;
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
   const newThreadRef = useRef(run.newThread);
@@ -56,6 +60,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   const focusField = () => fieldRef.current?.focus();
   const collapse = () => {
     setOpen(false);
+    setExpanded(false);
     if (document.activeElement === fieldRef.current) fieldRef.current?.blur();
   };
 
@@ -81,13 +86,16 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
         focusField();
       } else if (e.key === "Escape" && openRef.current && !e.defaultPrevented && !document.querySelector(OWNS_ESC)) {
         // Taken in the capture phase so the inspector's Esc (App.tsx), which skips a handled event, never also fires.
+        // Full screen steps back to the card first; a second Esc collapses it.
         e.preventDefault();
-        collapse();
+        if (expandedRef.current) setExpanded(false);
+        else collapse();
       }
     };
     const onPointerDown = (e: PointerEvent) => {
       const t = e.target;
-      if (!openRef.current || !(t instanceof Element) || surfaceRef.current?.contains(t) || t.closest(KEEP_OPEN)) return;
+      // Full screen covers the column and the window's drag region is outside it: a press there is not a dismissal.
+      if (!openRef.current || expandedRef.current || !(t instanceof Element) || surfaceRef.current?.contains(t) || t.closest(KEEP_OPEN)) return;
       collapse();
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -120,6 +128,16 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
     askedSetup.current = true;
     void refreshSetup();
   }, [open, hidden, refreshSetup]);
+
+  const full = open && expanded && !hidden;
+  useEffect(() => {
+    onFullChange?.(full);
+  }, [full, onFullChange]);
+  useEffect(() => () => onFullChange?.(false), [onFullChange]);
+  // A click on Expand or Collapse leaves focus on that button; put the caret back in the field.
+  useEffect(() => {
+    if (open) focusField();
+  }, [expanded]);
 
   const seenFocus = useRef(focusRequest);
   useEffect(() => {
