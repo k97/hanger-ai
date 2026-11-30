@@ -80,6 +80,10 @@ impl Wire for Anthropic {
         history.extend(reply.turn.iter().cloned());
     }
 
+    fn push_assistant_text(&self, history: &mut Vec<Value>, text: &str) {
+        history.push(json!({"role": "assistant", "content": text}));
+    }
+
     fn push_results(&self, history: &mut Vec<Value>, results: &[ToolResult]) {
         let blocks: Vec<Value> = results
             .iter()

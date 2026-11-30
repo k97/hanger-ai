@@ -96,6 +96,11 @@ impl Wire for OpenAi {
         history.extend(reply.turn.iter().cloned());
     }
 
+    // A plain string, as the conversation-state guide writes a prior turn (EasyInputMessage takes one).
+    fn push_assistant_text(&self, history: &mut Vec<Value>, text: &str) {
+        history.push(json!({"role": "assistant", "content": text}));
+    }
+
     fn push_results(&self, history: &mut Vec<Value>, results: &[ToolResult]) {
         history.extend(results.iter().map(|r| json!({"type": "function_call_output", "call_id": r.id, "output": cap_result(&r.text)})));
     }

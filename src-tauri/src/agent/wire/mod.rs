@@ -209,6 +209,8 @@ pub trait Wire: Send + Sync {
     /// The question, or a nudge.
     fn push_user(&self, history: &mut Vec<Value>, text: &str);
     fn push_assistant(&self, history: &mut Vec<Value>, reply: &Reply);
+    /// An earlier run's answer, as the plain text the person was shown: no thinking, no calls.
+    fn push_assistant_text(&self, history: &mut Vec<Value>, text: &str);
     fn push_results(&self, history: &mut Vec<Value>, results: &[ToolResult]);
     fn models_request(&self, base_url: &str, key: &SecretKey) -> Result<Request, WireFailure>;
     fn parse_models(&self, status: u16, body: &[u8]) -> Result<Vec<ModelInfo>, WireFailure>;
