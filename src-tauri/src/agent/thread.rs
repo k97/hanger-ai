@@ -67,9 +67,13 @@ pub fn title_of(question: &str) -> String {
     one_line.chars().take(TITLE_CHARS).collect::<String>().trim_end().to_string()
 }
 
-/// `Err("bad_thread")` unless `id` is a uuid: it names no path, so nothing else may pass.
+/// `Err("bad_thread")` unless `id` is a uuid in its one canonical spelling (lowercase, hyphenated):
+/// it names no path, and a braced, urn, simple or uppercase form would store a second id for one thread.
 pub fn check(id: &str) -> Result<(), String> {
-    uuid::Uuid::parse_str(id).map(drop).map_err(|_| "bad_thread".to_string())
+    match uuid::Uuid::parse_str(id) {
+        Ok(parsed) if parsed.hyphenated().to_string() == id => Ok(()),
+        _ => Err("bad_thread".to_string()),
+    }
 }
 
 pub fn write_turn(dir: &Path, turn: &TurnFile) -> std::io::Result<()> {
