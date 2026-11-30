@@ -1271,7 +1271,7 @@ when a remove succeeds (a disabled Save and an unmounted Remove would otherwise 
 `saveFailedLine`) sits in the row's `below` slot, `role="status"`, in `text-state-danger` when
 it failed, and the next action replaces it. A provider with a key of any source gets a second row,
 `Model`, holding a native `<select>` (the `LinkPanel` rule picker is the precedent) fed by
-`list_ai_models` and written by `set_ai_model`; a failed write puts the old pick back. A `null`
+`list_ai_models` (asked again after every save and every remove, since a shell key may be all that is left) and written by `set_ai_model`; a failed write puts the old pick back. A `null`
 pick draws an empty hidden option so the first model is not shown as chosen. `get_ai_key_status`
 failing, or answering with a shape `parseKeyStatus` refuses, draws one line under the lead and
 leaves every key field usable. `AiKeysSection` is the registry entry (the live api); the Design

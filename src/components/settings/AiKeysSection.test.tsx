@@ -307,6 +307,21 @@ describe("AiKeysSection remove", () => {
     expect(document.activeElement).toBe(field(g, "anthropic"));
   });
 
+  it("asks for the models again after a remove, because a shell key may still be there and the list was fetched with the Keychain one", async () => {
+    handlers.clear_ai_key = (a) => {
+      states[a.provider as (typeof PROVIDERS)[number]] = "shell";
+      return null;
+    };
+    render(<AiKeysSection />);
+    const g = await group("anthropic");
+    await g.findByRole("combobox", { name: "Model" });
+    expect(calls("list_ai_models").filter((c: any) => c.provider === "anthropic")).toHaveLength(1);
+    fireEvent.click(g.getByRole("button", { name: "Remove" }));
+    await g.findByText("Found in your shell profile. A key saved here takes priority.");
+    await waitFor(() => expect(calls("list_ai_models").filter((c: any) => c.provider === "anthropic")).toHaveLength(2));
+    expect(await g.findByRole("combobox", { name: "Model" })).toBeTruthy();
+  });
+
   it("says Hanger couldn't remove the key when the Keychain refuses", async () => {
     handlers.clear_ai_key = () => Promise.reject("keychain_unavailable");
     render(<AiKeysSection />);

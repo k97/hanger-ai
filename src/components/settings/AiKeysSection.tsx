@@ -64,7 +64,7 @@ function ProviderGroup({
   const [result, setResult] = useState<Result | null>(null);
   const [models, setModels] = useState<Models>("loading");
   const [modelResult, setModelResult] = useState<string | null>(null);
-  // Bumped by a saved key: a key that replaces another leaves `state` as it was.
+  // Bumped by a saved or removed key: neither need change `state` (a key that replaces another; a shell key behind a removed Keychain one), yet the list was fetched with the old key.
   const [reload, setReload] = useState(0);
   const hasKey = state === "keychain" || state === "shell";
 
@@ -108,6 +108,7 @@ function ProviderGroup({
     try {
       await api.clearKey(provider);
       setResult({ text: REMOVED_LINE, failed: false });
+      setReload((n) => n + 1);
       onChanged();
       // The Remove button unmounts when the state flips; keep focus in the row.
       keyRef.current?.focus();
