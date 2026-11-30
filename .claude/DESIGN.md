@@ -2983,6 +2983,25 @@ step darker than the cap over the content, with a hard edge at the rail and
 the corner sitting on the darker patch, worst in dark. One token, one paint
 per column, no gradient (Karthik's rulings, 2026-08-28: flat, not option B).
 
+**The inspector on the shell's ground (2026-11-30, a try).** Karthik: "lets
+try the right inspector panel to be similar to the leftsidebar panel
+background". The inspector's root already carries `bg-sidebar`, the token the
+rail column and the source list sit on; its sheet is now `bg-transparent`
+instead of `bg-page`, so that one ground shows through (a `bg-sidebar` sheet
+would stack a second translucent tint on the column's, which is the seam
+above). The sheet stays as the outline — `--line` border, rounded top-right
+and bottom-right — the way the source list's card is. The white sheet is then
+`<main>` alone, so its sheet takes the trailing edge and corners beside the
+inspector too (`mainTrails`), and the gutter stays with the column that ends
+the window (`endsWindow`). The switch is `INSPECTOR_ON_SHELL` at the top of
+`App.tsx`: `false` restores the page-ground inspector and `<main>` squared at
+its right. The inspector's children were left as they are: its cards are
+`bg-plane` and keep their ink pairs (the text sits on the card, not on the
+ground); only text set directly on the ground now reads on `--sidebar`
+rather than `--page`, and hover steps (`bg-plane-2`) now step off a grey
+rather than a white ground. Those are screenshot claims, owed in light and
+dark; `sheet_corners.test.tsx` pins the tokens.
+
 **The toggle is instant (2026-08-29).** The rail column carried
 `transition-[width] duration-nav` and eased its collapse over 240ms; the
 sheet's corner changed owner at t=0, so it popped off the rail, travelled
@@ -2996,15 +3015,20 @@ ease during a drag went with it; `src/__tests__/sidebar_resize_motion.test.tsx`
 pins that no width transition exists to fight.
 
 Exactly one column after the icon rail draws the sheet's left edge and its
-16px top-left corner (`border-l rounded-tl-plane`), the treatment
-`SourceListShell` has always given the source list (`SourceListShell.tsx:107`):
-the source list when it is open; otherwise `<main>` (`mainLeads`,
-`App.tsx:1452` — collapsed, or the link map, which has no source list); and
-when `<main>` is `hidden` behind an expanded inspector, the inspector
-(`asideLeads`, `:1596`). `src/__tests__/window_chrome_sheet.test.tsx` pins
-the class contract for all four states and that no column tints twice; that
-the corner meets the rail is a screenshot claim, `happy-dom` lays nothing
-out.
+16px top-left corner (`border-l rounded-tl-plane`): `<main>` (`mainLeads`,
+`App.tsx`), whether the source list is open or collapsed, and the inspector
+when `<main>` is `hidden` behind an expanded inspector (`asideLeads`). The
+sheet is the white `--page` surface and the source list is a card on the
+shell's material with no ground of its own (`SourceListShell`: `border-t
+border-l rounded-tl-plane`, no fill), so with it open the first white column
+is `<main>`. Until 2026-11-30 the corner was handed to the source list when
+open: its outline curved on the grey while the white began square at
+`<main>`'s edge — Karthik circled it on a Global frame. The source list's own
+outline is unchanged. `src/__tests__/window_chrome_sheet.test.tsx` and
+`sheet_corners.test.tsx` pin the class contract (exactly one leading column,
+exactly one trailing, no pane or host layer painting a ground over them) and
+that no column tints twice; that the corner meets the source list is a
+screenshot claim, `happy-dom` lays nothing out.
 
 **The divider is the band's material (2026-08-29).** What separates `<main>`
 from the inspector beside it is not a rule but a one-pixel gap: the
@@ -3031,15 +3055,32 @@ window draws the sheet's right edge and its 16px top-right corner
 inspector whenever it renders, beside `<main>` or expanded over it, and
 otherwise `<main>` (`mainTrails`, `App.tsx:1457`; the inspector's call site
 passes `true`, `:1933`) — never the source list, which a content column
-always follows. Karthik's ruling: "rather than re-engineer it, follow the
-same aspect of how we did it before" — so no gutter and no new mechanism;
-where the left curve meets the rail, the right one meets the window's own
-edge. That edge lands on the window's last pixel column, where `index.html`'s
-`#win-border` already paints the 1px window line, so along the straight run
-the two coincide and only the curve is the sheet's own. The guard's
+always follows. Karthik's ruling of 2026-08-29: "rather than re-engineer it,
+follow the same aspect of how we did it before" — no new mechanism. It
+stood flush against the window's last pixel column, where `index.html`'s
+`#win-border` paints the 1px window line, until 2026-11-30.
+
+**The gutter (2026-11-30).** Karthik, on a Global frame: "a slight padding
+from the edges to show the bg in there". The sheet now floats 8px in from the
+window's right and bottom edges (the top stays under the 36px band; the left
+stays against the rail or source list), the shell's `--sidebar` showing around
+it, and all four corners take the 16px plane radius: `sheetClass` adds
+`border-b` always, `rounded-bl-plane` with the leading flag and
+`rounded-br-plane` with the trailing one. The inset is a transparent 8px
+border on the column that ends the window (right) and on every sheet column
+(bottom) — `gutterClass` in `App.tsx`, the one place — because an absolutely
+positioned child sits inside its parent's padding box: the sheet, the Ask
+layer (so the 40px offset and the full-screen chat follow the sheet) and the
+inspector's resize handle inset with it, and the column's own ground paints
+under the border. 8px is spacing step 2; it is spelled `border-*-8` because a
+border is what moves the containing block. The cap is the column's first child
+and keeps the window's edge: it bleeds back over the gutter with `-mr-2`
+(`capBleed`). `sheet_corners.test.tsx` pins the classes; the gutter and the
+curves are screenshot claims (`happy-dom` lays nothing out), owed in dark and
+light. The guard's
 right-corner cases: `<main>` trails on all six screens with the inspector
-closed; the inspector's sheet takes the corner, and `<main>`'s gives it up,
-when the inspector renders; expanded over a collapsed source list its sheet
+closed; the inspector's sheet takes the corner, and `<main>`'s takes it too
+(the inspector paints the shell's ground), when the inspector renders; expanded over a collapsed source list its sheet
 carries both. What the curve looks like against the window edge is a
 screenshot claim.
 

@@ -7,9 +7,9 @@
  *  content columns paint their `--page` ground as a sheet that begins
  *  *below* the band, not behind it. The sheet rounds its top-left corner and
  *  draws its left edge only on whichever column comes first after the icon
- *  rail: the source list when it is open (SourceListShell already does
- *  this), otherwise <main>, and when <main> is `hidden` behind an expanded
- *  inspector, the inspector.
+ *  rail: <main>, open source list or not (the list is a card on the shell
+ *  with no ground of its own), and when <main> is `hidden` behind an
+ *  expanded inspector, the inspector.
  *
  *  Since 2026-08-29 the same treatment is mirrored at the window's right
  *  edge: whichever column ends the window — the inspector whenever it
@@ -124,11 +124,11 @@ describe("The content sheet", () => {
     expect(classes(main())).toContain("isolate");
   });
 
-  it("<main>'s sheet squares its corner beside an open source list and rounds it when it leads", async () => {
+  it("<main>'s sheet carries the corner and the left edge beside an open source list and when it leads", async () => {
     render(<App />);
     const toggle = await screen.findByRole("button", { name: /toggle sidebar/i });
-    expect(classes(sheetOf(main()))).not.toContain("rounded-tl-plane");
-    expect(classes(sheetOf(main()))).not.toContain("border-l");
+    expect(classes(sheetOf(main()))).toContain("rounded-tl-plane");
+    expect(classes(sheetOf(main()))).toContain("border-l");
 
     fireEvent.click(toggle);
     expect(classes(sheetOf(main()))).toContain("rounded-tl-plane");
@@ -203,14 +203,16 @@ describe("The content sheet", () => {
     });
   }
 
-  it("the inspector ends the window when it renders: its sheet takes the right corner and <main>'s sheet gives it up", async () => {
+  it("the inspector ends the window when it renders: its sheet takes the right corner, and <main>'s closes the white sheet with the same corner", async () => {
     mockPreferences.selected_sidebar_item = "review";
     render(<App />);
     await screen.findByRole("button", { name: /toggle sidebar/i });
     expect(classes(sheetOf(aside()))).toContain("rounded-tr-plane");
     expect(classes(sheetOf(aside()))).toContain("border-r");
-    expect(classes(sheetOf(main()))).not.toContain("rounded-tr-plane");
-    expect(classes(sheetOf(main()))).not.toContain("border-r");
+    // The inspector paints the shell's ground (INSPECTOR_ON_SHELL), so the
+    // white sheet ends at <main>'s right edge and closes it with the corner.
+    expect(classes(sheetOf(main()))).toContain("rounded-tr-plane");
+    expect(classes(sheetOf(main()))).toContain("border-r");
     // Beside an open source list the inspector's left corner stays square,
     // so its sheet carries the right corner alone.
     expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");
@@ -232,16 +234,16 @@ describe("The content sheet", () => {
     }
   });
 
-  it("the expanded inspector beside an open source list keeps a square corner", async () => {
+  it("the expanded inspector beside an open source list leads with the corner", async () => {
     mockPreferences.selected_sidebar_item = "review";
     render(<App />);
     await screen.findByRole("button", { name: /toggle sidebar/i });
     fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
     expect(classes(main())).toContain("hidden");
-    expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");
-    expect(classes(sheetOf(aside()))).not.toContain("border-l");
+    expect(classes(sheetOf(aside()))).toContain("rounded-tl-plane");
+    expect(classes(sheetOf(aside()))).toContain("border-l");
     expect(classes(aside())).not.toContain("border-l");
-    // ...and no divider either: the column's left edge is the source list's.
+    // ...starting at the column's own edge, with no divider.
     expect(classes(sheetOf(aside()))).toContain("left-0");
   });
 });
