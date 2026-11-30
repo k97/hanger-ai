@@ -26,26 +26,69 @@
  *   title is a div, not a heading, so a log does not add to the page outline.
  * - "use client", and the `@repo/shadcn-ui` imports: `cn` is Hanger's own
  *   (src/lib/utils). Spacing and text are Hanger's tokens and type roles.
+ *
+ * Changed again for the Ask bar (2026-11-30), as an opt-in (`follow={false}`)
+ * so the Agent panel keeps the behaviour above until Task 6 removes it:
+ * - It does not follow the foot. `anchorKey` names the question to pin: when
+ *   it changes, the element carrying `data-anchor-key` with that value is
+ *   scrolled to the top of the list (a small gap above it), and nothing moves
+ *   the list after that, so a long answer grows below the question and the
+ *   reader scrolls. The old follow left a long answer at scrollTop 0 with its
+ *   tail unseen in the frame run.
+ * - A spacer at the foot (`data-conversation-spacer`) is sized on every
+ *   render to leave exactly the room the pin needs under a short answer, and
+ *   shrinks to nothing once the answer is long enough.
+ * - A scroll-to-bottom pill (ConversationScrollButton, upstream's idea in
+ *   Hanger's tokens and icons) shows while more than 20px sit below the
+ *   view. It is sticky inside the scroll node, so there is one element and
+ *   `role="log"` stays on the node that scrolls. It jumps; nothing animates.
  */
 import type { ComponentProps, ReactNode } from "react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
+import { ArrowDownIcon } from "../icons";
 import { captionClass, sectionHeadClass } from "../typeRoles";
 
 // How far from the foot still counts as being at the foot, in px.
 const AT_FOOT = 8;
+// How much of the list below the view makes the scroll-to-bottom pill worth showing, in px.
+const PILL_BELOW = 20;
+// The gap kept above a pinned question, in px.
+const ANCHOR_GAP = 8;
 
-export type ConversationProps = Omit<ComponentProps<"div">, "ref">;
+export type ConversationProps = Omit<ComponentProps<"div">, "ref"> & {
+  /** Stay at the foot while the reader is within a few pixels of it (the Agent panel). `false`: pin `anchorKey`
+   *  and draw the spacer and the scroll-to-bottom pill (the Ask bar). */
+  follow?: boolean;
+  /** With `follow={false}`: the `data-anchor-key` of the message to put at the top when this changes. */
+  anchorKey?: string;
+};
 
-export const Conversation = ({ className, onScroll, ...props }: ConversationProps) => {
+export const Conversation = ({ className, onScroll, follow = true, anchorKey, children, ...props }: ConversationProps) => {
   const node = useRef<HTMLDivElement>(null);
+  const spacer = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const anchored = useRef<string | undefined>(undefined);
+  const [below, setBelow] = useState(false);
 
   // No dependency list on purpose: a streamed line changes the children, not
   // anything this component could name.
   useLayoutEffect(() => {
     const el = node.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (follow) {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const target = anchorKey === undefined ? null : el.querySelector(`[data-anchor-key="${CSS.escape(anchorKey)}"]`);
+    if (target && spacer.current) {
+      const at = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - ANCHOR_GAP;
+      spacer.current.style.height = "0px";
+      spacer.current.style.height = `${Math.max(0, el.clientHeight - (el.scrollHeight - at))}px`;
+      if (anchored.current !== anchorKey) el.scrollTop = at;
+    }
+    anchored.current = anchorKey;
+    setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > PILL_BELOW);
   });
 
   return (
@@ -56,12 +99,37 @@ export const Conversation = ({ className, onScroll, ...props }: ConversationProp
       onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= AT_FOOT;
+        if (!follow) setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > PILL_BELOW);
         onScroll?.(e);
       }}
       {...props}
-    />
+    >
+      {children}
+      {!follow && (
+        <>
+          <div ref={spacer} data-conversation-spacer aria-hidden="true" className="shrink-0" />
+          {below && (
+            <div className="sticky bottom-4 h-0 shrink-0">
+              <ConversationScrollButton onClick={() => node.current && (node.current.scrollTop = node.current.scrollHeight)} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 };
+
+/** The pill that takes the reader to the foot. Drawn by Conversation while content sits below the view. */
+const ConversationScrollButton = ({ onClick }: { onClick: () => void }) => (
+  <button
+    type="button"
+    aria-label="Scroll to bottom"
+    onClick={onClick}
+    className="absolute bottom-0 left-1/2 flex h-8 w-12 -translate-x-1/2 cursor-pointer items-center justify-center rounded-pill border border-line bg-page text-ink-2 shadow-overlay transition-colors duration-hover hover:text-ink-1 animate-rise"
+  >
+    <ArrowDownIcon size={14} aria-hidden="true" />
+  </button>
+);
 
 export type ConversationContentProps = ComponentProps<"div">;
 
