@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseAgentEvent, parseAgentSetup, parseReadiness, startErrorCode } from "./agent";
+import { parseAgentEvent, parseAgentSetup, startErrorCode } from "./agent";
 
 describe("parseAgentEvent", () => {
   it("reads each documented kind", () => {
@@ -35,43 +35,6 @@ describe("parseAgentEvent", () => {
   });
 });
 
-describe("parseReadiness", () => {
-  const ready = { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
-  it("keeps the documented shape", () => {
-    expect(parseReadiness(ready)).toEqual(ready);
-    const none = { engine_id: null, installed: false, version: null, key: "none", subscription: null, busy: true };
-    expect(parseReadiness(none)).toEqual(none);
-  });
-  it("keeps the two things a check could not tell", () => {
-    const unknownVersion = { ...ready, version: { kind: "unknown" } };
-    expect(parseReadiness(unknownVersion)).toEqual(unknownVersion);
-    for (const subscription of ["yes", "no", "unknown"]) expect(parseReadiness({ ...ready, subscription })).toEqual({ ...ready, subscription });
-  });
-  it("refuses a version or sign-in state the backend never sends", () => {
-    expect(parseReadiness({ ...ready, version: null })).toBeNull();
-    expect(parseReadiness({ ...ready, version: "2.1.340" })).toBeNull();
-    expect(parseReadiness({ ...ready, version: { kind: "known", version: "2.1.340" } })).toBeNull();
-    expect(parseReadiness({ ...ready, version: { kind: "known", version: "2.1.340", ok: "yes" } })).toBeNull();
-    expect(parseReadiness({ ...ready, version: { kind: "maybe" } })).toBeNull();
-    expect(parseReadiness({ ...ready, subscription: null })).toBeNull();
-    expect(parseReadiness({ ...ready, subscription: true })).toBeNull();
-    // Not installed means nothing was asked.
-    expect(parseReadiness({ engine_id: "claude-code", installed: false, version: { kind: "unknown" }, key: "none", subscription: null, busy: false })).toBeNull();
-    expect(parseReadiness({ engine_id: "claude-code", installed: false, version: null, key: "none", subscription: "unknown", busy: false })).toBeNull();
-  });
-  it("knows the two start codes the backend added", () => {
-    expect(startErrorCode("settings_unreadable")).toBe("settings_unreadable");
-    expect(startErrorCode("version_unknown")).toBe("version_unknown");
-  });
-  it("refuses a shape the backend never sends", () => {
-    expect(parseReadiness({ ...ready, key: "file" })).toBeNull();
-    expect(parseReadiness({ ...ready, busy: "no" })).toBeNull();
-    expect(parseReadiness({ ...ready, engine_id: null })).toBeNull();
-    expect(parseReadiness({ ...ready, installed: false })).toBeNull();
-    expect(parseReadiness(undefined)).toBeNull();
-  });
-});
-
 describe("startErrorCode", () => {
   it("passes the documented codes and folds anything else", () => {
     expect(startErrorCode("no_key")).toBe("no_key");
@@ -80,6 +43,9 @@ describe("startErrorCode", () => {
     for (const code of ["no_model", "authentication_failed", "rate_limited", "provider_error", "unreachable"]) {
       expect(startErrorCode(code)).toBe(code);
     }
+    expect(startErrorCode("settings_unreadable")).toBe("settings_unreadable");
+    // The codes it gave while it ran `claude` are gone from the document and from the list (entry 57).
+    for (const retired of ["no_engine", "not_installed", "needs_update", "version_unknown"]) expect(startErrorCode(retired)).toBe("unknown");
     expect(startErrorCode("disk on fire")).toBe("unknown");
     expect(startErrorCode(new Error("x"))).toBe("unknown");
   });

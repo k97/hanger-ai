@@ -1,13 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { parseAgentEvent, parseAgentSetup, parseReadiness, type AgentEvent, type AgentReadiness, type AgentSetup, type Subject } from "../types/agent";
+import { parseAgentEvent, parseAgentSetup, type AgentEvent, type AgentSetup, type Subject } from "../types/agent";
 import type { AiProvider } from "./aiKeysClient";
-
-/** `get_agent_readiness` (docs/ipc.md entry 56). Each call spawns a login
- *  shell on the backend, so callers ask on open and on a subject change, never
- *  on a timer. `null` for a reply that is not a shape the backend builds. */
-export async function getAgentReadiness(): Promise<AgentReadiness | null> {
-  return parseReadiness(await invoke<unknown>("get_agent_readiness"));
-}
 
 /** `get_agent_setup` (entry 66). Each call asks the login shell once, so callers ask on open, on a subject
  *  change and after a person's act, never on a timer. `null` for a reply that is not a shape the backend builds. */
