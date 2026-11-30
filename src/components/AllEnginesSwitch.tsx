@@ -8,8 +8,8 @@ import type { AllEnginesState } from "../utils/switchTargets";
  * word beside it: "On", "Off" or "On in some".
  *
  * `HeaderSwitch` with the server's words: "On in some" is
- * `aria-pressed="mixed"` and draws the track on, because a click turns the
- * server off. Disabled while a group runs (`pending`).
+ * `aria-pressed="mixed"` and draws the lit track with the thumb mid-track,
+ * because a click turns the server off. Disabled while a group runs (`pending`).
  *
  * Draws what it is handed. Which items count, and what a click sends, are
  * `switchTargets`' (`serverSwitchTargets`, `allEnginesRequests`).

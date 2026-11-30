@@ -1866,7 +1866,7 @@ of the contexts that Hanger can switch (`read_only === null`), kept ones
 word. The button is the Registered in rows' (`switchBtnClass`, the shared
 `LayerSwitch`), named and tipped "Switch ‹server› off in every engine"
 (`allEnginesSwitchLabel`, through `Tooltip`), `aria-pressed` true, false, or
-`"mixed"` for On in some, whose track draws on; disabled and `aria-busy`
+`"mixed"` for On in some, whose track draws lit with the thumb mid-track; disabled and `aria-busy`
 while any item it covers is in `useMcpSwitch`'s `busyKeys`. A click sends
 `allEnginesRequests`: every covered item that is on goes off, or, when all
 are off, every one comes back on, each request `switchRequestFor`'s, through
@@ -3549,7 +3549,11 @@ content box holding a 10px thumb 2px in from either end (the `Switch`'s
 insets at its 36×20 scale). Off is `gel-track` with `border-line-2` and an
 `ink-3` thumb at the left; on is `gel-fill` with a transparent edge and an
 `on-fill` thumb slid 10px (`translate-x-2.5`), on the hover beat. A `mixed`
-button draws on. It is `aria-hidden` and takes no handler;
+button (`mixed` prop, from `HeaderSwitch`'s `pressed === "mixed"`) draws the on track with the thumb
+resting mid-track (`translate-x-1.25`, half the travel). Hovering the enclosing, enabled button lifts
+all three states from existing tokens: the on and mixed gel by `brightness-110`, the off track's rim
+to `border-ink-3` and its thumb to `bg-ink-2` (an arbitrary `[button:hover:not(:disabled)_&]` variant,
+written whole because Tailwind scans for literals). It is `aria-hidden` and takes no handler;
 the button's text or `aria-label` names what is switched and its
 `aria-pressed` carries the state. There is no `role="switch"` in `src/`, and
 none is introduced. Callers: the link map's layers panel (`LinkMapPane`);
