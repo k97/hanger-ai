@@ -39,13 +39,13 @@ forwardConsole();
 import {
   ExclamationTriangleIcon,
   XMarkIcon,
-  ShieldCheckIcon,
   Disc3Icon,
   RotateCcwIcon,
   PanelLeftIcon,
   PanelRightIcon
 } from "./components/icons";
 import IconRail from "./components/IconRail";
+import HangerMark from "./components/HangerMark";
 import SearchPalette, { type PaletteAction, type SearchHit } from "./components/SearchPalette";
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
@@ -1919,19 +1919,22 @@ export default function App() {
       <div className="min-h-screen bg-page flex items-center justify-center font-sans p-4 relative overflow-hidden transition-colors duration-press">
         {/* Step 1: Welcome Screen */}
         {onboardingStep === 1 && (
-          <div className="w-full max-w-md bg-plane border border-line rounded-plane p-8 flex flex-col gap-6 text-center animate-drop">
+          <div data-testid="welcome-card" className="w-full max-w-md bg-plane border border-line rounded-plane p-8 flex flex-col gap-6 text-center animate-welcome-card">
             <div className="flex flex-col items-center gap-2">
-              <div className="w-14 h-14 rounded-pill bg-fill flex items-center justify-center text-on-fill mx-auto select-none">
-                <ShieldCheckIcon size={24} />
+              <div className="mx-auto select-none animate-settle" style={{ animationDelay: "80ms" }}>
+                <HangerMark size={56} />
               </div>
-              <h2 className="text-display font-medium tracking-[-0.5px] text-ink-1 text-balance">Welcome to Hanger</h2>
+              <h2 className="text-display font-medium tracking-[-0.5px] text-ink-1 text-balance animate-rise-after" style={{ animationDelay: "220ms" }}>Welcome to Hanger</h2>
+              <div className="animate-rise-after" style={{ animationDelay: "300ms" }}>
               <p className="text-small text-ink-2 leading-[1.65]">
                 Local-first developer asset manager. Scans, links, and manages agent capabilities across your machine.
               </p>
+              </div>
             </div>
             <button
               onClick={() => setOnboardingStep(2)}
-              className="px-6 h-[30px] rounded-pill bg-fill text-on-fill text-small font-medium transition-transform duration-press ease-spring active:scale-[0.96] cursor-pointer text-center w-fit mx-auto mt-2"
+              className="px-6 h-[30px] rounded-pill bg-fill text-on-fill text-small font-medium transition-transform duration-press ease-spring active:scale-[0.96] cursor-pointer text-center w-fit mx-auto mt-2 animate-rise-after"
+              style={{ animationDelay: "380ms" }}
             >
               Get started
             </button>
