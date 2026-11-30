@@ -2923,7 +2923,9 @@ while the bar is full screen and `historyInSidebar` is true; any other time it h
 sidebar is its own again, selection untouched, since only the rendered list swaps. Rows are the
 repository rows' voice (`h-8`, `rounded-pill`, `bg-sidebar-sel` for the open chat, the title truncated,
 `threadTimeLabel` in `text-ink-3`) under a "Recent chats" group label; an empty list says "No chats to
-show". With the sidebar closed the clock stays in the header, so the history is never unreachable. Row
+show". While a run is live the rows are disabled: the other chats take `aria-disabled`, the
+dimmed `disabled:opacity-50` the bar's buttons carry and no hover fill, and the open chat stays
+at full strength. With the sidebar closed the clock stays in the header, so the history is never unreachable. Row
 truncation, the column's look and the swap itself are screenshot claims. One
 centred column, `max-w-[44rem]` (`COLUMN_CLASS`, `mx-auto w-full`; at 1024px it is the width less
 its gutters), holds the list's content, the status region, the action buttons, the approval band

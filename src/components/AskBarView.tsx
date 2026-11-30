@@ -182,10 +182,11 @@ export function AskHistoryList({ history, now = Date.now() }: { history: AskHist
                 key={t.threadId}
                 type="button"
                 disabled={history.disabled}
+                aria-disabled={history.disabled || undefined}
                 aria-current={current ? "true" : undefined}
                 onClick={() => history.onOpen(t.threadId)}
                 className={`flex h-8 w-full items-center gap-2 rounded-pill px-3 text-left transition-colors duration-nav ease-spring disabled:cursor-default ${
-                  current ? "bg-sidebar-sel text-sidebar-sel-ink" : "text-sidebar-ink hover:bg-sidebar-sel cursor-pointer"
+                  current ? "bg-sidebar-sel text-sidebar-sel-ink" : "text-sidebar-ink hover:bg-sidebar-sel cursor-pointer disabled:opacity-50 disabled:hover:bg-transparent"
                 }`}
               >
                 <span className={`min-w-0 flex-1 truncate text-base-app ${current ? "font-medium" : ""}`}>{t.title}</span>
