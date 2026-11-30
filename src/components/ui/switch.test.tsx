@@ -78,13 +78,26 @@ describe("Switch: class contract (no layout is measured here)", () => {
   it("the track is a pill that tints on and the thumb moves on data-checked", () => {
     render(<Switch checked aria-label="x" onCheckedChange={() => {}} />);
     const track = screen.getByRole("switch");
-    for (const c of ["w-9", "h-5", "border-line-2", "rounded-pill", "data-checked:bg-fill", "data-unchecked:bg-plane-2", "cursor-pointer"]) {
+    for (const c of ["w-9", "h-5", "border-line-2", "rounded-pill", "data-checked:gel-fill", "data-unchecked:gel-track", "cursor-pointer"]) {
       expect(track.className, c).toContain(c);
     }
+    // The flat fill and the flat off ground are gone: on is the gel, off the recessed track.
+    for (const c of ["bg-fill", "bg-plane-2"]) expect(track.className, c).not.toContain(c);
     const thumb = track.querySelector("[data-slot='switch-thumb']")!;
     for (const c of ["size-3.5", "ml-0.5", "pointer-events-none", "rounded-pill", "data-checked:translate-x-4", "data-checked:bg-on-fill", "data-unchecked:bg-ink-3"]) {
       expect(thumb.className, c).toContain(c);
     }
+  });
+
+  it("the gel is one shared composition: GelMeter and the switch draw through the same two utilities", () => {
+    const css = fs.readFileSync(path.join(__dirname, "../../styles/index.css"), "utf8");
+    expect(css).toMatch(/@utility gel-fill \{\s*background-image: var\(--gel-gloss\), var\(--gel-aqua\);/);
+    expect(css).toMatch(/@utility gel-track \{\s*background: var\(--bar-track\);/);
+    const meter = fs.readFileSync(path.join(__dirname, "../GelMeter.tsx"), "utf8");
+    expect(meter).toContain("gel-fill");
+    expect(meter).toContain("gel-track");
+    expect(meter).not.toContain("var(--gel-aqua)");
+    expect(meter).not.toContain("var(--bar-track)");
   });
 
   it("leaves the focus ring to the global rule: no outline utility, no ring", () => {

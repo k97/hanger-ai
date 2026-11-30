@@ -708,7 +708,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
         <Section
           id="colour"
           label="Colour"
-          lede="Ink and paper. Every neutral is a value step, never a hue. Saturated colour appears in exactly three places — system state, the brand mark, and the meter's aqua gel. Flip Appearance in Settings and every value below follows."
+          lede="Ink and paper. Every neutral is a value step, never a hue. Saturated colour appears in exactly three places — system state, the brand mark, and the aqua gel on the meter's linked share and on an on switch. Flip Appearance in Settings and every value below follows."
         >
           <Group label="Ground and ink">
             <div className={swatchGridClass}>
@@ -738,7 +738,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
               <Swatch token="--state-success" note="linked" />
               <Swatch token="--state-warning" note="drifted" />
               <Swatch token="--state-danger" note="broken" />
-              <Swatch token="--gel-aqua" gradient note="the linked share, in GelMeter only" />
+              <Swatch token="--gel-aqua" gradient note="the meter's linked share, and an on switch" />
             </div>
           </Group>
           <Group label="Overlays">
@@ -1075,7 +1075,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="Switch"
             file="ui/switch.tsx"
-            note="Base UI's Switch in Hanger's tokens, for every on/off setting: a role=switch with aria-checked, named by its row's label, Space toggles it. On is the --fill track with the thumb moved right; off is a --plane-2 track with a --line-2 edge. State is position and tint, never words. Off, on, and off with its label"
+            note="Base UI's Switch in Hanger's tokens, for every on/off setting: a role=switch with aria-checked, named by its row's label, Space toggles it. On is the aqua gel under its gloss, as in GelMeter, with the thumb moved right; off is the meter's recessed --bar-track with a --line-2 edge. State is position and tint, never words. Off, on, and off with its label"
           >
             <div className="flex items-center gap-4">
               <Switch aria-label="Sample off" />

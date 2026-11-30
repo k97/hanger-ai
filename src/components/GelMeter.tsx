@@ -7,7 +7,7 @@ export interface MeterSegment {
   /** Token class painting the segment's ground under the gloss — a state
    *  colour, or nothing for plain glass. */
   barClass?: string;
-  /** The linked share wears the aqua gel — and, in SummaryStrip's MCP mode,
+  /** The linked share wears the aqua gel (the on Switch wears it too) — and, in SummaryStrip's MCP mode,
    *  the answered share. Aqua is the PROGRESS fill and nothing else
    *  (Karthik's ruling, 2026-08-15): it may only mark a share that is
    *  actually true — linked, or answered — never an all-quiet or empty
@@ -71,8 +71,7 @@ export default function GelMeter({ segments, label, tone = "gel", max }: GelMete
     <div
       role="img"
       aria-label={label}
-      className="flex h-2.5 gap-[3px] p-px rounded-pill border border-line"
-      style={{ background: "var(--bar-track)" }}
+      className="flex h-2.5 gap-[3px] p-px rounded-pill border border-line gel-track"
     >
       {segments.map(
         ({ key, value, barClass, aqua }) =>
@@ -86,10 +85,10 @@ export default function GelMeter({ segments, label, tone = "gel", max }: GelMete
               // at its size, and one that falls to zero unmounts, both
               // without motion. Reduced motion is switched off for every
               // transition in index.css.
-              className={`block h-full rounded-pill transition-[flex-grow,width] duration-nav ease-spring ${barClass ?? ""}`}
+              className={`block h-full rounded-pill transition-[flex-grow,width] duration-nav ease-spring ${aqua ? "gel-fill" : ""} ${barClass ?? ""}`}
               style={{
                 ...(widthOf(value) !== undefined ? { width: widthOf(value) } : { flex: value }),
-                backgroundImage: aqua ? "var(--gel-gloss), var(--gel-aqua)" : "var(--gel-gloss)",
+                ...(aqua ? {} : { backgroundImage: "var(--gel-gloss)" }),
               }}
             />
           )
