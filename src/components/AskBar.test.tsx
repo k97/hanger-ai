@@ -405,7 +405,7 @@ describe("AskBar, a new chat and the history", () => {
     await mount();
     key({ key: "j", metaKey: true });
     await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Chat history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recent chats" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Older chat/ }));
     await flush();
     expect(calls("get_agent_thread")).toEqual([["get_agent_thread", { threadId: THREADS[0].thread_id }]]);
@@ -421,7 +421,7 @@ describe("AskBar, a new chat and the history", () => {
     await mount();
     await start("Kept?");
     answered();
-    fireEvent.click(screen.getByRole("button", { name: "Chat history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recent chats" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Older chat/ }));
     await flush();
     expect(screen.getByRole("status").textContent).toContain(copy.ASK_THREAD_FAILED_LINE);

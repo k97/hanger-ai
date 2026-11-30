@@ -124,10 +124,10 @@ describe("AskBarView, focused with nothing sent", () => {
 
   it("draws no history icon when there are no threads, and one when there is a thread", () => {
     draw();
-    expect(screen.queryByRole("button", { name: "Chat history" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Recent chats" })).toBeNull();
     cleanup();
     draw({ threads: THREADS });
-    expect(screen.getByRole("button", { name: "Chat history" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Recent chats" })).toBeTruthy();
   });
 
   it("lists every question that fits the screen under All suggestions, and a pick sends it", () => {
@@ -206,8 +206,8 @@ describe("AskBarView, expanded", () => {
 
   it("lists past chats with a relative time and opens the one picked", () => {
     const p = draw({ turns, threads: THREADS });
-    fireEvent.click(screen.getByRole("button", { name: "Chat history" }));
-    const menu = screen.getByRole("menu", { name: "Chat history" });
+    fireEvent.click(screen.getByRole("button", { name: "Recent chats" }));
+    const menu = screen.getByRole("menu", { name: "Recent chats" });
     const rows = within(menu).getAllByRole("menuitem");
     expect(rows.map((r) => r.textContent)).toEqual(["Which skills are brokenToday", "Servers on CodexYesterday", "Older questionOct 2"]);
     fireEvent.click(rows[1]);
@@ -216,8 +216,8 @@ describe("AskBarView, expanded", () => {
 
   it("says there are no chats yet when the list is empty", () => {
     draw({ turns, threads: [] });
-    fireEvent.click(screen.getByRole("button", { name: "Chat history" }));
-    expect(within(screen.getByRole("menu")).getByText("No chats yet")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Recent chats" }));
+    expect(within(screen.getByRole("menu")).getByText("No chats to show")).toBeTruthy();
   });
 
   it("draws the Answer's shortened line, and only for a shortened answer", () => {
@@ -294,7 +294,7 @@ describe("AskBarView, a run in flight", () => {
   it("disables New chat and History while live", () => {
     draw({ turns, threads: THREADS });
     expect((screen.getByRole("button", { name: "New chat" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Chat history" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Recent chats" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -505,7 +505,7 @@ describe("AskBarView, placement and names", () => {
 
   it("names every icon-only button", () => {
     draw({ turns: [done("turn-1", "q", answer("a"))], threads: THREADS });
-    for (const name of ["Chat history", "New chat", "Expand", "Send"]) {
+    for (const name of ["Recent chats", "New chat", "Expand", "Send"]) {
       const b = screen.getByRole("button", { name }) as HTMLButtonElement;
       expect(b.textContent).toBe("");
     }
