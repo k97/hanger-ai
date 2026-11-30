@@ -6,9 +6,7 @@
 //! hands it to the provider's request header, and nothing else sees it. It is in
 //! no event, no record, no file, no argument and no child's environment, and
 //! `Prepared` has no `Debug`. The orchestration takes a sink and no Tauri type,
-//! so the commands in `lib.rs` stay thin wrappers around a `Channel`. The
-//! readiness half below (`readiness`, `AgentReadiness`) still asks `claude` and
-//! is replaced by `get_agent_setup`.
+//! so the commands in `lib.rs` stay thin wrappers around a `Channel`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -25,19 +23,15 @@ use tokio::sync::mpsc;
 
 use super::answer::validate_in;
 use super::event::{AgentEvent, Outcome};
-use super::key::{key_source_in_shell, key_status, resolve_key, store_key, KeySource};
+use super::key::{key_status, resolve_key, store_key, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
 use super::mcp_client::McpChild;
 use super::models::{choose_provider, resolve_model, PROVIDER_PREF};
 use super::runner::{drive, from_mcp, system_prompt, Caps, RunResult};
 use super::wire::wire;
 use crate::annotations::asset_annotations_on;
-use crate::engine_status::auth::{auth_text, parse_auth, AuthState};
-use crate::engine_status::clis::cli_for;
-use crate::engine_status::resolve::resolve_in;
-use crate::engine_status::run::{run_capture, run_capture_both};
 use crate::engine_status::stream::CancelToken;
-use crate::engine_status::version::{is_newer, parse_version, COMMAND_TIMEOUT};
+use crate::engine_status::version::COMMAND_TIMEOUT;
 use crate::mcp::registry::host_by_engine_key;
 use crate::mcp::switch::ops::context_for;
 use crate::mcp_server::agent::{filed_path, scope_path, Scope};
@@ -46,17 +40,8 @@ use crate::mcp_server::tools;
 use crate::preferences::PreferencesStore;
 use crate::scanner::get_engine_key;
 
-/// The engines Hanger can run. The person picks one; there is no default.
-pub const AGENT_ENGINES: &[&str] = &["claude-code"];
-/// The preference holding that pick, unset until the person sets it.
-pub const AGENT_ENGINE_PREF: &str = "agent_engine";
-/// The oldest Claude Code the spike proved (`docs/plans/research/2026-11-28-phaseB-spike-results.md`).
-pub const MIN_CLAUDE: &str = "2.1.332";
 pub const QUESTION_CAP: usize = 2000;
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(600);
-
-/// Claude refuses some commands inside what it thinks is its own session. Only readiness runs `claude` now.
-const NOT_A_SESSION: (&str, &str) = ("CLAUDE_CODE_CHILD_SESSION", "");
 
 /// What a run is about.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,37 +170,6 @@ pub struct RunConfig {
     pub providers: Providers,
 }
 
-/// What asking the engine for its version came to. `Unknown` is any answer
-/// Hanger cannot read a version from (timed out, would not start, printed
-/// nothing parseable): it is not "too old".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum VersionCheck {
-    Known { version: String, ok: bool },
-    Unknown,
-}
-
-/// Whether the engine is signed in with a subscription. `Unknown` is a status
-/// command that gave no result in time: it is not "no key".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Subscription {
-    Yes,
-    No,
-    Unknown,
-}
-
-/// `version` and `subscription` are `None` until an installed engine was asked.
-#[derive(Debug, Clone, Serialize)]
-pub struct AgentReadiness {
-    pub engine_id: Option<String>,
-    pub installed: bool,
-    pub version: Option<VersionCheck>,
-    pub key: KeySource,
-    pub subscription: Option<Subscription>,
-    pub busy: bool,
-}
-
 /// One run at a time. The slot is held from `prepare` until the run ends or
 /// the prepared run is dropped.
 #[derive(Clone, Default)]
@@ -294,67 +248,6 @@ fn now_ms() -> i64 {
 
 fn unreadable<E>(_: E) -> String {
     "settings_unreadable".to_string()
-}
-
-/// The picked engine, `Ok(None)` when none is picked, and `settings_unreadable`
-/// when the store that holds the pick cannot be read: that is not "no engine".
-fn chosen_engine(p: &ServerPlaces) -> Result<Option<String>, String> {
-    let store = PreferencesStore::new(&p.db_path).map_err(unreadable)?;
-    let pick = store.get_preference(AGENT_ENGINE_PREF).map_err(unreadable)?;
-    Ok(pick.filter(|e| AGENT_ENGINES.contains(&e.as_str())))
-}
-
-async fn version_of(bin: &Path, path_env: &str) -> VersionCheck {
-    let out = run_capture(bin, &["--version"], None, &[("PATH", path_env), NOT_A_SESSION], COMMAND_TIMEOUT).await;
-    match out.filter(|o| o.ok).and_then(|o| parse_version(&o.stdout)) {
-        Some(version) => VersionCheck::Known { ok: meets_minimum(&version), version },
-        None => VersionCheck::Unknown,
-    }
-}
-
-/// Which `authMethod` means a subscription is unmeasured (`engine_status::auth`), so
-/// this says only what is known: signed in by a method that is not an API key or the Console.
-async fn subscription_of(engine: &str, bin: &Path, path_env: &str) -> Subscription {
-    let Some((argv, probe)) = cli_for(engine).and_then(|c| c.auth) else { return Subscription::No };
-    let Some(out) = run_capture_both(bin, argv, None, &[("PATH", path_env), NOT_A_SESSION], COMMAND_TIMEOUT).await else {
-        return Subscription::Unknown;
-    };
-    let state = parse_auth(probe, Some(auth_text(&out.stdout, &out.stderr)));
-    if matches!(state, AuthState::SignedIn { method: Some(m) } if !m.contains("api") && m != "console") {
-        Subscription::Yes
-    } else {
-        Subscription::No
-    }
-}
-
-fn meets_minimum(version: &str) -> bool {
-    is_newer(MIN_CLAUDE, version) == Some(false)
-}
-
-/// `Err` is `settings_unreadable`: the store holding the engine pick would not open.
-pub async fn readiness(cfg: &RunConfig, runs: &Runs) -> Result<AgentReadiness, String> {
-    let mut out = AgentReadiness {
-        engine_id: None,
-        installed: false,
-        version: None,
-        key: KeySource::None,
-        subscription: None,
-        busy: runs.is_live(),
-    };
-    let Some(engine) = chosen_engine(&cfg.places)? else { return Ok(out) };
-    out.engine_id = Some(engine.clone());
-    let Some(bin) = cli_for(&engine).and_then(|c| resolve_in(c.bin, &cfg.path_env)) else { return Ok(out) };
-    out.installed = true;
-    // Presence only: a readiness check holds no key, so a poll leaves none in memory.
-    let (version, subscription, key) = tokio::join!(
-        version_of(&bin, &cfg.path_env),
-        subscription_of(&engine, &bin, &cfg.path_env),
-        async { if cfg.providers.shell_keys { key_source_in_shell(&cfg.shell, COMMAND_TIMEOUT).await } else { KeySource::None } }
-    );
-    out.version = Some(version);
-    out.subscription = Some(subscription);
-    out.key = key;
-    Ok(out)
 }
 
 /// A run that has passed every check and holds the slot. No `Debug`: it carries the key.

@@ -893,15 +893,6 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
     })
 }
 
-/// Whether Hanger's agent can run: the engine the person picked, whether it is
-/// installed and new enough, where its key comes from, and whether a run is
-/// live. Never carries the key. Asks the login shell for the key, so it takes
-/// a moment.
-#[tauri::command]
-async fn get_agent_readiness(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::run::AgentReadiness, String> {
-    agent::run::readiness(&agent_config(&app).await?, runs.inner()).await
-}
-
 /// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
 #[tauri::command]
 async fn start_agent_run(
@@ -2984,7 +2975,6 @@ pub fn run() {
             get_engine_contexts,
             get_mcp_add_targets,
             get_engine_status,
-            get_agent_readiness,
             start_agent_run,
             cancel_agent_run,
             set_ai_key,

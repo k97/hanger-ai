@@ -6,9 +6,8 @@
 //! this file runs Anthropic's shape only, because what it proves (slot, scope,
 //! record, files, events) does not depend on the provider.
 //!
-//! The readiness half still asks a fake `claude` (it goes with Task 12). Every
-//! child here starts from a cleared environment, and every key is a made-up
-//! string; the Keychain is a `MemoryStore`.
+//! Every child here starts from a cleared environment, and every key is a
+//! made-up string; the Keychain is a `MemoryStore`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -24,9 +23,7 @@ use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_
 use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::key::KeySource;
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider};
-use tauri_app_lib::agent::run::{
-    prepare, readiness, scope_for, Providers, RunConfig, RunRecord, Runs, Subject, Subscription, VersionCheck, AGENT_ENGINES, MIN_CLAUDE,
-};
+use tauri_app_lib::agent::run::{prepare, scope_for, Providers, RunConfig, RunRecord, Runs, Subject};
 use tauri_app_lib::domain::RegistrationKey;
 use tauri_app_lib::mcp_server::agent::Scope;
 use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at, ServerPlaces};
@@ -189,19 +186,6 @@ fn script(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A `claude` that answers `--version` and `auth status`. Only readiness runs it.
-fn fake_claude(path: &Path, version: &str) {
-    script(
-        path,
-        &format!(
-            r#"case "$1" in
---version) echo "{version} (Claude Code)"; exit 0;;
-auth) echo '{{"loggedIn":true,"authMethod":"claude.ai"}}'; exit 0;;
-esac"#
-        ),
-    );
-}
-
 /// A stand-in for `<app> mcp --agent <run-id>`: it answers the handshake and
 /// `tools/list` (one tool, `list_engines`), logs how it was started into `$LOG`,
 /// runs `on_start` before the handshake and `on_call` on every `tools/call`,
@@ -235,9 +219,6 @@ done"#;
 }
 
 struct Opts<'a> {
-    version: &'a str,
-    /// The `agent_engine` preference, which only readiness reads.
-    engine: Option<&'a str>,
     /// `ANTHROPIC_API_KEY` in the fake login shell.
     shell_key: Option<&'a str>,
     /// The key saved in the (in-memory) Keychain.
@@ -251,8 +232,6 @@ struct Opts<'a> {
 impl Default for Opts<'_> {
     fn default() -> Self {
         Opts {
-            version: MIN_CLAUDE,
-            engine: Some("claude-code"),
             shell_key: None,
             saved_key: Some(KEY),
             script: vec![list_engines(100), submit(good_answer(), 50)],
@@ -273,10 +252,6 @@ async fn bench(o: Opts<'_>) -> Bench {
     let places = server_places_at(&home, Path::new("/"));
     let store = PreferencesStore::new(&places.db_path).unwrap();
     store.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
-    if let Some(engine) = o.engine {
-        store.set_preference("agent_engine", engine).unwrap();
-    }
-    fake_claude(&base.join("bin/claude"), o.version);
     let server = base.join("bin/hanger-mcp");
     fake_server(&server, &log, &places.agent_runs, o.on_start, o.on_call);
     let shell = base.join("fakeshell");
@@ -324,108 +299,13 @@ fn failed(code: &str) -> Outcome {
     Outcome::Failed { code: code.into() }
 }
 
-// ---- readiness (goes with Task 12) -------------------------------------------------------
-
 #[tokio::test]
-async fn readiness_reports_missing_old_and_ready() {
-    let none = bench(Opts { engine: None, ..Opts::default() }).await;
-    let r = readiness(&none.cfg, &Runs::default()).await.unwrap();
-    assert_eq!(r.engine_id, None);
-
-    let old = bench(Opts { version: "2.1.331", ..Opts::default() }).await;
-    let r = readiness(&old.cfg, &Runs::default()).await.unwrap();
-    assert_eq!(r.engine_id.as_deref(), Some("claude-code"));
-    assert!(r.installed);
-    assert_eq!(r.version, Some(VersionCheck::Known { version: "2.1.331".into(), ok: false }));
-
-    let ready = bench(Opts { shell_key: Some(KEY), ..Opts::default() }).await;
-    let r = readiness(&ready.cfg, &Runs::default()).await.unwrap();
-    assert!(r.installed);
-    assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
-    assert_eq!(r.key, KeySource::Shell);
-    assert_eq!(r.subscription, Some(Subscription::Yes));
-    assert!(!r.busy);
-}
-
-#[tokio::test]
-async fn an_engine_that_is_not_one_hanger_can_run_is_no_engine() {
-    let b = bench(Opts { engine: Some("not-an-engine"), ..Opts::default() }).await;
-    assert_eq!(readiness(&b.cfg, &Runs::default()).await.unwrap().engine_id, None);
-    assert_eq!(AGENT_ENGINES, &["claude-code"]);
-}
-
-#[tokio::test]
-async fn readiness_asks_whether_a_key_is_set_and_never_for_its_value() {
-    let b = bench(Opts { shell_key: Some(KEY), ..Opts::default() }).await;
-    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
-    assert_eq!(r.key, KeySource::Shell);
-    let printed = read(b.log.join("shout"));
-    assert!(printed.contains("__HANGER_KEY_PRESENT__"), "{printed}");
-    assert!(!printed.contains(KEY), "readiness made the shell print the key");
-    let none = bench(Opts::default()).await;
-    assert_eq!(readiness(&none.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
-}
-
-/// A `claude` that sleeps past `COMMAND_TIMEOUT` when asked `slow` (`--version` or
-/// `auth`) and answers the other as `fake_claude` does. `exec` so the kill reaches the sleeper.
-fn slow_claude(b: &Bench, slow: &str) {
-    let bin = b.log.parent().unwrap().join("bin/claude");
-    script(
-        &bin,
-        &format!(
-            r#"case "$1" in
---version) if [ "{slow}" = "--version" ]; then exec sleep 60; fi; echo "{MIN_CLAUDE} (Claude Code)"; exit 0;;
-auth) if [ "{slow}" = "auth" ]; then exec sleep 60; fi; echo '{{"loggedIn":true,"authMethod":"claude.ai"}}'; exit 0;;
-esac"#
-        ),
-    );
-}
-
-#[tokio::test]
-async fn a_version_that_times_out_is_not_too_old() {
-    let b = bench(Opts { shell_key: Some(KEY), ..Opts::default() }).await;
-    slow_claude(&b, "--version");
-    let t = Instant::now();
-    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
-    // It waited out the timeout rather than failing at once.
-    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
-    assert!(r.installed);
-    assert_eq!(r.version, Some(VersionCheck::Unknown));
-    // The other probes still answered.
-    assert_eq!(r.subscription, Some(Subscription::Yes));
-    assert_eq!(r.key, KeySource::Shell);
-}
-
-#[tokio::test]
-async fn a_sign_in_check_that_times_out_is_not_no_key() {
-    let b = bench(Opts::default()).await;
-    slow_claude(&b, "auth");
-    let t = Instant::now();
-    let r = readiness(&b.cfg, &Runs::default()).await.unwrap();
-    assert!(t.elapsed() >= tauri_app_lib::engine_status::version::COMMAND_TIMEOUT);
-    assert_eq!(r.version, Some(VersionCheck::Known { version: MIN_CLAUDE.into(), ok: true }));
-    assert_eq!(r.subscription, Some(Subscription::Unknown));
-}
-
-#[tokio::test]
-async fn a_store_that_will_not_open_is_not_no_engine() {
+async fn a_store_that_will_not_open_refuses_the_start() {
     let b = bench(Opts::default()).await;
     // A directory where the database should be: the open fails, the way a locked or damaged file does.
     fs::remove_file(&b.cfg.places.db_path).unwrap();
     fs::create_dir(&b.cfg.places.db_path).unwrap();
-    assert_eq!(readiness(&b.cfg, &Runs::default()).await.err().as_deref(), Some("settings_unreadable"));
     assert_eq!(go(&b, &Runs::default(), "hello").await.err().as_deref(), Some("settings_unreadable"));
-}
-
-#[tokio::test]
-async fn the_readiness_reply_names_what_was_checked() {
-    let b = bench(Opts { version: "2.1.331", ..Opts::default() }).await;
-    let wire = serde_json::to_value(readiness(&b.cfg, &Runs::default()).await.unwrap()).unwrap();
-    assert_eq!(wire["version"], json!({ "kind": "known", "version": "2.1.331", "ok": false }));
-    assert_eq!(wire["subscription"], "yes");
-    let none = bench(Opts { engine: None, ..Opts::default() }).await;
-    let wire = serde_json::to_value(readiness(&none.cfg, &Runs::default()).await.unwrap()).unwrap();
-    assert!(wire["version"].is_null() && wire["subscription"].is_null(), "{wire}");
 }
 
 // ---- what a start refuses ------------------------------------------------------------------
@@ -486,7 +366,6 @@ async fn a_mock_run_never_asks_the_login_shell_for_a_key() {
     b.cfg.providers.shell_keys = false;
     assert_eq!(go(&b, &Runs::default(), "q").await.err().as_deref(), Some("no_key"));
     assert_eq!(b.mock.count(), 0, "a request went out with a key from the shell");
-    assert_eq!(readiness(&b.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
     assert!(!asked_for_a_value(&b), "the login shell was asked for a value in a mock run");
 
     // With a saved key the run goes through, and the shell still never runs.
@@ -528,7 +407,7 @@ async fn a_second_run_while_one_is_live_is_busy() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
     let first = prepare(&b.cfg, &runs, Subject::Machine, "one").await.ok().unwrap();
-    assert!(readiness(&b.cfg, &runs).await.unwrap().busy);
+    assert!(runs.is_live());
     assert_eq!(go(&b, &runs, "two").await.err().as_deref(), Some("busy"));
     drop(first);
     assert!(go(&b, &runs, "three").await.is_ok(), "a dropped run still holds the slot");

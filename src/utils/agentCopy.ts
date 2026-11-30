@@ -13,7 +13,6 @@ import type { AiProvider } from "./aiKeysClient";
 /** Mirrors of the Rust limits the lines quote; `agentCopy.test.ts` reads the
  *  Rust source and fails when one moves. */
 export const QUESTION_CAP = 2000; // agent/run.rs QUESTION_CAP
-export const MIN_CLAUDE = "2.1.332"; // agent/run.rs MIN_CLAUDE; read by the retired readiness path until Task 12 removes it
 export const MAX_TOKENS = 200_000; // agent/runner.rs TOKEN_CAP
 export const MAX_TURNS = 12; // agent/runner.rs TURN_CAP
 export const RUN_TIMEOUT_MINUTES = 10; // agent/run.rs RUN_TIMEOUT

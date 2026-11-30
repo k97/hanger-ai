@@ -1,4 +1,0 @@
-{"type":"system","subtype":"ui_invalidate"}
-{"type":"system","subtype":"init","tools":["mcp__hanger__list_engines"],"mcp_servers":[{"name":"hanger","status":"connected","source":"dynamic"}],"permissionMode":"default","apiKeySource":"none","claude_code_version":"2.1.332","session_id":"<id>"}
-{"type":"assistant","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"<text>"}]},"error":"authentication_failed","is_api_error_message":true,"session_id":"<id>"}
-{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":null,"result":"<text>","num_turns":1,"permission_denials":[],"total_cost_usd":0,"session_id":"<id>"}

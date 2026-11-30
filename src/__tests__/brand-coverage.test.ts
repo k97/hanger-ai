@@ -32,9 +32,6 @@ export function backendEngineIds(): { id: string; from: string }[] {
   const clis = block(read("src-tauri/src/engine_status/clis.rs"), "pub const ENGINE_CLIS", "];", "engine_status/clis.rs ENGINE_CLIS");
   for (const m of clis.matchAll(/engine_id: "([^"]+)"/g)) out.push({ id: m[1], from: "engine_status/clis.rs ENGINE_CLIS" });
 
-  const run = block(read("src-tauri/src/agent/run.rs"), "pub const AGENT_ENGINES", "];", "agent/run.rs AGENT_ENGINES");
-  for (const m of run.matchAll(/"([^"]+)"/g)) out.push({ id: m[1], from: "agent/run.rs AGENT_ENGINES" });
-
   return out;
 }
 
@@ -56,8 +53,11 @@ describe("brand coverage", () => {
     // get_engine_key's match arms yield 14 Some(...) results, and agents.rs
     // RULE_FILE_OWNERS has 2 tuples (the filename-attributed rules engines,
     // cursor and copilot — moved here from scanner.rs's old string-literal
-    // upsert_engine calls), engine_status/clis.rs ENGINE_CLIS has 5 rows, and agent/run.rs
-    // AGENT_ENGINES has 1.
+    // upsert_engine calls), and engine_status/clis.rs ENGINE_CLIS has 5 rows.
+    // agent/run.rs AGENT_ENGINES (one row, claude-code) went with Hanger's agent moving
+    // from the claude CLI to providers (Task 12); the Provider ids (anthropic, openai,
+    // gemini) are not engine or host ids and no screen draws a mark for them, so they are
+    // not a source here.
     //
     // These must be raised whenever a table grows. A floor left at a third of
     // the real count is not a floor: it is four spare rows a reformat can
@@ -68,7 +68,6 @@ describe("brand coverage", () => {
       "scanner.rs get_engine_key": 14,
       "agents.rs RULE_FILE_OWNERS": 2,
       "engine_status/clis.rs ENGINE_CLIS": 5,
-      "agent/run.rs AGENT_ENGINES": 1,
     };
     for (const [source, floor] of Object.entries(floors)) {
       const count = ids.filter((x) => x.from === source).length;

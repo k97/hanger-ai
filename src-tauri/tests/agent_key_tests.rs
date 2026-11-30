@@ -7,12 +7,17 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tauri_app_lib::agent::key::{
-    clear_key, key_from_shell, key_source_in_shell, key_states_in_shell, key_status, resolve_key, save_key, KeySource,
+    clear_key, key_from_shell, key_states_in_shell, key_status, resolve_key, save_key, KeySource,
 };
 use tauri_app_lib::agent::keystore::{KeyError, KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::run::Providers;
 
 const QUICK: Duration = Duration::from_secs(5);
+
+/// Whether the presence script found a non-empty `ANTHROPIC_API_KEY` in `shell`.
+async fn anthropic_in_shell(shell: &Path, timeout: Duration) -> bool {
+    key_states_in_shell(shell, timeout).await.iter().any(|&(p, there)| p == Provider::Anthropic && there)
+}
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
@@ -125,7 +130,7 @@ async fn settings_are_never_read_for_a_key() {
     let shell = script(tmp.path(), "fakeshell", "true");
     // Neither the Keychain (empty) nor the shell has one, and the settings file must not stand in.
     assert!(resolve_key(&MemoryStore::default(), &shell, Provider::Anthropic, QUICK).await.is_none());
-    assert_eq!(key_source_in_shell(&shell, QUICK).await, KeySource::None);
+    assert!(!anthropic_in_shell(&shell, QUICK).await);
 }
 
 #[test]
@@ -185,7 +190,7 @@ async fn the_presence_script_prints_a_marker_and_never_the_value() {
         "fakeshell",
         &format!("ANTHROPIC_API_KEY=sk-ant-test-0000\nexport ANTHROPIC_API_KEY\neval \"$4\" | tee '{}'", out.display()),
     );
-    assert_eq!(key_source_in_shell(&shell, QUICK).await, KeySource::Shell);
+    assert!(anthropic_in_shell(&shell, QUICK).await);
     let printed = std::fs::read_to_string(&out).unwrap();
     // Forced by the per-provider presence markers: one marker per provider that has a key.
     assert_eq!(printed, "__HANGER_KEY_PRESENT__anthropic__");
@@ -196,11 +201,11 @@ async fn the_presence_script_prints_a_marker_and_never_the_value() {
 async fn an_unset_or_empty_key_is_not_present() {
     let tmp = tempfile::tempdir().unwrap();
     let unset = script(tmp.path(), "unset", "eval \"$4\"");
-    assert_eq!(key_source_in_shell(&unset, QUICK).await, KeySource::None);
+    assert!(!anthropic_in_shell(&unset, QUICK).await);
     let empty = script(tmp.path(), "empty", "ANTHROPIC_API_KEY=\nexport ANTHROPIC_API_KEY\neval \"$4\"");
-    assert_eq!(key_source_in_shell(&empty, QUICK).await, KeySource::None);
+    assert!(!anthropic_in_shell(&empty, QUICK).await);
     let hang = script(tmp.path(), "hang", "exec /bin/sleep 30");
-    assert_eq!(key_source_in_shell(&hang, Duration::from_secs(1)).await, KeySource::None);
+    assert!(!anthropic_in_shell(&hang, Duration::from_secs(1)).await);
 }
 
 // ---- every provider ----------------------------------------------------

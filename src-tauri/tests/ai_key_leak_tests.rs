@@ -38,12 +38,11 @@ const STRICT_WORDS: [&str; 6] = ["key", "secret", "password", "token", "credenti
 const APP_WORDS: [&str; 6] = ["secret", "password", "credential", "api_key", "apikey", "bearer"];
 
 /// Exact names (`field` or `Type.field`) the strict scan lets through, with the reason.
-const STRICT_ALLOW: [(&str, &str); 5] = [
+const STRICT_ALLOW: [(&str, &str); 4] = [
     ("key_source", "a KeySource (keychain, shell, none): where a key comes from, never one"),
     ("tokens", "a count of model tokens in a usage figure (RunRecord, AgentEvent::Finished), not a credential"),
     ("max_tokens", "Anthropic's output-length limit in a request body (agent/wire/anthropic.rs), a number of model tokens"),
     ("max_output_tokens", "OpenAI's output-length limit in a request body (agent/wire/openai.rs), a number of model tokens"),
-    ("AgentReadiness.key", "a KeySource, not a value; the readiness shape predates the key states and is replaced by them"),
 ];
 /// Exact names the app-wide scan lets through, with the reason.
 const APP_ALLOW: [(&str, &str); 0] = [];
@@ -241,7 +240,7 @@ fn no_serialisable_type_carries_a_key_bearing_field() {
 
     // The scan must have seen the types it exists for, or an empty scan passes.
     let seen: Vec<String> = agent.iter().flat_map(|(_, t)| serialize_fields(t)).map(|h| h.ty).collect();
-    for ty in ["AgentReadiness", "AgentEvent", "AiKeyStatus"] {
+    for ty in ["AgentSetup", "AgentEvent", "AiKeyStatus"] {
         assert!(seen.iter().any(|t| t == ty), "the scan never saw {ty}: {seen:?}");
     }
     assert!(app.len() > 40, "the app-wide scan read {} files", app.len());

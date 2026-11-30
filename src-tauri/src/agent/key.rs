@@ -89,13 +89,6 @@ pub async fn key_states_in_shell(shell: &Path, timeout: Duration) -> Vec<(Provid
     Provider::ALL.iter().map(|&p| (p, out.contains(&present_marker(p)))).collect()
 }
 
-/// Whether `shell` has a non-empty `ANTHROPIC_API_KEY`. Kept until readiness
-/// moves to `key_status`.
-pub async fn key_source_in_shell(shell: &Path, timeout: Duration) -> KeySource {
-    let states = key_states_in_shell(shell, timeout).await;
-    if states.iter().any(|&(p, there)| p == Provider::Anthropic && there) { KeySource::Shell } else { KeySource::None }
-}
-
 /// The key to use for `provider`: the Keychain wins. A Keychain error counts as
 /// "none there" and the shell is asked, so a locked Keychain never blocks a
 /// person whose key is in their environment. `None` with neither.
