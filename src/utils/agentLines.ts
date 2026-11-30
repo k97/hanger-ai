@@ -73,8 +73,8 @@ export function outcomeLine(o: Outcome, turns: number | null, tokens: number | n
 /** 429 or 503: the provider is busy, so asking the same thing again may work. */
 export const isBusyStatus = (d: ProviderDetail) => d.http_status === 429 || d.http_status === 503;
 
-/** The provider's own words for a failed reply: its message, else its status. Plain text, untrusted. */
-export const providerText = (d: ProviderDetail | undefined) => d?.message || d?.status || null;
+/** The provider's own words for a failed reply: its message, else its status; blanks count as absent. Plain text, untrusted. */
+export const providerText = (d: ProviderDetail | undefined) => d?.message?.trim() || d?.status?.trim() || null;
 
 /** When a thread began, for the history menu: "Today", "Yesterday", else the date (the year only when it is not this one). */
 export function threadTimeLabel(startedMs: number, now: number): string {
