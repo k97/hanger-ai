@@ -1,4 +1,4 @@
-import { useState, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from "react";
+import { useState, type HTMLAttributes, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 export const menuLabelClass =
@@ -29,6 +29,12 @@ export interface OverflowMenuProps {
   /** Panel width and padding: ViewControl keeps w-[224px] p-1.5, the cap's
    *  menu is min-w-[184px] p-1. */
   className?: string;
+  /** Which side of the trigger the panel opens on; the model picker opens upward from the Ask bar. */
+  side?: "top" | "bottom";
+  /** Told on every open and close, so a caller can load what the panel shows on the first open. */
+  onOpenChange?: (open: boolean) => void;
+  /** Where focus goes when the panel closes; Base UI's default is the trigger. */
+  finalFocus?: RefObject<HTMLElement | null>;
   "data-testid"?: string;
 }
 
@@ -47,11 +53,20 @@ export default function OverflowMenu({
   align,
   children,
   className,
+  side,
+  onOpenChange,
+  finalFocus,
   "data-testid": dataTestId,
 }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        onOpenChange?.(next);
+      }}
+    >
       <DropdownMenuTrigger render={(props) => trigger(props)} />
       {/* Rendered only while open, as OverviewPopover's is: Base UI
           otherwise holds a closed popup in the page until its exit
@@ -59,6 +74,8 @@ export default function OverflowMenu({
       {open && (
         <DropdownMenuContent
           align={align === "left" ? "start" : "end"}
+          side={side}
+          finalFocus={finalFocus}
           sideOffset={6}
           aria-label={ariaLabel}
           data-testid={dataTestId}

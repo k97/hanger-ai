@@ -2915,8 +2915,22 @@ live. The provider is a chip of the suggestion chips' family (`h-7`, borderless,
 the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
 `CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. A
 run can replace a stored model that is no longer listed, so the label is the stored one, not a
-promise of what runs. For one keyed provider it is a plain `span`; for two or more it is a radio
-menu's trigger (a button named "Run with {provider}" with a chevron, disabled while live). At rest the same form, group borderless and unpadded, is the pill's one
+promise of what runs. It is the model picker's trigger (`ModelPicker.tsx`): a button named
+"Run with {provider}" with a chevron, disabled while live, for one keyed provider as much as for
+several. It opens one menu upward from the bar (`OverflowMenu` with `side="top"`; Esc returns focus to
+the field): a group per keyed provider, headed by that provider's mark
+and name in the quiet label voice (no heading with a single keyed provider), its models under it as
+radio rows with the check on the one stored for the selected provider, the only check in the menu.
+A row of another provider sets the provider, then the model (`AskBar.tsx`, `set_agent_provider`
+then `set_ai_model`, each only when it changes), then the setup is asked again, so the chip follows.
+The lists come from `list_ai_models`, one call per keyed provider in parallel when the menu first
+opens, kept for the session (a failed one is asked again on the next open). While a list loads its
+group shows three `bg-tint` placeholder rows pulsing under `motion-safe`, aria-hidden and not menu
+items; a failed list shows Settings' own failure line with the stored model as the group's one row;
+an empty one shows Settings' empty line. Settings' model dropdown writes the same preference
+(`agent_model_{provider}`) and reads it fresh each time that pane mounts. `happy-dom` lays nothing
+out: `AskBarView.models.test.tsx` pins names, roles, checks and calls, and says the upward opening,
+the scroll past the panel's height, the row tint and the pulse need a screenshot of the real bar. At rest the same form, group borderless and unpadded, is the pill's one
 line: the field and `⌘J`, no toolbar. The textarea keeps one place in the tree across both, so
 focus survives opening. There is no attach button: the bar takes text only.
 

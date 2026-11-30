@@ -59,6 +59,9 @@ import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
 import { AskBarView } from "./AskBarView";
+import type { AgentSetup } from "../types/agent";
+import type { AiProvider } from "../utils/aiKeysClient";
+import ModelPicker, { type ModelLists } from "./ModelPicker";
 import { Reference } from "./AgentReference";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
@@ -163,6 +166,9 @@ import {
   SAMPLE_GH_SKILL,
   SAMPLE_TABS,
   SAMPLE_AI_KEYS_API,
+  SAMPLE_ASK_MODELS,
+  AGENT_ONE_KEY,
+  AGENT_TWO_KEYS,
 } from "../data/designSystemFixtures";
 
 interface DesignSystemPaneProps {
@@ -286,10 +292,30 @@ function AskBarSpecimen({ s }: { s: AskState }) {
           onToggleExpand={() => {}}
           onOpenThread={() => {}}
           onPick={() => {}}
+          models={SAMPLE_ASK_MODELS}
           onRetry={() => {}}
           onCheckAgain={() => {}}
         />
       </div>
+    </div>
+  );
+}
+
+/** The model picker's chip in four states; each menu opens on a click and every pick does nothing. */
+function ModelPickerSpecimen() {
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const draw = (label: string, setup: AgentSetup, models: ModelLists, selected: AiProvider) => (
+    <div className="flex flex-col gap-2">
+      <span className="font-flex text-micro text-ink-3">{label}</span>
+      <ModelPicker setup={setup} selected={selected} models={models} live={false} fieldRef={fieldRef} onOpen={() => {}} onPick={() => {}} />
+    </div>
+  );
+  return (
+    <div className="flex flex-wrap gap-x-8 gap-y-4">
+      {draw("Two vendors", AGENT_TWO_KEYS, SAMPLE_ASK_MODELS, "openai")}
+      {draw("One vendor: no heading", AGENT_ONE_KEY, SAMPLE_ASK_MODELS, "anthropic")}
+      {draw("A list loading", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "loading" }, "openai")}
+      {draw("A list that failed", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "failed" }, "openai")}
     </div>
   );
 }
@@ -1848,12 +1874,16 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the provider picker for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was; full screen (Expand) with tool lines, an answer and its references, the one centred column; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
+          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the model picker (click the chip) for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was; full screen (Expand) with tool lines, an answer and its references, the one centred column; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
             <div className="flex flex-col gap-6">
               {SAMPLE_ASK_STATES.map((s) => (
                 <AskBarSpecimen key={s.id} s={s} />
               ))}
             </div>
+          </Specimen>
+
+          <Specimen name="ModelPicker" file="ModelPicker.tsx" unclipped note="the Ask bar's model chip and its menu: the vendor's mark and the stored model, and on a click one list that opens upward, a quiet heading per keyed vendor with its models under it and a check on the one that runs; with one keyed vendor there is no heading. A vendor's list shows placeholder rows while it loads and its existing failure line, with the stored model still pickable, when it fails. Sample names; nothing is asked and a pick does nothing">
+            <ModelPickerSpecimen />
           </Specimen>
 
           <Specimen name="AgentReference" file="AgentReference.tsx" note="what an answer's asset, engine and proposal blocks draw as: the asset as a list row, the engine by its mark and name, a proposal by the ask line the approval band uses. The blocks carry ids and the names are the backend's, so an id the backend no longer knows reads as unavailable (the last row). Sample ids; nothing is a link">

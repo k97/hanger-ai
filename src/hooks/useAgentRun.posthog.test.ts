@@ -208,6 +208,26 @@ describe("the Agent's events", () => {
     expect(events("ai_provider_picked")).toEqual([]);
   });
 
+  it("sends ai_model_picked after the backend accepts the model, and nothing after a refusal", async () => {
+    const view = await mountAsked();
+    await act(async () => {
+      await view.result.current.pickModel("openai", "gpt-sample");
+    });
+    expect(events("ai_model_picked")).toEqual([{ provider: "openai", model: "gpt-sample" }]);
+    expect(events("ai_provider_picked")).toEqual([]);
+
+    ph.capture.mockReset();
+    backend({
+      set_ai_model: () => {
+        throw "invalid_model";
+      },
+    });
+    await act(async () => {
+      await view.result.current.pickModel("openai", "bad model").catch(() => {});
+    });
+    expect(events("ai_model_picked")).toEqual([]);
+  });
+
   it("lets no question, answer, tool line, provider message or thread id into any property of any event", async () => {
     await runWith(
       { kind: "finished", outcome: { kind: "failed", code: "provider_error", detail: { http_status: 500, status: "SENTINEL-STATUS", message: SENTINEL_MSG } }, turns: 1, tokens: 1 },

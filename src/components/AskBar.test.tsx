@@ -675,3 +675,146 @@ describe("AskBar, the setup after Settings", () => {
     expect(calls("get_agent_setup")).toHaveLength(1);
   });
 });
+
+// The model picker's wiring: the lists are asked when the menu opens and kept, and a row of another vendor writes the
+// vendor and then the model before the setup is asked again. How the menu looks and where it opens is for the screenshot.
+describe("AskBar, the model picker", () => {
+  const TWO_KEYS = (selected: "anthropic" | "openai", models: { anthropic: string; openai: string }): AgentSetup => ({
+    providers: [{ provider: "anthropic", state: "keychain", model: models.anthropic }, { provider: "openai", state: "shell", model: models.openai }, NONE[2]],
+    selected,
+    busy: false,
+  });
+  const LISTS = {
+    anthropic: { models: ["model-a", "model-a2"], selected: "model-a" },
+    openai: { models: ["model-b", "model-b2"], selected: "model-b" },
+  };
+  // The backend keeps what is written: the setup it answers is the stored one.
+  type Vendor = "anthropic" | "openai";
+  const stored = { selected: "openai" as Vendor, anthropic: "model-a", openai: "model-b" };
+  const wire = () => {
+    Object.assign(stored, { selected: "openai", anthropic: "model-a", openai: "model-b" });
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      const a = args as { provider: Vendor; model: string };
+      switch (cmd) {
+        case "get_agent_setup":
+          return TWO_KEYS(stored.selected, stored);
+        case "list_agent_threads":
+          return [];
+        case "list_ai_models":
+          return LISTS[a.provider];
+        case "set_agent_provider":
+          stored.selected = a.provider;
+          return null;
+        case "set_ai_model":
+          stored[a.provider] = a.model;
+          return null;
+        default:
+          return null;
+      }
+    });
+  };
+  const chip = (name: string) => screen.getByRole("button", { name });
+  const openMenu = async (name = "Run with OpenAI") => {
+    field().focus();
+    await flush();
+    fireEvent.click(chip(name));
+    await flush();
+  };
+
+  it("asks no list at launch or when the bar opens, and one per keyed vendor when the menu first opens", async () => {
+    wire();
+    await mount();
+    field().focus();
+    await flush();
+    expect(calls("list_ai_models")).toHaveLength(0);
+    fireEvent.click(chip("Run with OpenAI"));
+    await flush();
+    expect(calls("list_ai_models").map(([, a]) => (a as { provider: string }).provider).sort()).toEqual(["anthropic", "openai"]);
+    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a", "model-a2", "model-b", "model-b2"]);
+  });
+
+  it("keeps the lists: a second open asks nothing more", async () => {
+    wire();
+    await mount();
+    await openMenu();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await flush();
+    fireEvent.click(chip("Run with OpenAI"));
+    await flush();
+    expect(calls("list_ai_models")).toHaveLength(2);
+  });
+
+  it("writes the vendor, then the model, then asks the setup again, and the chip follows", async () => {
+    wire();
+    await mount();
+    await openMenu();
+    const before = calls("get_agent_setup").length;
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a2" }));
+    await flush();
+    const order = invoke.mock.calls.map(([c]) => c).filter((c) => ["set_agent_provider", "set_ai_model", "get_agent_setup"].includes(c));
+    expect(order.slice(before)).toEqual(["set_agent_provider", "get_agent_setup", "set_ai_model", "get_agent_setup"]);
+    expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
+    expect(calls("set_ai_model")).toEqual([["set_ai_model", { provider: "anthropic", model: "model-a2" }]]);
+    expect(chip("Run with Anthropic").textContent).toContain("model-a2");
+  });
+
+  it("writes only the model for another model of the selected vendor, and only the vendor for its stored model", async () => {
+    wire();
+    await mount();
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-b2" }));
+    await flush();
+    expect(calls("set_agent_provider")).toHaveLength(0);
+    expect(calls("set_ai_model")).toEqual([["set_ai_model", { provider: "openai", model: "model-b2" }]]);
+    fireEvent.click(chip("Run with OpenAI"));
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a" }));
+    await flush();
+    expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
+    expect(calls("set_ai_model")).toHaveLength(1);
+  });
+
+  it("says the existing failure line for a vendor whose list will not load, and asks it again on the next open", async () => {
+    wire();
+    const ok = invoke.getMockImplementation()!;
+    let anthropicFails = true;
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "list_ai_models" && (args as { provider: string }).provider === "anthropic" && anthropicFails) throw "unreachable";
+      return ok(cmd, args);
+    });
+    await mount();
+    await openMenu();
+    const group = screen.getByRole("group", { name: "Anthropic" });
+    expect(within(group).getByText("Hanger couldn't load Anthropic's models.")).toBeTruthy();
+    expect(within(group).getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await flush();
+    anthropicFails = false;
+    fireEvent.click(chip("Run with OpenAI"));
+    await flush();
+    expect(within(screen.getByRole("group", { name: "Anthropic" })).getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a", "model-a2"]);
+  });
+
+  it("reads a reply that is not a list as a failed one", async () => {
+    wire();
+    const ok = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => (cmd === "list_ai_models" && (args as { provider: string }).provider === "openai" ? { models: "nope" } : ok(cmd, args)));
+    await mount();
+    await openMenu();
+    expect(within(screen.getByRole("group", { name: "OpenAI" })).getByText("Hanger couldn't load OpenAI's models.")).toBeTruthy();
+  });
+
+  it("says the pick failed line when the backend refuses a write", async () => {
+    wire();
+    const ok = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "set_ai_model") throw "invalid_model";
+      return ok(cmd, args);
+    });
+    await mount();
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-b2" }));
+    await flush();
+    expect(screen.getByRole("status").textContent).toContain(copy.PICK_FAILED_LINE);
+  });
+});

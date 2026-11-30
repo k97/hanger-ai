@@ -209,6 +209,21 @@ describe("setup", () => {
     expect(calls("get_agent_setup")).toHaveLength(3);
   });
 
+  it("pickModel writes the model for its vendor, then asks the setup again; a refused one rejects and still asks again", async () => {
+    const { result } = await mountAsked();
+    await act(async () => {
+      await result.current.pickModel("openai", "model-b2");
+    });
+    expect(calls("set_ai_model")).toEqual([["set_ai_model", { provider: "openai", model: "model-b2" }]]);
+    expect(calls("set_agent_provider")).toEqual([]);
+    expect(calls("get_agent_setup")).toHaveLength(2);
+    backend({ set_ai_model: () => Promise.reject("invalid_model") });
+    await act(async () => {
+      await expect(result.current.pickModel("openai", "bad")).rejects.toBe("invalid_model");
+    });
+    expect(calls("get_agent_setup")).toHaveLength(3);
+  });
+
   it("a pick survives a run: the run's end neither asks the setup again nor overwrites the pick", async () => {
     let selected: AgentSetup["selected"] = "anthropic";
     backend({

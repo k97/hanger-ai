@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { cancelAgentRun, getAgentSetup, getAgentThread, listAgentThreads, setAgentProvider, startAgentRun } from "../utils/agentClient";
-import type { AiProvider } from "../utils/aiKeysClient";
+import { liveAiKeysApi, type AiProvider } from "../utils/aiKeysClient";
 import { captureAsk } from "../askTelemetry";
 import { SETTINGS_UNREADABLE, THREAD_UNREADABLE, startErrorCode, type AgentEvent, type AgentSetup, type Answer, type Outcome, type StartErrorCode, type Subject, type ThreadTurn } from "../types/agent";
 
@@ -163,6 +163,16 @@ export function useAgentRun() {
     [askFresh],
   );
 
+  /** The same for a vendor's model (`set_ai_model`); the model menu calls it after `pickProvider` when the vendor changed. */
+  const pickModel = useCallback(
+    (provider: AiProvider, model: string) =>
+      liveAiKeysApi
+        .setModel(provider, model)
+        .then(() => captureAsk("ai_model_picked", { provider, model }))
+        .finally(() => void askFresh()),
+    [askFresh],
+  );
+
   const ask = useCallback(async (question: string, subject: Subject) => {
     // One run at a time; a second ask would only come back `busy`.
     if (isLive()) return;
@@ -248,5 +258,5 @@ export function useAgentRun() {
     captureAsk("ask_history_opened", {});
   }, []);
 
-  return { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, turns, threadId, live, startError, ask, stop, newThread, openThread, listThreads: listAgentThreads };
+  return { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, pickModel, turns, threadId, live, startError, ask, stop, newThread, openThread, listThreads: listAgentThreads };
 }

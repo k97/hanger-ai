@@ -14,6 +14,7 @@ import type { AssetFindings, ReviewIssue } from "../utils/reviewIssues";
 import { originRow, type OriginRowView } from "../utils/assetProvenance";
 import type { UnderlineTab } from "../components/UnderlineTabs";
 import type { AgentSetup, Answer, Outcome, ThreadSummary } from "../types/agent";
+import type { ModelLists } from "../components/ModelPicker";
 import type { RunState, Turn } from "../hooks/useAgentRun";
 import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
 import type { SearchHit } from "../components/SearchPalette";
@@ -540,12 +541,12 @@ const AGENT_NO_KEYS: AgentSetup["providers"] = [
   { provider: "openai", state: "none", model: null },
   { provider: "gemini", state: "none", model: null },
 ];
-const AGENT_ONE_KEY: AgentSetup = {
+export const AGENT_ONE_KEY: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "sample-model-a" }, AGENT_NO_KEYS[1], AGENT_NO_KEYS[2]],
   selected: "anthropic",
   busy: false,
 };
-const AGENT_TWO_KEYS: AgentSetup = {
+export const AGENT_TWO_KEYS: AgentSetup = {
   providers: [
     { provider: "anthropic", state: "keychain", model: "sample-model-a" },
     { provider: "openai", state: "shell", model: "sample-model-b" },
@@ -554,6 +555,12 @@ const AGENT_TWO_KEYS: AgentSetup = {
   selected: "openai",
   busy: false,
 };
+/** The model menu's lists for the two sample keys: made-up names, and nothing is asked. */
+export const SAMPLE_ASK_MODELS: ModelLists = {
+  anthropic: { models: ["sample-model-a", "sample-model-a2", "sample-model-a3"], selected: "sample-model-a" },
+  openai: { models: ["sample-model-b", "sample-model-b2"], selected: "sample-model-b" },
+};
+
 const AGENT_QUESTION = "Which engines read writing-great-skills?";
 export const SAMPLE_AGENT_ASSETS: Record<string, { name: string; kind: "skill" | "rule" | "subagent" | "server" }> = {
   "agent-sample-skill": { name: "writing-great-skills", kind: "skill" },
