@@ -2796,10 +2796,13 @@ proposal and switch overlays, and focus returning after the palette closes are s
 
 *States.* Closed it is the pill: the field and a `⌘J` hint (`ASK_OPEN_KEY`). Open it is a card
 above the field row. Before a thread exists the card holds the chips row: the history icon
-(only when there are earlier chats), up to five suggested questions in two rows at most (what
-does not fit is clipped), and **All suggestions**, a menu of every question for the context
+(only when there are earlier chats), up to five suggested questions in one row (what does not
+fit is clipped), and **All suggestions**, a menu of every question for the context
 (`askSuggestions` and `askAllSuggestions`, chosen by screen and selection, fixed strings, an
-asset's name only ever interpolated as text). With no key the card shows no chips. Once a
+asset's name only ever interpolated as text). A chip is bare text, no border and no fill: a
+`ChatBubbleOvalLeftIcon` at 14 and the question in `text-ink-2`, going to `text-ink-1` on hover;
+**All suggestions** is drawn the same way, with its chevron. The list is `h-7` and wraps, so a chip
+that does not fit drops to a second line and is clipped. With no key the card shows no chips. Once a
 thread exists it shows a `h-10` header (the history menu with its chevron, "About {name}",
 **New chat** with `⌘N`, **Expand** or **Collapse**), whose bottom border appears once the list has
 scrolled, then the `Conversation`, `h-80`.
@@ -2826,9 +2829,12 @@ nothing. Open, the field is `ui/prompt-input.tsx`'s `PromptInput`: one bordered 
 card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, growing to
 `max-h-40`) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
 (the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
-live. The provider is text for one keyed provider and a radio menu for two or more (a quiet
-button with a chevron, disabled while live); it names the provider only, because the stored model
-can be replaced by a run. At rest the same form, group borderless and unpadded, is the pill's one
+live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
+the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
+`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. A
+run can replace a stored model that is no longer listed, so the label is the stored one, not a
+promise of what runs. For one keyed provider it is a plain `span`; for two or more it is a radio
+menu's trigger (a button named "Run with {provider}" with a chevron, disabled while live). At rest the same form, group borderless and unpadded, is the pill's one
 line: the field and `⌘J`, no toolbar. The textarea keeps one place in the tree across both, so
 focus survives opening. There is no attach button: the bar takes text only.
 
@@ -2878,8 +2884,11 @@ flight predates it.
 
 *Focus and motion.* The field opts out of the global focus ring by one unlayered rule,
 `[data-ask-field]:focus-visible { outline: none; }` in `index.css`, beside the palette's
-`[cmdk-input]` one and for the same reason (§3 "Focus"); the surface shows focus instead, its
-border darkening to `--ink-3` on `focus-within`. Motion is two beats and nothing else: the card
+`[cmdk-input]` one and for the same reason (§3 "Focus"); the surface shows focus instead. Every border
+on the bar is 1px `--line`: the surface, the composer group and the menus. Focus is one step to
+`--line-2` on `focus-within`, on the composer group when the card is open and on the pill when it
+is not, never `--ink-3` and never a ring. The card is `--page` and the composer group sits one
+step off it on `--plane`, with the field itself transparent. Motion is two beats and nothing else: the card
 and the scroll pill enter with `animate-rise` (the press beat on the shared spring), and
 the surface, header border and buttons ease their colour on `duration-hover`. The list jumps
 rather than scrolling smoothly. Both are removed under `prefers-reduced-motion`. Its strings are

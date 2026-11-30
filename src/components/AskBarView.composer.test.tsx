@@ -24,6 +24,7 @@ const TWO: AgentSetup = {
   selected: "openai",
   busy: false,
 };
+const NONE_SETUP: AgentSetup = { providers: [NONE[0], NONE[1], NONE[2]], selected: null, busy: false };
 const answered: Turn = {
   key: "turn-1",
   question: "q",
@@ -194,5 +195,105 @@ describe("AskBarView, full screen", () => {
     cleanup();
     draw({ open: false, expanded: true, turns: [answered] });
     expect(screen.getByTestId("ask-bar").className).toContain("bottom-10");
+  });
+});
+
+// Hairlines and one surface step. happy-dom paints nothing, so this pins the class contract; that the borders read as
+// 1px and the greys match in both themes needs a screenshot of the real app.
+describe("AskBarView, borders and surfaces", () => {
+  const THICK = /(^|:)(border-[2-9]|border-[xytblr]-[2-9]|ring|ring-[\w[\]./-]+|outline-[2-9])$/;
+  const tokens = (el: Element) => el.className.toString().split(/\s+/).filter(Boolean);
+  const states: [string, Partial<AskBarViewProps>][] = [
+    ["idle pill", { open: false }],
+    ["focused with chips", { suggestions: [{ id: "a", text: "What's broken?" }] }],
+    ["open card", { turns: [answered] }],
+    ["full screen", { turns: [answered], expanded: true }],
+    ["no key", { setup: NONE_SETUP }],
+    ["start error", { startError: "unreachable" }],
+  ];
+
+  it.each(states)("draws no border, ring or outline thicker than 1px anywhere in the %s", (_n, over) => {
+    draw(over);
+    for (const el of Array.from(screen.getByTestId("ask-bar").querySelectorAll("*"))) {
+      expect(tokens(el).filter((c) => THICK.test(c)), el.outerHTML.slice(0, 80)).toEqual([]);
+    }
+  });
+
+  it("gives the outer surface and the inner group the same resting border token, and no mismatched line-2", () => {
+    draw();
+    const surface = tokens(screen.getByTestId("ask-surface"));
+    const group = tokens(field().closest('[role="group"]') as HTMLElement);
+    expect(surface).toContain("border-line");
+    expect(group).toContain("border-line");
+    expect(group).not.toContain("border-line-2");
+    expect(surface).not.toContain("focus-within:border-ink-3");
+  });
+
+  it("steps the focused field's border by one token on the inner group when open, and on the pill when closed", () => {
+    draw();
+    expect(tokens(field().closest('[role="group"]') as HTMLElement)).toContain("focus-within:border-line-2");
+    expect(tokens(screen.getByTestId("ask-surface"))).not.toContain("focus-within:border-line-2");
+    cleanup();
+    draw({ open: false });
+    expect(tokens(screen.getByTestId("ask-surface"))).toContain("focus-within:border-line-2");
+  });
+
+  it("sets the field one surface step off the card: the group is plane, the page is the card, the field paints nothing", () => {
+    draw();
+    expect(tokens(screen.getByTestId("ask-surface"))).toContain("bg-page");
+    expect(tokens(field().closest('[role="group"]') as HTMLElement)).toContain("bg-plane");
+    expect(tokens(field())).toContain("bg-transparent");
+    expect(tokens(field())).not.toContain("bg-page");
+  });
+});
+
+// The provider control is a chip: the provider's mark, then the stored model's name (the provider's own name when none is
+// stored). happy-dom cannot show the mark, the truncation of a long model id or the chip's height; those need a screenshot.
+describe("AskBarView, the provider chip", () => {
+  const cls = (el: Element) => el.className.toString().split(/\s+/);
+  const GEMINI_ONLY: AgentSetup = { providers: [NONE[0], NONE[1], { provider: "gemini", state: "keychain", model: null }], selected: "gemini", busy: false };
+
+  it("is a non-interactive chip for one key: the mark, then the model's name, no chevron", () => {
+    draw();
+    const chip = screen.getByTestId("ask-provider");
+    expect(chip.tagName).toBe("SPAN");
+    expect(chip.textContent).toContain("model-a");
+    expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
+    expect(chip.querySelectorAll("svg")).toHaveLength(1);
+    for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+  });
+
+  it("falls back to the provider's name when no model is stored, and draws Gemini's mark", () => {
+    draw({ setup: GEMINI_ONLY });
+    const chip = screen.getByTestId("ask-provider");
+    expect(chip.textContent).toBe("Gemini");
+    expect(chip.querySelector("svg[data-brand='gemini']")).not.toBeNull();
+  });
+
+  it("draws a neutral icon for OpenAI, which the brand sprite has no mark for", () => {
+    draw({ setup: { ...TWO, selected: "openai" } });
+    const chip = screen.getByRole("button", { name: "Run with OpenAI" });
+    expect(chip.querySelector("[data-brand]")).toBeNull();
+    expect(chip.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("is the same chip as a menu for two keys: mark, model, chevron, the same look and the same name", () => {
+    draw({ setup: TWO });
+    const chip = screen.getByRole("button", { name: "Run with OpenAI" });
+    expect(chip.textContent).toContain("model-b");
+    expect(chip.querySelectorAll("svg")).toHaveLength(2);
+    for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+  });
+
+  it("follows the pick: the mark and the label change with the selected provider", () => {
+    const p = props({ setup: TWO });
+    const { rerender } = render(<AskBarView {...p} />);
+    expect(screen.getByRole("button", { name: "Run with OpenAI" }).textContent).toContain("model-b");
+    rerender(<AskBarView {...p} setup={{ ...TWO, selected: "anthropic" }} />);
+    const chip = screen.getByRole("button", { name: "Run with Anthropic" });
+    expect(chip.textContent).toContain("model-a");
+    expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
   });
 });
