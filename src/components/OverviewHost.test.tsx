@@ -48,6 +48,16 @@ describe("OverviewHost", () => {
     expect(screen.queryByTestId("the-card")).toBeNull();
   });
 
+  // happy-dom lays nothing out, so this is a class contract: the docked frame
+  // scrolls and stops short of the pane's bottom (the Ask button and the floating
+  // bar sit there), so the last row ends well over 16px above the edge.
+  it("docked, the frame scrolls and reserves the pane's bottom edge (T31)", () => {
+    render(<Harness docked />);
+    const cls = screen.getByTestId("overview-dock").className.split(/\s+/);
+    expect(cls).toContain("overflow-y-auto");
+    expect(cls).toContain("max-h-[calc(100%-5.25rem)]");
+  });
+
   it("docked, draws the card in the pane and no dialog; the button reads Hide overview  ⌘E and asks to hide it", () => {
     let hides = 0;
     render(<Harness docked onToggleHidden={() => hides++} />);
