@@ -83,10 +83,11 @@ beforeEach(() => {
   });
 });
 
-function renderPane() {
+function renderPane(forceLane?: "wide" | "narrow") {
   render(
     <RepoPane
       repoPath={ROOT}
+      forceLane={forceLane}
       inventory={inventory}
       assetCounts={counts}
       loading={false}
@@ -127,6 +128,27 @@ describe("Remove on a repository's server row", () => {
         ["undo_mcp_switch", { engineId: "codex", receiptId: "r-rm", project: ROOT }],
       ])
     );
+  });
+
+  // happy-dom lays nothing out and publishes no --main-visible, so this is a
+  // class contract: the confirm is capped to the scroll column's visible width
+  // less the lane's left offset (18px inset + the lane's padding; happy-dom
+  // reads as a wide lane, 48px) and the same inset on the right, so the
+  // inspector no longer covers the end of the line. Geometry is a screenshot claim.
+  it("caps the confirm to the visible column, so an open inspector does not clip it", async () => {
+    renderPane();
+    const r = await row("delta");
+    fireEvent.click(within(r).getByRole("button", { name: "More actions, Codex, delta" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(screen.getByTestId("remove-confirm").className.split(/\s+/)).toContain("max-w-[calc(var(--main-visible,100%)-84px)]");
+  });
+
+  it("caps a narrow lane's confirm to the same edge, 48px in", async () => {
+    renderPane("narrow");
+    const r = await row("delta");
+    fireEvent.click(within(r).getByRole("button", { name: "More actions, Codex, delta" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(screen.getByTestId("remove-confirm").className.split(/\s+/)).toContain("max-w-[calc(var(--main-visible,100%)-48px)]");
   });
 
   it("moves focus to the confirm's first button once Remove is picked", async () => {

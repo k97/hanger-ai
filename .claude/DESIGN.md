@@ -1745,7 +1745,9 @@ eyebrows.
   (`onCopyServer`, App's `openAddPane`), and **Remove**, offered only where
   the row's engine context says `can_add_servers` (`RegistrationSwitch.canAdd`).
   Remove's confirm is inline in the row, in `captionClass` with Remove and
-  Cancel buttons (`miniBtnClass`), no dialog; confirming sends
+  Cancel buttons (`miniBtnClass`), no dialog; on a repository's list it takes
+  `visibleBoxClass` (`listLane.ts`), capped to `--main-visible` less the lane's
+  offset so an open inspector does not cover the line (T38); confirming sends
   `remove_mcp_server` through `useMcpSwitch.removeServer`, and the one switch
   notice carries its Undo. Unverified in the running app: the menu's
   placement in a 384px row.
@@ -2092,7 +2094,8 @@ size at normal weight.
 
 Nothing in it opens or closes with an animation. No figure is counted:
 `rankEngines` sorts, and a bar is a ratio. Names truncate and values never
-wrap (Review Focus 5). `happy-dom` lays nothing out, so
+wrap (Review Focus 5); the Engines headline figure is `whitespace-nowrap shrink-0`, so
+"≈ 214" never breaks over two lines (T35). `happy-dom` lays nothing out, so
 `OverviewCard.test.tsx` pins the sizes as a class contract and leaves the
 geometry to a screenshot.
 
@@ -2107,7 +2110,10 @@ T3's 640px column and two 48px paddings, 1060px, until then). At Karthik's
 1,024px window the list is 968px with nothing selected, so the card docks; a
 row selected opens the inspector and sends it behind its button. Docked,
 `OverviewHost` puts the card in `absolute right-3 top-3
-z-10 w-[280px]`, scrolling past `calc(100% - 24px)`. Each lane (the kind
+z-10 w-[280px]`, scrolling past `calc(100% - 5.25rem)`: the 12px top inset and 72px kept
+clear at the bottom for the Ask button the 0.9.2 frames show there and the floating bar
+to come, so the last row ends over 16px above the edge (T31; a class contract, the
+geometry is a screenshot claim). Each lane (the kind
 tabs' and the list's) is centred in a box (`laneBoxClass`, from
 `utils/overviewLayout.ts`), and docked that
 box takes `mr-[306px]`, so it ends where T3 ends its column
