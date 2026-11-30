@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AskBarView, type AskBarViewProps } from "./AskBarView";
 import type { Turn } from "../hooks/useAgentRun";
 import type { AgentSetup, Answer, Outcome } from "../types/agent";
@@ -190,6 +190,9 @@ describe("AskBarView, expanded", () => {
     const log = screen.getByRole("log");
     expect(within(log).getByText("What reads this?")).toBeTruthy();
     expect(within(log).getByText("Three engines read it.")).toBeTruthy();
+    // The finished turn's tool steps sit in a closed group: its header says how many, and a click lists them.
+    expect(within(log).queryByText(copy.toolTitle("reach"))).toBeNull();
+    fireEvent.click(within(log).getByRole("button", { name: copy.stepsLine(1) }));
     expect(within(log).getByText(copy.toolTitle("reach"))).toBeTruthy();
     expect(screen.queryByText("What's broken?")).toBeNull();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
@@ -496,12 +499,13 @@ describe("AskBarView, errors and outcomes", () => {
     expect(line.getAttribute("title")).toBe(long);
   });
 
-  it("offers Try again after a cancelled turn, and not after an answered or limited one", () => {
+  // P1 changed the middle case: an answer now carries its own Try again, in the actions row under it.
+  it("offers Try again after a cancelled turn and under an answer, and not after a limited one", () => {
     draw({ turns: [done("turn-1", "q", null, { kind: "cancelled" })] });
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     cleanup();
     draw({ turns: [done("turn-1", "q", answer("a"))] });
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     cleanup();
     draw({ turns: [done("turn-1", "q", answer("a"), { kind: "turns_reached" })] });
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -527,7 +531,196 @@ describe("AskBarView, errors and outcomes", () => {
     draw({ turns: [done("turn-1", "q1", null, { kind: "cancelled" }), done("turn-2", "q2", answer("a"))] });
     expect(screen.getByRole("log").textContent).toContain(copy.CANCELLED_LINE);
     expect(screen.getAllByRole("status")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // Only the newest answer carries Try again (P1); the earlier, cancelled turn does not.
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+  });
+});
+
+const worked = (t: Turn, ms: number): Turn => ({ ...t, workedMs: ms });
+const working = (tools: string[], answer: Answer | null = null): Turn => ({
+  key: "turn-1",
+  question: "What reads this?",
+  provider: "anthropic",
+  run: { phase: "running", runId: "r1", toolCalls: tools, filedProposalIds: [], answer },
+});
+const steps = () => screen.getByTestId("ask-steps");
+const stepsButton = (name: string | RegExp) => screen.getByRole("button", { name });
+
+describe("AskBarView, the steps group", () => {
+  it("shows a shimmering Working header, open, with a line for each tool step while the run works", () => {
+    draw({ turns: [working(["list_engines", "reach"])] });
+    const header = stepsButton(copy.AGENT_RUNNING);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(within(steps()).getByText(copy.AGENT_RUNNING).className).toContain("animate-shimmer");
+    expect(within(steps()).getByText(copy.toolTitle("list_engines"))).toBeTruthy();
+    expect(within(steps()).getByText(copy.toolTitle("reach"))).toBeTruthy();
+  });
+
+  it("shows the Working line alone, with nothing to open, before the first tool step", () => {
+    draw({ turns: [working([])] });
+    expect(within(steps()).getByText(copy.AGENT_RUNNING).className).toContain("animate-shimmer");
+    expect(screen.queryByRole("button", { name: copy.AGENT_RUNNING })).toBeNull();
+  });
+
+  it("shows the same line while the run has not started", () => {
+    draw({ turns: [{ key: "turn-1", question: "q", provider: "anthropic", run: { phase: "starting" } }] });
+    expect(within(steps()).getByText(copy.AGENT_RUNNING).className).toContain("animate-shimmer");
+  });
+
+  it("says Worked for the measured time once finished, closed, and opens and closes on a click", () => {
+    draw({ turns: [worked(done("turn-1", "q", answer("Three."), { kind: "answered" }, ["reach"]), 12_400)] });
+    const header = stepsButton("Worked for 12s");
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(copy.toolTitle("reach"))).toBeNull();
+    expect(within(steps()).getByText("Worked for 12s").className).not.toContain("animate-shimmer");
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(copy.toolTitle("reach"))).toBeTruthy();
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(copy.toolTitle("reach"))).toBeNull();
+  });
+
+  it.each([
+    [0, "Worked for 0s"],
+    [59_400, "Worked for 59s"],
+    [65_000, "Worked for 1m 5s"],
+    [120_000, "Worked for 2m"],
+  ])("words %i ms as %s", (ms, line) => {
+    draw({ turns: [worked(done("turn-1", "q", answer("a"), { kind: "answered" }, ["reach"]), ms)] });
+    expect(stepsButton(line)).toBeTruthy();
+  });
+
+  it("closes itself when the answer arrives during the run, and a click before then keeps it as the person left it", () => {
+    const { rerender } = render(<AskBarView {...props({ turns: [working(["reach"])] })} />);
+    expect(stepsButton(copy.AGENT_RUNNING).getAttribute("aria-expanded")).toBe("true");
+    rerender(<AskBarView {...props({ turns: [working(["reach"], answer("Three."))] })} />);
+    expect(stepsButton(copy.AGENT_RUNNING).getAttribute("aria-expanded")).toBe("false");
+    cleanup();
+
+    const again = render(<AskBarView {...props({ turns: [working(["reach"])] })} />);
+    fireEvent.click(stepsButton(copy.AGENT_RUNNING)); // the person closes it while it works
+    again.rerender(<AskBarView {...props({ turns: [working(["reach"], answer("Three."))] })} />);
+    expect(stepsButton(copy.AGENT_RUNNING).getAttribute("aria-expanded")).toBe("false");
+    cleanup();
+
+    const kept = render(<AskBarView {...props({ turns: [working(["reach"], answer("Three."))] })} />);
+    fireEvent.click(stepsButton(copy.AGENT_RUNNING)); // opens it once the answer is there
+    kept.rerender(<AskBarView {...props({ turns: [worked(done("turn-1", "q", answer("Three."), { kind: "answered" }, ["reach"]), 3000)] })} />);
+    expect(stepsButton("Worked for 3s").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says how many steps a turn read back from disk had, since it has no duration", () => {
+    draw({ turns: [done("turn-1", "q1", answer("a"), { kind: "answered" }, ["reach", "find_assets"]), done("turn-2", "q2", answer("b"), { kind: "answered" }, ["reach"])] });
+    expect(stepsButton("2 steps")).toBeTruthy();
+    expect(stepsButton("1 step")).toBeTruthy();
+  });
+
+  it("draws no group for a finished turn that used no tools", () => {
+    draw({ turns: [worked(done("turn-1", "q", answer("a")), 1000)] });
+    expect(screen.queryByTestId("ask-steps")).toBeNull();
+  });
+
+  it("draws no group for a refused start, and none under a failed run that never reached a tool", () => {
+    draw({ turns: [done("turn-1", "q", null, { kind: "failed", code: "unreachable" })] });
+    expect(screen.queryByTestId("ask-steps")).toBeNull();
+  });
+
+  it("announces the run once, in the status line, without drawing a second Working line on screen", () => {
+    draw({ turns: [working(["reach"])] });
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe(copy.AGENT_RUNNING);
+    expect(status.querySelector("p")!.className).toContain("sr-only");
+  });
+});
+
+describe("AskBarView, the answer's actions", () => {
+  const SOURCE = "A <b>bold</b> claim.";
+  const twoTexts: Answer = {
+    blocks: [
+      { kind: "text", text: "First." },
+      { kind: "asset", asset_id: "a1" },
+      { kind: "text", text: SOURCE },
+    ],
+    shortened: false,
+  };
+  const writeText = vi.fn();
+  afterEach(() => {
+    vi.useRealTimers();
+    writeText.mockReset();
+  });
+  const withClipboard = (impl: () => Promise<void> = () => Promise.resolve()) => {
+    writeText.mockImplementation(impl);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  };
+
+  it("copies the answer's text blocks, joined by a blank line, and none of its reference names", async () => {
+    withClipboard();
+    const onCopied = vi.fn();
+    draw({ turns: [done("turn-1", "q", twoTexts)], resolveAsset: () => ({ name: "writing-great-skills", kind: "skill" }), onCopied });
+    expect(screen.getByText("writing-great-skills")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: copy.ASK_COPY_ANSWER }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText).toHaveBeenCalledWith(`First.\n\n${SOURCE}`);
+    expect(await screen.findByRole("button", { name: copy.ASK_COPIED })).toBeTruthy();
+    expect(onCopied).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to Copy answer after two seconds", async () => {
+    withClipboard();
+    vi.useFakeTimers();
+    draw({ turns: [done("turn-1", "q", answer("Three."))] });
+    fireEvent.click(screen.getByRole("button", { name: copy.ASK_COPY_ANSWER }));
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: copy.ASK_COPIED })).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(1900));
+    expect(screen.getByRole("button", { name: copy.ASK_COPIED })).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(screen.getByRole("button", { name: copy.ASK_COPY_ANSWER })).toBeTruthy();
+  });
+
+  it("says Copied only when the write went through", async () => {
+    withClipboard(() => Promise.reject(new Error("denied")));
+    const onCopied = vi.fn();
+    draw({ turns: [done("turn-1", "q", answer("Three."))], onCopied });
+    fireEvent.click(screen.getByRole("button", { name: copy.ASK_COPY_ANSWER }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByRole("button", { name: copy.ASK_COPIED })).toBeNull();
+    expect(onCopied).not.toHaveBeenCalled();
+  });
+
+  it("asks the same question again from the last answer's Try again", () => {
+    const p = draw({ turns: [done("turn-1", "q", answer("Three."))] });
+    fireEvent.click(screen.getByRole("button", { name: copy.ASK_TRY_AGAIN }));
+    expect(p.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the actions under the last answer only, never an earlier one or a live run", () => {
+    draw({ turns: [done("turn-1", "q1", answer("One.")), done("turn-2", "q2", answer("Two."))] });
+    expect(screen.getAllByRole("button", { name: copy.ASK_COPY_ANSWER })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: copy.ASK_TRY_AGAIN })).toHaveLength(1);
+    cleanup();
+    draw({ turns: [working(["reach"], answer("Three."))] });
+    expect(screen.queryByRole("button", { name: copy.ASK_COPY_ANSWER })).toBeNull();
+    expect(screen.queryByRole("button", { name: copy.ASK_TRY_AGAIN })).toBeNull();
+  });
+
+  it("offers Try again but no Copy for an answer made only of references", () => {
+    draw({ turns: [done("turn-1", "q", { blocks: [{ kind: "asset", asset_id: "a1" }], shortened: false })] });
+    expect(screen.queryByRole("button", { name: copy.ASK_COPY_ANSWER })).toBeNull();
+    expect(screen.getByRole("button", { name: copy.ASK_TRY_AGAIN })).toBeTruthy();
+  });
+
+  it("draws model text as text: markup in an answer makes no element, and Copy puts the raw string on the clipboard", async () => {
+    withClipboard();
+    const hostile = `<img src=x onerror="steal(1)"><script>steal(2)</script> **not bold** [a](javascript:steal(3))`;
+    draw({ turns: [worked(done("turn-1", "q", answer(hostile), { kind: "answered" }, ["reach"]), 4000)] });
+    const log = screen.getByRole("log");
+    expect(log.querySelector("img, script, a, strong, b")).toBeNull();
+    expect(within(screen.getByTestId("ask-answer")).getByText(hostile)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: copy.ASK_COPY_ANSWER }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(hostile));
   });
 });
 

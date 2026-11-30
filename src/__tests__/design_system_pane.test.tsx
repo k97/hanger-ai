@@ -290,19 +290,40 @@ describe("Design system — the Ask bar's specimens", () => {
     expect(state("chips").getByRole("button", { name: copy.ASK_ALL_SUGGESTIONS })).toBeTruthy();
   });
 
-  it("draws the expanded card with tool lines, an answer and its references", () => {
+  it("draws the expanded card with its closed steps group, an answer, its references and its actions", () => {
     render(<DesignSystemPane section="components" />);
     expect(state("expanded").getByRole("button", { name: copy.ASK_COLLAPSE_LABEL })).toBeTruthy();
+    // P1: a finished run's tool lines sit in a group that is closed until it is clicked.
+    expect(state("expanded").queryByText(copy.toolTitle("find_assets"))).toBeNull();
+    fireEvent.click(state("expanded").getByRole("button", { name: copy.workedLine(12_400) }));
     expect(state("expanded").getByText(copy.toolTitle("find_assets"))).toBeTruthy();
     expect(state("expanded").getByTestId("ask-answer")).toBeTruthy();
     expect(state("expanded").getByTestId("agent-ref-asset")).toBeTruthy();
+    expect(state("expanded").getByRole("button", { name: copy.ASK_COPY_ANSWER })).toBeTruthy();
+    expect(state("expanded").getByRole("button", { name: copy.ASK_TRY_AGAIN })).toBeTruthy();
   });
 
-  it("draws a streaming run with Stop in place of Send", () => {
+  it("draws a working run with its steps open, and Stop in place of Send", () => {
     render(<DesignSystemPane section="components" />);
     expect(state("streaming").getByRole("button", { name: copy.ASK_STOP_LABEL })).toBeTruthy();
     expect(state("streaming").queryByRole("button", { name: copy.ASK_SEND_LABEL })).toBeNull();
-    expect(state("streaming").getByText(copy.AGENT_RUNNING)).toBeTruthy();
+    expect(state("streaming").getByRole("button", { name: copy.AGENT_RUNNING }).getAttribute("aria-expanded")).toBe("true");
+    expect(state("streaming").getByText(copy.toolTitle("reach"))).toBeTruthy();
+  });
+
+  it("draws the Working line alone before the first step", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("working").getByTestId("ask-steps").textContent).toBe(copy.AGENT_RUNNING);
+    expect(state("working").queryByRole("button", { name: copy.AGENT_RUNNING })).toBeNull();
+  });
+
+  it("draws the steps group and the actions row as specimens of their own", () => {
+    render(<DesignSystemPane section="components" />);
+    const steps = within(screen.getByTestId("ask-steps-specimen"));
+    expect(steps.getByRole("button", { name: copy.workedLine(12_400) })).toBeTruthy();
+    expect(steps.getByRole("button", { name: copy.workedLine(65_000) })).toBeTruthy();
+    expect(steps.getByRole("button", { name: copy.stepsLine(2) })).toBeTruthy();
+    expect(within(screen.getByTestId("ask-actions-specimen")).getByRole("button", { name: copy.ASK_COPY_ANSWER })).toBeTruthy();
   });
 
   it("draws a waiting proposal in the approval band", () => {

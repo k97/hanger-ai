@@ -1,5 +1,7 @@
 import { Fragment, useLayoutEffect, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Reference, type AskHost } from "./AgentReference";
+import { AskActions } from "./AskActions";
+import { AskSteps } from "./AskSteps";
 import { ArrowUpIcon, ChatBubbleOvalLeftIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
 import OverflowMenu from "./OverflowMenu";
@@ -9,7 +11,6 @@ import { Conversation, ConversationContent } from "./ui/conversation";
 import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { Message, MessageContent } from "./ui/message";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
-import { Tool, ToolHeader } from "./ui/tool";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { captionClass, groupLabelClass, quietLineClass } from "./typeRoles";
 import { cn } from "../lib/utils";
@@ -104,6 +105,8 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
   /** What the host has of each vendor's models; a vendor it has not asked for is drawn as loading. */
   models?: ModelLists;
   onRetry: () => void;
+  /** The answer's text reached the clipboard (the host counts it; nothing about the text is passed). */
+  onCopied?: () => void;
   onCheckAgain: () => void;
 }
 
@@ -265,7 +268,6 @@ export function AskBarView(props: AskBarViewProps) {
   if (props.pickFailed) statusLines.push(<p key="pick" className={warnClass}>{copy.PICK_FAILED_LINE}</p>);
   if (props.threadFailed) statusLines.push(<p key="thread" className={warnClass}>{copy.ASK_THREAD_FAILED_LINE}</p>);
   if (errLine) statusLines.push(<p key="err" className={warnClass}>{errLine}</p>);
-  if (live) statusLines.push(<p key="live" className={captionClass}>{copy.AGENT_RUNNING}</p>);
   if (run?.phase === "finished") {
     statusLines.push(
       <p key="outcome" className={run.outcome.kind === "failed" ? warnClass : captionClass}>
@@ -370,6 +372,8 @@ export function AskBarView(props: AskBarViewProps) {
                 const calls = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolCalls : [];
                 const answer = t.run.phase === "running" || t.run.phase === "finished" ? t.run.answer : null;
                 const earlier = t.run.phase === "finished" && i < turns.length - 1 && t.run.outcome.kind !== "answered";
+                const turnLive = t.run.phase === "starting" || t.run.phase === "running";
+                const actionable = answer !== null && i === turns.length - 1 && t.run.phase === "finished" && t.run.outcome.kind === "answered";
                 return (
                   <Fragment key={t.key}>
                     <Message from="user" data-anchor-key={t.key}>
@@ -377,13 +381,10 @@ export function AskBarView(props: AskBarViewProps) {
                         <p className="whitespace-pre-wrap break-words">{t.question}</p>
                       </MessageContent>
                     </Message>
-                    {calls.map((tool, j) => (
-                      <Tool key={j} className="border-0">
-                        <ToolHeader className="px-0 py-0.5" title={copy.toolTitle(tool)} />
-                      </Tool>
-                    ))}
+                    <AskSteps calls={calls} live={turnLive} answered={answer !== null} workedMs={t.workedMs} />
                     {answer && <AnswerBlocks answer={answer} host={props} />}
                     {answer?.shortened && <p className={captionClass}>{copy.ASK_SHORTENED_LINE}</p>}
+                    {actionable && <AskActions answer={answer} onRetry={props.onRetry} onCopied={props.onCopied} />}
                     {earlier && t.run.phase === "finished" && (
                       <p className={t.run.outcome.kind === "failed" ? warnClass : captionClass}>
                         {outcomeLine(t.run.outcome, t.run.turns, t.run.tokens, t.provider ?? setup?.selected ?? null)}
@@ -454,6 +455,8 @@ export function AskBarView(props: AskBarViewProps) {
         {card}
         <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && `${fieldInset(full)} pb-1 pt-2`, full && COLUMN_CLASS)}>
           {shown}
+          {/* Said here for a screen reader; the sighted line is the steps group's shimmering header in the log. */}
+          {open && live && <p className="sr-only">{copy.AGENT_RUNNING}</p>}
         </div>
         {actions}
         <PromptInput

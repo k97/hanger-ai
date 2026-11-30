@@ -478,6 +478,30 @@ body[data-resizing-inspector] {
   }
 }
 
+/* The Ask bar's "Working" line: the text itself carries a moving highlight, so the wait reads as work under way and
+   not as a frozen label. The text colour is clipped out of a gradient of two ink tokens; only background-position
+   moves, which needs no layout. The gradient rests on the plain ink-3 at both ends, so the reduced-motion rule at the
+   foot of this file, which stops the animation, leaves the line in its ordinary colour. The caller puts it on an
+   inline element that holds only the words. */
+@utility animate-shimmer {
+  color: transparent;
+  background-image: linear-gradient(110deg, var(--color-ink-3) 40%, var(--color-ink-1) 50%, var(--color-ink-3) 60%);
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: hanger-shimmer 1800ms linear infinite;
+}
+
+@keyframes hanger-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 @keyframes hanger-drop {
   from {
     transform: translateY(-16px);
@@ -688,6 +712,14 @@ body,
    focus-within). Unlayered, so a utility cannot undo it. */
 [data-ask-field]:focus-visible {
   outline: none;
+}
+
+/* The list panes' scroll viewport is a tab stop (MessageScroller defaults tabIndex to 0) wider than a
+   narrow column, which clips whatever is drawn outside its box: the ring above lost its right edge and
+   read as two white lines (2026-12-01). Same ring, drawn inside the box. Unlayered, after the global
+   rule, for the reason that rule is. */
+[data-list-viewport]:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Removes the ~300ms double-tap-zoom wait on touch input without disabling

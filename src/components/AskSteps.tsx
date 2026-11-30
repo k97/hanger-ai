@@ -1,0 +1,48 @@
+import { useState } from "react";
+import { ChevronDownIcon } from "./icons";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { Tool, ToolHeader } from "./ui/tool";
+import { captionClass } from "./typeRoles";
+import { cn } from "../lib/utils";
+import * as copy from "../utils/agentCopy";
+
+/**
+ * What a run did before it answered, as one group under the question (P1 of
+ * docs/plans/2026-12-01-ask-streaming-and-ai-elements.md). While the run works the header is the shimmering
+ * "Working" line, open, with a line for each tool step so far; once the answer starts it closes itself, and when the
+ * run is over it reads "Worked for 12s" (the measured time) or, for a chat opened from disk, "2 steps". A click
+ * on the header wins over all of that from then on. The steps are Hanger's own tool titles and nothing a model wrote,
+ * and the header cannot say which step is running: the stream reports a call when it starts, not when it is done.
+ */
+export function AskSteps({ calls, live, answered, workedMs }: { calls: readonly string[]; live: boolean; answered: boolean; workedMs?: number }) {
+  // null until the person clicks; then their choice stands.
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const hasSteps = calls.length > 0;
+  if (!live && !hasSteps) return null;
+  const open = toggled ?? (live && !answered);
+  const label = live ? copy.AGENT_RUNNING : workedMs !== undefined ? copy.workedLine(workedMs) : copy.stepsLine(calls.length);
+  const words = <span className={live ? "animate-shimmer" : undefined}>{label}</span>;
+
+  if (!hasSteps) {
+    return (
+      <div data-testid="ask-steps" className={captionClass}>
+        {words}
+      </div>
+    );
+  }
+  return (
+    <Collapsible data-testid="ask-steps" open={open} onOpenChange={setToggled}>
+      <CollapsibleTrigger className={cn(captionClass, "inline-flex items-center gap-1 rounded-control hover:text-ink-1")}>
+        {words}
+        <ChevronDownIcon size={12} className={cn("shrink-0", !open && "-rotate-90")} aria-hidden="true" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-1 flex flex-col">
+        {calls.map((tool, i) => (
+          <Tool key={i} className="border-0">
+            <ToolHeader className="px-0 py-0.5" title={copy.toolTitle(tool)} />
+          </Tool>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

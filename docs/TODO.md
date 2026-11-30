@@ -1542,6 +1542,17 @@ environment, and one real answer shape per provider read by its wire. The
 steps in that plan file are for the old run and need rewriting before they are
 followed.
 
+**Update 2026-12-01 (streaming P2a, three keyed Gemini runs):** the P2a prompt
+and schema (`k97/ask-p2a-contract`, not merged) ask the model to write its
+answer as the reply's own prose and to call `submit_answer` for references only.
+`gemini-flash-lite-latest` answered all three runs with a references-only call
+and no prose: `answer_text` was 0 characters, the validated answer was one
+`engine` block, 2 turns, about 4,270 tokens each. The mock providers emit prose,
+so every mock test passed; the real model did not follow the new prompt. A
+person would have seen an engine chip and no sentence. P2a stays out of main
+until the contract tolerates a model that does not narrate (the plan's
+decisions, section 9). Anthropic and OpenAI have no keyed run of either contract.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
