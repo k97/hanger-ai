@@ -1148,3 +1148,7 @@ Decided by the Agent-providers controller under Karthik's order of 2026-11-30 ("
 ### Addendum: ready line with no model yet (Agent providers, 2026-11-30)
 
 - **A9. `Using {Provider}.`** is the Agent screen's ready line while a provider has a key and no model stored yet; the backend picks a default when the run starts. It is the signed `Using {model} from {Provider}.` with the part Hanger does not know yet left out. Humanizer pass: nothing to cut. Cost if wrong: one string in `readyLine`.
+
+### Addendum: what leaves the Mac (Agent providers, 2026-11-30)
+
+- **A10. A second sentence under the AI keys lead: `The Agent sends your question, and what it reads from Hanger to answer it, to the provider you pick.`** The review of the section found the lead says where a key goes and nothing about what the Agent itself sends. It is true of the code: each turn posts the question and the tool results to that provider's API. Humanizer pass: cut "Note that" and a promise about what the provider does with it, which Hanger cannot make. Cost if wrong: one sentence.
