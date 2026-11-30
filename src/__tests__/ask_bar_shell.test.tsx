@@ -176,6 +176,21 @@ describe("The Ask bar in the shell", () => {
     expect(bar()).not.toBeNull();
   });
 
+  it.each([
+    ["a repository path", "/Users/demo/Work/app"],
+    ["a Global tab", "global:Skills"],
+  ])("keeps a stored item that is %s, and does not write it back", async (_, item) => {
+    start(item);
+    render(<App />);
+    await waitFor(() => expect(bar()).not.toBeNull());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(prefs.selected_sidebar_item).toBe(item);
+    const writes = vi.mocked(invoke).mock.calls.filter(([c, a]) => c === "set_preference" && (a as { key: string }).key === "selected_sidebar_item");
+    expect(writes).toHaveLength(0);
+  });
+
   it("falls back to Global for any stored item that names no screen", async () => {
     start("nowhere");
     render(<App />);

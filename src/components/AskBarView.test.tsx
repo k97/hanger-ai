@@ -536,6 +536,12 @@ describe("AskBarView, the live region and the scroll pill", () => {
     const p = draw({ open: false, setup: NO_KEY });
     fireEvent.click(field());
     expect(p.onOpen).toHaveBeenCalledTimes(1);
+    // happy-dom bubbles a click on a disabled control, so the click above passes for a `disabled` field too and
+    // cannot catch the regression. WKWebView sends none, so the field must be readOnly and aria-disabled instead:
+    // these two assertions are what guard it, and what a real window does is for the screenshot.
+    expect(field().readOnly).toBe(true);
+    expect(field().getAttribute("aria-disabled")).toBe("true");
+    expect(field().disabled).toBe(false);
   });
 
   const below = () => {

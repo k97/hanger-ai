@@ -123,6 +123,9 @@ describe("AskBar, opening and closing", () => {
     fireEvent.click(field());
     expect(card()).not.toBeNull();
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
+    // happy-dom bubbles a click on a disabled control, so the click above would open the card for a `disabled`
+    // field too. Only the readOnly and aria-disabled assertions guard the regression; WKWebView, which sends no
+    // click to a disabled control, is for the screenshot.
     expect(field().readOnly).toBe(true);
     expect(field().getAttribute("aria-disabled")).toBe("true");
     fireEvent.keyDown(field(), { key: "Enter" });
