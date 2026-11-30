@@ -18,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tauri_app_lib::agent::answer::{validate, Block};
+use tauri_app_lib::agent::answer::{validate, with_leading_text, Block};
 use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::mcp_client::McpChild;
@@ -170,6 +170,38 @@ async fn the_answer_counts_the_earlier_turns_it_was_sent() {
             let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
             assert_eq!(answer.blocks, [Block::Text { text: format!("This is a mock answer. Earlier turns seen: {want}.") }], "{provider:?}");
         }
+    }
+}
+
+/// "contract": the final reply is prose and a references-only `submit_answer` (the P2a contract).
+#[tokio::test]
+async fn a_contract_question_gets_prose_and_a_references_only_call_on_every_provider() {
+    let Some(script) = start() else { return };
+    for provider in Provider::ALL {
+        let ran = ask(&script, provider, "Which engines are on this Mac? contract").await;
+        assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
+        assert_eq!((ran.result.turns, ran.events.len()), (2, 1), "{provider:?}");
+        assert_eq!(ran.result.answer_raw, Some(json!({"blocks": [{"kind": "engine", "engine_id": "codex"}]})), "{provider:?}");
+        let prose = "This is a mock answer. Earlier turns seen: 0.";
+        assert_eq!(ran.result.answer_text.as_deref(), Some(prose), "{provider:?}");
+        let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+        let raw = with_leading_text(ran.result.answer_raw.as_ref().unwrap(), ran.result.answer_text.as_deref());
+        let answer = validate(&raw, &scope, &[]).expect("the answer validates");
+        assert_eq!(answer.blocks, [Block::Text { text: prose.into() }, Block::Engine { engine_id: "codex".into() }], "{provider:?}");
+    }
+}
+
+/// "nudge": the second reply is prose with no call, so Hanger nudges, and the third carries prose and the call.
+#[tokio::test]
+async fn a_nudge_question_is_nudged_once_then_answers_in_one_reply_on_every_provider() {
+    let Some(script) = start() else { return };
+    for provider in Provider::ALL {
+        let ran = ask(&script, provider, "Which engines are on this Mac? nudge").await;
+        assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
+        assert_eq!(ran.result.turns, 3, "{provider:?}");
+        let prose = ran.result.answer_text.as_deref().unwrap_or_default();
+        assert!(prose.starts_with("This is a mock answer."), "{provider:?}: {prose}");
+        assert!(!prose.contains("Let me check"), "{provider:?}: the narration was carried");
     }
 }
 
