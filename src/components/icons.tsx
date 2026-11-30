@@ -31,10 +31,12 @@ import type { ComponentType, CSSProperties, SVGProps } from "react";
 import {
   AdjustmentsHorizontalIcon as HeroAdjustmentsHorizontal,
   ArchiveBoxIcon as HeroArchiveBox,
+  ArrowDownIcon as HeroArrowDown,
   ArrowDownTrayIcon as HeroArrowDownTray,
   ArrowPathRoundedSquareIcon as HeroArrowPathRoundedSquare,
   ArrowRightIcon as HeroArrowRight,
   ArrowTopRightOnSquareIcon as HeroArrowTopRightOnSquare,
+  ArrowUpIcon as HeroArrowUp,
   ArrowsPointingOutIcon as HeroArrowsPointingOut,
   ArrowsRightLeftIcon as HeroArrowsRightLeft,
   ChatBubbleOvalLeftIcon as HeroChatBubbleOvalLeft,
@@ -137,10 +139,12 @@ function sized(Icon: SvgIcon, optical = 1) {
 export const AdjustmentsHorizontalIcon = sized(HeroAdjustmentsHorizontal);
 export const ArchiveBoxIcon = sized(HeroArchiveBox);
 export const PuzzlePieceIcon = sized(HeroPuzzlePiece);
+export const ArrowDownIcon = sized(HeroArrowDown);
 export const ArrowDownTrayIcon = sized(HeroArrowDownTray);
 export const ArrowPathRoundedSquareIcon = sized(HeroArrowPathRoundedSquare);
 export const ArrowRightIcon = sized(HeroArrowRight, 0.79);
 export const ArrowTopRightOnSquareIcon = sized(HeroArrowTopRightOnSquare);
+export const ArrowUpIcon = sized(HeroArrowUp);
 export const ArrowsPointingOutIcon = sized(HeroArrowsPointingOut);
 export const ArrowsRightLeftIcon = sized(HeroArrowsRightLeft);
 export const ChatBubbleOvalLeftIcon = sized(HeroChatBubbleOvalLeft);
@@ -242,6 +246,22 @@ function FinderMark({ width, height, strokeWidth, ...props }: SVGProps<SVGSVGEle
  * needs its own mark; call sites never change.
  */
 export const RevealInFileManagerIcon = sized(FinderMark);
+
+/**
+ * Stop: a filled rounded square, the mark a run's Stop button wears. Hand-drawn
+ * because Heroicons' StopIcon is a circle around a square, which nests a ring
+ * inside the round Send button it replaces. Filled, so it takes no stroke, and
+ * keeps the 24 grid like the marks around it.
+ */
+function StopMark({ width, height, strokeWidth: _strokeWidth, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" width={width} height={height} {...props}>
+      <rect x="6" y="6" width="12" height="12" rx="2.5" />
+    </svg>
+  );
+}
+
+export const StopIcon = sized(StopMark);
 
 /**
  * The skill mark: the document a skill is, with the sparkle that says it
