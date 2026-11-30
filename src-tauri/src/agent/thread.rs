@@ -32,8 +32,9 @@ pub const ANSWER_CHARS: usize = 2_000;
 pub const LIST_THREADS: usize = 30;
 const TITLE_CHARS: usize = 60;
 
-/// What a run keeps of its turn, beside `record.json`. Never a key, a header or
-/// provider text beyond the validated answer.
+/// What a run keeps of its turn, beside `record.json`. Never a key or a header.
+/// The only provider text is a failed outcome's `detail`, which `wire::provider_detail`
+/// has already made safe to show, beside the validated answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TurnFile {
     pub question: String,

@@ -23,7 +23,7 @@ use super::keystore::{Provider, SecretKey};
 use super::wire::{http_client, read_body, wire, BodyError, ModelInfo};
 use crate::preferences::PreferencesStore;
 
-/// The preference holding which provider the Agent screen runs.
+/// The preference holding which provider the Ask bar runs.
 pub const PROVIDER_PREF: &str = "agent_provider";
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 const MODEL_ID_MAX: usize = 100;
@@ -44,7 +44,7 @@ pub struct ModelChoices {
     pub selected: Option<String>,
 }
 
-/// One provider on the Agent screen. `model` is what is stored, unchecked
+/// One provider in the Ask bar's picker. `model` is what is stored, unchecked
 /// against the provider's list (that needs a call); `None` until one is picked.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ProviderSetup {

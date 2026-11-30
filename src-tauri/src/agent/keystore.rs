@@ -39,7 +39,7 @@ pub enum Provider {
 }
 
 impl Provider {
-    /// In the order the Agent screen offers them.
+    /// In the order the Ask bar's picker offers them.
     pub const ALL: [Provider; 3] = [Provider::Anthropic, Provider::OpenAi, Provider::Gemini];
 
     pub fn id(self) -> &'static str {

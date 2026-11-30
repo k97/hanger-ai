@@ -993,14 +993,14 @@ fn set_ai_model(app: AppHandle, provider: String, model: String) -> Result<(), S
     agent::models::set_model(&agent_prefs(&app)?, &provider, &model)
 }
 
-/// Remembers which provider the Agent screen runs. Only one that has a key:
+/// Remembers which provider the Ask bar runs. Only one that has a key:
 /// `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
 #[tauri::command]
 async fn set_agent_provider(app: AppHandle, provider: String) -> Result<(), String> {
     agent::models::set_provider(&agent_prefs(&app)?, &ai_key_states().await, &provider)
 }
 
-/// What the Agent screen needs to know before it asks: each provider's key
+/// What the Ask bar needs to know before it asks: each provider's key
 /// source and stored model, the provider a run would use, and whether a run is
 /// live. Never a key. Asks the login shell once, so it takes a moment.
 #[tauri::command]
