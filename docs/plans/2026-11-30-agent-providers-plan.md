@@ -62,6 +62,14 @@ Copied from the order and `.claude/rules/`; every task is held to them.
    the provider's usage figures, 120 s per HTTP request. Hanger knows no prices,
    so there is no dollar cap. `Outcome::BudgetReached` becomes `TokensReached`,
    and `Finished.cost_usd_estimate` becomes `tokens`. Cost if wrong: a constant.
+   One reply may generate at most 16,000 tokens on Anthropic, 32,000 on OpenAI and
+   32,000 on Gemini (`wire::*_MAX_OUTPUT_TOKENS`, read 2026-11-30). OpenAI counts
+   reasoning tokens in `max_output_tokens` and recommends reserving at least 25,000
+   for reasoning plus output; Gemini's thinking guide says its limit includes thought
+   tokens and its non-streaming default is 32,768. Anthropic stays at 16,000: the
+   request is not streamed and its docs warn against a large `max_tokens` without
+   streaming. Each is far under the 200,000 run cap, so one reply overshoots it by
+   at most its own cap.
 5. **Refusal and provider errors are codes, never bodies.** `failed` codes:
    `authentication_failed` (401, 403), `rate_limited` (429), `provider_error`
    (other non-2xx), `unreachable` (connect or TLS failure), `refused` (provider

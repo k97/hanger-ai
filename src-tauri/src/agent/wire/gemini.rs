@@ -114,7 +114,7 @@ impl Wire for Gemini {
         // candidate" (aistudio.google.com/api-reference/generate-content, read 2026-11-30). A reply
         // cut by it has `finishReason: "MAX_TOKENS"`, which `parse` fails as a provider error.
         let url = endpoint(base_url, &format!("/v1beta/models/{}:generateContent", model_segment(model)?))?;
-        let mut body = json!({"systemInstruction": {"parts": [{"text": system}]}, "contents": history, "generationConfig": {"maxOutputTokens": MAX_OUTPUT_TOKENS}});
+        let mut body = json!({"systemInstruction": {"parts": [{"text": system}]}, "contents": history, "generationConfig": {"maxOutputTokens": GEMINI_MAX_OUTPUT_TOKENS}});
         if !tools.is_empty() {
             let decls: Vec<Value> = tools.iter().map(declaration).collect();
             body["tools"] = json!([{"functionDeclarations": decls}]);

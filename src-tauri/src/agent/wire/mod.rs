@@ -83,11 +83,22 @@ pub use anthropic::Anthropic;
 pub use gemini::Gemini;
 pub use openai::OpenAi;
 
-/// What one reply may generate, in each provider's own limit field. Thinking counts
-/// against it on all three, so it is generous; the run's own token cap bounds the total,
-/// and this bounds how far one reply can overshoot it. Below the size at which
-/// Anthropic wants streaming.
-pub const MAX_OUTPUT_TOKENS: u64 = 16_000;
+/// What one reply may generate, in each provider's own limit field. The run's own token
+/// cap bounds the total; this bounds how far one reply can overshoot it. Read 2026-11-30.
+///
+/// Anthropic stays at 16,000: it is a non-streaming request, and the docs warn against a
+/// large `max_tokens` without streaming (idle connections drop; the SDK refuses requests
+/// that could pass 10 minutes) https://platform.claude.com/docs/en/api/errors#long-requests
+pub const ANTHROPIC_MAX_OUTPUT_TOKENS: u64 = 16_000;
+/// OpenAI counts reasoning tokens in `max_output_tokens` and "recommends reserving at least
+/// 25,000 tokens for reasoning and outputs"; a reply that hits the cap first is `incomplete`
+/// with no visible output. 32,000 leaves that reserve and some room above it.
+/// https://developers.openai.com/api/docs/guides/reasoning
+pub const OPENAI_MAX_OUTPUT_TOKENS: u64 = 32_000;
+/// Gemini's thinking guide says the limit "includes thought tokens"; its non-streaming
+/// default output on the newest models is 32,768, so 32,000 stays under it.
+/// https://aistudio.google.com/docs/thinking (moved from ai.google.dev/gemini-api/docs/thinking)
+pub const GEMINI_MAX_OUTPUT_TOKENS: u64 = 32_000;
 
 /// A tool result is cut to this many characters (not bytes) before it is sent.
 pub const MAX_RESULT_CHARS: usize = 30_000;
@@ -236,7 +247,7 @@ pub fn loopback_origin(raw: &str) -> Option<String> {
 }
 
 /// The most a provider's reply body may hold, for a model list and for a turn alike.
-/// The real replies are far smaller (a turn is capped at `MAX_OUTPUT_TOKENS`).
+/// The real replies are far smaller (a turn is capped by the per-provider `*_MAX_OUTPUT_TOKENS`).
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 /// Why a reply body was not read.

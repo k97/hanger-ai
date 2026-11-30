@@ -43,7 +43,7 @@ impl Wire for OpenAi {
         // `max_output_tokens` counts reasoning tokens too, and a reply that hits it is
         // `status: "incomplete"` (developers.openai.com/api/docs/guides/reasoning, read 2026-11-30).
         let url = endpoint(base_url, "/v1/responses")?;
-        let mut body = json!({"model": model, "instructions": system, "input": history, "store": false, "include": ["reasoning.encrypted_content"], "max_output_tokens": MAX_OUTPUT_TOKENS});
+        let mut body = json!({"model": model, "instructions": system, "input": history, "store": false, "include": ["reasoning.encrypted_content"], "max_output_tokens": OPENAI_MAX_OUTPUT_TOKENS});
         if !tools.is_empty() {
             let defs: Vec<Value> = tools
                 .iter()

@@ -38,7 +38,7 @@ impl Wire for Anthropic {
 
     fn request(&self, base_url: &str, key: &SecretKey, model: &str, system: &str, history: &[Value], tools: &[ToolDef]) -> Result<Request, WireFailure> {
         let url = endpoint(base_url, "/v1/messages")?;
-        let mut body = json!({"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": system, "messages": history});
+        let mut body = json!({"model": model, "max_tokens": ANTHROPIC_MAX_OUTPUT_TOKENS, "system": system, "messages": history});
         if !tools.is_empty() {
             let defs: Vec<Value> = tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.schema})).collect();
             body["tools"] = Value::Array(defs);
