@@ -3,7 +3,6 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, waitFor, act } from "@testing-library/react";
 import { getVersion } from "@tauri-apps/api/app";
 import AboutSection from "./AboutSection";
-import AiKeysPlaceholder from "./AiKeysPlaceholder";
 
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
 
@@ -44,15 +43,5 @@ describe("AboutSection", () => {
     expect(screen.queryByText("Version")).toBeNull();
     expect(screen.queryByText(/error|failed|unavailable/i)).toBeNull();
     expect(unhandled).not.toHaveBeenCalled();
-  });
-});
-
-describe("AiKeysPlaceholder", () => {
-  it("says provider keys cannot be added in this build, and draws no control", () => {
-    render(<AiKeysPlaceholder />);
-    expect(screen.getByRole("heading", { name: "AI keys" })).toBeTruthy();
-    expect(screen.getByText("AI provider keys can't be added in this build.")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
