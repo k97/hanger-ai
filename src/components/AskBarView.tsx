@@ -472,7 +472,9 @@ export function AskBarView(props: AskBarViewProps) {
   return (
     <div
       data-testid="ask-bar"
-      className={full ? "pointer-events-auto absolute inset-x-0 bottom-0 top-9 z-20 flex" : "pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center"}
+      // Full screen sits exactly on the shell's sheet (same box, `sheetClass` in App.tsx) and takes its radius with a clip, so the
+      // glass header cannot square the corners; the transparent 1px border keeps the sheet's own outline visible around it.
+      className={full ? "pointer-events-auto absolute inset-x-0 bottom-0 top-9 z-20 flex overflow-hidden rounded-plane border border-transparent" : "pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center"}
     >
       <div
         ref={props.surfaceRef}
