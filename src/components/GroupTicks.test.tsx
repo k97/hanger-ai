@@ -125,6 +125,48 @@ describe("GroupTicks", () => {
     expect(popup()!.textContent).toBe("Not loaded by Codex");
   });
 
+  // happy-dom lays nothing out and runs no transitions, so these pin the class
+  // contract only; size, motion and the card's placement need a real-app capture.
+  const bar = (name: string) => screen.getByRole("button", { name }).firstElementChild as HTMLElement;
+
+  it("rests small and dim, with the current tick a little longer and brighter", () => {
+    scroller.visibleMessageIds = ["group-tools"];
+    render(<Harness />);
+
+    const rest = bar("Skills · 554").className;
+    const current = bar("MCP servers · 33").className;
+    expect(rest).toContain("scale-x-50");
+    expect(rest).toContain("opacity-40");
+    expect(current).toContain("scale-x-75");
+    expect(current).toContain("opacity-90");
+  });
+
+  it("grows every tick when the rail is hovered or holds keyboard focus", () => {
+    render(<Harness />);
+    const nav = screen.getByRole("navigation", { name: "Jump to a group" });
+
+    expect(nav.className).toContain("group/rail");
+    expect(bar("Skills · 554").className).toContain("group-hover/rail:scale-x-100");
+    expect(bar("Skills · 554").className).toContain("group-has-[:focus-visible]/rail:scale-x-100");
+    expect(bar("Skills · 554").className).toContain("group-hover/tick:scale-x-125!");
+    expect(bar("Skills · 554").className).toContain("group-focus-visible/tick:scale-x-125!");
+  });
+
+  it("animates scale and opacity only, staggered per tick on the spring", () => {
+    render(<Harness />);
+
+    expect(bar("Skills · 554").className).toContain("transition-[scale,opacity]");
+    expect(bar("Skills · 554").className).toContain("ease-spring");
+    expect(bar("Skills · 554").className).toContain("duration-hover");
+    expect(bar("Rules · 3").getAttribute("style")).toContain("--i: 2");
+  });
+
+  it("gives the rail a hit area wider than the ticks", () => {
+    render(<Harness />);
+    expect(screen.getByRole("navigation", { name: "Jump to a group" }).className).toContain("w-12");
+    expect(screen.getByRole("button", { name: "Skills · 554" }).className).toContain("w-12");
+  });
+
   it("draws nothing for a single group, which has nowhere to jump", () => {
     render(<Harness groups={[GROUPS[0]]} />);
     expect(screen.queryByRole("navigation", { name: "Jump to a group" })).toBeNull();

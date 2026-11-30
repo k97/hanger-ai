@@ -1717,7 +1717,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="GroupTicks" file="GroupTicks.tsx" note="in the left margin of Global's lane, 24 × 2 at T3's size, one tick per group on screen and none for a single group: the darker tick is the group in view; hover one for the header's own words, click it to bring that header to the top. Sample groups">
+          <Specimen name="GroupTicks" file="GroupTicks.tsx" note="in the left margin of Global's lane, one tick per group on screen and none for a single group: ticks rest short and dim, the brighter, longer one is the group in view; hover the rail and they all grow, the one under the pointer most; hover one for the header's own words, click it to bring that header to the top. Sample groups">
             <GroupTicksSpecimen />
           </Specimen>
 

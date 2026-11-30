@@ -176,6 +176,9 @@ describe("Global's list", () => {
       expect(bar.className).toContain("w-6");
       expect(bar.className).toContain("h-0.5");
     }
-    expect(nav.className).toContain("left-3");
+    // The bars stay 12px in from the lane edge: the rail is now the 48px margin
+    // (left-0 w-12) and each button pads the bar in by pl-3.
+    expect(nav.className).toContain("left-0");
+    expect(nav.querySelector("button")!.className).toContain("pl-3");
   });
 });

@@ -851,16 +851,26 @@ the item whose first child is its existing heading. This replaces the
 `IntersectionObserver` and `scrollIntoView` implementation.
 
 The rail remains a `<nav aria-label="Jump to a group">` at
-`absolute left-3 top-1/2 -translate-y-1/2 z-[3]` inside the pane's relative
-wrapper. It draws one `w-6 h-2` button per tick group, holding a
-`w-6 h-0.5 rounded-pill` bar: `bg-line-2` at rest
-(`group-hover:bg-ink-3`), `bg-ink-2` with `aria-current="true"`. The 24 × 2
-ticks stay 12px in from the lane edge and disappear below the 48px wide-lane
+`group/rail absolute left-0 top-1/2 -translate-y-1/2 z-[3] w-12 py-2` inside the
+pane's relative wrapper: the whole 48px margin is its hover target. It draws one
+`w-12 h-2 pl-3` button per tick group (`group/tick`), holding a
+`w-6 h-0.5 rounded-pill bg-ink-2 origin-left` bar that takes ChatGPT's turn
+navigator's behaviour. At rest it is `scale-x-50 scale-y-75 opacity-40`, and the
+current group's (`aria-current="true"`) `scale-x-75 opacity-90`. With the pointer
+on the rail, or a tick holding keyboard focus (`has-[:focus-visible]`), every bar
+grows to full size at `opacity-70` (the current one `opacity-100`), each starting
+`--i * 12ms` after the last; the tick under the pointer or focus grows furthest
+(`scale-x-125 scale-y-150 opacity-100`, written `!` so the rail's later `has()`
+rule cannot flatten it). It animates `scale` and `opacity` only
+(`transition-[scale,opacity] duration-hover ease-spring`; Tailwind v4 scales
+through the `scale` property, so `transform` would not transition), and the
+global reduced-motion rule leaves the grown state with no transition. The 24px
+bars stay 12px in from the lane edge and disappear below the 48px wide-lane
 margin (below 640px). A tick's `aria-label` remains `groupHead(label, count)`
 (`{group} · {count}`, or just the label when there is no count). Its preview is
 shadcn's `ui/hover-card`: the same title/count, after 100ms, on the right with
 an 8px side offset. The card uses `bg-page`, `border-line`, `rounded-inner`
-and `shadow-overlay`, with no arrow or animation.
+and `shadow-overlay`, with no arrow or animation. Not yet captured in the running app: size, motion and the card's placement.
 
 The scroll content is a static `role="list"` with `aria-live="off"`; each
 application-supplied group Item is a `role="listitem"`. MessageScroller adds
