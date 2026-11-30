@@ -620,7 +620,7 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 - `id`: `string` (a lowercase hyphenated UUID: what `decide_mcp_proposal` takes)
 - `at_ms`: `number` (when it was proposed)
 - `expires_at_ms`: `number`
-- `asked_by`: `string | null` (the engine's display name, from a fixed table of client names; `null` for any other client)
+- `asked_by`: `string | null` (the engine's display name, from a fixed table of client names, or `Hanger's Agent` for a proposal filed in agent mode; `null` for any other client)
 - `undo`: `boolean` (the proposal takes back an earlier, approved one)
 - `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
 - `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
@@ -674,7 +674,7 @@ Approves or declines one waiting proposal. An approval runs, in the app, the sam
 ### Proposal Schema
 - `id`: `string`
 - `at_ms`: `number`
-- `asked_by`: `string | null` (an engine id, never the client's own text)
+- `asked_by`: `string | null` (an engine id, or `hanger-agent` for agent mode; never the client's own text)
 - `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id), `{ "verb": "add", "engine_id": string, "from_key": string }` (a copy of one server to an engine; `from_key` is shown with the home as `~`), `{ "verb": "remove", "engine_id": string, "key": string }` (`key` shown the same way), or `{ "verb": "add_from_registry", "engine_id": string, "registry_name": string, "version": string }` (an exact Registry version). These three have `to: null` in their preview; their receipts are `file:<id>` or, for Claude Code, `cmd:<id>`
 - `status`: `{ "state": "applied", "receipt_id": string | null, "stopped_at"?: string }` (`null`: it was already as asked, and nothing changed; `stopped_at` is a preset load's failed switch code, sent only when switches landed before it), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
 
@@ -1158,35 +1158,25 @@ Reads folders and writes nothing.
 
 ## 56. get_agent_readiness
 
-Whether Hanger's agent can run now. It reads the `agent_engine` preference (unset until the person picks one, and there is no default), resolves that engine's CLI on the login shell's PATH, runs `--version` and the sign-in command (5 seconds each), and asks the login shell once whether `ANTHROPIC_API_KEY` is set (a script that prints a marker when it is non-empty and never the value, so a readiness check holds no key; `start_agent_run` is what reads the value). It reads no credential file and starts no run. `claude --version` and `claude auth status` run in the person's real home, with only `CLAUDE_CODE_CHILD_SESSION` cleared (a throwaway home would always read as signed out); Hanger itself reads no credential file.
-
-- **Command Name:** `get_agent_readiness`
-- **Arguments:** none.
-- **Response:** `AgentReadiness`, or an `Err` code: `settings_unreadable` when the store that holds the engine pick will not open or read (that is not "no engine picked"), or `no_executable` when Hanger cannot find its own executable.
-
-### AgentReadiness Schema
-- `engine_id`: `string | null` (`null` when no engine is picked or the pick is not one Hanger can run; `version` and `subscription` are then `null`, and so are they when the pick is not installed)
-- `installed`: `boolean`
-- `version`: `null | { kind: "known", version: string, ok: boolean } | { kind: "unknown" }`. `ok` is at least the oldest Claude Code Hanger has proved, `MIN_CLAUDE`. `unknown` is a `--version` that timed out, would not start, or printed nothing Hanger can read a version from; it is never "too old".
-- `key`: `"shell" | "none"`. Where the key comes from, never the key. Hanger reads no settings file and runs no key helper.
-- `subscription`: `null | "yes" | "no" | "unknown"`. `yes` is signed in with a method that is not an API key or the Console (which `authMethod` values count is unmeasured, so a sign-in with no readable method is `no`). `unknown` is a sign-in command that gave no result in time; it is never "no key".
-- `busy`: `boolean` (a run is live; one at a time)
+Removed in 0.9.2: replaced by entry 66, `get_agent_setup`. The command asked the `claude` CLI for its version and sign-in and the login shell for `ANTHROPIC_API_KEY`; the Agent runs on a provider's API now, so none of that is asked. The number stays so entries 57 onward keep theirs. A stored `agent_engine` preference is left in the store and read by nothing.
 
 ---
 
 ## 57. start_agent_run
 
-Starts one headless Claude Code run that can read Hanger's sanitised view of the harness and file proposals, and returns its id. The run gets its own folder under `<data>/agent/runs/<id>/` (0700; files 0600) with an empty working directory, and its environment is exactly `PATH`, `HOME` (that folder) and the key. The question goes to the child on stdin and is kept only as a SHA-256 in `record.json`. When the run ends, after `record.json` is written, its `mcp-config.json` and `scope.json` are deleted (the config holds the real home path); the record and the rest of the folder stay. Events arrive on `on_event`, a Tauri `Channel`, not an `app.emit` event.
+Starts one agent run on the provider the person has a key for, and returns its id. The provider is the `agent_provider` preference if that provider has a key (Keychain or login shell), else the first of Anthropic, OpenAI and Gemini that has one; the model is `list_ai_models`' pick for it (the stored `agent_model_<provider>` if the provider still lists it, else the default by name, stored now). Hanger's own MCP server (`<app> mcp --agent <id>`, environment `HOME` and `PATH` only) is the run's tool set, plus a `submit_answer` tool whose arguments are the answer. The run gets its own folder under `<data>/agent/runs/<id>/` (0700; files 0600) holding `scope.json` while it is live and `record.json` after. The key goes into one request header to the provider's own origin and nowhere else: not a URL, a body, a file, an event, the record, an error or a child's environment. The question goes to the provider and is kept only as a SHA-256 in `record.json`; the record carries the provider's id as `engine_id`, the model as `engine_version`, where the key came from as `key_source` (`keychain` or `shell`) and `tokens`. When the run ends, after `record.json` is written, its `scope.json` is deleted; the record and the rest of the folder stay. Events arrive on `on_event`, a Tauri `Channel`, not an `app.emit` event. A run is capped at 12 provider requests, 200,000 tokens summed over the provider's usage figures, 120 seconds per request and 10 minutes in all.
 
 - **Command Name:** `start_agent_run`
 - **Arguments:**
   - `subject`: `{ kind: "machine" } | { kind: "engine", engine_id: string } | { kind: "asset", asset_id: string }`
   - `question`: `string` (1 to 2000 characters)
   - `onEvent`: `Channel<AgentEvent>`
-- **Response:** `string` (the run id) or `string`. `Err` is a code: `empty_question`, `question_too_long`, `settings_unreadable` (the store holding the engine pick will not open), `no_engine`, `not_installed`, `version_unknown` (the engine's version could not be read), `needs_update`, `busy`, `no_key`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `not_saved`, `no_executable` (Hanger cannot find its own executable). An asset subject needs an annotation (`get_asset_annotations`; engine-global roots only), so the inspector draws the Agent tab only for an annotated asset. The child's stdin is one line naming the subject by its public id (`This question is about the whole machine.`, `... the engine {id}.` or `... {~/-style id}.`), a blank line, then the question; the record's hash is of the question alone. When the app quits, the live run's process group is killed (`RunEvent::Exit`).
+- **Response:** `string` (the run id) or `string`. `Err` is a code, and nothing a provider said: `empty_question`, `question_too_long`, `settings_unreadable` (the store holding the preferences will not open), `busy`, `unknown_engine`, `not_found` (an asset the store does not know), `not_scanned_yet`, `store_unreadable`, `no_key` (no provider has a key), `authentication_failed`, `rate_limited`, `provider_error` and `unreachable` (the provider's model list refused or could not be reached, so nothing started), `no_model` (the list gave no model Hanger can use), `not_saved`, `no_executable` (Hanger cannot find its own executable). `no_engine`, `not_installed`, `version_unknown` and `needs_update` were this command's codes while it ran `claude`; it no longer returns them. An asset subject needs an annotation (`get_asset_annotations`; engine-global roots only), so the inspector draws the Agent tab only for an annotated asset. The first message names the subject by its public id (`This question is about the whole machine.`, `... the engine {id}.` or `... {~/-style id}.`), a blank line, then the question; the record's hash is of the question alone. When the app quits, the live run's MCP child group is killed (`RunEvent::Exit`).
+
+In a debug build only, `HANGER_AI_MOCK_PROVIDER=http://127.0.0.1:<port>` points all three providers at that origin and keeps the keys in memory instead of the Keychain (every key command shares that one store), so a screenshot run reaches neither the Keychain nor a provider. The name is compiled out of release builds; `agent_run_tests.rs` pins that it appears once, in a `cfg(debug_assertions)` item. `scripts/dev-mock-provider.mjs [port]` is a dependency-free stand-in for all three providers on 127.0.0.1 (a model list, then a `list_engines` call, then a `submit_answer` call; a refusal when the question says `refuse`; a 401 with no key), and `agent_dev_mock_tests.rs` drives it with the app's own wires.
 
 ### AgentEvent Schema
-Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then, when the run answered, one `answered { answer }`; then one `finished { outcome, turns, cost_usd_estimate }`. `answer` is `{ blocks }`, each block tagged by `kind`: `text { text }`, `asset { asset_id }`, `engine { engine_id }` or `proposal { proposal_id }`. Hanger validates it in Rust: text has control and format characters (except newline) removed and is capped at 4,000 characters in all; an asset id is the public id the tools gave the model, mapped back to the one real key in the run's scope (a machine run: in the store's annotations) and dropped if no key or more than one has it, an engine id is kept only if it is in the run's scope (an engine key such as `claude_code` is mapped to its registry id), a proposal id only if the run filed it; ids are 1 to 512 characters with nothing invisible or control, and blocks carry ids and never names. An answer that fails that check, or has no block left after it, ends the run as `failed { code: "unreadable_answer" }` with no `answered` event. `outcome` is tagged by `kind`: `answered`, `budget_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. No event but `answered` carries model text, and none carries a key, a path or a config value.
+Tagged by `kind`, in this order: `started { run_id }`; then any number of `tool_called { tool }` (Hanger's tool names only) and `proposal_filed { proposal_id }`; then, when the run answered, one `answered { answer }`; then one `finished { outcome, turns, tokens }`. `turns` is the provider requests made and `tokens` what the provider said the run used, `null` if it never said. `answer` is `{ blocks }`, each block tagged by `kind`: `text { text }`, `asset { asset_id }`, `engine { engine_id }` or `proposal { proposal_id }`. Hanger validates it in Rust: text has control and format characters (except newline) removed and is capped at 4,000 characters in all; an asset id is the public id the tools gave the model, mapped back to the one real key in the run's scope (a machine run: in the store's annotations) and dropped if no key or more than one has it, an engine id is kept only if it is in the run's scope (an engine key such as `claude_code` is mapped to its registry id), a proposal id only if the run filed it; ids are 1 to 512 characters with nothing invisible or control, and blocks carry ids and never names. An answer that fails that check, or has no block left after it, ends the run as `failed { code: "unreadable_answer" }` with no `answered` event. `outcome` is tagged by `kind`: `answered`, `tokens_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code }`. A `failed` code is a fixed string, never the provider's words: `authentication_failed` (401, 403), `rate_limited` (429), `provider_error` (any other non-2xx, or a reply Hanger cannot read), `unreachable` (no connection), `refused` (the provider declined), `no_answer` (two replies with no `submit_answer`), `unreadable_answer`, `unexpected_tool` (a tool name Hanger did not offer), or a code of the MCP child that ended the run as it was (`mcp_start`, `mcp_closed`, `mcp_timeout`, `mcp_protocol`). No event but `answered` carries model text, and none carries a key, a path or a config value.
 
 ---
 
@@ -1209,3 +1199,93 @@ Maps inventory paths to the key their annotation carries. A row's path is the sp
 - **Arguments:**
   - `paths`: `string[]` (a skill's folder, a rule's or subagent's file, or a `config_path:name` registration key)
 - **Response:** `{ [path: string]: string }`, holding only the paths the store has an asset under. A path equal to its key is included.
+
+---
+
+## 60. set_ai_key
+
+Saves the key the person typed for one provider in the macOS Keychain (service `com.rkarthik.hanger.ai-keys`, account the provider id). It is the one inbound secret in this contract: the webview sends a key once, from a write-only field, and no command returns one. One trailing newline is trimmed (a paste usually brings one). The value is never logged and is not written anywhere else. It does not touch a key in the person's shell.
+
+- **Command Name:** `set_ai_key`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+  - `key`: `string` (1 to 512 bytes after the trailing newline is trimmed)
+- **Response:** `null`. `Err` is a fixed code and never text from the platform or the value: `unknown_provider` (the id is not one of the three, matched exactly), `empty_key` (empty or only whitespace), `key_too_long` (over 512 bytes), `keychain_unavailable` (the Keychain could not be reached, refused the write or is locked).
+
+---
+
+## 61. clear_ai_key
+
+Removes the key saved for one provider. A key that is not there is a success. A key set in the person's shell is not touched.
+
+- **Command Name:** `clear_ai_key`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+- **Response:** `null`. `Err` is `unknown_provider` or `keychain_unavailable`.
+
+---
+
+## 62. get_ai_key_status
+
+Where each provider's key comes from, in the order the Agent screen offers them. It asks the Keychain once per provider, then the login shell once for the providers the Keychain lacks (a script that prints a marker per provider that has a non-empty variable and never a value; for Gemini the variable is `GEMINI_API_KEY`, else `GOOGLE_API_KEY`). The Keychain wins over the shell. A Keychain that cannot be read counts as "no key there", so a locked Keychain does not hide a key in the environment. It takes a moment when the shell is asked.
+
+- **Command Name:** `get_ai_key_status`
+- **Arguments:** none.
+- **Response:** `AiKeyStatus[]`, one per provider, in the order `anthropic`, `openai`, `gemini`. It cannot fail.
+
+### AiKeyStatus Schema
+- `provider`: `"anthropic" | "openai" | "gemini"`
+- `state`: `"keychain" | "shell" | "none"`. Where the key comes from, never the key.
+
+---
+
+## 63. list_ai_models
+
+The chat models one provider offers, and the one in force. It asks the provider's list endpoint once (Anthropic `GET /v1/models`, OpenAI `GET /v1/models`, Gemini `GET /v1beta/models`, one page: Anthropic and Gemini are asked for up to 1,000, OpenAI sends its whole list) with the saved key, else the shell's, in a request header and nowhere else. Models kept are those that can call tools: Anthropic all; OpenAI ids starting `gpt-`, `o` and a digit, or `chatgpt`, minus any with `audio`, `realtime`, `transcribe`, `tts`, `image`, `embedding`, `moderation` or `search`; Gemini those whose methods include `generateContent`, minus any with `embedding`, `image`, `tts`, `live` or `aqa`. `selected` is the `agent_model_<provider>` preference if the provider still lists it; otherwise the default, which is stored now. The default is the newest of the small fast family by name (Anthropic `haiku`; OpenAI a `gpt-` id with `mini`; Gemini `flash` without `lite`, `image`, `tts` or `live`), newest by the provider's own release time, else by the version in the name. With no match `selected` is `null` and nothing is stored: Hanger writes no model id down. A run calls the same resolution before it starts. This command writes the preference, so it is not a pure read.
+
+- **Command Name:** `list_ai_models`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+- **Response:** `ModelChoices`, or an `Err` code: `unknown_provider`, `no_key`, `authentication_failed` (401, 403), `rate_limited` (429), `provider_error` (any other failure status, or a reply that is not the expected JSON), `unreachable` (no connection or no TLS), `settings_unreadable`. No code carries text from the provider.
+
+### ModelChoices Schema
+- `models`: `string[]` (the provider's own ids, in the order it listed them)
+- `selected`: `string | null`
+
+---
+
+## 64. set_ai_model
+
+Stores the model the person picked for one provider, as the `agent_model_<provider>` preference. It does not ask the provider whether the model exists; a pick the provider no longer lists is replaced by the default the next time the model is resolved (`list_ai_models`, or the start of a run).
+
+- **Command Name:** `set_ai_model`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+  - `model`: `string` (1 to 100 characters of `A-Z a-z 0-9 . _ : / -`, with no `..` and no leading `/`, so an id cannot read as a path)
+- **Response:** `null`. `Err` is `unknown_provider`, `invalid_model` or `settings_unreadable`.
+
+---
+
+## 65. set_agent_provider
+
+Remembers which provider the Agent screen runs, as the `agent_provider` preference. Only a provider that has a key, in the Keychain or the login shell (asked once, like `get_ai_key_status`).
+
+- **Command Name:** `set_agent_provider`
+- **Arguments:**
+  - `provider`: `"anthropic" | "openai" | "gemini"`
+- **Response:** `null`. `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
+
+---
+
+## 66. get_agent_setup
+
+What the Agent screen needs before it asks a question; it replaced `get_agent_readiness` (entry 56, removed). It asks the Keychain and the login shell as `get_ai_key_status` does, and reads the stored preferences; it asks no provider. `selected` is the provider a run would use: the `agent_provider` preference if that provider has a key, else the first of `anthropic`, `openai`, `gemini` that has one, else `null`. `busy` is whether a run is live (one at a time).
+
+- **Command Name:** `get_agent_setup`
+- **Arguments:** none.
+- **Response:** `AgentSetup`, or `Err` `settings_unreadable`.
+
+### AgentSetup Schema
+- `providers`: `{ provider: "anthropic" | "openai" | "gemini", state: "keychain" | "shell" | "none", model: string | null }[]`, in that order. `state` is where the key comes from, never the key. `model` is the stored choice, not checked against the provider's list; `null` until one is picked.
+- `selected`: `"anthropic" | "openai" | "gemini" | null`
+- `busy`: `boolean`

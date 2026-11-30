@@ -1,14 +1,17 @@
 /**
- * What Hanger's agent commands send and receive: `get_agent_readiness`,
- * `start_agent_run` and its `Channel<AgentEvent>`, `cancel_agent_run`
- * (docs/ipc.md entries 56 to 58).
+ * What Hanger's agent commands send and receive: `get_agent_setup`,
+ * `set_agent_provider`, `start_agent_run` and its `Channel<AgentEvent>`,
+ * `cancel_agent_run` (docs/ipc.md entries 57, 58, 65, 66). Entry 56,
+ * `get_agent_readiness`, is gone.
  *
- * A hand-written mirror of `agent::run` (`Subject`, `AgentReadiness`),
- * `agent::claude` (`AgentEvent`, `Outcome`) and `agent::answer` (`Answer`,
- * `Block`). Every Rust enum is a union on its serde tag. The Channel's
- * payload and the readiness reply are parsed here, at the boundary, so a
+ * A hand-written mirror of `agent::run` (`Subject`), `agent::models`
+ * (`AgentSetup`), `agent::event` (`AgentEvent`, `Outcome`) and `agent::answer`
+ * (`Answer`, `Block`). Every Rust enum is a union on its serde tag. The
+ * Channel's payload and the setup reply are parsed here, at the boundary, so a
  * shape the backend never sends cannot reach a component.
  */
+
+import { AI_PROVIDERS, isState, type AiProvider, type KeyState } from "../utils/aiKeysClient";
 
 export type Subject =
   | { kind: "machine" }
@@ -28,7 +31,7 @@ export interface Answer {
 
 export type Outcome =
   | { kind: "answered" }
-  | { kind: "budget_reached" }
+  | { kind: "tokens_reached" }
   | { kind: "turns_reached" }
   | { kind: "cancelled" }
   | { kind: "timed_out" }
@@ -40,54 +43,32 @@ export type AgentEvent =
   | { kind: "tool_called"; tool: string }
   | { kind: "proposal_filed"; proposal_id: string }
   | { kind: "answered"; answer: Answer }
-  | { kind: "finished"; outcome: Outcome; turns: number | null; cost_usd_estimate: number | null };
+  | { kind: "finished"; outcome: Outcome; turns: number | null; tokens: number | null };
 
-/** What asking the engine for its version came to (docs/ipc.md entry 56).
- *  `unknown` is a timeout or an unreadable answer, never "too old". */
-export type VersionCheck = { kind: "known"; version: string; ok: boolean } | { kind: "unknown" };
-
-/** Whether the engine is signed in with a subscription; `unknown` is a sign-in
- *  command that gave no result in time, never "no". */
-export type Subscription = "yes" | "no" | "unknown";
-
-/** A readiness with nothing to report beyond whether a run is live: no engine
- *  picked, or the pick is not installed (`readiness` returns early). Nothing
- *  was asked, so `version` and `subscription` are `null`. */
-interface Unreached {
-  installed: false;
-  version: null;
-  key: "none";
-  subscription: null;
-  busy: boolean;
-}
-
-/** `get_agent_readiness`'s `Err` when the store holding the engine pick will not open. */
+/** `get_agent_setup`'s `Err` when the store holding the preferences will not open. */
 export const SETTINGS_UNREADABLE = "settings_unreadable";
 
-export type AgentReadiness =
-  | ({ engine_id: null } & Unreached)
-  | ({ engine_id: string } & Unreached)
-  | {
-      engine_id: string;
-      installed: true;
-      version: VersionCheck;
-      key: "shell" | "none";
-      subscription: Subscription;
-      busy: boolean;
-    };
+/** What `get_agent_setup` answers (docs/ipc.md entry 66): where each provider's key comes from
+ *  (never the key), the model stored for it, the provider a run would use, and whether one is live. */
+export interface AgentSetup {
+  providers: { provider: AiProvider; state: KeyState; model: string | null }[];
+  selected: AiProvider | null;
+  busy: boolean;
+}
 
 /** `start_agent_run`'s `Err` strings (docs/ipc.md entry 57), plus `unknown`
  *  for any string the document does not list. */
 export const START_ERROR_CODES = [
   "empty_question",
   "question_too_long",
-  "no_engine",
-  "not_installed",
-  "needs_update",
-  "version_unknown",
   "settings_unreadable",
   "busy",
   "no_key",
+  "no_model",
+  "authentication_failed",
+  "rate_limited",
+  "provider_error",
+  "unreachable",
   "unknown_engine",
   "not_found",
   "not_scanned_yet",
@@ -126,7 +107,7 @@ function parseOutcome(v: unknown): Outcome | null {
   if (!isRec(v)) return null;
   switch (v.kind) {
     case "answered":
-    case "budget_reached":
+    case "tokens_reached":
     case "turns_reached":
     case "cancelled":
     case "timed_out":
@@ -157,8 +138,8 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
     }
     case "finished": {
       const outcome = parseOutcome(v.outcome);
-      return outcome && isNumOrNull(v.turns) && isNumOrNull(v.cost_usd_estimate)
-        ? { kind: "finished", outcome, turns: v.turns, cost_usd_estimate: v.cost_usd_estimate }
+      return outcome && isNumOrNull(v.turns) && isNumOrNull(v.tokens)
+        ? { kind: "finished", outcome, turns: v.turns, tokens: v.tokens }
         : null;
     }
     default:
@@ -166,30 +147,18 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
   }
 }
 
-function parseVersion(v: unknown): VersionCheck | null {
-  if (!isRec(v)) return null;
-  if (v.kind === "unknown") return { kind: "unknown" };
-  return v.kind === "known" && isStr(v.version) && typeof v.ok === "boolean" ? { kind: "known", version: v.version, ok: v.ok } : null;
-}
-
-/** `null` for a reply that is not one of the shapes `readiness` builds. */
-export function parseReadiness(v: unknown): AgentReadiness | null {
-  if (!isRec(v) || typeof v.busy !== "boolean") return null;
-  const { engine_id, installed, version, key, subscription, busy } = v;
-  if (engine_id !== null && !isStr(engine_id)) return null;
-  if (installed === false) {
-    const empty = version === null && key === "none" && subscription === null;
-    return empty ? { engine_id, installed, version, key, subscription, busy } : null;
+/** `null` for a reply the backend does not build: three providers in order, a stored model that is text or
+ *  null, and a pick that is null or a provider holding a key. */
+export function parseAgentSetup(v: unknown): AgentSetup | null {
+  if (!isRec(v) || typeof v.busy !== "boolean" || !Array.isArray(v.providers) || v.providers.length !== AI_PROVIDERS.length) return null;
+  const providers: AgentSetup["providers"] = [];
+  for (const [i, row] of v.providers.entries()) {
+    const provider = AI_PROVIDERS[i];
+    if (!isRec(row) || row.provider !== provider || !isState(row.state)) return null;
+    if (row.model !== null && !isStr(row.model)) return null;
+    providers.push({ provider, state: row.state, model: row.model });
   }
-  const checked = parseVersion(version);
-  if (
-    installed === true &&
-    isStr(engine_id) &&
-    checked !== null &&
-    (key === "shell" || key === "none") &&
-    (subscription === "yes" || subscription === "no" || subscription === "unknown")
-  ) {
-    return { engine_id, installed, version: checked, key, subscription, busy };
-  }
-  return null;
+  if (v.selected === null) return { providers, selected: null, busy: v.busy };
+  const held = providers.find((p) => p.provider === v.selected);
+  return held && held.state !== "none" ? { providers, selected: held.provider, busy: v.busy } : null;
 }

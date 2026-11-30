@@ -365,8 +365,27 @@ fn the_agent_can_switch_a_skill() {
     assert_eq!(files.len(), 1);
     let body: Value = serde_json::from_slice(&fs::read(&files[0]).unwrap()).unwrap();
     assert_eq!(body["ask"]["verb"], "skill");
-    assert_eq!(body["asked_by"], "claude-code");
+    // The asker is the mode, not the client's name: this session calls itself `claude-code`.
+    assert_eq!(body["asked_by"], "hanger-agent");
     assert_eq!(filed_ids(&home), vec![id]);
+}
+
+#[test]
+fn only_agent_mode_names_the_agent_as_the_asker() {
+    let (_dir, home) = fixture();
+    machine(&home);
+    let ask = json!({ "asset_id": "~/.agents/skills/demo", "state": "off" });
+    // A measured engine is recorded as itself; any other name, `hanger-agent` included, is not recorded.
+    for (client, asked_by) in [("claude-code", json!("claude-code")), ("hanger-agent", Value::Null)] {
+        let before = proposal_files(&home);
+        let mut s = Session::start(&home, &["mcp"], &[], client);
+        s.call("propose_skill_switch", ask.clone());
+        let new: Vec<PathBuf> = proposal_files(&home).into_iter().filter(|f| !before.contains(f)).collect();
+        assert_eq!(new.len(), 1, "{client}");
+        let body: Value = serde_json::from_slice(&fs::read(&new[0]).unwrap()).unwrap();
+        assert_eq!(body["asked_by"], asked_by, "{client}");
+        fs::remove_file(&new[0]).unwrap();
+    }
 }
 
 #[test]
@@ -394,6 +413,7 @@ fn an_out_of_scope_engine_context_files_a_read_proposal() {
     let id = files[0].file_stem().unwrap().to_string_lossy().to_string();
     let body: Value = serde_json::from_slice(&fs::read(&files[0]).unwrap()).unwrap();
     assert_eq!(body["ask"], json!({ "verb": "read", "tool": "engine_context", "id": "antigravity" }));
+    assert_eq!(body["asked_by"], "hanger-agent", "a read is the agent's too");
     assert_eq!(filed_ids(&home), vec![id.clone()]);
     assert_eq!(structured(&r)["result"]["id"], id);
     assert_eq!(structured(&r)["result"]["note"], WAITING);

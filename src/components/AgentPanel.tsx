@@ -1,26 +1,29 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import EngineLabel from "./EngineLabel";
 import ListRow, { type ListRowKind } from "./ListRow";
 import ProposalBand from "./ProposalBand";
 import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
+import { Conversation, ConversationContent, ConversationEmptyState } from "./ui/conversation";
+import { Message, MessageContent } from "./ui/message";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
 import { captionClass, rowLabelClass, rowProseClass, sectionHeadClass } from "./typeRoles";
 import { useAgentRun, type RunState } from "../hooks/useAgentRun";
-import type { AgentReadiness, Block, Outcome, StartErrorCode, Subject } from "../types/agent";
+import type { AgentSetup, Block, Outcome, StartErrorCode, Subject } from "../types/agent";
 import type { PendingProposals, Preview } from "../types/mcpProposals";
+import type { AiProvider } from "../utils/aiKeysClient";
 import * as copy from "../utils/agentCopy";
 import { APPROVE, DECLINE, askLine } from "../utils/proposalCopy";
 
 /**
- * The Agent panel (Task 14b; option C of docs/plans/2026-11-28-phaseB-surface-layout.md):
- * one panel for every state of an ask, mounted by the inspector's Agent tab and
- * by the rail's Agent screen. It fills its container, so 384px and 640px are
- * the host's width, not a prop. `AgentPanelView` draws a state it is given
- * (the Design system page's specimens); `AgentPanel` wires it to
- * `useAgentRun`. Names come from the host's resolvers, which read the backend;
- * a model's text is drawn as plain text and never parsed.
+ * The Agent panel (Task 14b; option C of docs/plans/2026-11-28-phaseB-surface-layout.md,
+ * revamped for providers in 0.9.2): one panel for every state of an ask, mounted by the
+ * inspector's Agent tab and by the rail's Agent screen. It fills its container, so 384px
+ * and 640px are the host's width, not a prop. `AgentPanelView` draws a state it is given
+ * (the Design system page's specimens); `AgentPanel` wires it to `useAgentRun`. Names come
+ * from the host's resolvers, which read the backend; a model's text is drawn as plain text
+ * and never parsed. No key is typed here: with none saved the panel sends the person to
+ * Settings (`onOpenSettings`).
  */
 
 export interface AssetRef {
@@ -38,22 +41,26 @@ export interface AgentPanelHost {
   pending: PendingProposals | null;
   onDecide: (p: Preview, approve: boolean) => void;
   isBusy: (id: string) => boolean;
+  /** Settings' AI keys section, for the person with no key (the host routes; the panel does not). */
+  onOpenSettings: () => void;
 }
 
 export interface AgentPanelViewProps extends AgentPanelHost {
-  readiness: AgentReadiness | null;
-  readinessFailed: boolean;
-  /** With `readinessFailed`: the store holding the engine pick would not open. */
+  setup: AgentSetup | null;
+  setupFailed: boolean;
+  /** With `setupFailed`: the store holding the preferences would not open. */
   settingsUnreadable?: boolean;
   run: RunState;
+  /** What was asked and of whom, as it was at Ask: the field and the picker are live again once a run ends. */
+  asked: { question: string; provider: AiProvider } | null;
   startError: StartErrorCode | null;
   question: string;
   onQuestion: (q: string) => void;
   onAsk: () => void;
   onCancel: () => void;
-  onPick: (engineId: string) => void;
+  onPick: (provider: AiProvider) => void;
   onCheckAgain: () => void;
-  /** `set_preference` refused the pick. */
+  /** `set_agent_provider` refused the pick. */
   pickFailed?: boolean;
   /** Cancel was clicked and the run has not finished yet. */
   cancelling?: boolean;
@@ -63,23 +70,17 @@ export interface AgentPanelViewProps extends AgentPanelHost {
 
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
-/** The line, whether Ask may run and whether a check could not be made (Check again), from one walk, so they cannot disagree. */
-function readinessState(r: AgentReadiness): { line: string; ready: boolean; again: boolean; keyExport?: true } {
-  const no = (line: string, again = false) => ({ line, ready: false, again });
-  if (r.engine_id === null) return no(copy.AGENT_PICKER_EMPTY);
-  const engine = copy.engineName(r.engine_id);
-  if (!r.installed) return no(copy.notInstalledLine(engine));
-  if (r.version.kind === "unknown") return no(copy.versionUnknownLine(engine), true);
-  if (!r.version.ok) return no(copy.needsUpdateLine(engine, r.version.version));
-  if (r.key === "none") {
-    if (r.subscription === "unknown") return no(copy.subscriptionUnknownLine(engine), true);
-    // Both no-key lines end in "Add this line", so the export line follows; Check again is for after they have.
-    return { ...no(r.subscription === "yes" ? copy.subscriptionLine(engine) : copy.NO_KEY_LINE, true), keyExport: true };
-  }
-  return r.busy ? no(copy.AGENT_BUSY_LINE) : { line: copy.readyLine(engine), ready: true, again: false };
+/** The line, whether Ask may run, and whether no provider has a key, from one walk, so they cannot disagree.
+ *  A provider with no model stored names itself alone: the run picks a default. */
+function setupState(s: AgentSetup): { line: string | null; ready: boolean; noKey: boolean } {
+  if (s.selected === null) return { line: copy.NO_KEY_LINE, ready: false, noKey: true };
+  if (s.busy) return { line: copy.AGENT_BUSY_LINE, ready: false, noKey: false };
+  const model = s.providers.find((p) => p.provider === s.selected)?.model ?? null;
+  return { line: copy.readyLine(model, copy.providerName(s.selected)), ready: true, noKey: false };
 }
 
-function startErrorLine(code: StartErrorCode): string | null {
+/** `null` for the two codes the setup line already says (the wired panel asks it again). */
+function startErrorLine(code: StartErrorCode, provider: AiProvider | null): string | null {
   switch (code) {
     case "empty_question":
       return copy.EMPTY_QUESTION_LINE;
@@ -99,25 +100,28 @@ function startErrorLine(code: StartErrorCode): string | null {
       return copy.NOT_SAVED_LINE;
     case "no_executable":
       return copy.NO_EXECUTABLE_LINE;
-    // The readiness line already says these, and the wired panel asks it again.
-    case "no_engine":
-    case "not_installed":
-    case "needs_update":
+    case "no_model":
+      return copy.NO_MODEL_LINE;
+    // `prepare` asked the provider for its models and was refused or could not reach it: the failed-run lines.
+    case "authentication_failed":
+    case "rate_limited":
+    case "provider_error":
+    case "unreachable":
+      return provider ? copy.failedLine(code, copy.providerName(provider)) : copy.FAILED_LINE;
     case "no_key":
     case "settings_unreadable":
-    case "version_unknown":
       return null;
     default:
       return copy.FAILED_LINE;
   }
 }
 
-function outcomeLine(o: Outcome, turns: number | null, cost: number | null, engine: string): string {
+function outcomeLine(o: Outcome, turns: number | null, tokens: number | null, provider: AiProvider | null): string {
   switch (o.kind) {
     case "answered":
-      return copy.answeredLine(turns, cost);
-    case "budget_reached":
-      return copy.budgetReachedLine;
+      return copy.answeredLine(turns, tokens);
+    case "tokens_reached":
+      return copy.tokensReachedLine;
     case "turns_reached":
       return copy.turnsReachedLine;
     case "cancelled":
@@ -125,36 +129,11 @@ function outcomeLine(o: Outcome, turns: number | null, cost: number | null, engi
     case "timed_out":
       return copy.TIMED_OUT_LINE;
     case "failed":
-      return copy.failedLine(o.code, engine);
+      return provider ? copy.failedLine(o.code, copy.providerName(provider)) : copy.FAILED_LINE;
   }
 }
 
-/** The line a person adds to their shell profile, with Copy. It is a placeholder: nothing here reads, takes or shows a key. */
-function KeyExport() {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-start gap-2">
-        <code className="min-w-0 flex-1 select-all break-all rounded-inner bg-plane px-2 py-1.5 font-mono text-small text-ink-1 leading-code">
-          {copy.KEY_EXPORT_LINE}
-        </code>
-        <button
-          type="button"
-          className={`${miniBtnClass} shrink-0`}
-          onClick={() => navigator.clipboard?.writeText(copy.KEY_EXPORT_LINE).then(() => setCopied(true), () => {})}
-        >
-          {copied ? copy.COPIED_LABEL : copy.COPY_LABEL}
-        </button>
-      </div>
-      <p className={captionClass}>{copy.NO_KEY_NOTE}</p>
-    </div>
-  );
-}
+const selectClass = "h-[26px] max-w-56 px-2 rounded-control border border-line-2 bg-page text-small text-ink-1 font-sans cursor-pointer";
 
 function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; host: AgentPanelHost }) {
   if (block.kind === "asset") {
@@ -180,24 +159,28 @@ function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; h
 }
 
 export function AgentPanelView(props: AgentPanelViewProps) {
-  const { readiness, readinessFailed, run, startError, question } = props;
+  const { setup, setupFailed, run, asked, startError, question } = props;
   const questionId = useId();
-  const picked = readiness?.engine_id ?? null;
-  const engine = picked ? copy.engineName(picked) : copy.engineName(copy.AGENT_ENGINES[0].id);
+  const pickerId = useId();
   const live = run.phase === "starting" || run.phase === "running";
-  // A failed ask beats a stale answer: `readiness` may still hold the last good one.
-  const state = readiness ? readinessState(readiness) : null;
+  // A failed ask beats a stale answer: `setup` may still hold the last good one.
+  const state = setup ? setupState(setup) : null;
   const failedLine = props.settingsUnreadable ? copy.SETTINGS_UNREADABLE_LINE : copy.READINESS_FAILED_LINE;
   // Pending is not a finding: until the first ask answers, the line says it is out.
-  const line = readinessFailed ? failedLine : (state?.line ?? (readiness === null ? copy.READINESS_PENDING_LINE : null));
-  const checkAgain = readinessFailed || state?.again === true;
-  const keyExport = !readinessFailed && state?.keyExport === true;
-  const ready = !readinessFailed && state !== null && state.ready && props.askSpent !== true;
-  const errLine = startError ? startErrorLine(startError) : null;
+  const line = setupFailed ? failedLine : (state?.line ?? (setup === null ? copy.READINESS_PENDING_LINE : null));
+  const noKey = !setupFailed && state?.noKey === true;
+  const ready = !setupFailed && state !== null && state.ready && props.askSpent !== true;
+  // Run with: only a provider that holds a key can be picked, and only a person with two has a choice.
+  const keyed = setup?.providers.filter((p) => p.state !== "none") ?? [];
+  const picker = !setupFailed && setup !== null && keyed[1] !== undefined;
+  const errLine = startError ? startErrorLine(startError, setup?.selected ?? null) : null;
   const filed = run.phase === "running" || run.phase === "finished" ? run.filedProposalIds : [];
   const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
+  const toolCalls = run.phase === "running" || run.phase === "finished" ? run.toolCalls : [];
   const answer = run.phase === "running" || run.phase === "finished" ? run.answer : null;
-  // The one submit: Cancel while a run can be cancelled, nothing while one is live otherwise, Ask only when ready.
+  const exchange = run.phase !== "idle";
+  // The one submit, for the button and for Cmd+Enter: Cancel while a run can be cancelled, nothing while one is
+  // live otherwise, Ask only when ready.
   const submit = () => {
     if (live) {
       if (run.phase === "running" && !props.cancelling) props.onCancel();
@@ -211,17 +194,94 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         <span className={sectionHeadClass}>{props.subjectName}</span>
       </div>
 
-      <fieldset className="flex flex-col gap-1.5 min-w-0" disabled={live}>
-        <legend className={`${rowLabelClass} mb-1.5`}>{copy.AGENT_PICKER_LABEL}</legend>
-        {copy.AGENT_ENGINES.map((e) => (
-          <label key={e.id} className="flex items-center gap-2 text-ink-1 cursor-pointer">
-            <input type="radio" name="agent-engine" checked={picked === e.id} onChange={() => props.onPick(e.id)} />
-            <EngineLabel engineKey={e.id} engineName={e.name} size={14} className="text-base-app">
-              {e.name}
-            </EngineLabel>
+      {picker && (
+        <div className="flex items-center gap-2">
+          <label htmlFor={pickerId} className={rowLabelClass}>
+            {copy.AGENT_PICKER_LABEL}
           </label>
-        ))}
-      </fieldset>
+          <select
+            id={pickerId}
+            className={selectClass}
+            value={setup.selected ?? ""}
+            disabled={live}
+            onChange={(e) => props.onPick(e.target.value as AiProvider)}
+          >
+            {keyed.map((p) => (
+              <option key={p.provider} value={p.provider}>
+                {copy.providerName(p.provider)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <Conversation className="max-h-96 min-h-24 flex-none rounded-control border border-line">
+        {exchange ? (
+          <ConversationContent>
+            {asked && (
+              <Message from="user">
+                <span className={`${captionClass} self-end`}>{copy.YOU_LABEL}</span>
+                <MessageContent>
+                  <p className="whitespace-pre-wrap break-words">{asked.question}</p>
+                </MessageContent>
+              </Message>
+            )}
+            {toolCalls.map((t, i) => (
+              <Tool key={i}>
+                <ToolHeader title={copy.toolTitle(t)} />
+              </Tool>
+            ))}
+            {answer && (
+              <Message from="assistant">
+                <span className={captionClass}>{copy.AGENT_LABEL}</span>
+                <MessageContent data-testid="agent-answer">
+                  {answer.blocks.map((b, i) =>
+                    b.kind === "text" ? (
+                      <p key={i} className={`${rowProseClass} whitespace-pre-wrap break-words`}>
+                        {b.text}
+                      </p>
+                    ) : (
+                      <Reference key={i} block={b} host={props} />
+                    ),
+                  )}
+                </MessageContent>
+              </Message>
+            )}
+          </ConversationContent>
+        ) : (
+          <ConversationEmptyState title={copy.EMPTY_CONVERSATION_TITLE} description={copy.EMPTY_CONVERSATION_LINE} />
+        )}
+      </Conversation>
+
+      <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
+
+      {/* The one status region: the setup, progress, a refused start and the outcome are all announced from here.
+          The tool lines and the answer are the conversation's own log, so the two never nest. */}
+      <div role="status" aria-live="polite" className="flex flex-col gap-1">
+        {line && <p className={captionClass}>{line}</p>}
+        {props.pickFailed && <p className={warnClass}>{copy.PICK_FAILED_LINE}</p>}
+        {live && <span className={sectionHeadClass}>{copy.AGENT_RUNNING}</span>}
+        {errLine && <p className={warnClass}>{errLine}</p>}
+        {run.phase === "finished" && (
+          <p className={run.outcome.kind === "failed" ? warnClass : captionClass}>
+            {outcomeLine(run.outcome, run.turns, run.tokens, asked?.provider ?? setup?.selected ?? null)}
+          </p>
+        )}
+      </div>
+      {noKey && (
+        <div className={miniSetClass}>
+          <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
+            {copy.OPEN_SETTINGS_LABEL}
+          </button>
+        </div>
+      )}
+      {setupFailed && (
+        <div className={miniSetClass}>
+          <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
+            {copy.CHECK_AGAIN}
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col gap-1">
         <label htmlFor={questionId} className={rowLabelClass}>
@@ -237,6 +297,13 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               value={question}
               disabled={live}
               onChange={(e) => props.onQuestion(e.target.value)}
+              // Enter is a newline: a keystroke that starts a billable run is not one a person means by accident.
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.metaKey) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
             />
           </PromptInputBody>
           <PromptInputFooter>
@@ -252,56 +319,14 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           </PromptInputFooter>
         </PromptInput>
       </div>
-
-      {/* The one live region: readiness, progress, a refused start and the outcome are all announced from here. */}
-      <div role="status" aria-live="polite" className="flex flex-col gap-1">
-        {line && <p className={captionClass}>{line}</p>}
-        {props.pickFailed && <p className={warnClass}>{copy.PICK_FAILED_LINE}</p>}
-        {live && <span className={sectionHeadClass}>{copy.AGENT_RUNNING}</span>}
-        {run.phase === "running" &&
-          run.toolCalls.map((t, i) => (
-            <Tool key={i}>
-              <ToolHeader title={copy.toolTitle(t)} />
-            </Tool>
-          ))}
-        {errLine && <p className={warnClass}>{errLine}</p>}
-        {run.phase === "finished" && (
-          <p className={run.outcome.kind === "failed" ? warnClass : captionClass}>
-            {outcomeLine(run.outcome, run.turns, run.costUsdEstimate, engine)}
-          </p>
-        )}
-      </div>
-      {keyExport && <KeyExport />}
-      {checkAgain && (
-        <div className={miniSetClass}>
-          <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
-            {copy.CHECK_AGAIN}
-          </button>
-        </div>
-      )}
-
-      <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
-
-      {answer && (
-        <div data-testid="agent-answer" className="flex flex-col gap-2">
-          {answer.blocks.map((b, i) =>
-            b.kind === "text" ? (
-              <p key={i} className={`${rowProseClass} whitespace-pre-wrap`}>
-                {b.text}
-              </p>
-            ) : (
-              <Reference key={i} block={b} host={props} />
-            ),
-          )}
-        </div>
-      )}
     </div>
   );
 }
 
 export default function AgentPanel({ subject, ...host }: { subject: Subject } & AgentPanelHost) {
-  const { readiness, readinessFailed, settingsUnreadable, refreshReadiness, run, startError, start, cancel } = useAgentRun(subject);
+  const { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, run, startError, start, cancel } = useAgentRun(subject);
   const [question, setQuestion] = useState("");
+  const [asked, setAsked] = useState<AgentPanelViewProps["asked"]>(null);
   const [pickFailed, setPickFailed] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -317,30 +342,31 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
     if (run.phase === "finished") setSpent(question);
   }
 
-  // The readiness line a refused start names is already on screen; asking again
-  // makes it current.
+  // The setup line a refused start names is already on screen once the setup is asked again.
   useEffect(() => {
-    if (startError && startErrorLine(startError) === null) void refreshReadiness();
-  }, [startError, refreshReadiness]);
+    if (startError === "no_key" || startError === "settings_unreadable") void refreshSetup();
+  }, [startError, refreshSetup]);
 
-  const pick = (engineId: string) => {
+  const pick = (provider: AiProvider) => {
     setPickFailed(false);
-    invoke("set_preference", { key: "agent_engine", value: engineId })
-      .catch(() => setPickFailed(true))
-      .finally(() => void refreshReadiness());
+    pickProvider(provider).catch(() => setPickFailed(true));
   };
 
   return (
     <AgentPanelView
       {...host}
-      readiness={readiness}
-      readinessFailed={readinessFailed}
+      setup={setup}
+      setupFailed={setupFailed}
       settingsUnreadable={settingsUnreadable}
       run={run}
+      asked={asked}
       startError={startError}
       question={question}
       onQuestion={setQuestion}
-      onAsk={() => void start(question)}
+      onAsk={() => {
+        if (setup?.selected) setAsked({ question, provider: setup.selected });
+        void start(question);
+      }}
       onCancel={() => {
         setCancelling(true);
         void cancel();
@@ -349,20 +375,20 @@ export default function AgentPanel({ subject, ...host }: { subject: Subject } & 
       askSpent={spent === question}
       pickFailed={pickFailed}
       onPick={pick}
-      onCheckAgain={() => void refreshReadiness()}
+      onCheckAgain={() => void refreshSetup()}
     />
   );
 }
 
 /**
  * The inspector's Agent tab body. Mounted on the first visit and then kept, only
- * hidden (until its subject changes): unmounting would cancel a live run and ask readiness again (a login
+ * hidden (until its subject changes): unmounting would cancel a live run and ask the setup again (a login
  * shell) every time a person glanced at Details.
  */
 export function AgentTabPanel({ active, subjectKey, children }: { active: boolean; subjectKey?: string; children: ReactNode }) {
   // The subject the mounted panel was last visible for. A hidden panel whose
   // subject has moved on is dropped, not re-pointed: re-pointing would ask
-  // readiness (and cancel its run) for a tab nobody is looking at.
+  // the setup (and cancel its run) for a tab nobody is looking at.
   const [seen, setSeen] = useState<string | null | undefined>(null);
   useEffect(() => {
     if (active) setSeen(subjectKey);

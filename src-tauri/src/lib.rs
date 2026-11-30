@@ -840,6 +840,47 @@ async fn get_mcp_add_targets(app: AppHandle, project: Option<String>) -> Vec<mcp
     }
 }
 
+/// The mock provider's origin, set by whoever drives a debug build for a
+/// screenshot (plan decision 6). It is a separate item so the release build has
+/// no trace of the variable's name; a test pins that. Only a loopback `http`
+/// origin counts (`wire::loopback_origin`); any other value is ignored, so the
+/// real providers are used and a key can never be sent to a host of the
+/// variable's choosing.
+#[cfg(debug_assertions)]
+fn mock_provider() -> Option<String> {
+    std::env::var("HANGER_AI_MOCK_PROVIDER").ok().and_then(|url| agent::wire::loopback_origin(&url))
+}
+
+#[cfg(not(debug_assertions))]
+fn mock_provider() -> Option<String> {
+    None
+}
+
+/// Where the provider keys are kept: the Keychain, or in a mock run memory that
+/// every command shares, so a mock run never reaches the Keychain.
+fn key_store() -> std::sync::Arc<dyn agent::keystore::KeyStore> {
+    static STORE: std::sync::OnceLock<std::sync::Arc<dyn agent::keystore::KeyStore>> = std::sync::OnceLock::new();
+    STORE
+        .get_or_init(|| match mock_provider() {
+            Some(_) => std::sync::Arc::new(agent::keystore::MemoryStore::default()),
+            None => std::sync::Arc::new(agent::keystore::KeychainStore),
+        })
+        .clone()
+}
+
+/// Each provider's origin (all of them the mock's, in a mock run) and the key store.
+fn providers() -> agent::run::Providers {
+    match mock_provider() {
+        // A mock run may ask the login shell whether a key is there, never for its value: that key would go to the mock's origin.
+        Some(url) => {
+            let mut mock = agent::run::Providers::all_at(&url, key_store());
+            mock.shell_keys = false;
+            mock
+        }
+        None => agent::run::Providers::new(key_store()),
+    }
+}
+
 /// Where an agent run happens: Hanger's places, the login shell and its PATH.
 async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> {
     Ok(agent::run::RunConfig {
@@ -848,16 +889,8 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
         shell: engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref()),
         path_env: engine_status::resolve::search_path().await,
         timeout: agent::run::RUN_TIMEOUT,
+        providers: providers(),
     })
-}
-
-/// Whether Hanger's agent can run: the engine the person picked, whether it is
-/// installed and new enough, where its key comes from, and whether a run is
-/// live. Never carries the key. Asks the login shell for the key, so it takes
-/// a moment.
-#[tauri::command]
-async fn get_agent_readiness(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::run::AgentReadiness, String> {
-    agent::run::readiness(&agent_config(&app).await?, runs.inner()).await
 }
 
 /// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
@@ -867,7 +900,7 @@ async fn start_agent_run(
     runs: tauri::State<'_, agent::run::Runs>,
     subject: agent::run::Subject,
     question: String,
-    on_event: tauri::ipc::Channel<agent::claude::AgentEvent>,
+    on_event: tauri::ipc::Channel<agent::event::AgentEvent>,
 ) -> Result<String, String> {
     let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question).await?;
     let run_id = prepared.run_id().to_string();
@@ -881,6 +914,85 @@ async fn start_agent_run(
 #[tauri::command]
 fn cancel_agent_run(runs: tauri::State<'_, agent::run::Runs>, run_id: String) -> Result<(), String> {
     if runs.cancel(&run_id) { Ok(()) } else { Err("not_running".to_string()) }
+}
+
+/// Saves the key the person typed for `provider` in the Keychain. This is the
+/// one command that takes a secret in: nothing sends one back, and `Err` is a
+/// code (`unknown_provider`, `empty_key`, `key_too_long`, `keychain_unavailable`),
+/// never text from the platform or the value. `async` so a Keychain prompt does
+/// not hold the main thread.
+#[tauri::command]
+async fn set_ai_key(provider: String, key: String) -> Result<(), String> {
+    agent::key::save_key(&*key_store(), &provider, &key)
+}
+
+/// Removes the saved key for `provider`. A key that is not there is `Ok`. It
+/// does not touch a key in the person's shell.
+#[tauri::command]
+async fn clear_ai_key(provider: String) -> Result<(), String> {
+    agent::key::clear_key(&*key_store(), &provider)
+}
+
+/// Where each provider's key comes from: the Keychain, the login shell or
+/// nowhere. Never the key. Asks the login shell once for the providers the
+/// Keychain lacks, so it takes a moment.
+#[tauri::command]
+async fn get_ai_key_status() -> Vec<agent::key::AiKeyStatus> {
+    let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
+    providers()
+        .key_status(&shell, engine_status::version::COMMAND_TIMEOUT)
+        .await
+        .into_iter()
+        .map(|(provider, state)| agent::key::AiKeyStatus { provider, state })
+        .collect()
+}
+
+/// Where each provider's key comes from, asked of the Keychain and then the login shell once.
+async fn ai_key_states() -> Vec<(agent::keystore::Provider, agent::key::KeySource)> {
+    let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
+    providers().key_status(&shell, engine_status::version::COMMAND_TIMEOUT).await
+}
+
+/// The store holding the provider and model picks; `Err` is `settings_unreadable`.
+fn agent_prefs(app: &AppHandle) -> Result<PreferencesStore, String> {
+    get_store(app).map_err(|_| "settings_unreadable".to_string())
+}
+
+/// The chat models `provider` offers and the one in force: the stored pick if
+/// the provider still lists it, else the default by name (stored now). Asks the
+/// provider with the saved key or the shell's; the key goes in one request
+/// header and nowhere else. `Err` is a code: `unknown_provider`, `no_key`,
+/// `authentication_failed`, `rate_limited`, `provider_error`, `unreachable`,
+/// `settings_unreadable`.
+#[tauri::command]
+async fn list_ai_models(app: AppHandle, provider: String) -> Result<agent::models::ModelChoices, String> {
+    let provider = agent::keystore::Provider::parse(&provider).ok_or("unknown_provider")?;
+    let shell = engine_status::resolve::login_shell(std::env::var("SHELL").ok().as_deref());
+    let providers = providers();
+    let (key, _) = providers.key(&shell, provider, engine_status::version::COMMAND_TIMEOUT).await.ok_or("no_key")?;
+    agent::models::model_choices(&agent_prefs(&app)?, provider, providers.base(provider), &key).await
+}
+
+/// Stores the model the person picked for `provider`. `Err` is `unknown_provider`,
+/// `invalid_model` or `settings_unreadable`.
+#[tauri::command]
+fn set_ai_model(app: AppHandle, provider: String, model: String) -> Result<(), String> {
+    agent::models::set_model(&agent_prefs(&app)?, &provider, &model)
+}
+
+/// Remembers which provider the Agent screen runs. Only one that has a key:
+/// `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
+#[tauri::command]
+async fn set_agent_provider(app: AppHandle, provider: String) -> Result<(), String> {
+    agent::models::set_provider(&agent_prefs(&app)?, &ai_key_states().await, &provider)
+}
+
+/// What the Agent screen needs to know before it asks: each provider's key
+/// source and stored model, the provider a run would use, and whether a run is
+/// live. Never a key. Asks the login shell once, so it takes a moment.
+#[tauri::command]
+async fn get_agent_setup(app: AppHandle, runs: tauri::State<'_, agent::run::Runs>) -> Result<agent::models::AgentSetup, String> {
+    agent::models::agent_setup(&agent_prefs(&app)?, &ai_key_states().await, runs.is_live())
 }
 
 /// Every engine CLI's status: installed, version, how it was installed, sign-in,
@@ -2747,9 +2859,11 @@ fn get_scan_status() -> scan::status::ScanStatus {
 pub fn run() {
     let mut builder = tauri::Builder::default();
     // Dev-only automation bridge for tauri-mcp; never registered in release builds.
+    // Localhost only: the bridge's default binds 0.0.0.0, and it records every
+    // `invoke` argument, so a key typed into a dev build would be readable from the LAN.
     #[cfg(debug_assertions)]
     {
-        builder = builder.plugin(tauri_plugin_mcp_bridge::init());
+        builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::localhost_only()));
     }
     builder
         .manage(ScanManager::default())
@@ -2861,9 +2975,15 @@ pub fn run() {
             get_engine_contexts,
             get_mcp_add_targets,
             get_engine_status,
-            get_agent_readiness,
             start_agent_run,
             cancel_agent_run,
+            set_ai_key,
+            clear_ai_key,
+            get_ai_key_status,
+            list_ai_models,
+            set_ai_model,
+            set_agent_provider,
+            get_agent_setup,
             set_mcp_server_enabled,
             undo_mcp_switch,
             search_mcp_registry,

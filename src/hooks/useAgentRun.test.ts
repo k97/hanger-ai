@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useAgentRun, reduceRun, type RunState } from "./useAgentRun";
-import type { AgentReadiness, Subject } from "../types/agent";
+import type { AgentSetup, Subject } from "../types/agent";
 
 // A unit-level mock of the Tauri API: logic only, not UI evidence.
 const invoke = vi.fn();
@@ -18,12 +18,13 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-const READY: AgentReadiness = {
-  engine_id: "claude-code",
-  installed: true,
-  version: { kind: "known", version: "2.1.340", ok: true },
-  key: "shell",
-  subscription: "no",
+const READY: AgentSetup = {
+  providers: [
+    { provider: "anthropic", state: "keychain", model: "model-a" },
+    { provider: "openai", state: "shell", model: null },
+    { provider: "gemini", state: "none", model: null },
+  ],
+  selected: "anthropic",
   busy: false,
 };
 const MACHINE: Subject = { kind: "machine" };
@@ -34,7 +35,7 @@ const flush = () => act(async () => {});
 function backend(over: Record<string, () => unknown> = {}) {
   invoke.mockImplementation(async (cmd: string) => {
     if (over[cmd]) return over[cmd]();
-    if (cmd === "get_agent_readiness") return READY;
+    if (cmd === "get_agent_setup") return READY;
     if (cmd === "start_agent_run") return "run-1";
     return null;
   });
@@ -47,85 +48,100 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe("readiness", () => {
+describe("setup", () => {
   it("is asked once on mount and again when the subject changes, nowhere else", async () => {
     const { result, rerender } = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: MACHINE as Subject } });
     await flush();
-    expect(result.current.readiness).toEqual(READY);
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(result.current.setup).toEqual(READY);
+    expect(calls("get_agent_setup")).toHaveLength(1);
 
     rerender({ s: { kind: "machine" } }); // an equal subject is not a change
     await flush();
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("get_agent_setup")).toHaveLength(1);
 
     rerender({ s: { kind: "engine", engine_id: "claude-code" } });
     await flush();
-    expect(calls("get_agent_readiness")).toHaveLength(2);
+    expect(calls("get_agent_setup")).toHaveLength(2);
   });
 
   it("has no timer or poll: a minute passes and the count does not move", async () => {
     vi.useFakeTimers();
     renderHook(() => useAgentRun(MACHINE));
     await flush();
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("get_agent_setup")).toHaveLength(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("get_agent_setup")).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("keeps null, and says it failed, for a reply the backend never builds", async () => {
-    backend({ get_agent_readiness: () => ({ engine_id: 7 }) });
+    backend({ get_agent_setup: () => ({ providers: [], selected: null, busy: false }) });
     const { result } = renderHook(() => useAgentRun(MACHINE));
     await flush();
-    expect(result.current.readiness).toBeNull();
-    expect(result.current.readinessFailed).toBe(true);
+    expect(result.current.setup).toBeNull();
+    expect(result.current.setupFailed).toBe(true);
   });
 
-  it("clears the stale readiness when a later ask rejects", async () => {
+  it("clears the stale setup when a later ask rejects", async () => {
     const { result } = renderHook(() => useAgentRun(MACHINE));
     await flush();
-    expect(result.current.readiness).toEqual(READY);
-    backend({ get_agent_readiness: () => Promise.reject("no_executable") });
+    expect(result.current.setup).toEqual(READY);
+    backend({ get_agent_setup: () => Promise.reject("no_executable") });
     await act(async () => {
-      await result.current.refreshReadiness();
+      await result.current.refreshSetup();
     });
-    expect(result.current.readiness).toBeNull();
-    expect(result.current.readinessFailed).toBe(true);
+    expect(result.current.setup).toBeNull();
+    expect(result.current.setupFailed).toBe(true);
   });
 
   it("tells a store that will not open from any other failed ask", async () => {
-    backend({ get_agent_readiness: () => Promise.reject("settings_unreadable") });
+    backend({ get_agent_setup: () => Promise.reject("settings_unreadable") });
     const { result } = renderHook(() => useAgentRun(MACHINE));
     await flush();
-    expect(result.current.readinessFailed).toBe(true);
+    expect(result.current.setupFailed).toBe(true);
     expect(result.current.settingsUnreadable).toBe(true);
-    backend({ get_agent_readiness: () => Promise.reject("no_executable") });
+    backend({ get_agent_setup: () => Promise.reject("no_executable") });
     await act(async () => {
-      await result.current.refreshReadiness();
+      await result.current.refreshSetup();
     });
     expect(result.current.settingsUnreadable).toBe(false);
     backend();
     await act(async () => {
-      await result.current.refreshReadiness();
+      await result.current.refreshSetup();
     });
-    expect(result.current.readinessFailed).toBe(false);
+    expect(result.current.setupFailed).toBe(false);
     expect(result.current.settingsUnreadable).toBe(false);
   });
 
   it("drops a slow answer for the subject it has left", async () => {
-    let release: (r: AgentReadiness) => void = () => {};
-    const slow = new Promise<AgentReadiness>((r) => (release = r));
-    const fast: AgentReadiness = { ...READY, busy: true };
+    let release: (r: AgentSetup) => void = () => {};
+    const slow = new Promise<AgentSetup>((r) => (release = r));
+    const fast: AgentSetup = { ...READY, busy: true };
     invoke.mockImplementation(async (cmd: string) =>
-      cmd === "get_agent_readiness" ? (calls("get_agent_readiness").length === 1 ? slow : fast) : null
+      cmd === "get_agent_setup" ? (calls("get_agent_setup").length === 1 ? slow : fast) : null
     );
     const { result, rerender } = renderHook(({ s }) => useAgentRun(s), { initialProps: { s: MACHINE as Subject } });
     rerender({ s: { kind: "asset", asset_id: "a" } });
     await flush();
     await act(async () => release(READY));
-    expect(result.current.readiness).toEqual(fast);
+    expect(result.current.setup).toEqual(fast);
+  });
+
+  it("pickProvider writes the pick, then asks again; a refused pick rejects and still asks again", async () => {
+    const { result } = renderHook(() => useAgentRun(MACHINE));
+    await flush();
+    await act(async () => {
+      await result.current.pickProvider("openai");
+    });
+    expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "openai" }]]);
+    expect(calls("get_agent_setup")).toHaveLength(2);
+    backend({ set_agent_provider: () => Promise.reject("no_key") });
+    await act(async () => {
+      await expect(result.current.pickProvider("gemini")).rejects.toBe("no_key");
+    });
+    expect(calls("get_agent_setup")).toHaveLength(3);
   });
 });
 
@@ -151,8 +167,8 @@ describe("start", () => {
 
     const answer = { blocks: [{ kind: "text", text: "Two." }] };
     emit({ kind: "answered", answer });
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, cost_usd_estimate: 0.12 });
-    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, costUsdEstimate: 0.12, filedProposalIds: ["p1"], answer });
+    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400 });
+    expect(result.current.run).toEqual({ phase: "finished", outcome: { kind: "answered" }, turns: 4, tokens: 12400, toolCalls: ["list_engines", "reach"], filedProposalIds: ["p1"], answer });
   });
 
   it("drops an event it cannot parse and goes on", async () => {
@@ -180,7 +196,7 @@ describe("start", () => {
     let fail = true;
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "start_agent_run" && fail) throw "disk on fire";
-      return cmd === "get_agent_readiness" ? READY : "run-2";
+      return cmd === "get_agent_setup" ? READY : "run-2";
     });
     const { result } = renderHook(() => useAgentRun(MACHINE));
     await act(async () => {
@@ -201,7 +217,7 @@ describe("start", () => {
     });
     const first = channel!;
     emit({ kind: "started", run_id: "run-1" });
-    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 1, cost_usd_estimate: null });
+    emit({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null });
     await act(async () => {
       await result.current.start("two");
     });
@@ -250,7 +266,7 @@ describe("a subject change", () => {
     expect(result.current.run).toEqual({ phase: "idle" });
     expect(result.current.startError).toBeNull();
     act(() => old.onmessage({ kind: "tool_called", tool: "reach" }));
-    act(() => old.onmessage({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, cost_usd_estimate: null }));
+    act(() => old.onmessage({ kind: "finished", outcome: { kind: "cancelled" }, turns: 1, tokens: null }));
     expect(result.current.run).toEqual({ phase: "idle" });
     // The reducer ignores them while idle; only a new run could be hurt by them.
     await act(async () => {
@@ -263,7 +279,7 @@ describe("a subject change", () => {
   it("loses a finished answer for the old subject", async () => {
     const { result, rerender, old } = await runningOn(MACHINE);
     act(() => old.onmessage({ kind: "answered", answer: { blocks: [{ kind: "text", text: "A" }] } }));
-    act(() => old.onmessage({ kind: "finished", outcome: { kind: "answered" }, turns: 1, cost_usd_estimate: null }));
+    act(() => old.onmessage({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: null }));
     expect(result.current.run).toMatchObject({ phase: "finished" });
     rerender({ s: ENGINE });
     await flush();
@@ -335,7 +351,7 @@ describe("reduceRun", () => {
   it("ignores a run's events when no run is live", () => {
     expect(reduceRun(idle, { kind: "tool_called", tool: "x" })).toBe(idle);
     expect(reduceRun(idle, { kind: "started", run_id: "r" })).toBe(idle);
-    expect(reduceRun(idle, { kind: "finished", outcome: { kind: "cancelled" }, turns: null, cost_usd_estimate: null })).toBe(idle);
+    expect(reduceRun(idle, { kind: "finished", outcome: { kind: "cancelled" }, turns: null, tokens: null })).toBe(idle);
   });
   it("takes started only from starting", () => {
     const running: RunState = { phase: "running", runId: "a", toolCalls: ["x"], filedProposalIds: [], answer: null };
@@ -343,11 +359,12 @@ describe("reduceRun", () => {
     expect(reduceRun({ phase: "starting" }, { kind: "started", run_id: "b" })).toMatchObject({ phase: "running", runId: "b" });
   });
   it("finishes a run that never reported started, with no answer", () => {
-    expect(reduceRun({ phase: "starting" }, { kind: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, cost_usd_estimate: null })).toEqual({
+    expect(reduceRun({ phase: "starting" }, { kind: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, tokens: null })).toEqual({
       phase: "finished",
       outcome: { kind: "failed", code: "unreadable_stream" },
       turns: null,
-      costUsdEstimate: null,
+      tokens: null,
+      toolCalls: [],
       filedProposalIds: [],
       answer: null,
     });

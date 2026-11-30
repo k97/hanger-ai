@@ -24,6 +24,11 @@ export const REVIEW_WAITING_ACTION = "Review waiting changes";
 export const NOT_SAVED_LINE =
   "Hanger made the change but couldn't record it, so there's no Undo here. Switch it back from its own row.";
 
+/** How Hanger's own agent is named. The backend sends it as a write's `asked_by`
+ *  (`approve.rs` `AGENT_ASKER_NAME`); a read carries no client name to quote, so
+ *  it is always this. */
+const AGENT = "Hanger's Agent";
+
 function asker(p: Preview): string {
   return p.asked_by ?? "An engine";
 }
@@ -81,7 +86,7 @@ function readWhat(p: Preview): string {
 /** The pill's line for one waiting proposal, and the band's head. A read has
  *  no `clientInfo` to quote, so it is the agent's own (naming draft, Task 3). */
 export function askLine(p: Preview): string {
-  if (p.target.kind === "read") return `Hanger's agent asks to read ${readWhat(p)}`;
+  if (p.target.kind === "read") return `${AGENT} asks to read ${readWhat(p)}`;
   if (p.target.kind === "profile") {
     return p.undo ? `${asker(p)} asks to take back the ${p.name} preset` : `${asker(p)} asks to load the ${p.name} preset`;
   }
@@ -210,7 +215,7 @@ const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
  *  preset load's `stopped_at`. */
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
-  if (p.target.kind === "read") return `Hanger's agent can read ${readWhat(p)} for the rest of this run.`;
+  if (p.target.kind === "read") return `${AGENT} can read ${readWhat(p)} for the rest of this run.`;
   if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);

@@ -13,7 +13,8 @@ import type { ScanStatus } from "../hooks/useScanStatus";
 import type { AssetFindings, ReviewIssue } from "../utils/reviewIssues";
 import { originRow, type OriginRowView } from "../utils/assetProvenance";
 import type { UnderlineTab } from "../components/UnderlineTabs";
-import type { AgentReadiness, StartErrorCode } from "../types/agent";
+import type { AgentSetup, Answer, Outcome, StartErrorCode } from "../types/agent";
+import type { AgentPanelViewProps } from "../components/AgentPanel";
 import type { RunState } from "../hooks/useAgentRun";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
@@ -23,6 +24,7 @@ import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import type { PendingProposals, Preview } from "../types/mcpProposals";
 import type { AllEnginesState } from "../utils/switchTargets";
+import type { AiKeysApi } from "../utils/aiKeysClient";
 import {
   engineBandFigures,
   failureLine,
@@ -322,7 +324,7 @@ export const SAMPLE_PROPOSALS: Preview[] = [
   {
     ...SAMPLE_PROPOSAL_BASE,
     id: "00000000-0000-4000-8000-000000000003",
-    asked_by: null,
+    asked_by: "Hanger's Agent",
     name: "figma",
     to: "off",
     target: { kind: "skill" },
@@ -533,66 +535,92 @@ export const SAMPLE_PLUGINS_NOT_INSTALLED: Plugins = {
 
 /** The Agent panel, one specimen per state of an ask. The ids in the answer
  *  resolve through `SAMPLE_AGENT_ASSETS`; the last two are unknown on purpose. */
-const AGENT_READY: AgentReadiness = {
-  engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false,
+const AGENT_NO_KEYS: AgentSetup["providers"] = [
+  { provider: "anthropic", state: "none", model: null },
+  { provider: "openai", state: "none", model: null },
+  { provider: "gemini", state: "none", model: null },
+];
+const AGENT_ONE_KEY: AgentSetup = {
+  providers: [{ provider: "anthropic", state: "keychain", model: "sample-model-a" }, AGENT_NO_KEYS[1], AGENT_NO_KEYS[2]],
+  selected: "anthropic",
+  busy: false,
 };
-const AGENT_UNREACHED = { installed: false, version: null, key: "none", subscription: null, busy: false } as const;
+const AGENT_TWO_KEYS: AgentSetup = {
+  providers: [
+    { provider: "anthropic", state: "keychain", model: "sample-model-a" },
+    { provider: "openai", state: "shell", model: "sample-model-b" },
+    AGENT_NO_KEYS[2],
+  ],
+  selected: "openai",
+  busy: false,
+};
 const AGENT_QUESTION = "Which engines read writing-great-skills?";
+const AGENT_ASKED: AgentPanelViewProps["asked"] = { question: AGENT_QUESTION, provider: "anthropic" };
 export const SAMPLE_AGENT_ASSETS: Record<string, { name: string; kind: "skill" | "rule" | "subagent" | "server" }> = {
   "agent-sample-skill": { name: "writing-great-skills", kind: "skill" },
 };
 export const sampleAgentEngine = (id: string) => (id === "claude-code" ? { name: "Claude Code" } : null);
 export const SAMPLE_AGENT_PENDING: PendingProposals = { proposals: [SAMPLE_PROPOSALS[0]], count: 1 };
+const finished = (outcome: Outcome, turns: number | null, tokens: number | null, answer: Answer | null = null, toolCalls: string[] = []): RunState => ({
+  phase: "finished",
+  outcome,
+  turns,
+  tokens,
+  toolCalls,
+  filedProposalIds: [],
+  answer,
+});
+const failed = (code: string) => finished({ kind: "failed", code }, null, null);
 export const SAMPLE_AGENT_STATES: {
   label: string;
-  readiness: AgentReadiness | null;
-  readinessFailed?: boolean;
+  setup: AgentSetup | null;
+  setupFailed?: boolean;
   settingsUnreadable?: boolean;
   pickFailed?: boolean;
   run?: RunState;
+  asked?: AgentPanelViewProps["asked"];
   startError?: StartErrorCode;
   question?: string;
 }[] = [
-  { label: "Checking readiness", readiness: null },
-  { label: "No engine picked", readiness: { engine_id: null, ...AGENT_UNREACHED } },
-  { label: "Not installed", readiness: { engine_id: "claude-code", ...AGENT_UNREACHED } },
-  { label: "Needs an update", readiness: { ...AGENT_READY, version: { kind: "known", version: "2.0.1", ok: false } } },
-  { label: "Version couldn't be checked", readiness: { ...AGENT_READY, version: { kind: "unknown" } } },
-  { label: "No key", readiness: { ...AGENT_READY, key: "none" } },
-  { label: "Sign-in couldn't be checked", readiness: { ...AGENT_READY, key: "none", subscription: "unknown" } },
-  { label: "No key, signed in with a subscription", readiness: { ...AGENT_READY, key: "none", subscription: "yes" } },
-  { label: "Readiness failed", readiness: AGENT_READY, readinessFailed: true },
-  { label: "Settings couldn't be read", readiness: null, readinessFailed: true, settingsUnreadable: true },
-  { label: "Setting the engine failed", readiness: { engine_id: null, ...AGENT_UNREACHED }, pickFailed: true },
-  { label: "Ready", readiness: AGENT_READY, question: AGENT_QUESTION },
-  { label: "Another run is live", readiness: { ...AGENT_READY, busy: true } },
+  { label: "Checking setup", setup: null },
+  { label: "Setup failed", setup: AGENT_ONE_KEY, setupFailed: true },
+  { label: "Settings couldn't be read", setup: null, setupFailed: true, settingsUnreadable: true },
+  { label: "No key", setup: { providers: AGENT_NO_KEYS, selected: null, busy: false } },
+  { label: "Ready, one provider", setup: AGENT_ONE_KEY, question: AGENT_QUESTION },
+  { label: "Ready, two providers", setup: AGENT_TWO_KEYS, question: AGENT_QUESTION },
+  { label: "Ready, no model stored yet", setup: { ...AGENT_ONE_KEY, providers: [{ ...AGENT_ONE_KEY.providers[0], model: null }, ...AGENT_ONE_KEY.providers.slice(1)] } },
+  { label: "Setting the provider failed", setup: AGENT_TWO_KEYS, pickFailed: true },
+  { label: "Another run is live", setup: { ...AGENT_ONE_KEY, busy: true } },
   // Built, not typed: one character over the backend's 2000.
-  { label: "Question too long", readiness: AGENT_READY, startError: "question_too_long", question: "x".repeat(2001) },
-  { label: "Question empty", readiness: AGENT_READY, startError: "empty_question" },
-  { label: "Refused as busy", readiness: AGENT_READY, startError: "busy", question: AGENT_QUESTION },
+  { label: "Question too long", setup: AGENT_ONE_KEY, startError: "question_too_long", question: "x".repeat(2001) },
+  { label: "Question empty", setup: AGENT_ONE_KEY, startError: "empty_question" },
+  { label: "Refused as busy", setup: AGENT_ONE_KEY, startError: "busy", question: AGENT_QUESTION },
+  { label: "Refused, key not accepted", setup: AGENT_ONE_KEY, startError: "authentication_failed", question: AGENT_QUESTION },
+  { label: "Refused, no model", setup: AGENT_ONE_KEY, startError: "no_model", question: AGENT_QUESTION },
   {
     label: "Running",
-    readiness: AGENT_READY,
+    setup: AGENT_ONE_KEY,
     question: AGENT_QUESTION,
+    asked: AGENT_ASKED,
     run: { phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null },
   },
   {
     label: "A change waits for approval",
-    readiness: AGENT_READY,
+    setup: AGENT_ONE_KEY,
     question: AGENT_QUESTION,
+    asked: AGENT_ASKED,
     run: { phase: "running", runId: "r", toolCalls: ["propose_server_switch"], filedProposalIds: [SAMPLE_PROPOSALS[0].id], answer: null },
   },
   {
     label: "Answered",
-    readiness: AGENT_READY,
+    setup: AGENT_ONE_KEY,
     question: AGENT_QUESTION,
-    run: {
-      phase: "finished",
-      outcome: { kind: "answered" },
-      turns: 3,
-      costUsdEstimate: 0.04,
-      filedProposalIds: [],
-      answer: {
+    asked: AGENT_ASKED,
+    run: finished(
+      { kind: "answered" },
+      3,
+      18200,
+      {
         blocks: [
           { kind: "text", text: "Two engines read it, through the shared skills folder." },
           { kind: "asset", asset_id: "agent-sample-skill" },
@@ -600,27 +628,40 @@ export const SAMPLE_AGENT_STATES: {
           { kind: "asset", asset_id: "agent-sample-gone" },
         ],
       },
-    },
+      ["find_assets", "reach"],
+    ),
   },
   {
     label: "Answered, with a change",
-    readiness: AGENT_READY,
+    setup: AGENT_ONE_KEY,
     question: AGENT_QUESTION,
-    run: {
-      phase: "finished",
-      outcome: { kind: "answered" },
-      turns: 5,
-      costUsdEstimate: 0.08,
-      filedProposalIds: [],
-      answer: { blocks: [{ kind: "text", text: "I asked to read the engine's servers." }, { kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }] },
-    },
+    asked: AGENT_ASKED,
+    run: finished({ kind: "answered" }, 5, 31500, {
+      blocks: [{ kind: "text", text: "I asked to read the engine's servers." }, { kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }],
+    }),
   },
-  { label: "Budget reached", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "budget_reached" }, turns: 9, costUsdEstimate: 0.5, filedProposalIds: [], answer: null } },
-  { label: "Turns reached", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "turns_reached" }, turns: 12, costUsdEstimate: 0.3, filedProposalIds: [], answer: null } },
-  { label: "Cancelled", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "cancelled" }, turns: 1, costUsdEstimate: null, filedProposalIds: [], answer: null } },
-  { label: "Timed out", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "timed_out" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
-  { label: "Failed, unexpected tool", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unexpected_tool" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
-  { label: "Failed, unreadable stream", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unreadable_stream" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
-  { label: "Failed, unreadable answer", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unreadable_answer" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
-  { label: "Failed, any other code", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "spawn_failed" }, turns: null, costUsdEstimate: null, filedProposalIds: [], answer: null } },
+  { label: "Token limit reached", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "tokens_reached" }, 9, 201400) },
+  { label: "Turns reached", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "turns_reached" }, 12, 96300) },
+  { label: "Cancelled", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "cancelled" }, 1, null) },
+  { label: "Timed out", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "timed_out" }, null, null) },
+  { label: "Failed, key not accepted", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("authentication_failed") },
+  { label: "Failed, unexpected tool", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("unexpected_tool") },
+  { label: "Failed, unreadable answer", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("unreadable_answer") },
+  { label: "Failed, any other code", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("mcp_closed") },
 ];
+
+/**
+ * AiKeysSectionView's api: one provider per state, so the page shows a saved key, a shell key and
+ * none. Save and Remove resolve and change nothing, so the specimen answers without a store; the
+ * model names are made up and no provider is asked.
+ */
+export const SAMPLE_AI_KEYS_API: AiKeysApi = {
+  status: async () => ({ anthropic: "keychain", openai: "shell", gemini: "none" }),
+  setKey: async () => {},
+  clearKey: async () => {},
+  listModels: async (provider) => ({
+    models: provider === "openai" ? ["sample-model-a", "sample-model-b"] : ["sample-model-c", "sample-model-d"],
+    selected: provider === "openai" ? "sample-model-a" : "sample-model-c",
+  }),
+  setModel: async () => {},
+};

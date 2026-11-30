@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** The rail's Agent entry routes to the Agent screen about the machine. A unit-level
- *  mock of the Tauri API: logic, not UI evidence. Readiness spawns a login shell, so
+ *  mock of the Tauri API: logic, not UI evidence. The setup spawns a login shell, so
  *  it is asked once when the screen opens and never on mount, scan or a timer. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
@@ -26,7 +26,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (cmd === "get_linked_directories") return [];
     if (cmd === "start_scan") return "mock-scan-id";
-    if (cmd === "get_agent_readiness") return { engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false };
+    if (cmd === "get_agent_setup") return { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false };
     return null;
   }),
 }));
@@ -50,29 +50,29 @@ describe("Agent rail entry", () => {
   });
   afterEach(() => cleanup());
 
-  it("asks readiness only once the screen is shown, once, and marks the rail entry current", async () => {
+  it("asks the setup only once the screen is shown, once, and marks the rail entry current", async () => {
     render(<App />);
     const entry = await screen.findByLabelText("Agent");
     expect(entry.getAttribute("aria-current")).toBeNull();
     await new Promise((r) => setTimeout(r, 50));
-    expect(called("get_agent_readiness")).toBe(0);
+    expect(called("get_agent_setup")).toBe(0);
 
     fireEvent.click(entry);
     await waitFor(() => expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBe("true"));
     expect(await screen.findByTestId("agent-panel")).toBeTruthy();
     expect(screen.getByText("My machine", { selector: "span" })).toBeTruthy();
-    await waitFor(() => expect(called("get_agent_readiness")).toBe(1));
+    await waitFor(() => expect(called("get_agent_setup")).toBe(1));
     await new Promise((r) => setTimeout(r, 50));
-    expect(called("get_agent_readiness")).toBe(1);
+    expect(called("get_agent_setup")).toBe(1);
     expect(mockPreferences.selected_sidebar_item).toBe("agent");
     expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBeNull();
   });
 
-  it("restores on launch like the other screens, and asks readiness once", async () => {
+  it("restores on launch like the other screens, and asks the setup once", async () => {
     mockPreferences.selected_sidebar_item = "agent";
     render(<App />);
     expect(await screen.findByTestId("agent-panel")).toBeTruthy();
-    await waitFor(() => expect(called("get_agent_readiness")).toBe(1));
+    await waitFor(() => expect(called("get_agent_setup")).toBe(1));
     expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBe("true");
   });
 });

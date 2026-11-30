@@ -162,6 +162,10 @@ pub fn engine_of_client(name: &str) -> Option<&'static str> {
     [("claude-code", "claude-code")].iter().find(|(n, _)| *n == name).map(|(_, id)| *id)
 }
 
+/// The asker recorded on every proposal filed in agent mode. The server sets it from
+/// `--agent`, never from the client's own text.
+pub const AGENT_ASKER: &str = "hanger-agent";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Filed {
     pub id: String,

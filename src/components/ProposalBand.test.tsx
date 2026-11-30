@@ -112,6 +112,11 @@ describe("ProposalBand", () => {
     expect(screen.queryByText(/switch s5 /)).toBeNull();
   });
 
+  it("heads a write the agent filed with Hanger's Agent", () => {
+    band([preview({ type: "nothing" }, { asked_by: "Hanger's Agent" })]);
+    expect(screen.getByText("Hanger's Agent asks to switch alpha off for Engine X")).toBeTruthy();
+  });
+
   it("draws a read with the read lines and still offers Approve and Decline", () => {
     band([
       preview(
@@ -119,7 +124,7 @@ describe("ProposalBand", () => {
         { asked_by: null, to: null, name: "Engine X", target: { kind: "read", tool: "engine_context", engine_id: "x" } }
       ),
     ]);
-    expect(screen.getByText("Hanger's agent asks to read Engine X's MCP servers")).toBeTruthy();
+    expect(screen.getByText("Hanger's Agent asks to read Engine X's MCP servers")).toBeTruthy();
     expect(screen.getByText("Hanger changes nothing. Approving lets the agent read this for the rest of this run.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });

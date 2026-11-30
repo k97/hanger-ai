@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from "vitest";
+import AiKeysSection from "./AiKeysSection";
 import {
   SETTINGS_SECTIONS,
   DEFAULT_SETTINGS_SECTION,
@@ -21,6 +22,10 @@ describe("the Settings section registry", () => {
       expect(typeof s.icon).toBe("function");
       expect(typeof s.component).toBe("function");
     }
+  });
+
+  it("points the ai-keys entry at the AI keys section, not the retired placeholder", () => {
+    expect(SETTINGS_SECTIONS.find((s) => s.id === "ai-keys")?.component).toBe(AiKeysSection);
   });
 
   it("defaults to the first section", () => {

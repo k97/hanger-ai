@@ -43,6 +43,13 @@ describe("askLine", () => {
   it("says every engine for a skill", () => {
     expect(askLine(skill({ type: "move_skill" }))).toBe("Engine A asks to switch figma off for every engine");
   });
+  it("names Hanger's own agent as the backend sends it, for a write", () => {
+    // `approve.rs` turns the stored asker `hanger-agent` into this name.
+    const agent = { asked_by: "Hanger's Agent" };
+    expect(askLine(server({ type: "nothing" }, agent))).toBe("Hanger's Agent asks to switch alpha off for Engine X");
+    expect(askLine(skill({ type: "move_skill" }, agent))).toBe("Hanger's Agent asks to switch figma off for every engine");
+    expect(pillLine({ proposals: [server({ type: "nothing" }, agent)], count: 1 })).toBe("Hanger's Agent asks to switch alpha off for Engine X");
+  });
   it("names an unknown client as an engine", () => {
     expect(askLine(server({ type: "nothing" }, { asked_by: null }))).toBe(
       "An engine asks to switch alpha off for Engine X"
@@ -274,10 +281,10 @@ describe("a read the agent asks for", () => {
     target: tool === "reach" ? { kind: "read", tool, engine_id: null } : { kind: "read", tool, engine_id: "x" },
     ...over,
   });
-  it("is asked by Hanger's agent, not by the client's name", () => {
-    expect(askLine(read("engine_context"))).toBe("Hanger's agent asks to read Engine X's MCP servers");
-    expect(askLine(read("reach", { asked_by: "Engine A" }))).toBe("Hanger's agent asks to read which engines reach figma");
-    expect(pillLine({ proposals: [read("reach")], count: 1 })).toBe("Hanger's agent asks to read which engines reach figma");
+  it("is asked by Hanger's Agent, not by the client's name", () => {
+    expect(askLine(read("engine_context"))).toBe("Hanger's Agent asks to read Engine X's MCP servers");
+    expect(askLine(read("reach", { asked_by: "Engine A" }))).toBe("Hanger's Agent asks to read which engines reach figma");
+    expect(pillLine({ proposals: [read("reach")], count: 1 })).toBe("Hanger's Agent asks to read which engines reach figma");
   });
   it("says Hanger changes nothing, in place of the write's already-that-way line", () => {
     expect(changeCopy(read("reach")).line).toBe(
@@ -286,7 +293,7 @@ describe("a read the agent asks for", () => {
     expect(changeCopy(server({ type: "nothing" })).line).toBe("It's already that way. Approving changes nothing.");
   });
   it("says what approving granted", () => {
-    expect(approvedLine(read("engine_context"))).toBe("Hanger's agent can read Engine X's MCP servers for the rest of this run.");
-    expect(approvedLine(read("reach"))).toBe("Hanger's agent can read which engines reach figma for the rest of this run.");
+    expect(approvedLine(read("engine_context"))).toBe("Hanger's Agent can read Engine X's MCP servers for the rest of this run.");
+    expect(approvedLine(read("reach"))).toBe("Hanger's Agent can read which engines reach figma for the rest of this run.");
   });
 });

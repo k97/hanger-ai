@@ -112,3 +112,19 @@ deliberately left unfixed.
   rule matches only a bare `· {xs.length}` / `· ${xs.length}`, which the
   inline ternary never was. Fix by drawing no figure until the backend
   answers, and widen the guard in a separate, reported commit.
+- Left by the Agent-providers branch (0.9.2), found by its `--dev` gate and not
+  fixed. `engine_status::stream::run_streaming` and `Ended` lost their only
+  production caller when the `claude --bare` run was retired; about 98 lines are
+  now kept alive by `engine_stream_tests.rs` alone, and `CancelToken` is public
+  for `McpChild`. The mock-provider harness (`Step`, `Seen`, `Mock`, `serve`,
+  `read_request`) is copied across `agent_runner_tests.rs`, `agent_run_tests.rs`
+  and `ai_key_leak_tests.rs`, and `agent_dev_mock_tests.rs` has a fourth shape;
+  `push_assistant` is identical in the three wires, `unreadable()` is defined in
+  both `agent/run.rs` and `agent/models.rs`, and `get_ai_key_status` repeats
+  `ai_key_states`' body. `Reply::text`, `mcp_client::pid()` and
+  `KeyError::Refused` (the same code as `Unavailable`) are read only by tests or
+  by nothing. A key shown as "No key saved." can also be a locked or denied
+  Keychain with no shell key (`key::resolve_key` treats a Keychain error as
+  absent). The Settings and Agent ready lines name the stored model, which a run
+  replaces with the default when the stored one is no longer listed. Karthik's
+  eyes still owe the screen geometry in `docs/plans/2026-11-30-agent-providers-screenshots.md`.

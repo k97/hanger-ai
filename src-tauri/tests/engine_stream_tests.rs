@@ -250,3 +250,27 @@ fn a_token_with_no_child_signals_no_group() {
     // pgid 0 would be Hanger's own group, 1 and -1 far more: none may ever be signalled.
     assert!(!CancelToken::new().kill_group());
 }
+
+#[tokio::test]
+async fn a_watched_group_is_reached_by_kill_group_and_cleared_on_drop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gpid_file = tmp.path().join("gpid");
+    let p = script(
+        tmp.path(),
+        "fake",
+        &format!("/bin/sleep 30 &\necho $! > '{g}.tmp'\nmv '{g}.tmp' '{g}'\nwait", g = gpid_file.display()),
+    );
+    // A long-lived child, as the agent's MCP server is: not run by `run_streaming`.
+    let mut child = tokio::process::Command::new(&p).process_group(0).kill_on_drop(true).spawn().unwrap();
+    let cancel = CancelToken::new();
+    let guard = cancel.watch_group(child.id().unwrap() as i32);
+    let gpid = read_pid(&gpid_file).await;
+    assert!(cancel.kill_group(), "the watched group was not signalled");
+    assert!(gone(gpid).await, "the grandchild outlived kill_group");
+    child.wait().await.unwrap();
+    drop(guard);
+    assert!(!cancel.kill_group(), "the id was still recorded after the guard dropped");
+    // Not a group: nothing is recorded, so nothing can be signalled.
+    let _none = cancel.watch_group(0);
+    assert!(!cancel.kill_group());
+}

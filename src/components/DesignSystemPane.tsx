@@ -60,6 +60,8 @@ import ProposalBand from "./ProposalBand";
 import { AgentPanelView } from "./AgentPanel";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
+import { Conversation, ConversationContent, ConversationEmptyState } from "./ui/conversation";
+import { Message, MessageContent } from "./ui/message";
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from "./ui/confirmation";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
@@ -102,6 +104,7 @@ import SettingsSection from "./SettingsSection";
 import SettingsGroup from "./SettingsGroup";
 import SettingsRow from "./SettingsRow";
 import SettingsNav from "./SettingsNav";
+import { AiKeysSectionView } from "./settings/AiKeysSection";
 import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
 import type { EngineStatusReply } from "../types/engineStatus";
 import type { StateFilter } from "../utils/linkStateCounts";
@@ -152,6 +155,7 @@ import {
   SAMPLE_GH_SEARCH,
   SAMPLE_GH_SKILL,
   SAMPLE_TABS,
+  SAMPLE_AI_KEYS_API,
 } from "../data/designSystemFixtures";
 
 interface DesignSystemPaneProps {
@@ -1197,7 +1201,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, so it renders here without IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys section asks the live key and model commands when chosen, so leave General selected to stay off IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1273,6 +1277,16 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   Import…
                 </button>
               </SettingsRow>
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="AiKeysSection"
+            file="settings/AiKeysSection.tsx"
+            note="the Settings AI keys section, drawn from AiKeysSectionView with fixture data and no IPC: one group per provider, a write-only password field with Save, Remove only for a Keychain key, and a Model row once any key exists. The states shown are a saved key, a shell key and none"
+          >
+            <div className="max-w-[640px]">
+              <AiKeysSectionView api={SAMPLE_AI_KEYS_API} />
             </div>
           </Specimen>
 
@@ -1764,7 +1778,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AgentPanel" file="AgentPanel.tsx" note="the Agent tab's and the Agent screen's one panel, once per state of an ask, at the inspector's 384px: the subject, the engine picker (nothing chosen until a person picks), the readiness line, the question and Ask or Cancel, then what the run did. Tool calls read by Hanger's titles; an answer's text is plain and its references draw from backend names, an id the backend no longer knows reads as unavailable. Sample data; the buttons do nothing">
+          <Specimen name="AgentPanel" file="AgentPanel.tsx" note="the Agent tab's and the Agent screen's one panel, once per state of an ask, at the inspector's 384px: the subject, Run with (only for a person with a key in two providers), the conversation (the question as the person's message, Hanger's titles for the tool lines, the answer as the Agent's), the setup line (no key sends a person to Settings), then the question and Ask or Cancel. An answer's text is plain and its references draw from backend names, an id the backend no longer knows reads as unavailable. Sample data; the buttons do nothing">
             <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(384px, 384px))" }}>
               {SAMPLE_AGENT_STATES.map((s) => (
                 <div key={s.label} className="flex flex-col gap-2">
@@ -1776,11 +1790,13 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                     pending={SAMPLE_AGENT_PENDING}
                     onDecide={() => {}}
                     isBusy={() => false}
-                    readiness={s.readiness}
-                    readinessFailed={s.readinessFailed ?? false}
+                    onOpenSettings={() => {}}
+                    setup={s.setup}
+                    setupFailed={s.setupFailed ?? false}
                     settingsUnreadable={s.settingsUnreadable ?? false}
                     pickFailed={s.pickFailed ?? false}
                     run={s.run ?? { phase: "idle" }}
+                    asked={s.asked ?? null}
                     startError={s.startError ?? null}
                     question={s.question ?? ""}
                     onQuestion={() => {}}
@@ -1827,6 +1843,34 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   <ConfirmationAction className={miniBtnClass}>Sample decline</ConfirmationAction>
                 </ConfirmationActions>
               </Confirmation>
+            </div>
+          </Specimen>
+
+          <Specimen name="Conversation" file="ui/conversation.tsx" note="the Agent screen's scroll region, trimmed from Vercel AI Elements (Apache-2.0): a log that stays pinned to its foot while the reader is there and lets go once they scroll up, with an empty state beneath. No scroll button, no export. Sample lines and words">
+            <div className="flex max-w-[384px] flex-col gap-3">
+              <div className="flex h-32 rounded-control border border-line">
+                <Conversation aria-label="Sample conversation">
+                  <ConversationContent>
+                    {["Sample line one", "Sample line two", "Sample line three", "Sample line four", "Sample line five", "Sample line six"].map((t) => (
+                      <p key={t} className={captionClass}>{t}</p>
+                    ))}
+                  </ConversationContent>
+                </Conversation>
+              </div>
+              <div className="flex h-24 rounded-control border border-line">
+                <ConversationEmptyState title="Sample empty title" description="Sample empty description" />
+              </div>
+            </div>
+          </Specimen>
+
+          <Specimen name="Message" file="ui/message.tsx" note="one side of the exchange on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): the person's message in a plate set to the right, the answer plain and to the left. Text only, never parsed. Sample words">
+            <div className="flex max-w-[384px] flex-col gap-3">
+              <Message from="user">
+                <MessageContent>Sample question</MessageContent>
+              </Message>
+              <Message from="assistant">
+                <MessageContent>Sample answer in plain text</MessageContent>
+              </Message>
             </div>
           </Specimen>
         </Section>

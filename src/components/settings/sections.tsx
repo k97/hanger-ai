@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import { ArchiveBoxIcon, Cog6ToothIcon, InformationCircleIcon, KeyIcon, ShieldCheckIcon } from "../icons";
 import type { SettingsSectionProps } from "./types";
 import GeneralSection from "./GeneralSection";
-import AiKeysPlaceholder from "./AiKeysPlaceholder";
+import AiKeysSection from "./AiKeysSection";
 import PrivacySection from "./PrivacySection";
 import DataSection from "./DataSection";
 import AboutSection from "./AboutSection";
@@ -14,10 +14,13 @@ export interface SettingsSectionEntry {
   component: ComponentType<SettingsSectionProps>;
 }
 
+/** The section the Agent screen sends a person without a key to. */
+export const AI_KEYS_SECTION = "ai-keys";
+
 // Adding a section is one entry here; the nav, the panels and the crumb all read this list.
 export const SETTINGS_SECTIONS: SettingsSectionEntry[] = [
   { id: "general", label: "General", icon: Cog6ToothIcon, component: GeneralSection },
-  { id: "ai-keys", label: "AI keys", icon: KeyIcon, component: AiKeysPlaceholder },
+  { id: AI_KEYS_SECTION, label: "AI keys", icon: KeyIcon, component: AiKeysSection },
   { id: "privacy", label: "Privacy", icon: ShieldCheckIcon, component: PrivacySection },
   { id: "data", label: "Data", icon: ArchiveBoxIcon, component: DataSection },
   { id: "about", label: "About", icon: InformationCircleIcon, component: AboutSection },

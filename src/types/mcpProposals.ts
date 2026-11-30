@@ -45,7 +45,7 @@ export interface Preview {
   id: string;
   at_ms: number;
   expires_at_ms: number;
-  /** The engine's display name, from a fixed table; `null` for any other client. */
+  /** The engine's display name, from a fixed table, or `Hanger's Agent` for agent mode; `null` for any other client. */
   asked_by: string | null;
   /** It takes back an earlier, approved proposal. */
   undo: boolean;
@@ -94,7 +94,7 @@ export type Status =
 export interface Proposal {
   id: string;
   at_ms: number;
-  /** An engine id, never the client's own text. */
+  /** An engine id, or `hanger-agent` for agent mode; never the client's own text. */
   asked_by: string | null;
   ask: Ask;
   status: Status;

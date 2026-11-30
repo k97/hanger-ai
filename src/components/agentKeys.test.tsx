@@ -31,7 +31,7 @@ const inventory = {
   tools: [{ id: KEY, name: "spades-audio", command: "node", launch_display: "node i.js", transport: "stdio", config_path: CONFIG, scope: { Global: { agent: "claude-code" } }, owning_agent: "claude-code", drifted: false }],
 } as unknown as Inventory;
 
-const host = { resolveAsset: () => null, resolveEngine: () => null, pending: null, onDecide: () => {}, isBusy: () => false };
+const host = { resolveAsset: () => null, resolveEngine: () => null, pending: null, onDecide: () => {}, isBusy: () => false, onOpenSettings: () => {} };
 const panel = (asset: unknown, keys: string[]) => (
   <Flyout
     onOpenConfig={() => {}} inventory={inventory} selectedAsset={asset as never} screen="profile"
@@ -51,8 +51,8 @@ const kinds = [
 beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation((cmd: string) => {
-    if (cmd === "get_agent_readiness")
-      return Promise.resolve({ engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false });
+    if (cmd === "get_agent_setup")
+      return Promise.resolve({ providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false });
     if (cmd === "mcp_cached_probe") return Promise.resolve({ result: null, verifiedAt: null, fromCache: false, declined: false });
     if (cmd === "list_asset_dir") return Promise.resolve([]);
     return Promise.resolve(null);

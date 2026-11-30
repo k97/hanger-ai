@@ -1,0 +1,670 @@
+//! The provider run loop against a mock provider on a loopback port: the real
+//! `reqwest` client, the real wire formats, a real `McpChild`. No real provider
+//! is called and no real key exists here. The mock checks each request's auth
+//! header (a wrong or missing key gets a 401), records the target, headers and
+//! body of every request, and answers from a script, or holds the answer for
+//! as long as the test lives.
+//!
+//! The tool-call-then-answer test talks to the built binary (hard-linked into a
+//! temp folder, as `agent_mcp_client_tests` does). The rest use a small `sh`
+//! stand-in that logs every `tools/call` it receives, which is the only way to
+//! prove a call did not happen. Every child starts with a cleared environment,
+//! so no `CLAUDE*` variable of the developer's shell reaches one.
+//!
+//! Fixture shapes follow `agent_wire_tests.rs`, whose comments say where each
+//! comes from; the numbers here are invented.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tauri_app_lib::agent::answer::{validate, Block};
+use tauri_app_lib::agent::event::{AgentEvent, Outcome};
+use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
+use tauri_app_lib::agent::mcp_client::McpChild;
+use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, RunResult};
+use tauri_app_lib::agent::wire::wire;
+use tauri_app_lib::engine_status::stream::CancelToken;
+use tauri_app_lib::mcp_server::agent::{scope_path, Scope};
+use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at};
+use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
+const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000005";
+const PATH_ENV: &str = "/usr/bin:/bin";
+const SENTINEL: &str = "test-sentinel-key-0000";
+const MODEL: &str = "test-model";
+const QUESTION: &str = "Which engines are on this Mac?";
+
+fn key() -> SecretKey {
+    let s = MemoryStore::default();
+    s.set(Provider::Anthropic, SENTINEL).unwrap();
+    s.get(Provider::Anthropic).unwrap().unwrap()
+}
+
+// ---- the mock provider --------------------------------------------------------------
+
+#[derive(Clone)]
+enum Step {
+    Json(u16, Value),
+    /// Read the request, then never answer.
+    Hold,
+    /// Answer 302 with this `Location`.
+    Redirect(String),
+    /// Answer 200 with this body and no `Content-Length`: it ends when the connection does.
+    Unsized(Value),
+}
+
+struct Seen {
+    target: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    authed: bool,
+}
+
+struct Mock {
+    base: String,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+fn auth_header(p: Provider) -> (&'static str, String) {
+    match p {
+        Provider::Anthropic => ("x-api-key", SENTINEL.to_string()),
+        Provider::OpenAi => ("authorization", format!("Bearer {SENTINEL}")),
+        Provider::Gemini => ("x-goog-api-key", SENTINEL.to_string()),
+    }
+}
+
+fn target_of(p: Provider) -> String {
+    match p {
+        Provider::Anthropic => "/v1/messages".into(),
+        Provider::OpenAi => "/v1/responses".into(),
+        Provider::Gemini => format!("/v1beta/models/{MODEL}:generateContent"),
+    }
+}
+
+impl Mock {
+    /// Serves `script` in order, the last step again once it runs out.
+    async fn start(p: Provider, script: Vec<Step>) -> Mock {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (log, count) = (seen.clone(), Arc::new(AtomicUsize::new(0)));
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else { return };
+                let (script, log, count) = (script.clone(), log.clone(), count.clone());
+                tokio::spawn(async move { serve(stream, p, &script, &log, &count).await });
+            }
+        });
+        Mock { base, seen }
+    }
+
+    fn count(&self) -> usize {
+        self.seen.lock().unwrap().len()
+    }
+
+    fn body(&self, i: usize) -> Value {
+        serde_json::from_str(&self.seen.lock().unwrap()[i].body).unwrap()
+    }
+
+    async fn until(&self, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.count() < n {
+            assert!(Instant::now() < deadline, "the mock never saw request {n}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Every request carried the key in its auth header and nowhere else.
+    fn assert_key_only_in_the_header(&self, p: Provider) {
+        let (name, _) = auth_header(p);
+        let seen = self.seen.lock().unwrap();
+        assert!(!seen.is_empty(), "no request reached the mock");
+        for s in seen.iter() {
+            assert!(s.authed, "the mock refused the key it was sent");
+            assert!(s.headers.iter().any(|(k, v)| k == name && v.contains(SENTINEL)), "key missing from {name}");
+            assert!(!s.target.contains(SENTINEL), "key in the URL");
+            assert!(!s.body.contains(SENTINEL), "key in the body");
+            for (k, v) in &s.headers {
+                assert!(k == name || !v.contains(SENTINEL), "key in header {k}");
+            }
+        }
+    }
+}
+
+async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<Vec<Seen>>, count: &AtomicUsize) {
+    let Some((target, headers, body)) = read_request(&mut stream).await else { return };
+    let (name, want) = auth_header(p);
+    let authed = headers.iter().any(|(k, v)| k == name && *v == want);
+    log.lock().unwrap().push(Seen { target, headers, body, authed });
+    let step = &script[count.fetch_add(1, Ordering::SeqCst).min(script.len() - 1)];
+    let (mut location, mut length) = (String::new(), true);
+    let (status, text) = match (step, authed) {
+        (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
+        (Step::Hold, true) => std::future::pending().await,
+        (Step::Json(status, v), true) => (*status, v.to_string()),
+        (Step::Redirect(to), true) => {
+            location = format!("Location: {to}\r\n");
+            (302, String::new())
+        }
+        (Step::Unsized(v), true) => {
+            length = false;
+            (200, v.to_string())
+        }
+    };
+    let length = if length { format!("Content-Length: {}\r\n", text.len()) } else { String::new() };
+    let reply = format!("HTTP/1.1 {status} X\r\n{location}Content-Type: application/json\r\n{length}Connection: close\r\n\r\n{text}");
+    let _ = stream.write_all(reply.as_bytes()).await;
+}
+
+async fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<(String, String)>, String)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let head_end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let target = lines.next()?.split(' ').nth(1)?.to_string();
+    let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
+    let len = headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<usize>().ok()).unwrap_or(0);
+    let mut body = buf[head_end + 4..].to_vec();
+    while body.len() < len {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    Some((target, headers, String::from_utf8_lossy(&body).into_owned()))
+}
+
+// ---- what each provider says ----------------------------------------------------------
+
+/// A reply that calls tools: `(id, name, args)` each. `tokens` is the usage the provider reports.
+fn calls(p: Provider, calls: &[(&str, &str, Value)], tokens: u64) -> Step {
+    Step::Json(200, match p {
+        Provider::Anthropic => json!({
+            "id": "msg_fake", "type": "message", "role": "assistant",
+            "content": calls.iter().map(|(id, name, args)| json!({"type": "tool_use", "id": id, "name": name, "input": args})).collect::<Vec<_>>(),
+            "stop_reason": "tool_use", "usage": {"input_tokens": tokens, "output_tokens": 0}
+        }),
+        Provider::OpenAi => json!({
+            "id": "resp_fake", "status": "completed",
+            "output": calls.iter().map(|(id, name, args)| json!({"id": format!("fc_{id}"), "call_id": id, "type": "function_call", "name": name, "arguments": args.to_string(), "status": "completed"})).collect::<Vec<_>>(),
+            "usage": {"input_tokens": tokens, "output_tokens": 0, "total_tokens": tokens}
+        }),
+        Provider::Gemini => json!({
+            "candidates": [{"content": {"role": "model", "parts": calls.iter().map(|(id, name, args)| json!({"functionCall": {"id": id, "name": name, "args": args}})).collect::<Vec<_>>()}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": tokens, "candidatesTokenCount": 0, "totalTokenCount": tokens}
+        }),
+    })
+}
+
+fn text(p: Provider, said: &str, tokens: u64) -> Step {
+    Step::Json(200, match p {
+        Provider::Anthropic => json!({
+            "id": "msg_fake", "type": "message", "role": "assistant", "content": [{"type": "text", "text": said}],
+            "stop_reason": "end_turn", "usage": {"input_tokens": tokens, "output_tokens": 0}
+        }),
+        Provider::OpenAi => json!({
+            "id": "resp_fake", "status": "completed",
+            "output": [{"id": "msg_fake", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": said}]}],
+            "usage": {"input_tokens": tokens, "output_tokens": 0, "total_tokens": tokens}
+        }),
+        Provider::Gemini => json!({
+            "candidates": [{"content": {"role": "model", "parts": [{"text": said}]}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": tokens, "candidatesTokenCount": 0, "totalTokenCount": tokens}
+        }),
+    })
+}
+
+fn refusal(p: Provider) -> Step {
+    Step::Json(200, match p {
+        Provider::Anthropic => json!({
+            "id": "msg_fake", "type": "message", "role": "assistant", "content": [], "stop_reason": "refusal",
+            "stop_details": {"type": "refusal", "category": "cyber", "explanation": "leaky-body-text"},
+            "usage": {"input_tokens": 12, "output_tokens": 0}
+        }),
+        Provider::OpenAi => json!({
+            "id": "resp_fake", "status": "completed",
+            "output": [{"id": "msg_fake", "type": "message", "role": "assistant", "content": [{"type": "refusal", "refusal": "leaky-body-text"}]}],
+            "usage": {"input_tokens": 12, "output_tokens": 0, "total_tokens": 12}
+        }),
+        Provider::Gemini => json!({"promptFeedback": {"blockReason": "SAFETY", "safetyRatings": []}, "usageMetadata": {"promptTokenCount": 12, "totalTokenCount": 12}}),
+    })
+}
+
+fn answer_args() -> Value {
+    json!({"blocks": [{"kind": "text", "text": "Codex is set up on this Mac."}, {"kind": "engine", "engine_id": "codex"}]})
+}
+
+fn submit(p: Provider, tokens: u64) -> Step {
+    calls(p, &[("call_submit", "submit_answer", answer_args())], tokens)
+}
+
+fn list_engines(p: Provider, tokens: u64) -> Step {
+    calls(p, &[("call_list", "list_engines", json!({}))], tokens)
+}
+
+/// The tool result for `call_list` is in `request`, in this provider's shape, after the call that asked for it.
+fn assert_result_in(p: Provider, request: &Value) {
+    let holds = |s: &Value| s.as_str().is_some_and(|t| t.contains("codex"));
+    match p {
+        Provider::Anthropic => {
+            let m = request["messages"].as_array().unwrap();
+            let (result, asked) = (&m[m.len() - 1], &m[m.len() - 2]);
+            assert_eq!(asked["role"], "assistant");
+            assert!(asked["content"].as_array().unwrap().iter().any(|b| b["type"] == "tool_use" && b["id"] == "call_list"));
+            assert_eq!(result["role"], "user");
+            let b = &result["content"][0];
+            assert_eq!((b["type"].as_str(), b["tool_use_id"].as_str()), (Some("tool_result"), Some("call_list")));
+            assert!(holds(&b["content"]), "the result text is missing: {b}");
+            assert!(b.get("is_error").is_none(), "list_engines is not an error");
+        }
+        Provider::OpenAi => {
+            let items = request["input"].as_array().unwrap();
+            let asked = items.iter().position(|i| i["type"] == "function_call" && i["call_id"] == "call_list").expect("the call is not replayed");
+            let result = items.iter().position(|i| i["type"] == "function_call_output" && i["call_id"] == "call_list").expect("the result is missing");
+            assert!(asked < result);
+            assert!(holds(&items[result]["output"]), "the result text is missing");
+        }
+        Provider::Gemini => {
+            let c = request["contents"].as_array().unwrap();
+            let (result, asked) = (&c[c.len() - 1], &c[c.len() - 2]);
+            assert_eq!(asked["role"], "model");
+            assert_eq!(asked["parts"][0]["functionCall"]["name"], "list_engines");
+            let f = &result["parts"][0]["functionResponse"];
+            assert_eq!((f["name"].as_str(), f["id"].as_str()), (Some("list_engines"), Some("call_list")));
+            assert!(holds(&f["response"]["output"]), "the result text is missing");
+        }
+    }
+}
+
+// ---- the child -------------------------------------------------------------------------------
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    exe: PathBuf,
+    home: PathBuf,
+}
+
+/// A home with Codex configured and one finished scan, and the built binary hard-linked beside it.
+fn fixture() -> Fixture {
+    let dir = tempfile::Builder::new().prefix("hanger-runner-").tempdir().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    let home = root.join("home");
+    fs::create_dir_all(home.join(".codex")).unwrap();
+    fs::write(home.join(".codex/config.toml"), "[mcp_servers.github]\ncommand = \"x\"\n").unwrap();
+    let store = PreferencesStore::new(&data_dir_for(&home).join("hanger.db")).unwrap();
+    store.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
+    let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+    let path = scope_path(&server_places_at(&home, Path::new("/")).agent_runs, RUN);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, serde_json::to_vec(&scope).unwrap()).unwrap();
+    let exe = root.join("hanger-agent-under-test");
+    if fs::hard_link(BUILT, &exe).is_err() {
+        fs::copy(BUILT, &exe).unwrap();
+    }
+    Fixture { _dir: dir, root, exe, home }
+}
+
+impl Fixture {
+    /// A stand-in server that lists `list_engines` and `shell_exec` (the second is not one Hanger offers),
+    /// answers every call with "ok", and appends each `tools/call` line it gets to the returned log.
+    fn fake(&self) -> (PathBuf, PathBuf) {
+        let log = self.root.join("calls.log");
+        let reply = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}"#;
+        let tool = |n: &str| format!(r#"{{"name":"{n}","description":"d","inputSchema":{{"type":"object"}}}}"#);
+        let list = format!(r#"{{"jsonrpc":"2.0","id":'$n',"result":{{"tools":[{},{}]}}}}"#, tool("list_engines"), tool("shell_exec"));
+        let done = r#"{"jsonrpc":"2.0","id":'$n',"result":{"content":[{"type":"text","text":"ok"}]}}"#;
+        let script = format!(
+            "#!/bin/sh\nread -r l\necho '{reply}'\nread -r l\nn=1\nwhile read -r l; do\n  n=$((n+1))\n  case \"$l\" in\n    *tools/list*) echo '{list}' ;;\n    *tools/call*) echo \"$l\" >> '{}'; echo '{done}' ;;\n  esac\ndone\n",
+            log.display()
+        );
+        let path = self.root.join("fake-server");
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        (path, log)
+    }
+
+    async fn start(&self, exe: &Path, cancel: &CancelToken) -> McpChild {
+        McpChild::start(exe, RUN, &self.home, PATH_ENV, cancel).await.unwrap()
+    }
+}
+
+fn calls_logged(log: &Path) -> usize {
+    fs::read_to_string(log).map_or(0, |t| t.lines().count())
+}
+
+// ---- running it ------------------------------------------------------------------------------
+
+struct Ran {
+    result: RunResult,
+    events: Vec<AgentEvent>,
+    elapsed: Duration,
+}
+
+async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken) -> Ran {
+    let mut events = Vec::new();
+    let began = Instant::now();
+    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(), QUESTION, caps, cancel, &mut |e| events.push(e)).await;
+    Ran { result, events, elapsed: began.elapsed() }
+}
+
+fn caps() -> Caps {
+    Caps::default()
+}
+
+fn failed(code: &str) -> Outcome {
+    Outcome::Failed { code: code.into() }
+}
+
+/// A failure is a fixed code: nothing the provider said reaches the outcome.
+fn assert_no_body(ran: &Ran) {
+    assert!(!serde_json::to_string(&ran.result.outcome).unwrap().contains("leaky"));
+}
+
+// ---- one scenario per behaviour, each run against every provider ---------------------------
+
+async fn a_tool_call_then_an_answer(p: Provider) {
+    let mock = Mock::start(p, vec![list_engines(p, 100), submit(p, 50)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!((ran.result.turns, ran.result.tokens), (2, Some(150)));
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }]);
+    // The answer validates, and is the one the model wrote.
+    let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+    let answer = validate(ran.result.answer_raw.as_ref().unwrap(), &scope, &[]).expect("the answer validates");
+    assert_eq!(answer.blocks[0], Block::Text { text: "Codex is set up on this Mac.".into() });
+    // The tool result reached the second request, in this provider's shape; the first carried the tools and the ending sentence.
+    assert_eq!(mock.count(), 2);
+    assert_result_in(p, &mock.body(1));
+    let first = mock.body(0).to_string();
+    assert!(first.contains("list_engines") && first.contains("submit_answer") && first.contains("End by calling submit_answer"));
+    assert!(first.contains(QUESTION));
+    assert_eq!(mock.seen.lock().unwrap()[0].target, target_of(p));
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn a_refusal(p: Provider) {
+    let mock = Mock::start(p, vec![refusal(p)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("refused"));
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    assert!(ran.events.is_empty());
+    assert_no_body(&ran);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn http_401(p: Provider) {
+    let mock = Mock::start(p, vec![Step::Json(401, json!({"error": {"message": "leaky-body-text"}}))]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("authentication_failed"));
+    assert_eq!(ran.result.turns, 1);
+    assert_no_body(&ran);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn http_429(p: Provider) {
+    let mock = Mock::start(p, vec![Step::Json(429, json!({"error": {"message": "leaky-body-text"}}))]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("rate_limited"));
+    assert_no_body(&ran);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn a_request_that_outlives_its_timeout(p: Provider) {
+    let mock = Mock::start(p, vec![Step::Hold]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let short = Caps { request: Duration::from_millis(300), wall: Duration::from_secs(60), ..caps() };
+    let ran = go(p, &mock, &mut child, &short, &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::TimedOut);
+    assert_eq!(ran.result.turns, 1);
+    assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn a_run_that_outlives_the_wall_clock(p: Provider) {
+    let mock = Mock::start(p, vec![Step::Hold]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    // The wall clock starts before the first request is sent, so under load 300 ms could end the run at turn 0.
+    let short = Caps { wall: Duration::from_secs(3), ..caps() };
+    let ran = go(p, &mock, &mut child, &short, &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::TimedOut);
+    assert_eq!(ran.result.turns, 1);
+    assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
+}
+
+async fn a_cancel_mid_request(p: Provider) {
+    let mock = Mock::start(p, vec![Step::Hold]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let stop = async {
+        mock.until(1).await;
+        cancel.cancel();
+    };
+    let all = caps();
+    let (ran, ()) = tokio::join!(go(p, &mock, &mut child, &all, &cancel), stop);
+    assert_eq!(ran.result.outcome, Outcome::Cancelled);
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
+}
+
+async fn an_unknown_tool_calls_nothing(p: Provider) {
+    // list_engines is Hanger's; shell_exec is listed by the child but is not in AGENT_TOOLS. Nothing in that reply is called.
+    let mock = Mock::start(p, vec![calls(p, &[("call_a", "list_engines", json!({})), ("call_b", "shell_exec", json!({"cmd": "id"}))], 40)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("unexpected_tool"));
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    assert!(ran.events.is_empty(), "a tool was reported as called: {:?}", ran.events);
+    assert_eq!(calls_logged(&log), 0, "the child was called");
+    assert_eq!(mock.count(), 1);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn two_calls_in_one_reply_are_both_run(p: Provider) {
+    let two = calls(p, &[("call_a", "list_engines", json!({})), ("call_b", "list_engines", json!({}))], 40);
+    let mock = Mock::start(p, vec![two, submit(p, 10)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }, AgentEvent::ToolCalled { tool: "list_engines".into() }]);
+    assert_eq!(calls_logged(&log), 2);
+    // Both results ride in the next request: each id appears for its call and for its result.
+    let second = mock.body(1).to_string();
+    for id in ["call_a", "call_b"] {
+        assert!(second.matches(id).count() >= 2, "{id}: {second}");
+    }
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn calls_past_the_eighth_in_one_reply_are_answered_not_run(p: Provider) {
+    let ids: Vec<String> = (0..10).map(|i| format!("call_{i}")).collect();
+    let many: Vec<(&str, &str, Value)> = ids.iter().map(|id| (id.as_str(), "list_engines", json!({}))).collect();
+    let mock = Mock::start(p, vec![calls(p, &many, 40), submit(p, 10)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    // Eight ran. The other two never reached the child, but the provider still gets a result for each id.
+    assert_eq!(calls_logged(&log), 8);
+    assert_eq!(ran.events.len(), 8);
+    let second = mock.body(1).to_string();
+    for id in &ids {
+        assert!(second.matches(id.as_str()).count() >= 2, "{id} has no result: {second}");
+    }
+    assert_eq!(second.matches("Only the first 8 calls in a reply run").count(), 2, "{second}");
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn a_reply_body_over_4_mib_is_a_provider_error(p: Provider) {
+    // A valid text reply padded past the cap, once with a Content-Length and once without one. Under the cap it
+    // would be a nudge and a second request; over it the run stops at the first, and says only provider_error.
+    let Step::Json(_, big) = text(p, &"a".repeat(4 * 1024 * 1024 + 1), 1) else { unreachable!() };
+    for step in [Step::Json(200, big.clone()), Step::Unsized(big)] {
+        let mock = Mock::start(p, vec![step]).await;
+        let fx = fixture();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&fx.exe, &cancel).await;
+        let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+        assert_eq!(ran.result.outcome, failed("provider_error"));
+        assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+        assert_eq!(mock.count(), 1);
+    }
+}
+
+async fn text_twice_is_no_answer(p: Provider) {
+    let mock = Mock::start(p, vec![text(p, "Codex is set up.", 10), text(p, "Really, it is.", 10)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("no_answer"));
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (2, None));
+    assert!(ran.events.is_empty());
+    // The second request is the nudge, after the model's own text.
+    assert_eq!(mock.count(), 2);
+    let second = mock.body(1).to_string();
+    assert!(second.contains("Codex is set up.") && second.contains("Call submit_answer"));
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn a_nudge_can_still_get_an_answer(p: Provider) {
+    let mock = Mock::start(p, vec![text(p, "Codex is set up.", 10), submit(p, 10)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.result.turns, 2);
+    assert_eq!(ran.result.answer_raw, Some(answer_args()));
+}
+
+async fn the_turn_cap(p: Provider) {
+    let mock = Mock::start(p, vec![calls(p, &[("call_list", "list_engines", json!({}))], 10)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::TurnsReached);
+    assert_eq!((ran.result.turns, ran.result.tokens), (12, Some(120)));
+    assert_eq!(mock.count(), 12);
+    assert_eq!(calls_logged(&log), 12);
+    assert_eq!(ran.events.len(), 12);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn the_token_cap(p: Provider) {
+    let mock = Mock::start(p, vec![calls(p, &[("call_list", "list_engines", json!({}))], 120_000)]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    // 120,000 is under the cap, so the first turn's call runs; 240,000 is over it, so the second does not.
+    assert_eq!(ran.result.outcome, Outcome::TokensReached);
+    assert_eq!((ran.result.turns, ran.result.tokens), (2, Some(240_000)));
+    assert_eq!(calls_logged(&log), 1);
+    mock.assert_key_only_in_the_header(p);
+}
+
+async fn no_listener_is_unreachable(p: Provider) {
+    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", gone.local_addr().unwrap().port());
+    drop(gone);
+    let mock = Mock { base, seen: Arc::default() };
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("unreachable"));
+    assert_eq!(ran.result.turns, 1);
+}
+
+async fn a_redirect_is_not_followed(p: Provider) {
+    // The provider answers 302 to a second origin. reqwest's default would send the same request there with
+    // x-api-key / x-goog-api-key still on it; the run must fail without that origin ever being asked.
+    let elsewhere = Mock::start(p, vec![text(p, "never asked", 1)]).await;
+    let mock = Mock::start(p, vec![Step::Redirect(format!("{}{}", elsewhere.base, target_of(p)))]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    assert_eq!(mock.count(), 1);
+    assert_eq!(elsewhere.count(), 0, "the redirect was followed, key and all");
+}
+
+macro_rules! every_provider {
+    ($($name:ident),* $(,)?) => {
+        mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }
+        mod openai { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::OpenAi).await } )* }
+        mod gemini { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Gemini).await } )* }
+    };
+}
+
+every_provider!(
+    a_tool_call_then_an_answer,
+    a_refusal,
+    http_401,
+    http_429,
+    a_request_that_outlives_its_timeout,
+    a_run_that_outlives_the_wall_clock,
+    a_cancel_mid_request,
+    an_unknown_tool_calls_nothing,
+    two_calls_in_one_reply_are_both_run,
+    calls_past_the_eighth_in_one_reply_are_answered_not_run,
+    text_twice_is_no_answer,
+    a_nudge_can_still_get_an_answer,
+    the_turn_cap,
+    the_token_cap,
+    no_listener_is_unreachable,
+    a_redirect_is_not_followed,
+    a_reply_body_over_4_mib_is_a_provider_error,
+);

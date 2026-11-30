@@ -45,7 +45,7 @@ const inventory: Inventory = {
 const skill = { name: "agent-browser", category: "Skills", path: SKILL };
 const server = { name: "spades-audio", category: "Tools", path: "/Users/x/.claude.json", id: KEY };
 
-const host = { resolveAsset: () => null, resolveEngine: () => null, pending: null, onDecide: () => {}, isBusy: () => false };
+const host = { resolveAsset: () => null, resolveEngine: () => null, pending: null, onDecide: () => {}, isBusy: () => false, onOpenSettings: () => {} };
 
 const panel = (asset: unknown, ask = false, handled: () => void = () => {}, annotated?: (id: string) => boolean) => (
   <Flyout
@@ -74,8 +74,8 @@ beforeEach(() => {
     if (cmd === "read_asset_body")
       return Promise.resolve({ path: `${SKILL}/SKILL.md`, text: "# a", bytes: 3, lines: 1, estimated_tokens: 1, always_on_bytes: null, always_on_estimated_tokens: null, modified_ms: null });
     if (cmd === "list_asset_dir") return Promise.resolve([]);
-    if (cmd === "get_agent_readiness") {
-      return Promise.resolve({ engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false });
+    if (cmd === "get_agent_setup") {
+      return Promise.resolve({ providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false });
     }
     return Promise.resolve(null);
   });
@@ -103,29 +103,29 @@ describe("Flyout — the Agent tab is drawn only where an ask can start", () => 
 });
 
 describe("Flyout — the Agent tab", () => {
-  it("asks readiness only when the tab is opened, once, and not again as tabs are switched", async () => {
+  it("asks the setup only when the tab is opened, once, and not again as tabs are switched", async () => {
     render(panel(skill));
     await screen.findByRole("tab", { name: "Details" });
     await new Promise((r) => setTimeout(r, 20));
-    expect(calls("get_agent_readiness")).toHaveLength(0);
+    expect(calls("get_agent_setup")).toHaveLength(0);
 
     fireEvent.click(agentTab());
-    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(1));
+    await waitFor(() => expect(calls("get_agent_setup")).toHaveLength(1));
     expect(screen.getByText("agent-browser", { selector: "span" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     fireEvent.click(screen.getByRole("tab", { name: "Content" }));
     fireEvent.click(agentTab());
     await new Promise((r) => setTimeout(r, 20));
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("get_agent_setup")).toHaveLength(1);
   });
 
   it("asks again for another asset, whose subject differs", async () => {
     const { rerender } = render(panel(skill));
     fireEvent.click(await screen.findByRole("tab", { name: "Agent" }));
-    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(1));
+    await waitFor(() => expect(calls("get_agent_setup")).toHaveLength(1));
     rerender(panel({ ...skill, name: "other", path: "/Users/x/.claude/skills/other" }));
-    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(2));
+    await waitFor(() => expect(calls("get_agent_setup")).toHaveLength(2));
   });
 
   it("is on an MCP server's panel too, and the tab survives the swap to a skill", async () => {
@@ -151,7 +151,7 @@ describe("Flyout — the Agent tab", () => {
     expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
   });
 
-  it("a remount after the ask was handled stays on Content with no readiness call; a second ask opens Agent again", async () => {
+  it("a remount after the ask was handled stays on Content with no setup call; a second ask opens Agent again", async () => {
     const first = render(panel(skill, true));
     await waitFor(() => expect(selected("Agent")).toBe(true));
     first.unmount();
@@ -160,30 +160,30 @@ describe("Flyout — the Agent tab", () => {
     await screen.findByRole("tab", { name: "Details" });
     expect(selected("Content")).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
-    expect(calls("get_agent_readiness")).toHaveLength(0);
+    expect(calls("get_agent_setup")).toHaveLength(0);
     second.rerender(panel(skill, true));
     await waitFor(() => expect(selected("Agent")).toBe(true));
   });
 
-  it("a hidden Agent tab neither asks readiness nor cancels when the selection changes; the next visit asks once", async () => {
+  it("a hidden Agent tab neither asks the setup nor cancels when the selection changes; the next visit asks once", async () => {
     const { rerender } = render(panel(skill));
     fireEvent.click(await screen.findByRole("tab", { name: "Agent" }));
-    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(1));
+    await waitFor(() => expect(calls("get_agent_setup")).toHaveLength(1));
     fireEvent.click(screen.getByRole("tab", { name: "Content" }));
     rerender(panel({ ...skill, name: "other", path: "/Users/x/.claude/skills/other" }));
     await new Promise((r) => setTimeout(r, 20));
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("get_agent_setup")).toHaveLength(1);
     expect(calls("cancel_agent_run")).toHaveLength(0);
     fireEvent.click(agentTab());
-    await waitFor(() => expect(calls("get_agent_readiness")).toHaveLength(2));
+    await waitFor(() => expect(calls("get_agent_setup")).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 20));
-    expect(calls("get_agent_readiness")).toHaveLength(2);
+    expect(calls("get_agent_setup")).toHaveLength(2);
   });
 
   it("a live run survives flipping Details, Agent and Content", async () => {
     invoke.mockImplementation((cmd: string) => {
-      if (cmd === "get_agent_readiness")
-        return Promise.resolve({ engine_id: "claude-code", installed: true, version: { kind: "known", version: "2.1.340", ok: true }, key: "shell", subscription: "no", busy: false });
+      if (cmd === "get_agent_setup")
+        return Promise.resolve({ providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false });
       if (cmd === "start_agent_run") return new Promise(() => {});
       if (cmd === "read_asset_body") return Promise.resolve(null);
       if (cmd === "list_asset_dir") return Promise.resolve([]);
@@ -205,6 +205,6 @@ describe("Flyout — the Agent tab", () => {
     fireEvent.click(agentTab());
     expect(calls("cancel_agent_run")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
-    expect(calls("get_agent_readiness")).toHaveLength(1);
+    expect(calls("get_agent_setup")).toHaveLength(1);
   });
 });

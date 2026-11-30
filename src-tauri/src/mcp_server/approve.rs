@@ -30,11 +30,15 @@ use crate::mcp::switch::entry::NewServer;
 use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_flag_differs, uses_claude_cli, written_for, ClaudeCli, DryAdd, SwitchFailure};
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
-use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
+use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, AGENT_ASKER, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
 use crate::mcp_server::tools::{self, public_key, public_name};
 use crate::preferences::sanitise_path;
 use crate::profiles;
 use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
+
+/// How the card names Hanger's own agent as the asker (`proposals::AGENT_ASKER`). The
+/// web side keeps the same words for a read that carries no asker (`proposalCopy.ts`).
+const AGENT_ASKER_NAME: &str = "Hanger's Agent";
 
 /// Which way an add or remove moves an entry. A copy is an add.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -50,7 +54,7 @@ pub struct Preview {
     pub id: String,
     pub at_ms: i64,
     pub expires_at_ms: i64,
-    /// The engine's display name.
+    /// The engine's display name, or `AGENT_ASKER_NAME`.
     pub asked_by: Option<String>,
     pub undo: bool,
     /// An add or remove, on its forward card and on its Undo's; absent for every other ask.
@@ -179,7 +183,7 @@ fn preview(p: &ServerPlaces, w: Proposal, now_ms: i64) -> Preview {
     };
     Preview {
         expires_at_ms: w.at_ms + EXPIRES_AFTER_MS,
-        asked_by: w.asked_by.as_deref().map(engine_display_name),
+        asked_by: w.asked_by.as_deref().map(|id| if id == AGENT_ASKER { AGENT_ASKER_NAME.to_string() } else { engine_display_name(id) }),
         id: w.id,
         at_ms: w.at_ms,
         undo,

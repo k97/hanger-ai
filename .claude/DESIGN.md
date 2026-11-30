@@ -1224,7 +1224,7 @@ one entry, and the nav, the panels and the crumb all read it. Each `component` t
 (the two consent checkboxes, each named through its row's `htmlFor`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
 slot, never a blocking dialog), `AboutSection` (the version, drawn only once
-`getVersion()` resolves to a non-empty string) and `AiKeysPlaceholder`. Only the chosen
+`getVersion()` resolves to a non-empty string) and `AiKeysSection`. Only the chosen
 section is mounted, so a section's own state, a pending import, is dropped when the
 person moves to another one. The chosen section is `settingsSection` in `App`, restored
 from the `settings_section` preference with the others and written when the nav changes
@@ -1254,6 +1254,32 @@ text-sidebar-sel-ink font-medium` when `data-active`, `text-sidebar-ink` otherwi
 also gains `TabsContent`, the panel. Pinned by the `Settings*.test.tsx` files beside them;
 `SettingsClassContract.test.tsx` pins class strings only, since happy-dom measures no layout.
 
+**The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
+`src/utils/aiKeysCopy.ts` from the 0.9.2 addendum of `docs/plans/2026-11-28-naming-round.md`;
+commands in `src/utils/aiKeysClient.ts`, docs/ipc.md entries 60 to 64). `AiKeysSectionView`
+takes an `AiKeysApi` and draws a lead in `captionClass` (two sentences, two `<p>`s in one block: where a
+key goes, then `AI_KEYS_SENDS`, what the Agent sends to the provider, naming-round A10), then one titled `SettingsGroup` per
+provider in the order Anthropic, OpenAI, Gemini, so each is a `group` named by the provider.
+A group's first row is the key state in the row-label slot (`Saved in your Keychain.`, `Found in
+your shell profile. A key saved here takes priority.`, `No key saved.`; nothing while
+`get_ai_key_status` is pending, because pending is not a finding) and, in the control slot, a
+`type="password"` field (`autoComplete="off"`, `spellCheck={false}`, no `name`, accessible name
+`{Provider} API key`), a `miniBtnClass` Save and, only for a `keychain` key, Remove. The key is
+never in React state: `ProviderGroup`'s `save` reads the field's own value, empties the field in
+the same tick and passes the string to `setKey`, whether the call then succeeds or fails; Enter
+in the field saves too. Focus returns to that group's key field when a save settles, either way, and
+when a remove succeeds (a disabled Save and an unmounted Remove would otherwise drop it). The result line (`Saved.`, `Removed.` or the mapped failure from
+`saveFailedLine`) sits in the row's `below` slot, `role="status"`, in `text-state-danger` when
+it failed, and the next action replaces it. A provider with a key of any source gets a second row,
+`Model`, holding a native `<select>` (the `LinkPanel` rule picker is the precedent) fed by
+`list_ai_models` (asked again after every save and every remove, since a shell key may be all that is left) and written by `set_ai_model`; a failed write puts the old pick back. A `null`
+pick draws an empty hidden option so the first model is not shown as chosen. `get_ai_key_status`
+failing, or answering with a shape `parseKeyStatus` refuses, draws one line under the lead and
+leaves every key field usable. `AiKeysSection` is the registry entry (the live api); the Design
+system page's `AiKeysSection` specimen draws the View from `SAMPLE_AI_KEYS_API`. The coverage
+guard reads only `src/components/*.tsx`, so it cannot see this file; the specimen is by hand.
+Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
+
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
 is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
 directly after Plugins, above the divider; tooltip and `aria-label` "Agent",
@@ -1268,7 +1294,7 @@ key. The tab is drawn only where the backend has an annotation for that key
 (`agentAnnotated`, from `get_asset_annotations`; `scope_for` refuses an asset with none, and
 annotations cover only engine-global roots), so a project asset has no Agent tab.
 `AgentTabPanel` mounts the panel on the first visit and keeps it, hidden, so a live run
-is not cancelled by a glance at Details and readiness is not asked again. ⌘K offers
+is not cancelled by a glance at Details and the setup is not asked again. ⌘K offers
 "Ask about {name}" (caption "Opens the Agent tab") for the top hit when that hit is
 annotated, and "Ask about my
 machine" (found by the Go to rule, before any scan). An engine has no inspector, so
@@ -2747,66 +2773,97 @@ the Design system page shows them under Composites with sample labels (the
 through; option C mounts it twice (the inspector's Agent tab at 384px, the
 rail's Agent screen at 640px), so width is the host's and no prop carries it.
 `AgentPanelView` draws a state it is given (the Design system specimen, one
-per state) and the default export wires it to `useAgentRun(subject)` and
-`set_preference`. Top to bottom: **About** and the host's `subjectName`
-(`rowLabelClass`, `sectionHeadClass`); **Run with**, a radio per
-`AGENT_ENGINES` entry with nothing checked until the person picks (no default;
-picking sets `agent_engine`, then readiness is asked again); the readiness line
-(`captionClass`: "Checking whether the agent can run." until the first ask
-answers (pending is not blank, and Ask waits); then not installed, needs an
-update, no key, no key with a subscription sign-in, ready or busy. Both no-key
-lines end "Add this line to your shell profile:" and are followed by the export
-line (`KEY_EXPORT_LINE`, a literal `<your key>` placeholder: Hanger neither reads
-nor accepts a key here) in a mono `bg-plane` block with **Copy** (the outlined
-mini; it reads "Copied" for a moment after the clipboard accepts it), then a
-caption saying Hanger reads the key from the login shell at the start of a run
-and keeps nothing, then **Check again**. Three things
-Hanger could not check each draw their own line and **Check again**, never
-"too old" or "no key": the engine's version (a timeout or an unreadable
-answer), the sign-in status (asked every time, drawn only when there is no key), and the settings
-store that holds the engine pick (`settings_unreadable`, from the readiness ask
-or a refused start). A failed ask draws "couldn't check whether the agent can
-run" with **Check again** and beats a stale ready. `version` and `subscription`
-are three-valued on the wire (docs/ipc.md entry 56), and `parseReadiness` narrows
-them at the boundary). The question is a `PromptInput` (`ui/prompt-input.tsx`)
-under its visible "Question" label (tied to the field by `htmlFor`): a form around
-one bordered group (`bg-page`, `border-line-2`, `rounded-control`), a borderless
-`PromptInputTextarea` (3 rows, `resize-y`, no `maxLength`: the backend's
-`question_too_long` line is the cap, drawn in `text-state-warning`; Enter is a
-newline, not a submit) and a `PromptInputFooter` holding the `PromptInputSubmit`:
-**Ask** as `miniBtnFillClass`, disabled unless the agent is ready, or **Cancel**
-(`miniBtnClass`) while a run is live. The form's one `onSubmit` is Cancel while a
-run can be cancelled, nothing while one is live otherwise, and Ask only when
-ready; the button carries no `onClick`. A run shows
-"Working" and each tool as a `Tool` with a `ToolHeader` (`ui/tool.tsx`: the
-wrench mark and the `toolTitle` in `captionClass`, Hanger's titles from
-`strings.rs`, never the raw id; static, no button and no status), then its outcome line in `captionClass` (a failure in the warning
-ink). Proposals the run filed (`filedProposalIds`, kept past `finished` so a
-cancelled run's stay visible) draw the existing `ProposalBand`, fed by the
-host's pending list and decision. An answer is `rowProseClass` text with
-`whitespace-pre-wrap`, never parsed; an asset reference is a `ListRow` with no
-reach, an engine an `EngineLabel`, a proposal its `askLine`, but only while that proposal still waits in
-the host's pending list (a decided one reads "Not available now", as does any id
-the host's resolvers cannot resolve). The readiness, progress, refused-start and
-outcome lines share one `role="status"` `aria-live="polite"` region, and one
-button serves Ask and Cancel (`aria-disabled` while there is nothing to cancel,
-so keyboard focus stays on it).
-Its own strings are `agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Layout claims (the two widths, truncation,
-wrapping) are not provable in happy-dom and go to the screenshots stage.
+per state, `SAMPLE_AGENT_STATES`) and the default export wires it to
+`useAgentRun(subject)`. The hook asks `get_agent_setup` (docs/ipc.md entry 66:
+where each provider's key comes from, never the key; the stored model; the
+provider a run would use; whether one is live) on mount and on a subject change,
+and again only on **Check again** and after a provider pick: each ask runs the
+login shell once, so there is no timer. `parseAgentSetup` narrows it at the
+boundary. Top to bottom: **About** and the host's `subjectName`
+(`rowLabelClass`, `sectionHeadClass`); **Run with**, a native `<select>`
+(`selectClass`, a native select like the Settings model picker) over the providers that hold a
+key, drawn only for a person with a key in two or more, on the backend's pick,
+disabled while a run is live; picking writes `set_agent_provider` and asks the
+setup again (a refused pick draws "Hanger couldn't save that choice."); the
+`Conversation`; the waiting proposals' `ProposalBand`; the status region; and the
+`PromptInput` with its visible "Question" label.
 
-**`ui/prompt-input.tsx`, `ui/tool.tsx`, `ui/confirmation.tsx`** — trimmed copies
-of three components from Vercel AI Elements
+The **`Conversation`** (`ui/conversation.tsx`, `role="log"`, `max-h-96`, a
+`rounded-control` `border-line` frame) holds the exchange. Before anything is
+asked it is a `ConversationEmptyState`: "Ask a question" and "The Agent answers from
+what Hanger has scanned on this Mac." Once a run starts it holds, in order, the
+question as a `Message from="user"` (`ui/message.tsx`: the `bg-plane-2` plate, set to the
+right, labelled "You"), one `Tool` per tool the run called (`ui/tool.tsx`: the wrench
+mark and the `toolCalls` title from `toolTitle`, Hanger's titles from `strings.rs`,
+never the raw id; static, no button and no state words; a finished run keeps its
+`toolCalls`), then the answer as a `Message from="assistant"` labelled "Agent" whose
+`MessageContent` carries `data-testid="agent-answer"`. The person's message is the
+question as it was sent (`asked`, snapshotted at Ask by the wired panel), not the
+field, which is live again once the run ends. Answer blocks are `rowProseClass` text
+with `whitespace-pre-wrap`, never parsed, and `AgentPanel.test.tsx` plants an `<img
+onerror>`, `**bold**` and a `javascript:` link and asserts they are literal text with
+no element made from them; an asset reference is a `ListRow` with no reach, an engine an
+`EngineLabel`, a proposal its `askLine`, but only while that proposal still waits in
+the host's pending list (a decided one reads "Not available now", as does any id the
+host's resolvers cannot resolve). Proposals the run filed (`filedProposalIds`, kept past
+`finished` so a cancelled run's stay visible) draw the existing `ProposalBand`
+(`Confirmation`, `ConfirmationTitle`, `ConfirmationRequest`, `ConfirmationActions`,
+below), fed by the host's pending list and decision.
+
+The status region (`role="status"`, `aria-live="polite"`, never holding the log) carries
+the setup line (`captionClass`): "Checking whether the agent can run." until the first ask
+answers (pending is not blank, and Ask waits); "Hanger couldn't check whether the agent
+can run." with **Check again**, or "Hanger couldn't read its settings." when the store
+holding the preferences would not open, either of which beats a stale ready; with no key in
+any provider "Add an AI key in Settings to use the Agent." and **Open Settings**
+(`onOpenSettings` on `AgentPanelHost`, which `App` routes to Settings on the AI keys
+section, saving `settings_section` the way a pick there does; nothing on this screen takes
+a key); a live run elsewhere as "The agent is already answering a question."; otherwise
+"Using {model} from {Provider}." for the stored model and "Using {Provider}." when none is
+stored yet (`readyLine` in `agentCopy.ts` takes a null model; the run picks a default; the line is
+in the naming-round addendum). Then
+"Working", a refused start (`startErrorLine`; `no_key` and `settings_unreadable` draw
+nothing of their own, the wired panel asks the setup again and its line says it), and the
+outcome line (a failure in the warning ink). A failed run's line comes from
+`failedLine(code, provider)` and names the provider the run used, not the one the picker
+holds afterwards; a code it does not know, an MCP child's included, is "Didn't finish."
+
+The question is a `PromptInput` (`ui/prompt-input.tsx`): a form around one bordered group
+(`bg-page`, `border-line-2`, `rounded-control`), a borderless `PromptInputTextarea` (3
+rows, `resize-y`, no `maxLength`: the backend's `question_too_long` line is the cap, drawn
+in `text-state-warning`) and a `PromptInputFooter` holding the `PromptInputSubmit`: **Ask**
+as `miniBtnFillClass`, disabled unless the agent is ready, or **Cancel** (`miniBtnClass`)
+while a run is live. Enter is a newline; Cmd+Enter asks. Both the form's `onSubmit` and
+Cmd+Enter go through one `submit()`: Cancel while a run can be cancelled, nothing while one
+is live otherwise, and Ask only when ready (so neither can start a run Ask would refuse,
+nor repeat a spent question); the button carries no `onClick` and is `aria-disabled` while
+there is nothing to cancel, so keyboard focus stays on it. Its own strings are
+`agentCopy.ts`'s; Approve, Decline and a proposal's ask line are `proposalCopy`'s. Layout
+claims (the two widths, truncation, wrapping, the conversation staying at its foot) are
+not provable in happy-dom and go to the screenshots stage.
+
+**`ui/prompt-input.tsx`, `ui/tool.tsx`, `ui/confirmation.tsx`, `ui/message.tsx`,
+`ui/conversation.tsx`** — trimmed copies of five components from Vercel AI Elements
 (`github.com/vercel/ai-elements`, `packages/elements/src/`, commit
 `ca8be600bfd01b3131f9bf6134b51602a71f4374`), Apache-2.0, "Copyright 2023
-Vercel, Inc.", copied 2026-11-29. They are not an install: no `ai` package, no
-registry dependency. Each keeps upstream's component names and anatomy and
-heads its file with the origin and the list of what was removed or changed
-(Apache-2.0 section 4); the licence text is in `THIRD-PARTY-NOTICES.md`. They
-take their words as props, so every string stays `agentCopy.ts`'s and
-`proposalCopy`'s, and they style with tokens only (`cn` from `src/lib/utils`,
-the mini button strings from `miniButton.ts`, the mark from `icons.tsx`). The
-Design system page shows one specimen of each. `Message`, `Conversation` and
-the rest of the package are not copied.
+Vercel, Inc.", copied 2026-11-29 (the first three) and 2026-11-30 (the last two). They
+are not an install: no `ai` package, no registry dependency. Each keeps upstream's
+component names and anatomy and heads its file with the origin and the list of what was
+removed or changed (Apache-2.0 section 4); the licence text is in
+`THIRD-PARTY-NOTICES.md`. They take their words as props, so every string stays
+`agentCopy.ts`'s and `proposalCopy`'s, and they style with tokens only (`cn` from
+`src/lib/utils`, the mini button strings from `miniButton.ts`, the mark from `icons.tsx`).
+Where each is used, with the symbols to find them by: `PromptInput` and its four parts,
+`Conversation`, `ConversationContent`, `ConversationEmptyState`, `Message`,
+`MessageContent` and `Tool`/`ToolHeader` in `AgentPanelView`; `Confirmation` and its four
+parts in `ProposalBand`, so the Agent screen and Global's shared approval band draw the
+same card. `Conversation` is the scroll node itself (no separate scroller) and follows its
+foot with one layout effect while the reader is within 8px of it, letting go when they scroll
+up; it jumps and never animates, and a child that grows with no host render (an image
+loading) is not followed. `Message`'s `from` sets the plate and the side; it parses
+nothing, and `MessageContent` renders whatever `ReactNode` it is given, so the host passes
+text. `Streamdown`, branches, actions, the scroll button and the rest of the package are not
+copied. The Design system page shows one specimen of each.
 
 A group from the header's switch for every engine sets one notice for all
 its requests and one Undo for all its receipts (`useMcpSwitch.switchAll`;
