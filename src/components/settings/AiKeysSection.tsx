@@ -15,6 +15,7 @@ import {
 } from "../../utils/aiKeysClient";
 import {
   AI_KEYS_LEAD,
+  AI_KEYS_SENDS,
   KEY_FIELD_PLACEHOLDER,
   KEY_STATE_LINES,
   MODELS_LOADING,
@@ -220,6 +221,7 @@ export function AiKeysSectionView({ api }: { api: AiKeysApi }) {
     <SettingsSection title="AI keys">
       <div className="flex flex-col gap-1.5">
         <p className={captionClass}>{AI_KEYS_LEAD}</p>
+        <p className={captionClass}>{AI_KEYS_SENDS}</p>
         {status === null && <p className={captionClass}>{STATUS_UNREADABLE}</p>}
       </div>
       {AI_PROVIDERS.map((provider) => (

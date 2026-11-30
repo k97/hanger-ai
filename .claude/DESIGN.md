@@ -1257,7 +1257,8 @@ also gains `TabsContent`, the panel. Pinned by the `Settings*.test.tsx` files be
 **The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
 `src/utils/aiKeysCopy.ts` from the 0.9.2 addendum of `docs/plans/2026-11-28-naming-round.md`;
 commands in `src/utils/aiKeysClient.ts`, docs/ipc.md entries 60 to 64). `AiKeysSectionView`
-takes an `AiKeysApi` and draws a lead in `captionClass`, then one titled `SettingsGroup` per
+takes an `AiKeysApi` and draws a lead in `captionClass` (two sentences, two `<p>`s in one block: where a
+key goes, then `AI_KEYS_SENDS`, what the Agent sends to the provider, naming-round A10), then one titled `SettingsGroup` per
 provider in the order Anthropic, OpenAI, Gemini, so each is a `group` named by the provider.
 A group's first row is the key state in the row-label slot (`Saved in your Keychain.`, `Found in
 your shell profile. A key saved here takes priority.`, `No key saved.`; nothing while

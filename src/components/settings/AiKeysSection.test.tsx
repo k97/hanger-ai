@@ -88,6 +88,11 @@ describe("AiKeysSection layout", () => {
     render(<AiKeysSection />);
     expect(screen.getByRole("heading", { name: "AI keys" })).toBeTruthy();
     expect(screen.getByText(AI_KEYS_LEAD)).toBeTruthy();
+    // Signed (naming round A10), spelled out here so a changed constant cannot pass itself.
+    const sends = screen.getByText(
+      "The Agent sends your question, and what it reads from Hanger to answer it, to the provider you pick.",
+    );
+    expect(sends.parentElement).toBe(screen.getByText(AI_KEYS_LEAD).parentElement);
     const groups = PROVIDERS.map((p) => screen.getByRole("group", { name: NAMES[p] }));
     expect(screen.getAllByRole("group")).toEqual(groups);
     await screen.findByText("Saved in your Keychain.");

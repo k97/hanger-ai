@@ -16,6 +16,10 @@ export const PROVIDER_NAMES: Record<AiProvider, string> = {
 export const AI_KEYS_LEAD =
   "The Agent uses these keys. Hanger keeps them in your Keychain, never shows one again, and sends each only to its own provider.";
 
+/** Signed: naming round, addendum A10 (2026-11-30). The second sentence of the lead. */
+export const AI_KEYS_SENDS =
+  "The Agent sends your question, and what it reads from Hanger to answer it, to the provider you pick.";
+
 export const KEY_STATE_LINES: Record<KeyState, string> = {
   keychain: "Saved in your Keychain.",
   shell: "Found in your shell profile. A key saved here takes priority.",
