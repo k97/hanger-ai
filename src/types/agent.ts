@@ -1,7 +1,8 @@
 /**
- * What Hanger's agent commands send and receive: `get_agent_readiness`,
- * `start_agent_run` and its `Channel<AgentEvent>`, `cancel_agent_run`
- * (docs/ipc.md entries 56 to 58).
+ * What Hanger's agent commands send and receive: `get_agent_setup`,
+ * `set_agent_provider`, `start_agent_run` and its `Channel<AgentEvent>`,
+ * `cancel_agent_run` (docs/ipc.md entries 57, 58, 65, 66), and the retired
+ * `get_agent_readiness` (entry 56) until Task 12 removes it.
  *
  * A hand-written mirror of `agent::run` (`Subject`, `AgentReadiness`),
  * `agent::event` (`AgentEvent`, `Outcome`) and `agent::answer` (`Answer`,
@@ -9,6 +10,8 @@
  * payload and the readiness reply are parsed here, at the boundary, so a
  * shape the backend never sends cannot reach a component.
  */
+
+import { AI_PROVIDERS, isState, type AiProvider, type KeyState } from "../utils/aiKeysClient";
 
 export type Subject =
   | { kind: "machine" }
@@ -61,7 +64,7 @@ interface Unreached {
   busy: boolean;
 }
 
-/** `get_agent_readiness`'s `Err` when the store holding the engine pick will not open. */
+/** `get_agent_setup`'s and `get_agent_readiness`'s `Err` when the store holding the preferences will not open. */
 export const SETTINGS_UNREADABLE = "settings_unreadable";
 
 export type AgentReadiness =
@@ -75,6 +78,14 @@ export type AgentReadiness =
       subscription: Subscription;
       busy: boolean;
     };
+
+/** What `get_agent_setup` answers (docs/ipc.md entry 66): where each provider's key comes from
+ *  (never the key), the model stored for it, the provider a run would use, and whether one is live. */
+export interface AgentSetup {
+  providers: { provider: AiProvider; state: KeyState; model: string | null }[];
+  selected: AiProvider | null;
+  busy: boolean;
+}
 
 /** `start_agent_run`'s `Err` strings (docs/ipc.md entry 57), plus `unknown`
  *  for any string the document does not list. */
@@ -197,4 +208,20 @@ export function parseReadiness(v: unknown): AgentReadiness | null {
     return { engine_id, installed, version: checked, key, subscription, busy };
   }
   return null;
+}
+
+/** `null` for a reply the backend does not build: three providers in order, a stored model that is text or
+ *  null, and a pick that is null or a provider holding a key. */
+export function parseAgentSetup(v: unknown): AgentSetup | null {
+  if (!isRec(v) || typeof v.busy !== "boolean" || !Array.isArray(v.providers) || v.providers.length !== AI_PROVIDERS.length) return null;
+  const providers: AgentSetup["providers"] = [];
+  for (const [i, row] of v.providers.entries()) {
+    const provider = AI_PROVIDERS[i];
+    if (!isRec(row) || row.provider !== provider || !isState(row.state)) return null;
+    if (row.model !== null && !isStr(row.model)) return null;
+    providers.push({ provider, state: row.state, model: row.model });
+  }
+  if (v.selected === null) return { providers, selected: null, busy: v.busy };
+  const held = providers.find((p) => p.provider === v.selected);
+  return held && held.state !== "none" ? { providers, selected: held.provider, busy: v.busy } : null;
 }

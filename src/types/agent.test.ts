@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseAgentEvent, parseReadiness, startErrorCode } from "./agent";
+import { parseAgentEvent, parseAgentSetup, parseReadiness, startErrorCode } from "./agent";
 
 describe("parseAgentEvent", () => {
   it("reads each documented kind", () => {
@@ -82,5 +82,30 @@ describe("startErrorCode", () => {
     }
     expect(startErrorCode("disk on fire")).toBe("unknown");
     expect(startErrorCode(new Error("x"))).toBe("unknown");
+  });
+});
+
+describe("parseAgentSetup", () => {
+  const row = (provider: string, state: string, model: string | null = null) => ({ provider, state, model });
+  const setup = {
+    providers: [row("anthropic", "keychain", "claude-sonnet-4-5"), row("openai", "shell"), row("gemini", "none")],
+    selected: "anthropic",
+    busy: false,
+  };
+  it("keeps the shape get_agent_setup builds (docs/ipc.md entry 66), with no key in it", () => {
+    expect(parseAgentSetup(setup)).toEqual(setup);
+    expect(parseAgentSetup({ ...setup, selected: null, busy: true })).toMatchObject({ selected: null, busy: true });
+  });
+  it("refuses a provider list that is short, out of order or has a state the backend never sends", () => {
+    expect(parseAgentSetup({ ...setup, providers: setup.providers.slice(0, 2) })).toBeNull();
+    expect(parseAgentSetup({ ...setup, providers: [setup.providers[1], setup.providers[0], setup.providers[2]] })).toBeNull();
+    expect(parseAgentSetup({ ...setup, providers: [row("anthropic", "file"), row("openai", "none"), row("gemini", "none")] })).toBeNull();
+    expect(parseAgentSetup({ ...setup, providers: [row("anthropic", "keychain", 7 as never), row("openai", "none"), row("gemini", "none")] })).toBeNull();
+  });
+  it("refuses a pick the backend could not have made: a provider with no key, or one that does not exist", () => {
+    expect(parseAgentSetup({ ...setup, selected: "gemini" })).toBeNull();
+    expect(parseAgentSetup({ ...setup, selected: "mistral" })).toBeNull();
+    expect(parseAgentSetup({ ...setup, busy: "no" })).toBeNull();
+    expect(parseAgentSetup(null)).toBeNull();
   });
 });

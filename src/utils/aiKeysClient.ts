@@ -24,7 +24,7 @@ export interface AiKeysApi {
   setModel: (provider: AiProvider, model: string) => Promise<void>;
 }
 
-const isState = (v: unknown): v is KeyState => v === "keychain" || v === "shell" || v === "none";
+export const isState = (v: unknown): v is KeyState => v === "keychain" || v === "shell" || v === "none";
 
 /** `get_ai_key_status` is one row per provider; a reply missing one, or carrying a state this build does not know, is `null`. */
 export function parseKeyStatus(raw: unknown): KeyStatus | null {
