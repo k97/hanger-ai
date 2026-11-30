@@ -290,6 +290,27 @@ mark { background: transparent; }
   box-shadow: var(--capsule-shadow);
 }
 
+/* The Ask bar's glass: one material for every surface that floats over the
+   list (AskBarView). The page token at 88% over the overview card's blur
+   (--frost-blur) and a saturate, with the --glass-edge line as a gradient
+   layer over the first pixels. 88% is the lowest alpha at which --ink-1 and
+   --ink-2 hold 4.5:1 over a white, mid-grey or black backdrop in both themes
+   (pinned in AskBarView.glass.test.tsx). The shadow stays `shadow-overlay`
+   and the border `border-line`, on the element. Reduced transparency makes
+   it the plain page. Delete this block and every floating surface of the
+   bar loses its fill; nothing else reads it. */
+@utility ask-glass {
+  background-color: color-mix(in srgb, var(--page) 88%, transparent);
+  background-image: linear-gradient(to bottom, var(--glass-edge), transparent 3px);
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.6);
+  backdrop-filter: blur(var(--frost-blur)) saturate(1.6);
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--page);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /* The inspector's own resize, and the other half of the same problem. The
    handle is 6px wide and the pointer is off it within a frame of the drag
    starting, so without this the cursor reverts to an arrow mid-gesture and
