@@ -2244,6 +2244,17 @@ export default function App() {
      whenever it renders (beside <main> or expanded over it), otherwise
      <main>. Never the source list; a content column always follows it. */
   const mainTrails = !inspectorRenders || askFull;
+  /* The sheet floats in from the window's right and bottom edges so the
+     shell's ground shows around it (Karthik, 2026-11-30: "a slight padding
+     from the edges"). The inset is a transparent 8px border on the column
+     that ends the window (right) and on every sheet column (bottom): an
+     absolutely positioned child sits inside its parent's padding box, so the
+     sheet, the Ask layer and the inspector's resize handle all inset with
+     it, and the column's own --sidebar ground paints under the border. The
+     cap is the column's first child and keeps the window's edge, so it
+     bleeds back over the gutter with -mr-2. */
+  const gutterClass = (ends: boolean) => `border-b-8 ${ends ? "border-r-8" : ""} border-transparent`;
+  const capBleed = (ends: boolean) => (ends ? "-mr-2" : "");
   /* The sheet: a column's --page ground, starting under the 36px cap (every
      cap's h-9) rather than behind it, with the --line border along its top.
      The column itself paints --sidebar, once; the sheet sits above that
@@ -2254,9 +2265,9 @@ export default function App() {
      the left edge and the 16px corner — the same treatment SourceListShell
      gives the source list — and the trailing column adds the right edge
      and its corner the same way (Karthik, 2026-08-29: "follow the same
-     aspect of how we did it before"). That right edge sits on the window's
-     last pixel column, where index.html's #win-border already paints the
-     1px window line, so along the straight run the two coincide.
+     aspect of how we did it before"). Both bottom corners take the same
+     radius, and the sheet is inset from the window's right and bottom edge
+     by the gutter (`gutterClass`).
 
      `seam`: the sheet starts one pixel in instead of at the column's edge,
      so that pixel column shows the column's own --sidebar — the band's
@@ -2268,7 +2279,7 @@ export default function App() {
      menubar, and no line apparent on it). Only the inspector beside <main>
      asks for it; a leading or expanded column starts at its own edge. */
   const sheetClass = (leads: boolean, trails: boolean, seam = false) =>
-    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 bg-page border-t border-line ${leads ? "border-l rounded-tl-plane" : ""} ${trails ? "border-r rounded-tr-plane" : ""}`;
+    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 bg-page border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
 
   return (
     // Provides the origin of the current selection — a row click vs. a
@@ -2476,13 +2487,13 @@ export default function App() {
         </div>
       </div>
 
-      <main ref={mainRef} className={`${inspectorExpanded ? "hidden" : "flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-sidebar isolate"}`}>
+      <main ref={mainRef} className={`${inspectorExpanded ? "hidden" : "flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-sidebar isolate " + gutterClass(mainTrails)}`}>
         <div data-testid="content-sheet" aria-hidden="true" className={sheetClass(mainLeads, mainTrails)} />
         {/* Content cap: the trailing controls only — the breadcrumb sits in
             the sidebar cap since 2026-08-28, so it does not move with this
             column. A <header> on purpose — it is the content column's banner,
             and the toolbar guards assert against that landmark. */}
-        <header onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className="relative h-9 shrink-0 flex items-center gap-2.5 select-none z-30 font-flex">
+        <header onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className={`relative h-9 shrink-0 flex items-center gap-2.5 select-none z-30 font-flex ${capBleed(mainTrails)}`}>
           <div className="ml-auto flex items-center gap-1 pr-3">
             {/* The overview button lands here, portalled by ProfilePane on
                 Global and by RepoPane on a repository. `contents` keeps the
@@ -2864,7 +2875,7 @@ export default function App() {
           /* No border of its own: the divider beside <main> is the sheet's
              seam (`sheetClass`), and expanded the column's left edge is the
              source list's or the rail's, where nothing divides. */
-          className={`shrink-0 h-full min-h-0 bg-sidebar isolate relative ${askFull ? "hidden" : "flex flex-col"} ${inspectorExpanded ? "flex-1" : ""}`}
+          className={`shrink-0 h-full min-h-0 bg-sidebar isolate relative ${gutterClass(true)} ${askFull ? "hidden" : "flex flex-col"} ${inspectorExpanded ? "flex-1" : ""}`}
         >
           <div
             data-testid="inspector-sheet"
@@ -2889,7 +2900,7 @@ export default function App() {
               Link to… and the overflow menu, ahead of the same Expand/Hide
               pair. A press anywhere in the row moves the window except on
               those controls (windowDrag.ts). */}
-          <div onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className="relative h-9 shrink-0">
+          <div onMouseDown={onCapMouseDown} onMouseUp={onCapMouseUp} className={`relative h-9 shrink-0 ${capBleed(true)}`}>
             <InspectorCap
               asset={addPane ? null : capAsset}
               title={addPane ? "Add server" : undefined}

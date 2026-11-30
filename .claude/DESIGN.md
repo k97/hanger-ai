@@ -3027,12 +3027,29 @@ window draws the sheet's right edge and its 16px top-right corner
 inspector whenever it renders, beside `<main>` or expanded over it, and
 otherwise `<main>` (`mainTrails`, `App.tsx:1457`; the inspector's call site
 passes `true`, `:1933`) — never the source list, which a content column
-always follows. Karthik's ruling: "rather than re-engineer it, follow the
-same aspect of how we did it before" — so no gutter and no new mechanism;
-where the left curve meets the rail, the right one meets the window's own
-edge. That edge lands on the window's last pixel column, where `index.html`'s
-`#win-border` already paints the 1px window line, so along the straight run
-the two coincide and only the curve is the sheet's own. The guard's
+always follows. Karthik's ruling of 2026-08-29: "rather than re-engineer it,
+follow the same aspect of how we did it before" — no new mechanism. It
+stood flush against the window's last pixel column, where `index.html`'s
+`#win-border` paints the 1px window line, until 2026-11-30.
+
+**The gutter (2026-11-30).** Karthik, on a Global frame: "a slight padding
+from the edges to show the bg in there". The sheet now floats 8px in from the
+window's right and bottom edges (the top stays under the 36px band; the left
+stays against the rail or source list), the shell's `--sidebar` showing around
+it, and all four corners take the 16px plane radius: `sheetClass` adds
+`border-b` always, `rounded-bl-plane` with the leading flag and
+`rounded-br-plane` with the trailing one. The inset is a transparent 8px
+border on the column that ends the window (right) and on every sheet column
+(bottom) — `gutterClass` in `App.tsx`, the one place — because an absolutely
+positioned child sits inside its parent's padding box: the sheet, the Ask
+layer (so the 40px offset and the full-screen chat follow the sheet) and the
+inspector's resize handle inset with it, and the column's own ground paints
+under the border. 8px is spacing step 2; it is spelled `border-*-8` because a
+border is what moves the containing block. The cap is the column's first child
+and keeps the window's edge: it bleeds back over the gutter with `-mr-2`
+(`capBleed`). `sheet_corners.test.tsx` pins the classes; the gutter and the
+curves are screenshot claims (`happy-dom` lays nothing out), owed in dark and
+light. The guard's
 right-corner cases: `<main>` trails on all six screens with the inspector
 closed; the inspector's sheet takes the corner, and `<main>`'s gives it up,
 when the inspector renders; expanded over a collapsed source list its sheet

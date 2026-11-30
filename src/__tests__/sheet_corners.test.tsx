@@ -96,3 +96,63 @@ describe("Source list open, inspector open", () => {
     }
   });
 });
+
+// The gutter: the sheet floats 8px in from the window's right and bottom
+// edges so the shell's ground shows around it, and the two bottom corners
+// take the same 16px radius as the top ones. One mechanism — `sheetClass`
+// for the corners, the column's transparent border for the inset (an
+// absolutely positioned sheet sits inside its column's padding box, so the
+// border insets it, the Ask layer and the inspector's resize handle with it).
+describe("The gutter", () => {
+  const own = (col: Element) => col.querySelector(":scope > [data-testid$='-sheet']");
+
+  it("every sheet closes its bottom edge, and the leading and trailing ones round their bottom corners", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    for (const s of sheets()) {
+      for (const c of ["border-b", "border-line"]) expect(classes(s), `a sheet is missing ${c}`).toContain(c);
+    }
+    expect(carrying("rounded-bl-plane")).toEqual([own(main())]);
+    expect(carrying("rounded-br-plane")).toEqual([own(aside())]);
+  });
+
+  it("with the inspector rendered it ends the window: its column carries the right and bottom gutter and <main>'s only the bottom", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    for (const c of ["border-r-8", "border-b-8", "border-transparent"]) expect(classes(aside())).toContain(c);
+    expect(classes(main())).toContain("border-b-8");
+    expect(classes(main())).not.toContain("border-r-8");
+  });
+
+  it("with the inspector closed, <main> ends the window and carries both", async () => {
+    mockPreferences.inspector_open = "false";
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(document.querySelector("aside")).toBeNull();
+    for (const c of ["border-r-8", "border-b-8", "border-transparent"]) expect(classes(main())).toContain(c);
+    for (const c of ["rounded-tl-plane", "rounded-bl-plane", "rounded-tr-plane", "rounded-br-plane"]) {
+      expect(classes(own(main())), `the sheet is missing ${c}`).toContain(c);
+    }
+  });
+
+  it("the caps keep the window's edge: the trailing column's cap bleeds back over its gutter", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(classes(aside().querySelector(":scope > div.h-9"))).toContain("-mr-2");
+    expect(classes(main().querySelector(":scope > header"))).not.toContain("-mr-2");
+    cleanup();
+    mockPreferences.inspector_open = "false";
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    expect(classes(main().querySelector(":scope > header"))).toContain("-mr-2");
+  });
+
+  it("expanded over the source list, the inspector's column ends the window with the sheet's four corners", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
+    for (const c of ["border-r-8", "border-b-8"]) expect(classes(aside())).toContain(c);
+    for (const c of ["rounded-tl-plane", "rounded-bl-plane", "rounded-tr-plane", "rounded-br-plane"]) {
+      expect(classes(own(aside())), `the sheet is missing ${c}`).toContain(c);
+    }
+  });
+});
