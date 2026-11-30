@@ -157,14 +157,16 @@ describe("AskBarView, the field's growth", () => {
   });
 });
 
-// D6: the no-key line and Open Settings began 9px left of the field's text. The text sits at the form's px-3, the group's
-// 1px border and the field's p-3: 25px in. A class contract (happy-dom lays nothing out); the alignment itself needs a frame.
+// D6: the no-key line and Open Settings began 9px left of the field's text. The text sits at the form's padding, the group's
+// 1px border and the field's p-3: 18px in the card (px-1.25, the glass pass's concentric padding), 25px in full screen
+// (px-3). A class contract (happy-dom lays nothing out); the alignment itself needs a frame.
 describe("AskBarView, the status lines' left edge", () => {
-  const INSET = "px-[25px]";
+  const INSET = "px-[18px]";
+  const FULL_INSET = "px-[25px]";
 
   it("starts the no-key line and Open Settings at the field's text, in the card", () => {
     draw({ setup: NONE_SETUP });
-    expect((field().closest("form") as HTMLElement).className).toContain("px-3");
+    expect((field().closest("form") as HTMLElement).className).toContain("px-1.25");
     expect(field().className.split(" ")).toContain("p-3");
     expect(screen.getByRole("status").className.split(" ")).toContain(INSET);
     const actions = screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement;
@@ -175,8 +177,8 @@ describe("AskBarView, the status lines' left edge", () => {
 
   it("does the same in full screen", () => {
     draw({ setup: NONE_SETUP, turns: [answered], expanded: true });
-    expect(screen.getByRole("status").className.split(" ")).toContain(INSET);
-    expect((screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement).className.split(" ")).toContain(INSET);
+    expect(screen.getByRole("status").className.split(" ")).toContain(FULL_INSET);
+    expect((screen.getByRole("button", { name: "Open Settings" }).parentElement as HTMLElement).className.split(" ")).toContain(FULL_INSET);
   });
 });
 
@@ -313,9 +315,9 @@ describe("AskBarView, borders and surfaces", () => {
     expect(tokens(screen.getByTestId("ask-surface"))).toContain("focus-within:border-line-2");
   });
 
-  it("sets the field one surface step off the card: the group is plane, the page is the card, the field paints nothing", () => {
+  it("sets the field one surface step off the card: the group is plane, the glass (the page token at alpha) is the card, the field paints nothing", () => {
     draw();
-    expect(tokens(screen.getByTestId("ask-surface"))).toContain("bg-page");
+    expect(tokens(screen.getByTestId("ask-surface"))).toContain("ask-glass");
     expect(tokens(field().closest('[role="group"]') as HTMLElement)).toContain("bg-plane");
     expect(tokens(field())).toContain("bg-transparent");
     expect(tokens(field())).not.toContain("bg-page");

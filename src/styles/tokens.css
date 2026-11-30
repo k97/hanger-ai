@@ -65,6 +65,11 @@
    * A radius, not a colour: it reads the same in both themes. */
   --frost-blur: 16px;
 
+  /* The Ask bar's glass edge (`ask-glass`, index.css): the brighter top line
+   * of a lit pane, drawn as a background layer under the --line border.
+   * Light's is nearly white, so it shows over darker content only. */
+  --glass-edge: rgba(255, 255, 255, 0.9);
+
   /* The segmented track's selected capsule (Karthik, 2026-08-22): no
    * border, a tight contact elevation — a second, smaller one beside the
    * map's, sized for a 28px capsule. Its surface is a token of its own
@@ -237,6 +242,8 @@
    * step — so in dark the capsule lightens instead, the way iOS's does. */
   --capsule: var(--tint);
   --capsule-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+
+  --glass-edge: rgba(255, 255, 255, 0.22);
 
   /* Legacy role aliases (dark) */
   --surface: var(--page);

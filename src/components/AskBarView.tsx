@@ -38,13 +38,14 @@ const LIST_CLASS = "h-80";
 /** Full screen's reading column and its composer: one cap, centred. At 1024px the column is the width minus its gutters. */
 const COLUMN_CLASS = "mx-auto w-full max-w-[44rem]";
 
-/** Where the field's text begins: the form's `px-3`, the group's 1px border and the field's `p-3`. The status lines and
- *  the action buttons start here, so the no-key line reads as the field's own first line. */
-const FIELD_INSET = "px-[25px]";
+/** Where the field's text begins: the form's padding (`px-1.25` in the card, `px-3` in full screen), the group's 1px border
+ *  and the field's `p-3`. The status lines and the action buttons start here, so the no-key line reads as the field's
+ *  own first line. */
+const fieldInset = (full: boolean) => (full ? "px-[25px]" : "px-[18px]");
 
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 const iconBtnClass =
-  "size-7 shrink-0 inline-flex items-center justify-center rounded-control text-ink-3 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-3";
+  "size-7 shrink-0 inline-flex items-center justify-center rounded-pill text-ink-3 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-3";
 const chipClass =
   "h-7 max-w-[22rem] gap-1.5 px-1.5 inline-flex items-center rounded-control font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:text-ink-2";
 
@@ -135,7 +136,7 @@ function HistoryMenu({ threads, now, disabled, onOpenThread, iconOnly }: { threa
     <OverflowMenu
       ariaLabel={copy.ASK_HISTORY_LABEL}
       align="left"
-      className="w-72 p-1"
+      className="w-72 rounded-plane p-1"
       trigger={(p) => (
         <button
           type="button"
@@ -321,7 +322,7 @@ export function AskBarView(props: AskBarViewProps) {
       <OverflowMenu
         ariaLabel={copy.AGENT_PICKER_LABEL}
         align="left"
-        className="min-w-40 p-1"
+        className="min-w-40 rounded-plane p-1"
         trigger={(p) => (
           <button
             type="button"
@@ -365,7 +366,7 @@ export function AskBarView(props: AskBarViewProps) {
       <OverflowMenu
         ariaLabel={copy.ASK_ALL_SUGGESTIONS}
         align="right"
-        className="w-[24rem] p-1"
+        className="w-[24rem] rounded-plane p-1"
         trigger={(p) => (
           <button type="button" {...p} className={cn(chipClass, "shrink-0 gap-1")} disabled={!ready}>
             {copy.ASK_ALL_SUGGESTIONS}
@@ -388,7 +389,7 @@ export function AskBarView(props: AskBarViewProps) {
         !noKey && chipsRow
       ) : (
         <>
-          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", scrolled ? "border-line" : "border-transparent")}>
+          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass", scrolled ? "border-line" : "border-transparent")}>
             {!(full && props.historyInSidebar) && <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />}
             {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
             <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>
@@ -447,7 +448,7 @@ export function AskBarView(props: AskBarViewProps) {
     </div>
   );
   const actions = open && (noKey || setupFailed || retry) && (
-    <div className={cn("flex gap-1.5 pb-1.5", FIELD_INSET, full && COLUMN_CLASS)}>
+    <div className={cn("flex gap-1.5 pb-1.5", fieldInset(full), full && COLUMN_CLASS)}>
       {noKey && (
         <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
           {copy.OPEN_SETTINGS_LABEL}
@@ -482,7 +483,7 @@ export function AskBarView(props: AskBarViewProps) {
           full
             ? "h-full w-full"
             : cn(
-                "pointer-events-auto w-[min(100%-1rem,43rem)] border border-line bg-page shadow-overlay transition-colors duration-hover",
+                "pointer-events-auto w-[min(100%-1rem,43rem)] border border-line ask-glass shadow-overlay transition-colors duration-hover",
                 // Open, the field's own group shows focus; the pill has no group, so it steps its own border.
                 open ? "rounded-plane" : "rounded-pill focus-within:border-line-2",
               ),
@@ -490,14 +491,19 @@ export function AskBarView(props: AskBarViewProps) {
         onClick={() => !open && props.onOpen()}
       >
         {card}
-        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && `${FIELD_INSET} pb-1 pt-2`, full && COLUMN_CLASS)}>
+        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && `${fieldInset(full)} pb-1 pt-2`, full && COLUMN_CLASS)}>
           {shown}
         </div>
         {actions}
         <PromptInput
           onSubmit={send}
-          className={open ? cn("px-3 pb-3 pt-1.5", full && cn(COLUMN_CLASS, "pb-4")) : "flex min-h-11 items-center px-4 py-1.5"}
-          groupClassName={open ? "border-line bg-plane p-0 transition-colors duration-hover focus-within:border-line-2" : "flex-row items-center gap-2 border-0 bg-transparent p-0"}
+          // Open in the card, the group's radius is the card's minus its border and this padding: 16 - 1 - 5 = 10, `rounded-soft`.
+          className={open ? (full ? cn("px-3 pb-4 pt-1.5", COLUMN_CLASS) : "px-1.25 pb-1.25 pt-1.5") : "flex min-h-11 items-center px-4 py-1.5"}
+          groupClassName={
+            open
+              ? cn("border-line p-0 transition-colors duration-hover focus-within:border-line-2", full ? "rounded-plane ask-glass" : "rounded-soft bg-plane")
+              : "flex-row items-center gap-2 rounded-pill border-0 bg-transparent p-0"
+          }
         >
           <PromptInputBody>
             <PromptInputTextarea
@@ -509,7 +515,8 @@ export function AskBarView(props: AskBarViewProps) {
               rows={1}
               // Open, the group is an auto-height column, where a flex basis of 0 ignores the height the layout effect sets: the field
               // sizes from that height (`flex-none`) and scrolls past six lines. The pill is a row and fills it.
-              className={cn("min-w-0 max-h-36 bg-transparent leading-body aria-disabled:cursor-default", open ? "flex-none p-3" : "flex-1 px-0 py-1.5")}
+              // Paints nothing, so its radius is only the focus outline's: the group's, one border in.
+              className={cn("min-w-0 max-h-36 bg-transparent leading-body aria-disabled:cursor-default", open ? cn("flex-none p-3", full ? "rounded-plane" : "rounded-soft") : "flex-1 rounded-pill px-0 py-1.5")}
               placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
               value={question}
               // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
@@ -526,7 +533,7 @@ export function AskBarView(props: AskBarViewProps) {
               <span className="ml-auto inline-flex">{live ? stopButton : sendButton}</span>
             </PromptInputFooter>
           ) : (
-            <kbd className="inline-flex h-5 shrink-0 items-center rounded-control border border-line px-1.5 font-sans text-micro text-ink-3">{copy.ASK_OPEN_KEY}</kbd>
+            <kbd className="inline-flex h-5 shrink-0 items-center rounded-pill border border-line px-1.5 font-sans text-micro text-ink-3">{copy.ASK_OPEN_KEY}</kbd>
           )}
         </PromptInput>
       </div>

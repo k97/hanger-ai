@@ -2795,12 +2795,37 @@ the content column only and sits under every overlay drawn outside `<main>`. Its
 `pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center` (40px off the foot,
 clear of the pane's 30px foot line, "Showing N of M" and the scan stamp, in every state);
 the surface inside it is `pointer-events-auto`, `w-[min(100%-1rem,43rem)]`, `border-line
-bg-page shadow-overlay`, `rounded-pill` closed and `rounded-plane` open. It is mounted for
+ask-glass shadow-overlay`, `rounded-pill` closed and `rounded-plane` open. It is mounted for
 the life of the app, so the thread and a live run survive every navigation: `hidden` (Settings,
 the Design system page, an expanded inspector, whose `<main>` is `display: none`) only stops it
 drawing and answering keys. Placement, the 16px gap, `z-20` against the overview card and the
 proposal and switch overlays, and focus returning after the palette closes are screenshot claims;
 `happy-dom` lays nothing out, so `AskBarView.test.tsx` pins the class contract and says so.
+
+*Glass and radii* (0.9.2, Karthik's page feedback "glassy, consistent border radius"; Apple's Materials
+and Adopting Liquid Glass pages: glass is for the floating controls layer, not for content; the
+regular variant where there is a lot of text; shapes concentric to their containers; reduced
+transparency is honoured). `ask-glass` (`index.css`, one `@utility`) is the bar's one material: the
+`--page` token at 88% (`color-mix`) over `blur(var(--frost-blur)) saturate(1.6)`, the overview
+card's frost, plus a `--glass-edge` gradient layer (`tokens.css`, both themes) that lights the top
+few pixels under the `border-line` border. No new shadow: the surface keeps `shadow-overlay`. It
+sits on the surface (closed pill, open card), and in full screen, where the surface paints
+nothing, on the composer group and the slim header. The card's group inside the glass stays
+`bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. 88% is
+the lowest alpha that keeps `--ink-1` and `--ink-2` at 4.5:1 or better over a white, mid-grey or
+black backdrop in both themes (`AskBarView.glass.test.tsx` computes it from the tokens); under
+`prefers-reduced-transparency: reduce` the utility is the plain page with no blur. Radii nest:
+the outer surface is `rounded-plane` (16px) open and `rounded-pill` closed; the open card's
+composer group is that minus the 1px border and the form's `px-1.25 pb-1.25` (5px), so 16 − 1 − 5
+= 10, `rounded-soft`, and the field inside it follows (`rounded-soft`; `rounded-pill` in the pill).
+In full screen the group is the outermost surface and takes `rounded-plane`. Icon buttons and the
+`⌘J` key are `rounded-pill`; the menus (history, provider, All suggestions) are `rounded-plane`
+(items are 10px, a 4px padding and the border away from 15). Left as they were on purpose: the
+suggestion chips and the provider control (`rounded-control`, painted with nothing, so only their
+focus outline has a corner; `AskBarView.test.tsx` and the composer test pin them) and the mini
+buttons (`rounded-control`, the 2026-08-23 ruling above). Whether it reads as glass over busy
+content, the brighter top edge and the nesting need light and dark captures: `happy-dom` renders
+no blur or curve.
 
 *States.* Closed it is the pill: the field and a `⌘J` hint (`ASK_OPEN_KEY`). Open it is a card
 above the field row. Before a thread exists the card holds the chips row: the history icon
