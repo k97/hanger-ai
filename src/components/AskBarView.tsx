@@ -9,14 +9,14 @@ import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from 
 import { Message, MessageContent } from "./ui/message";
 import { Tool, ToolHeader } from "./ui/tool";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { captionClass } from "./typeRoles";
+import { captionClass, quietLineClass } from "./typeRoles";
 import { cn } from "../lib/utils";
 import type { Turn } from "../hooks/useAgentRun";
 import type { AgentSetup, Answer, StartErrorCode, ThreadSummary } from "../types/agent";
 import type { AiProvider } from "../utils/aiKeysClient";
 import type { Suggestion } from "../utils/askSuggestions";
 import * as copy from "../utils/agentCopy";
-import { outcomeLine, setupState, startErrorLine, threadTimeLabel } from "../utils/agentLines";
+import { isBusyStatus, outcomeLine, providerText, setupState, startErrorLine, threadTimeLabel } from "../utils/agentLines";
 import { APPROVE, DECLINE } from "../utils/proposalCopy";
 
 /**
@@ -184,7 +184,11 @@ export function AskBarView(props: AskBarViewProps) {
   const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
   const errLine = startError ? startErrorLine(startError, setup?.selected ?? null) : null;
   const lastProvider = last?.provider ?? setup?.selected ?? null;
-  const retry = run?.phase === "finished" && (run.outcome.kind === "failed" || run.outcome.kind === "cancelled");
+  // A failure the provider answered for (a bad key, a bad request) will not change by asking again; a busy one may.
+  const outcome = run?.phase === "finished" ? run.outcome : null;
+  const detail = outcome?.kind === "failed" ? outcome.detail : undefined;
+  const retry = outcome?.kind === "cancelled" || (outcome?.kind === "failed" && (!detail || isBusyStatus(detail)));
+  const providerSaid = providerText(detail);
 
   const statusLines: ReactNode[] = [];
   if (noKey) statusLines.push(<p key="nokey" className={captionClass}>{copy.NO_KEY_LINE}</p>);
@@ -201,6 +205,14 @@ export function AskBarView(props: AskBarViewProps) {
         {outcomeLine(run.outcome, run.turns, run.tokens, lastProvider)}
       </p>,
     );
+    // The provider's text is untrusted: a text node, clamped, the whole of it in the title.
+    if (providerSaid) {
+      statusLines.push(
+        <p key="provider" title={providerSaid} className={cn(quietLineClass, "line-clamp-2 break-words")}>
+          {providerSaid}
+        </p>,
+      );
+    }
   }
 
   const stopButton = (

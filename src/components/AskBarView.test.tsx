@@ -383,6 +383,70 @@ describe("AskBarView, errors and outcomes", () => {
     expect(p.onRetry).toHaveBeenCalledTimes(1);
   });
 
+  const failed = (detail: { http_status: number; status?: string; message?: string } | undefined, code = "provider_error"): Turn =>
+    done("turn-1", "q", null, { kind: "failed", code, ...(detail ? { detail } : {}) });
+
+  it("says a 503 calmly, shows the provider's message under it, and offers Try again", () => {
+    const p = draw({ turns: [failed({ http_status: 503, status: "UNAVAILABLE", message: "The model is overloaded." })] });
+    const status = screen.getByRole("status");
+    const lines = status.querySelectorAll("p");
+    expect(lines).toHaveLength(2);
+    expect(lines[0].textContent).toBe(copy.providerBusyLine(503, "Anthropic"));
+    expect(lines[0].className).toContain("text-state-warning");
+    expect(lines[1].textContent).toBe("The model is overloaded.");
+    expect(lines[1].className).toContain("text-ink-2");
+    expect(lines[1].getAttribute("title")).toBe("The model is overloaded.");
+    expect(status.textContent).not.toContain("503");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(p.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a 429 with only a status the same way, and falls back to the status text", () => {
+    draw({ turns: [failed({ http_status: 429, status: "RESOURCE_EXHAUSTED" }, "rate_limited")] });
+    const lines = screen.getByRole("status").querySelectorAll("p");
+    expect(lines[0].textContent).toBe(copy.providerBusyLine(429, "Anthropic"));
+    expect(lines[1].textContent).toBe("RESOURCE_EXHAUSTED");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("keeps the failed line for a 401, shows its message, and offers no Try again", () => {
+    draw({ turns: [failed({ http_status: 401, message: "invalid x-api-key" }, "authentication_failed")] });
+    const lines = screen.getByRole("status").querySelectorAll("p");
+    expect(lines[0].textContent).toBe(copy.failedLine("authentication_failed", "Anthropic"));
+    expect(lines[1].textContent).toBe("invalid x-api-key");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("draws no second line when the detail carries neither message nor status", () => {
+    draw({ turns: [failed({ http_status: 503 })] });
+    expect(screen.getByRole("status").querySelectorAll("p")).toHaveLength(1);
+  });
+
+  it("leaves a failure with no detail as it was: the code's line and Try again", () => {
+    draw({ turns: [failed(undefined, "unreachable")] });
+    const status = screen.getByRole("status");
+    expect(status.querySelectorAll("p")).toHaveLength(1);
+    expect(status.textContent).toBe(copy.failedLine("unreachable", "Anthropic"));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("renders a hostile provider message as text, inside the one live region", () => {
+    draw({ turns: [failed({ http_status: 401, message: "<b>x</b><img src=x>" }, "authentication_failed")] });
+    const status = screen.getByRole("status");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(status.querySelector("b, img")).toBeNull();
+    expect(status.textContent).toContain("<b>x</b><img src=x>");
+  });
+
+  // happy-dom lays out nothing, so "two lines" cannot be measured here: this pins the class that clamps it.
+  it("clamps a long provider message to two lines and keeps the whole text in the title", () => {
+    const long = "word ".repeat(40).trim();
+    draw({ turns: [failed({ http_status: 503, message: long })] });
+    const line = screen.getByRole("status").querySelectorAll("p")[1];
+    expect(line.className).toContain("line-clamp-2");
+    expect(line.getAttribute("title")).toBe(long);
+  });
+
   it("offers Try again after a cancelled turn, and not after an answered or limited one", () => {
     draw({ turns: [done("turn-1", "q", null, { kind: "cancelled" })] });
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();

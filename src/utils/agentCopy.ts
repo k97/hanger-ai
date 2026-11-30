@@ -101,6 +101,13 @@ export function failedLine(code: string, provider: string): string {
   }
 }
 
+/** A failed reply the provider itself called busy (HTTP 503) or rate-limited (429). The runner has already tried
+ *  once more by then, so this is the line for a second refusal; keyed on the status, not on the code, because a 503
+ *  arrives as `provider_error`. */
+export function providerBusyLine(httpStatus: number, provider: string): string {
+  return httpStatus === 429 ? `${provider} is limiting requests right now. Trying again may work.` : `${provider} is busy right now. Trying again may work.`;
+}
+
 /** Hanger's own titles for its tools (mcp_server/strings.rs, the second field
  *  of each tool). A tool this table doesn't know reads as the generic line,
  *  never as the raw id. */

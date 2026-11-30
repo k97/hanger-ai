@@ -349,6 +349,21 @@ describe("AskBar, sending", () => {
   });
 });
 
+describe("AskBar, Try again after a provider's busy reply", () => {
+  it("sends the same question on the same thread", async () => {
+    await mount();
+    await start("Why did it fail?");
+    emit({ kind: "finished", outcome: { kind: "failed", code: "provider_error", detail: { http_status: 503, message: "overloaded" } }, turns: 1, tokens: null });
+    expect(screen.getByRole("status").textContent).toContain("overloaded");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    const sent = calls("start_agent_run").map(([, a]) => a as { question: string; threadId: string | null });
+    expect(sent.map((a) => a.question)).toEqual(["Why did it fail?", "Why did it fail?"]);
+    expect(sent[0].threadId).toBeTruthy();
+    expect(sent[1].threadId).toBe(sent[0].threadId);
+  });
+});
+
 describe("AskBar, a new chat and the history", () => {
   it("starts a new chat on Cmd+N: opens the bar, clears the thread, focuses the field", async () => {
     await mount();

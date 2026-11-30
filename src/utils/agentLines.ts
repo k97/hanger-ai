@@ -1,4 +1,4 @@
-import type { AgentSetup, Outcome, StartErrorCode } from "../types/agent";
+import type { AgentSetup, Outcome, ProviderDetail, StartErrorCode } from "../types/agent";
 import type { AiProvider } from "./aiKeysClient";
 import * as copy from "./agentCopy";
 
@@ -66,9 +66,16 @@ export function outcomeLine(o: Outcome, turns: number | null, tokens: number | n
     case "timed_out":
       return copy.TIMED_OUT_LINE;
     case "failed":
-      return provider ? copy.failedLine(o.code, copy.providerName(provider)) : copy.FAILED_LINE;
+      if (!provider) return copy.FAILED_LINE;
+      return o.detail && isBusyStatus(o.detail) ? copy.providerBusyLine(o.detail.http_status, copy.providerName(provider)) : copy.failedLine(o.code, copy.providerName(provider));
   }
 }
+
+/** 429 or 503: the provider is busy, so asking the same thing again may work. */
+export const isBusyStatus = (d: ProviderDetail) => d.http_status === 429 || d.http_status === 503;
+
+/** The provider's own words for a failed reply: its message, else its status. Plain text, untrusted. */
+export const providerText = (d: ProviderDetail | undefined) => d?.message || d?.status || null;
 
 /** When a thread began, for the history menu: "Today", "Yesterday", else the date (the year only when it is not this one). */
 export function threadTimeLabel(startedMs: number, now: number): string {
