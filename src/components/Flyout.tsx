@@ -10,9 +10,6 @@ import {
 } from "./icons";
 import { Inventory } from "../App";
 import AssetDetail from "./AssetDetail";
-import { annotatedKey } from "../utils/agentKeys";
-import AgentPanel from "./AgentPanel";
-import type { AgentPanelHost } from "./AgentReference";
 import type { AssetAnnotationView } from "../utils/listRowCopy";
 import McpServerDetail, { type RegistrationSwitch } from "./McpServerDetail";
 import LayerSwitch from "./LayerSwitch";
@@ -67,19 +64,6 @@ interface RuleMerge {
 }
 
 interface FlyoutProps {
-  /** What the Agent tab needs from App (resolvers, the approval surface's
-   *  proposals); absent draws no Agent tab. */
-  agentHost?: Omit<AgentPanelHost, "subjectName">;
-  /** Whether the backend has an annotation for a store key. A run about an
-   *  asset starts only from one, so the Agent tab is drawn only then; absent
-   *  draws it for every asset. */
-  agentAnnotated?: (assetId: string) => boolean;
-  /** An "Ask about" from ⌘K is waiting: the inspector opens on the Agent tab,
-   *  even when this component mounts with the ask. A request, not a counter, so
-   *  a later remount finds nothing pending. */
-  agentAsk?: boolean;
-  /** The pending ask was acted on; App clears it. */
-  onAgentAskHandled?: () => void;
   selectedBubble?: { type: "project" | "agent"; id: string; name: string } | null;
   selectedAsset?: FlatAssetItem | { name: string; category: string; path: string; source_path?: string; is_symlink?: boolean; details?: string; scopeBadge?: string; version?: string } | null;
   initialDeployingAsset?: FlatAssetItem | null;
@@ -286,10 +270,6 @@ function KeptServerDetail({
 }
 
 export default function Flyout({
-  agentHost,
-  agentAnnotated,
-  agentAsk,
-  onAgentAskHandled,
   selectedBubble,
   selectedAsset,
   initialDeployingAsset,
@@ -333,7 +313,7 @@ export default function Flyout({
      Cleared on a screen change, and only there. App clears `selectedAsset`
      at the same moment (App.tsx, `handleSelectSidebarItem`), so the panel
      unmounts and the next one seeds from a memory this has already reset. */
-  const [inspectorTab, setInspectorTab] = useState<"primary" | "details" | "agent">("primary");
+  const [inspectorTab, setInspectorTab] = useState<"primary" | "details">("primary");
   useEffect(() => {
     setInspectorTab("primary");
   }, [screen]);
@@ -348,15 +328,6 @@ export default function Flyout({
   useEffect(() => {
     if (landingNonce) setInspectorTab("primary");
   }, [landingNonce]);
-
-  // Declared after the landing effect on purpose: a pick that ticks both lands
-  // on Agent.
-  useEffect(() => {
-    if (!agentAsk) return;
-    setInspectorTab("agent");
-    onAgentAskHandled?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentAsk]);
 
   useEffect(() => {
     setLinking(initialDeployingAsset ?? null);
@@ -802,16 +773,6 @@ export default function Flyout({
       ? buildMcpServerView(inventory?.tools, targetAsset.name, mcpProcesses ?? [])
       : null;
 
-  /* The Agent tab's subject is a store key: an MCP server's is its first
-     registration's key (`Tool.id`, the `config_path:name` the annotations use),
-     any other asset's is its path. */
-  const annotated = (id: string) => agentAnnotated?.(id) ?? true;
-  const agentAssetId = mcpView ? (mcpView.registrations.find((r) => annotated(r.key)) ?? mcpView.registrations[0])?.key : (targetAsset ? (annotatedKey(annotated, targetAsset.path) ?? targetAsset.path) : undefined);
-  const agent =
-    agentHost && targetAsset && agentAssetId && annotated(agentAssetId) ? (
-      <AgentPanel subject={{ kind: "asset", asset_id: agentAssetId }} subjectName={targetAsset.name} {...agentHost} />
-    ) : undefined;
-
   /* A registration's item, matched on the key both sides mint from
      `RegistrationKey` -- never on tier: the panel calls `~/.claude.json`
      "global" where its engine says "user", and two files of one engine can
@@ -1156,8 +1117,6 @@ export default function Flyout({
           declined={mcpDeclined}
           tab={inspectorTab}
           onTabChange={setInspectorTab}
-          agent={agent}
-          agentKey={agentAssetId}
           onOpenConfig={onOpenConfig}
           switches={registrationSwitches}
           onSwitch={(key) => void switchRegistration(key)}
@@ -1198,8 +1157,6 @@ export default function Flyout({
           onDocumentPath={onAssetDocumentPath}
           tab={inspectorTab}
           onTabChange={setInspectorTab}
-          agent={agent}
-          agentKey={agentAssetId}
         />
       ) : selectedBubble ? (
         /* Regular flyout content list for bubble scope */

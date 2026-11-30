@@ -18,7 +18,7 @@ function Harness(
     onOpenConfig?: (path: string) => void;
   }
 ) {
-  const [tab, setTab] = useState<"primary" | "details" | "agent">("primary");
+  const [tab, setTab] = useState<"primary" | "details">("primary");
   return (
     <McpServerDetail
       {...props}

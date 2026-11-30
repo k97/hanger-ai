@@ -136,8 +136,8 @@ describe("The Ask bar in the shell", () => {
     await palette("pdf");
     fireEvent.click(await screen.findByText("Ask about pdf-forms"));
     await waitFor(() => expect(document.activeElement).toBe(field()));
-    // The inspector's Agent tab stays until it is removed, but the pick no longer lands on it.
-    expect(screen.getByRole("tab", { name: "Agent" }).getAttribute("aria-selected")).toBe("false");
+    // The inspector has no Agent tab: the pick selects the asset and the bar takes the question.
+    expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
     // The question is about the asset: its directory is the store key, and the chips are the asset's.
     fireEvent.click(await screen.findByRole("button", { name: "Which engines read this skill?" }));
     await waitFor(() => expect(vi.mocked(invoke).mock.calls.some(([c]) => c === "start_agent_run")).toBe(true));

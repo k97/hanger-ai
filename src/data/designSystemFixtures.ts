@@ -13,8 +13,7 @@ import type { ScanStatus } from "../hooks/useScanStatus";
 import type { AssetFindings, ReviewIssue } from "../utils/reviewIssues";
 import { originRow, type OriginRowView } from "../utils/assetProvenance";
 import type { UnderlineTab } from "../components/UnderlineTabs";
-import type { AgentSetup, Answer, Outcome, StartErrorCode, ThreadSummary } from "../types/agent";
-import type { AiProvider } from "../utils/aiKeysClient";
+import type { AgentSetup, Answer, Outcome, ThreadSummary } from "../types/agent";
 import type { RunState, Turn } from "../hooks/useAgentRun";
 import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
 import type { SearchHit } from "../components/SearchPalette";
@@ -659,93 +658,6 @@ export const SAMPLE_ASK_STATES: AskState[] = [
     turns: [turn(finished({ kind: "failed", code: "provider_error", detail: { http_status: 503, message: "Sample provider message" } }, null, null))],
   },
   { id: "empty-history", label: "Empty history menu: click the clock", box: "h-[34rem]", open: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: [] },
-];
-
-/**
- * The retired Agent panel's states, read only by `AgentPanel.test.tsx`; nothing on the Design system
- * page draws them. They go with that test when `AgentPanel.tsx` is deleted.
- */
-const AGENT_ASKED: { question: string; provider: AiProvider } | null = { question: AGENT_QUESTION, provider: "anthropic" };
-const failed = (code: string) => finished({ kind: "failed", code }, null, null);
-export const SAMPLE_AGENT_STATES: {
-  label: string;
-  setup: AgentSetup | null;
-  setupFailed?: boolean;
-  settingsUnreadable?: boolean;
-  pickFailed?: boolean;
-  run?: RunState;
-  asked?: { question: string; provider: AiProvider } | null;
-  startError?: StartErrorCode;
-  question?: string;
-}[] = [
-  { label: "Checking setup", setup: null },
-  { label: "Setup failed", setup: AGENT_ONE_KEY, setupFailed: true },
-  { label: "Settings couldn't be read", setup: null, setupFailed: true, settingsUnreadable: true },
-  { label: "No key", setup: { providers: AGENT_NO_KEYS, selected: null, busy: false } },
-  { label: "Ready, one provider", setup: AGENT_ONE_KEY, question: AGENT_QUESTION },
-  { label: "Ready, two providers", setup: AGENT_TWO_KEYS, question: AGENT_QUESTION },
-  { label: "Ready, no model stored yet", setup: { ...AGENT_ONE_KEY, providers: [{ ...AGENT_ONE_KEY.providers[0], model: null }, ...AGENT_ONE_KEY.providers.slice(1)] } },
-  { label: "Setting the provider failed", setup: AGENT_TWO_KEYS, pickFailed: true },
-  { label: "Another run is live", setup: { ...AGENT_ONE_KEY, busy: true } },
-  // Built, not typed: one character over the backend's 2000.
-  { label: "Question too long", setup: AGENT_ONE_KEY, startError: "question_too_long", question: "x".repeat(2001) },
-  { label: "Question empty", setup: AGENT_ONE_KEY, startError: "empty_question" },
-  { label: "Refused as busy", setup: AGENT_ONE_KEY, startError: "busy", question: AGENT_QUESTION },
-  { label: "Refused, key not accepted", setup: AGENT_ONE_KEY, startError: "authentication_failed", question: AGENT_QUESTION },
-  { label: "Refused, no model", setup: AGENT_ONE_KEY, startError: "no_model", question: AGENT_QUESTION },
-  {
-    label: "Running",
-    setup: AGENT_ONE_KEY,
-    question: AGENT_QUESTION,
-    asked: AGENT_ASKED,
-    run: { phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null },
-  },
-  {
-    label: "A change waits for approval",
-    setup: AGENT_ONE_KEY,
-    question: AGENT_QUESTION,
-    asked: AGENT_ASKED,
-    run: { phase: "running", runId: "r", toolCalls: ["propose_server_switch"], filedProposalIds: [SAMPLE_PROPOSALS[0].id], answer: null },
-  },
-  {
-    label: "Answered",
-    setup: AGENT_ONE_KEY,
-    question: AGENT_QUESTION,
-    asked: AGENT_ASKED,
-    run: finished(
-      { kind: "answered" },
-      3,
-      18200,
-      {
-        blocks: [
-          { kind: "text", text: "Two engines read it, through the shared skills folder." },
-          { kind: "asset", asset_id: "agent-sample-skill" },
-          { kind: "engine", engine_id: "claude-code" },
-          { kind: "asset", asset_id: "agent-sample-gone" },
-        ],
-        shortened: false,
-      },
-      ["find_assets", "reach"],
-    ),
-  },
-  {
-    label: "Answered, with a change",
-    setup: AGENT_ONE_KEY,
-    question: AGENT_QUESTION,
-    asked: AGENT_ASKED,
-    run: finished({ kind: "answered" }, 5, 31500, {
-      blocks: [{ kind: "text", text: "I asked to read the engine's servers." }, { kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }],
-      shortened: false,
-    }),
-  },
-  { label: "Token limit reached", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "tokens_reached" }, 9, 201400) },
-  { label: "Turns reached", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "turns_reached" }, 12, 96300) },
-  { label: "Cancelled", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "cancelled" }, 1, null) },
-  { label: "Timed out", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: finished({ kind: "timed_out" }, null, null) },
-  { label: "Failed, key not accepted", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("authentication_failed") },
-  { label: "Failed, unexpected tool", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("unexpected_tool") },
-  { label: "Failed, unreadable answer", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("unreadable_answer") },
-  { label: "Failed, any other code", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("mcp_closed") },
 ];
 
 /** Long enough that the Conversation's list overflows its box, so the scroll-to-bottom pill has something below. */

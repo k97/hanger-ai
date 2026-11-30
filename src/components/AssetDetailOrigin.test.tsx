@@ -32,7 +32,7 @@ import AssetDetail from "./AssetDetail";
  *  real owner does, so every render below goes through this thin stand-in
  *  for Flyout instead of the panel directly. */
 function Harness(props: ComponentProps<typeof AssetDetail>) {
-  const [tab, setTab] = useState<"primary" | "details" | "agent">("primary");
+  const [tab, setTab] = useState<"primary" | "details">("primary");
   return <AssetDetail {...props} tab={props.tab ?? tab} onTabChange={props.onTabChange ?? setTab} />;
 }
 

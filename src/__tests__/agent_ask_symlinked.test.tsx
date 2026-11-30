@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** A row's path is the raw spelling the walk found; its annotation is keyed by the stored,
  *  canonicalised one. Two different strings, as the producer emits them when a symlink sits
- *  between: the backend's `resolve_asset_keys` joins them, and the Ask about row, the Agent tab
+ *  between: the backend's `resolve_asset_keys` joins them, and the Ask about row, the Ask bar's subject
  *  and the Reach card all read through it. Logic only; the frame is for the retake. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
@@ -76,15 +76,15 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])("a %s reached throug
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     fireEvent.change(await screen.findByLabelText("Search assets"), { target: { value: "pdf" } });
     fireEvent.click(await screen.findByText("Ask about pdf-forms"));
-    expect(await screen.findByRole("tab", { name: "Agent" })).toBeTruthy();
+    // The pick selects the asset and focuses the Ask bar's field; there is no Agent tab to land on.
+    const field = await screen.findByRole("textbox", { name: "Ask anything" });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     await waitFor(() => expect(screen.getByTestId("reach-detail")).toBeTruthy());
-    fireEvent.click(screen.getByRole("tab", { name: "Agent" }));
-    // The Ask bar has a field of its own; this test drives the inspector's Agent tab, which stays until it is removed.
-    const tab = within(await screen.findByTestId("agent-panel"));
-    await waitFor(() => expect((tab.getByRole("button", { name: "Ask" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.change(tab.getByRole("textbox"), { target: { value: "what is this" } });
-    fireEvent.click(tab.getByRole("button", { name: "Ask" }));
+    fireEvent.change(field, { target: { value: "what is this" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toEqual({ kind: "asset", asset_id: RAW() });
     // The join adds no second annotation: the legend still counts the one asset once.

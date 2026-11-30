@@ -50,7 +50,6 @@ import SearchPalette, { type PaletteAction, type SearchHit } from "./components/
 import RecentChangesSheet from "./components/RecentChanges";
 import PresetsSheet from "./components/ProfileControl";
 import PluginsSheet from "./components/PluginsPane";
-import AgentPanel from "./components/AgentPanel";
 import SettingsPane, { type ThemePref } from "./components/SettingsPane";
 import { AI_KEYS_SECTION, DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from "./components/settings/sections";
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
@@ -137,7 +136,7 @@ import {
 } from "./utils/reviewIssues";
 
 /** The screens that are a sheet with no source list and no inspector column. */
-const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "agent", "settings"]);
+const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "presets", "plugins", "settings"]);
 
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
@@ -1281,7 +1280,7 @@ export default function App() {
   };
   const proposalBusy = (id: string) => mcpSwitch.busyKeys.has(busyKeyOf("proposals", id));
 
-  // What the Agent panel draws names with and decides through: the inventory
+  // What the Ask bar draws names with and decides through: the inventory
   // and engine list this component already holds and the one proposals poll
   // above. Ids in an answer are the backend's store keys.
   const agentHost = {
@@ -1373,7 +1372,7 @@ export default function App() {
   // The Presets sheet opens on its save field after "Save preset…", and on
   // its list otherwise.
   const [presetsFocusSave, setPresetsFocusSave] = useState(false);
-  const openSheet = (item: "recent" | "presets" | "plugins" | "agent" | "settings") => {
+  const openSheet = (item: "recent" | "presets" | "plugins" | "settings") => {
     handleSelectSidebarItem(item);
     invoke("set_preference", { key: "selected_sidebar_item", value: item }).catch(() => {});
   };
@@ -1808,7 +1807,7 @@ export default function App() {
   /** A palette hit: go where it lives, then open it, exactly as a row
    *  click would. A tool hit opens its server; the detail lists the tools. */
   /** A run about an asset needs the backend's annotation for it (agent/run.rs `scope_for`), so
-   *  the Agent tab and the palette's "Ask about" are offered only where one exists. */
+   *  the bar's asset questions and the palette's "Ask about" are offered only where one exists. */
   const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === annotationKey(assetId)) ?? false;
   // What the Ask bar is about: read when a question is sent, so a row clicked while an answer streams moves nothing.
   const ask = askSubject({
@@ -2208,8 +2207,6 @@ export default function App() {
       ? ["My machine", "Presets"]
       : selectedSidebarItem === "plugins"
       ? ["My machine", "Plugins"]
-      : selectedSidebarItem === "agent"
-      ? ["My machine", "Agent"]
       : selectedSidebarItem === "settings"
       ? ["My machine", "Settings", settingsSectionLabel(settingsSection)]
       : selectedSidebarItem === "design"
@@ -2703,14 +2700,6 @@ export default function App() {
             />
           )}
 
-          {selectedSidebarItem === "agent" && (
-            <div className="flex-1 min-h-0 overflow-y-auto">
-              <div className="px-12 pt-5 pb-4 max-w-[640px]">
-                <AgentPanel subject={{ kind: "machine" }} subjectName="My machine" {...agentHost} />
-              </div>
-            </div>
-          )}
-
           {selectedSidebarItem === "settings" && (
             <SettingsPane
               themePref={themePref}
@@ -2837,14 +2826,13 @@ export default function App() {
           )}
           {/* The last child of <main>, which is relative, overflow-hidden and isolated, and the inspector's column is a
               sibling of it: so the bar spans the content column only and sits under every overlay outside <main>.
-              Settings, the Design system and the Agent screen (until it goes) draw none; an expanded inspector
+              Settings and the Design system draw none; an expanded inspector
               hides <main> and the bar with it, so the keys are left alone there too. The thread survives all of it. */}
           <AskBar
             {...agentHost}
             hidden={
               selectedSidebarItem === "settings" ||
               selectedSidebarItem === "design" ||
-              selectedSidebarItem === "agent" ||
               inspectorExpanded
             }
             navKey={selectedSidebarItem}
@@ -3002,8 +2990,6 @@ export default function App() {
                    forgotten between screens; this is the screen. */
                 screen={selectedSidebarItem}
                 landingNonce={landingNonce}
-                agentHost={agentHost}
-                agentAnnotated={hasAnnotation}
                 /* The MCP server panel's switches go through the one switch
                    state, and read App's one copy of the contexts. */
                 switcher={mcpSwitch}
