@@ -80,9 +80,11 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])("a %s reached throug
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     await waitFor(() => expect(screen.getByTestId("reach-detail")).toBeTruthy());
     fireEvent.click(screen.getByRole("tab", { name: "Agent" }));
-    await waitFor(() => expect((screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "what is this" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    // The Ask bar has a field of its own; this test drives the inspector's Agent tab, which stays until it is removed.
+    const tab = within(await screen.findByTestId("agent-panel"));
+    await waitFor(() => expect((tab.getByRole("button", { name: "Ask" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(tab.getByRole("textbox"), { target: { value: "what is this" } });
+    fireEvent.click(tab.getByRole("button", { name: "Ask" }));
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toEqual({ kind: "asset", asset_id: RAW() });
     // The join adds no second annotation: the legend still counts the one asset once.

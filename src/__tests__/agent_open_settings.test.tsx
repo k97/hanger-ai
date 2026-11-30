@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The Agent screen with no key sends a person to Settings, on the AI keys section, the way the rail
+/** The Ask bar with no key sends a person to Settings, on the AI keys section, the way the rail
  *  does: one string state (`selected_sidebar_item`), persisted, with the section saved beside it.
  *  A unit-level mock of the Tauri API: logic, not UI evidence. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -39,7 +39,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-describe("Agent screen, no key: Open Settings", () => {
+describe("Ask bar, no key: Open Settings", () => {
   beforeEach(() => {
     cleanup();
     for (const k of Object.keys(prefs)) delete prefs[k];
@@ -49,7 +49,7 @@ describe("Agent screen, no key: Open Settings", () => {
       consent_usage: "true",
       sidebar_collapsed: "false",
       sidebar_width: "240",
-      selected_sidebar_item: "agent",
+      selected_sidebar_item: "profile",
       inspector_open: "false",
       // A person who last looked at General: the button must move them, not leave them where they were.
       settings_section: "general",
@@ -60,10 +60,11 @@ describe("Agent screen, no key: Open Settings", () => {
 
   it("opens Settings on the AI keys section, and saves both choices", async () => {
     render(<App />);
+    fireEvent.click(await screen.findByRole("textbox", { name: "Ask anything" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Settings" }));
     await waitFor(() => expect(screen.getByLabelText("Settings").getAttribute("aria-current")).toBe("true"));
     expect(screen.getByText("AI keys", { selector: "b" }).parentElement?.textContent).toBe("My machine›Settings›AI keys");
-    expect(screen.queryByTestId("agent-panel")).toBeNull();
+    expect(screen.queryByTestId("ask-bar")).toBeNull();
     expect(prefs.selected_sidebar_item).toBe("settings");
     expect(prefs.settings_section).toBe("ai-keys");
   });

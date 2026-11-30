@@ -54,6 +54,8 @@ import AgentPanel from "./components/AgentPanel";
 import SettingsPane, { type ThemePref } from "./components/SettingsPane";
 import { AI_KEYS_SECTION, DEFAULT_SETTINGS_SECTION, settingsSectionLabel } from "./components/settings/sections";
 import { askAboutAction, askAboutMachineAction } from "./utils/agentPalette";
+import { askSubject } from "./utils/askSubject";
+import AskBar from "./components/AskBar";
 import Tooltip from "./components/Tooltip";
 import Sidebar from "./components/Sidebar";
 import ProfilePane, { ConfigProblemRow } from "./components/ProfilePane";
@@ -1301,8 +1303,8 @@ export default function App() {
       openSheet("settings");
     },
   };
-  // "Ask about {name}" in ⌘K: the pick's own route to the asset, then the Agent tab.
-  const [pendingAgentAsk, setPendingAgentAsk] = useState(false);
+  // ⌘K's "Ask about …" opens the Ask bar on its field: a tick the bar answers by opening and focusing.
+  const [askFocus, setAskFocus] = useState(0);
 
   // The engine Global is seen by (docs/plans/2026-11-25-ia-global-by-engine.md).
   // The overview card lists the engines `get_engine_contexts` lists: every engine that
@@ -1378,7 +1380,7 @@ export default function App() {
     ];
     const ask = askAboutMachineAction(query, () => {
       setSearchOpen(false);
-      openSheet("agent");
+      setAskFocus((n) => n + 1);
     });
     const goTo = sheets
       .filter((sheet) => goToFinds(query, sheet.label))
@@ -1798,6 +1800,16 @@ export default function App() {
   /** A run about an asset needs the backend's annotation for it (agent/run.rs `scope_for`), so
    *  the Agent tab and the palette's "Ask about" are offered only where one exists. */
   const hasAnnotation = (assetId: string) => annotations?.some((a) => a.asset_path === annotationKey(assetId)) ?? false;
+  // What the Ask bar is about: read when a question is sent, so a row clicked while an answer streams moves nothing.
+  const ask = askSubject({
+    selectedAsset,
+    annotated: hasAnnotation,
+    selectedEngine,
+    selectedEngineName,
+    onGlobal: isGlobalItem(selectedSidebarItem),
+    inventory,
+    sidebarItem: selectedSidebarItem,
+  });
 
   const openSearchHit = (hit: SearchHit) => {
     setSearchOpen(false);
@@ -2817,6 +2829,24 @@ export default function App() {
               }}
             />
           )}
+          {/* The last child of <main>, which is relative, overflow-hidden and isolated, and the inspector's column is a
+              sibling of it: so the bar spans the content column only and sits under every overlay outside <main>.
+              Settings, the Design system and the Agent screen (until it goes) draw none; an expanded inspector
+              hides <main> and the bar with it, so the keys are left alone there too. The thread survives all of it. */}
+          <AskBar
+            {...agentHost}
+            hidden={
+              selectedSidebarItem === "settings" ||
+              selectedSidebarItem === "design" ||
+              selectedSidebarItem === "agent" ||
+              inspectorExpanded
+            }
+            navKey={selectedSidebarItem}
+            focusRequest={askFocus}
+            context={ask.context}
+            subject={ask.subject}
+            subjectName={ask.subjectName}
+          />
         </main>
 
       {/* ══ Inspector column: one surface with its own cap regardless of
@@ -2968,8 +2998,6 @@ export default function App() {
                 landingNonce={landingNonce}
                 agentHost={agentHost}
                 agentAnnotated={hasAnnotation}
-                agentAsk={pendingAgentAsk}
-                onAgentAskHandled={() => setPendingAgentAsk(false)}
                 /* The MCP server panel's switches go through the one switch
                    state, and read App's one copy of the contexts. */
                 switcher={mcpSwitch}
@@ -3038,7 +3066,7 @@ export default function App() {
           annotatedKey(hasAnnotation, hit.id)
             ? askAboutAction(hit, (h) => {
                 openSearchHit(h);
-                setPendingAgentAsk(true);
+                setAskFocus((n) => n + 1);
               })
             : null
         }

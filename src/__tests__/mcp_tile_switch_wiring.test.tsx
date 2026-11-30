@@ -190,7 +190,7 @@ describe("Global › MCP servers: App wires the engine tiles to the switch", () 
     await waitFor(() =>
       expect(calls("set_mcp_server_enabled")).toEqual([{ engineId: "codex", key: KEY, enabled: false }])
     );
-    const status = await screen.findByRole("status");
+    const status = (await screen.findAllByRole("status")).find((el) => !el.closest("main"))!; // the Ask bar has one inside <main>
     await waitFor(() => expect(within(status).getByText("alpha is off for Engine C.")).toBeTruthy());
     expect(within(status).getByRole("button", { name: "Undo" })).toBeTruthy();
 

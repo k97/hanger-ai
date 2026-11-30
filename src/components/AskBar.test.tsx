@@ -179,6 +179,17 @@ describe("AskBar, opening and closing", () => {
     expect(esc.defaultPrevented).toBe(true);
   });
 
+  it("takes Esc before a listener that was added earlier on the window, so App's inspector Esc sees it handled", async () => {
+    const seen: boolean[] = [];
+    const earlier = (e: KeyboardEvent) => e.key === "Escape" && seen.push(e.defaultPrevented);
+    window.addEventListener("keydown", earlier);
+    await mount();
+    key({ key: "j", metaKey: true });
+    key({ key: "Escape" });
+    window.removeEventListener("keydown", earlier);
+    expect(seen).toEqual([true]);
+  });
+
   it("leaves Esc to a menu that is open: the menu closes and the card stays", async () => {
     await mount();
     key({ key: "j", metaKey: true });

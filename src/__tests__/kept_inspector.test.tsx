@@ -272,7 +272,7 @@ describe("A switched-off server opens in the inspector", () => {
     await waitFor(() =>
       expect(calls("set_mcp_server_enabled")).toEqual([{ engineId: "claude-code", key: STASH, enabled: true }])
     );
-    const status = await screen.findByRole("status");
+    const status = (await screen.findAllByRole("status")).find((el) => !el.closest("main"))!; // the Ask bar has one inside <main>
     await waitFor(() => expect(within(status).getByText("beta is on for Engine K.")).toBeTruthy());
     expect(within(status).getByRole("button", { name: "Undo" })).toBeTruthy();
   });
