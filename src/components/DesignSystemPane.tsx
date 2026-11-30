@@ -400,6 +400,7 @@ function GroupTicksSpecimen() {
         <MessageScroller.Viewport
           role="region"
           aria-label="Design system"
+          data-list-viewport
           className="flex-1 min-h-0 overflow-y-auto ml-12 border border-line rounded-plane pb-1.5"
         >
           <MessageScroller.Content role="list" aria-live="off">

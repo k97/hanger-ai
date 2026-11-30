@@ -1631,6 +1631,7 @@ export default function ProfilePane({
           <MessageScroller.Viewport
             role="region"
             aria-label="Global"
+            data-list-viewport
             data-testid="asset-list-scroll"
             className="@container flex-1 min-h-0 overflow-y-auto mx-[18px] pb-1.5"
           >
