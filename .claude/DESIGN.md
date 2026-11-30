@@ -351,6 +351,8 @@ first-class utilities instead — `duration-hover`, `duration-nav`,
 Four entrance animations exist, each with a stated physical rationale:
 `animate-drop` for a sheet falling from the title bar and `animate-rise` for a
 toast from the foot (`index.css:234-239`, keyframes `:272-281`, `:300-309`);
+`animate-materialize` for the Ask card, a glass surface that arrives by
+growing its blur and its scale together from 0.96 (`index.css`, `AskBarView`);
 `animate-tip` for tooltips, which scales from `0.97` rather than `0` because
 "nothing in the world appears from nothing" (`:285-297`); and `animate-fade-in`
 (`:259-269`), the one with no geometry, for a scrim — which has no edge to
@@ -2795,7 +2797,7 @@ the content column only and sits under every overlay drawn outside `<main>`. Its
 `pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center` (40px off the foot,
 clear of the pane's 30px foot line, "Showing N of M" and the scan stamp, in every state);
 the surface inside it is `pointer-events-auto`, `w-[min(100%-1rem,43rem)]`, `border-line
-ask-glass shadow-overlay`, `rounded-pill` closed and `rounded-plane` open. It is mounted for
+ask-glass shadow-overlay`, `rounded-pill` closed and `rounded-plane ask-glass-thick animate-materialize` open. It is mounted for
 the life of the app, so the thread and a live run survive every navigation: `hidden` (Settings,
 the Design system page, an expanded inspector, whose `<main>` is `display: none`) only stops it
 drawing and answering keys. Placement, the 16px gap, `z-20` against the overview card and the
@@ -2805,16 +2807,36 @@ proposal and switch overlays, and focus returning after the palette closes are s
 *Glass and radii* (0.9.2, Karthik's page feedback "glassy, consistent border radius"; Apple's Materials
 and Adopting Liquid Glass pages: glass is for the floating controls layer, not for content; the
 regular variant where there is a lot of text; shapes concentric to their containers; reduced
-transparency is honoured). `ask-glass` (`index.css`, one `@utility`) is the bar's one material: the
-`--page` token at 88% (`color-mix`) over `blur(var(--frost-blur)) saturate(1.6)`, the overview
-card's frost, plus a `--glass-edge` gradient layer (`tokens.css`, both themes) that lights the top
-few pixels under the `border-line` border. No new shadow: the surface keeps `shadow-overlay`. It
-sits on the surface (closed pill, open card), and in full screen, where the surface paints
+transparency is honoured; the 0.9.2 second pass, Karthik: "this whole control needs to look like a glass",
+applied from the apple-design skill's Materials and depth and Reduced motion and accessibility sections).
+`ask-glass` (`index.css`, one `@utility`) is the bar's one material: `--glass-fill` (`tokens.css`, both
+themes: white at 76%, `rgba(12,12,12)` at 78%) over `blur(var(--glass-blur-thin))` (20px)
+and `saturate(var(--glass-saturate))` (1.8), the skill's starting point rather than the overview card's
+frost, plus a `--glass-edge` layer that draws the bright 1px top line, "light catching the material",
+inside the surface's `border-line`, which is the fainter full outline. The hierarchy is by size:
+`ask-glass-thick` (a second `@utility` that only sets custom properties, so the two never fight
+over a declaration) takes the 32px blur and a deeper bottom shade (`--glass-depth-thick`, a
+background layer, no new shadow) and goes on the open card, and on full screen's composer group and
+slim header; the idle pill keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
+`ask-glass` sits on the surface (closed pill, open card), and in full screen, where the surface paints
 nothing, on the composer group and the slim header. The card's group inside the glass stays
-`bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. 88% is
-the lowest alpha that keeps `--ink-1` and `--ink-2` at 4.5:1 or better over a white, mid-grey or
-black backdrop in both themes (`AskBarView.glass.test.tsx` computes it from the tokens); under
-`prefers-reduced-transparency: reduce` the utility is the plain page with no blur. Radii nest:
+`bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. The fill
+is the lowest alpha that keeps `--ink-2` at 4.5:1 or better over a white, mid-grey or black backdrop
+in both themes (`AskBarView.material.test.tsx` computes it from the tokens). That floor, not taste,
+is why it is 76 to 78% and not the 55 to 65% the skill starts from: at 60% light's `--ink-2` measures
+2.97:1 over black and dark's 2.38:1 over white. The backdrops that set it are the opposite
+extremes, which a blurred list never reaches, so lowering the fill is a ruling about them, made in one
+token. Vibrancy is one rule: inside the glass `--color-ink-3` is re-pointed at `--ink-2`, so the
+placeholder, the `⌘J` hint and the captions take the next step up instead of a flat grey (`--ink-3`
+itself is 3.4:1 light and 3.0:1 dark over the worst backdrop at this fill). Worst-case ratios over
+white, mid-grey and black, light then dark: `--ink-1` 11.76 and 10.13 at worst; `--ink-2` and the
+placeholder 4.74 and 4.67 at worst. Under `prefers-reduced-transparency: reduce` the utility is the
+plain page with no blur; under `prefers-contrast: more` it is the plain page, no blur, with a 1px
+`--ink-2` outline; the open card's arrival (`animate-materialize`: blur from 0 and scale from 0.96
+together on the press beat and the shared spring, `transform`, `opacity` and `backdrop-filter` only,
+from the foot of the bar) replaces the card content's `animate-rise`, which moves content and cannot
+grow a blur, and is killed with every animation by the global reduced-motion rule at the foot of
+`index.css`. Radii nest:
 the outer surface is `rounded-plane` (16px) open and `rounded-pill` closed; the open card's
 composer group is that minus the 1px border and the form's `px-1.25 pb-1.25` (5px), so 16 − 1 − 5
 = 10, `rounded-soft`, and the field inside it follows (`rounded-soft`; `rounded-pill` in the pill).
@@ -2832,9 +2854,9 @@ above the field row. Before a thread exists the card holds the chips row: the hi
 (only when there are earlier chats), up to five suggested questions in one row (what does not
 fit is clipped), and **All suggestions**, a menu of every question for the context
 (`askSuggestions` and `askAllSuggestions`, chosen by screen and selection, fixed strings, an
-asset's name only ever interpolated as text). A chip is bare text, no border and no fill: a
+asset's name only ever interpolated as text). The history icon and **All suggestions** are the two bordered controls of the row: a 1px `border-line` hairline and the pill radius, 28px high (`size-7`, `h-7`), so they read as controls and the questions between them do not. A question chip is bare text, no border and no fill: a
 `ChatBubbleOvalLeftIcon` at 14 and the question in `text-ink-2`, going to `text-ink-1` on hover;
-**All suggestions** is drawn the same way, with its chevron. The list is `h-7` and wraps, so a chip
+**All suggestions** keeps the chip's icon-and-label look, with its chevron, inside that border. The list is `h-7` and wraps, so a chip
 that does not fit drops to a second line and is clipped. With no key the card shows no chips. Once a
 thread exists it shows a `h-10` header (the history menu with its chevron, "About {name}",
 **New chat** with `⌘N`, **Expand** or **Collapse**), whose bottom border appears once the list has
