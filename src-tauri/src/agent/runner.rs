@@ -18,7 +18,8 @@
 //! A provider call that gets 429, 500 or 503 is made once more, after `Caps::retry_wait` plus
 //! jitter, or after the reply's `Retry-After` (whole seconds, at most `Caps::retry_after_max`).
 //! Each call retries at most once, no other status is retried, and a cancel or the wall clock
-//! ends the wait. A retry is not a turn: `Progress::turns` counts the replies asked for.
+//! ends the wait. A call whose reply has not started within `Caps::first_byte` gets the same one
+//! retry, then ends `failed: unreachable`. A retry is not a turn: `Progress::turns` counts the replies asked for.
 //! Nothing here prints or logs.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -62,6 +63,9 @@ pub struct Caps {
     pub request: Duration,
     /// The whole run, tool calls included.
     pub wall: Duration,
+    /// How long a provider may take to start replying (its response headers). A non-streaming reply
+    /// starts when it is whole, so this is also the longest a reply may take to generate.
+    pub first_byte: Duration,
     /// The wait before the one retry of a 429, 500 or 503, before jitter (up to a quarter of it).
     pub retry_wait: Duration,
     /// The longest a `Retry-After` is honoured.
@@ -70,7 +74,7 @@ pub struct Caps {
 
 impl Default for Caps {
     fn default() -> Self {
-        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10) }
+        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, first_byte: Duration::from_secs(30), retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10) }
     }
 }
 
@@ -160,9 +164,17 @@ async fn turns(
                 Ok(r) => r,
                 Err(f) => return (failed(f.code()), None),
             };
-            let res = match client.request(request.method, &request.url).headers(request.headers).body(request.body).send().await {
-                Ok(res) => res,
-                Err(e) => return (transport(&e), None),
+            let sending = client.request(request.method, &request.url).headers(request.headers).body(request.body).send();
+            let res = match tokio::time::timeout(caps.first_byte, sending).await {
+                Ok(Ok(res)) => res,
+                Ok(Err(e)) => return (transport(&e), None),
+                // No reply started in time: ask once more, then give up as unreachable.
+                Err(_) if retried => return (failed("unreachable"), None),
+                Err(_) => {
+                    retried = true;
+                    tokio::time::sleep(wait_before_retry(caps, None)).await;
+                    continue;
+                }
             };
             let status = res.status().as_u16();
             let retry_after = res.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_string);

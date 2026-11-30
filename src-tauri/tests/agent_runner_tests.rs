@@ -572,6 +572,18 @@ async fn a_cancel_during_the_wait_ends_the_run(p: Provider) {
     assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
 }
 
+/// A provider that takes the request and never replies is cut at `first_byte`, asked once more, and then
+/// is `unreachable`. The request cap is set long so only the first-byte wait can end it.
+async fn a_silent_provider_is_retried_once_then_unreachable(p: Provider) {
+    let fast = Caps { first_byte: Duration::from_millis(300), request: Duration::from_secs(5), ..caps() };
+    let (mock, ran) = run_script(p, vec![Step::Hold], &fast).await;
+    assert_eq!(ran.result.outcome, failed("unreachable"));
+    assert_eq!(mock.count(), 2, "one request and one retry");
+    assert!(ran.elapsed < Duration::from_secs(4), "the run waited {:?}", ran.elapsed);
+    let (mock, ran) = run_script(p, vec![Step::Hold, submit(p, 50)], &fast).await;
+    assert_eq!((ran.result.outcome, mock.count()), (Outcome::Answered, 2));
+}
+
 async fn a_retry_after_is_honoured_up_to_its_cap(p: Provider) {
     let body = json!({"error": {"message": "busy"}});
     let waits = Caps { retry_wait: Duration::ZERO, ..caps() };
@@ -758,6 +770,7 @@ every_provider!(
     other_failures_are_not_retried,
     a_cancel_during_the_wait_ends_the_run,
     a_retry_after_is_honoured_up_to_its_cap,
+    a_silent_provider_is_retried_once_then_unreachable,
     a_rejection_keeps_the_providers_words_without_the_key,
     a_request_that_outlives_its_timeout,
     a_run_that_outlives_the_wall_clock,
