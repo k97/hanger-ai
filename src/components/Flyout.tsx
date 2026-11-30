@@ -1163,7 +1163,7 @@ export default function Flyout({
         <div className="flex-1 overflow-y-auto p-[18px] flex flex-col gap-4 font-sans" ref={parentRef}>
           {/* Display project-wide warnings/drift logs */}
           {selectedProjectScan && selectedProjectScan.parse_warnings.length > 0 && (
-            <div className="p-3.5 rounded-inner border border-line bg-plane flex flex-col gap-2">
+            <div className="p-3.5 rounded-inner border border-line bg-card flex flex-col gap-2">
               <span className="text-small font-medium text-state-warning flex items-center gap-1.5">
                 <ExclamationTriangleIcon size={12} />
                 Warnings Captured during Scan ({selectedProjectScan.parse_warnings.length})

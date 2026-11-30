@@ -6,7 +6,9 @@ import { rowLabelClass, rowMonoClass, rowValueClass } from "./typeRoles";
  * card whose rows are icon · label · right-aligned value. The divider lives
  * on "row after row" — a one-row card carries none and the last row never
  * draws one beneath itself. The card is flat on the page: the --line border
- * and the inner radius draw its edge, nothing else.
+ * and the inner radius draw its edge, nothing else. Its fill is `bg-card`: the
+ * page everywhere, and the translucent --card-shell inside the inspector
+ * (`.inspector-on-shell`, index.css), so the shell shows through there.
  *
  * First callers: the link map's placecards. The inspector's sections take
  * the same card in the next phase, which is what earns it a component.
@@ -25,7 +27,7 @@ export interface ListCardProps {
 }
 
 const cardClass =
-  "border border-line rounded-inner bg-page overflow-hidden [&>*+*]:border-t [&>*+*]:border-line";
+  "border border-line rounded-inner bg-card overflow-hidden [&>*+*]:border-t [&>*+*]:border-line";
 
 export default function ListCard({ children, className, role, ...rest }: ListCardProps) {
   return (

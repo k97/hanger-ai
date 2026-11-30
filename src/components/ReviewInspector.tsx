@@ -138,7 +138,7 @@ export default function ReviewInspector({
         </div>
 
         {issue.path && (
-        <div className="flex items-center gap-2 bg-plane rounded-inner pl-2.5 pr-1.5 py-2 font-mono text-small text-ink-1">
+        <div className="flex items-center gap-2 border border-line bg-card rounded-inner pl-2.5 pr-1.5 py-2 font-mono text-small text-ink-1">
           <span className="flex-1 min-w-0 truncate">{issue.path}</span>
           <Tooltip label="Copy path" placement="bottom">
             <button
@@ -163,9 +163,9 @@ export default function ReviewInspector({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto scroll-gutter-stable scroll-thin">
-        <div className="mx-[12px] mt-3.5 grid gap-px bg-line rounded-plane overflow-hidden">
+        <div className="mx-[12px] mt-3.5 border border-line bg-card rounded-plane overflow-hidden [&>*+*]:border-t [&>*+*]:border-line">
           {pairs.map((pair, idx) => (
-            <section key={`${pair.key}-${idx}`} className="bg-plane px-3.5 py-2.5">
+            <section key={`${pair.key}-${idx}`} className="px-3.5 py-2.5">
               <div className={`${sectionHeadClass} mb-1`}>
                 {pair.key}
               </div>
@@ -175,7 +175,7 @@ export default function ReviewInspector({
         </div>
 
         {issue.siblings && (
-          <div className="mx-[12px] mt-3.5 px-3.5 py-2.5 bg-plane rounded-plane">
+          <div className="mx-[12px] mt-3.5 px-3.5 py-2.5 border border-line bg-card rounded-plane">
             <div className={`${sectionHeadClass} mb-1.5`}>
               The same source also feeds
             </div>
@@ -191,7 +191,7 @@ export default function ReviewInspector({
           </div>
         )}
 
-        <dl className="mx-[12px] my-3.5 px-3.5 py-3 bg-plane rounded-plane grid grid-cols-[92px_1fr] gap-y-2 gap-x-3 text-base-app">
+        <dl className="mx-[12px] my-3.5 px-3.5 py-3 border border-line bg-card rounded-plane grid grid-cols-[92px_1fr] gap-y-2 gap-x-3 text-base-app">
           <dt className={rowLabelClass}>Where</dt>
           <dd className={rowValueClass}>{issue.whereLabel}</dd>
           <dt className={rowLabelClass}>Reaches</dt>

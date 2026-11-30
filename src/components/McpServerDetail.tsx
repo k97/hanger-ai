@@ -1270,7 +1270,7 @@ export default function McpServerDetail({
                       <div
                         key={r.label}
                         data-testid="origin-sub-row"
-                        className="flex items-center gap-2.5 pl-9 pr-3 py-[9px] min-h-9 bg-plane"
+                        className="flex items-center gap-2.5 pl-9 pr-3 py-[9px] min-h-9 bg-card"
                       >
                         <span className={`min-w-0 flex-1 ${rowLabelClass}`}>{r.label}</span>
                         <span className={`ml-auto shrink-0 ${r.mono ? rowMonoClass : rowValueClass}`}>

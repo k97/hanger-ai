@@ -2878,7 +2878,7 @@ export default function App() {
           /* No border of its own: the divider beside <main> is the sheet's
              seam (`sheetClass`), and expanded the column's left edge is the
              source list's or the rail's, where nothing divides. */
-          className={`shrink-0 h-full min-h-0 bg-sidebar isolate relative ${gutterClass(true)} ${askFull ? "hidden" : "flex flex-col"} ${inspectorExpanded ? "flex-1" : ""}`}
+          className={`shrink-0 h-full min-h-0 bg-sidebar isolate relative ${INSPECTOR_ON_SHELL ? "inspector-on-shell" : ""} ${gutterClass(true)} ${askFull ? "hidden" : "flex flex-col"} ${inspectorExpanded ? "flex-1" : ""}`}
         >
           <div
             data-testid="inspector-sheet"

@@ -538,7 +538,7 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
             )}
 
             {docError && (
-              <p className={`mx-[12px] my-3 px-3.5 py-2.5 bg-plane rounded-inner ${captionClass}`}>
+              <p className={`mx-[12px] my-3 px-3.5 py-2.5 border border-line bg-card rounded-inner ${captionClass}`}>
                 {docError}
               </p>
             )}
@@ -597,7 +597,7 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
                           <div
                             key={r.label}
                             data-testid="origin-sub-row"
-                            className="flex items-center gap-2.5 pl-9 pr-3 py-[9px] min-h-9 bg-plane"
+                            className="flex items-center gap-2.5 pl-9 pr-3 py-[9px] min-h-9 bg-card"
                           >
                             <span className={`min-w-0 flex-1 ${rowLabelClass}`}>{r.label}</span>
                             <span className={`ml-auto shrink-0 ${r.mono ? rowMonoClass : rowValueClass}`}>

@@ -164,7 +164,7 @@
 .dark {
   --background: var(--page);
   --foreground: var(--ink-1);
-  --card: var(--page);
+  /* --card lives in tokens.css, where the inspector's scope redefines it. */
   --card-foreground: var(--ink-1);
   --popover: var(--page);
   --popover-foreground: var(--ink-1);
@@ -181,6 +181,16 @@
   --input: var(--line-2);
   --ring: var(--ink-1);
   --radius: var(--radius-inner);
+}
+
+/* The inspector's cards on the shell's ground (Karthik, 2026-11-30: "lets make
+   these bg rows and row groups slightly transparent, similar to the sidebar").
+   `bg-card` is `--card` (= --page everywhere), so pointing --card at the
+   translucent --card-shell for the inspector's subtree lightens every card in it
+   from this one rule. The <aside> takes the class only while INSPECTOR_ON_SHELL
+   is on, so turning that off restores opaque cards too. */
+.inspector-on-shell {
+  --card: var(--card-shell);
 }
 
 /* Registered `inline`, so each utility reads the variable where it is used.

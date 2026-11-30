@@ -10,6 +10,13 @@
   --sidebar-sel: #e6e6e6;    /* selection on the sidebar — quiet neutral, no brand hue */
   --sidebar-sel-ink: #1f1f1f;
   --sidebar-ink: #3e4144;    /* sidebar rows and icons — one shade up from --ink-2 */
+  --card: var(--page);       /* a card's fill: the sheet's page, which is what shadcn's `bg-card` has always
+                                meant here. Inside the inspector it is pointed at --card-shell below. */
+  --card-shell: rgba(255, 255, 255, 0.7);  /* a card's fill where the ground is the shell, not the sheet: the
+                                            inspector's (index.css, .inspector-on-shell). --page at .7, so the
+                                            shell shows through and the card reads lighter than an opaque slab.
+                                            Light needs the higher alpha: at .5 --ink-3 fell to 3.95:1 over a
+                                            black backdrop, and .7 holds 4.5:1 over any (inspector_card_fill.test). */
   --plane: #f7f7f7;          /* the plane is a value step, not a colour */
   --plane-2: #efefef;
   --tint: #e8e8e8;           /* tonal container for selection, neutral */
@@ -192,6 +199,10 @@
                                 against a shell value that then moved. */
   --sidebar-sel-ink: #ececec;
   --sidebar-ink: #cfd1d3;
+  --card-shell: rgba(20, 20, 20, 0.6);  /* --page at .6 over the shell. Here translucency costs contrast, because
+                                           the card lifts toward the shell's lighter value: --ink-3 is 5.5:1 on the
+                                           opaque page and 4.6:1 at this alpha over the worst backdrop. Do not
+                                           lower it without rerunning inspector_card_fill.test. */
   --plane: #1c1c1c;
   --plane-2: #232323;
   --tint: #2c2c2c;
