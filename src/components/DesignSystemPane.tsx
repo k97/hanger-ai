@@ -1865,7 +1865,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="PromptInput" file="ui/prompt-input.tsx" note="the question box on the Agent screen, trimmed from Vercel AI Elements (Apache-2.0): a form around a bordered group, a borderless field and a footer holding the submit button. Enter is a newline; the button takes its look from the host (the fill mini here). Sample text; the button does nothing">
+          <Specimen name="PromptInput" file="ui/prompt-input.tsx" note="a question box, trimmed from Vercel AI Elements (Apache-2.0): a form around a bordered group, a borderless field and a footer holding the submit button. Enter is a newline; the button takes its look from the host (the fill mini here). Sample text; the button does nothing. No screen draws it now: the Ask bar has its own field">
             <div className="max-w-[384px]">
               <PromptInput onSubmit={() => {}}>
                 <PromptInputBody>

@@ -1,5 +1,5 @@
 /**
- * Every string the Agent panel shows. The signed copy is "0.9.2 Agent providers
+ * Every string the Ask bar and the Agent's answers show. The signed copy is "0.9.2 Agent providers
  * and AI keys: strings" > "The Agent screen" (with its "Kept as signed" and
  * "Retired" lists) and "Addendum: who asks" in docs/plans/2026-11-28-naming-round.md
  * (main checkout, added 2026-11-30); the older lines are that file's "P8 (track B)"
@@ -20,12 +20,7 @@ export const RUN_TIMEOUT_MINUTES = 10; // agent/run.rs RUN_TIMEOUT
 export const providerName = (id: AiProvider) => PROVIDER_NAMES[id];
 
 export const AGENT_LABEL = "Agent";
-export const AGENT_ABOUT_LABEL = "About";
 export const AGENT_PICKER_LABEL = "Run with";
-export const AGENT_ASK = "Ask";
-export const AGENT_CANCEL = "Cancel";
-export const AGENT_QUESTION_PLACEHOLDER = "Ask about your engines, skills, rules or MCP servers";
-export const AGENT_QUESTION_LABEL = "Question";
 
 /** Signed (The Agent screen): no provider has a key. The button leads to Settings' AI keys section. */
 export const NO_KEY_LINE = "Add an AI key in Settings to use the Agent.";
@@ -33,10 +28,6 @@ export const OPEN_SETTINGS_LABEL = "Open Settings";
 /** Signed. `model` is the stored pick; with none stored the line names the provider alone (the "Using {Provider}."
  *  line the controller added to the naming-round addendum for Task 12; the run picks a default). */
 export const readyLine = (model: string | null, provider: string) => (model === null ? `Using ${provider}.` : `Using ${model} from ${provider}.`);
-export const EMPTY_CONVERSATION_TITLE = "Ask a question";
-export const EMPTY_CONVERSATION_LINE = "The Agent answers from what Hanger has scanned on this Mac.";
-/** Signed: the labels on the two sides of the conversation are `You` and `Agent` (`AGENT_LABEL`). */
-export const YOU_LABEL = "You";
 
 export const AGENT_BUSY_LINE = "The agent is already answering a question.";
 export const EMPTY_QUESTION_LINE = "Type a question first.";

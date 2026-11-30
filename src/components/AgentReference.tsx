@@ -8,8 +8,7 @@ import { askLine } from "../utils/proposalCopy";
 
 /**
  * What an answer's asset, engine and proposal blocks draw as, and what a host hands the Agent surfaces to name
- * them. Moved out of AgentPanel.tsx so the Ask bar does not depend on the panel (which goes in Task 6). A
- * model's text never comes through here: these blocks carry ids, and the names are the backend's.
+ * them. A model's text never comes through here: these blocks carry ids, and the names are the backend's.
  */
 
 export interface AssetRef {

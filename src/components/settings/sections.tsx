@@ -13,7 +13,7 @@ export interface SettingsSectionEntry {
   component: ComponentType<SettingsSectionProps>;
 }
 
-/** The section the Agent screen sends a person without a key to. */
+/** The section the Ask bar sends a person without a key to. */
 export const AI_KEYS_SECTION = "ai-keys";
 
 // Adding a section is one entry here; the nav, the panels and the crumb all read this list.

@@ -3,8 +3,7 @@ import type { AiProvider } from "./aiKeysClient";
 import * as copy from "./agentCopy";
 
 /**
- * The lines the Agent surfaces derive from the setup, a refused start and a finished run. Moved out of
- * AgentPanel.tsx so the Ask bar and the panel say the same thing from one place.
+ * The lines the Ask bar derives from the setup, a refused start and a finished run.
  */
 
 /** The line, whether Ask may run, and whether no provider has a key, from one walk, so they cannot disagree.
