@@ -102,8 +102,9 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   // The setup (a login shell) is asked again when the bar comes back from Settings, whatever the last answer was:
   // a key may have been saved there. A change of screen asks only when the last answer was no key, a failure or
   // still pending; a selected provider does not change by moving about. Nothing asks while hidden.
-  const { listThreads, live, startError, refreshSetup, setup, setupFailed } = run;
-  const unsettled = setup === null || setupFailed || setup.selected === null;
+  const { listThreads, live, startError, refreshSetup, setup } = run;
+  // A failed or pending setup is `null` (useAgentRun sets both together).
+  const unsettled = setup === null || setup.selected === null;
   const seen = useRef({ navKey, hidden });
   useEffect(() => {
     const prev = seen.current;
