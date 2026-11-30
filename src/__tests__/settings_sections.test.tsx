@@ -72,15 +72,13 @@ describe("Settings sections: the route", () => {
     expect(screen.queryByText("Hanger Settings & Maintenance")).toBeNull();
   });
 
-  it("choosing Privacy shows its rows, moves the crumb and writes settings_section", async () => {
+  it("General carries a Privacy group of two switches, and there is no Privacy section", async () => {
     render(<App />);
     fireEvent.click(await screen.findByLabelText("Settings"));
-    fireEvent.click(await screen.findByRole("tab", { name: "Privacy" }));
-    expect(await screen.findByRole("checkbox", { name: "Crash reports" })).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: "Usage analytics" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Theme colour" })).toBeNull();
-    await waitFor(() => expect(crumb()).toBe("My machine›Settings›Privacy"));
-    expect(mockPreferences.settings_section).toBe("privacy");
+    const privacy = await screen.findByRole("group", { name: "Privacy" });
+    expect(within(privacy).getByRole("switch", { name: "Crash reports" })).toBeTruthy();
+    expect(within(privacy).getByRole("switch", { name: "Usage analytics" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Privacy" })).toBeNull();
   });
 
   it("an arrow key selects the next section and writes it", async () => {
@@ -102,6 +100,15 @@ describe("Settings sections: the route", () => {
     await waitFor(() => expect(tab("Data").getAttribute("aria-selected")).toBe("true"));
     expect(crumb()).toBe("My machine›Settings›Data");
     expect(await screen.findByRole("button", { name: "Export…" })).toBeTruthy();
+  });
+
+  it("a saved privacy section lands on General, with the Privacy group in view", async () => {
+    mockPreferences.selected_sidebar_item = "settings";
+    mockPreferences.settings_section = "privacy";
+    render(<App />);
+    await waitFor(() => expect(tab("General").getAttribute("aria-selected")).toBe("true"));
+    expect(crumb()).toBe("My machine›Settings›General");
+    expect(await screen.findByRole("switch", { name: "Usage analytics" })).toBeTruthy();
   });
 
   it("an unknown saved section lands on General", async () => {
@@ -194,8 +201,8 @@ describe("Settings sections: behaviour carried over", () => {
     render(<Pane />);
     fireEvent.click(screen.getByRole("button", { name: "Import…" }));
     await screen.findByTestId("import-confirm");
-    fireEvent.click(tab("Privacy"));
-    await waitFor(() => expect(tab("Privacy").getAttribute("aria-selected")).toBe("true"));
+    fireEvent.click(tab("General"));
+    await waitFor(() => expect(tab("General").getAttribute("aria-selected")).toBe("true"));
     await waitFor(() => expect(screen.queryByTestId("import-confirm")).toBeNull());
     fireEvent.click(tab("Data"));
     await screen.findByRole("button", { name: "Import…" });
@@ -203,40 +210,41 @@ describe("Settings sections: behaviour carried over", () => {
     expect(callsOf("import_preferences")).toEqual([]);
   });
 
-  it("the consent checkboxes pass their new value on", () => {
+  it("the consent switches show the preference and pass their new value on", () => {
     const onConsentCrash = vi.fn();
     const onConsentUsage = vi.fn();
-    render(<Pane section="privacy" onConsentCrash={onConsentCrash} onConsentUsage={onConsentUsage} />);
-    const crash = screen.getByRole("checkbox", { name: "Crash reports" }) as HTMLInputElement;
-    const usage = screen.getByRole("checkbox", { name: "Usage analytics" }) as HTMLInputElement;
-    expect(crash.checked).toBe(true);
-    expect(usage.checked).toBe(false);
+    render(<Pane section="general" onConsentCrash={onConsentCrash} onConsentUsage={onConsentUsage} />);
+    const crash = screen.getByRole("switch", { name: "Crash reports" });
+    const usage = screen.getByRole("switch", { name: "Usage analytics" });
+    expect(crash.getAttribute("aria-checked")).toBe("true");
+    expect(usage.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(crash);
     fireEvent.click(usage);
     expect(onConsentCrash).toHaveBeenCalledWith(false);
     expect(onConsentUsage).toHaveBeenCalledWith(true);
   });
 
-  it("through App, the checkboxes write consent_crash and consent_usage", async () => {
-    mockPreferences.settings_section = "privacy";
+  it("through App, the switches write consent_crash and consent_usage", async () => {
+    mockPreferences.consent_usage = "false"; // distinct starting values, so a swapped wiring writes the wrong value
     render(<App />);
     fireEvent.click(await screen.findByLabelText("Settings"));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Crash reports" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Usage analytics" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Crash reports" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Usage analytics" }));
     await waitFor(() => {
       expect(callsOf("set_preference")).toContainEqual({ key: "consent_crash", value: "false" });
-      expect(callsOf("set_preference")).toContainEqual({ key: "consent_usage", value: "false" });
+      expect(callsOf("set_preference")).toContainEqual({ key: "consent_usage", value: "true" });
     });
   });
 
-  it("the Update checks pills call onUpdateChecks", () => {
+  it("the Update checks switch shows the preference and calls onUpdateChecks", () => {
     const onUpdateChecks = vi.fn();
     render(<Pane section="general" onUpdateChecks={onUpdateChecks} />);
-    const group = screen.getByRole("group", { name: "Update checks" });
-    fireEvent.click(within(group).getByRole("button", { name: "Off" }));
+    const sw = screen.getByRole("switch", { name: "Update checks" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw);
     expect(onUpdateChecks).toHaveBeenCalledWith(false);
-    fireEvent.click(within(group).getByRole("button", { name: "On" }));
-    expect(onUpdateChecks).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole("button", { name: "On" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Off" })).toBeNull();
   });
 
   it("the Theme pills reflect the preference and call onTheme", () => {
@@ -266,8 +274,8 @@ describe("Settings sections: behaviour carried over", () => {
   });
 
   it("the section's panel is a tabpanel named by its tab", () => {
-    render(<Pane section="privacy" />);
-    expect(screen.getByRole("tabpanel", { name: "Privacy" })).toBeTruthy();
+    render(<Pane section="data" />);
+    expect(screen.getByRole("tabpanel", { name: "Data" })).toBeTruthy();
   });
 
   it("General's second group is titled Engines", () => {
