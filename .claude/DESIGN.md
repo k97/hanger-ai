@@ -1287,7 +1287,8 @@ on the hover beat. No focus-ring utility: the one global ring shows on keyboard 
 calls `onCheckedChange(checked, details)`; a caller passes `(on) => handler(on)` when its handler
 takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract half pins class strings
 only, since happy-dom measures no layout and resolves no token; specimen on the Design system
-page.
+page. `LayerSwitch` (§7) draws the same look at 26×16 inside the MCP, skill and link-map
+buttons that keep `aria-pressed`.
 
 **The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
 `src/utils/aiKeysCopy.ts` from the 0.9.2 addendum of `docs/plans/2026-11-28-naming-round.md`;
@@ -3526,9 +3527,13 @@ use `aria-current="true"`; decorative icons take `aria-hidden="true"`
 (`IconRail.tsx:43-48` is representative).
 
 **A switch is a `<button aria-pressed>` named for its subject, holding a
-decorative `LayerSwitch`.** `LayerSwitch.tsx` draws only the track: 26×16,
-`--plane-2` with the knob on `--page` when off; `--fill` with the knob on
-`--on-fill`, slid 10px, when on. It is `aria-hidden` and takes no handler;
+decorative `LayerSwitch`.** `LayerSwitch.tsx` draws only the track, in the
+shared `Switch`'s look (§5): a 26×16 `<span>` with a 1px edge, so a 24×14
+content box holding a 10px thumb 2px in from either end (the `Switch`'s
+insets at its 36×20 scale). Off is `gel-track` with `border-line-2` and an
+`ink-3` thumb at the left; on is `gel-fill` with a transparent edge and an
+`on-fill` thumb slid 10px (`translate-x-2.5`), on the hover beat. A `mixed`
+button draws on. It is `aria-hidden` and takes no handler;
 the button's text or `aria-label` names what is switched and its
 `aria-pressed` carries the state. There is no `role="switch"` in `src/`, and
 none is introduced. Callers: the link map's layers panel (`LinkMapPane`);

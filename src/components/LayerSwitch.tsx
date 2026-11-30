@@ -1,24 +1,23 @@
-/** A layer row's switch: 26×16, the track in --plane-2 and the knob on the
- *  page; on, the track takes --fill and the knob --on-fill and slides 10px.
+/** A row's switch, drawn as the shared Switch (`ui/switch.tsx`) draws it,
+ *  scaled to 26×16: a 1px edge leaves a 24×14 content box, and a 10px thumb
+ *  sits 2px in from either end (ml-0.5, translate-x-2.5), the Switch's
+ *  insets. On is the aqua gel (`gel-fill`) with an --on-fill thumb; off is
+ *  GelMeter's recessed track (`gel-track`) with an --ink-3 thumb.
  *  Decorative — the row's aria-pressed carries the state. */
 export default function LayerSwitch({ on }: { on: boolean }) {
   return (
-    <svg data-testid="layer-switch" width="26" height="16" aria-hidden="true" className="shrink-0">
-      <rect
-        width="26"
-        height="16"
-        rx="8"
-        className={`transition-[fill] duration-hover ease-spring ${on ? "fill-fill" : "fill-plane-2"}`}
-      />
-      <circle
-        cx="8"
-        cy="8"
-        r="5.5"
-        strokeWidth="1"
-        className={`transition-transform duration-hover ease-spring ${
-          on ? "fill-on-fill stroke-transparent translate-x-[10px]" : "fill-page stroke-line"
+    <span
+      data-testid="layer-switch"
+      aria-hidden="true"
+      className={`inline-flex items-center shrink-0 w-6.5 h-4 rounded-pill border transition-colors duration-hover ease-spring ${
+        on ? "gel-fill border-transparent" : "gel-track border-line-2"
+      }`}
+    >
+      <span
+        className={`block size-2.5 ml-0.5 rounded-pill transition-transform duration-hover ease-spring ${
+          on ? "bg-on-fill translate-x-2.5" : "bg-ink-3"
         }`}
       />
-    </svg>
+    </span>
   );
 }
