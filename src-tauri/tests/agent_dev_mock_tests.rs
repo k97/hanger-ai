@@ -1,0 +1,207 @@
+//! `scripts/dev-mock-provider.mjs`, the stand-in a screenshot run points
+//! `HANGER_AI_MOCK_PROVIDER` at, driven by the app's own code: `models::list_models`
+//! for each provider's model list, and `runner::drive` (the real wires, a real
+//! `McpChild`) for a question that reaches an answer and one that is refused. A
+//! request with no key must come back as a 401 that each wire reads as
+//! `authentication_failed`. This is what proves the script speaks the shapes
+//! `agent/wire/*.rs` parse; the fixtures there are the source of those shapes.
+//!
+//! The script runs under `node` or `bun`, whichever is on PATH; with neither, the
+//! tests print why and return. The child gets a cleared environment (no `CLAUDE*`
+//! variable reaches it). Keys are made-up strings in a `MemoryStore`.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tauri_app_lib::agent::answer::{validate, Block};
+use tauri_app_lib::agent::event::{AgentEvent, Outcome};
+use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
+use tauri_app_lib::agent::mcp_client::McpChild;
+use tauri_app_lib::agent::models::{default_model, list_models};
+use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, RunResult};
+use tauri_app_lib::agent::wire::{http_client, wire};
+use tauri_app_lib::engine_status::stream::CancelToken;
+use tauri_app_lib::mcp_server::agent::{scope_path, Scope};
+use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at};
+use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
+
+const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
+const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000012";
+const SENTINEL: &str = "test-sentinel-key-0012";
+const PATH_ENV: &str = "/usr/bin:/bin";
+
+// ---- the script as a child ------------------------------------------------------------
+
+struct Script {
+    child: Child,
+    base: String,
+}
+
+impl Drop for Script {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The first of `node` and `bun` on PATH.
+fn runtime() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    ["node", "bun"].iter().find_map(|name| std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file()))
+}
+
+/// Starts the script on a free loopback port, or says why it did not and returns `None`.
+fn start() -> Option<Script> {
+    let Some(runtime) = runtime() else {
+        eprintln!("skipped: neither node nor bun is on PATH, so scripts/dev-mock-provider.mjs cannot run");
+        return None;
+    };
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/dev-mock-provider.mjs");
+    let child = Command::new(runtime)
+        .arg(script)
+        .arg(port.to_string())
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the runtime started");
+    let mut script = Script { child, base: format!("http://127.0.0.1:{port}") };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(script.child.try_wait().unwrap().is_none(), "the script exited before it listened");
+        assert!(Instant::now() < deadline, "the script never listened on {port}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Some(script)
+}
+
+// ---- Hanger's own MCP child (the built binary, one finished scan) -------------------------
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    exe: PathBuf,
+    home: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::Builder::new().prefix("hanger-devmock-").tempdir().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    let home = root.join("home");
+    fs::create_dir_all(home.join(".codex")).unwrap();
+    fs::write(home.join(".codex/config.toml"), "[mcp_servers.github]\ncommand = \"x\"\n").unwrap();
+    let store = PreferencesStore::new(&data_dir_for(&home).join("hanger.db")).unwrap();
+    store.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
+    let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+    let path = scope_path(&server_places_at(&home, Path::new("/")).agent_runs, RUN);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, serde_json::to_vec(&scope).unwrap()).unwrap();
+    let exe = root.join("hanger-agent-under-test");
+    if fs::hard_link(BUILT, &exe).is_err() {
+        fs::copy(BUILT, &exe).unwrap();
+    }
+    Fixture { _dir: dir, exe, home }
+}
+
+fn key() -> SecretKey {
+    let s = MemoryStore::default();
+    s.set(Provider::Anthropic, SENTINEL).unwrap();
+    s.get(Provider::Anthropic).unwrap().unwrap()
+}
+
+struct Ran {
+    result: RunResult,
+    events: Vec<AgentEvent>,
+}
+
+/// One run of `question` on `provider` against the script, with the model the script's own list defaults to.
+async fn ask(script: &Script, provider: Provider, question: &str) -> Ran {
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = McpChild::start(&fx.exe, RUN, &fx.home, PATH_ENV, &cancel).await.unwrap();
+    let listed = list_models(provider, &script.base, &key()).await.expect("the script lists models");
+    let model = default_model(provider, &listed).expect("the list has a model Hanger would pick");
+    let mut events = Vec::new();
+    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(), question, &Caps::default(), &cancel, &mut |e| events.push(e)).await;
+    Ran { result, events }
+}
+
+// ---- what the script must do ---------------------------------------------------------------
+
+#[tokio::test]
+async fn a_question_reaches_an_answer_on_every_provider() {
+    let Some(script) = start() else { return };
+    for provider in Provider::ALL {
+        let ran = ask(&script, provider, "Which engines are on this Mac?").await;
+        assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
+        // One tool call, `list_engines`, then `submit_answer` on the second request.
+        assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }], "{provider:?}");
+        assert_eq!(ran.result.turns, 2, "{provider:?}");
+        let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+        let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
+        assert_eq!(answer.blocks, [Block::Text { text: "This is a mock answer.".into() }], "{provider:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_question_that_says_refuse_is_refused_on_every_provider() {
+    let Some(script) = start() else { return };
+    for provider in Provider::ALL {
+        let ran = ask(&script, provider, "Please refuse this one.").await;
+        assert_eq!(ran.result.outcome, Outcome::Failed { code: "refused".into() }, "{provider:?}");
+        assert!(ran.events.is_empty(), "{provider:?}: a refusal calls no tool");
+        assert_eq!(ran.result.answer_raw, None, "{provider:?}");
+    }
+}
+
+/// Each provider's own listing, read by its own wire, and the default the app would store for it.
+#[tokio::test]
+async fn the_model_lists_hold_the_default_each_provider_picks() {
+    let Some(script) = start() else { return };
+    for (provider, want) in [(Provider::Anthropic, "haiku"), (Provider::OpenAi, "mini"), (Provider::Gemini, "flash")] {
+        let listed = list_models(provider, &script.base, &key()).await.expect("a list");
+        assert!(listed.len() >= 2, "{provider:?}: {listed:?}");
+        let picked = default_model(provider, &listed).expect("a default");
+        assert!(picked.contains(want) && picked.contains("mock"), "{provider:?}: {picked}");
+    }
+}
+
+/// A request with no key, or an empty one, is a 401 in the provider's own error shape,
+/// and the app's wire reads it as `authentication_failed`. `drive` cannot send this: a
+/// `SecretKey` is never empty (`MemoryStore` refuses one), so the request is built here
+/// and the reply goes through the wire's own `parse`.
+#[tokio::test]
+async fn a_request_with_no_key_is_a_401_each_wire_reads_as_authentication_failed() {
+    let Some(script) = start() else { return };
+    let client = http_client(Duration::from_secs(10)).unwrap();
+    let cases = [
+        (Provider::Anthropic, "POST", "/v1/messages", "x-api-key", "type"),
+        (Provider::OpenAi, "POST", "/v1/responses", "authorization", "error"),
+        (Provider::Gemini, "POST", "/v1beta/models/gemini-mock-flash:generateContent", "x-goog-api-key", "error"),
+    ];
+    for (provider, method, path, header, shape) in cases {
+        for sent in [None, Some("")] {
+            let mut req = client.request(method.parse().unwrap(), format!("{}{path}", script.base)).body(json!({}).to_string());
+            if let Some(value) = sent {
+                req = req.header(header, value);
+            }
+            let res = req.send().await.unwrap();
+            let status = res.status().as_u16();
+            let body = res.bytes().await.unwrap();
+            assert_eq!(status, 401, "{provider:?} {sent:?}");
+            let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert!(parsed.get(shape).is_some(), "{provider:?} {sent:?}: {parsed}");
+            let failure = wire(provider).parse(status, &body).err().expect("a 401 is a failure");
+            assert_eq!(failure.code(), "authentication_failed", "{provider:?} {sent:?}");
+        }
+    }
+    // The model list says the same for a provider whose list has its own path.
+    let gemini = client.get(format!("{}/v1beta/models?pageSize=1000", script.base)).send().await.unwrap();
+    assert_eq!(gemini.status().as_u16(), 401);
+}

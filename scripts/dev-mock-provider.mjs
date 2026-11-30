@@ -1,0 +1,161 @@
+// A stand-in for the three model providers, for a screenshot run of the Agent
+// screen on a machine with no key. Dev only: nothing in a release build reads it.
+//
+//   node scripts/dev-mock-provider.mjs [port]      (or: bun scripts/dev-mock-provider.mjs)
+//   HANGER_AI_MOCK_PROVIDER=http://127.0.0.1:8788 bun run tauri dev
+//
+// It binds 127.0.0.1 only, takes no dependency, and logs one line per request
+// (method, path, status; never a header or a body). The shapes are the ones
+// src-tauri/src/agent/wire/{anthropic,openai,gemini}.rs parse; their fixtures in
+// src-tauri/tests/agent_wire_tests.rs say where each came from. Every model id,
+// call id and token figure here is invented.
+//
+// What it does, whichever provider asks:
+//   - no key (the provider's auth header missing or empty): 401, that provider's error shape
+//   - the first user message mentions "refuse": that provider's refusal shape
+//   - otherwise turn one calls `list_engines`, and once a tool result is in the
+//     request the next turn calls `submit_answer` with one text block.
+// It never produces any other tool name.
+
+import http from "node:http";
+
+const port = Number(process.argv[2] ?? 8788);
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error(`dev-mock-provider: "${process.argv[2]}" is not a port`);
+  process.exit(2);
+}
+
+const ANSWER = { blocks: [{ kind: "text", text: "This is a mock answer." }] };
+
+// ---- the three providers ------------------------------------------------------------------
+// `history` finds the conversation in a request body; `result` is what a tool result looks
+// like in it; `models`, `calls`, `refusal` and `denied` build the replies.
+
+const providers = {
+  anthropic: {
+    header: "x-api-key",
+    history: (b) => b.messages,
+    result: '"tool_result"',
+    models: () => ({
+      data: [
+        { id: "claude-mock-haiku-1", created_at: "2026-09-21T00:00:00Z", display_name: "Claude Mock Haiku (mock)", type: "model" },
+        { id: "claude-mock-opus-1", created_at: "2026-08-01T00:00:00Z", display_name: "Claude Mock Opus (mock)", type: "model" },
+      ],
+      has_more: false,
+    }),
+    calls: (name, args) => ({
+      id: "msg_mock", type: "message", role: "assistant",
+      content: [{ type: "tool_use", id: `call_${name}`, name, input: args }],
+      stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 20 },
+    }),
+    refusal: () => ({
+      id: "msg_mock", type: "message", role: "assistant", content: [], stop_reason: "refusal",
+      stop_details: { type: "refusal", category: "mock", explanation: "mock refusal" },
+      usage: { input_tokens: 12, output_tokens: 0 },
+    }),
+    denied: () => ({ type: "error", error: { type: "authentication_error", message: "mock: no x-api-key" }, request_id: "req_mock" }),
+  },
+  openai: {
+    header: "authorization",
+    history: (b) => b.input,
+    result: '"function_call_output"',
+    models: () => ({
+      object: "list",
+      data: [
+        { id: "gpt-mock-mini", object: "model", created: 1790000000, owned_by: "mock" },
+        { id: "gpt-mock-1", object: "model", created: 1780000000, owned_by: "mock" },
+      ],
+    }),
+    calls: (name, args) => ({
+      id: "resp_mock", status: "completed",
+      output: [{ id: `fc_${name}`, call_id: `call_${name}`, type: "function_call", name, arguments: JSON.stringify(args), status: "completed" }],
+      usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+    }),
+    refusal: () => ({
+      id: "resp_mock", status: "completed",
+      output: [{ id: "msg_mock", type: "message", role: "assistant", content: [{ type: "refusal", refusal: "mock refusal" }] }],
+      usage: { input_tokens: 12, output_tokens: 0, total_tokens: 12 },
+    }),
+    denied: () => ({ error: { message: "mock: no bearer key", type: "invalid_request_error", code: "invalid_api_key" } }),
+  },
+  gemini: {
+    header: "x-goog-api-key",
+    history: (b) => b.contents,
+    result: '"functionResponse"',
+    models: () => ({
+      models: [
+        { name: "models/gemini-mock-flash", displayName: "Gemini Mock Flash (mock)", supportedGenerationMethods: ["generateContent", "countTokens"] },
+        { name: "models/gemini-mock-pro", displayName: "Gemini Mock Pro (mock)", supportedGenerationMethods: ["generateContent", "countTokens"] },
+      ],
+    }),
+    calls: (name, args) => ({
+      candidates: [{ content: { role: "model", parts: [{ functionCall: { id: `call_${name}`, name, args } }] }, finishReason: "STOP", index: 0 }],
+      usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
+    }),
+    refusal: () => ({ promptFeedback: { blockReason: "SAFETY", safetyRatings: [] }, usageMetadata: { promptTokenCount: 12, totalTokenCount: 12 } }),
+    denied: () => ({ error: { code: 401, message: "mock: no x-goog-api-key", status: "UNAUTHENTICATED" } }),
+  },
+};
+
+// ---- routing --------------------------------------------------------------------------------
+
+/** Which provider a request is for, and whether it is the model list. `/v1/models` is both
+ *  Anthropic's and OpenAI's, so the auth header's name settles it (OpenAI's `authorization`,
+ *  else Anthropic's); every other path belongs to one provider. */
+function route(method, path, headers) {
+  const list = method === "GET" && (path === "/v1/models" || path === "/v1beta/models");
+  const generate = method === "POST" && (path === "/v1/messages" || path === "/v1/responses" || /^\/v1beta\/models\/[^/:]+:generateContent$/.test(path));
+  if (!list && !generate) return null;
+  if (path.startsWith("/v1beta/")) return { provider: "gemini", list };
+  if (path === "/v1/responses" || (list && "authorization" in headers)) return { provider: "openai", list };
+  return { provider: "anthropic", list };
+}
+
+/** The key the request carries, "" when the header is missing or empty (a `Bearer ` prefix is not a key). */
+function keyOf(provider, headers) {
+  const raw = String(headers[providers[provider].header] ?? "").trim();
+  return provider === "openai" ? raw.replace(/^Bearer\s*/i, "") : raw;
+}
+
+function reply(provider, body) {
+  const p = providers[provider];
+  const history = Array.isArray(p.history(body)) ? p.history(body) : [];
+  const first = JSON.stringify(history[0] ?? "").toLowerCase();
+  if (first.includes("refuse")) return p.refusal();
+  const answered = JSON.stringify(history).includes(p.result);
+  return answered ? p.calls("submit_answer", ANSWER) : p.calls("list_engines", {});
+}
+
+const server = http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", () => {
+    const path = new URL(req.url, "http://127.0.0.1").pathname;
+    const routed = route(req.method, path, req.headers);
+    let status = 404;
+    let out = { error: "mock: no such endpoint" };
+    if (routed) {
+      const { provider, list } = routed;
+      if (!keyOf(provider, req.headers)) {
+        status = 401;
+        out = providers[provider].denied();
+      } else if (list) {
+        status = 200;
+        out = providers[provider].models();
+      } else {
+        let body = null;
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {}
+        status = body && typeof body === "object" ? 200 : 400;
+        out = status === 200 ? reply(provider, body) : { error: "mock: not JSON" };
+      }
+    }
+    const text = JSON.stringify(out);
+    res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
+    res.end(text);
+    console.log(`${req.method} ${path} ${status}`);
+  });
+});
+
+server.listen(port, "127.0.0.1", () => console.log(`dev-mock-provider listening on http://127.0.0.1:${server.address().port}`));
