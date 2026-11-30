@@ -13,9 +13,10 @@ import type { ScanStatus } from "../hooks/useScanStatus";
 import type { AssetFindings, ReviewIssue } from "../utils/reviewIssues";
 import { originRow, type OriginRowView } from "../utils/assetProvenance";
 import type { UnderlineTab } from "../components/UnderlineTabs";
-import type { AgentSetup, Answer, Outcome, StartErrorCode } from "../types/agent";
-import type { AgentPanelViewProps } from "../components/AgentPanel";
-import type { RunState } from "../hooks/useAgentRun";
+import type { AgentSetup, Answer, Outcome, StartErrorCode, ThreadSummary } from "../types/agent";
+import type { AiProvider } from "../utils/aiKeysClient";
+import type { RunState, Turn } from "../hooks/useAgentRun";
+import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
 import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
@@ -533,8 +534,8 @@ export const SAMPLE_PLUGINS_NOT_INSTALLED: Plugins = {
   cache_dir: null,
 };
 
-/** The Agent panel, one specimen per state of an ask. The ids in the answer
- *  resolve through `SAMPLE_AGENT_ASSETS`; the last two are unknown on purpose. */
+/** The Ask bar, one specimen per state. The ids in an answer resolve through
+ *  `SAMPLE_AGENT_ASSETS` and `sampleAgentEngine`; the unknown ones are unknown on purpose. */
 const AGENT_NO_KEYS: AgentSetup["providers"] = [
   { provider: "anthropic", state: "none", model: null },
   { provider: "openai", state: "none", model: null },
@@ -555,21 +556,116 @@ const AGENT_TWO_KEYS: AgentSetup = {
   busy: false,
 };
 const AGENT_QUESTION = "Which engines read writing-great-skills?";
-const AGENT_ASKED: AgentPanelViewProps["asked"] = { question: AGENT_QUESTION, provider: "anthropic" };
 export const SAMPLE_AGENT_ASSETS: Record<string, { name: string; kind: "skill" | "rule" | "subagent" | "server" }> = {
   "agent-sample-skill": { name: "writing-great-skills", kind: "skill" },
 };
 export const sampleAgentEngine = (id: string) => (id === "claude-code" ? { name: "Claude Code" } : null);
 export const SAMPLE_AGENT_PENDING: PendingProposals = { proposals: [SAMPLE_PROPOSALS[0]], count: 1 };
-const finished = (outcome: Outcome, turns: number | null, tokens: number | null, answer: Answer | null = null, toolCalls: string[] = []): RunState => ({
-  phase: "finished",
-  outcome,
-  turns,
-  tokens,
-  toolCalls,
-  filedProposalIds: [],
-  answer,
-});
+const finished = (
+  outcome: Outcome,
+  turns: number | null,
+  tokens: number | null,
+  answer: Answer | null = null,
+  toolCalls: string[] = [],
+  filedProposalIds: string[] = [],
+): RunState => ({ phase: "finished", outcome, turns, tokens, toolCalls, filedProposalIds, answer });
+const turn = (run: RunState): Turn => ({ key: "ask-sample-turn", question: AGENT_QUESTION, provider: "anthropic", run });
+
+/** One answer that uses every kind of block the bar draws: text, an asset, an engine, and an asset the
+ *  backend no longer knows. */
+const ANSWER_WITH_REFERENCES: Answer = {
+  blocks: [
+    { kind: "text", text: "Two engines read it, through the shared skills folder." },
+    { kind: "asset", asset_id: "agent-sample-skill" },
+    { kind: "engine", engine_id: "claude-code" },
+    { kind: "asset", asset_id: "agent-sample-gone" },
+  ],
+  shortened: false,
+};
+const ANSWERED = finished({ kind: "answered" }, 3, 18200, ANSWER_WITH_REFERENCES, ["find_assets", "reach"]);
+
+/** A fixed "now" and three starts, so the history menu's Today, Yesterday and a date read the same on every day. */
+export const SAMPLE_ASK_NOW = Date.UTC(2026, 10, 30, 12);
+const SAMPLE_ASK_THREADS: ThreadSummary[] = [
+  { threadId: "00000000-0000-4000-8000-0000000000a1", title: "Which engines read writing-great-skills?", startedMs: SAMPLE_ASK_NOW - 3_600_000 },
+  { threadId: "00000000-0000-4000-8000-0000000000a2", title: "Is chrome-devtools switched on?", startedMs: SAMPLE_ASK_NOW - 26 * 3_600_000 },
+  { threadId: "00000000-0000-4000-8000-0000000000a3", title: "What does context7 cost?", startedMs: SAMPLE_ASK_NOW - 9 * 86_400_000 },
+];
+const ASK_CONTEXT: AskContext = { screen: "global", selection: { kind: "asset", asset: "skill", name: "writing-great-skills", annotated: true } };
+export const SAMPLE_ASK_SUGGESTIONS = askSuggestions(ASK_CONTEXT);
+export const SAMPLE_ASK_ALL_SUGGESTIONS = askAllSuggestions(ASK_CONTEXT);
+
+export interface AskState {
+  id: string;
+  label: string;
+  /** The Tailwind height of the box standing in for the main column; the bar is `absolute` inside it. */
+  box: string;
+  open: boolean;
+  expanded?: boolean;
+  setup: AgentSetup | null;
+  turns: Turn[];
+  threads?: ThreadSummary[];
+}
+
+export const SAMPLE_ASK_STATES: AskState[] = [
+  { id: "idle", label: "At rest", box: "h-24", open: false, setup: AGENT_ONE_KEY, turns: [] },
+  { id: "chips", label: "Focused, before a thread: chips, All suggestions and the history icon", box: "h-48", open: true, setup: AGENT_ONE_KEY, turns: [], threads: SAMPLE_ASK_THREADS },
+  { id: "two-providers", label: "Two providers: the picker beside Send", box: "h-48", open: true, setup: AGENT_TWO_KEYS, turns: [] },
+  { id: "no-key", label: "No key", box: "h-40", open: true, setup: { providers: AGENT_NO_KEYS, selected: null, busy: false }, turns: [] },
+  {
+    id: "streaming",
+    label: "Streaming: tool lines, Stop in place of Send",
+    box: "h-[34rem]",
+    open: true,
+    setup: AGENT_ONE_KEY,
+    turns: [turn({ phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null })],
+    threads: SAMPLE_ASK_THREADS,
+  },
+  { id: "expanded", label: "Expanded, with an answer, tool lines and references", box: "h-[56rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: SAMPLE_ASK_THREADS },
+  {
+    id: "proposal",
+    label: "A change waits for approval",
+    box: "h-[48rem]",
+    open: true,
+    setup: AGENT_ONE_KEY,
+    turns: [
+      turn(
+        finished(
+          { kind: "answered" },
+          5,
+          31500,
+          { blocks: [{ kind: "text", text: "I asked to read the engine's servers." }, { kind: "proposal", proposal_id: SAMPLE_PROPOSALS[0].id }], shortened: false },
+          ["propose_server_switch"],
+          [SAMPLE_PROPOSALS[0].id],
+        ),
+      ),
+    ],
+  },
+  {
+    id: "shortened",
+    label: "An answer that ran too long, cut and said so",
+    box: "h-[34rem]",
+    open: true,
+    setup: AGENT_ONE_KEY,
+    turns: [turn(finished({ kind: "answered" }, 4, 52000, { blocks: [{ kind: "text", text: "Sample answer, cut where it ran too long." }], shortened: true }, ["find_assets"]))],
+  },
+  { id: "refused", label: "The provider refused", box: "h-[34rem]", open: true, setup: AGENT_ONE_KEY, turns: [turn(finished({ kind: "failed", code: "refused" }, null, null))] },
+  {
+    id: "busy",
+    label: "The provider was busy, with its own words under the line",
+    box: "h-[36rem]",
+    open: true,
+    setup: AGENT_ONE_KEY,
+    turns: [turn(finished({ kind: "failed", code: "provider_error", detail: { http_status: 503, message: "Sample provider message" } }, null, null))],
+  },
+  { id: "empty-history", label: "Empty history menu: click the clock", box: "h-[34rem]", open: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: [] },
+];
+
+/**
+ * The retired Agent panel's states, read only by `AgentPanel.test.tsx`; nothing on the Design system
+ * page draws them. They go with that test when `AgentPanel.tsx` is deleted.
+ */
+const AGENT_ASKED: { question: string; provider: AiProvider } | null = { question: AGENT_QUESTION, provider: "anthropic" };
 const failed = (code: string) => finished({ kind: "failed", code }, null, null);
 export const SAMPLE_AGENT_STATES: {
   label: string;
@@ -578,7 +674,7 @@ export const SAMPLE_AGENT_STATES: {
   settingsUnreadable?: boolean;
   pickFailed?: boolean;
   run?: RunState;
-  asked?: AgentPanelViewProps["asked"];
+  asked?: { question: string; provider: AiProvider } | null;
   startError?: StartErrorCode;
   question?: string;
 }[] = [
@@ -651,6 +747,9 @@ export const SAMPLE_AGENT_STATES: {
   { label: "Failed, unreadable answer", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("unreadable_answer") },
   { label: "Failed, any other code", setup: AGENT_ONE_KEY, asked: AGENT_ASKED, run: failed("mcp_closed") },
 ];
+
+/** Long enough that the Conversation's list overflows its box, so the scroll-to-bottom pill has something below. */
+export const SAMPLE_CONVERSATION_LINES = Array.from({ length: 14 }, (_, i) => `Sample line ${i + 1}`);
 
 /**
  * AiKeysSectionView's api: one provider per state, so the page shows a saved key, a shell key and

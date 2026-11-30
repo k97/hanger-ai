@@ -3,7 +3,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import DesignSystemPane from "../components/DesignSystemPane";
 import DesignSystemSidebar from "../components/DesignSystemSidebar";
-import { DESIGN_SECTIONS } from "../data/designSystemFixtures";
+import { DESIGN_SECTIONS, SAMPLE_PROPOSALS } from "../data/designSystemFixtures";
+import * as copy from "../utils/agentCopy";
+import { outcomeLine } from "../utils/agentLines";
+import { askLine } from "../utils/proposalCopy";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => null),
@@ -46,6 +49,8 @@ const INVENTORY = [
   "ScanStamp",
   "SearchPalette",
   "SwitchNotice",
+  "AskBarView",
+  "AgentReference",
 ];
 
 describe("Design system — the system, rendered by the app that uses it", () => {
@@ -260,5 +265,95 @@ describe("Design system — Typography and Iconography", () => {
     // Every BrandId draws from the sprite; Codex carries its dark twin.
     expect(section.querySelector('use[href="#brand-devin"]')).toBeTruthy();
     expect(section.querySelector('use[href="#brand-codex-dark"]')).toBeTruthy();
+  });
+});
+
+/* The floating Ask bar (plan 2026-11-30-floating-ask-plan.md, Task 7). Every state is the real
+ * AskBarView in a fixed-size box standing in for the main column; each box carries a testid and
+ * the copy constants the real bar draws from, so a state that stopped drawing what it names fails
+ * here. happy-dom lays out nothing, so what these cannot see is placement and size. */
+describe("Design system — the Ask bar's specimens", () => {
+  beforeEach(() => cleanup());
+  const state = (id: string) => within(screen.getByTestId(`ask-state-${id}`));
+
+  it("draws the bar at rest: the pill with the field and the shortcut, no card", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("idle").getByTestId("ask-surface")).toBeTruthy();
+    expect(state("idle").queryByTestId("ask-card")).toBeNull();
+    expect(state("idle").getByText(copy.ASK_OPEN_KEY)).toBeTruthy();
+  });
+
+  it("draws the card before a thread: chips, All suggestions and the history icon", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("chips").getByTestId("ask-chips")).toBeTruthy();
+    expect(state("chips").getByRole("button", { name: copy.ASK_HISTORY_LABEL })).toBeTruthy();
+    expect(state("chips").getByRole("button", { name: copy.ASK_ALL_SUGGESTIONS })).toBeTruthy();
+  });
+
+  it("draws the expanded card with tool lines, an answer and its references", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("expanded").getByRole("button", { name: copy.ASK_COLLAPSE_LABEL })).toBeTruthy();
+    expect(state("expanded").getByText(copy.toolTitle("find_assets"))).toBeTruthy();
+    expect(state("expanded").getByTestId("ask-answer")).toBeTruthy();
+    expect(state("expanded").getByTestId("agent-ref-asset")).toBeTruthy();
+  });
+
+  it("draws a streaming run with Stop in place of Send", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("streaming").getByRole("button", { name: copy.ASK_STOP_LABEL })).toBeTruthy();
+    expect(state("streaming").queryByRole("button", { name: copy.ASK_SEND_LABEL })).toBeNull();
+    expect(state("streaming").getByText(copy.AGENT_RUNNING)).toBeTruthy();
+  });
+
+  it("draws a waiting proposal in the approval band", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("proposal").getByTestId("proposal-band")).toBeTruthy();
+  });
+
+  it("draws no key as a line and a way to Settings", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("no-key").getByText(copy.NO_KEY_LINE)).toBeTruthy();
+    expect(state("no-key").getByRole("button", { name: copy.OPEN_SETTINGS_LABEL })).toBeTruthy();
+  });
+
+  it("draws a refusal and a busy provider with Try again", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("refused").getByText(outcomeLine({ kind: "failed", code: "refused" }, null, null, "anthropic"))).toBeTruthy();
+    expect(state("refused").getByRole("button", { name: copy.ASK_TRY_AGAIN })).toBeTruthy();
+    expect(state("busy").getByText(copy.providerBusyLine(503, copy.providerName("anthropic")))).toBeTruthy();
+  });
+
+  it("draws the shortened line under an answer that ran too long", () => {
+    render(<DesignSystemPane section="components" />);
+    expect(state("shortened").getByText(copy.ASK_SHORTENED_LINE)).toBeTruthy();
+  });
+
+  it("opens an empty history menu on a thread with no earlier chats", () => {
+    render(<DesignSystemPane section="components" />);
+    fireEvent.click(state("empty-history").getByRole("button", { name: copy.ASK_HISTORY_LABEL }));
+    expect(screen.getByText(copy.ASK_NO_CHATS_LINE)).toBeTruthy();
+  });
+
+  it("gives each state a box of its own that is the positioning context for the bar", () => {
+    render(<DesignSystemPane section="components" />);
+    // Class contract: happy-dom has no layout, so this is all it can say about `absolute`.
+    const box = screen.getByTestId("ask-state-idle");
+    expect(box.className).toMatch(/\brelative\b/);
+    expect(box.contains(screen.getAllByTestId("ask-bar")[0])).toBe(true);
+  });
+
+  it("draws an asset, an engine and a proposal reference, and replaces the retired AgentPanel specimen", () => {
+    render(<DesignSystemPane section="components" />);
+    const refs = within(screen.getByTestId("agent-reference-specimen"));
+    expect(refs.getByTestId("agent-ref-asset")).toBeTruthy();
+    expect(refs.getByText("Claude Code")).toBeTruthy();
+    expect(refs.getByText(askLine(SAMPLE_PROPOSALS[0]))).toBeTruthy();
+    expect(screen.queryByText("AgentPanel")).toBeNull();
+  });
+
+  it("shows the Conversation that does not follow the foot, with its spacer", () => {
+    render(<DesignSystemPane section="components" />);
+    const log = screen.getByTestId("conversation-ask-specimen").querySelector('[role="log"]')!;
+    expect(log.querySelector("[data-conversation-spacer]")).toBeTruthy();
   });
 });
