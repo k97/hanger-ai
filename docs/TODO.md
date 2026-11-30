@@ -1545,39 +1545,35 @@ red-first test.
 
 **Gemini, live attempts, 2026-11-30 (`src-tauri/tests/agent_live_gemini.rs`,
 `#[ignore]`, key from `GEMINI_KEY`, throwaway HOME, in-memory key store, real
-`generativelanguage.googleapis.com`).** Six runs, none read a model reply, and
-no run showed an adapter rejection, so the adapter is unchanged.
-- Confirmed against the real API: the key header is accepted and the model list
-  parses (38 listed; `default_model` picks `gemini-3.8-flash`). The MCP child
-  starts and its tools become 13 Gemini declarations plus `submit_answer` (a
-  7.9 kB body). Whether Google validates that body is still unknown: a 404 or
-  503 can come before any schema check.
-- Runs 1 and 2 (`gemini-3.8-flash`): `failed: provider_error` on turn 1 after
-  about 8 s; the runner then kept no status. Run 3 (relay) and run 2's resend got
-  no reply in 180 s and 120 s.
-- Run 4 (`GEMINI_MODEL=gemini-2.5-flash`, relay): 404 `NOT_FOUND`, "This model
-  models/gemini-2.5-flash is no longer available to new users", and it names
-  `gemini-3.8-flash` as the replacement. A model can be listed and not callable.
-- Run 5 (default model, relay): 503 `UNAVAILABLE`, "This model is currently
-  experiencing high demand", after 16 s. Transient and Google's, not the adapter's.
-- Run 6 (default model, direct, after the retry landed): `TimedOut`. The first
-  request got no reply within the 200 s request cap (the same silence as runs 2
-  and 3), so no status was read and the retry, which waits for a 429, 500 or 503
-  reply, never ran. With run 5's 503 after 16 s, `gemini-3.8-flash` under this key
-  either answers 503 or does not answer at all.
-- The picker is not changed: the stable-name rule the default would need is not
-  borne out (the only stable-looking older model is refused, and the newest is
-  the one Google recommends). A transient 429, 500 or 503 is now retried once per
-  call (2 s plus jitter, or `Retry-After` up to 10 s; `runner.rs`, mock tests for
-  all three providers). Open: a request that gets no reply at all waits the
-  whole request cap (120 s by default, 200 s in the live test) and is not
-  retried; a shorter first-byte wait with one retry is the next lever.
-- Since run 4 a failed reply's status and the provider's own error text reach the
-  `failed` outcome as `detail` (`docs/ipc.md`, AgentEvent), so the Agent bar can
-  say "503 UNAVAILABLE: high demand" instead of "provider_error".
-- Still owed: one successful Gemini run (a validated answer, tool calls named),
-  which also confirms replayed turns and thought signatures; nothing past turn 1
-  has run live. Anthropic and OpenAI have had no live run at all.
+`generativelanguage.googleapis.com`).** Seven runs; the seventh answered. The
+failures before it were the model, not the adapter.
+- Run 7 (`GEMINI_MODEL=gemini-flash-lite-latest`, direct, the real runner and
+  Hanger's own MCP child, scope machine, "Which engines does Hanger know about?"):
+  `Answered` in 2 turns, 4,180 tokens, 5 s in all. One tool call, `list_engines`,
+  then `submit_answer`, which validated: two blocks, a sentence and the engine
+  block `codex` (the throwaway home held only Codex). Both replies passed the wire's
+  finish check (STOP or unspecified; anything else fails). Confirmed live for Gemini:
+  the key header, the model list, the 13 tool declarations plus `submit_answer`
+  (schema cut included), a function call read, the tool result and the model's
+  own turn replayed whole on turn 2 (so any thought signature went back) and `submit_answer`
+  read and validated.
+- Runs 1 to 6 (`gemini-3.8-flash`, the newest flash by name): quick
+  `provider_error` twice, then no reply in 120 to 200 s three times, and a 503
+  UNAVAILABLE "high demand" after 16 s. Run 4 (`gemini-2.5-flash`): 404, "no
+  longer available to new users", though it is listed. A listed name is not a
+  callable model for a key, and no name rule shows which is.
+- Fixed because of it: the Gemini default is now a stable flash-lite
+  (`gemini-flash-lite-latest` first, else the newest lite without preview or
+  exp, else a stable flash; `models.rs`, fixture is the real list); a 429, 500
+  or 503 is retried once (2 s plus jitter, or `Retry-After` up to 10 s); a call
+  with no reply in 30 s gets that one retry and then ends `unreachable`; a
+  failed reply's HTTP status and the provider's own error words reach the
+  `failed` outcome as `detail` (`docs/ipc.md`, AgentEvent).
+- Still owed: the 30 s first-byte cap applies to a non-streaming reply, which
+  starts when it is whole, so a slow model on a long conversation may be cut;
+  nothing here has run a run past two turns live. Anthropic and OpenAI have had
+  no live run at all, and a key-bearing error body has been exercised only
+  against the mock.
 
 ## T50 — "Not measured" on Codex's Skills, Rules and Subagents reads like a missing figure
 
