@@ -608,9 +608,9 @@ export interface AskState {
 
 export const SAMPLE_ASK_STATES: AskState[] = [
   { id: "idle", label: "At rest", box: "h-24", open: false, setup: AGENT_ONE_KEY, turns: [] },
-  { id: "chips", label: "Focused, before a thread: chips, All suggestions and the history icon", box: "h-48", open: true, setup: AGENT_ONE_KEY, turns: [], threads: SAMPLE_ASK_THREADS },
-  { id: "two-providers", label: "Two providers: the picker beside Send", box: "h-48", open: true, setup: AGENT_TWO_KEYS, turns: [] },
-  { id: "no-key", label: "No key", box: "h-40", open: true, setup: { providers: AGENT_NO_KEYS, selected: null, busy: false }, turns: [] },
+  { id: "chips", label: "Focused, before a thread: chips, All suggestions and the history icon", box: "h-72", open: true, setup: AGENT_ONE_KEY, turns: [], threads: SAMPLE_ASK_THREADS },
+  { id: "two-providers", label: "Two providers: the picker beside Send", box: "h-72", open: true, setup: AGENT_TWO_KEYS, turns: [] },
+  { id: "no-key", label: "No key", box: "h-64", open: true, setup: { providers: AGENT_NO_KEYS, selected: null, busy: false }, turns: [] },
   {
     id: "streaming",
     label: "Streaming: tool lines, Stop in place of Send",
@@ -620,7 +620,7 @@ export const SAMPLE_ASK_STATES: AskState[] = [
     turns: [turn({ phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null })],
     threads: SAMPLE_ASK_THREADS,
   },
-  { id: "expanded", label: "Expanded, with an answer, tool lines and references", box: "h-[56rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: SAMPLE_ASK_THREADS },
+  { id: "expanded", label: "Expanded, with an answer, tool lines and references", box: "h-[60rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED)], threads: SAMPLE_ASK_THREADS },
   {
     id: "proposal",
     label: "A change waits for approval",

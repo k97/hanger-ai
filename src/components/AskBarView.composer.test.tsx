@@ -54,6 +54,7 @@ const draw = (over: Partial<AskBarViewProps> = {}) => {
 const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
 const toolbar = () => document.querySelector('[data-align="block-end"]') as HTMLElement;
 const controls = (el: HTMLElement) => within(el).getAllByRole("button");
+const lastControl = (el: HTMLElement) => controls(el)[controls(el).length - 1];
 
 describe("AskBarView, the composer's two rows", () => {
   it("is one group: the field above, a toolbar row below, and the field is not in the toolbar", () => {
@@ -67,7 +68,7 @@ describe("AskBarView, the composer's two rows", () => {
 
   it("holds Send as the last control of the toolbar", () => {
     draw();
-    const last = controls(toolbar()).at(-1)!;
+    const last = lastControl(toolbar());
     expect(last.getAttribute("aria-label")).toBe("Send");
   });
 
@@ -76,20 +77,20 @@ describe("AskBarView, the composer's two rows", () => {
     const provider = screen.getByTestId("ask-provider");
     expect(toolbar().contains(provider)).toBe(true);
     expect(field().parentElement!.contains(provider)).toBe(false);
-    expect(provider.compareDocumentPosition(controls(toolbar()).at(-1)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(provider.compareDocumentPosition(lastControl(toolbar())) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("puts the provider menu's trigger first in the toolbar and Send last, for two keys", () => {
     draw({ setup: TWO });
     const all = controls(toolbar());
     expect(all[0].getAttribute("aria-label")).toBe("Run with OpenAI");
-    expect(all.at(-1)!.getAttribute("aria-label")).toBe("Send");
+    expect(lastControl(toolbar()).getAttribute("aria-label")).toBe("Send");
   });
 
   it("replaces Send with Stop at the end of the toolbar while a run is live", () => {
     draw({ turns: [running] });
     expect(within(toolbar()).queryByRole("button", { name: "Send" })).toBeNull();
-    expect(controls(toolbar()).at(-1)!.getAttribute("aria-label")).toBe("Stop");
+    expect(lastControl(toolbar()).getAttribute("aria-label")).toBe("Stop");
   });
 
   it("keeps the same two rows in the expanded card, with no hard rule above the composer", () => {

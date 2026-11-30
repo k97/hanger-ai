@@ -7,6 +7,7 @@ import { miniBtnClass } from "./miniButton";
 import { Conversation, ConversationContent } from "./ui/conversation";
 import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "./ui/dropdown-menu";
 import { Message, MessageContent } from "./ui/message";
+import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { captionClass, quietLineClass } from "./typeRoles";
@@ -32,7 +33,7 @@ import { APPROVE, DECLINE } from "../utils/proposalCopy";
 
 /** Height of the list inside the open card; the taller one is the Expand toggle's. */
 const LIST_CLASS = "h-80";
-const LIST_TALL_CLASS = "h-[calc(100vh-14rem)] max-h-[44rem]";
+const LIST_TALL_CLASS = "h-[calc(100vh-19rem)] max-h-[44rem]";
 
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 const iconBtnClass =
@@ -81,13 +82,19 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
 }
 
 /** An icon-only button with its tooltip; the label is also its accessible name. */
-function IconButton({ label, hint, children, className, ...rest }: { label: string; hint?: string; children: ReactNode; className?: string } & Omit<ComponentProps<"button">, "aria-label" | "children" | "className">) {
+function IconButton({ label, hint, children, className, submit, ...rest }: { label: string; hint?: string; children: ReactNode; className?: string; submit?: boolean } & Omit<ComponentProps<"button">, "aria-label" | "children" | "className">) {
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
-        <button type="button" aria-label={label} className={className ?? iconBtnClass} {...rest}>
-          {children}
-        </button>
+        {submit ? (
+          <PromptInputSubmit aria-label={label} className={className ?? iconBtnClass} {...rest}>
+            {children}
+          </PromptInputSubmit>
+        ) : (
+          <button type="button" aria-label={label} className={className ?? iconBtnClass} {...rest}>
+            {children}
+          </button>
+        )}
       </TooltipTrigger>
       <TooltipContent side="top">{hint ? `${label} ${hint}` : label}</TooltipContent>
     </Tooltip>
@@ -230,7 +237,7 @@ export function AskBarView(props: AskBarViewProps) {
       label={copy.ASK_SEND_LABEL}
       className="size-8 shrink-0 inline-flex items-center justify-center rounded-pill bg-fill text-on-fill cursor-pointer transition-colors duration-hover disabled:cursor-default disabled:opacity-50"
       disabled={!canSend}
-      onClick={send}
+      submit
     >
       <ArrowUpIcon size={16} aria-hidden="true" />
     </IconButton>
@@ -238,13 +245,13 @@ export function AskBarView(props: AskBarViewProps) {
 
   const picker =
     keyed.length === 0 ? null : keyed.length === 1 ? (
-      <span data-testid="ask-provider" className={`${captionClass} shrink-0 px-1`}>
+      <span data-testid="ask-provider" className={`${captionClass} inline-flex h-8 shrink-0 items-center px-1.5`}>
         {copy.providerName(keyed[0].provider)}
       </span>
     ) : (
       <OverflowMenu
         ariaLabel={copy.AGENT_PICKER_LABEL}
-        align="right"
+        align="left"
         className="min-w-40 p-1"
         trigger={(p) => (
           <button
@@ -252,7 +259,7 @@ export function AskBarView(props: AskBarViewProps) {
             {...p}
             aria-label={`${copy.AGENT_PICKER_LABEL} ${setup?.selected ? copy.providerName(setup.selected) : ""}`.trim()}
             disabled={live}
-            className="h-7 shrink-0 inline-flex items-center gap-1 rounded-control px-2 font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50"
+            className="h-8 shrink-0 inline-flex items-center gap-1 rounded-control px-1.5 font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50"
           >
             {setup?.selected ? copy.providerName(setup.selected) : ""}
             <ChevronDownIcon size={12} aria-hidden="true" />
@@ -388,7 +395,7 @@ export function AskBarView(props: AskBarViewProps) {
   const shown = open ? statusLines : null;
 
   return (
-    <div data-testid="ask-bar" className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+    <div data-testid="ask-bar" className="pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center">
       <div
         ref={props.surfaceRef}
         data-testid="ask-surface"
@@ -403,33 +410,39 @@ export function AskBarView(props: AskBarViewProps) {
           {shown}
         </div>
         {actions}
-        <div className={cn("flex items-end gap-2", open ? "px-3 pb-2 pt-1" : "min-h-11 items-center px-4 py-1.5", open && !empty && "border-t border-line pt-2")}>
-          <textarea
-            ref={fieldRef}
-            data-ask-field
-            data-testid="ask-field"
-            aria-label={copy.ASK_PLACEHOLDER}
-            aria-keyshortcuts="Meta+J"
-            rows={1}
-            className="min-w-0 max-h-40 flex-1 resize-none border-0 bg-page py-1.5 font-sans text-base-app leading-body text-ink-1 placeholder:text-ink-3 aria-disabled:cursor-default"
-            placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
-            value={question}
-            // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
-            readOnly={noKey}
-            aria-disabled={noKey || undefined}
-            onFocus={props.onOpen}
-            onChange={(e) => props.onQuestion(e.target.value)}
-            onKeyDown={onKeyDown}
-          />
+        <PromptInput
+          onSubmit={send}
+          className={open ? "px-3 pb-3 pt-1.5" : "flex min-h-11 items-center px-4 py-1.5"}
+          groupClassName={open ? "p-0" : "flex-row items-center gap-2 border-0 bg-transparent p-0"}
+        >
+          <PromptInputBody>
+            <PromptInputTextarea
+              ref={fieldRef}
+              data-ask-field
+              data-testid="ask-field"
+              aria-label={copy.ASK_PLACEHOLDER}
+              aria-keyshortcuts="Meta+J"
+              rows={1}
+              className={cn("min-w-0 max-h-40 flex-1 bg-page leading-body aria-disabled:cursor-default", open ? "p-3" : "px-0 py-1.5")}
+              placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
+              value={question}
+              // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
+              readOnly={noKey}
+              aria-disabled={noKey || undefined}
+              onFocus={props.onOpen}
+              onChange={(e) => props.onQuestion(e.target.value)}
+              onKeyDown={onKeyDown}
+            />
+          </PromptInputBody>
           {open ? (
-            <>
+            <PromptInputFooter>
               {picker}
-              {live ? stopButton : sendButton}
-            </>
+              <span className="ml-auto inline-flex">{live ? stopButton : sendButton}</span>
+            </PromptInputFooter>
           ) : (
             <kbd className="inline-flex h-5 shrink-0 items-center rounded-control border border-line px-1.5 font-sans text-micro text-ink-3">{copy.ASK_OPEN_KEY}</kbd>
           )}
-        </div>
+        </PromptInput>
       </div>
     </div>
   );

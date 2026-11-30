@@ -2097,9 +2097,9 @@ T3's 640px column and two 48px paddings, 1060px, until then). At Karthik's
 1,024px window the list is 968px with nothing selected, so the card docks; a
 row selected opens the inspector and sends it behind its button. Docked,
 `OverviewHost` puts the card in `absolute right-3 top-3
-z-10 w-[280px]`, scrolling past `calc(100% - 5.25rem)`: the 12px top inset and 72px kept
-clear at the bottom for the Ask button the 0.9.2 frames show there and the floating bar
-to come, so the last row ends over 16px above the edge (T31; a class contract, the
+z-10 w-[280px]`, scrolling past `calc(100% - 6.75rem)`: the 12px top inset and 96px kept
+clear at the bottom for the floating Ask bar (its 40px lift over the foot line, its 44px
+pill and a 12px gap), so the last row ends over 16px above the edge (T31; a class contract, the
 geometry is a screenshot claim). Each lane (the kind
 tabs' and the list's) is centred in a box (`laneBoxClass`, from
 `utils/overviewLayout.ts`), and docked that
@@ -2784,7 +2784,8 @@ the view once per state; `AskBar` itself is exempt there because it calls IPC.
 *Where it is.* `AskBar` is the last child of `<main>` in `App.tsx`, which is `relative
 overflow-hidden isolate`; the inspector's `<aside>` is a sibling after it. So the bar spans
 the content column only and sits under every overlay drawn outside `<main>`. Its wrapper is
-`pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center` (16px off the foot);
+`pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center` (40px off the foot,
+clear of the pane's 30px foot line, "Showing N of M" and the scan stamp, in every state);
 the surface inside it is `pointer-events-auto`, `w-[min(100%-1rem,43rem)]`, `border-line
 bg-page shadow-overlay`, `rounded-pill` closed and `rounded-plane` open. It is mounted for
 the life of the app, so the thread and a live run survive every navigation: `hidden` (Settings,
@@ -2801,7 +2802,7 @@ does not fit is clipped), and **All suggestions**, a menu of every question for 
 asset's name only ever interpolated as text). With no key the card shows no chips. Once a
 thread exists it shows a `h-10` header (the history menu with its chevron, "About {name}",
 **New chat** with `⌘N`, **Expand** or **Collapse**), whose bottom border appears once the list has
-scrolled, then the `Conversation`, `h-80` or, expanded, `h-[calc(100vh-14rem)] max-h-[44rem]`.
+scrolled, then the `Conversation`, `h-80` or, expanded, `h-[calc(100vh-19rem)] max-h-[44rem]`.
 The list holds, per turn: the question as a `Message from="user"`; one `Tool` line per tool the
 run called (`toolTitle`, Hanger's titles, never the raw id); the answer as a `Message
 from="assistant"` (`data-testid="ask-answer"`) whose text blocks are `whitespace-pre-wrap` text
@@ -2821,8 +2822,15 @@ only while the card is open. The field is a `textarea` that grows to `max-h-40`:
 Shift+Enter is a newline, and an IME's confirming Enter sends nothing. With no key it is `readOnly`
 and `aria-disabled`, not `disabled`, because WKWebView sends no click to a disabled field and the
 person could never open the card; the click and the Enter that follow open the card and send
-nothing. **Send** (the arrow pill) becomes **Stop** while a run is live, and the provider picker
-beside it is text for one keyed provider and a radio menu for two or more, disabled while live.
+nothing. Open, the field is `ui/prompt-input.tsx`'s `PromptInput`: one bordered group inset in the
+card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, growing to
+`max-h-40`) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
+(the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
+live. The provider is text for one keyed provider and a radio menu for two or more (a quiet
+button with a chevron, disabled while live); it names the provider only, because the stored model
+can be replaced by a run. At rest the same form, group borderless and unpadded, is the pill's one
+line: the field and `⌘J`, no toolbar. The textarea keeps one place in the tree across both, so
+focus survives opening. There is no attach button: the bar takes text only.
 
 *Keys.* ⌘J opens and focuses the field when closed, collapses and blurs it when it holds focus,
 and focuses it when open but unfocused. ⌘N is a new chat, and while a run is live it only opens
@@ -2872,8 +2880,9 @@ removed or changed (Apache-2.0 section 4); the licence text is in
 Where each is used, with the symbols to find them by: `Conversation`, `ConversationContent`,
 `Message`, `MessageContent` and `Tool`/`ToolHeader` in `AskBarView`; `Confirmation` and its four
 parts in `ProposalBand`, so the Ask bar and Global's shared approval band draw the same card.
-`PromptInput` and `ConversationEmptyState` are drawn by no screen now (the Ask bar has its own field
-and chips); the Design system page keeps their specimens. `Conversation` is the scroll node itself (no
+`PromptInput`, with its textarea, footer and submit, is the Ask bar's composer (`AskBarView`;
+`groupClassName` restyles its group); `ConversationEmptyState` is drawn by no screen now, and the Design
+system page keeps its specimen. `Conversation` is the scroll node itself (no
 separate scroller) and has two modes. By default it follows its foot with one layout effect while
 the reader is within 8px of it, letting go when they scroll up (only the Design system specimen draws
 this). With `follow={false}`, the Ask bar's mode, it pins the message named by `anchorKey`, keeps a
