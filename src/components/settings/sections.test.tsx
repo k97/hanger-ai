@@ -9,9 +9,9 @@ import {
 } from "./sections";
 
 describe("the Settings section registry", () => {
-  it("lists General, AI keys, Privacy, Data, About in that order", () => {
-    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(["general", "ai-keys", "privacy", "data", "about"]);
-    expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual(["General", "AI keys", "Privacy", "Data", "About"]);
+  it("lists General, AI keys, Data, About in that order (Privacy moved into General)", () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(["general", "ai-keys", "data", "about"]);
+    expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual(["General", "AI keys", "Data", "About"]);
   });
 
   it("has unique ids and a label, icon and component on every entry", () => {
@@ -38,6 +38,11 @@ describe("the Settings section registry", () => {
     expect(resolveSettingsSection("")).toBe(DEFAULT_SETTINGS_SECTION);
     expect(resolveSettingsSection(null)).toBe(DEFAULT_SETTINGS_SECTION);
     expect(resolveSettingsSection(undefined)).toBe(DEFAULT_SETTINGS_SECTION);
+  });
+
+  it("maps a saved privacy section to General, the section that now holds its rows", () => {
+    expect(resolveSettingsSection("privacy")).toBe("general");
+    expect(settingsSectionLabel("privacy")).toBe("General");
   });
 
   it("labels a section by its resolved id", () => {

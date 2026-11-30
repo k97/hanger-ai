@@ -94,3 +94,13 @@ points, all resolved in the plan before any code:
   (`~/.bun/bin/bun run src/__tests__/readmeCounts.ts`).
 - The naming addendum "0.9.2 Settings" is in the main checkout's
   `docs/plans/2026-11-28-naming-round.md`, uncommitted there.
+
+## Switch and the Privacy fold (branch `feat/settings-switch`, 2026-11-30)
+
+Karthik's two notes on the dev build: the On and Off pills on Update checks "easily look like a toggle", and "move this into GENERAL" on the content column. Strings: second addendum "0.9.2 Settings" in the main checkout's `docs/plans/2026-11-28-naming-round.md` (S7 to S9).
+
+- Ruling: every on/off setting is a `Switch` (`ui/switch.tsx`, Base UI's Switch restyled to tokens): Update checks, Crash reports, Usage analytics. The theme and editor pills stay: they choose among three or more. Cost if wrong: one component swapped back.
+- Ruling: "move this into GENERAL" is read as folding the Privacy section's two rows into General as a group titled Privacy, and removing the section. If he meant another section, it is one file to move the group. A saved `privacy` resolves to `general` in `resolveSettingsSection` (a retired-id map), so no saved value lands on a missing section. Cost if wrong: see above.
+- Ruling: the switch is named through its row's `<label htmlFor>`, as the checkboxes were, so a click on the label toggles it.
+- Found by red first: Base UI calls `onCheckedChange(checked, details)`; the screen's handlers take one argument, so each is wrapped, and `toHaveBeenCalledWith(false)` is what pins it.
+- Existing tests edited, markup or target only, none weakened: `settings/sections.test.tsx` (registry list and labels drop Privacy; the saved-id mapping is new) and `__tests__/settings_sections.test.tsx` (checkbox and pill queries become `switch` queries with `aria-checked`; the Privacy tab tests become General and cold-start tests; the pending-import test switches to General instead of Privacy; one tabpanel test names Data) and `__tests__/engine_status_wiring.test.tsx` (the Update checks tests read the switch's `aria-checked` instead of the pills' `aria-pressed`; same writes asserted). No guard or allowlist edited.
