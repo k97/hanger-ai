@@ -7,10 +7,10 @@ if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
     dataCollection: {
-      // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+      // No HTTP bodies: a Tauri invoke is a fetch POST, and set_ai_key's body is an API key. The 10.78 browser
+      // bundle reads no body setting today; this keeps a later upgrade from starting to.
       // https://docs.sentry.io/platforms/javascript/guides/react/configuration/options/#dataCollection
-      // userInfo: false,
-      // httpBodies: []
+      httpBodies: [],
     },
     integrations: [
       Sentry.browserTracingIntegration(),
