@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useLayoutEffect, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Reference, type AskHost } from "./AgentReference";
 import { ArrowUpIcon, ChatBubbleOvalLeftIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
@@ -346,7 +346,8 @@ export function AskBarView(props: AskBarViewProps) {
         !noKey && chipsRow
       ) : (
         <>
-          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass ask-glass-thick", scrolled ? "border-line" : "border-transparent")}>
+          {/* Thick blur without the thick bottom shade: at 40px tall the 32px shade read as a gradient that stepped to the page. Inline so no utility order can lose. */}
+          <div style={full ? ({ "--glass-depth": "transparent" } as CSSProperties) : undefined} className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass ask-glass-thick", scrolled ? "border-line" : "border-transparent")}>
             {!(full && props.historyInSidebar) && <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />}
             {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
             <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>

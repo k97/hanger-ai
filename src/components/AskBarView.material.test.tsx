@@ -67,6 +67,16 @@ describe("the bar's surfaces: thin glass for the pill, thick glass for what is l
     }
   });
 
+  // The depth is a 32px bottom shade, and the full-screen header is 40px tall:
+  // it read as a gradient that stepped to the page colour in one row (n02,
+  // n12, 2026-12-01). The header keeps the thick blur and drops the shade; its
+  // bottom edge is the scrolled hairline. Inline, so no utility order can lose.
+  it("gives full screen's header no bottom shade, while the composer group keeps it", () => {
+    draw({ turns: [answered], expanded: true });
+    expect(header().style.getPropertyValue("--glass-depth")).toBe("transparent");
+    expect(group().style.getPropertyValue("--glass-depth")).toBe("");
+  });
+
   it("does not stack glass on glass: the composer group inside the card is a plain plane step", () => {
     draw({ turns: [answered] });
     expect(tokens(group())).toContain("bg-plane");

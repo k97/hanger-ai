@@ -7,6 +7,11 @@ import { reactErrorHandler } from "@sentry/react";
 import App from "./App";
 import BrandSprite from "./components/BrandSprite";
 import "./styles/index.css";
+import { bootTheme } from "./utils/themeBoot";
+
+// Before React renders: the saved appearance reaches the window's material and the page at the first
+// paint, not after App has read the store (a light choice on a dark system flashed dark).
+bootTheme();
 
 // Agentation, the annotation toolbar for agent feedback (Karthik, 2026-11-25).
 // It ships in dev builds only, like the design-system page: behind this

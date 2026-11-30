@@ -12,7 +12,7 @@ import { captionClass } from "./typeRoles";
  * `switchBtnClass`, DESIGN.md §7): a button holding the shared `LayerSwitch`,
  * pressed by its state, named and tooltipped for what a click does, and
  * disabled while its request runs (`pending`). `pressed` may be "mixed", the
- * toggle button's own third state; the track draws `on`.
+ * toggle button's own third state; the track draws it mixed (thumb mid-track).
  *
  * Draws what it is handed: every word comes from the caller, from
  * `switchCopy`.
@@ -50,7 +50,7 @@ export default function HeaderSwitch({
           onClick={onToggle}
           className={switchBtnClass}
         >
-          <LayerSwitch on={on} />
+          <LayerSwitch on={on} mixed={pressed === "mixed"} />
         </button>
       </Tooltip>
       <span className={`whitespace-nowrap ${captionClass}`}>{stateWord}</span>

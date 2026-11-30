@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import LayerSwitch from "./LayerSwitch";
+import AllEnginesSwitch from "./AllEnginesSwitch";
 
 afterEach(cleanup);
 
@@ -52,3 +53,63 @@ describe("LayerSwitch wears the shared Switch's gel", () => {
     }
   });
 });
+
+// 2026-12-01 pass (m10, m03/m07): "On in some" was drawn exactly like On, and
+// the off switch's hover equalled its rest. Class contracts only; how either
+// reads on a real track needs light and dark captures with a real pointer.
+describe("LayerSwitch mixed and hover", () => {
+  it("mixed: the aqua gel with the thumb resting mid-track, half of On's 10px travel", () => {
+    render(<LayerSwitch on mixed />);
+    const track = screen.getByTestId("layer-switch");
+    const t = track.className.split(/\s+/);
+    const k = (track.firstElementChild as HTMLElement).className.split(/\s+/);
+    expect(t).toContain("gel-fill");
+    expect(t).not.toContain("gel-track");
+    expect(k).toEqual(expect.arrayContaining(["bg-on-fill", "translate-x-1.25"]));
+    expect(k).not.toContain("translate-x-2.5");
+  });
+
+  it("mixed draws the lit track even when the caller's on is false", () => {
+    render(<LayerSwitch on={false} mixed />);
+    expect(screen.getByTestId("layer-switch").className).toContain("gel-fill");
+  });
+
+  it("every state lifts on a hovered enclosing button, from existing tokens, with no new colour or shadow", () => {
+    const hover = (c: string) => c.startsWith("[button:hover");
+    for (const [name, el] of [
+      ["on", <LayerSwitch on />],
+      ["mixed", <LayerSwitch on mixed />],
+      ["off", <LayerSwitch on={false} />],
+    ] as const) {
+      render(el);
+      const track = screen.getByTestId("layer-switch");
+      const all = [...track.className.split(/\s+/), ...(track.firstElementChild as HTMLElement).className.split(/\s+/)];
+      const lifts = all.filter(hover);
+      expect(lifts.length, name).toBeGreaterThan(0);
+      for (const c of lifts) {
+        expect(c, name).toMatch(/:(brightness-110|border-ink-3|bg-ink-2)$/);
+        expect(c, name).not.toMatch(/shadow|#|\[rgb/);
+        expect(c, name).toContain(":not(:disabled)");
+      }
+      cleanup();
+    }
+  });
+
+  it("the header's all-engines switch draws On in some as mixed and keeps its aria", () => {
+    const thumb = (state: "on" | "off" | "some") => {
+      const { container } = render(<AllEnginesSwitch server="cua" state={state} pending={false} onToggle={() => {}} />);
+      const btn = container.querySelector("button")!;
+      const k = (screen.getByTestId("layer-switch").firstElementChild as HTMLElement).className.split(/\s+/);
+      const pressed = btn.getAttribute("aria-pressed");
+      cleanup();
+      return { k, pressed };
+    };
+    expect(thumb("some").pressed).toBe("mixed");
+    expect(thumb("some").k).toContain("translate-x-1.25");
+    expect(thumb("on").k).toContain("translate-x-2.5");
+    expect(thumb("on").pressed).toBe("true");
+    expect(thumb("off").k).not.toContain("translate-x-1.25");
+    expect(thumb("off").pressed).toBe("false");
+  });
+});
+

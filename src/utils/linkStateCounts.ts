@@ -81,6 +81,38 @@ export function annotationStateCounts(
   return counts;
 }
 
+/** Which mechanism wins when one server's registrations disagree: the order `classifyAsset` ranks states
+ *  (broken, then drifted, then linked), then local. */
+const MECHANISM_RANK: Record<string, number> = { broken: 3, drift: 2, symlink: 1, copy: 1 };
+
+/** One annotation per MCP server, for the legend when the list is grouped by server. The backend annotates
+ *  every asset ROW, and a registration is a row, so a server registered in three engines would count three
+ *  times while the grouped total (`count_distinct_tools`) counts it once. `serverOf` maps a registration's
+ *  annotation key to its server's name; an annotation it does not know (every other kind) passes through
+ *  untouched. The server keeps the annotation whose mechanism ranks highest. */
+export function onePerServer<T extends { asset_path: string; mechanism: string }>(
+  annotations: T[],
+  serverOf: Map<string, string>
+): T[] {
+  const kept: T[] = [];
+  const at = new Map<string, number>();
+  for (const a of annotations) {
+    const server = serverOf.get(a.asset_path);
+    if (server === undefined) {
+      kept.push(a);
+      continue;
+    }
+    const i = at.get(server);
+    if (i === undefined) {
+      at.set(server, kept.length);
+      kept.push(a);
+    } else if ((MECHANISM_RANK[a.mechanism] ?? 0) > (MECHANISM_RANK[kept[i].mechanism] ?? 0)) {
+      kept[i] = a;
+    }
+  }
+  return kept;
+}
+
 export interface StateCounts {
   linked: number;
   drifted: number;

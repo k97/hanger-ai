@@ -33,7 +33,7 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--sidebar-ink` | `#3e4144` | `#cfd1d3` | sidebar rows and icons, one shade up from `--ink-2` |
 | `--card` | `var(--page)` | `var(--page)` | a card's fill (`bg-card`, shadcn's own name): the page everywhere, and `--card-shell` inside `.inspector-on-shell` |
 | `--card-shell` | `rgba(255,255,255,.7)` | `rgba(20,20,20,.6)` | a card's fill where the ground is the shell: `--page` at partial alpha, so the shell shows through. The alphas are the lowest that hold 4.5:1 for `--ink-3` over any backdrop (`inspector_card_fill.test.tsx`) |
-| `--ink-2-shell`, `--ink-3-shell`, `--state-warning-shell` | `#404040`, `#4a4a4a`, `#644100` | `#b8b8b8`, `#a0a0a0`, `var(--state-warning)` | the inks of text set directly on the inspector's shell ground, one step off `--ink-2`, `--ink-3` and `--state-warning`; `.inspector-on-shell` re-points `--color-ink-2`, `--color-ink-3` and `--color-state-warning` at them for its subtree only. Held at 4.5:1 over a 64-192 desktop (`inspector_text_contrast.test.ts`) |
+| `--ink-2-shell`, `--ink-3-shell`, `--state-warning-shell` | `#404040`, `#444444`, `#5c3c00` | `#b8b8b8`, `#a0a0a0`, `var(--state-warning)` | the inks of text set directly on the inspector's shell ground, one step off `--ink-2`, `--ink-3` and `--state-warning`; `.inspector-on-shell` re-points `--color-ink-2`, `--color-ink-3` and `--color-state-warning` at them for its subtree only. Held at 4.5:1 over a 41-192 desktop (`inspector_text_contrast.test.ts`; 41 is the backdrop the light inspector's measured rgb(178) ground back-solves to) |
 | `--plane` | `#f7f7f7` | `#1c1c1c` | list and card surface |
 | `--plane-2` | `#efefef` | `#232323` | hover / press step |
 | `--tint` | `#e8e8e8` | `#2c2c2c` | tonal container for selection |
@@ -1866,7 +1866,7 @@ of the contexts that Hanger can switch (`read_only === null`), kept ones
 word. The button is the Registered in rows' (`switchBtnClass`, the shared
 `LayerSwitch`), named and tipped "Switch ‹server› off in every engine"
 (`allEnginesSwitchLabel`, through `Tooltip`), `aria-pressed` true, false, or
-`"mixed"` for On in some, whose track draws on; disabled and `aria-busy`
+`"mixed"` for On in some, whose track draws lit with the thumb mid-track; disabled and `aria-busy`
 while any item it covers is in `useMcpSwitch`'s `busyKeys`. A click sends
 `allEnginesRequests`: every covered item that is on goes off, or, when all
 are off, every one comes back on, each request `switchRequestFor`'s, through
@@ -2830,7 +2830,9 @@ inside the surface's `border-line`, which is the fainter full outline. The hiera
 `ask-glass-thick` (a second `@utility` that only sets custom properties, so the two never fight
 over a declaration) takes the 32px blur and a deeper bottom shade (`--glass-depth-thick`, a
 background layer, no new shadow) and goes on the open card, and on full screen's composer group and
-slim header; the idle pill keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
+slim header (the header sets `--glass-depth: transparent` inline: at 40px the 32px shade read as a
+gradient that stepped to the page, so it keeps the blur and a hairline, not the shade); the idle pill
+keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
 `ask-glass` sits on the surface (closed pill, open card), and in full screen, where the surface paints
 nothing, on the composer group and the slim header. The card's group inside the glass stays
 `bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. The fill
@@ -3547,7 +3549,11 @@ content box holding a 10px thumb 2px in from either end (the `Switch`'s
 insets at its 36×20 scale). Off is `gel-track` with `border-line-2` and an
 `ink-3` thumb at the left; on is `gel-fill` with a transparent edge and an
 `on-fill` thumb slid 10px (`translate-x-2.5`), on the hover beat. A `mixed`
-button draws on. It is `aria-hidden` and takes no handler;
+button (`mixed` prop, from `HeaderSwitch`'s `pressed === "mixed"`) draws the on track with the thumb
+resting mid-track (`translate-x-1.25`, half the travel). Hovering the enclosing, enabled button lifts
+all three states from existing tokens: the on and mixed gel by `brightness-110`, the off track's rim
+to `border-ink-3` and its thumb to `bg-ink-2` (an arbitrary `[button:hover:not(:disabled)_&]` variant,
+written whole because Tailwind scans for literals). It is `aria-hidden` and takes no handler;
 the button's text or `aria-label` names what is switched and its
 `aria-pressed` carries the state. There is no `role="switch"` in `src/`, and
 none is introduced. Callers: the link map's layers panel (`LinkMapPane`);

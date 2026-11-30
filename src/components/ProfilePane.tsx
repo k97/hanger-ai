@@ -45,7 +45,7 @@ import type { FindingLine } from "./FindingPopover";
 import { miniBtnClass, miniSetClass } from "./miniButton";
 import { ScanStatusIndicator } from "./ScanStatusIndicator";
 import EmptyState from "./EmptyState";
-import { annotationStateCounts, linkStateCounts, matchesStateFilter, StateFilter } from "../utils/linkStateCounts";
+import { annotationStateCounts, linkStateCounts, matchesStateFilter, onePerServer, StateFilter } from "../utils/linkStateCounts";
 import { categoryNoun, joinNames, joinNamesTruncated } from "../utils/prose";
 import type { EngineContext, EngineListEntry, KeptOff } from "../types/engineContext";
 import type { EngineKinds } from "../types/engineKinds";
@@ -806,13 +806,18 @@ export default function ProfilePane({
     ...scopedTools.map((t) => registrationKey(t)),
   ]);
 
+  // Grouped by server, the total counts a server once (`count_distinct_tools`), so the split must too.
+  const legendAnnotations =
+    annotations && useGroupedTools
+      ? onePerServer(annotations, new Map(scopedTools.map((t) => [registrationKey(t), t.name])))
+      : annotations;
   const legendCounts =
     selectedCategory === null
-      ? annotations
-        ? annotationStateCounts(annotations)
+      ? legendAnnotations
+        ? annotationStateCounts(legendAnnotations)
         : linkStateCounts(inventory, { kind: "global" })
-      : annotations
-        ? annotationStateCounts(annotations.filter((a) => categoryPaths.has(a.asset_path)))
+      : legendAnnotations
+        ? annotationStateCounts(legendAnnotations.filter((a) => categoryPaths.has(a.asset_path)))
         : linkStateCounts(inventory, { kind: "global" }, selectedCategory);
 
   /* The overview card's engine section, on every tab while an engine is

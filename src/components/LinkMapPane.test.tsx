@@ -478,6 +478,21 @@ describe("LinkMapPane", () => {
     expect(panel.querySelector('[data-testid="chip-projects"]')).toBeTruthy();
   });
 
+  // happy-dom lays nothing out, so this is a class contract: a <button>
+  // centres its text by default and a fixed 190px panel wrapped the long label
+  // (m21, 2026-12-01). Whether it fits on one line needs a screenshot.
+  it("every layer label is left-aligned and unwrapped, in a panel that sizes to its widest row", () => {
+    renderPane(graph());
+    fireEvent.click(screen.getByTestId("map-layers"));
+    const panel = screen.getByTestId("map-layers-panel");
+    expect(panel.className.split(" ")).not.toContain("w-[190px]");
+    expect(panel.className).toContain("w-max");
+    for (const row of Array.from(panel.querySelectorAll("button"))) {
+      expect(row.className).toContain("text-left");
+      expect(row.className).toContain("whitespace-nowrap");
+    }
+  });
+
   it("Unlinked roots off removes the unlinked engine root and re-flows the column", () => {
     // The shared fixture cannot show a re-flow: its unlinked root is LAST in
     // the engine column (y=90, with nothing beneath it), so filtering before
