@@ -317,6 +317,41 @@ describe("ask", () => {
     expect(new Set(result.current.turns.map((t) => t.key)).size).toBe(2);
   });
 
+  it("measures a run from its started event to its finished event, and says nothing for a run it never saw start", async () => {
+    // Only the clock is faked: act() and the channel still run on real timers.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 1, 9, 0, 0));
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("first", MACHINE);
+    });
+    // The wait before `started` (the backend preparing the run) is not the run's work.
+    vi.setSystemTime(new Date(2026, 11, 1, 9, 0, 2));
+    emit({ kind: "started", run_id: "run-1" });
+    expect(result.current.turns[0].startedAt).toBe(new Date(2026, 11, 1, 9, 0, 2).getTime());
+    expect(result.current.turns[0].workedMs).toBeUndefined();
+    vi.setSystemTime(new Date(2026, 11, 1, 9, 0, 14, 300));
+    finish();
+    expect(result.current.turns[0].workedMs).toBe(12_300);
+
+    // A run the backend ended before it started has no measured time to report.
+    await act(async () => {
+      await result.current.ask("second", MACHINE);
+    });
+    emit({ kind: "finished", outcome: { kind: "failed", code: "unreachable" }, turns: null, tokens: null });
+    expect(result.current.turns[1].workedMs).toBeUndefined();
+  });
+
+  it("gives a turn read back from disk no duration", async () => {
+    backend({ get_agent_thread: () => [stored(1)] });
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.openThread(THREAD);
+    });
+    expect(result.current.turns[0].workedMs).toBeUndefined();
+    expect(result.current.turns[0].startedAt).toBeUndefined();
+  });
+
   it("drops an event it cannot parse and goes on", async () => {
     const { result } = renderHook(() => useAgentRun());
     await act(async () => {
