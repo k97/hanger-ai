@@ -37,13 +37,14 @@ export type Suggestion = { id: string; text: string };
 const MAX_SUGGESTIONS = 5;
 const hasText = (s: string | undefined): s is string => s !== undefined && s.trim() !== "";
 
-const WHOLE_SETUP: Suggestion[] = [
+// Functions, so every call hands out fresh objects and a caller cannot change the module's lists.
+const wholeSetup = (): Suggestion[] => [
   { id: "broken", text: ASK_Q_BROKEN },
   { id: "costliest-servers", text: ASK_Q_COSTLIEST_SERVERS },
   { id: "servers-off", text: ASK_Q_SERVERS_OFF },
   { id: "servers-shared", text: ASK_Q_SERVERS_SHARED },
 ];
-const NEEDS_REVIEW: Suggestion[] = [
+const needsReview = (): Suggestion[] => [
   { id: "broken", text: ASK_Q_BROKEN },
   { id: "fix-first", text: ASK_Q_FIX_FIRST },
   { id: "unparsed", text: ASK_Q_UNPARSED },
@@ -78,15 +79,16 @@ function suggestionsFor({ screen, repoName, selection }: AskContext): Suggestion
       { id: "repo-broken", text: ASK_Q_BROKEN_MACHINE },
     ];
   }
-  return screen === "review" ? NEEDS_REVIEW : WHOLE_SETUP;
+  return screen === "review" ? needsReview() : wholeSetup();
 }
 
 /** The lists are static and unique by construction; the test pins both. */
-export const askSuggestions = (ctx: AskContext): Suggestion[] => suggestionsFor(ctx).slice(0, MAX_SUGGESTIONS);
+export const capSuggestions = (list: Suggestion[]): Suggestion[] => list.slice(0, MAX_SUGGESTIONS);
+export const askSuggestions = (ctx: AskContext): Suggestion[] => capSuggestions(suggestionsFor(ctx));
 
 /** Every question that fits the screen, for the "All suggestions" menu: the context's own, then the screen's
  *  whole-setup questions, each once and none cut. */
 export function askAllSuggestions(ctx: AskContext): Suggestion[] {
   const seen = new Set<string>();
-  return [...suggestionsFor(ctx), ...(ctx.screen === "review" ? NEEDS_REVIEW : WHOLE_SETUP)].filter((s) => !seen.has(s.id) && seen.add(s.id));
+  return [...suggestionsFor(ctx), ...(ctx.screen === "review" ? needsReview() : wholeSetup())].filter((s) => !seen.has(s.id) && seen.add(s.id));
 }

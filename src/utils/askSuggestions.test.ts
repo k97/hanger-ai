@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllSuggestions, askSuggestions, type AskContext } from "./askSuggestions";
+import { askAllSuggestions, askSuggestions, capSuggestions, type AskContext } from "./askSuggestions";
 
 const asset = (kind: "skill" | "rule" | "subagent" | "server", annotated = true, name = "x"): AskContext => ({
   screen: "global",
@@ -40,8 +40,17 @@ describe("askSuggestions", () => {
   it("offers the server questions for a server", () => {
     expect(pairs(asset("server"))).toEqual([
       ["server-engines", "Which engines have this server switched on?"],
-      ["server-tools", "What tools does it expose?"],
+      ["server-tools", "How many tools does it expose?"],
       ["server-cost", "What does this server cost in tokens?"],
+    ]);
+  });
+
+  it("offers an annotated asset's questions on a repository screen too, and the repository's own for one the run would refuse", () => {
+    const repo = { screen: "repo", repoName: "hanger-ai" } as const;
+    expect(pairs({ ...repo, selection: { kind: "asset", asset: "rule", name: "x", annotated: true } })).toEqual(assetChips("rule"));
+    expect(pairs({ ...repo, selection: { kind: "asset", asset: "rule", name: "x", annotated: false } })).toEqual([
+      ["repo-unparsed", "Which files in hanger-ai couldn't Hanger parse?"],
+      ["repo-broken", "What's broken on this Mac?"],
     ]);
   });
 
@@ -80,7 +89,7 @@ describe("askSuggestions", () => {
     expect(first.text).toBe(`Which files in ${name} couldn't Hanger parse?`);
   });
 
-  it("returns at most five unique ids in every context", () => {
+  it("returns unique ids in every context, never more than five", () => {
     const contexts: AskContext[] = [
       { screen: "global", selection: { kind: "none" } },
       { screen: "review", selection: { kind: "none" } },
@@ -95,6 +104,26 @@ describe("askSuggestions", () => {
       expect(out.length).toBeLessThanOrEqual(5);
       expect(new Set(out.map((s) => s.id)).size).toBe(out.length);
       expect(new Set(out.map((s) => s.text)).size).toBe(out.length);
+    }
+  });
+
+  it("cuts a list of more than five to its first five, and leaves a shorter one whole", () => {
+    // No real list is longer than five today, so the cap is exercised on a synthetic one.
+    const seven = Array.from({ length: 7 }, (_, i) => ({ id: `q${i}`, text: `Question ${i}?` }));
+    expect(capSuggestions(seven).map((s) => s.id)).toEqual(["q0", "q1", "q2", "q3", "q4"]);
+    expect(capSuggestions(seven.slice(0, 5))).toHaveLength(5);
+    expect(capSuggestions(seven.slice(0, 3))).toHaveLength(3);
+  });
+
+  it("hands out fresh objects, so changing one never changes what the next call returns", () => {
+    for (const ctx of [{ screen: "global", selection: { kind: "none" } }, { screen: "review", selection: { kind: "none" } }] satisfies AskContext[]) {
+      const before = askSuggestions(ctx).map((s) => ({ ...s }));
+      for (const s of [...askSuggestions(ctx), ...askAllSuggestions(ctx)]) {
+        s.id = "changed";
+        s.text = "changed";
+      }
+      expect(askSuggestions(ctx)).toEqual(before);
+      expect(askAllSuggestions(ctx).slice(0, before.length)).toEqual(before);
     }
   });
 });

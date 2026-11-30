@@ -138,7 +138,7 @@ export const ASK_Q_SERVERS_SHARED = "Which MCP servers are set up in more than o
 export const ASK_Q_ASSET_INTACT = "Is this still intact, or has it drifted?";
 export const ASK_Q_ASSET_REMOVE = "Which engines would lose this if I remove it?";
 export const ASK_Q_SERVER_ENGINES = "Which engines have this server switched on?";
-export const ASK_Q_SERVER_TOOLS = "What tools does it expose?";
+export const ASK_Q_SERVER_TOOLS = "How many tools does it expose?";
 export const ASK_Q_SERVER_COST = "What does this server cost in tokens?";
 export const askQAssetReadBy = (noun: "skill" | "rule" | "subagent") => `Which engines read this ${noun}?`;
 export const askQEngineServers = (engine: string) => `Which MCP servers does ${engine} have, and are they on?`;
