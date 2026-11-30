@@ -2853,8 +2853,10 @@ centred column, `max-w-[44rem]` (`COLUMN_CLASS`, `mx-auto w-full`; at 1024px it 
 its gutters), holds the list's content, the status region, the action buttons, the approval band
 and the composer (`pb-4`); the list is the scroll node and fills the rest, so its scrollbar sits
 at the window edge and the scroll-to-bottom pill centres on the column's foot. The question is the
-muted right-aligned bubble and the answer plain text, as in the card. No suggestion chips, even
-for an empty thread: they belong to the focused card. **Collapse** and Esc step back to the card
+muted right-aligned bubble and the answer plain text, as in the card. Once a thread has a turn
+there are no suggestion chips. An empty thread, which was a blank column with only the field, draws the
+card's chips row (the same chips and "All suggestions", one row, in `COLUMN_CLASS`) above the field,
+without a second History button (the header has it), and none with no key. **Collapse** and Esc step back to the card
 with the thread intact (a second Esc collapses the card), and a press outside does not dismiss
 it, because the window's drag region is outside the surface. Collapsing the card by any route
 (⌘J from the field, a change of screen, a second Esc) also clears the size, so the next open is the

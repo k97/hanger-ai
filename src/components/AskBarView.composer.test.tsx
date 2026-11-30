@@ -217,6 +217,30 @@ describe("AskBarView, full screen", () => {
     expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
   });
 
+  // The empty chat used to be a blank column with the field in it. Where the row sits on screen is a screenshot's question.
+  describe("with nothing asked yet", () => {
+    it("shows the chips row above the field, in the reading column, and keeps the way back out", () => {
+      full({ turns: [] });
+      const chips = screen.getByTestId("ask-chips");
+      expect(within(chips).getByText("What's broken?")).toBeTruthy();
+      expect(chips.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(chips.closest(".max-w-\\[44rem\\]")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+    });
+
+    it("sends a chip's text as asked, and does not repeat History beside the header's", () => {
+      const { p } = full({ turns: [], threads: [{ threadId: "t1", title: "Earlier", startedMs: 0 }] });
+      fireEvent.click(within(screen.getByTestId("ask-chips")).getByText("What's broken?"));
+      expect(p.onSend).toHaveBeenCalledWith("What's broken?");
+      expect(screen.getAllByRole("button", { name: "Recent chats" })).toHaveLength(1);
+    });
+
+    it("draws no chips when there is no key to run them", () => {
+      full({ turns: [], setup: NONE_SETUP });
+      expect(screen.queryByTestId("ask-chips")).toBeNull();
+    });
+  });
+
   it("is not full when closed or not expanded", () => {
     draw({ turns: [answered], expanded: false });
     expect(screen.getByTestId("ask-bar").className).toContain("bottom-10");

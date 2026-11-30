@@ -301,7 +301,8 @@ export function AskBarView(props: AskBarViewProps) {
   const empty = turns.length === 0;
   const chipsRow = (
     <div data-testid="ask-chips" className="flex items-start gap-1.5 px-3 pb-1 pt-3">
-      {props.threads.length > 0 && <HistoryMenu threads={props.threads} now={now} disabled={false} onOpenThread={props.onOpenThread} iconOnly />}
+      {/* Full screen's header already carries History. */}
+      {props.threads.length > 0 && !full && <HistoryMenu threads={props.threads} now={now} disabled={false} onOpenThread={props.onOpenThread} iconOnly />}
       {/* One row and no measuring: the list wraps inside a one-chip height, so what does not fit is clipped, and "All suggestions" lists every question. */}
       <div className="flex h-7 min-w-0 flex-1 flex-wrap justify-between gap-x-1.5 overflow-hidden">
         {props.suggestions.map((s) => (
@@ -384,6 +385,8 @@ export function AskBarView(props: AskBarViewProps) {
               })}
             </ConversationContent>
           </Conversation>
+          {/* Nothing asked yet: the chips sit above the field so the column is not blank. */}
+          {empty && !noKey && <div className={COLUMN_CLASS}>{chipsRow}</div>}
         </>
       )}
       {waiting.length > 0 && (
