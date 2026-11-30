@@ -317,7 +317,7 @@ describe("AiKeysSection remove", () => {
     expect(g.queryByText("Removed.")).toBeNull();
   });
 
-  it("keeps each provider's own line: removing one does not touch another's Saved", async () => {
+  it("keeps each provider's own line: each row's line follows its own act, and another row's act never changes it", async () => {
     render(<AiKeysSection />);
     const gem = await group("gemini");
     await gem.findByText("No key saved.");
@@ -327,8 +327,16 @@ describe("AiKeysSection remove", () => {
     const ant = await group("anthropic");
     fireEvent.click(await ant.findByRole("button", { name: "Remove" }));
     await ant.findByText("Removed.");
+    // Gemini's row still carries its own line, and Anthropic's act put none of its own there.
     expect(gem.getByText("Saved.")).toBeTruthy();
-    expect(ant.queryByText("Saved.")).toBeNull();
+    expect(gem.queryByText("Removed.")).toBeNull();
+    // Anthropic's own Save then gives its row the Saved line, in place of its Removed, and leaves Gemini's alone.
+    fireEvent.change(field(ant, "anthropic"), { target: { value: SENTINEL } });
+    fireEvent.click(ant.getByRole("button", { name: "Save" }));
+    await ant.findByText("Saved.");
+    expect(ant.queryByText("Removed.")).toBeNull();
+    expect(gem.getByText("Saved.")).toBeTruthy();
+    expect(gem.queryByText("Removed.")).toBeNull();
   });
 
   it("returns focus to the key field after a remove, since the Remove button it was on is gone", async () => {
