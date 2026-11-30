@@ -41,7 +41,7 @@ const base = {
   focusRequest: 0,
   context: CONTEXT,
   subject: MACHINE,
-  subjectName: "My machine",
+  subjectName: "my machine",
   resolveAsset: () => null,
   resolveEngine: () => null,
   pending: null,

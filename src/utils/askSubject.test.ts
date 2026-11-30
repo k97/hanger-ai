@@ -17,7 +17,7 @@ describe("askSubject", () => {
   it("is the machine with nothing selected", () => {
     expect(askSubject(base)).toEqual({
       subject: { kind: "machine" },
-      subjectName: "My machine",
+      subjectName: "my machine",
       context: { screen: "global", selection: { kind: "none" } },
     });
   });
@@ -58,7 +58,7 @@ describe("askSubject", () => {
   it("falls back to the machine for an unannotated asset, and says so in the context", () => {
     const r = askSubject({ ...base, selectedAsset: skill });
     expect(r.subject).toEqual({ kind: "machine" });
-    expect(r.subjectName).toBe("My machine");
+    expect(r.subjectName).toBe("my machine");
     expect(r.context.selection).toEqual({ kind: "asset", asset: "skill", name: "pdf-forms", annotated: false });
   });
 

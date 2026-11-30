@@ -47,7 +47,7 @@ function props(over: Partial<AskBarViewProps> = {}): AskBarViewProps {
   return {
     open: true,
     expanded: false,
-    subjectName: "My machine",
+    subjectName: "my machine",
     setup: ONE,
     setupFailed: false,
     turns: [],
@@ -166,7 +166,7 @@ describe("AskBarView, expanded", () => {
 
   it("draws the header, the log with the question and the answer, and the foot", () => {
     draw({ turns, threads: THREADS });
-    expect(screen.getByText("About My machine")).toBeTruthy();
+    expect(screen.getByText("About my machine")).toBeTruthy();
     const log = screen.getByRole("log");
     expect(within(log).getByText("What reads this?")).toBeTruthy();
     expect(within(log).getByText("Three engines read it.")).toBeTruthy();

@@ -62,5 +62,6 @@ export function askSubject(input: AskSubjectInput): { subject: Subject; subjectN
   }
   const selection: AskContext["selection"] =
     selectedAsset && kind ? { kind: "asset", asset: kind, name: selectedAsset.name, annotated: false } : { kind: "none" };
-  return { subject: { kind: "machine" }, subjectName: MY_MACHINE, context: { ...base, selection } };
+  // Lower case: the header reads "About my machine", and an asset or engine name is shown as it is.
+  return { subject: { kind: "machine" }, subjectName: MY_MACHINE.toLowerCase(), context: { ...base, selection } };
 }
