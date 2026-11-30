@@ -659,7 +659,7 @@ and the rows it drew are the hero's band now (Panes, below).
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
 `onSelectDesign?`, `onSelectSettings`. The rail once carried a Search button
 beneath the mark and an Agent entry after Plugins; both went with the Ask
-bar (0.9.2): ⌘K and the sidebar's Search row open the palette, and the Ask
+bar (0.9.2): ⌘K opens the palette, and the Ask
 bar replaces the Agent screen. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
@@ -690,11 +690,11 @@ width, drag handle, and Finder-style snap-shut below 160px
 (`SourceListShell.tsx:51`, `:63`). One shell so two different lists cannot
 drift apart on sizing (`:18-21`).
 
-**`Sidebar`** (`Sidebar.tsx:13-30`) — `width`, `setWidth`, `collapsed`,
+**`Sidebar`** (`Sidebar.tsx:12-27`) — `width`, `setWidth`, `collapsed`,
 `setCollapsed`, `selectedItem`, `setSelectedItem`, `inventory`, `assetCounts`,
 `detectedEngines`, `linkedRepos`, `loadLinkedRepos`, `onRefreshGlobalCounts?`,
-`setError`, `onOpenSearch` — opens the search palette, wired to the sidebar's
-own Search row above Scope.
+`setError`. It carries no Search row: ⌘K is the one way into the palette (the row and its
+`onOpenSearch` prop were removed).
 
 **`ReviewSidebar`** (`ReviewSidebar.tsx:4`) — the review view's second column.
 
@@ -2573,12 +2573,11 @@ global ring (CSS Cascade 5), so the input's `className` carries no focus
 utility at all (`:144`); a comment at the input row explains why
 (`:132-137`; see §3 "Focus" for the same exception).
 It opens from ⌘K, the second branch of the shell's keydown effect
-(`App.tsx`), or from the expanded sidebar's own row. The rail's Search button,
-which sat beneath the mark from 2026-08-28 until the Ask bar (0.9.2), is gone; the
-route test that remains is `icon_rail.test.tsx`'s "⌘K opens the palette and
-Escape closes it". The sidebar carries the action as a row, above the Scope group label: the
-row idiom's 46px height and `rounded-pill`, but with no selected state — a
-`role="button"` action never reads as current (`Sidebar.tsx:121-140`).
+(`App.tsx`), and from nowhere else. The rail's Search button, which sat beneath
+the mark from 2026-08-28 until the Ask bar (0.9.2), is gone, and so is the
+sidebar's Search row that sat above the Scope group; the route test that
+remains is `icon_rail.test.tsx`'s "⌘K opens the palette and Escape closes it",
+and `sidebar_search_row.test.tsx` pins the row's absence.
 Rows sit under a heading per kind rather than leading with a glyph
 (Karthik's ruling, 2026-08-28, superseding "glyph rows, no headings"):
 `GROUP_ORDER` fixes both the five headings' text and their order — Skills,
