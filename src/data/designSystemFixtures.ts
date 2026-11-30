@@ -23,6 +23,7 @@ import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
 import type { PendingProposals, Preview } from "../types/mcpProposals";
 import type { AllEnginesState } from "../utils/switchTargets";
+import type { AiKeysApi } from "../utils/aiKeysClient";
 import {
   engineBandFigures,
   failureLine,
@@ -624,3 +625,19 @@ export const SAMPLE_AGENT_STATES: {
   { label: "Failed, unreadable answer", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "unreadable_answer" }, turns: null, tokens: null, filedProposalIds: [], answer: null } },
   { label: "Failed, any other code", readiness: AGENT_READY, run: { phase: "finished", outcome: { kind: "failed", code: "spawn_failed" }, turns: null, tokens: null, filedProposalIds: [], answer: null } },
 ];
+
+/**
+ * AiKeysSectionView's api: one provider per state, so the page shows a saved key, a shell key and
+ * none. Save and Remove resolve and change nothing, so the specimen answers without a store; the
+ * model names are made up and no provider is asked.
+ */
+export const SAMPLE_AI_KEYS_API: AiKeysApi = {
+  status: async () => ({ anthropic: "keychain", openai: "shell", gemini: "none" }),
+  setKey: async () => {},
+  clearKey: async () => {},
+  listModels: async (provider) => ({
+    models: provider === "openai" ? ["sample-model-a", "sample-model-b"] : ["sample-model-c", "sample-model-d"],
+    selected: provider === "openai" ? "sample-model-a" : "sample-model-c",
+  }),
+  setModel: async () => {},
+};

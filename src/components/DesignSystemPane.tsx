@@ -104,6 +104,7 @@ import SettingsSection from "./SettingsSection";
 import SettingsGroup from "./SettingsGroup";
 import SettingsRow from "./SettingsRow";
 import SettingsNav from "./SettingsNav";
+import { AiKeysSectionView } from "./settings/AiKeysSection";
 import engineStatusReply from "../__tests__/fixtures/engineStatusReply.json";
 import type { EngineStatusReply } from "../types/engineStatus";
 import type { StateFilter } from "../utils/linkStateCounts";
@@ -154,6 +155,7 @@ import {
   SAMPLE_GH_SEARCH,
   SAMPLE_GH_SKILL,
   SAMPLE_TABS,
+  SAMPLE_AI_KEYS_API,
 } from "../data/designSystemFixtures";
 
 interface DesignSystemPaneProps {
@@ -1199,7 +1201,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, so it renders here without IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys section asks the live key and model commands when chosen, so leave General selected to stay off IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1275,6 +1277,16 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   Import…
                 </button>
               </SettingsRow>
+            </div>
+          </Specimen>
+
+          <Specimen
+            name="AiKeysSection"
+            file="settings/AiKeysSection.tsx"
+            note="the Settings AI keys section, drawn from AiKeysSectionView with fixture data and no IPC: one group per provider, a write-only password field with Save, Remove only for a Keychain key, and a Model row once any key exists. The states shown are a saved key, a shell key and none"
+          >
+            <div className="max-w-[640px]">
+              <AiKeysSectionView api={SAMPLE_AI_KEYS_API} />
             </div>
           </Specimen>
 

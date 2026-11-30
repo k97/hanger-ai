@@ -1224,7 +1224,7 @@ one entry, and the nav, the panels and the crumb all read it. Each `component` t
 (the two consent checkboxes, each named through its row's `htmlFor`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
 slot, never a blocking dialog), `AboutSection` (the version, drawn only once
-`getVersion()` resolves to a non-empty string) and `AiKeysPlaceholder`. Only the chosen
+`getVersion()` resolves to a non-empty string) and `AiKeysSection`. Only the chosen
 section is mounted, so a section's own state, a pending import, is dropped when the
 person moves to another one. The chosen section is `settingsSection` in `App`, restored
 from the `settings_section` preference with the others and written when the nav changes
@@ -1253,6 +1253,30 @@ unchanged), `activateOnFocus` and the name "Settings sections", and each `TabsTr
 text-sidebar-sel-ink font-medium` when `data-active`, `text-sidebar-ink` otherwise). `ui/tabs.tsx`
 also gains `TabsContent`, the panel. Pinned by the `Settings*.test.tsx` files beside them;
 `SettingsClassContract.test.tsx` pins class strings only, since happy-dom measures no layout.
+
+**The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
+`src/utils/aiKeysCopy.ts` from the 0.9.2 addendum of `docs/plans/2026-11-28-naming-round.md`;
+commands in `src/utils/aiKeysClient.ts`, docs/ipc.md entries 60 to 64). `AiKeysSectionView`
+takes an `AiKeysApi` and draws a lead in `captionClass`, then one titled `SettingsGroup` per
+provider in the order Anthropic, OpenAI, Gemini, so each is a `group` named by the provider.
+A group's first row is the key state in the row-label slot (`Saved in your Keychain.`, `Found in
+your shell profile. A key saved here takes priority.`, `No key saved.`; nothing while
+`get_ai_key_status` is pending, because pending is not a finding) and, in the control slot, a
+`type="password"` field (`autoComplete="off"`, `spellCheck={false}`, no `name`, accessible name
+`{Provider} API key`), a `miniBtnClass` Save and, only for a `keychain` key, Remove. The key is
+never in React state: `ProviderGroup`'s `save` reads the field's own value, empties the field in
+the same tick and passes the string to `setKey`, whether the call then succeeds or fails; Enter
+in the field saves too. The result line (`Saved.`, `Removed.` or the mapped failure from
+`saveFailedLine`) sits in the row's `below` slot, `role="status"`, in `text-state-danger` when
+it failed, and the next action replaces it. A provider with a key of any source gets a second row,
+`Model`, holding a native `<select>` (the `LinkPanel` rule picker is the precedent) fed by
+`list_ai_models` and written by `set_ai_model`; a failed write puts the old pick back. A `null`
+pick draws an empty hidden option so the first model is not shown as chosen. `get_ai_key_status`
+failing, or answering with a shape `parseKeyStatus` refuses, draws one line under the lead and
+leaves every key field usable. `AiKeysSection` is the registry entry (the live api); the Design
+system page's `AiKeysSection` specimen draws the View from `SAMPLE_AI_KEYS_API`. The coverage
+guard reads only `src/components/*.tsx`, so it cannot see this file; the specimen is by hand.
+Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
 
 **The Agent surface** (option C of `docs/plans/2026-11-28-phaseB-surface-layout.md`)
 is one `AgentPanel` mounted in two places. The rail entry "Agent" (`ComputerDesktopIcon`,
