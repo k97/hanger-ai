@@ -77,7 +77,7 @@ async fn gemini_answers_one_question_through_the_runner() {
     let relay = if std::env::var("GEMINI_TAP").is_ok() { Some(tap(w.origin(), &secret).await) } else { None };
     let base = relay.as_deref().unwrap_or(base);
     let mut events = Vec::new();
-    let result = drive(w, base, &model, &key, &mut child, &system_prompt(), QUESTION, &caps, &cancel, &mut |e| events.push(e)).await;
+    let result = drive(w, base, &model, &key, &mut child, &system_prompt(), QUESTION, &[], &caps, &cancel, &mut |e| events.push(e)).await;
 
     let tools: Vec<&str> = events.iter().filter_map(|e| if let AgentEvent::ToolCalled { tool } = e { Some(tool.as_str()) } else { None }).collect();
     println!("LIVE run: outcome = {:?}", result.outcome);
