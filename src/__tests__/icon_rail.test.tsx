@@ -213,8 +213,7 @@ describe("Icon rail", () => {
     expect(await screen.findByTestId("design-sidebar")).toBeTruthy();
     expect(screen.queryByTestId("sidebar")).toBeNull();
     expect(await screen.findByText("The system, rendered by the app that uses it")).toBeTruthy();
-    // The rail's Search button is on every screen; what the design page
-    // lacks is a search *field* of its own and an inspector.
+    // What the design page lacks is a search *field* of its own and an inspector.
     expect(screen.queryByLabelText("Search assets")).toBeNull();
     // "No inspector" is the column, not the button: the page renders the
     // real InspectorCap as a specimen (2026-08-28), so a "Toggle inspector"
@@ -295,18 +294,12 @@ describe("Icon rail", () => {
     unmount();
   });
 
-  it("carries a Search button beneath the mark, above the places, that opens the palette", async () => {
+  it("has no Search button: the mark leads straight into the places, and ⌘K is the way in", async () => {
     const { unmount } = render(<App />);
     const rail = await screen.findByTestId("icon-rail");
     const buttons = Array.from(rail.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
-    expect(buttons.slice(0, 3)).toEqual(["Hanger", "Search", "My machine"]);
-    // Scoped to the rail: the cap's own field (Task 9 removes it) carries
-    // the same aria-label until then, so an unscoped query is ambiguous.
-    const search = within(rail).getByLabelText("Search");
-    // An action, not a place: never current.
-    expect(search.getAttribute("aria-current")).toBeNull();
-    fireEvent.click(search);
-    expect(await screen.findByRole("dialog", { name: "Search" })).toBeTruthy();
+    expect(buttons.slice(0, 2)).toEqual(["Hanger", "My machine"]);
+    expect(within(rail).queryByLabelText("Search")).toBeNull();
     unmount();
   });
 
