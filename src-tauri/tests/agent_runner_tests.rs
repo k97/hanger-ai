@@ -461,7 +461,8 @@ async fn a_run_that_outlives_the_wall_clock(p: Provider) {
     let fx = fixture();
     let cancel = CancelToken::new();
     let mut child = fx.start(&fx.exe, &cancel).await;
-    let short = Caps { wall: Duration::from_millis(300), ..caps() };
+    // The wall clock starts before the first request is sent, so under load 300 ms could end the run at turn 0.
+    let short = Caps { wall: Duration::from_secs(3), ..caps() };
     let ran = go(p, &mock, &mut child, &short, &cancel).await;
     assert_eq!(ran.result.outcome, Outcome::TimedOut);
     assert_eq!(ran.result.turns, 1);
