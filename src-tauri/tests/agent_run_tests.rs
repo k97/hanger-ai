@@ -1166,6 +1166,27 @@ fn a_cut_prefers_a_paragraph_then_a_line_then_a_space_and_only_then_the_cap() {
 }
 
 #[test]
+fn a_cut_in_multibyte_text_lands_on_a_character_and_a_whitespace_boundary() {
+    let s = scope(true, &[], &[]);
+    // 2- and 3-byte characters, a unit whose length does not divide the cap so the cap falls inside a word.
+    for unit in ["\u{e9}\u{e9}\u{e9} ", "\u{65e5}\u{672c}\u{8a9e}\u{65e5}\u{672c} "] {
+        let long = unit.repeat(20_000 / unit.chars().count() + 1);
+        assert!(long.len() > long.chars().count() && long.chars().count() > TEXT_CAP);
+        let a = validate(&json!({"blocks": [{"kind": "text", "text": long}]}), &s, &[]).unwrap();
+        let [text] = text_of(&a)[..] else { panic!() };
+        assert!(text.chars().count() <= TEXT_CAP && !text.is_empty());
+        assert!(long.starts_with(text) && !text.ends_with(char::is_whitespace));
+        assert!(long[text.len()..].starts_with(char::is_whitespace), "cut inside a word: {:?}", &long[text.len()..text.len() + 8]);
+        assert!(a.shortened);
+    }
+    // One unbroken multibyte run: at the cap, on a character.
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": "\u{65e5}".repeat(20_000)}]}), &s, &[]).unwrap();
+    let [text] = text_of(&a)[..] else { panic!() };
+    assert_eq!(text.chars().count(), TEXT_CAP);
+    assert!(a.shortened);
+}
+
+#[test]
 fn a_block_that_no_longer_fits_marks_the_answer_shortened() {
     let raw = json!({"blocks": [{"kind": "text", "text": "y ".repeat(5_000)}, {"kind": "text", "text": "z ".repeat(3_500)}, {"kind": "text", "text": "after"}]});
     let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
