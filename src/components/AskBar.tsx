@@ -99,15 +99,17 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   }, [hidden]);
 
   // A change of screen collapses the card; a run in flight is not touched. The first render is not a change.
-  // The setup is asked again when the bar comes back from Settings or the screen changes, so a key saved there
-  // is seen at once. Nothing asks while hidden: nobody could read the answer.
-  const { listThreads, live, startError, refreshSetup } = run;
+  // The setup (a login shell) is asked again when the bar comes back from Settings, whatever the last answer was:
+  // a key may have been saved there. A change of screen asks only when the last answer was no key, a failure or
+  // still pending; a selected provider does not change by moving about. Nothing asks while hidden.
+  const { listThreads, live, startError, refreshSetup, setup, setupFailed } = run;
+  const unsettled = setup === null || setupFailed || setup.selected === null;
   const seen = useRef({ navKey, hidden });
   useEffect(() => {
     const prev = seen.current;
     seen.current = { navKey, hidden };
     if (prev.navKey !== navKey) collapse();
-    if (!hidden && (prev.navKey !== navKey || prev.hidden)) void refreshSetup();
+    if (!hidden && (prev.hidden || (prev.navKey !== navKey && unsettled))) void refreshSetup();
   }, [navKey, hidden]);
 
   const seenFocus = useRef(focusRequest);

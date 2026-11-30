@@ -515,10 +515,32 @@ describe("AskBar, the setup after Settings", () => {
     expect(calls("get_agent_setup")).toHaveLength(2);
   });
 
-  it("asks again on every change of screen, and on no re-render of the same one", async () => {
+  it("does not ask again on a change of screen while a key is selected", async () => {
+    const { again } = await mount({ navKey: "profile" });
+    await again({ navKey: "review" });
+    await again({ navKey: "plugins" });
+    expect(calls("get_agent_setup")).toHaveLength(1);
+  });
+
+  it("asks again on a change of screen when the last answer was no key", async () => {
+    backend({ get_agent_setup: NO_KEY });
     const { again } = await mount({ navKey: "profile" });
     await again({ navKey: "review" });
     expect(calls("get_agent_setup")).toHaveLength(2);
+    await again({ navKey: "review" });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+  });
+
+  it("asks again on a change of screen when the last answer failed", async () => {
+    backend({ get_agent_setup: new Error("boom") });
+    const { again } = await mount({ navKey: "profile" });
+    await again({ navKey: "review" });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+  });
+
+  it("asks again on a change of screen while the first answer has not come", async () => {
+    invoke.mockImplementation((cmd: string) => (cmd === "get_agent_setup" ? new Promise(() => {}) : Promise.resolve(null)));
+    const { again } = await mount({ navKey: "profile" });
     await again({ navKey: "review" });
     expect(calls("get_agent_setup")).toHaveLength(2);
   });
