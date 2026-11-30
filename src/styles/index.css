@@ -690,6 +690,14 @@ body,
   outline: none;
 }
 
+/* The list panes' scroll viewport is a tab stop (MessageScroller defaults tabIndex to 0) wider than a
+   narrow column, which clips whatever is drawn outside its box: the ring above lost its right edge and
+   read as two white lines (2026-12-01). Same ring, drawn inside the box. Unlayered, after the global
+   rule, for the reason that rule is. */
+[data-list-viewport]:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Removes the ~300ms double-tap-zoom wait on touch input without disabling
    pinch zoom anywhere else. */
 button,

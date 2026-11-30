@@ -430,6 +430,11 @@ declaration always outranks a layered one regardless of specificity (CSS
 Cascade 5) — a `focus-visible:outline-none` class on the input cannot win
 against it (`SearchPalette.tsx:132-137`).
 
+The list panes' scroll viewport (`[data-list-viewport]`: Global's, a repository's, the Design system specimen's)
+is a tab stop, and a narrow column clips what is drawn outside its box, so it draws the same ring inset:
+an unlayered `[data-list-viewport]:focus-visible { outline-offset: -2px; }` after the global rule
+(`list_viewport_focus_ring.test.ts`).
+
 ---
 
 ## 4. Icon system
