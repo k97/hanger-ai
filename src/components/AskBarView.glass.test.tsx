@@ -156,9 +156,9 @@ describe("the ask-glass utility", () => {
     expect(start).toBeGreaterThan(-1);
   });
 
-  it("is a page-token fill with alpha over a blur and a saturate, with no raw colour", () => {
-    expect(block).toMatch(/background-color:\s*color-mix\(in srgb,\s*var\(--page\)\s*\d+%,\s*transparent\)/);
-    expect(block).toMatch(/backdrop-filter:\s*blur\(var\(--frost-blur\)\)\s*saturate\([\d.]+\)/);
+  it("is a glass-fill token with alpha over a blur and a saturate, with no raw colour", () => {
+    expect(block).toMatch(/background-color:\s*var\(--glass-fill\)/);
+    expect(block).toMatch(/backdrop-filter:\s*blur\(var\(--glass-blur,\s*var\(--glass-blur-thin\)\)\)\s*saturate\(var\(--glass-saturate\)\)/);
     expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
   });
 
@@ -176,9 +176,11 @@ describe("the ask-glass utility", () => {
   });
 
   it("holds 4.5:1 for body ink (ink-1, ink-2) over the glass on white, mid-grey and black backdrops, in both themes", () => {
-    const alpha = Number(/var\(--page\)\s*(\d+)%/.exec(block)?.[1]) / 100;
-    expect(alpha).toBeGreaterThan(0);
     const [light, dark] = tokensCss.split(/^\.dark \{/m);
+    const fillOf = (src: string) => {
+      const m = /--glass-fill:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(src);
+      return { rgb: [Number(m![1]), Number(m![2]), Number(m![3])], alpha: Number(m![4]) };
+    };
     const hex = (src: string, name: string) => {
       const m = new RegExp(`--${name}:\\s*#([0-9a-f]{6})`, "i").exec(src);
       return [0, 2, 4].map((i) => parseInt(m![1].slice(i, i + 2), 16));
@@ -187,9 +189,10 @@ describe("the ask-glass utility", () => {
     const lum = ([r, g, b]: number[]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     const ratio = (a: number[], b: number[]) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
     for (const src of [light, dark]) {
-      const page = hex(src, "page");
+      const { rgb, alpha } = fillOf(src);
+      expect(alpha).toBeGreaterThan(0);
       for (const back of [[255, 255, 255], [128, 128, 128], [0, 0, 0]]) {
-        const bg = page.map((p, i) => alpha * p + (1 - alpha) * back[i]);
+        const bg = rgb.map((p, i) => alpha * p + (1 - alpha) * back[i]);
         for (const ink of ["ink-1", "ink-2"]) expect(ratio(hex(src, ink), bg), `${ink} over ${back}`).toBeGreaterThanOrEqual(4.5);
       }
     }
