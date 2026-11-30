@@ -1144,3 +1144,7 @@ Decided by the Agent-providers controller under Karthik's order of 2026-11-30 ("
 
 - **A7. Reads and writes name the asker the same way.** They share one function, and the screen the person asks on is labelled `Agent`, so the capital matches the label. This supersedes the lowercase "agent" in the P8 reads lines. Cost if wrong: one constant.
 - **A8. The asker is set by the server, not by the client's own text.** A proposal filed in agent mode is asked by `hanger-agent` whatever name the client sends. Cost if wrong: none for the person; it only fixes who the card names.
+
+### Addendum: ready line with no model yet (Agent providers, 2026-11-30)
+
+- **A9. `Using {Provider}.`** is the Agent screen's ready line while a provider has a key and no model stored yet; the backend picks a default when the run starts. It is the signed `Using {model} from {Provider}.` with the part Hanger does not know yet left out. Humanizer pass: nothing to cut. Cost if wrong: one string in `readyLine`.
