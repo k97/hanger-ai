@@ -2830,7 +2830,9 @@ inside the surface's `border-line`, which is the fainter full outline. The hiera
 `ask-glass-thick` (a second `@utility` that only sets custom properties, so the two never fight
 over a declaration) takes the 32px blur and a deeper bottom shade (`--glass-depth-thick`, a
 background layer, no new shadow) and goes on the open card, and on full screen's composer group and
-slim header; the idle pill keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
+slim header (the header sets `--glass-depth: transparent` inline: at 40px the 32px shade read as a
+gradient that stepped to the page, so it keeps the blur and a hairline, not the shade); the idle pill
+keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
 `ask-glass` sits on the surface (closed pill, open card), and in full screen, where the surface paints
 nothing, on the composer group and the slim header. The card's group inside the glass stays
 `bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. The fill
