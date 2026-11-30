@@ -772,4 +772,16 @@ describe("OverviewCard · the headline with the skills estimate (T35)", () => {
     const s = within(screen.getByRole("region", { name: "Codex" }));
     expect(s.getAllByText("≈ 9,951")[0].parentElement!.getAttribute("title")).toBeNull();
   });
+
+  // happy-dom lays nothing out (verification.md), so the wrap itself is a
+  // screenshot claim; this is a class contract. The figure is "≈ 214", and a
+  // flex item with a space in it breaks there when the row is tight ("≈" over
+  // "214" in the frames), so it takes nowrap and refuses to shrink.
+  it("keeps the figure on one line and refuses to shrink it, in the headline (T35)", () => {
+    render(<OverviewCard {...props({ engines: [CLAUDE_AI, CODEX, withSkills(false)], selectedEngineId: "claude-code", engineFigures: figures() })} />);
+    const figure = within(screen.getByRole("region", { name: "Claude Code" })).getByText("≈ 13,983");
+    const cls = figure.className.split(/\s+/);
+    expect(cls).toContain("whitespace-nowrap");
+    expect(cls).toContain("shrink-0");
+  });
 });

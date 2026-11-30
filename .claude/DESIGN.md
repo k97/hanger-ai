@@ -1217,11 +1217,13 @@ list is read while the screen is selected, whichever section shows. `SettingsPan
 shell: a vertical `Tabs` root holding the section list (`SettingsNav`) and, beside it, a
 column that scrolls on its own (`max-w-[640px]`) with one `TabsContent` per section.
 The sections are the `SETTINGS_SECTIONS` registry in `src/components/settings/sections.tsx`
-(`{ id, label, icon, component }`: General, AI keys, Privacy, Data, About); a new section is
+(`{ id, label, icon, component }`: General, AI keys, Data, About); a new section is
 one entry, and the nav, the panels and the crumb all read it. Each `component` takes
 `SettingsSectionProps` (`settings/types.ts`) and uses the props it needs: `GeneralSection`
-(Theme and Editor in one group, Update checks in a group titled Engines), `PrivacySection`
-(the two consent checkboxes, each named through its row's `htmlFor`), `DataSection`
+(Theme and Editor in one group, Update checks in a group titled Engines, and Crash reports
+and Usage analytics in a group titled Privacy: all three on/off rows are `Switch`es, each
+named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2, and
+`resolveSettingsSection` maps a saved `privacy` to `general`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
 slot, never a blocking dialog), `AboutSection` (the version, drawn only once
 `getVersion()` resolves to a non-empty string) and `AiKeysSection`. Only the chosen
@@ -1253,6 +1255,20 @@ unchanged), `activateOnFocus` and the name "Settings sections", and each `TabsTr
 text-sidebar-sel-ink font-medium` when `data-active`, `text-sidebar-ink` otherwise). `ui/tabs.tsx`
 also gains `TabsContent`, the panel. Pinned by the `Settings*.test.tsx` files beside them;
 `SettingsClassContract.test.tsx` pins class strings only, since happy-dom measures no layout.
+
+**`Switch`** (`ui/switch.tsx`) — Base UI's Switch, hand-built over the primitive (`shadcn add
+switch` was not run) and restyled to Hanger's tokens; every on/off setting uses it, never a pair
+of pressed-state buttons or a checkbox (Karthik, 2026-11-30: the On and Off pills "look like a
+toggle" without being one). Base UI owns the behaviour: a focusable root with `role="switch"`
+and `aria-checked`, Space toggles, and a hidden checkbox takes the `id`, so a `<label htmlFor>`
+names it and a click on the label toggles it. The state is position and tint, never words: a
+36 by 20 pill track with a 1px edge, off `bg-plane-2` with `border-line-2` and an `ink-3` thumb
+at the left, on `bg-fill` with an `on-fill` thumb moved 16px right (`data-checked:translate-x-4`),
+on the hover beat. No focus-ring utility: the one global ring shows on keyboard focus. Base UI
+calls `onCheckedChange(checked, details)`; a caller passes `(on) => handler(on)` when its handler
+takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract half pins class strings
+only, since happy-dom measures no layout and resolves no token; specimen on the Design system
+page.
 
 **The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
 `src/utils/aiKeysCopy.ts` from the 0.9.2 addendum of `docs/plans/2026-11-28-naming-round.md`;
@@ -1729,7 +1745,9 @@ eyebrows.
   (`onCopyServer`, App's `openAddPane`), and **Remove**, offered only where
   the row's engine context says `can_add_servers` (`RegistrationSwitch.canAdd`).
   Remove's confirm is inline in the row, in `captionClass` with Remove and
-  Cancel buttons (`miniBtnClass`), no dialog; confirming sends
+  Cancel buttons (`miniBtnClass`), no dialog; on a repository's list it takes
+  `visibleBoxClass` (`listLane.ts`), capped to `--main-visible` less the lane's
+  offset so an open inspector does not cover the line (T38); confirming sends
   `remove_mcp_server` through `useMcpSwitch.removeServer`, and the one switch
   notice carries its Undo. Unverified in the running app: the menu's
   placement in a 384px row.
@@ -2076,7 +2094,8 @@ size at normal weight.
 
 Nothing in it opens or closes with an animation. No figure is counted:
 `rankEngines` sorts, and a bar is a ratio. Names truncate and values never
-wrap (Review Focus 5). `happy-dom` lays nothing out, so
+wrap (Review Focus 5); the Engines headline figure is `whitespace-nowrap shrink-0`, so
+"≈ 214" never breaks over two lines (T35). `happy-dom` lays nothing out, so
 `OverviewCard.test.tsx` pins the sizes as a class contract and leaves the
 geometry to a screenshot.
 
@@ -2091,7 +2110,10 @@ T3's 640px column and two 48px paddings, 1060px, until then). At Karthik's
 1,024px window the list is 968px with nothing selected, so the card docks; a
 row selected opens the inspector and sends it behind its button. Docked,
 `OverviewHost` puts the card in `absolute right-3 top-3
-z-10 w-[280px]`, scrolling past `calc(100% - 24px)`. Each lane (the kind
+z-10 w-[280px]`, scrolling past `calc(100% - 5.25rem)`: the 12px top inset and 72px kept
+clear at the bottom for the Ask button the 0.9.2 frames show there and the floating bar
+to come, so the last row ends over 16px above the edge (T31; a class contract, the
+geometry is a screenshot claim). Each lane (the kind
 tabs' and the list's) is centred in a box (`laneBoxClass`, from
 `utils/overviewLayout.ts`), and docked that
 box takes `mr-[306px]`, so it ends where T3 ends its column

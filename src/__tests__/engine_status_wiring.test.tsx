@@ -159,14 +159,14 @@ describe("Settings' Update checks row", () => {
   it("writes off, then on", async () => {
     render(<App />);
     fireEvent.click(await screen.findByLabelText("Settings"));
-    const group = await screen.findByRole("group", { name: "Update checks" });
-    expect(within(group).getByRole("button", { name: "On" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(group).getByRole("button", { name: "Off" }));
+    const sw = await screen.findByRole("switch", { name: "Update checks" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw);
     await waitFor(() =>
       expect(calls("set_preference")).toContainEqual({ key: "engine_update_checks", value: "off" })
     );
-    expect(within(group).getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(group).getByRole("button", { name: "On" }));
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
     await waitFor(() =>
       expect(calls("set_preference")).toContainEqual({ key: "engine_update_checks", value: "on" })
     );
@@ -176,7 +176,7 @@ describe("Settings' Update checks row", () => {
     mockPreferences.engine_update_checks = "off";
     render(<App />);
     fireEvent.click(await screen.findByLabelText("Settings"));
-    const group = await screen.findByRole("group", { name: "Update checks" });
-    await waitFor(() => expect(within(group).getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe("true"));
+    const sw = await screen.findByRole("switch", { name: "Update checks" });
+    await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("false"));
   });
 });

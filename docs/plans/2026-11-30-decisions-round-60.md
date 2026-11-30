@@ -70,3 +70,12 @@ Recommended: Settings and the Design system page. Settings is where you set up k
 
 I'm building with my recommendations now, so nothing waits on you. If you
 answer differently, I'll change it.
+
+## Answers (Karthik, 2026-11-30)
+
+1. **Yes:** a chat is a thread; ⌘N starts a new one; the history icon lists
+   earlier chats.
+2. **The Agent screen goes.**
+3. **The bar is absent on Settings and the Design system page.**
+
+All three match the recommendations the build started with.

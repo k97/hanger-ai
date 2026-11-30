@@ -19,6 +19,21 @@ describe("parseAgentEvent", () => {
       turns: null,
     });
   });
+  it("keeps what the provider said on a failure, and leaves it out when it said nothing", () => {
+    const detail = { http_status: 404, status: "NOT_FOUND", message: "This model is gone." };
+    expect(parseAgentEvent({ kind: "finished", outcome: { kind: "failed", code: "provider_error", detail }, turns: 1, tokens: null })).toEqual({
+      kind: "finished",
+      outcome: { kind: "failed", code: "provider_error", detail },
+      turns: 1,
+      tokens: null,
+    });
+    const bare = parseAgentEvent({ kind: "finished", outcome: { kind: "failed", code: "provider_error", detail: { http_status: 503 } }, turns: 1, tokens: null });
+    expect(bare).toMatchObject({ outcome: { detail: { http_status: 503 } } });
+    expect(bare).not.toMatchObject({ outcome: { detail: { status: expect.anything() } } });
+    // A detail that is not the shape is dropped; the failure and its code still arrive.
+    const odd = parseAgentEvent({ kind: "finished", outcome: { kind: "failed", code: "unreachable", detail: { http_status: "x" } }, turns: 1, tokens: null });
+    expect(odd).toEqual({ kind: "finished", outcome: { kind: "failed", code: "unreachable" }, turns: 1, tokens: null });
+  });
   it("drops an unknown kind, a missing field and a wrong type", () => {
     expect(parseAgentEvent({ kind: "thinking", text: "x" })).toBeNull();
     expect(parseAgentEvent({ kind: "started" })).toBeNull();

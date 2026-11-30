@@ -1152,3 +1152,17 @@ Decided by the Agent-providers controller under Karthik's order of 2026-11-30 ("
 ### Addendum: what leaves the Mac (Agent providers, 2026-11-30)
 
 - **A10. A second sentence under the AI keys lead: `The Agent sends your question, and what it reads from Hanger to answer it, to the provider you pick.`** The review of the section found the lead says where a key goes and nothing about what the Agent itself sends. It is true of the code: each turn posts the question and the tool results to that provider's API. Humanizer pass: cut "Note that" and a promise about what the provider does with it, which Hanger cannot make. Cost if wrong: one sentence.
+
+## 0.9.2 Settings, second addendum: switches, and Privacy folded into General
+
+Added 2026-11-30 by the Settings-switch track (worktree `v092-switch`, branch `feat/settings-switch`), by explicit path. Decided under the standing order of 2026-11-28; each ruling lists its cost if wrong. Karthik's two notes on the Settings screen: the On and Off buttons on Update checks "easily look like a toggle", and "move this into GENERAL" on the content column. No string is new. The three on/off rows keep their labels and descriptions word for word (`Update checks` and its paragraph, `Crash reports`, `Usage analytics` and their lines, `Changes take effect at once.`). Humanizer pass over the moved text: nothing to cut, the lines already say one thing each.
+
+| Where | String | Was |
+|---|---|---|
+| General's third group title | `Privacy` | a section name and a nav entry |
+| The three switches | accessible name is the row label; no On or Off word is drawn | `On` and `Off` pill buttons; two checkboxes |
+| Section list | `General`, `AI keys`, `Data`, `About` | `General`, `AI keys`, `Privacy`, `Data`, `About` |
+
+- **S7. Privacy becomes a group in General, not a section.** Read from "move this into GENERAL" beside the content column: the Privacy section held two rows, too few to be a section of its own, and General already holds the other on/off row. The group keeps the footer `Changes take effect at once.` A saved `settings_section` of `privacy` resolves to General, so nobody lands on a missing section. About and Data stay as they were. Cost if wrong: if he meant another section (a different destination, or the note was about something else on that column), the group's three rows move to it in one file, and the registry keeps its retired-id map for the old id.
+- **S8. A switch carries no words.** State is shown by the thumb's position and the track's tint, the way macOS and Linear draw it; the row label names it for a screen reader, so there is nothing for an `On` or `Off` to add. Cost if wrong: one visible word per switch.
+- **S9. The group is titled `Privacy`, the section's old name.** It is what a person who knew the section looks for, and it is what the two rows are about. Cost if wrong: one string.

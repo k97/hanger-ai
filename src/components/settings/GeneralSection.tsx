@@ -1,8 +1,10 @@
+import { useId } from "react";
 import { ComputerDesktopIcon, MoonIcon, SunIcon } from "../icons";
 import EditorSetting from "../EditorSetting";
 import SettingsSection from "../SettingsSection";
 import SettingsGroup from "../SettingsGroup";
 import SettingsRow from "../SettingsRow";
+import { Switch } from "../ui/switch";
 import { UPDATE_CHECKS_DESCRIPTION, UPDATE_CHECKS_LABEL } from "../../utils/overviewCopy";
 import type { SettingsSectionProps, ThemePref } from "./types";
 
@@ -26,7 +28,14 @@ export default function GeneralSection({
   onChooseOtherApp,
   updateChecksOn,
   onUpdateChecks,
+  consentCrash,
+  onConsentCrash,
+  consentUsage,
+  onConsentUsage,
 }: SettingsSectionProps) {
+  const updateId = useId();
+  const crashId = useId();
+  const usageId = useId();
   return (
     <SettingsSection title="General">
       <SettingsGroup>
@@ -58,20 +67,25 @@ export default function GeneralSection({
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Engines">
-        <SettingsRow label={UPDATE_CHECKS_LABEL} description={UPDATE_CHECKS_DESCRIPTION}>
-          <div className="flex gap-1.5" role="group" aria-label={UPDATE_CHECKS_LABEL}>
-            {([true, false] as const).map((on) => (
-              <button
-                key={String(on)}
-                type="button"
-                aria-pressed={updateChecksOn === on}
-                onClick={() => onUpdateChecks(on)}
-                className={updateChecksOn === on ? choiceOn : choiceOff}
-              >
-                {on ? "On" : "Off"}
-              </button>
-            ))}
-          </div>
+        <SettingsRow label={UPDATE_CHECKS_LABEL} description={UPDATE_CHECKS_DESCRIPTION} htmlFor={updateId}>
+          {/* Base UI passes onCheckedChange a second argument (event details); the handlers take one. */}
+          <Switch id={updateId} checked={updateChecksOn} onCheckedChange={(on) => onUpdateChecks(on)} />
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Privacy" footer="Changes take effect at once.">
+        <SettingsRow
+          label="Crash reports"
+          description="Sends a report when Hanger crashes or hits an unhandled error."
+          htmlFor={crashId}
+        >
+          <Switch id={crashId} checked={consentCrash} onCheckedChange={(on) => onConsentCrash(on)} />
+        </SettingsRow>
+        <SettingsRow
+          label="Usage analytics"
+          description="Sends counts, categories and screen names. Never paths, names or file content."
+          htmlFor={usageId}
+        >
+          <Switch id={usageId} checked={consentUsage} onCheckedChange={(on) => onConsentUsage(on)} />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

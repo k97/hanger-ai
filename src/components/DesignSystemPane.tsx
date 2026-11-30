@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from "./ui/ta
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./ui/hover-card";
 import { Toggle } from "./ui/toggle";
+import { Switch } from "./ui/switch";
 import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import UnderlineTabs from "./UnderlineTabs";
 import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl";
@@ -1017,6 +1018,21 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </Tabs>
           </Specimen>
 
+          <Specimen
+            name="Switch"
+            file="ui/switch.tsx"
+            note="Base UI's Switch in Hanger's tokens, for every on/off setting: a role=switch with aria-checked, named by its row's label, Space toggles it. On is the --fill track with the thumb moved right; off is a --plane-2 track with a --line-2 edge. State is position and tint, never words. Off, on, and off with its label"
+          >
+            <div className="flex items-center gap-4">
+              <Switch aria-label="Sample off" />
+              <Switch aria-label="Sample on" defaultChecked />
+              <label htmlFor="ds-switch-labelled" className={rowValueClass}>
+                Sample setting
+              </label>
+              <Switch id="ds-switch-labelled" />
+            </div>
+          </Specimen>
+
           <Specimen name="UnderlineTabs" file="UnderlineTabs.tsx" note="switches views inside one surface; weight and the rule are all that change">
             <UnderlineTabs tabs={SAMPLE_TABS} active={tab} onChange={setTab} ariaLabel="Sample tabs" />
           </Specimen>
@@ -1265,11 +1281,11 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsRow"
             file="SettingsRow.tsx"
-            note="label and optional description on the left, the control on the right; a native field takes its label through htmlFor, and `below` draws full width under the row"
+            note="label and optional description on the left, the control on the right; a field or switch takes its label through htmlFor, and `below` draws full width under the row"
           >
             <div className="max-w-[420px] border border-line rounded-inner">
               <SettingsRow label="Crash reports" description="Sends a report when Hanger crashes." htmlFor="ds-settings-row-crash">
-                <input id="ds-settings-row-crash" type="checkbox" />
+                <Switch id="ds-settings-row-crash" />
               </SettingsRow>
               <Separator />
               <SettingsRow label="Import settings" below={<p className={captionClass}>Nothing is overwritten until you confirm.</p>}>

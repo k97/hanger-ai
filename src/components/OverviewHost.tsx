@@ -92,11 +92,14 @@ export default function OverviewHost({
         {card}
       </OverviewPopover>
       {/* Docked, as T3 docks its card: at the pane's top right, over the
-          list, whose lane box keeps clear of it (`laneBoxClass`). */}
+          list, whose lane box keeps clear of it (`laneBoxClass`). It scrolls
+          and stops 84px short of the pane's bottom (12px top inset plus 72px
+          kept clear: the Ask button the 0.9.2 frames show there, and the bar
+          to come), so its last row ends well over 16px above the edge (T31). */}
       {available && docked && !hidden && (
         <div
           data-testid="overview-dock"
-          className="absolute right-3 top-3 z-10 w-[280px] max-h-[calc(100%-24px)] overflow-y-auto rounded-plane"
+          className="absolute right-3 top-3 z-10 w-[280px] max-h-[calc(100%-5.25rem)] overflow-y-auto rounded-plane"
         >
           {card}
         </div>

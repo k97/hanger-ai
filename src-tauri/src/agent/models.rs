@@ -5,7 +5,7 @@
 //! parameters, so a test points them at a loopback listener and a temp file.
 //!
 //! The default is the small, fast family (`haiku`, `mini`, `flash`) by name,
-//! newest first. No model id is written down here: with no match there is no
+//! newest first; for Gemini a stable `flash-lite` leads (see `default_model`). No model id is written down here: with no match there is no
 //! default, and a run then ends `no_model`.
 //!
 //! Where the response shapes were read, 2026-11-30: Anthropic
@@ -133,12 +133,20 @@ pub fn default_model(provider: Provider, models: &[ModelInfo]) -> Option<String>
     let wanted = |id: &str| match provider {
         Provider::Anthropic => id.contains("haiku"),
         Provider::OpenAi => id.starts_with("gpt-") && id.contains("mini"),
-        Provider::Gemini => id.contains("flash") && !has_any(id, &["lite", "image", "tts", "live"]),
+        Provider::Gemini => id.contains("flash") && !has_any(id, &["image", "tts", "live"]),
+    };
+    // Gemini: a stable flash-lite first (fast and cheap), the `-latest` alias before the rest since an
+    // alias survives a retirement, then a stable flash; a preview or experimental one only when nothing
+    // else is there. Names do not say which a key can call (2026-11-30: `gemini-2.5-flash` listed and 404).
+    let rank = |id: &str| {
+        let stable = !has_any(id, &["preview", "exp"]);
+        let lite = stable && id.contains("lite");
+        (provider == Provider::Gemini).then_some((lite, stable, lite && id.ends_with("-latest")))
     };
     models
         .iter()
         .filter(|m| is_chat_model(provider, m) && wanted(&m.id.to_lowercase()))
-        .max_by_key(|m| (m.created, version(&m.id), m.id.clone()))
+        .max_by_key(|m| (rank(&m.id.to_lowercase()), m.created, version(&m.id), m.id.clone()))
         .map(|m| m.id.clone())
 }
 

@@ -466,7 +466,7 @@ impl Prepared {
             };
             answer = result.answer_raw.and_then(|r| validate_in(&r, &scope, &sent, &keys));
             if answer.is_none() {
-                outcome = Outcome::Failed { code: "unreadable_answer".into() };
+                outcome = Outcome::Failed { code: "unreadable_answer".into(), detail: None };
             }
         }
         record.ended_ms = Some(now_ms());
