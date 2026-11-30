@@ -122,6 +122,7 @@ export const TOOL_TITLES: Record<string, string> = {
 export const toolTitle = (tool: string) => TOOL_TITLES[tool] ?? "Reading Hanger";
 
 // Signed by Karthik, 2026-11-28 (docs/plans/2026-11-28-phaseB-surface-layout.md).
+export const MY_MACHINE = "My machine";
 export const ASK_ABOUT_MACHINE = "Ask about my machine";
 export const OPENS_AGENT_TAB = "Opens the Agent tab";
 export const ASK_OPEN_KEY = "⌘J";
