@@ -64,20 +64,19 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-describe("Sidebar search row", () => {
+describe("Sidebar without a search row", () => {
   beforeEach(() => {
     cleanup();
     eventListeners = {};
     mockPreferences.selected_sidebar_item = "profile";
   });
 
-  it("carries a Search row above Scope that opens the palette", async () => {
+  it("draws no Search row; ⌘K still opens the palette", async () => {
     const { unmount } = render(<App />);
     const sidebar = await screen.findByTestId("sidebar");
-    const row = within(sidebar).getByRole("button", { name: "Search" });
-    // An action, not a place: never current.
-    expect(row.getAttribute("aria-current")).toBeNull();
-    fireEvent.click(row);
+    expect(within(sidebar).queryByLabelText("Search")).toBeNull();
+    expect(within(sidebar).queryByText("Search")).toBeNull();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(await screen.findByRole("dialog", { name: "Search" })).toBeTruthy();
     unmount();
   });

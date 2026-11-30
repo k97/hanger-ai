@@ -76,7 +76,6 @@ describe("sidebar group labels — what `type-roles.test.ts`'s line-anchored gua
         linkedRepos={[]}
         loadLinkedRepos={async () => {}}
         setError={() => {}}
-        onOpenSearch={() => {}}
       />
     );
     assertGroupLabel(screen.getByText("Scope"));
