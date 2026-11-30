@@ -322,7 +322,7 @@ export const SAMPLE_PROPOSALS: Preview[] = [
   {
     ...SAMPLE_PROPOSAL_BASE,
     id: "00000000-0000-4000-8000-000000000003",
-    asked_by: null,
+    asked_by: "Hanger's Agent",
     name: "figma",
     to: "off",
     target: { kind: "skill" },

@@ -331,7 +331,7 @@ impl ServerHandler for HangerServer {
         // every request, in `_meta`, which rmcp moves into `context.meta` before the handler runs. Either name is the client's own word,
         // so only a measured one is kept (`engine_of_client`).
         let client = context.peer.peer_info().map(|i| i.client_info.name.clone()).or_else(|| context.meta.client_info().map(|i| i.name));
-        let asked_by = client.as_deref().and_then(proposals::engine_of_client);
+        let asked_by = if self.agent.is_some() { Some(proposals::AGENT_ASKER) } else { client.as_deref().and_then(proposals::engine_of_client) };
         let (places, run, agent, name) = (self.places.clone(), spec.run, self.agent.clone(), spec.text.0);
         let answer = tokio::task::spawn_blocking(move || match agent {
             Some(agent) => agent.run(name, &places, &args, asked_by),

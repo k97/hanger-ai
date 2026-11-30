@@ -276,7 +276,7 @@ describe("the answer", () => {
 
   it("draws a proposal reference as the band's ask line when the proposal still waits", async () => {
     await answered([{ kind: "proposal", proposal_id: "p-1" }], { pending: pending("p-1") });
-    expect(screen.getByText("Hanger's agent asks to read Claude Code's MCP servers")).toBeTruthy();
+    expect(screen.getByText("Hanger's Agent asks to read Claude Code's MCP servers")).toBeTruthy();
   });
 });
 

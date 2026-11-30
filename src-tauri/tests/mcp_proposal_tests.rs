@@ -656,6 +656,15 @@ mod filing {
     }
 
     #[test]
+    fn a_proposal_the_agent_filed_previews_as_hangers_agent() {
+        let f = marked();
+        let ask = server_ask(&f, "codex", ".codex/config.toml", "github", false);
+        let id = uuid::Uuid::from_u128(1).to_string();
+        proposals::save(&f.folder(), &Proposal { id, at_ms: NOW, asked_by: Some("hanger-agent".into()), ask, status: Status::Waiting }).unwrap();
+        assert_eq!(only_preview(&f)["asked_by"], "Hanger's Agent");
+    }
+
+    #[test]
     fn a_codex_off_previews_one_added_flag_line() {
         let f = marked();
         save_waiting(&f, 1, NOW, server_ask(&f, "codex", ".codex/config.toml", "github", false));

@@ -620,7 +620,7 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 - `id`: `string` (a lowercase hyphenated UUID: what `decide_mcp_proposal` takes)
 - `at_ms`: `number` (when it was proposed)
 - `expires_at_ms`: `number`
-- `asked_by`: `string | null` (the engine's display name, from a fixed table of client names; `null` for any other client)
+- `asked_by`: `string | null` (the engine's display name, from a fixed table of client names, or `Hanger's Agent` for a proposal filed in agent mode; `null` for any other client)
 - `undo`: `boolean` (the proposal takes back an earlier, approved one)
 - `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
 - `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
@@ -674,7 +674,7 @@ Approves or declines one waiting proposal. An approval runs, in the app, the sam
 ### Proposal Schema
 - `id`: `string`
 - `at_ms`: `number`
-- `asked_by`: `string | null` (an engine id, never the client's own text)
+- `asked_by`: `string | null` (an engine id, or `hanger-agent` for agent mode; never the client's own text)
 - `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id), `{ "verb": "add", "engine_id": string, "from_key": string }` (a copy of one server to an engine; `from_key` is shown with the home as `~`), `{ "verb": "remove", "engine_id": string, "key": string }` (`key` shown the same way), or `{ "verb": "add_from_registry", "engine_id": string, "registry_name": string, "version": string }` (an exact Registry version). These three have `to: null` in their preview; their receipts are `file:<id>` or, for Claude Code, `cmd:<id>`
 - `status`: `{ "state": "applied", "receipt_id": string | null, "stopped_at"?: string }` (`null`: it was already as asked, and nothing changed; `stopped_at` is a preset load's failed switch code, sent only when switches landed before it), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
 
