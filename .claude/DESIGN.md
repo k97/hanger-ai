@@ -2817,8 +2817,9 @@ any provider "Add an AI key in Settings to use the Agent." and **Open Settings**
 (`onOpenSettings` on `AgentPanelHost`, which `App` routes to Settings on the AI keys
 section, saving `settings_section` the way a pick there does; nothing on this screen takes
 a key); a live run elsewhere as "The agent is already answering a question."; otherwise
-"Using {model} from {Provider}." for the stored model, and no line at all when none is
-stored yet (the run picks a default, and the signed table has no wording for it). Then
+"Using {model} from {Provider}." for the stored model and "Using {Provider}." when none is
+stored yet (`readyLine` in `agentCopy.ts` takes a null model; the run picks a default; the line is
+in the naming-round addendum). Then
 "Working", a refused start (`startErrorLine`; `no_key` and `settings_unreadable` draw
 nothing of their own, the wired panel asks the setup again and its line says it), and the
 outcome line (a failure in the warning ink). A failed run's line comes from
