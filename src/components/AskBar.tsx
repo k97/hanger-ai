@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AskBarView } from "./AskBarView";
-import type { AgentPanelHost } from "./AgentReference";
+import type { AskHost } from "./AgentReference";
 import { useAgentRun } from "../hooks/useAgentRun";
 import type { Subject, ThreadSummary } from "../types/agent";
 import type { AiProvider } from "../utils/aiKeysClient";
@@ -15,7 +15,7 @@ import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/ask
  * them stops a run; only unmounting does.
  */
 
-export interface AskBarProps extends Omit<AgentPanelHost, "subjectName"> {
+export interface AskBarProps extends Omit<AskHost, "subjectName"> {
   /** Settings and the Design system page: nothing is drawn and no key is answered, but the thread is kept. */
   hidden: boolean;
   /** The screen the bar sits on; a change collapses the card. */

@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { Reference, type AgentPanelHost } from "./AgentReference";
+import { Reference, type AskHost } from "./AgentReference";
 import { ArrowUpIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
 import OverflowMenu from "./OverflowMenu";
 import ProposalBand from "./ProposalBand";
@@ -40,7 +40,7 @@ const iconBtnClass =
 const chipClass =
   "h-7 max-w-[22rem] px-2.5 inline-flex items-center rounded-pill border border-line font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
 
-export interface AskBarViewProps extends Pick<AgentPanelHost, "resolveAsset" | "resolveEngine" | "pending" | "onDecide" | "isBusy" | "onOpenSettings"> {
+export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending" | "onDecide" | "isBusy" | "onOpenSettings"> {
   /** The card is showing: the field is focused, or a thread is open. Closed is the pill alone. */
   open: boolean;
   /** The taller card (the Expand toggle). */
@@ -129,7 +129,7 @@ function HistoryMenu({ threads, now, disabled, onOpenThread, iconOnly }: { threa
   );
 }
 
-function AnswerBlocks({ answer, host }: { answer: Answer; host: Pick<AgentPanelHost, "resolveAsset" | "resolveEngine" | "pending"> }) {
+function AnswerBlocks({ answer, host }: { answer: Answer; host: Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending"> }) {
   return (
     <Message from="assistant">
       <MessageContent data-testid="ask-answer">

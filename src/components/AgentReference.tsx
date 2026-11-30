@@ -16,7 +16,7 @@ export interface AssetRef {
   kind: ListRowKind;
 }
 
-export interface AgentPanelHost {
+export interface AskHost {
   /** What the question is about, named by the host ("My machine", an engine, an asset). */
   subjectName: string;
   /** Backend names for the ids an answer carries; `null` is "not known". */
@@ -30,7 +30,7 @@ export interface AgentPanelHost {
   onOpenSettings: () => void;
 }
 
-export function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; host: Pick<AgentPanelHost, "resolveAsset" | "resolveEngine" | "pending"> }) {
+export function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; host: Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending"> }) {
   if (block.kind === "asset") {
     const a = host.resolveAsset(block.asset_id);
     return a ? (
