@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri_app_lib::agent::answer::{validate, Block};
-use tauri_app_lib::agent::event::{AgentEvent, Outcome};
+use tauri_app_lib::agent::event::{AgentEvent, Outcome, ProviderDetail};
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::mcp_client::McpChild;
 use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, RunResult};
@@ -373,10 +373,16 @@ fn caps() -> Caps {
 }
 
 fn failed(code: &str) -> Outcome {
-    Outcome::Failed { code: code.into() }
+    Outcome::Failed { code: code.into(), detail: None }
 }
 
-/// A failure is a fixed code: nothing the provider said reaches the outcome.
+/// A failure that carries the provider's reply: its HTTP status and, cleaned, its own error words.
+fn failed_with(code: &str, http_status: u16, status: Option<&str>, message: Option<&str>) -> Outcome {
+    let detail = ProviderDetail { http_status, status: status.map(Into::into), message: message.map(Into::into) };
+    Outcome::Failed { code: code.into(), detail: Some(detail) }
+}
+
+/// A failure with no reply to read (a body too long, no connection) carries no provider text.
 fn assert_no_body(ran: &Ran) {
     assert!(!serde_json::to_string(&ran.result.outcome).unwrap().contains("leaky"));
 }
@@ -426,9 +432,29 @@ async fn http_401(p: Provider) {
     let cancel = CancelToken::new();
     let mut child = fx.start(&fx.exe, &cancel).await;
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
-    assert_eq!(ran.result.outcome, failed("authentication_failed"));
+    assert_eq!(ran.result.outcome, failed_with("authentication_failed", 401, None, Some("leaky-body-text")));
     assert_eq!(ran.result.turns, 1);
-    assert_no_body(&ran);
+    mock.assert_key_only_in_the_header(p);
+}
+
+/// A rejection's words reach the outcome, with the run's key and anything key-shaped taken out and
+/// each text cut to 200 characters. The sentinel is the key the run sends, so it is the one the mock can echo.
+async fn a_rejection_keeps_the_providers_words_without_the_key(p: Provider) {
+    let echoed = concat!("AIza", "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q");
+    let message = format!("Tool schema refused. Key {SENTINEL} and {echoed} are wrong. {}", "x".repeat(300));
+    let body = json!({"error": {"status": "INVALID_ARGUMENT", "type": "other", "message": message}});
+    let mock = Mock::start(p, vec![Step::Json(400, body)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    let Outcome::Failed { code, detail: Some(detail) } = &ran.result.outcome else { panic!("no detail: {:?}", ran.result.outcome) };
+    assert_eq!((code.as_str(), detail.http_status, detail.status.as_deref()), ("provider_error", 400, Some("INVALID_ARGUMENT")));
+    let said = detail.message.as_deref().unwrap();
+    assert!(said.starts_with("Tool schema refused. Key <redacted> and <redacted> are wrong."), "{said}");
+    assert_eq!(said.chars().count(), 200);
+    let wire = serde_json::to_string(&ran.result.outcome).unwrap();
+    assert!(!wire.contains(SENTINEL) && !wire.contains(echoed));
     mock.assert_key_only_in_the_header(p);
 }
 
@@ -438,8 +464,7 @@ async fn http_429(p: Provider) {
     let cancel = CancelToken::new();
     let mut child = fx.start(&fx.exe, &cancel).await;
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
-    assert_eq!(ran.result.outcome, failed("rate_limited"));
-    assert_no_body(&ran);
+    assert_eq!(ran.result.outcome, failed_with("rate_limited", 429, None, Some("leaky-body-text")));
     mock.assert_key_only_in_the_header(p);
 }
 
@@ -635,7 +660,7 @@ async fn a_redirect_is_not_followed(p: Provider) {
     let cancel = CancelToken::new();
     let mut child = fx.start(&fx.exe, &cancel).await;
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
-    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!(ran.result.outcome, failed_with("provider_error", 302, None, None));
     assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
     assert_eq!(mock.count(), 1);
     assert_eq!(elsewhere.count(), 0, "the redirect was followed, key and all");
@@ -654,6 +679,7 @@ every_provider!(
     a_refusal,
     http_401,
     http_429,
+    a_rejection_keeps_the_providers_words_without_the_key,
     a_request_that_outlives_its_timeout,
     a_run_that_outlives_the_wall_clock,
     a_cancel_mid_request,

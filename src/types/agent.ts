@@ -35,7 +35,17 @@ export type Outcome =
   | { kind: "turns_reached" }
   | { kind: "cancelled" }
   | { kind: "timed_out" }
-  | { kind: "failed"; code: string };
+  | { kind: "failed"; code: string; detail?: ProviderDetail };
+
+/** What the provider said about a failed reply, already cleaned in Rust: the key and key-shaped
+ *  strings are gone and each text is at most 200 characters. Absent when no reply was read
+ *  (`unreachable`, a refusal, the MCP child's own codes). Show it as plain text. */
+export interface ProviderDetail {
+  http_status: number;
+  /** The provider's own error status or type, or a reply's finish reason. */
+  status?: string;
+  message?: string;
+}
 
 export type AgentEvent =
   | { kind: "started"; run_id: string }
@@ -103,6 +113,17 @@ function parseBlock(v: unknown): Block | null {
   }
 }
 
+function parseDetail(v: unknown): { detail?: ProviderDetail } {
+  if (!isRec(v) || typeof v.http_status !== "number" || !Number.isFinite(v.http_status)) return {};
+  return {
+    detail: {
+      http_status: v.http_status,
+      ...(isStr(v.status) ? { status: v.status } : {}),
+      ...(isStr(v.message) ? { message: v.message } : {}),
+    },
+  };
+}
+
 function parseOutcome(v: unknown): Outcome | null {
   if (!isRec(v)) return null;
   switch (v.kind) {
@@ -113,7 +134,8 @@ function parseOutcome(v: unknown): Outcome | null {
     case "timed_out":
       return { kind: v.kind };
     case "failed":
-      return isStr(v.code) ? { kind: "failed", code: v.code } : null;
+      if (!isStr(v.code)) return null;
+      return { kind: "failed", code: v.code, ...parseDetail(v.detail) };
     default:
       return null;
   }

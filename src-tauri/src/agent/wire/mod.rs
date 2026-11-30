@@ -73,6 +73,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
 use reqwest::{Method, Url};
 use serde_json::Value;
 
+use crate::agent::event::ProviderDetail;
 use crate::agent::keystore::{Provider, SecretKey};
 
 mod anthropic;
@@ -271,6 +272,55 @@ pub async fn read_body(mut res: reqwest::Response) -> Result<Vec<u8>, BodyError>
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+/// The longest provider text an outcome carries, in characters.
+pub const DETAIL_CHARS: usize = 200;
+
+/// What a failed reply said, for the person: the HTTP status and the provider's own error
+/// status (Gemini `error.status`, Anthropic and OpenAI `error.type`, else `error.code`; for a
+/// 2xx reply the candidate's `finishReason`) and `error.message`. Each text is cleaned by `shown`.
+/// A body that is not JSON gives the HTTP status alone.
+pub fn provider_detail(http_status: u16, body: &[u8], key: &SecretKey) -> ProviderDetail {
+    let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let err = v.get("error");
+    let field = |name: &str| err.and_then(|e| e.get(name)).and_then(Value::as_str);
+    let status = field("status").or_else(|| field("type")).or_else(|| field("code")).or_else(|| v.pointer("/candidates/0/finishReason").and_then(Value::as_str));
+    let message = field("message").or_else(|| err.and_then(Value::as_str)).or_else(|| v.pointer("/candidates/0/finishMessage").and_then(Value::as_str));
+    ProviderDetail { http_status, status: status.map(|t| shown(t, key)), message: message.map(|t| shown(t, key)) }
+}
+
+/// `text` as it may reach a screen: the run's own key, then anything shaped like a key, then
+/// `observe::redact`'s flag, header and URL rules, then the first `DETAIL_CHARS` characters.
+/// That redactor reads command lines and passes a bare key in prose, which `redact_key_shapes` catches.
+fn shown(text: &str, key: &SecretKey) -> String {
+    let own = key.expose();
+    let text = if own.is_empty() { text.to_string() } else { text.replace(own, "<redacted>") };
+    crate::mcp::observe::redact(&redact_key_shapes(&text)).chars().take(DETAIL_CHARS).collect()
+}
+
+/// Replaces each run of letters, digits, `_` and `-` that looks like a credential: a known prefix
+/// (`AIza`, `sk-`) at 20 characters or more, or 24 or more with an upper-case letter, a lower-case
+/// one and a digit. A model id is lower-case, so `gemini-3.5-flash-lite` stays.
+fn redact_key_shapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    let mut flush = |run: &mut String, out: &mut String| {
+        let (upper, lower, digit) = (run.chars().any(|c| c.is_ascii_uppercase()), run.chars().any(|c| c.is_ascii_lowercase()), run.chars().any(|c| c.is_ascii_digit()));
+        let prefixed = run.len() >= 20 && (run.starts_with("AIza") || run.starts_with("sk-"));
+        out.push_str(if prefixed || (run.len() >= 24 && upper && lower && digit) { "<redacted>" } else { run });
+        run.clear();
+    };
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
 }
 
 // ---- helpers the three share -------------------------------------------------

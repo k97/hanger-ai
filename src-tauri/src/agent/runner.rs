@@ -11,7 +11,10 @@
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
 //! The key is only ever handed to `Wire::request`, which exposes it once per
-//! request, into a header. A failure is a fixed code; no response body is kept.
+//! request, into a header. A failure is a fixed code; the body is not kept. When a
+//! provider's reply fails the turn, the outcome also carries `ProviderDetail`: the HTTP
+//! status and the provider's own error status and message, cleaned by
+//! `wire::provider_detail` (the key and key-shaped strings removed, 200 characters).
 //! Nothing here prints or logs.
 
 use std::time::Duration;
@@ -23,7 +26,7 @@ use super::event::{AgentEvent, Outcome};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
-use super::wire::{http_client, read_body, BodyError, ToolCall, ToolDef, ToolResult, Wire};
+use super::wire::{http_client, provider_detail, read_body, BodyError, ToolCall, ToolDef, ToolResult, Wire};
 use crate::engine_status::stream::CancelToken;
 use crate::mcp_server::agent::offers;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
@@ -78,7 +81,7 @@ pub fn system_prompt() -> String {
 }
 
 fn failed(code: &str) -> Outcome {
-    Outcome::Failed { code: code.into() }
+    Outcome::Failed { code: code.into(), detail: None }
 }
 
 /// What the loop knows so far; outside the loop's future so a timeout or a cancel can still report it.
@@ -160,7 +163,7 @@ async fn turns(
         };
         let reply = match wire.parse(status, &body) {
             Ok(r) => r,
-            Err(f) => return (failed(f.code()), None),
+            Err(f) => return (Outcome::Failed { code: f.code().into(), detail: Some(provider_detail(status, &body, key)) }, None),
         };
         if let Some(t) = reply.tokens {
             progress.tokens = Some(progress.tokens.unwrap_or(0) + t);
@@ -220,5 +223,5 @@ fn transport(e: &reqwest::Error) -> Outcome {
 
 /// The child's codes pass through as the failure code, except the cancel the child saw itself.
 pub fn from_mcp(code: String) -> Outcome {
-    if code == "mcp_cancelled" { Outcome::Cancelled } else { Outcome::Failed { code } }
+    if code == "mcp_cancelled" { Outcome::Cancelled } else { Outcome::Failed { code, detail: None } }
 }

@@ -154,7 +154,7 @@ async fn a_question_that_says_refuse_is_refused_on_every_provider() {
     let Some(script) = start() else { return };
     for provider in Provider::ALL {
         let ran = ask(&script, provider, "Please refuse this one.").await;
-        assert_eq!(ran.result.outcome, Outcome::Failed { code: "refused".into() }, "{provider:?}");
+        assert_eq!(ran.result.outcome, Outcome::Failed { code: "refused".into(), detail: None }, "{provider:?}");
         assert!(ran.events.is_empty(), "{provider:?}: a refusal calls no tool");
         assert_eq!(ran.result.answer_raw, None, "{provider:?}");
     }
