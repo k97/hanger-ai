@@ -28,6 +28,8 @@ export interface AskEvents {
   ask_new_chat: Record<string, never>;
   ask_expanded: { full_screen: boolean };
   ask_history_opened: Record<string, never>;
+  /** The answer's text reached the clipboard; nothing about it is sent. */
+  ask_answer_copied: Record<string, never>;
   ai_key_saved: { provider: AiProvider };
   ai_key_removed: { provider: AiProvider };
   ai_provider_picked: { provider: AiProvider };
@@ -67,6 +69,7 @@ const KEYS: Record<keyof AskEvents, readonly string[]> = {
   ask_new_chat: [],
   ask_expanded: ["full_screen"],
   ask_history_opened: [],
+  ask_answer_copied: [],
   ai_key_saved: ["provider"],
   ai_key_removed: ["provider"],
   ai_provider_picked: ["provider"],

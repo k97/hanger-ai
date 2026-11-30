@@ -172,7 +172,7 @@ replaces either is an open TODO.
   `asset_link_completed` (`asset_category`, `mechanism`,
   `all_landed`), `repositories_linked`. No path,
   asset name, server name or URL is sent.
-- **AI events:** the Ask bar, the Agent's runs and the AI keys section send eleven more,
+- **AI events:** the Ask bar, the Agent's runs and the AI keys section send twelve more,
   all through `captureAsk` in `src/askTelemetry.ts`. The helper lists the keys each event may
   carry and checks each value against a fixed shape, so anything else is dropped before
   `posthog.capture` is called. `src/askTelemetry.test.ts` pins the key list per event. Each
@@ -193,6 +193,8 @@ replaces either is an open TODO.
   - `ask_stopped`, `ask_new_chat` (only when the thread held something) and
     `ask_history_opened` (a past thread was loaded, not the menu opened): no properties.
   - `ask_expanded`: `full_screen`, the state it moved to.
+  - `ask_answer_copied`: no properties. Fires when the clipboard accepted the answer's text from the Copy
+    answer button under the newest answer; neither the text nor its length is sent.
   - `ai_key_saved`, `ai_key_removed` and `ai_provider_picked`: `provider`. `ai_model_picked`:
     `provider` and `model`. Each fires after the backend accepts the change.
   - Never sent: the question or its length, the answer, a tool line, a thread title or id,
