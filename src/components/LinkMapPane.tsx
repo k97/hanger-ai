@@ -149,7 +149,7 @@ const zoomBtnActiveClass =
 const alertBtnClass = `${mapCtlClass} text-state-warning`;
 
 const layerRowClass =
-  "w-full h-7 px-1.5 rounded-soft flex items-center justify-between font-flex text-small text-ink-1 hover:bg-plane-2 transition-colors duration-hover cursor-pointer";
+  "w-full h-7 px-1.5 gap-3 rounded-soft flex items-center justify-between text-left whitespace-nowrap font-flex text-small text-ink-1 hover:bg-plane-2 transition-colors duration-hover cursor-pointer";
 
 /**
  * The link map: three columns, edges whose stroke carries mechanism and
@@ -611,7 +611,7 @@ export default function LinkMapPane({
             {layersOpen && (
               <div
                 data-testid="map-layers-panel"
-                className="w-[190px] bg-page border border-line rounded-inner p-2 shadow-overlay"
+                className="w-max min-w-[190px] bg-page border border-line rounded-inner p-2 shadow-overlay"
               >
                 <div className="font-flex text-micro tracking-[.06em] uppercase text-ink-3 px-1.5 pt-0.5 pb-1.5">
                   Show on map
