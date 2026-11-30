@@ -278,7 +278,11 @@ async fn bench(o: Opts<'_>) -> Bench {
 type Events = Arc<Mutex<Vec<AgentEvent>>>;
 
 async fn go(b: &Bench, runs: &Runs, question: &str) -> Result<(String, RunRecord, Vec<AgentEvent>), String> {
-    let prepared = prepare(&b.cfg, runs, Subject::Machine, question).await?;
+    go_in(b, runs, question, None).await
+}
+
+async fn go_in(b: &Bench, runs: &Runs, question: &str, thread: Option<&str>) -> Result<(String, RunRecord, Vec<AgentEvent>), String> {
+    let prepared = prepare(&b.cfg, runs, Subject::Machine, question, thread).await?;
     let id = prepared.run_id().to_string();
     let seen: Events = Events::default();
     let sink = seen.clone();
@@ -395,7 +399,7 @@ async fn a_question_over_2000_characters_is_refused() {
 async fn a_bad_subject_never_runs_the_key_shell() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    let prep = |s| prepare(&b.cfg, &runs, s, "q");
+    let prep = |s| prepare(&b.cfg, &runs, s, "q", None);
     assert_eq!(prep(Subject::Engine { engine_id: "nobody".into() }).await.err().as_deref(), Some("unknown_engine"));
     assert_eq!(prep(Subject::Asset { asset_id: "/no/such/asset".into() }).await.err().as_deref(), Some("not_found"));
     assert!(!b.log.join("shell").exists(), "the key shell ran for a subject that was refused");
@@ -406,7 +410,7 @@ async fn a_bad_subject_never_runs_the_key_shell() {
 async fn a_second_run_while_one_is_live_is_busy() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    let first = prepare(&b.cfg, &runs, Subject::Machine, "one").await.ok().unwrap();
+    let first = prepare(&b.cfg, &runs, Subject::Machine, "one", None).await.ok().unwrap();
     assert!(runs.is_live());
     assert_eq!(go(&b, &runs, "two").await.err().as_deref(), Some("busy"));
     drop(first);
@@ -473,14 +477,93 @@ async fn a_child_that_will_not_start_ends_the_run_with_its_own_code() {
 
 // ---- the record and the files ---------------------------------------------------------------
 
+const THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000bb";
+const OTHER_THREAD: &str = "7a1b2c3d-0000-4000-8000-0000000000cc";
+
+fn two_runs() -> Opts<'static> {
+    Opts { script: vec![list_engines(100), submit(good_answer(), 50), list_engines(100), submit(json!({"blocks": [{"kind": "text", "text": "Second answer."}]}), 50)], ..Opts::default() }
+}
+
 #[tokio::test]
-async fn the_record_holds_hashes_not_text() {
+async fn a_second_question_in_a_thread_carries_the_first_turn_and_no_tool_result() {
+    let b = bench(two_runs()).await;
+    let runs = Runs::default();
+    let (first, record, _) = go_in(&b, &runs, "Which engines are on this Mac?", Some(THREAD)).await.unwrap();
+    assert_eq!(record.thread_id.as_deref(), Some(THREAD));
+    // The first run has nothing to replay: the question alone, with its subject line.
+    assert_eq!(b.mock.generation_body(0)["messages"].as_array().unwrap().len(), 1);
+
+    let (second, _, _) = go_in(&b, &runs, "And Claude?", Some(THREAD)).await.unwrap();
+    assert_ne!(first, second);
+    // The second run's own first request (the third the mock saw): earlier question, earlier answer text, then the new question.
+    let m = b.mock.generation_body(2)["messages"].clone();
+    let m = m.as_array().unwrap();
+    assert_eq!(m.len(), 3, "{m:?}");
+    assert_eq!(m[0], json!({"role": "user", "content": "Which engines are on this Mac?"}));
+    assert_eq!(m[1], json!({"role": "assistant", "content": "Codex is set up on this Mac."}));
+    assert_eq!(m[2]["role"], "user");
+    let last = m[2]["content"].as_str().unwrap();
+    assert!(last.starts_with("This question is about the whole machine.") && last.ends_with("And Claude?"), "{last}");
+    // Only the subject line of the new question: the replayed one has none, and no earlier tool call or result came along.
+    assert_eq!(m.iter().filter(|x| x["content"].as_str().is_some_and(|c| c.contains("This question is about"))).count(), 1);
+    let sent = b.mock.generation_body(2).to_string();
+    assert!(!sent.contains("tool_use") && !sent.contains("tool_result") && !sent.contains("list_engines\",\"id"), "{sent}");
+}
+
+#[tokio::test]
+async fn another_threads_turn_is_not_replayed() {
+    let b = bench(two_runs()).await;
+    let runs = Runs::default();
+    go_in(&b, &runs, "in the other thread", Some(OTHER_THREAD)).await.unwrap();
+    go_in(&b, &runs, "mine", Some(THREAD)).await.unwrap();
+    assert_eq!(b.mock.generation_body(2)["messages"].as_array().unwrap().len(), 1, "another thread's turn was replayed");
+}
+
+#[tokio::test]
+async fn a_thread_id_that_is_not_a_uuid_is_bad_thread_and_starts_nothing() {
     let b = bench(Opts::default()).await;
-    let question = "what-is-the-zebra-quartz-skill?";
+    let runs = Runs::default();
+    for bad in ["", "x", "../..", "7a1b2c3d-0000-4000-8000-0000000000bb/.."] {
+        assert_eq!(go_in(&b, &runs, "q", Some(bad)).await.err().as_deref(), Some("bad_thread"), "{bad:?}");
+    }
+    assert_eq!(b.mock.count(), 0);
+    assert!(!b.cfg.places.agent_runs.exists(), "a refused start left a folder");
+    assert!(!runs.is_live());
+    // A uuid with no runs is a fresh thread.
+    assert!(go_in(&b, &runs, "q", Some(THREAD)).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_run_leaves_a_turn_file_with_the_question_the_tools_and_the_answer() {
+    let b = bench(Opts::default()).await;
+    let (id, _, _) = go_in(&b, &Runs::default(), "Which engines are on this Mac?", Some(THREAD)).await.unwrap();
+    let path = run_dir(&b, &id).join("turn.json");
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let turn: Value = serde_json::from_str(&read(&path)).unwrap();
+    assert_eq!(turn["question"], "Which engines are on this Mac?", "the question as asked, without its subject line");
+    assert_eq!(turn["tool_calls"], json!(["list_engines"]));
+    assert_eq!(turn["answer"], json!({"blocks": [{"kind": "text", "text": "Codex is set up on this Mac."}]}));
+    assert_eq!(turn["outcome"], json!({"kind": "answered"}));
+    assert!(!run_dir(&b, &id).join("turn.json.tmp").exists());
+    // A run that failed leaves a turn too, with no answer: reopening shows the question.
+    let bad = bench(Opts { script: vec![Step::Json(500, json!({}))], ..Opts::default() }).await;
+    let (id, _, _) = go(&bad, &Runs::default(), "will fail").await.unwrap();
+    let turn: Value = serde_json::from_str(&read(run_dir(&bad, &id).join("turn.json"))).unwrap();
+    assert_eq!((turn["answer"].clone(), turn["outcome"]["kind"].clone()), (Value::Null, json!("failed")));
+}
+
+
+#[tokio::test]
+async fn the_record_holds_a_hash_and_a_title_not_the_question() {
+    let b = bench(Opts::default()).await;
+    // The title is the first 60 characters, so the part that must stay out of the record sits past them.
+    let question = format!("{} what-is-the-zebra-quartz-skill?", "w".repeat(60));
+    let question = question.as_str();
     let (id, record, _) = go(&b, &Runs::default(), question).await.unwrap();
     assert_eq!(record.question_sha256, hex::encode(Sha256::digest(question.as_bytes())));
     let text = read(run_dir(&b, &id).join("record.json"));
     assert!(!text.contains("zebra-quartz"), "the question is in the record: {text}");
+    assert_eq!(record.title.as_deref(), Some("w".repeat(60).as_str()));
     assert!(!text.contains(KEY), "the key is in the record: {text}");
     let on_disk: RunRecord = serde_json::from_str(&text).unwrap();
     assert_eq!(on_disk.run_id, id);
@@ -498,7 +581,7 @@ async fn filed_proposals_reach_the_sink_and_the_record() {
     // watcher, not the end-of-run read, has to be what sends it: only one request has gone out by then.
     let b = bench(Opts { on_call: &format!("echo {PROPOSAL} >> \"$FILED\"\n      sleep 2"), ..Opts::default() }).await;
     let runs = Runs::default();
-    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q", None).await.ok().unwrap();
     let (at, seen) = (Arc::new(Mutex::new(None)), b.mock.seen.clone());
     let probe = at.clone();
     let events: Events = Events::default();
@@ -612,7 +695,7 @@ async fn dies_soon(pid: i32) -> bool {
 }
 
 async fn live_until_cancelled(b: &Bench, runs: &Runs) -> (RunRecord, Vec<AgentEvent>, i32) {
-    let prepared = prepare(&b.cfg, runs, Subject::Machine, "q").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, runs, Subject::Machine, "q", None).await.ok().unwrap();
     let id = prepared.run_id().to_string();
     let seen: Events = Events::default();
     let sink = seen.clone();
@@ -672,7 +755,7 @@ async fn a_capped_run_sends_no_answered() {
 async fn finished_goes_out_after_the_slot_is_free() {
     let b = bench(Opts::default()).await;
     let runs = Runs::default();
-    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q", None).await.ok().unwrap();
     let live_at_finished = Arc::new(Mutex::new(None));
     let (seen, probe) = (live_at_finished.clone(), runs.clone());
     prepared.run(move |e| if matches!(e, AgentEvent::Finished { .. }) { *seen.lock().unwrap() = Some(probe.is_live()) }).await;
@@ -692,7 +775,7 @@ fn killing_the_live_group_ends_the_child_and_its_grandchild_with_the_run_task_fr
         rt.block_on(async {
             let on_start = "sleep 300 &\necho $! > \"$LOG/gc\"";
             let b = bench(Opts { script: vec![Step::Hold], on_start, ..Opts::default() }).await;
-            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q").await.ok().unwrap();
+            let prepared = prepare(&b.cfg, &thread_runs, Subject::Machine, "q", None).await.ok().unwrap();
             let task = tokio::spawn(prepared.run(|_| {}));
             b.mock.until(1).await;
             up_tx.send(b.log.clone()).unwrap();
@@ -743,7 +826,7 @@ async fn an_asset_question_names_the_asset_by_its_public_id_and_no_home_path() {
     let (tmp, places, shared, _, _) = engine_fixture();
     let mut b = bench(Opts::default()).await;
     b.cfg.places = places;
-    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?").await.ok().unwrap();
+    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Asset { asset_id: shared.clone() }, "q?", None).await.ok().unwrap();
     prepared.run(|_| {}).await;
     let first = first_message(&b);
     assert!(first.starts_with("This question is about "), "{first}");

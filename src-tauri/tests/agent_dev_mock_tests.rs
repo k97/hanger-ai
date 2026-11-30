@@ -128,7 +128,7 @@ async fn ask(script: &Script, provider: Provider, question: &str) -> Ran {
     let listed = list_models(provider, &script.base, &key()).await.expect("the script lists models");
     let model = default_model(provider, &listed).expect("the list has a model Hanger would pick");
     let mut events = Vec::new();
-    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(), question, &Caps::default(), &cancel, &mut |e| events.push(e)).await;
+    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(), question, &[], &Caps::default(), &cancel, &mut |e| events.push(e)).await;
     Ran { result, events }
 }
 

@@ -893,16 +893,17 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
     })
 }
 
-/// Starts one run and returns its id; its events arrive on `on_event`. `Err` is a code.
+/// Starts one run, in `thread_id`'s thread when one is given, and returns its id; its events arrive on `on_event`. `Err` is a code.
 #[tauri::command]
 async fn start_agent_run(
     app: AppHandle,
     runs: tauri::State<'_, agent::run::Runs>,
     subject: agent::run::Subject,
     question: String,
+    thread_id: Option<String>,
     on_event: tauri::ipc::Channel<agent::event::AgentEvent>,
 ) -> Result<String, String> {
-    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question).await?;
+    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question, thread_id.as_deref()).await?;
     let run_id = prepared.run_id().to_string();
     tauri::async_runtime::spawn(async move {
         prepared.run(move |event| drop(on_event.send(event))).await;
