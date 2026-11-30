@@ -318,7 +318,12 @@ mark { background: transparent; }
 /* The Ask bar's material (AskBarView), Apple's Materials guidance applied: a
    translucent --glass-fill over a real backdrop blur and saturate, a bright 1px
    --glass-edge inside the element's own `border-line` outline, and text kept
-   legible by vibrancy rather than a more opaque fill. Every surface that floats
+   legible by vibrancy rather than a more opaque fill. Over flat backgrounds the
+   blur has nothing to show, so the material also reads through its edges, as
+   background layers (never a shadow): the top rim, the same rim fading down both
+   sides (--glass-edge-side), a few pixels of inner glow (--glass-glow) and a
+   diagonal --glass-sheen under the text; reduced transparency and more contrast
+   drop all of them with the blur. Every surface that floats
    over the list wears `ask-glass`; the larger ones (the open card, full
    screen's composer group and header) add `ask-glass-thick` for a stronger
    blur and a deeper bottom shade, so the pill reads as the lighter material.
@@ -335,16 +340,27 @@ mark { background: transparent; }
   background-color: var(--glass-fill);
   background-image:
     linear-gradient(to bottom, var(--glass-edge) 1px, transparent 3px),
+    linear-gradient(to bottom, var(--glass-edge-side), transparent 70%),
+    linear-gradient(to bottom, var(--glass-edge-side), transparent 70%),
+    linear-gradient(to bottom, var(--glass-glow), transparent 4px),
+    linear-gradient(to right, var(--glass-glow), transparent 4px),
+    linear-gradient(to left, var(--glass-glow), transparent 4px),
+    linear-gradient(135deg, var(--glass-sheen), transparent 60%),
     linear-gradient(to top, var(--glass-depth, transparent), transparent 32px);
+  background-size: auto, 1px 100%, 1px 100%, auto, auto, auto, auto, auto;
+  background-position: 0 0, 0 0, 100% 0, 0 0, 0 0, 0 0, 0 0, 0 0;
+  background-repeat: no-repeat;
   -webkit-backdrop-filter: blur(var(--glass-blur, var(--glass-blur-thin))) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur, var(--glass-blur-thin))) saturate(var(--glass-saturate));
   @media (prefers-reduced-transparency: reduce) {
     background-color: var(--page);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   @media (prefers-contrast: more) {
     background-color: var(--page);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     outline: 1px solid var(--ink-2);

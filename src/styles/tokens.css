@@ -83,6 +83,14 @@
    * the larger blur and a deeper bottom shade than the idle pill. */
   --glass-fill: rgba(255, 255, 255, 0.76);
   --glass-edge: rgba(255, 255, 255, 1);
+  /* The rest of the edge lighting (index.css `ask-glass`), each a background layer, brightest first: the rim down
+   * the sides fades out by 70% of the height, the glow is a few pixels deep along the inside of the edge, the sheen
+   * crosses the fill diagonally from the top left. The sheen is the only one that sits under text, so its alpha is
+   * in the contrast budget (AskBarView.material.test.tsx): white on a light fill only raises dark ink's contrast, but
+   * dark's is held to what --ink-2 can spare over a white backdrop, which is almost nothing. */
+  --glass-edge-side: rgba(255, 255, 255, 0.7);
+  --glass-glow: rgba(255, 255, 255, 0.5);
+  --glass-sheen: rgba(255, 255, 255, 0.3);
   --glass-depth-thick: rgba(0, 0, 0, 0.06);
   --glass-blur-thin: 20px;
   --glass-blur-thick: 32px;
@@ -267,6 +275,9 @@
 
   --glass-fill: rgba(12, 12, 12, 0.78);
   --glass-edge: rgba(255, 255, 255, 0.3);
+  --glass-edge-side: rgba(255, 255, 255, 0.16);
+  --glass-glow: rgba(255, 255, 255, 0.06);
+  --glass-sheen: rgba(255, 255, 255, 0.01);
   --glass-depth-thick: rgba(0, 0, 0, 0.35);
 
   /* Legacy role aliases (dark) */

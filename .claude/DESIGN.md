@@ -2842,8 +2842,20 @@ token. Vibrancy is one rule: inside the glass `--color-ink-3` is re-pointed at `
 placeholder, the `⌘J` hint and the captions take the next step up instead of a flat grey (`--ink-3`
 itself is 3.4:1 light and 3.0:1 dark over the worst backdrop at this fill). Worst-case ratios over
 white, mid-grey and black, light then dark: `--ink-1` 11.76 and 10.13 at worst; `--ink-2` and the
-placeholder 4.74 and 4.67 at worst. Under `prefers-reduced-transparency: reduce` the utility is the
-plain page with no blur; under `prefers-contrast: more` it is the plain page, no blur, with a 1px
+placeholder 4.74 and 4.67 at worst, and 4.54 in dark with the sheen below laid over the fill. The
+material also reads through its edges, because over this app's flat backgrounds the blur has nothing to
+show (pixels under the pill vary 248 to 255 in light and 14 to 18 in dark): four more background
+layers on `ask-glass`, never a shadow, each a token in both themes. The `--glass-edge` top line is
+joined by `--glass-edge-side` (the same rim down both sides, fading out by 70% of the height),
+`--glass-glow` (3 gradients, 4px deep, along the inside of the top and the two sides) and
+`--glass-sheen` (a 135deg wash from the top left, clear by 60%). Light's are white at 1, 0.7, 0.5 and
+0.3; dark's are 0.3, 0.16, 0.06 and 0.01. Dark's sheen is that small on purpose: it is the one layer
+under the text, and white on the near-black fill spends `--ink-2`'s margin over a white backdrop
+(4.67 down to 4.54 at 0.01; four times that fails, `AskBarView.material.test.tsx`), so dark's lighting
+is the rim and the glow, and light's white layers only show over a backdrop darker than the fill. The
+saturate was left at 1.8: more would tint a flat white no further. Under
+`prefers-reduced-transparency: reduce` the utility is the
+plain page with no blur and none of those layers; under `prefers-contrast: more` it is the plain page, no blur, none of them, with a 1px
 `--ink-2` outline; the open card's arrival (`animate-materialize`: scale from 0.96 and a fill that
 arrives from transparent, on the press beat and the shared spring, `transform` and `background-color`
 only, from the foot of the bar; the blur and the element's opacity are not animated, because a

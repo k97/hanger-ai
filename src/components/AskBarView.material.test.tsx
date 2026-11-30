@@ -219,4 +219,64 @@ describe("the material's stylesheet contract", () => {
       expect(worst).toBeLessThan(4.5);
     }
   });
+  // Edge lighting (fourth capture pass: over this app's flat backgrounds the blur has nothing to show, so the bar read as a
+  // frosted panel). Real glass reads through its edges: a specular rim brighter at the top and fading down the sides, a faint
+  // glow just inside the edge and a diagonal sheen, all drawn as background layers under the text.
+  describe("edge lighting", () => {
+    const layers = ["glass-edge", "glass-edge-side", "glass-glow", "glass-sheen"];
+
+    it("draws the rim, the inner glow and the sheen as background layers from tokens, the specular top edge still first", () => {
+      expect(glass).toMatch(/background-image:\s*linear-gradient\(to bottom,\s*var\(--glass-edge\)\s*1px,\s*transparent\s*3px\)/);
+      for (const name of layers) expect(glass, name).toContain(`var(--${name})`);
+      expect(glass).toMatch(/linear-gradient\(135deg,\s*var\(--glass-sheen\)/);
+      expect(glass).toMatch(/linear-gradient\(to bottom,\s*var\(--glass-edge-side\),\s*transparent\s*\d+%\)/);
+      for (const block of [glass, thick]) expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|box-shadow|drop-shadow/i);
+    });
+
+    it("defines all four lighting tokens in both themes, the top edge brightest, then the side rim, then the glow and the sheen", () => {
+      for (const src of [light, dark]) {
+        const a = Object.fromEntries(layers.map((n) => [n, rgba(src, n).alpha]));
+        expect(a["glass-edge"]).toBeGreaterThan(a["glass-edge-side"]);
+        expect(a["glass-edge-side"]).toBeGreaterThan(a["glass-glow"]);
+        expect(a["glass-glow"]).toBeGreaterThan(a["glass-sheen"]);
+      }
+    });
+
+    it("keeps the inner glow a few pixels deep, so it stays out of the text's inset (the pill's is 16px, the card's 12px)", () => {
+      const depths = Array.from(glass.matchAll(/var\(--glass-glow\),\s*transparent\s*(\d+)px\)/g)).map((m) => Number(m[1]));
+      expect(depths.length).toBeGreaterThanOrEqual(3);
+      for (const d of depths) expect(d).toBeLessThanOrEqual(6);
+    });
+
+    it("drops every lighting layer under reduced transparency and more contrast, where the surface is the plain page", () => {
+      for (const q of ["prefers-reduced-transparency: reduce", "prefers-contrast: more"]) {
+        const body = new RegExp(`@media \\(${q}\\)\\s*\\{([^}]*)\\}`).exec(glass)?.[1] ?? "";
+        expect(body, q).toMatch(/background-image:\s*none/);
+      }
+    });
+
+    // The sheen is the only lighting layer that sits under text, so its alpha is in the contrast budget. Light's is white on a
+    // light fill (it can only raise the contrast of dark ink); dark's is white on a near-black fill over a white backdrop, where
+    // the previous pass left 4.67:1, so what it may add is small.
+    const withSheen = (src: string, back: number[], sheenAlpha?: number) => {
+      const fill = over(rgba(src, "glass-fill"), back);
+      const sheen = rgba(src, "glass-sheen");
+      return over({ rgb: sheen.rgb, alpha: sheenAlpha ?? sheen.alpha }, fill);
+    };
+
+    it("holds 4.5:1 for ink-1, ink-2 and the placeholder with the sheen composited over the fill, on white, mid-grey and black backdrops", () => {
+      for (const [theme, src] of [["light", light], ["dark", dark]] as const) {
+        const inks: Record<string, number[]> = { "ink-1": hex(src, "ink-1"), "ink-2": hex(src, "ink-2"), placeholder: hex(src, "ink-2") };
+        for (const [name, back] of BACKDROPS) {
+          for (const [ink, rgb] of Object.entries(inks)) expect(ratio(rgb, withSheen(src, back)), `${theme} ${ink} under the sheen over ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it("would fail that check for a dark sheen four times as strong, so the budget is what holds it", () => {
+      const white = BACKDROPS[0][1];
+      const strong = rgba(dark, "glass-sheen").alpha * 4;
+      expect(ratio(hex(dark, "ink-2"), withSheen(dark, white, strong))).toBeLessThan(4.5);
+    });
+  });
 });
