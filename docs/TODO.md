@@ -1466,6 +1466,8 @@ the rail screen.
 **Done when:** an engine inspector exists and carries the same Agent tab,
 scoped to that engine.
 
+**Superseded (0.9.2):** the Ask bar replaced the Agent tab and the Agent screen. The bar asks about an engine picked on Global (`askSubject.ts`), so the "done when" above names a tab that no longer exists. Entry kept for the record.
+
 ## T46 — A run interrupted by a quit or crash leaves its run files behind
 
 From P8's pruning task (2026-11-29). When Hanger quits or crashes mid-run,

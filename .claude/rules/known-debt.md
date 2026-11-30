@@ -128,3 +128,4 @@ deliberately left unfixed.
   absent). The Settings and Agent ready lines name the stored model, which a run
   replaces with the default when the stored one is no longer listed. Karthik's
   eyes still owe the screen geometry in `docs/plans/2026-11-30-agent-providers-screenshots.md`.
+- `PromptInput`, `ConversationEmptyState` and `Conversation`'s default follow mode are drawn only by the Design system page since the Agent screen went (`9434c0c3`). They stay because `design-system-coverage` requires a specimen for each; delete them together with their specimens, tests and `DESIGN.md` paragraphs.
