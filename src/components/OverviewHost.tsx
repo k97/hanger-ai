@@ -19,12 +19,15 @@ export default function OverviewHost({
   docked,
   hidden,
   onToggleHidden,
+  suspended = false,
 }: {
   card: ReactNode;
   capSlot: HTMLElement | null;
   docked: boolean;
   hidden: boolean;
   onToggleHidden?: () => void;
+  /** A modal is up: the popover is put away, as when the card docks. */
+  suspended?: boolean;
 }) {
   const [overviewOpen, setOverviewOpen] = useState(false);
   const overviewButtonRef = useRef<HTMLButtonElement>(null);
@@ -39,8 +42,8 @@ export default function OverviewHost({
   // A popover open when the card docks closes, so it cannot reopen unasked
   // when the window narrows again (T3's ThreadDetailsCard does the same).
   useEffect(() => {
-    if (docked) setOverviewOpen(false);
-  }, [docked]);
+    if (docked || suspended) setOverviewOpen(false);
+  }, [docked, suspended]);
   // ⌘E does what the button does. A keystroke into a text field (search,
   // rename) is typing, not a shortcut (Review Focus 3).
   useEffect(() => {

@@ -3024,6 +3024,12 @@ colour, not the ground" (`:21-32`). It pluralises its own summary from `count`
 (`MarkdownDoc.tsx:175`, takes `blocks: Block[]`), **`ScanStatusIndicator`**,
 **`AssetDetail`**, **`HangerMark`**.
 
+`SidebarScanModal` is rendered in `App.tsx` outside `<main>` (which is `isolate`,
+so a modal inside it could not rank above the inspector column) and takes
+`z-[100]`, the step `EditorPicker` and the search palette use, above the
+overview popover and the Ask layer. Opening it puts the overview popover away
+(`OverviewHost`'s `suspended`, set from `RepoPane`'s `promoting`).
+
 ---
 
 ## 6. Layout patterns
