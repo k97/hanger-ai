@@ -19,10 +19,10 @@
                                             black backdrop, and .7 holds 4.5:1 over any (inspector_card_fill.test). */
   /* Text on the inspector's bare shell ground, where --sidebar's tint lets the desktop through: the three inks
      `.inspector-on-shell` swaps in (index.css). One step darker than --ink-2, --ink-3 and --state-warning, because on
-     a 64 desktop those compute to 4.37, 3.10 and 3.06:1 against 4.5. inspector_text_contrast.test.ts holds them over 64-192. */
+     a 64 desktop those compute to 4.37, 3.10 and 3.06:1 against 4.5. inspector_text_contrast.test.ts holds them over 41-192 (41 is the real light ground: rgb(178) measured). */
   --ink-2-shell: #404040;
-  --ink-3-shell: #4a4a4a;
-  --state-warning-shell: #644100;
+  --ink-3-shell: #444444;
+  --state-warning-shell: #5c3c00;
   --plane: #f7f7f7;          /* the plane is a value step, not a colour */
   --plane-2: #efefef;
   --tint: #e8e8e8;           /* tonal container for selection, neutral */

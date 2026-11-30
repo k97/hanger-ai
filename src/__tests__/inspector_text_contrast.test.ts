@@ -39,7 +39,9 @@ const over = (fg: { rgb: number[]; a: number }, bg: number[]) => fg.rgb.map((c, 
 // The desktop behind the window. 64 is the one the fourth pass measured (a ground of 188 in light and 44 in dark
 // back-solves to a backdrop of 67-69); 192 is a pale desktop, the worst for dark's light ink. A pure black or pure
 // white desktop is not tested: over black no light ink holds 4.5:1 on a .65 tint without going near-black.
-const REALISTIC = [64, 128, 192];
+// 41 is the 2026-12-01 pass's: the light inspector's rendered ground was rgb(178), which through the .65 tint back-solves to a
+// backdrop of 41, darker than the 64 above — the earlier tokens held 4.5:1 at 64 and measured 4.18 (ink-3) and 4.31 (amber) there.
+const REALISTIC = [41, 64, 128, 192];
 const INKS = ["ink-2-shell", "ink-3-shell", "state-warning-shell"] as const;
 
 describe("the inspector's own text tokens", () => {
