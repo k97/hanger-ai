@@ -240,6 +240,21 @@ fn text(p: Provider, said: &str, tokens: u64) -> Step {
     })
 }
 
+/// A reply with prose and calls together, in `p`'s shape: the model said `said` and, in the same reply, called.
+fn said_and_called(p: Provider, said: &str, called: &[(&str, &str, Value)], tokens: u64) -> Step {
+    let (Step::Json(_, mut body), Step::Json(_, with_calls)) = (text(p, said, tokens), calls(p, called, tokens)) else { unreachable!() };
+    match p {
+        Provider::Anthropic => body["content"].as_array_mut().unwrap().extend(with_calls["content"].as_array().unwrap().clone()),
+        Provider::OpenAi => body["output"].as_array_mut().unwrap().extend(with_calls["output"].as_array().unwrap().clone()),
+        Provider::Gemini => body["candidates"][0]["content"]["parts"].as_array_mut().unwrap().extend(with_calls["candidates"][0]["content"]["parts"].as_array().unwrap().clone()),
+    }
+    Step::Json(200, body)
+}
+
+fn references_only() -> Value {
+    json!({"blocks": [{"kind": "engine", "engine_id": "codex"}]})
+}
+
 fn refusal(p: Provider) -> Step {
     Step::Json(200, match p {
         Provider::Anthropic => json!({
@@ -699,6 +714,21 @@ async fn a_nudge_can_still_get_an_answer(p: Provider) {
     assert_eq!(ran.result.answer_raw, Some(answer_args()));
 }
 
+async fn the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer(p: Provider) {
+    let said = "Codex is set up on this Mac.";
+    let mock = Mock::start(p, vec![said_and_called(p, said, &[("call_submit", "submit_answer", references_only())], 10)]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.result.turns, 1);
+    // The arguments stay as the model wrote them; the reply's own text rides beside them.
+    assert_eq!(ran.result.answer_raw, Some(references_only()));
+    assert_eq!(ran.result.answer_text.as_deref(), Some(said));
+    mock.assert_key_only_in_the_header(p);
+}
+
 async fn the_turn_cap(p: Provider) {
     let mock = Mock::start(p, vec![calls(p, &[("call_list", "list_engines", json!({}))], 10)]).await;
     let fx = fixture();
@@ -817,6 +847,7 @@ every_provider!(
     calls_past_the_eighth_in_one_reply_are_answered_not_run,
     text_twice_is_no_answer,
     a_nudge_can_still_get_an_answer,
+    the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer,
     the_turn_cap,
     the_token_cap,
     no_listener_is_unreachable,

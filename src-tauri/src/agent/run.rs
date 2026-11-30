@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use super::answer::validate_in;
+use super::answer::{validate_in, with_leading_text};
 use super::event::{AgentEvent, Outcome};
 use super::key::{key_status, resolve_key, store_key, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
@@ -438,7 +438,7 @@ impl Prepared {
         let caps = Caps { wall: timeout, ..Caps::default() };
         // A child that would not start ends the run with its own code (`mcp_start`, `mcp_timeout`, ...).
         let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
-            Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None },
+            Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None },
             Ok(mut child) => {
                 let system = system_prompt();
                 let mut to_loop = |ev| drop(tx.send(ev));
@@ -467,7 +467,7 @@ impl Prepared {
             } else {
                 vec![]
             };
-            answer = result.answer_raw.and_then(|r| validate_in(&r, &scope, &sent, &keys));
+            answer = result.answer_raw.and_then(|r| validate_in(&with_leading_text(&r, result.answer_text.as_deref()), &scope, &sent, &keys));
             if answer.is_none() {
                 outcome = Outcome::Failed { code: "unreadable_answer".into(), detail: None };
             }
