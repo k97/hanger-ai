@@ -248,7 +248,7 @@ function FinderMark({ width, height, strokeWidth, ...props }: SVGProps<SVGSVGEle
 export const RevealInFileManagerIcon = sized(FinderMark);
 
 /**
- * Stop: a filled rounded square, the mark a run's Stop button wears. Hand-drawn
+ * Stop: a filled square with softened corners, the mark a run's Stop button wears. Hand-drawn
  * because Heroicons' StopIcon is a circle around a square, which nests a ring
  * inside the round Send button it replaces. Filled, so it takes no stroke, and
  * keeps the 24 grid like the marks around it.
