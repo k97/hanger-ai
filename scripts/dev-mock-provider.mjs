@@ -13,6 +13,9 @@
 // What it does, whichever provider asks:
 //   - no key (the provider's auth header missing or empty): 401, that provider's error shape
 //   - the newest user message (the question being asked, not a replayed one or a tool result) mentions "refuse": that provider's refusal shape
+//   - the newest user message mentions "long" (a fourteen-paragraph answer), "shorten" (an answer
+//     over the 16,000-character cap), "slow" (the reply is held 12 s) or "busy" (a 503 with the
+//     provider's own status and message; Hanger retries it once, then shows it)
 //   - otherwise turn one calls `list_engines`, and once a tool result is in the
 //     request the next turn calls `submit_answer` with one text block that says
 //     how many earlier turns the request carried ("Earlier turns seen: N"), so a
@@ -30,7 +33,15 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   process.exit(2);
 }
 
-const answer = (earlier) => ({ blocks: [{ kind: "text", text: `This is a mock answer. Earlier turns seen: ${earlier}.` }] });
+const answer = (earlier, ask = "") => {
+  const first = `This is a mock answer. Earlier turns seen: ${earlier}.`;
+  // "long": fourteen paragraphs, enough to overflow the card (the scroll-to-bottom pill).
+  // "shorten": over the 16,000-character cap, so Hanger cuts it and says so.
+  const para = (i) => `Paragraph ${i}. This is mock text that stands in for a long answer about the engines on this Mac, so the card has something to scroll.`;
+  if (ask.includes("shorten")) return { blocks: [{ kind: "text", text: [first, ...Array.from({ length: 140 }, (_, i) => para(i + 1).repeat(1))].join("\n\n") }] };
+  if (ask.includes("long")) return { blocks: [{ kind: "text", text: [first, ...Array.from({ length: 14 }, (_, i) => para(i + 1))].join("\n\n") }] };
+  return { blocks: [{ kind: "text", text: first }] };
+};
 
 // ---- the three providers ------------------------------------------------------------------
 // `history` finds the conversation in a request body; `result` is what a tool result looks
@@ -126,20 +137,28 @@ function keyOf(provider, headers) {
   return provider === "openai" ? raw.replace(/^Bearer\s*/i, "") : raw;
 }
 
+/** The newest user message, lower-cased: what the keywords below look at. */
+function asked(provider, body) {
+  const p = providers[provider];
+  const history = Array.isArray(p.history(body)) ? p.history(body) : [];
+  return JSON.stringify(history.filter(p.isTurn).at(-1) ?? "").toLowerCase();
+}
+
 function reply(provider, body) {
   const p = providers[provider];
   const history = Array.isArray(p.history(body)) ? p.history(body) : [];
   const turns = history.filter(p.isTurn);
-  if (JSON.stringify(turns.at(-1) ?? "").toLowerCase().includes("refuse")) return p.refusal();
+  const ask = JSON.stringify(turns.at(-1) ?? "").toLowerCase();
+  if (ask.includes("refuse")) return p.refusal();
   const answered = JSON.stringify(history).includes(p.result);
   const earlier = Math.max(0, turns.length - 1);
-  return answered ? p.calls("submit_answer", answer(earlier)) : p.calls("list_engines", {});
+  return answered ? p.calls("submit_answer", answer(earlier, ask)) : p.calls("list_engines", {});
 }
 
 const server = http.createServer((req, res) => {
   const chunks = [];
   req.on("data", (c) => chunks.push(c));
-  req.on("end", () => {
+  req.on("end", async () => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
     const routed = route(req.method, path, req.headers);
     let status = 404;
@@ -159,6 +178,14 @@ const server = http.createServer((req, res) => {
         } catch {}
         status = body && typeof body === "object" ? 200 : 400;
         out = status === 200 ? reply(provider, body) : { error: "mock: not JSON" };
+        const ask = status === 200 ? asked(provider, body) : "";
+        // "slow": hold the reply 12 s, so the card shows Stop while it works.
+        if (ask.includes("slow")) await new Promise((done) => setTimeout(done, 12000));
+        // "busy": a 503 in the shape the providers use, so the error state shows the provider's own text.
+        if (ask.includes("busy")) {
+          status = 503;
+          out = { error: { code: 503, message: "mock: this model is busy right now", status: "UNAVAILABLE", type: "overloaded_error" } };
+        }
       }
     }
     const text = JSON.stringify(out);
