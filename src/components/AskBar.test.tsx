@@ -541,10 +541,11 @@ describe("AskBar, the setup after Settings", () => {
     expect(calls("get_agent_setup")).toHaveLength(2);
   });
 
-  it("asks again on a change of screen while the first answer has not come", async () => {
+  it("shares the first ask on a change of screen while its answer has not come: one login shell, not two", async () => {
+    // The shell restores the stored screen after the bar mounts, so a change of screen lands while the launch's ask is pending.
     invoke.mockImplementation((cmd: string) => (cmd === "get_agent_setup" ? new Promise(() => {}) : Promise.resolve(null)));
     const { again } = await mount({ navKey: "profile" });
     await again({ navKey: "review" });
-    expect(calls("get_agent_setup")).toHaveLength(2);
+    expect(calls("get_agent_setup")).toHaveLength(1);
   });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useAgentRun, reduceRun, type RunState } from "./useAgentRun";
@@ -120,6 +121,51 @@ describe("setup", () => {
     expect(result.current.settingsUnreadable).toBe(false);
   });
 
+  it("a refresh while an ask is in flight reuses it; once it has answered, the next refresh asks again", async () => {
+    let release: (r: AgentSetup) => void = () => {};
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? new Promise<AgentSetup>((r) => (release = r)) : null));
+    const { result } = renderHook(() => useAgentRun());
+    // The mount's ask is the one in flight (the shell restores the screen after the bar mounts, so the bar re-asks at once).
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.refreshSetup();
+      second = result.current.refreshSetup();
+    });
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    await act(async () => {
+      release(READY);
+      await Promise.all([first, second]);
+    });
+    expect(result.current.setup).toEqual(READY);
+    backend();
+    await act(async () => {
+      await result.current.refreshSetup();
+    });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+  });
+
+  it("an ask shared across a remount is not the cancelled one: under StrictMode the setup still lands", async () => {
+    let release: (r: AgentSetup) => void = () => {};
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? new Promise<AgentSetup>((r) => (release = r)) : null));
+    const { result } = renderHook(() => useAgentRun(), { wrapper: StrictMode });
+    await flush();
+    await act(async () => release(READY));
+    expect(result.current.setup).toEqual(READY);
+  });
+
+  it("a pick made while an ask is in flight asks again: the answer in flight predates the pick", async () => {
+    let release: (r: AgentSetup) => void = () => {};
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? (calls("get_agent_setup").length === 1 ? new Promise<AgentSetup>((r) => (release = r)) : { ...READY, selected: "openai" }) : null));
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.pickProvider("openai");
+    });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+    await act(async () => release(READY));
+    expect(result.current.setup?.selected).toBe("openai");
+  });
+
   it("keeps the later answer when an earlier ask comes back after it", async () => {
     let release: (r: AgentSetup) => void = () => {};
     const slow = new Promise<AgentSetup>((r) => (release = r));
@@ -128,8 +174,9 @@ describe("setup", () => {
       cmd === "get_agent_setup" ? (calls("get_agent_setup").length === 1 ? slow : fast) : null
     );
     const { result } = renderHook(() => useAgentRun());
+    // A pick is the ask that starts while the mount's is pending: a refresh would share it, a pick asks afresh.
     await act(async () => {
-      await result.current.refreshSetup();
+      await result.current.pickProvider("openai");
     });
     await flush();
     await act(async () => release(READY));

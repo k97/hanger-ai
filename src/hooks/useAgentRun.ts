@@ -83,9 +83,9 @@ const IDLE: RunState = { phase: "idle" };
 
 /**
  * Hanger's agent as a thread of turns. The setup (which providers hold a key, the pick, whether a run is live)
- * is asked when the hook mounts and again only on `refreshSetup` and after `pickProvider` (a person's act): each
- * ask runs the login shell once, so there is no timer or poll, and a run starting or ending never asks it or
- * touches the pick. The subject is the caller's, handed to `ask`: a run does not follow it, so a change of row
+ * is asked when the hook mounts and again only on `refreshSetup` (which shares an ask already in flight) and after
+ * `pickProvider` (a person's act, always a fresh ask): each ask runs the login shell once, so there is no timer or
+ * poll, and a run starting or ending never asks it or touches the pick. The subject is the caller's, handed to `ask`: a run does not follow it, so a change of row
  * never cancels one; only unmounting does.
  */
 export function useAgentRun() {
@@ -112,7 +112,7 @@ export function useAgentRun() {
   const nextKey = () => `turn-${++turnSeq.current}`;
   const isLive = () => runRef.current.phase === "starting" || runRef.current.phase === "running";
 
-  const refreshSetup = useCallback(async () => {
+  const askSetup = useCallback(async () => {
     const mine = ++asked.current;
     try {
       const next = await getAgentSetup();
@@ -128,10 +128,23 @@ export function useAgentRun() {
     }
   }, []);
 
+  // The ask in flight, if any. Each ask runs the login shell, and the bar mounts before the stored screen is restored
+  // and asks again on each change of screen, so a call that finds one pending shares it instead of starting another.
+  const inFlight = useRef<Promise<void> | null>(null);
+  const askFresh = useCallback(() => {
+    const p: Promise<void> = askSetup().finally(() => {
+      if (inFlight.current === p) inFlight.current = null;
+    });
+    inFlight.current = p;
+    return p;
+  }, [askSetup]);
+  const refreshSetup = useCallback(() => inFlight.current ?? askFresh(), [askFresh]);
+
   useEffect(() => {
     void refreshSetup();
     return () => {
       asked.current++;
+      inFlight.current = null;
       // The unmount: the run in flight is cancelled (what it filed stays waiting until it expires) and nothing it
       // sends reaches a hook that is gone.
       const current = runRef.current;
@@ -142,8 +155,9 @@ export function useAgentRun() {
 
   /** Rejects with the backend's code when the pick is refused; the setup is asked again either way. */
   const pickProvider = useCallback(
-    (provider: AiProvider) => setAgentProvider(provider).then(() => undefined).finally(() => void refreshSetup()),
-    [refreshSetup],
+    // Always a fresh ask: an answer already in flight was asked before the pick landed.
+    (provider: AiProvider) => setAgentProvider(provider).then(() => undefined).finally(() => void askFresh()),
+    [askFresh],
   );
 
   const ask = useCallback(async (question: string, subject: Subject) => {
