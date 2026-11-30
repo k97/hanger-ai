@@ -2916,7 +2916,9 @@ system page keeps its specimen. `Conversation` is the scroll node itself (no
 separate scroller) and has two modes. By default it follows its foot with one layout effect while
 the reader is within 8px of it, letting go when they scroll up (only the Design system specimen draws
 this). With `follow={false}`, the Ask bar's mode, it pins the message named by `anchorKey`, keeps a
-spacer under it and draws the scroll-to-bottom pill. It jumps and never animates, and a child that
+spacer under it and draws the scroll-to-bottom pill. The spacer is sized by subtracting its own height from `scrollHeight`, not by
+zeroing it first (the zeroing made the browser clamp `scrollTop`, so a status line that shortened the list slid the pinned question
+down). It jumps and never animates, and a child that
 grows with no host render (an image loading) is not followed. `Message`'s `from` sets the plate and the side; it parses
 nothing, and `MessageContent` renders whatever `ReactNode` it is given, so the host passes
 text. `Streamdown`, branches, actions and the rest of the package are not
