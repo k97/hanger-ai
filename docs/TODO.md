@@ -1530,6 +1530,16 @@ be tagged with this check still open ("push and tag a release", then "go ahead
 and tag it"). The release notes say the Agent is new and hasn't been checked
 against every Claude response shape. Still owed before the Agent is called done.
 
+**Update 2026-11-30 (agent providers, Task 12):** the run this entry describes
+is gone. The Agent no longer starts `claude`: it calls Anthropic, OpenAI or
+Gemini over HTTP with a key from Settings, so `terminal_reason`,
+`StructuredOutput`, Manual mode and the 130 s `slow` call no longer exist. What
+is still owed is a keyed run on each provider the person has a key for: the key
+in no event, record or run-folder file and never in the MCP child's
+environment, and one real answer shape per provider read by its wire. The
+steps in that plan file are for the old run and need rewriting before they are
+followed.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
