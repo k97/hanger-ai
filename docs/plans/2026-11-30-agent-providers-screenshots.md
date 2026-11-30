@@ -19,8 +19,6 @@ mkdir -p $TH/.codex $TH/.claude/skills/demo
 # a codex config with one server and a skill, so the app has something to ask about
 printf '[mcp_servers.github]\ncommand = "echo"\n' > $TH/.codex/config.toml
 printf -- '---\nname: demo\ndescription: demo\n---\n' > $TH/.claude/skills/demo/SKILL.md
-# the shell state in step 3: a key that only a login shell holds
-printf 'export GEMINI_API_KEY=mock-shell-0000\n' > $TH/.zshenv
 ```
 
 Before moving HOME, read the real store's mtime and per-kind counts and keep them:
@@ -50,11 +48,11 @@ General, Theme: Light, then Dark; read the `theme` preference first and restore 
 ## 2. Frames
 
 1. **No key.** Agent screen with no key anywhere: the line `Add an AI key in Settings to use the Agent.` and the button `Open Settings`. Click it: Settings opens on AI keys.
-2. **Key states.** Settings, AI keys, three rows. Gemini reads `Found in your shell profile. A key saved here takes priority.` (from `$TH/.zshenv`; the mock run reads presence only, never the value). Anthropic and OpenAI read `No key saved.`
+2. **Key states.** Only now create the shell key, since the login shell is asked each time and an earlier file would have spoiled frame 1: `printf 'export GEMINI_API_KEY=mock-shell-0000\n' > $TH/.zshenv`, then reopen Settings, AI keys, three rows. Gemini reads `Found in your shell profile. A key saved here takes priority.` (the mock run reads presence only, never the value, so this key cannot run anything: the Agent screen would offer Gemini and a run on it fails with no key). Anthropic and OpenAI read `No key saved.`
 3. **Saving.** Paste `mock-key-0000` into Anthropic and Save: the field empties, the row reads `Saved in your Keychain.` (in a mock run it is memory), `Saved.` appears, a Remove button shows, and the Model row appears with `claude-mock-haiku-1`. Do the same for OpenAI. Check by state: the field's value is empty; the mock log has `GET /v1/models` lines and no key text (the log never records headers).
 4. **Remove.** Remove OpenAI's key: the row goes back to `No key saved.` and the Model row goes.
 5. **Picker.** With Anthropic and OpenAI both keyed the Agent screen shows `Run with` with both. Pick OpenAI and check the `agent_provider` row in the throwaway store.
-6. **Ready.** Before a run the line reads `Using Anthropic.`; after one it reads `Using claude-mock-haiku-1 from Anthropic.`
+6. **Ready.** With Anthropic keyed in Settings the line reads `Using claude-mock-haiku-1 from Anthropic.`, because listing the models after the save stores the default. The shorter `Using Anthropic.` only shows for a provider with a key and no stored model, which a mock run reaches only if the preference row is deleted by hand.
 7. **Answer.** Ask `Which engines are on this Mac?` with Cmd+Enter: your question appears as a message, a tool line (Engines on this Mac), then `This is a mock answer.` and `Answered. 2 turns, ...`. Enter alone adds a newline and does not ask.
 8. **Refusal.** Ask `Please refuse this one.` The failed line for a refusal reads `Anthropic declined to answer that.` (use the provider you picked).
 9. **The other wires.** Pick Gemini only after saving a key for it in Settings (a shell key cannot run in a mock run), then repeat 7 for each of OpenAI and Gemini.

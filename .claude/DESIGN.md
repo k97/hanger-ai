@@ -2781,7 +2781,7 @@ and again only on **Check again** and after a provider pick: each ask runs the
 login shell once, so there is no timer. `parseAgentSetup` narrows it at the
 boundary. Top to bottom: **About** and the host's `subjectName`
 (`rowLabelClass`, `sectionHeadClass`); **Run with**, a native `<select>`
-(`selectClass`, the Settings model picker's look) over the providers that hold a
+(`selectClass`, a native select like the Settings model picker) over the providers that hold a
 key, drawn only for a person with a key in two or more, on the backend's pick,
 disabled while a run is live; picking writes `set_agent_provider` and asks the
 setup again (a refused pick draws "Hanger couldn't save that choice."); the

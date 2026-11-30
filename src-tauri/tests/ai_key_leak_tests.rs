@@ -366,10 +366,10 @@ fn wrapper_problems(body: &str) -> Vec<&'static str> {
 }
 
 #[test]
-fn the_three_key_commands_format_nothing_log_nothing_and_are_registered() {
+fn the_key_commands_format_nothing_log_nothing_and_are_registered() {
     let lib = include_str!("../src/lib.rs");
     let mut bodies = Vec::new();
-    for name in ["set_ai_key", "clear_ai_key", "get_ai_key_status"] {
+    for name in ["set_ai_key", "clear_ai_key", "get_ai_key_status", "list_ai_models"] {
         let start = lib.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
         let rest = &lib[start..];
         let body: String =
@@ -485,7 +485,7 @@ fn item_body<'a>(src: &'a str, head: &str) -> &'a str {
 }
 
 #[test]
-fn the_mock_override_is_loopback_only_and_a_mock_run_never_asks_the_shell() {
+fn the_mock_override_is_loopback_only_and_a_mock_run_never_takes_a_key_from_the_shell() {
     let lib = strip_comments(include_str!("../src/lib.rs"));
     let mock = item_body(&lib, "#[cfg(debug_assertions)]\nfn mock_provider()");
     assert!(mock.contains("loopback_origin("), "mock_provider takes any origin:\n{mock}");

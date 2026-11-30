@@ -1,7 +1,5 @@
-//! What a provider run tells its listener. The same shapes `claude.rs` carries,
-//! with the budget in tokens: Hanger knows no prices, so there is no dollar cap
-//! and nothing here estimates one. `claude.rs` keeps its own copies until the
-//! callers switch to these.
+//! What a provider run tells its listener. The budget is in tokens: Hanger knows
+//! no prices, so there is no dollar cap and nothing here estimates one.
 
 use serde::{Deserialize, Serialize};
 
