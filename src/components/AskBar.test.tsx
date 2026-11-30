@@ -74,6 +74,7 @@ const key = (init: KeyboardEventInit, target: Window | Document | Element = wind
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
 const start = async (q = "What reads this?") => {
   field().focus();
+  await flush(); // the first open asks the setup, and Send waits for the answer
   type(q);
   fireEvent.keyDown(field(), { key: "Enter" });
   await flush();
@@ -95,6 +96,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -111,6 +113,7 @@ describe("AskBar, opening and closing", () => {
     backend({ get_agent_setup: NO_KEY });
     await mount();
     fireEvent.click(screen.getByTestId("ask-surface"));
+    await flush();
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
     expect(field().readOnly).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
@@ -121,6 +124,7 @@ describe("AskBar, opening and closing", () => {
     backend({ get_agent_setup: NO_KEY });
     await mount();
     fireEvent.click(field());
+    await flush();
     expect(card()).not.toBeNull();
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
     // happy-dom bubbles a click on a disabled control, so the click above would open the card for a `disabled`
@@ -196,6 +200,7 @@ describe("AskBar, opening and closing", () => {
   it("leaves Esc to a menu that is open: the menu closes and the card stays", async () => {
     await mount();
     key({ key: "j", metaKey: true });
+    await flush(); // the first open asks the setup
     fireEvent.click(screen.getByRole("button", { name: "All suggestions" }));
     expect(screen.getByRole("menu")).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -215,6 +220,7 @@ describe("AskBar, opening and closing", () => {
   it("does not collapse on a press inside a menu's portal, or on the approval band elsewhere", async () => {
     await mount();
     key({ key: "j", metaKey: true });
+    await flush(); // the first open asks the setup
     fireEvent.click(screen.getByRole("button", { name: "All suggestions" }));
     fireEvent.pointerDown(screen.getByRole("menu"));
     expect(card()).not.toBeNull();
@@ -272,6 +278,7 @@ describe("AskBar, sending", () => {
   it("sends a chip's text at once, and the thread's next question carries the same thread id", async () => {
     await mount();
     key({ key: "j", metaKey: true });
+    await flush(); // the first open asks the setup
     fireEvent.click(screen.getByRole("button", { name: "What's broken?" }));
     await flush();
     emit({ kind: "started", run_id: "run-1" });
@@ -296,6 +303,7 @@ describe("AskBar, sending", () => {
   it("sends on Cmd+Enter", async () => {
     await mount();
     key({ key: "j", metaKey: true });
+    await flush(); // the first open asks the setup
     type("one");
     fireEvent.keyDown(field(), { key: "Enter", metaKey: true });
     await flush();
@@ -335,6 +343,7 @@ describe("AskBar, sending", () => {
     backend({ start_agent_run: new Error("not_scanned_yet") });
     await mount();
     key({ key: "j", metaKey: true });
+    await flush(); // the first open asks the setup
     type("Will it start?");
     fireEvent.keyDown(field(), { key: "Enter" });
     await flush();
@@ -484,10 +493,82 @@ describe("AskBar, hidden and navigation", () => {
   });
 });
 
-describe("AskBar, the setup after Settings", () => {
-  it("asks the setup again when the bar comes back from Settings, and not while hidden or on mount", async () => {
+describe("AskBar, the setup is asked when the card first opens", () => {
+  // The bar mounts with the app, and each ask runs a login shell: nobody who never opens it pays for one.
+  it("asks nothing at mount, on a change of screen, on a visit to Settings or on a timer before the first open", async () => {
+    vi.useFakeTimers();
     const { again } = await mount({ navKey: "profile" });
+    await again({ navKey: "review" });
+    await again({ navKey: "settings", hidden: true });
+    await again({ navKey: "plugins", hidden: false });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(calls("get_agent_setup")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("asks exactly once when the field first takes focus, and not again on a later open while a provider is selected", async () => {
+    await mount();
+    act(() => field().focus());
+    await flush();
     expect(calls("get_agent_setup")).toHaveLength(1);
+    key({ key: "Escape" });
+    expect(card()).toBeNull();
+    act(() => field().focus());
+    key({ key: "j", metaKey: true });
+    await flush();
+    expect(calls("get_agent_setup")).toHaveLength(1);
+  });
+
+  it("asks on the first open by Command+J, and by a focus request from the palette", async () => {
+    const { unmount } = await mount();
+    key({ key: "j", metaKey: true });
+    await flush();
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    unmount();
+    invoke.mockClear();
+    const second = await mount({ focusRequest: 0 });
+    expect(calls("get_agent_setup")).toHaveLength(0);
+    await second.again({ focusRequest: 1 });
+    expect(calls("get_agent_setup")).toHaveLength(1);
+  });
+
+  it("shows the pending line and sends nothing while the first answer has not come", async () => {
+    invoke.mockImplementation((cmd: string) => (cmd === "get_agent_setup" ? new Promise(() => {}) : Promise.resolve(cmd === "list_agent_threads" ? [] : null)));
+    await mount();
+    act(() => field().focus());
+    expect(screen.getByRole("status").textContent).toBe(copy.READINESS_PENDING_LINE);
+    type("What reads this?");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await flush();
+    expect((screen.getByRole("button", { name: copy.ASK_SEND_LABEL }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls("start_agent_run")).toHaveLength(0);
+  });
+
+  it("asks on a change of screen once opened, when the last answer was no key", async () => {
+    backend({ get_agent_setup: NO_KEY });
+    const { again } = await mount({ navKey: "profile" });
+    fireEvent.click(field());
+    await flush();
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    await again({ navKey: "review" });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+  });
+});
+
+describe("AskBar, the setup after Settings", () => {
+  // The first open asks (see the describe above); these start from a bar that has been opened once.
+  const opened = async (over: Partial<Props> = {}) => {
+    const view = await mount(over);
+    fireEvent.click(field());
+    await flush();
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    return view;
+  };
+
+  it("asks the setup again when the bar comes back from Settings, and not while hidden", async () => {
+    const { again } = await opened({ navKey: "profile" });
     await again({ navKey: "settings", hidden: true });
     expect(calls("get_agent_setup")).toHaveLength(1);
     // A key was saved in Settings; the reply now differs.
@@ -498,8 +579,7 @@ describe("AskBar, the setup after Settings", () => {
 
   it("shows a key that appeared between Settings and Global", async () => {
     backend({ get_agent_setup: NO_KEY });
-    const { again } = await mount({ navKey: "profile" });
-    fireEvent.click(field());
+    const { again } = await opened({ navKey: "profile" });
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
     await again({ navKey: "settings", hidden: true });
     replies.get_agent_setup = ONE;
@@ -510,7 +590,7 @@ describe("AskBar, the setup after Settings", () => {
   });
 
   it("asks again when only hidden goes back to false, and not while it stays true", async () => {
-    const { again } = await mount({ navKey: "profile" });
+    const { again } = await opened({ navKey: "profile" });
     await again({ hidden: true });
     await again({ hidden: true });
     expect(calls("get_agent_setup")).toHaveLength(1);
@@ -519,7 +599,7 @@ describe("AskBar, the setup after Settings", () => {
   });
 
   it("does not ask again on a change of screen while a key is selected", async () => {
-    const { again } = await mount({ navKey: "profile" });
+    const { again } = await opened({ navKey: "profile" });
     await again({ navKey: "review" });
     await again({ navKey: "plugins" });
     expect(calls("get_agent_setup")).toHaveLength(1);
@@ -527,7 +607,7 @@ describe("AskBar, the setup after Settings", () => {
 
   it("asks again on a change of screen when the last answer was no key", async () => {
     backend({ get_agent_setup: NO_KEY });
-    const { again } = await mount({ navKey: "profile" });
+    const { again } = await opened({ navKey: "profile" });
     await again({ navKey: "review" });
     expect(calls("get_agent_setup")).toHaveLength(2);
     await again({ navKey: "review" });
@@ -536,15 +616,17 @@ describe("AskBar, the setup after Settings", () => {
 
   it("asks again on a change of screen when the last answer failed", async () => {
     backend({ get_agent_setup: new Error("boom") });
-    const { again } = await mount({ navKey: "profile" });
+    const { again } = await opened({ navKey: "profile" });
     await again({ navKey: "review" });
     expect(calls("get_agent_setup")).toHaveLength(2);
   });
 
   it("shares the first ask on a change of screen while its answer has not come: one login shell, not two", async () => {
-    // The shell restores the stored screen after the bar mounts, so a change of screen lands while the launch's ask is pending.
+    // A change of screen can land while the first open's ask is pending.
     invoke.mockImplementation((cmd: string) => (cmd === "get_agent_setup" ? new Promise(() => {}) : Promise.resolve(null)));
     const { again } = await mount({ navKey: "profile" });
+    fireEvent.click(field());
+    await flush();
     await again({ navKey: "review" });
     expect(calls("get_agent_setup")).toHaveLength(1);
   });

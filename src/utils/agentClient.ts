@@ -2,8 +2,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { parseAgentEvent, parseAgentSetup, parseThreadList, parseThreadTurns, type AgentEvent, type AgentSetup, type Subject, type ThreadSummary, type ThreadTurn } from "../types/agent";
 import type { AiProvider } from "./aiKeysClient";
 
-/** `get_agent_setup` (entry 66). Each call asks the login shell once, so callers ask on open, on a subject
- *  change and after a person's act, never on a timer. `null` for a reply that is not a shape the backend builds. */
+/** `get_agent_setup` (entry 66). Each call asks the login shell once, so callers ask when the Ask card first opens,
+ *  on a subject change and after a person's act, never on mount or on a timer. `null` for a reply that is not a shape the backend builds. */
 export async function getAgentSetup(): Promise<AgentSetup | null> {
   return parseAgentSetup(await invoke<unknown>("get_agent_setup"));
 }

@@ -2838,10 +2838,14 @@ builds the question's subject with `askSubject` (an annotated asset, else the en
 Global, else the machine), read when a question is sent, so a row clicked while an answer streams
 moves nothing.
 
-*The setup.* `get_agent_setup` runs the login shell, so it is asked when the hook mounts, when the
+*The setup.* `get_agent_setup` runs the login shell, so the bar mounts without asking it: the hook
+never asks on mount, and `AskBar` asks when the card first opens (the field focused, a chip, Cmd+J
+or a palette route). Nobody who never opens the bar pays for a shell. After that it asks when the
 bar comes back from a hidden screen, on a change of screen only while the last answer was no key,
-a failure or still pending, and after a provider pick. `refreshSetup` shares an ask already in
-flight; a pick always asks afresh, because the answer in flight predates it.
+a failure or still pending, and after a provider pick, Check again or a `no_key` refusal. While
+the first answer is pending the card shows the pending line and Send and the chips stay disabled.
+`refreshSetup` shares an ask already in flight; a pick always asks afresh, because the answer in
+flight predates it.
 
 *Focus and motion.* The field opts out of the global focus ring by one unlayered rule,
 `[data-ask-field]:focus-visible { outline: none; }` in `index.css`, beside the palette's

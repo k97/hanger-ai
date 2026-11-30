@@ -83,9 +83,9 @@ const IDLE: RunState = { phase: "idle" };
 
 /**
  * Hanger's agent as a thread of turns. The setup (which providers hold a key, the pick, whether a run is live)
- * is asked when the hook mounts and again only on `refreshSetup` (which shares an ask already in flight) and after
- * `pickProvider` (a person's act, always a fresh ask): each ask runs the login shell once, so there is no timer or
- * poll, and a run starting or ending never asks it or touches the pick. The subject is the caller's, handed to `ask`: a run does not follow it, so a change of row
+ * is never asked on mount: the caller asks it with `refreshSetup` (which shares an ask already in flight) when
+ * the person first needs it, and `pickProvider` (a person's act) always asks afresh. Each ask runs the login shell
+ * once, so there is no timer or poll, and a run starting or ending never asks it or touches the pick. The subject is the caller's, handed to `ask`: a run does not follow it, so a change of row
  * never cancels one; only unmounting does.
  */
 export function useAgentRun() {
@@ -128,8 +128,8 @@ export function useAgentRun() {
     }
   }, []);
 
-  // The ask in flight, if any. Each ask runs the login shell, and the bar mounts before the stored screen is restored
-  // and asks again on each change of screen, so a call that finds one pending shares it instead of starting another.
+  // The ask in flight, if any. Each ask runs the login shell, and the bar asks again on a change of screen, so a call
+  // that finds one pending shares it instead of starting another.
   const inFlight = useRef<Promise<void> | null>(null);
   const askFresh = useCallback(() => {
     const p: Promise<void> = askSetup().finally(() => {
@@ -141,7 +141,6 @@ export function useAgentRun() {
   const refreshSetup = useCallback(() => inFlight.current ?? askFresh(), [askFresh]);
 
   useEffect(() => {
-    void refreshSetup();
     return () => {
       asked.current++;
       inFlight.current = null;
@@ -151,7 +150,7 @@ export function useAgentRun() {
       if (current.phase === "running") void cancelAgentRun(current.runId).catch(() => {});
       liveGen.current++;
     };
-  }, [refreshSetup]);
+  }, []);
 
   /** Rejects with the backend's code when the pick is refused; the setup is asked again either way. */
   const pickProvider = useCallback(

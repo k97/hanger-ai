@@ -32,6 +32,14 @@ const MACHINE: Subject = { kind: "machine" };
 const calls = (cmd: string) => invoke.mock.calls.filter(([c]) => c === cmd);
 const emit = (raw: unknown) => act(() => channel!.onmessage(raw));
 const flush = () => act(async () => {});
+// The hook never asks the setup itself: the caller does, when the person first needs it.
+async function mountAsked(options?: Parameters<typeof renderHook>[1]) {
+  const view = renderHook(() => useAgentRun(), options);
+  await act(async () => {
+    await view.result.current.refreshSetup();
+  });
+  return view;
+}
 
 function backend(over: Record<string, () => unknown> = {}) {
   invoke.mockImplementation(async (cmd: string) => {
@@ -63,10 +71,15 @@ const stored = (n: number) => ({
 });
 
 describe("setup", () => {
-  it("is asked once on mount and nowhere else: not on a run, not on a thread move, and not on a timer", async () => {
+  it("is not asked on mount, and asked only by refreshSetup and a pick: not on a run, not on a thread move, and not on a timer", async () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useAgentRun());
     await flush();
+    expect(result.current.setup).toBeNull();
+    expect(calls("get_agent_setup")).toHaveLength(0);
+    await act(async () => {
+      await result.current.refreshSetup();
+    });
     expect(result.current.setup).toEqual(READY);
     expect(calls("get_agent_setup")).toHaveLength(1);
     await act(async () => {
@@ -84,15 +97,13 @@ describe("setup", () => {
 
   it("keeps null, and says it failed, for a reply the backend never builds", async () => {
     backend({ get_agent_setup: () => ({ providers: [], selected: null, busy: false }) });
-    const { result } = renderHook(() => useAgentRun());
-    await flush();
+    const { result } = await mountAsked();
     expect(result.current.setup).toBeNull();
     expect(result.current.setupFailed).toBe(true);
   });
 
   it("clears the stale setup when a later ask rejects", async () => {
-    const { result } = renderHook(() => useAgentRun());
-    await flush();
+    const { result } = await mountAsked();
     expect(result.current.setup).toEqual(READY);
     backend({ get_agent_setup: () => Promise.reject("no_executable") });
     await act(async () => {
@@ -104,8 +115,7 @@ describe("setup", () => {
 
   it("tells a store that will not open from any other failed ask", async () => {
     backend({ get_agent_setup: () => Promise.reject("settings_unreadable") });
-    const { result } = renderHook(() => useAgentRun());
-    await flush();
+    const { result } = await mountAsked();
     expect(result.current.setupFailed).toBe(true);
     expect(result.current.settingsUnreadable).toBe(true);
     backend({ get_agent_setup: () => Promise.reject("no_executable") });
@@ -125,7 +135,7 @@ describe("setup", () => {
     let release: (r: AgentSetup) => void = () => {};
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? new Promise<AgentSetup>((r) => (release = r)) : null));
     const { result } = renderHook(() => useAgentRun());
-    // The mount's ask is the one in flight (the shell restores the screen after the bar mounts, so the bar re-asks at once).
+    // The bar asks again at once on a change of screen, so a second call finds the first ask still in flight.
     let first: Promise<void> = Promise.resolve();
     let second: Promise<void> = Promise.resolve();
     act(() => {
@@ -145,11 +155,11 @@ describe("setup", () => {
     expect(calls("get_agent_setup")).toHaveLength(2);
   });
 
-  it("an ask shared across a remount is not the cancelled one: under StrictMode the setup still lands", async () => {
+  it("under StrictMode, whose simulated remount runs the cleanup, an ask made after mounting still lands", async () => {
     let release: (r: AgentSetup) => void = () => {};
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? new Promise<AgentSetup>((r) => (release = r)) : null));
     const { result } = renderHook(() => useAgentRun(), { wrapper: StrictMode });
-    await flush();
+    act(() => void result.current.refreshSetup());
     await act(async () => release(READY));
     expect(result.current.setup).toEqual(READY);
   });
@@ -158,6 +168,7 @@ describe("setup", () => {
     let release: (r: AgentSetup) => void = () => {};
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? (calls("get_agent_setup").length === 1 ? new Promise<AgentSetup>((r) => (release = r)) : { ...READY, selected: "openai" }) : null));
     const { result } = renderHook(() => useAgentRun());
+    act(() => void result.current.refreshSetup());
     await act(async () => {
       await result.current.pickProvider("openai");
     });
@@ -174,7 +185,8 @@ describe("setup", () => {
       cmd === "get_agent_setup" ? (calls("get_agent_setup").length === 1 ? slow : fast) : null
     );
     const { result } = renderHook(() => useAgentRun());
-    // A pick is the ask that starts while the mount's is pending: a refresh would share it, a pick asks afresh.
+    act(() => void result.current.refreshSetup());
+    // A pick is the ask that starts while the first is pending: a refresh would share it, a pick asks afresh.
     await act(async () => {
       await result.current.pickProvider("openai");
     });
@@ -184,8 +196,7 @@ describe("setup", () => {
   });
 
   it("pickProvider writes the pick, then asks again; a refused pick rejects and still asks again", async () => {
-    const { result } = renderHook(() => useAgentRun());
-    await flush();
+    const { result } = await mountAsked();
     await act(async () => {
       await result.current.pickProvider("openai");
     });
@@ -247,8 +258,7 @@ describe("setup", () => {
 
 describe("ask", () => {
   it("sends the subject read at ask time, the question, the thread id and a Channel, then folds the events into the turn", async () => {
-    const { result } = renderHook(() => useAgentRun());
-    await flush();
+    const { result } = await mountAsked();
     await act(async () => {
       await result.current.ask("what reaches figma?", ENGINE);
     });
