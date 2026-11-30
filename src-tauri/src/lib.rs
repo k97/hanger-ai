@@ -871,7 +871,7 @@ fn key_store() -> std::sync::Arc<dyn agent::keystore::KeyStore> {
 /// Each provider's origin (all of them the mock's, in a mock run) and the key store.
 fn providers() -> agent::run::Providers {
     match mock_provider() {
-        // A mock run never asks the login shell: its key would go to the mock's origin.
+        // A mock run may ask the login shell whether a key is there, never for its value: that key would go to the mock's origin.
         Some(url) => {
             let mut mock = agent::run::Providers::all_at(&url, key_store());
             mock.shell_keys = false;

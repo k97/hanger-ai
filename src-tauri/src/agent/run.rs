@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 
 use super::answer::validate_in;
 use super::event::{AgentEvent, Outcome};
-use super::key::{key_source_in_shell, key_status, resolve_key, store_key, store_status, KeySource};
+use super::key::{key_source_in_shell, key_status, resolve_key, store_key, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
 use super::mcp_client::McpChild;
 use super::models::{choose_provider, resolve_model, PROVIDER_PREF};
@@ -133,9 +133,10 @@ pub struct Providers {
     openai: String,
     gemini: String,
     pub store: Arc<dyn KeyStore>,
-    /// Whether the person's login shell is asked for a key. A mock run turns it
-    /// off: its origins are not the providers', and a key from the shell must
-    /// never go to one.
+    /// Whether a key from the person's login shell may be used. A mock run turns
+    /// it off: its origins are not the providers', and a key from the shell must
+    /// never go to one. The shell is still asked whether a key is there (never
+    /// for its value), so the status can show all three states.
     pub shell_keys: bool,
 }
 
@@ -151,9 +152,9 @@ impl Providers {
         Providers { anthropic: url.into(), openai: url.into(), gemini: url.into(), store, shell_keys: true }
     }
 
-    /// `key::key_status`, or the store alone when the shell is off.
+    /// `key::key_status`: presence only, so a mock run asks the shell too.
     pub async fn key_status(&self, shell: &Path, timeout: Duration) -> Vec<(Provider, KeySource)> {
-        if self.shell_keys { key_status(&*self.store, shell, timeout).await } else { store_status(&*self.store) }
+        key_status(&*self.store, shell, timeout).await
     }
 
     /// `key::resolve_key`, or the store alone when the shell is off.

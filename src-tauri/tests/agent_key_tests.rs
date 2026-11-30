@@ -10,6 +10,7 @@ use tauri_app_lib::agent::key::{
     clear_key, key_from_shell, key_source_in_shell, key_states_in_shell, key_status, resolve_key, save_key, KeySource,
 };
 use tauri_app_lib::agent::keystore::{KeyError, KeyStore, MemoryStore, Provider, SecretKey};
+use tauri_app_lib::agent::run::Providers;
 
 const QUICK: Duration = Duration::from_secs(5);
 
@@ -388,6 +389,40 @@ async fn a_broken_keychain_reads_as_the_shell_or_none_in_status() {
         status,
         [(Provider::Anthropic, KeySource::None), (Provider::OpenAi, KeySource::Shell), (Provider::Gemini, KeySource::None)]
     );
+}
+
+/// A mock run (`shell_keys` off) shows a shell's key as present, so a screenshot can draw all
+/// three states, but never asks the shell for a value and never uses what it has.
+#[tokio::test]
+async fn a_mock_run_reports_a_shell_key_present_but_never_asks_for_its_value() {
+    let tmp = tempfile::tempdir().unwrap();
+    let asked = tmp.path().join("asked");
+    let shell = clean_shell(
+        tmp.path(),
+        "fakeshell",
+        &format!("printf '%s\\n' \"$4\" >> '{}'\nOPENAI_API_KEY=sk-test-from-shell\nexport OPENAI_API_KEY", asked.display()),
+    );
+    let store = std::sync::Arc::new(MemoryStore::default());
+    store.set(Provider::Anthropic, "sk-ant-test-0000").unwrap();
+    let mut mock = Providers::all_at("http://127.0.0.1:1", store);
+    mock.shell_keys = false;
+
+    let status = mock.key_status(&shell, QUICK).await;
+    assert_eq!(
+        status,
+        [(Provider::Anthropic, KeySource::Keychain), (Provider::OpenAi, KeySource::Shell), (Provider::Gemini, KeySource::None)]
+    );
+    // A shell key is not usable here: resolving it is none, and the shell is not asked again for it.
+    assert!(mock.key(&shell, Provider::OpenAi, QUICK).await.is_none());
+    assert_eq!(mock.key(&shell, Provider::Anthropic, QUICK).await.map(|(_, s)| s), Some(KeySource::Keychain));
+    let scripts = std::fs::read_to_string(&asked).unwrap();
+    assert_eq!(scripts.lines().count(), 1, "the shell ran for more than the presence check:\n{scripts}");
+    assert!(scripts.contains("__HANGER_KEY_PRESENT__") && !scripts.contains("__HANGER_KEY_START__"), "{scripts}");
+
+    // Control: with the shell on, the same fake shell is asked for a value, and the recorder sees it.
+    let live = Providers::all_at("http://127.0.0.1:1", std::sync::Arc::new(MemoryStore::default()));
+    assert_eq!(live.key(&shell, Provider::OpenAi, QUICK).await.map(|(_, s)| s), Some(KeySource::Shell));
+    assert!(std::fs::read_to_string(&asked).unwrap().contains("__HANGER_KEY_START__"), "the control never asked for a value");
 }
 
 // ---- save_key and clear_key: what the commands wrap ---------------------

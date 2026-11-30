@@ -283,7 +283,7 @@ async fn bench(o: Opts<'_>) -> Bench {
     // The real key script runs, as a login shell would run it, over an environment that has the key
     // or not; what it printed is kept so a test can see what crossed the pipe.
     let export = o.shell_key.map(|k| format!("ANTHROPIC_API_KEY='{k}'\nexport ANTHROPIC_API_KEY\n")).unwrap_or_default();
-    script(&shell, &format!("echo ran >> '{log}/shell'\n{export}eval \"$4\" | tee -a '{log}/shout'", log = log.display()));
+    script(&shell, &format!("echo ran >> '{log}/shell'\nprintf '%s\\n' \"$4\" >> '{log}/script'\n{export}eval \"$4\" | tee -a '{log}/shout'", log = log.display()));
     let keys = Arc::new(MemoryStore::default());
     if let Some(k) = o.saved_key {
         keys.set(Provider::Anthropic, k).unwrap();
@@ -474,27 +474,32 @@ async fn a_key_in_the_login_shell_runs_when_the_keychain_has_none() {
     assert_eq!(record.outcome, Some(Outcome::Answered));
 }
 
+/// Whether the fake login shell was handed a script that prints a key's value.
+fn asked_for_a_value(b: &Bench) -> bool {
+    fs::read_to_string(b.log.join("script")).is_ok_and(|s| s.contains("__HANGER_KEY_START__"))
+}
+
 #[tokio::test]
 async fn a_mock_run_never_asks_the_login_shell_for_a_key() {
-    // The shell holds a real-looking key. In a mock run it is never asked, so the key cannot go to the mock's origin.
+    // The shell holds a real-looking key. In a mock run it is asked whether a key is there and never for its value, so the key cannot go to the mock's origin.
     let mut b = bench(Opts { saved_key: None, shell_key: Some(KEY), ..Opts::default() }).await;
     b.cfg.providers.shell_keys = false;
     assert_eq!(go(&b, &Runs::default(), "q").await.err().as_deref(), Some("no_key"));
     assert_eq!(b.mock.count(), 0, "a request went out with a key from the shell");
     assert_eq!(readiness(&b.cfg, &Runs::default()).await.unwrap().key, KeySource::None);
-    assert!(!b.log.join("shell").exists(), "the login shell ran in a mock run");
+    assert!(!asked_for_a_value(&b), "the login shell was asked for a value in a mock run");
 
     // With a saved key the run goes through, and the shell still never runs.
     let mut b = bench(Opts { shell_key: Some("sk-ant-from-the-shell"), ..Opts::default() }).await;
     b.cfg.providers.shell_keys = false;
     let (_, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
     assert_eq!((record.key_source, record.outcome), (KeySource::Keychain, Some(Outcome::Answered)));
-    assert!(!b.log.join("shell").exists(), "the login shell ran in a mock run");
+    assert!(!asked_for_a_value(&b), "the login shell was asked for a value in a mock run");
 
     // Control: with the shell on, the same fake shell does run, so the absence above is the flag's doing.
     let b = bench(Opts { saved_key: None, shell_key: Some(KEY), ..Opts::default() }).await;
     assert!(go(&b, &Runs::default(), "q").await.is_ok());
-    assert!(b.log.join("shell").exists(), "the control's shell never ran");
+    assert!(asked_for_a_value(&b), "the control's shell was never asked for a value");
 }
 
 #[tokio::test]
