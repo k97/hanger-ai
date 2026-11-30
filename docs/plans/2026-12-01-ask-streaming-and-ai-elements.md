@@ -38,6 +38,22 @@ standing "decide, don't wait" order). Each is built into the sections it names.
    the Gemini citations and the other claims the gate marked wrong are corrected where
    they stood.
 
+6. **Ruling: the prose-first contract is UNPROVEN against real models, and P2a ships as
+   dormant plumbing (the coordinator's, after three keyed Gemini runs on 2026-12-01).** The
+   P2a prompt asked for prose plus a references-only `submit_answer`. On
+   `gemini-flash-lite-latest` all three runs answered with a references-only call and no
+   prose (`answer_text` 0 characters, 2 turns, about 4,270 tokens); the mocks emit prose, so
+   every test passed (`docs/TODO.md` T49). The model-facing strings (`ENDING`, `NUDGE`,
+   `SUBMIT_ANSWER_DESCRIPTION`, `ANSWER_SCHEMA`, the last sentence of `AGENT_SYSTEM_PROMPT`)
+   are back as before P2a, so a real model still writes text blocks inside `submit_answer`.
+   What stays is `clean_text`, `RunResult.answer_text` and `answer::with_leading_text`: when
+   a reply carries prose and a call with no text block, the prose leads the answer; when it
+   carries none, nothing changes. The mocks keep the prose-first shape as the opt-in
+   `contract` mode. Why: shipping the new prompt would show people an engine chip and no
+   sentence. Cost if wrong: the plumbing is idle until a prompt variant is proven, so
+   streaming's preview has nothing to show for a model that still writes text blocks inside
+   the call. Sections 1, 4, 8 (P2a, P2b).
+
 Karthik's order (2026-12-01): "I also need streaming and loading & other AI elements in
 the response, at the moment, its loads like a traditional UI". This overrides the scope
 of rulings 8 and 9 in `docs/plans/2026-11-30-agent-providers-decisions.md` (commit
@@ -58,9 +74,11 @@ never shown: `Reply.text` is read by nothing in `runner.rs`, and a reply with te
 no tool call is nudged once and then fails as `no_answer`.
 
 **Recommendation.** Stream the model's ordinary assistant text on all three providers.
-The model writes its answer as prose and, in the same reply, calls `submit_answer` to
-attach references (asset, engine and proposal ids); `submit_answer` is still the only way
-a run ends, and a reply without it is nudged as today. The streamed text is a preview.
+The intended contract, UNPROVEN against real models (ruling 6), is that the model writes
+its answer as prose and, in the same reply, calls `submit_answer` to attach references
+(asset, engine and proposal ids); until a keyed probe proves a prompt the models follow,
+they write text blocks inside the call and Hanger reads both shapes.
+`submit_answer` is still the only way a run ends, and a reply without it is nudged as today. The streamed text is a preview.
 The final `Answered` event, built by `answer::validate_in`, replaces it. Anthropic and
 OpenAI document token-level text events; Gemini's `streamGenerateContent` is documented
 but its chunk behaviour is UNPROVEN until a keyed probe (section 3). Partial-JSON parsing
@@ -74,15 +92,16 @@ as an honest fallback for a reply that arrives whole.
 | Phase | What | Size |
 |---|---|---|
 | P1 | UI only, on today's events: Working shimmer, collapsible "Worked for Ns" steps group, Copy and Try again actions | S, about 1 day |
-| P2a | Answer contract on the current non-streaming path: the call's own reply text leads the answer; `submit_answer` attaches references; the nudge stays | M, about 1.5 days |
+| P2a | Plumbing for the answer contract on the current non-streaming path, built and dormant: the call's own reply text leads the answer when the call holds none; prompts and schema unchanged (ruling 6); the nudge stays | built, about 1.5 days spent |
+| K0 | Keyed probe of a prompt variant that makes real models write prose with the call, Gemini first, run by the coordinator; the first task of any phase that depends on the contract | S, about 0.5 day, new |
 | P2b | Event protocol, SSE reader, shared preview normaliser, Anthropic streaming behind the mock, live caret, tool states, scroll pill, recorded-fixture harness | L, about 4.5 days |
 | P3 | Gemini keyed probe first, then OpenAI and Gemini streaming with recorded fixtures | M, about 4 days |
 | P4 | Safe markdown and code blocks, reusing `skillDocument.toBlocks` and `MarkdownDoc.Blocks` | S, about 1.5 days |
 | P5 | Clickable reference chips and deterministic follow-up chips | M, about 2 days |
 
 Sizes are estimates of focused work with review loops, not measurements. Total about
-14.5 days (P2b and P3 each grew half a day or more for the recorded fixtures and the
-probe). A provider streams in production only when its recorded fixture is committed
+15 days (K0 added half a day, P2a is already spent, and P2b and P3 each grew half a day or
+more for the recorded fixtures and the probe). A provider streams in production only when its recorded fixture is committed
 (section 8, "Recorded fixtures"). Until then it keeps today's whole-reply path, and only
 the mock provider streams in the dev app.
 
@@ -194,6 +213,11 @@ own text and the call.
   prompt, `ENDING` and `NUDGE` in `runner.rs`, `SUBMIT_ANSWER_DESCRIPTION` and
   `AGENT_SYSTEM_PROMPT` in `mcp_server/strings.rs` change. The nudge tests do **not**
   change: the rule they pin ("plain text isn't an answer") stays (section 8, P2a).
+- Status (ruling 6): UNPROVEN. Three keyed Gemini runs ignored the prompt and sent no
+  prose. The streaming preview must therefore work from whichever shape the model emits:
+  the reply's prose when there is any, and otherwise nothing until the validated `Answered`
+  arrives. P2b does not depend on the contract; it gets its value from it only once K0
+  proves a prompt.
 - Risk: a model that ends in prose without calling `submit_answer` is nudged and writes
   its answer a second time inside the nudged reply: one extra turn and double output
   tokens for that run. Only a keyed run shows how often it happens, and the wording of
@@ -558,6 +582,14 @@ subset, or have Rust send the figure.
 
 ### P2a: the answer contract, still whole-reply
 
+**Status: built as dormant plumbing; the prose-first contract is UNPROVEN against real
+models (ruling 6).** The prompt, tool description and schema changes this section lists
+were built, run against the real Gemini three times, ignored by the model, and reverted;
+what shipped is the tolerant reading below. The first task of any later phase that depends
+on the contract is K0, a keyed probe of a prompt variant, run by the coordinator. T2a.7's
+string edits and the tests that pinned them are reverted; the mocks' `contract` and `nudge`
+modes stay as opt-in. Read the rest of this section as the design K0 would re-enable.
+
 The run still ends only on a valid `submit_answer`, and the nudge stays (ruling 1). What
 changes is where the answer's text comes from.
 
@@ -601,11 +633,17 @@ Add a mode where the final reply is prose plus a references-only call, and a mod
 the first reply is prose alone, then the call. Keep the old mode for T2a.5.
 Gates: four. Screenshot: an answered turn with prose and reference chips below it.
 Risk: models that skip `submit_answer`, or that write their answer twice after a nudge.
-Measured only by a keyed run (T49). The gate also notes that P2a changes model-facing
-behaviour with no user-visible gain until P2b: do not release P2a alone without a keyed
-run.
+Measured only by a keyed run (T49); the three runs so far showed the opposite failure, a
+call with no prose at all. After ruling 6 P2a changes no model-facing string, so it
+changes nothing a person sees until a prompt that real models follow is proven (K0); it
+is safe to release alone.
 
 ### P2b: protocol, SSE reader, Anthropic streaming
+
+Ruling 6 binds this phase: the preview works from whichever shape the model emits, prose
+when the reply has any and otherwise nothing until the validated `Answered` arrives. A
+reply that calls `submit_answer` with text blocks and no prose streams nothing and shows
+the answer whole, which is today's behaviour; T2b.7 and T2b.11 gain that case.
 
 Files: new `src-tauri/src/agent/sse.rs`; `agent/wire/mod.rs` (the `stream` flag, the
 assembler and `streams()`); `answer.rs` (`clean_text` is already there from P2a); new `tests/common/mod.rs`, `tests/agent_stream_fixture_tests.rs`, `tests/agent_live_anthropic_stream.rs`, `tests/fixtures/stream/`; `agent/wire/anthropic.rs`; `agent/runner.rs` (`Caps.stream`, `Caps.idle`,
