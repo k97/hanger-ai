@@ -174,16 +174,23 @@ describe("the material's stylesheet contract", () => {
     expect(more).toMatch(/outline:\s*1px solid var\(--ink-2\)/);
   });
 
-  it("materialises with blur and scale together, from a real scale, on the press beat and the shared spring, on compositor properties only", () => {
+  it("materialises from a real scale and a fill that arrives, with the full backdrop blur held from the first frame, on the press beat and the shared spring", () => {
     const util = utility("animate-materialize");
     expect(util).toMatch(/animation:\s*hanger-materialize var\(--dur-press\) var\(--spring\)/);
     const frames = /@keyframes hanger-materialize\s*\{([\s\S]*?)\n\}\n/.exec(index)?.[1] ?? "";
-    expect(frames).toMatch(/backdrop-filter:\s*blur\(0/);
     expect(frames).toMatch(/transform:\s*scale\((0?\.\d+)\)/);
     expect(Number(/transform:\s*scale\((0?\.\d+)\)/.exec(frames)?.[1])).toBeGreaterThan(0.9);
+    // The first frame is the fourth capture pass's defect: a card at 60% element opacity with no blur let the list's sharp text
+    // through the chat. Element opacity would do it even with the blur held (the group is mixed with the unblurred backdrop),
+    // so the fill's own alpha arrives instead, over a backdrop blurred from the first frame.
+    expect(frames).not.toMatch(/(^|[\s;{])opacity:/);
+    expect(frames).not.toMatch(/blur\(0/);
+    expect(frames).not.toMatch(/backdrop-filter/);
+    expect(frames).toMatch(/background-color:\s*transparent/);
     const props = Array.from(frames.matchAll(/^\s*([a-z-]+):/gm)).map((m) => m[1]);
     expect(props.length).toBeGreaterThan(0);
-    for (const p of props) expect(["transform", "opacity", "backdrop-filter", "-webkit-backdrop-filter"], p).toContain(p);
+    // transform is the compositor's; background-color is the one paint property: the fill arriving is the animation.
+    for (const p of props) expect(["transform", "background-color"], p).toContain(p);
   });
 
   it("is killed by the repo's global reduced-motion rule, which removes every animation and transition", () => {

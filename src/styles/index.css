@@ -379,10 +379,14 @@ body[data-resizing-inspector] {
 @utility animate-rise {
   animation: hanger-rise var(--dur-press) var(--spring);
 }
-/* The Ask card's arrival: a glass surface materialises, so its blur radius and
-   its scale grow together from the foot of the bar (never from nothing: 0.96)
-   instead of fading. The rise above moves content and cannot do this. Killed
-   by the reduced-motion rule at the foot of this file. */
+/* The Ask card's arrival: a glass surface materialises, so its scale grows from
+   the foot of the bar (never from nothing: 0.96) while its fill arrives, over a
+   backdrop that is blurred at full strength from the first frame. The blur is not
+   animated and neither is the element's opacity: either one let the list's sharp
+   text show through the chat for a frame or two (fourth capture pass). Only
+   `to` is implicit, so the fill lands on whatever the surface's own is (the page
+   under reduced transparency). The rise above moves content and cannot do this.
+   Killed by the reduced-motion rule at the foot of this file. */
 @utility animate-materialize {
   transform-origin: bottom center;
   animation: hanger-materialize var(--dur-press) var(--spring);
@@ -489,15 +493,10 @@ body[data-resizing-inspector] {
 @keyframes hanger-materialize {
   from {
     transform: scale(0.96);
-    opacity: 0.6;
-    -webkit-backdrop-filter: blur(0) saturate(1);
-    backdrop-filter: blur(0) saturate(1);
+    background-color: transparent;
   }
   to {
     transform: none;
-    opacity: 1;
-    -webkit-backdrop-filter: blur(var(--glass-blur-thick)) saturate(var(--glass-saturate));
-    backdrop-filter: blur(var(--glass-blur-thick)) saturate(var(--glass-saturate));
   }
 }
 

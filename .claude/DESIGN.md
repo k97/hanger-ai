@@ -353,7 +353,8 @@ Four entrance animations exist, each with a stated physical rationale:
 `animate-drop` for a sheet falling from the title bar and `animate-rise` for a
 toast from the foot (`index.css:234-239`, keyframes `:272-281`, `:300-309`);
 `animate-materialize` for the Ask card, a glass surface that arrives by
-growing its blur and its scale together from 0.96 (`index.css`, `AskBarView`);
+growing its scale from 0.96 while its fill arrives, over a backdrop blurred at full strength
+from the first frame (`index.css`, `AskBarView`);
 `animate-tip` for tooltips, which scales from `0.97` rather than `0` because
 "nothing in the world appears from nothing" (`:285-297`); and `animate-fade-in`
 (`:259-269`), the one with no geometry, for a scrim — which has no edge to
@@ -2843,10 +2844,11 @@ itself is 3.4:1 light and 3.0:1 dark over the worst backdrop at this fill). Wors
 white, mid-grey and black, light then dark: `--ink-1` 11.76 and 10.13 at worst; `--ink-2` and the
 placeholder 4.74 and 4.67 at worst. Under `prefers-reduced-transparency: reduce` the utility is the
 plain page with no blur; under `prefers-contrast: more` it is the plain page, no blur, with a 1px
-`--ink-2` outline; the open card's arrival (`animate-materialize`: blur from 0 and scale from 0.96
-together on the press beat and the shared spring, `transform`, `opacity` and `backdrop-filter` only,
-from the foot of the bar) replaces the card content's `animate-rise`, which moves content and cannot
-grow a blur, and is killed with every animation by the global reduced-motion rule at the foot of
+`--ink-2` outline; the open card's arrival (`animate-materialize`: scale from 0.96 and a fill that
+arrives from transparent, on the press beat and the shared spring, `transform` and `background-color`
+only, from the foot of the bar; the blur and the element's opacity are not animated, because a
+60%-opaque card with no blur let the list's sharp text through the chat for a frame or two) replaces the
+card content's `animate-rise`, which moves content and cannot hold a blur, and is killed with every animation by the global reduced-motion rule at the foot of
 `index.css`. Radii nest:
 the outer surface is `rounded-plane` (16px) open and `rounded-pill` closed; the open card's
 composer group is that minus the 1px border and the form's `px-1.25 pb-1.25` (5px), so 16 − 1 − 5
