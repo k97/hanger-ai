@@ -307,6 +307,45 @@ body[data-resizing-inspector] {
   animation: hanger-rise var(--dur-press) var(--spring);
 }
 
+/* The Welcome card's first show. The card drops like any sheet and blooms one
+   brand-tinted glow that fades out on its own: a single pass, never a loop,
+   so it is an arrival and not a status light. The mark settles from 0.9, never
+   from nothing, and the copy rises behind it; each caller sets its own
+   animation-delay inline, and `backwards` holds the first frame through that
+   delay. The reduced-motion rule at the foot of this file kills all three. */
+@utility animate-welcome-card {
+  animation:
+    hanger-drop var(--dur-press) var(--spring),
+    hanger-glow 1400ms ease-out 120ms;
+}
+@utility animate-settle {
+  animation: hanger-settle var(--dur-press) var(--spring) backwards;
+}
+@utility animate-rise-after {
+  animation: hanger-rise var(--dur-press) var(--spring) backwards;
+}
+
+@keyframes hanger-settle {
+  from {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes hanger-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 0%, transparent);
+  }
+  35% {
+    box-shadow: 0 0 40px 2px color-mix(in srgb, var(--brand) 30%, transparent);
+  }
+}
+
 /* The plain fade — the fourth entrance, and the only one with no geometry.
    A scrim has no edge to arrive from and no size to settle into; it is either
    there or it is not, so opacity is the whole of its motion. On the press
