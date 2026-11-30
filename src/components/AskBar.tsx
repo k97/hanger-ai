@@ -4,6 +4,7 @@ import type { AgentPanelHost } from "./AgentReference";
 import { useAgentRun } from "../hooks/useAgentRun";
 import type { Subject, ThreadSummary } from "../types/agent";
 import type { AiProvider } from "../utils/aiKeysClient";
+import { isMac } from "../utils/platform";
 import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
 
 /**
@@ -30,6 +31,8 @@ export interface AskBarProps extends Omit<AgentPanelHost, "subjectName"> {
 
 // A press inside any of these is not a press outside the bar: a menu's portal, and the approval band wherever it is drawn.
 const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-testid="proposal-band"]';
+// An open menu or the search palette answers Esc itself; the bar must not take it first.
+const OWNS_ESC = '[role="menu"], [cmdk-root]';
 
 export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, ...host }: AskBarProps) {
   const run = useAgentRun();
@@ -59,7 +62,8 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   useEffect(() => {
     if (hidden) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      // Ctrl+J and Ctrl+N are text-navigation keys in a field on macOS, so there only Command counts.
+      const mod = (isMac() ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey;
       const k = e.key.toLowerCase();
       if (mod && k === "j") {
         e.preventDefault();
@@ -75,8 +79,8 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
         setThreadFailed(false);
         setOpen(true);
         focusField();
-      } else if (e.key === "Escape" && openRef.current && !e.defaultPrevented) {
-        // An open menu has already handled its own Esc and marked the event.
+      } else if (e.key === "Escape" && openRef.current && !e.defaultPrevented && !document.querySelector(OWNS_ESC)) {
+        // Taken in the capture phase so the inspector's Esc (App.tsx), which skips a handled event, never also fires.
         e.preventDefault();
         collapse();
       }
@@ -86,21 +90,25 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       if (!openRef.current || !(t instanceof Element) || surfaceRef.current?.contains(t) || t.closest(KEEP_OPEN)) return;
       collapse();
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("pointerdown", onPointerDown, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
     };
   }, [hidden]);
 
   // A change of screen collapses the card; a run in flight is not touched. The first render is not a change.
-  const seenNav = useRef(navKey);
+  // The setup is asked again when the bar comes back from Settings or the screen changes, so a key saved there
+  // is seen at once. Nothing asks while hidden: nobody could read the answer.
+  const { listThreads, live, startError, refreshSetup } = run;
+  const seen = useRef({ navKey, hidden });
   useEffect(() => {
-    if (seenNav.current === navKey) return;
-    seenNav.current = navKey;
-    collapse();
-  }, [navKey]);
+    const prev = seen.current;
+    seen.current = { navKey, hidden };
+    if (prev.navKey !== navKey) collapse();
+    if (!hidden && (prev.navKey !== navKey || prev.hidden)) void refreshSetup();
+  }, [navKey, hidden]);
 
   const seenFocus = useRef(focusRequest);
   useEffect(() => {
@@ -111,7 +119,6 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
   }, [focusRequest]);
 
   // The history is asked for when the card opens and when a run ends (a finished run is a thread's newest turn).
-  const { listThreads, live, startError, refreshSetup } = run;
   useEffect(() => {
     if (!open || hidden) return;
     let current = true;

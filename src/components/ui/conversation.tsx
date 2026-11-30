@@ -48,6 +48,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ArrowDownIcon } from "../icons";
 import { captionClass, sectionHeadClass } from "../typeRoles";
+import { ASK_SCROLL_BOTTOM_LABEL } from "../../utils/agentCopy";
 
 // How far from the foot still counts as being at the foot, in px.
 const AT_FOOT = 8;
@@ -62,9 +63,11 @@ export type ConversationProps = Omit<ComponentProps<"div">, "ref"> & {
   follow?: boolean;
   /** With `follow={false}`: the `data-anchor-key` of the message to put at the top when this changes. */
   anchorKey?: string;
+  /** With `follow={false}`: whether the scroll-to-bottom pill may show. The Ask bar hides it while an answer streams. */
+  scrollButton?: boolean;
 };
 
-export const Conversation = ({ className, onScroll, follow = true, anchorKey, children, ...props }: ConversationProps) => {
+export const Conversation = ({ className, onScroll, follow = true, anchorKey, scrollButton = true, children, ...props }: ConversationProps) => {
   const node = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -108,7 +111,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, ch
       {!follow && (
         <>
           <div ref={spacer} data-conversation-spacer aria-hidden="true" className="shrink-0" />
-          {below && (
+          {below && scrollButton && (
             <div className="sticky bottom-4 h-0 shrink-0">
               <ConversationScrollButton onClick={() => node.current && (node.current.scrollTop = node.current.scrollHeight)} />
             </div>
@@ -123,7 +126,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, ch
 const ConversationScrollButton = ({ onClick }: { onClick: () => void }) => (
   <button
     type="button"
-    aria-label="Scroll to bottom"
+    aria-label={ASK_SCROLL_BOTTOM_LABEL}
     onClick={onClick}
     className="absolute bottom-0 left-1/2 flex h-8 w-12 -translate-x-1/2 cursor-pointer items-center justify-center rounded-pill border border-line bg-page text-ink-2 shadow-overlay transition-colors duration-hover hover:text-ink-1 animate-rise"
   >

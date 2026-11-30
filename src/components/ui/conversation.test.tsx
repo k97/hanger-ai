@@ -113,6 +113,19 @@ describe("Conversation, the scroll-to-bottom pill", () => {
     expect(pill()).toBeNull();
   });
 
+  it("is not drawn when the host turns it off", () => {
+    render(
+      <Conversation follow={false} scrollButton={false}>
+        <ConversationContent>lines</ConversationContent>
+      </Conversation>,
+    );
+    const log = screen.getByRole("log");
+    geometry(log, 1000, 300);
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    expect(pill()).toBeNull();
+  });
+
   it("is not drawn in the following mode the Agent panel uses", () => {
     render(
       <Conversation>

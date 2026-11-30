@@ -300,7 +300,7 @@ export function AskBarView(props: AskBarViewProps) {
           <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", scrolled ? "border-line" : "border-transparent")}>
             <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />
             <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>
-            <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint="⌘N" disabled={live} onClick={props.onNewChat}>
+            <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>
               <PencilSquareIcon size={14} aria-hidden="true" />
             </IconButton>
             <IconButton label={expanded ? copy.ASK_COLLAPSE_LABEL : copy.ASK_EXPAND_LABEL} onClick={props.onToggleExpand}>
@@ -309,6 +309,7 @@ export function AskBarView(props: AskBarViewProps) {
           </div>
           <Conversation
             follow={false}
+            scrollButton={!live}
             anchorKey={last?.key}
             aria-label={copy.AGENT_LABEL}
             className={cn("flex-none", expanded ? LIST_TALL_CLASS : LIST_CLASS)}
@@ -350,30 +351,29 @@ export function AskBarView(props: AskBarViewProps) {
           <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
         </div>
       )}
-      <div role="status" aria-live="polite" className="flex flex-col gap-0.5 px-4 pb-1 pt-2 empty:hidden">
-        {statusLines}
-      </div>
-      {(noKey || setupFailed || retry) && (
-        <div className="flex gap-1.5 px-4 pb-1.5">
-          {noKey && (
-            <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
-              {copy.OPEN_SETTINGS_LABEL}
-            </button>
-          )}
-          {setupFailed && (
-            <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
-              {copy.CHECK_AGAIN}
-            </button>
-          )}
-          {retry && (
-            <button type="button" className={miniBtnClass} onClick={props.onRetry}>
-              {copy.ASK_TRY_AGAIN}
-            </button>
-          )}
-        </div>
+    </div>
+  );
+  const actions = open && (noKey || setupFailed || retry) && (
+    <div className="flex gap-1.5 px-4 pb-1.5">
+      {noKey && (
+        <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
+          {copy.OPEN_SETTINGS_LABEL}
+        </button>
+      )}
+      {setupFailed && (
+        <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
+          {copy.CHECK_AGAIN}
+        </button>
+      )}
+      {retry && (
+        <button type="button" className={miniBtnClass} onClick={props.onRetry}>
+          {copy.ASK_TRY_AGAIN}
+        </button>
       )}
     </div>
   );
+  // Mounted whether or not the card is: a live region that appears with its text is not reliably announced.
+  const shown = open ? statusLines : null;
 
   return (
     <div data-testid="ask-bar" className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
@@ -387,6 +387,10 @@ export function AskBarView(props: AskBarViewProps) {
         onClick={() => !open && props.onOpen()}
       >
         {card}
+        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && "px-4 pb-1 pt-2")}>
+          {shown}
+        </div>
+        {actions}
         <div className={cn("flex items-end gap-2", open ? "px-3 pb-2 pt-1" : "min-h-11 items-center px-4 py-1.5", open && !empty && "border-t border-line pt-2")}>
           <textarea
             ref={fieldRef}
@@ -395,10 +399,12 @@ export function AskBarView(props: AskBarViewProps) {
             aria-label={copy.ASK_PLACEHOLDER}
             aria-keyshortcuts="Meta+J"
             rows={1}
-            className="min-w-0 max-h-40 flex-1 resize-none border-0 bg-page py-1.5 font-sans text-base-app leading-body text-ink-1 placeholder:text-ink-3 disabled:cursor-default"
+            className="min-w-0 max-h-40 flex-1 resize-none border-0 bg-page py-1.5 font-sans text-base-app leading-body text-ink-1 placeholder:text-ink-3 aria-disabled:cursor-default"
             placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
             value={question}
-            disabled={noKey}
+            // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
+            readOnly={noKey}
+            aria-disabled={noKey || undefined}
             onFocus={props.onOpen}
             onChange={(e) => props.onQuestion(e.target.value)}
             onKeyDown={onKeyDown}
@@ -409,7 +415,7 @@ export function AskBarView(props: AskBarViewProps) {
               {live ? stopButton : sendButton}
             </>
           ) : (
-            <kbd className="inline-flex h-5 shrink-0 items-center rounded-control border border-line px-1.5 font-sans text-micro text-ink-3">⌘J</kbd>
+            <kbd className="inline-flex h-5 shrink-0 items-center rounded-control border border-line px-1.5 font-sans text-micro text-ink-3">{copy.ASK_OPEN_KEY}</kbd>
           )}
         </div>
       </div>

@@ -84,13 +84,19 @@ const answered = (text = "Three engines read it.") => {
   emit({ kind: "finished", outcome: { kind: "answered" }, turns: 1, tokens: 10 });
 };
 
+// happy-dom reports no Mac platform, so the shortcut key is stubbed as Command unless a test says otherwise.
+const platform = (name: string) => vi.spyOn(navigator, "platform", "get").mockReturnValue(name);
 beforeEach(() => {
+  platform("MacIntel");
   invoke.mockReset();
   onOpenSettings.mockReset();
   channel = null;
   backend();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("AskBar, opening and closing", () => {
   it("rests as the pill, and opens to the suggestions when the field takes focus", async () => {
@@ -101,14 +107,27 @@ describe("AskBar, opening and closing", () => {
     expect(screen.getByRole("button", { name: "What's broken?" })).toBeTruthy();
   });
 
-  it("opens on a click of the surface, which is how a field that cannot take focus opens", async () => {
+  it("opens on a click of the surface, which still opens a bar whose field takes no typing", async () => {
     backend({ get_agent_setup: NO_KEY });
     await mount();
     fireEvent.click(screen.getByTestId("ask-surface"));
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
-    expect(field().disabled).toBe(true);
+    expect(field().readOnly).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the no-key card from a click on the field itself, which cannot be disabled or WKWebView never sends the click", async () => {
+    backend({ get_agent_setup: NO_KEY });
+    await mount();
+    fireEvent.click(field());
+    expect(card()).not.toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
+    expect(field().readOnly).toBe(true);
+    expect(field().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await flush();
+    expect(calls("start_agent_run")).toHaveLength(0);
   });
 
   it("toggles on Cmd+J: closed opens and focuses, focused collapses and blurs, unfocused focuses", async () => {
@@ -127,12 +146,27 @@ describe("AskBar, opening and closing", () => {
     expect(document.activeElement).toBe(field());
   });
 
-  it("takes Ctrl+J where there is no Command key, and ignores J with other modifiers", async () => {
+  it("takes Command and not Control on a Mac, where Ctrl+J and Ctrl+N move the caret in a field", async () => {
     await mount();
     key({ key: "j", shiftKey: true, metaKey: true });
     key({ key: "j" });
+    key({ key: "j", ctrlKey: true });
+    key({ key: "n", ctrlKey: true });
+    expect(card()).toBeNull();
+    key({ key: "n", metaKey: true });
+    expect(card()).not.toBeNull();
+  });
+
+  it("takes Control and not Command elsewhere", async () => {
+    platform("Win32");
+    await mount();
+    key({ key: "j", metaKey: true });
     expect(card()).toBeNull();
     key({ key: "j", ctrlKey: true });
+    expect(card()).not.toBeNull();
+    key({ key: "j", ctrlKey: true });
+    expect(card()).toBeNull();
+    key({ key: "n", ctrlKey: true });
     expect(card()).not.toBeNull();
   });
 
@@ -418,5 +452,48 @@ describe("AskBar, hidden and navigation", () => {
     await again({ subjectName: "Codex", subject: ENGINE });
     expect(card()).not.toBeNull();
     expect(within(screen.getByTestId("ask-card")).queryByText("About Codex")).toBeNull(); // no thread yet: no header
+  });
+});
+
+describe("AskBar, the setup after Settings", () => {
+  it("asks the setup again when the bar comes back from Settings, and not while hidden or on mount", async () => {
+    const { again } = await mount({ navKey: "profile" });
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    await again({ navKey: "settings", hidden: true });
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    // A key was saved in Settings; the reply now differs.
+    replies.get_agent_setup = ONE;
+    await again({ navKey: "profile", hidden: false });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+  });
+
+  it("shows a key that appeared between Settings and Global", async () => {
+    backend({ get_agent_setup: NO_KEY });
+    const { again } = await mount({ navKey: "profile" });
+    fireEvent.click(field());
+    expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
+    await again({ navKey: "settings", hidden: true });
+    replies.get_agent_setup = ONE;
+    await again({ navKey: "profile", hidden: false });
+    fireEvent.click(field()); // the card collapsed with the change of screen
+    expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+    expect(screen.getByRole("button", { name: "What's broken?" })).toBeTruthy();
+  });
+
+  it("asks again when only hidden goes back to false, and not while it stays true", async () => {
+    const { again } = await mount({ navKey: "profile" });
+    await again({ hidden: true });
+    await again({ hidden: true });
+    expect(calls("get_agent_setup")).toHaveLength(1);
+    await again({ hidden: false });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+  });
+
+  it("asks again on every change of screen, and on no re-render of the same one", async () => {
+    const { again } = await mount({ navKey: "profile" });
+    await again({ navKey: "review" });
+    expect(calls("get_agent_setup")).toHaveLength(2);
+    await again({ navKey: "review" });
+    expect(calls("get_agent_setup")).toHaveLength(2);
   });
 });

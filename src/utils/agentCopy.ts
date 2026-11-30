@@ -124,6 +124,9 @@ export const toolTitle = (tool: string) => TOOL_TITLES[tool] ?? "Reading Hanger"
 // Signed by Karthik, 2026-11-28 (docs/plans/2026-11-28-phaseB-surface-layout.md).
 export const ASK_ABOUT_MACHINE = "Ask about my machine";
 export const OPENS_AGENT_TAB = "Opens the Agent tab";
+export const ASK_OPEN_KEY = "⌘J";
+export const ASK_NEW_CHAT_KEY = "⌘N";
+export const ASK_SCROLL_BOTTOM_LABEL = "Scroll to bottom";
 export const askAboutLine = (name: string) => `Ask about ${name}`;
 
 // The Ask bar's suggested questions (askSuggestions.ts). Each is a question the Agent's tools can answer

@@ -349,9 +349,10 @@ describe("AskBarView, the field", () => {
 });
 
 describe("AskBarView, no key and the setup", () => {
-  it("says there is no key, offers Settings, and disables the field with its placeholder unchanged", () => {
+  it("says there is no key, offers Settings, and makes the field read-only with its placeholder unchanged", () => {
     const p = draw({ setup: NO_KEY });
-    expect(field().disabled).toBe(true);
+    expect(field().readOnly).toBe(true);
+    expect(field().getAttribute("aria-disabled")).toBe("true");
     expect(field().placeholder).toBe("Ask anything");
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
     expect(screen.queryByRole("button", { name: "What's broken?" })).toBeNull();
@@ -450,5 +451,52 @@ describe("AskBarView, placement and names", () => {
     draw({ open: false });
     expect(field().getAttribute("aria-keyshortcuts")).toBe("Meta+J");
     expect(field().getAttribute("data-ask-field")).not.toBeNull();
+  });
+});
+
+describe("AskBarView, the live region and the scroll pill", () => {
+  it("keeps one status region mounted when the card is closed, and says nothing in it", () => {
+    draw({ open: false, setup: null });
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("");
+  });
+
+  it("keeps the same single region when the card is open with nothing to say", () => {
+    draw({ open: true });
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("clicking the field itself opens a closed bar that has no key", () => {
+    const p = draw({ open: false, setup: NO_KEY });
+    fireEvent.click(field());
+    expect(p.onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  const below = () => {
+    const log = screen.getByRole("log");
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 300 });
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+  };
+  const pill = () => screen.queryByRole("button", { name: copy.ASK_SCROLL_BOTTOM_LABEL });
+
+  it("shows the scroll-to-bottom pill for a finished answer that runs below the view", () => {
+    draw({ turns: [done("a", "Q?", answer("A."))] });
+    below();
+    expect(pill()).not.toBeNull();
+  });
+
+  it("hides the pill while a run is live", () => {
+    draw({ turns: [running("a", "Q?")] });
+    below();
+    expect(pill()).toBeNull();
+  });
+
+  it("names the shortcuts from the copy constants", () => {
+    draw({ open: false });
+    expect(screen.getByText(copy.ASK_OPEN_KEY)).toBeTruthy();
   });
 });
