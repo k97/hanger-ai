@@ -27,6 +27,7 @@ import {
   presetSavedLine,
   profileErrorLine,
 } from "../utils/switchCopy";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 /**
  * The overview card's preset menu (Gate L2 of
@@ -295,7 +296,7 @@ export default function PresetsSheet({
   }, [refresh]);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className={`flex-1 min-h-0 overflow-y-auto ${ASK_CLEARANCE_CLASS}`}>
       <ProfileControl
         profiles={profiles}
         focusSave={focusSave}

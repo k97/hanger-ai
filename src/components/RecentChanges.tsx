@@ -22,6 +22,7 @@ import {
   skillFailureLine,
   vendorFailureLine,
 } from "../utils/switchCopy";
+import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 /**
  * A mini button that may be unavailable. Unavailable is `aria-disabled`, not
@@ -218,7 +219,7 @@ export function RecentChanges({ changes, onUndo, onRestore }: RecentChangesProps
 export default function RecentChangesSheet({ onChanged, refreshKey }: { onChanged?: () => void; refreshKey?: number }) {
   const { changes, undo, restore } = useRecentChanges({ onChanged, refreshKey });
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className={`flex-1 min-h-0 overflow-y-auto ${ASK_CLEARANCE_CLASS}`}>
       <RecentChanges changes={changes} onUndo={undo} onRestore={restore} />
     </div>
   );
