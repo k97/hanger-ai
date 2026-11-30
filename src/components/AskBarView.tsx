@@ -16,7 +16,7 @@ import type { AgentSetup, Answer, StartErrorCode, ThreadSummary } from "../types
 import type { AiProvider } from "../utils/aiKeysClient";
 import type { Suggestion } from "../utils/askSuggestions";
 import * as copy from "../utils/agentCopy";
-import { isBusyStatus, outcomeLine, providerText, setupState, startErrorLine, threadTimeLabel } from "../utils/agentLines";
+import { outcomeLine, providerText, setupState, startErrorLine, threadTimeLabel } from "../utils/agentLines";
 import { APPROVE, DECLINE } from "../utils/proposalCopy";
 
 /**
@@ -184,10 +184,10 @@ export function AskBarView(props: AskBarViewProps) {
   const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
   const errLine = startError ? startErrorLine(startError, setup?.selected ?? null) : null;
   const lastProvider = last?.provider ?? setup?.selected ?? null;
-  // A failure the provider answered for (a bad key, a bad request) will not change by asking again; a busy one may.
+  // Only a rejected key stays rejected on a second ask; any other failure (busy, a 500, a cut reply) may not.
   const outcome = run?.phase === "finished" ? run.outcome : null;
   const detail = outcome?.kind === "failed" ? outcome.detail : undefined;
-  const retry = outcome?.kind === "cancelled" || (outcome?.kind === "failed" && (!detail || isBusyStatus(detail)));
+  const retry = outcome?.kind === "cancelled" || (outcome?.kind === "failed" && outcome.code !== "authentication_failed");
   const providerSaid = providerText(detail);
 
   const statusLines: ReactNode[] = [];

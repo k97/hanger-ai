@@ -417,6 +417,21 @@ describe("AskBarView, errors and outcomes", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it.each([
+    [500, "provider_error"],
+    [400, "provider_error"],
+    [404, "provider_error"],
+    [200, "provider_error"],
+  ])("offers Try again for a %i the provider answered, since only a rejected key stays rejected", (http_status, code) => {
+    draw({ turns: [failed({ http_status, message: "something the provider said" }, code)] });
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("offers no Try again for a rejected key even when the provider sent no detail", () => {
+    draw({ turns: [failed(undefined, "authentication_failed")] });
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("draws no second line when the detail carries neither message nor status", () => {
     draw({ turns: [failed({ http_status: 503 })] });
     expect(screen.getByRole("status").querySelectorAll("p")).toHaveLength(1);
