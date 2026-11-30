@@ -68,11 +68,12 @@ describe("Agent rail entry", () => {
     expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBeNull();
   });
 
-  it("restores on launch like the other screens, and asks the setup once more", async () => {
+  it("is not restored on launch: a stored agent lands on Global, and the setup is asked once", async () => {
     mockPreferences.selected_sidebar_item = "agent";
     render(<App />);
-    expect(await screen.findByTestId("agent-panel")).toBeTruthy();
-    await waitFor(() => expect(called("get_agent_setup")).toBe(2)); // the Ask bar's at launch, then the screen's
-    expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBe("true");
+    await waitFor(() => expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBe("true"));
+    expect(screen.queryByTestId("agent-panel")).toBeNull();
+    await waitFor(() => expect(called("get_agent_setup")).toBe(1));
+    expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBeNull();
   });
 });

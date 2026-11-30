@@ -173,4 +173,21 @@ describe("The Ask bar in the shell", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(subject()).not.toContain("pdf-forms"));
   });
+
+  it("falls back to Global for a stored Agent screen, and writes that back", async () => {
+    start("agent");
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBe("true"));
+    expect(screen.queryByTestId("agent-panel")).toBeNull();
+    expect(screen.getByLabelText("Agent").getAttribute("aria-current")).toBeNull();
+    await waitFor(() => expect(prefs.selected_sidebar_item).toBe("profile"));
+    expect(bar()).not.toBeNull();
+  });
+
+  it("falls back to Global for any stored item that names no screen", async () => {
+    start("nowhere");
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("My machine").getAttribute("aria-current")).toBe("true"));
+    await waitFor(() => expect(prefs.selected_sidebar_item).toBe("profile"));
+  });
 });

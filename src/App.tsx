@@ -142,6 +142,11 @@ const SHEET_SCREENS: ReadonlySet<string> = new Set(["linkmap", "recent", "preset
 /** Whether a sidebar item is My machine › Global, on any tab. */
 const isGlobalItem = (item: string) => item === "profile" || item === "global" || item.startsWith("global:");
 
+/** Every screen a stored `selected_sidebar_item` can still name, besides Global's tabs and a repository's path.
+ *  Anything else (a screen since removed, a value from a newer build) lands on Global. */
+const STORED_SCREENS: ReadonlySet<string> = new Set(["review", "linkmap", "recent", "presets", "plugins", "settings", "design"]);
+const isKnownItem = (item: string) => STORED_SCREENS.has(item) || isGlobalItem(item) || item.startsWith("/") || item.startsWith("~");
+
 // --- Types ---
 export interface Scope {
   Global?: { agent: string };
@@ -935,8 +940,13 @@ export default function App() {
         // lands on Global and is written back as `profile`.
         setSelectedSidebarItem("profile");
         invoke("set_preference", { key: "selected_sidebar_item", value: "profile" }).catch(() => {});
-      } else if (activeItem) {
+      } else if (activeItem && isKnownItem(activeItem)) {
         setSelectedSidebarItem(activeItem);
+      } else if (activeItem) {
+        // A screen since removed (the Agent screen went with the Ask bar) or a value this build does not know:
+        // land on Global and write that back, so the next launch does not meet it again.
+        setSelectedSidebarItem("profile");
+        invoke("set_preference", { key: "selected_sidebar_item", value: "profile" }).catch(() => {});
       }
       setSidebarRestored(true);
       posthogAppLogger.info("hanger renderer initialized", {
