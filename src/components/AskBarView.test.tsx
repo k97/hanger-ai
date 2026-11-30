@@ -169,7 +169,7 @@ describe("AskBarView, focused with nothing sent", () => {
 
   it("shows the field's own controls: the provider as text for one key, Send at the right", () => {
     draw();
-    expect(screen.getByTestId("ask-provider").textContent).toBe("Anthropic");
+    expect(screen.getByTestId("ask-provider").textContent).toContain("model-a");
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   });
 

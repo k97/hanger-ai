@@ -246,3 +246,54 @@ describe("AskBarView, borders and surfaces", () => {
     expect(tokens(field())).not.toContain("bg-page");
   });
 });
+
+// The provider control is a chip: the provider's mark, then the stored model's name (the provider's own name when none is
+// stored). happy-dom cannot show the mark, the truncation of a long model id or the chip's height; those need a screenshot.
+describe("AskBarView, the provider chip", () => {
+  const cls = (el: Element) => el.className.toString().split(/\s+/);
+  const GEMINI_ONLY: AgentSetup = { providers: [NONE[0], NONE[1], { provider: "gemini", state: "keychain", model: null }], selected: "gemini", busy: false };
+
+  it("is a non-interactive chip for one key: the mark, then the model's name, no chevron", () => {
+    draw();
+    const chip = screen.getByTestId("ask-provider");
+    expect(chip.tagName).toBe("SPAN");
+    expect(chip.textContent).toContain("model-a");
+    expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
+    expect(chip.querySelectorAll("svg")).toHaveLength(1);
+    for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+  });
+
+  it("falls back to the provider's name when no model is stored, and draws Gemini's mark", () => {
+    draw({ setup: GEMINI_ONLY });
+    const chip = screen.getByTestId("ask-provider");
+    expect(chip.textContent).toBe("Gemini");
+    expect(chip.querySelector("svg[data-brand='gemini']")).not.toBeNull();
+  });
+
+  it("draws a neutral icon for OpenAI, which the brand sprite has no mark for", () => {
+    draw({ setup: { ...TWO, selected: "openai" } });
+    const chip = screen.getByRole("button", { name: "Run with OpenAI" });
+    expect(chip.querySelector("[data-brand]")).toBeNull();
+    expect(chip.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("is the same chip as a menu for two keys: mark, model, chevron, the same look and the same name", () => {
+    draw({ setup: TWO });
+    const chip = screen.getByRole("button", { name: "Run with OpenAI" });
+    expect(chip.textContent).toContain("model-b");
+    expect(chip.querySelectorAll("svg")).toHaveLength(2);
+    for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+  });
+
+  it("follows the pick: the mark and the label change with the selected provider", () => {
+    const p = props({ setup: TWO });
+    const { rerender } = render(<AskBarView {...p} />);
+    expect(screen.getByRole("button", { name: "Run with OpenAI" }).textContent).toContain("model-b");
+    rerender(<AskBarView {...p} setup={{ ...TWO, selected: "anthropic" }} />);
+    const chip = screen.getByRole("button", { name: "Run with Anthropic" });
+    expect(chip.textContent).toContain("model-a");
+    expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
+  });
+});

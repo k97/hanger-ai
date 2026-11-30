@@ -2829,9 +2829,12 @@ nothing. Open, the field is `ui/prompt-input.tsx`'s `PromptInput`: one bordered 
 card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, growing to
 `max-h-40`) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
 (the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
-live. The provider is text for one keyed provider and a radio menu for two or more (a quiet
-button with a chevron, disabled while live); it names the provider only, because the stored model
-can be replaced by a run. At rest the same form, group borderless and unpadded, is the pill's one
+live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
+the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
+`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. A
+run can replace a stored model that is no longer listed, so the label is the stored one, not a
+promise of what runs. For one keyed provider it is a plain `span`; for two or more it is a radio
+menu's trigger (a button named "Run with {provider}" with a chevron, disabled while live). At rest the same form, group borderless and unpadded, is the pill's one
 line: the field and `⌘J`, no toolbar. The textarea keeps one place in the tree across both, so
 focus survives opening. There is no attach button: the bar takes text only.
 
