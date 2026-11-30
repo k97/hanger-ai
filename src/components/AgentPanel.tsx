@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import EngineLabel from "./EngineLabel";
-import ListRow, { type ListRowKind } from "./ListRow";
+import { Reference, type AgentPanelHost } from "./AgentReference";
 import ProposalBand from "./ProposalBand";
 import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
 import { Conversation, ConversationContent, ConversationEmptyState } from "./ui/conversation";
@@ -9,11 +8,11 @@ import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, Pro
 import { Tool, ToolHeader } from "./ui/tool";
 import { captionClass, rowLabelClass, rowProseClass, sectionHeadClass } from "./typeRoles";
 import { useAgentRun, type RunState } from "../hooks/useAgentRun";
-import type { AgentSetup, Block, Outcome, StartErrorCode, Subject } from "../types/agent";
-import type { PendingProposals, Preview } from "../types/mcpProposals";
+import type { AgentSetup, StartErrorCode, Subject } from "../types/agent";
 import type { AiProvider } from "../utils/aiKeysClient";
 import * as copy from "../utils/agentCopy";
-import { APPROVE, DECLINE, askLine } from "../utils/proposalCopy";
+import { outcomeLine, setupState, startErrorLine } from "../utils/agentLines";
+import { APPROVE, DECLINE } from "../utils/proposalCopy";
 
 /**
  * The Agent panel (Task 14b; option C of docs/plans/2026-11-28-phaseB-surface-layout.md,
@@ -25,25 +24,6 @@ import { APPROVE, DECLINE, askLine } from "../utils/proposalCopy";
  * and never parsed. No key is typed here: with none saved the panel sends the person to
  * Settings (`onOpenSettings`).
  */
-
-export interface AssetRef {
-  name: string;
-  kind: ListRowKind;
-}
-
-export interface AgentPanelHost {
-  /** What the question is about, named by the host ("My machine", an engine, an asset). */
-  subjectName: string;
-  /** Backend names for the ids an answer carries; `null` is "not known". */
-  resolveAsset: (id: string) => AssetRef | null;
-  resolveEngine: (id: string) => { name: string } | null;
-  /** The approval surface's waiting proposals and decision (the App's own). */
-  pending: PendingProposals | null;
-  onDecide: (p: Preview, approve: boolean) => void;
-  isBusy: (id: string) => boolean;
-  /** Settings' AI keys section, for the person with no key (the host routes; the panel does not). */
-  onOpenSettings: () => void;
-}
 
 export interface AgentPanelViewProps extends AgentPanelHost {
   setup: AgentSetup | null;
@@ -70,93 +50,7 @@ export interface AgentPanelViewProps extends AgentPanelHost {
 
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
-/** The line, whether Ask may run, and whether no provider has a key, from one walk, so they cannot disagree.
- *  A provider with no model stored names itself alone: the run picks a default. */
-function setupState(s: AgentSetup): { line: string | null; ready: boolean; noKey: boolean } {
-  if (s.selected === null) return { line: copy.NO_KEY_LINE, ready: false, noKey: true };
-  if (s.busy) return { line: copy.AGENT_BUSY_LINE, ready: false, noKey: false };
-  const model = s.providers.find((p) => p.provider === s.selected)?.model ?? null;
-  return { line: copy.readyLine(model, copy.providerName(s.selected)), ready: true, noKey: false };
-}
-
-/** `null` for the two codes the setup line already says (the wired panel asks it again). */
-function startErrorLine(code: StartErrorCode, provider: AiProvider | null): string | null {
-  switch (code) {
-    case "empty_question":
-      return copy.EMPTY_QUESTION_LINE;
-    case "question_too_long":
-      return copy.QUESTION_TOO_LONG_LINE;
-    case "busy":
-      return copy.AGENT_BUSY_LINE;
-    case "not_found":
-      return copy.NOT_FOUND_LINE;
-    case "unknown_engine":
-      return copy.UNKNOWN_ENGINE_LINE;
-    case "not_scanned_yet":
-      return copy.NOT_SCANNED_LINE;
-    case "store_unreadable":
-      return copy.STORE_UNREADABLE_LINE;
-    case "not_saved":
-      return copy.NOT_SAVED_LINE;
-    case "no_executable":
-      return copy.NO_EXECUTABLE_LINE;
-    case "no_model":
-      return copy.NO_MODEL_LINE;
-    // `prepare` asked the provider for its models and was refused or could not reach it: the failed-run lines.
-    case "authentication_failed":
-    case "rate_limited":
-    case "provider_error":
-    case "unreachable":
-      return provider ? copy.failedLine(code, copy.providerName(provider)) : copy.FAILED_LINE;
-    case "no_key":
-    case "settings_unreadable":
-      return null;
-    default:
-      return copy.FAILED_LINE;
-  }
-}
-
-function outcomeLine(o: Outcome, turns: number | null, tokens: number | null, provider: AiProvider | null): string {
-  switch (o.kind) {
-    case "answered":
-      return copy.answeredLine(turns, tokens);
-    case "tokens_reached":
-      return copy.tokensReachedLine;
-    case "turns_reached":
-      return copy.turnsReachedLine;
-    case "cancelled":
-      return copy.CANCELLED_LINE;
-    case "timed_out":
-      return copy.TIMED_OUT_LINE;
-    case "failed":
-      return provider ? copy.failedLine(o.code, copy.providerName(provider)) : copy.FAILED_LINE;
-  }
-}
-
 const selectClass = "h-[26px] max-w-56 px-2 rounded-control border border-line-2 bg-page text-small text-ink-1 font-sans cursor-pointer";
-
-function Reference({ block, host }: { block: Exclude<Block, { kind: "text" }>; host: AgentPanelHost }) {
-  if (block.kind === "asset") {
-    const a = host.resolveAsset(block.asset_id);
-    return a ? (
-      <ListRow kind={a.kind} name={a.name} reach={null} testId="agent-ref-asset" />
-    ) : (
-      <span className={captionClass}>{copy.UNAVAILABLE_LINE}</span>
-    );
-  }
-  if (block.kind === "engine") {
-    const e = host.resolveEngine(block.engine_id);
-    return e ? (
-      <EngineLabel engineKey={block.engine_id} engineName={e.name} size={14} className="text-base-app text-ink-1">
-        {e.name}
-      </EngineLabel>
-    ) : (
-      <span className={captionClass}>{copy.UNAVAILABLE_LINE}</span>
-    );
-  }
-  const p = host.pending?.proposals.find((q) => q.id === block.proposal_id);
-  return <span className={p ? sectionHeadClass : captionClass}>{p ? askLine(p) : copy.UNAVAILABLE_LINE}</span>;
-}
 
 export function AgentPanelView(props: AgentPanelViewProps) {
   const { setup, setupFailed, run, asked, startError, question } = props;

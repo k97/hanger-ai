@@ -11,7 +11,8 @@ import {
 import { Inventory } from "../App";
 import AssetDetail from "./AssetDetail";
 import { annotatedKey } from "../utils/agentKeys";
-import AgentPanel, { type AgentPanelHost } from "./AgentPanel";
+import AgentPanel from "./AgentPanel";
+import type { AgentPanelHost } from "./AgentReference";
 import type { AssetAnnotationView } from "../utils/listRowCopy";
 import McpServerDetail, { type RegistrationSwitch } from "./McpServerDetail";
 import LayerSwitch from "./LayerSwitch";
