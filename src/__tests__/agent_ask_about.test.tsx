@@ -78,7 +78,7 @@ const search = async () => {
 };
 
 const agentSelected = () => screen.queryByRole("tab", { name: "Agent" })?.getAttribute("aria-selected") === "true";
-const barFocused = () => document.activeElement === screen.getByRole("textbox", { name: "Ask anything" });
+const barFocused = () => document.activeElement === screen.getByRole("textbox", { name: "Ask about your setup" });
 
 describe("⌘K Ask about", () => {
   beforeEach(() => {

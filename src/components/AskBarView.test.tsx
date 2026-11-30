@@ -82,7 +82,7 @@ const draw = (over: Partial<AskBarViewProps> = {}) => {
   render(<AskBarView {...p} />);
   return p;
 };
-const field = () => screen.getByRole("textbox", { name: "Ask anything" }) as HTMLTextAreaElement;
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
 const THREADS = [
   { threadId: "t1", title: "Which skills are broken", startedMs: new Date(2026, 10, 30, 8).getTime() },
   { threadId: "t2", title: "Servers on Codex", startedMs: new Date(2026, 10, 29, 20).getTime() },
@@ -92,7 +92,7 @@ const THREADS = [
 describe("AskBarView, at rest", () => {
   it("is the field alone: the constant placeholder, the shortcut hint, no card, chips, picker or Send", () => {
     draw({ open: false });
-    expect(field().placeholder).toBe("Ask anything");
+    expect(field().placeholder).toBe("Ask about your setup");
     expect(screen.getByText("⌘J").tagName).toBe("KBD");
     expect(screen.queryByTestId("ask-card")).toBeNull();
     expect(screen.queryByText("What's broken?")).toBeNull();
@@ -353,7 +353,7 @@ describe("AskBarView, no key and the setup", () => {
     const p = draw({ setup: NO_KEY });
     expect(field().readOnly).toBe(true);
     expect(field().getAttribute("aria-disabled")).toBe("true");
-    expect(field().placeholder).toBe("Ask anything");
+    expect(field().placeholder).toBe("Ask about your setup");
     expect(screen.getByRole("status").textContent).toBe(copy.NO_KEY_LINE);
     expect(screen.queryByRole("button", { name: "What's broken?" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
