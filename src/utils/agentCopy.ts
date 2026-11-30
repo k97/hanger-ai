@@ -1,8 +1,9 @@
 /**
  * Every string the Ask bar and the Agent's answers show. The signed copy is "0.9.2 Agent providers
  * and AI keys: strings" > "The Agent screen" (with its "Kept as signed" and
- * "Retired" lists) and "Addendum: who asks" in docs/plans/2026-11-28-naming-round.md
- * (main checkout, added 2026-11-30); the older lines are that file's "P8 (track B)"
+ * "Retired" lists); the lines of "Addendum: who asks" in docs/plans/2026-11-28-naming-round.md
+ * (main checkout, added 2026-11-30) are per its rulings A11 to A21, decided under the standing
+ * order and not yet signed; the older lines are that file's "P8 (track B)"
  * and the labels in docs/plans/2026-11-28-phaseB-surface-layout.md. Nothing here
  * is invented: a line the table lacks is a concern to report, not a string to add.
  * Names and providers are the backend's, never the model's text.

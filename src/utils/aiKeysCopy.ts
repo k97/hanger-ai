@@ -16,7 +16,7 @@ export const PROVIDER_NAMES: Record<AiProvider, string> = {
 export const AI_KEYS_LEAD =
   "The Agent uses these keys. Hanger keeps them in your Keychain, never shows one again, and sends each only to its own provider.";
 
-/** Signed: naming round, addendum A10, widened by A11 (2026-11-30). The second sentence of the lead. "Recent" is
+/** Per A10 (signed), widened by A11 (decided under the standing order, not yet signed), naming round, 2026-11-30. The second sentence of the lead. "Recent" is
  *  the cap on what a chat replays: its last six turns, 12,000 characters (agent/thread.rs REPLAY_TURNS, REPLAY_CHARS). */
 export const AI_KEYS_SENDS =
   "The Agent sends your question, what it reads from Hanger to answer it, and the chat's recent earlier questions and answers to the provider you pick.";
