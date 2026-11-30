@@ -4,7 +4,7 @@
 //!
 //!   GEMINI_KEY=... cargo test --test agent_live_gemini -- --ignored --nocapture
 //!
-//! Optional: GEMINI_MODEL=<listed id> picks the model; GEMINI_TAP=1 relays the run through
+//! Optional: GEMINI_LIST=1 prints the listed model ids and stops before the run; GEMINI_MODEL=<listed id> picks the model; GEMINI_TAP=1 relays the run through
 //! loopback to the same endpoint and prints each exchange's HTTP status and error text.
 //!
 //! The key goes into a `MemoryStore` and from there into one request header. The
@@ -50,6 +50,10 @@ async fn gemini_answers_one_question_through_the_runner() {
     let listed = list_models(Provider::Gemini, base, &key).await.unwrap_or_else(|code| panic!("model list failed: {code}"));
     let default = default_model(Provider::Gemini, &listed).expect("a default model");
     println!("LIVE models: {} chat models listed; default = {default}", listed.len());
+    if std::env::var("GEMINI_LIST").is_ok() {
+        println!("LIVE listed ids: {}", listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(" "));
+        return;
+    }
     // GEMINI_MODEL runs a listed model other than the default, e.g. a stable one when the newest hangs.
     let model = std::env::var("GEMINI_MODEL").ok().filter(|m| listed.iter().any(|l| &l.id == m)).unwrap_or(default);
     println!("LIVE run: model = {model}");
@@ -82,8 +86,8 @@ async fn gemini_answers_one_question_through_the_runner() {
     println!("LIVE run: submit_answer called = {}", result.answer_raw.is_some());
     // The runner keeps a failure as a fixed code, not the status: 401/403/400-invalid-key is
     // authentication_failed, 429 rate_limited, any other non-2xx or a reply that was cut short provider_error.
-    if let Outcome::Failed { code } = &result.outcome {
-        println!("LIVE run: provider/runner error code = {code}");
+    if let Outcome::Failed { code, detail } = &result.outcome {
+        println!("LIVE run: provider/runner error code = {code}; detail = {detail:?}");
     }
 
     match &result.outcome {

@@ -1543,27 +1543,33 @@ followed.
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
-**Gemini, first live attempt, 2026-11-30 (`src-tauri/tests/agent_live_gemini.rs`,
+**Gemini, live attempts, 2026-11-30 (`src-tauri/tests/agent_live_gemini.rs`,
 `#[ignore]`, key from `GEMINI_KEY`, throwaway HOME, in-memory key store, real
-`generativelanguage.googleapis.com`).** Three runs, no success; nothing fixed in
-the adapter, because no run showed a rejection to reproduce.
+`generativelanguage.googleapis.com`).** Five runs, none read a model reply, and
+no run showed an adapter rejection, so the adapter is unchanged.
 - Confirmed against the real API: the key header is accepted and the model list
-  parses (`list_models` returned 38 chat models; `default_model` picked
-  `gemini-3.8-flash`, the newest "flash" by name). The MCP child starts and its
-  tool list becomes 13 Gemini declarations plus `submit_answer` (7.9 kB request
-  body); the request is well formed enough to be sent.
-- Not confirmed: any `generateContent` reply was read. Runs 1 and 2 ended
-  `failed: provider_error` on turn 1 about 8 s after the request, with no tool
-  call and no token figure. Run 2's hand-sent copy of the same request, and run
-  3's through a loopback relay, got no reply in 120 s and 180 s. The runner
-  keeps only a code, so the HTTP status behind the two quick failures was not
-  recorded; run 3's relay never saw one. Whether this is an adapter fault (a
-  rejected tool declaration) or a slow or overloaded newest model is unknown.
-- Still owed: one run with `GEMINI_TAP=1` and `GEMINI_MODEL=<a stable listed
-  model>` to read the status and the provider's error text, then a red-first fix
-  against the mock if it is a rejection. Anthropic and OpenAI have had no live
-  run at all. Open question for the default picker: it takes the newest flash
-  by version in the name with no check that the model answers.
+  parses (38 listed; `default_model` picks `gemini-3.8-flash`). The MCP child
+  starts and its tools become 13 Gemini declarations plus `submit_answer` (a
+  7.9 kB body). Whether Google validates that body is still unknown: a 404 or
+  503 can come before any schema check.
+- Runs 1 and 2 (`gemini-3.8-flash`): `failed: provider_error` on turn 1 after
+  about 8 s; the runner then kept no status. Run 3 (relay) and run 2's resend got
+  no reply in 180 s and 120 s.
+- Run 4 (`GEMINI_MODEL=gemini-2.5-flash`, relay): 404 `NOT_FOUND`, "This model
+  models/gemini-2.5-flash is no longer available to new users", and it names
+  `gemini-3.8-flash` as the replacement. A model can be listed and not callable.
+- Run 5 (default model, relay): 503 `UNAVAILABLE`, "This model is currently
+  experiencing high demand", after 16 s. Transient and Google's, not the adapter's.
+- The picker is not changed: the stable-name rule the default would need is not
+  borne out (the only stable-looking older model is refused, and the newest is
+  the one Google recommends). Open: a transient 503/429 ends the run at turn 1
+  with no retry; one retry with a short wait would have a person see an answer.
+- Since run 4 a failed reply's status and the provider's own error text reach the
+  `failed` outcome as `detail` (`docs/ipc.md`, AgentEvent), so the Agent bar can
+  say "503 UNAVAILABLE: high demand" instead of "provider_error".
+- Still owed: one successful Gemini run (a validated answer, tool calls named),
+  which also confirms replayed turns and thought signatures; nothing past turn 1
+  has run live. Anthropic and OpenAI have had no live run at all.
 
 ## T50 — "Not measured" on Codex's Skills, Rules and Subagents reads like a missing figure
 
