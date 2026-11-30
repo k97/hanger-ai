@@ -13,6 +13,27 @@ internal-refactor commits are omitted.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-11-30
+
+- **The Agent runs on Anthropic, OpenAI or Gemini keys** ([f1e87428](https://github.com/k97/hanger-ai/commit/f1e87428), [dfe752f4](https://github.com/k97/hanger-ai/commit/dfe752f4)).
+  Keys are entered in Settings and held in the macOS Keychain; Hanger calls the
+  providers directly and no longer runs `claude` for the Agent. Checked live on
+  Gemini only.
+- **The Agent is a floating Ask bar on every screen** ([a61f4044](https://github.com/k97/hanger-ai/commit/a61f4044)),
+  with threads, suggested questions, Stop and Try again. The Agent screen, the
+  rail's Search button and the sidebar's Search row are gone; ⌘K stays.
+- **Expand opens a full-screen chat** ([1cac7e2e](https://github.com/k97/hanger-ai/commit/1cac7e2e)),
+  with recent chats in the sidebar ([e9eb2ea1](https://github.com/k97/hanger-ai/commit/e9eb2ea1)).
+- **The Ask bar is glass** ([6c14a61d](https://github.com/k97/hanger-ai/commit/6c14a61d), [3589ca0b](https://github.com/k97/hanger-ai/commit/3589ca0b)).
+- **Real switches, with the meter's gel when on** ([e1a66aba](https://github.com/k97/hanger-ai/commit/e1a66aba), [58db9c7d](https://github.com/k97/hanger-ai/commit/58db9c7d)).
+  Privacy is a group in General.
+- **A floating sheet** ([0ea84480](https://github.com/k97/hanger-ai/commit/0ea84480), [1ec45a0e](https://github.com/k97/hanger-ai/commit/1ec45a0e)):
+  rounded corners all round, an 8px gutter, and the inspector on the sidebar's ground.
+- **Hover-grow ticks beside the lists** ([7a333802](https://github.com/k97/hanger-ai/commit/7a333802)).
+- **First-run screens on the shell ground, with the app mark on Welcome** ([e06ba660](https://github.com/k97/hanger-ai/commit/e06ba660), [56eb43ab](https://github.com/k97/hanger-ai/commit/56eb43ab)).
+- **PostHog events for the Ask bar and AI keys** ([6f3ef0b3](https://github.com/k97/hanger-ai/commit/6f3ef0b3)),
+  fixed values only, behind usage consent.
+
 ## [0.9.1] - 2026-11-29
 
 - **A home icon for My machine** ([88213f8](https://github.com/k97/hanger-ai/commit/88213f8)). The
