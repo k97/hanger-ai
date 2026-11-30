@@ -129,6 +129,34 @@ describe("AskBarView, the composer's two rows", () => {
   });
 });
 
+// D8: the layout effect writes the field's height from its scrollHeight; a flex item with a 0% basis in the open card's
+// auto-height column ignores that height, so the field stayed one line tall and clipped. happy-dom lays nothing out:
+// this pins the class contract only (the open field sizes from its own height and caps at six lines, the pill's field
+// still takes the row). That the box really grows is for a screenshot of the real app.
+describe("AskBarView, the field's growth", () => {
+  const classes = () => field().className.split(" ");
+
+  it("sizes the open field from its own height, not a flex basis, and caps it at six lines", () => {
+    draw();
+    expect(classes()).toContain("flex-none");
+    expect(classes()).not.toContain("flex-1");
+    // 12px padding either side and 20px leading: six lines is 144px.
+    expect(classes()).toContain("max-h-36");
+  });
+
+  it("sizes the full-screen field the same way", () => {
+    draw({ turns: [answered], expanded: true });
+    expect(classes()).toContain("flex-none");
+    expect(classes()).not.toContain("flex-1");
+  });
+
+  it("keeps the pill's field filling its row", () => {
+    draw({ open: false });
+    expect(classes()).toContain("flex-1");
+    expect(classes()).not.toContain("flex-none");
+  });
+});
+
 describe("AskBarView, the bar's lift", () => {
   it("sits 40px up, clear of the pane's 30px foot line, and no longer at 16px", () => {
     draw();

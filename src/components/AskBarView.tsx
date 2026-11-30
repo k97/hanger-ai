@@ -454,7 +454,9 @@ export function AskBarView(props: AskBarViewProps) {
               aria-label={copy.ASK_PLACEHOLDER}
               aria-keyshortcuts="Meta+J"
               rows={1}
-              className={cn("min-w-0 max-h-40 flex-1 bg-transparent leading-body aria-disabled:cursor-default", open ? "p-3" : "px-0 py-1.5")}
+              // Open, the group is an auto-height column, where a flex basis of 0 ignores the height the layout effect sets: the field
+              // sizes from that height (`flex-none`) and scrolls past six lines. The pill is a row and fills it.
+              className={cn("min-w-0 max-h-36 bg-transparent leading-body aria-disabled:cursor-default", open ? "flex-none p-3" : "flex-1 px-0 py-1.5")}
               placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
               value={question}
               // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.

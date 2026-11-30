@@ -2821,13 +2821,13 @@ in order: the no-key line, the length warning, the setup lines (pending, failed,
 unreadable), a refused pick or chat, a refused start, "Working", the outcome line and the
 provider's own words (untrusted, a clamped text node with the whole of it in the title). **Open
 Settings**, **Check again** and **Try again** are `miniBtnClass` buttons after that region, drawn
-only while the card is open. The field is a `textarea` that grows to `max-h-40`: Enter sends,
+only while the card is open. The field is a `textarea` that grows to `max-h-36` (six lines at the 20px leading, then it scrolls): Enter sends,
 Shift+Enter is a newline, and an IME's confirming Enter sends nothing. With no key it is `readOnly`
 and `aria-disabled`, not `disabled`, because WKWebView sends no click to a disabled field and the
 person could never open the card; the click and the Enter that follow open the card and send
 nothing. Open, the field is `ui/prompt-input.tsx`'s `PromptInput`: one bordered group inset in the
-card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, growing to
-`max-h-40`) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
+card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, `flex-none` so it sizes from the height the layout effect writes,
+growing to `max-h-36`; the pill's field is `flex-1` in its row) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
 (the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
 live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
 the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
