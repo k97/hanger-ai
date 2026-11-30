@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA};
-use tauri_app_lib::agent::event::{AgentEvent, Outcome};
+use tauri_app_lib::agent::event::{AgentEvent, Outcome, ProviderDetail};
 use tauri_app_lib::agent::key::KeySource;
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider};
 use tauri_app_lib::agent::run::{prepare, scope_for, Providers, RunConfig, RunRecord, Runs, Subject};
@@ -296,7 +296,7 @@ fn read(path: impl AsRef<Path>) -> String {
 }
 
 fn failed(code: &str) -> Outcome {
-    Outcome::Failed { code: code.into() }
+    Outcome::Failed { code: code.into(), detail: None }
 }
 
 #[tokio::test]
@@ -572,7 +572,9 @@ async fn a_failed_run_keeps_its_record_and_drops_the_scope() {
     let b = bench(Opts { script: vec![Step::Json(429, json!({"error": "leaky-body-text"}))], ..Opts::default() }).await;
     let (id, record, _) = go(&b, &Runs::default(), "q").await.unwrap();
     let dir = run_dir(&b, &id);
-    assert_eq!(record.outcome, Some(failed("rate_limited")));
+    // The provider's cleaned words are part of the outcome, so they are in the kept record too.
+    let detail = ProviderDetail { http_status: 429, status: None, message: Some("leaky-body-text".into()) };
+    assert_eq!(record.outcome, Some(Outcome::Failed { code: "rate_limited".into(), detail: Some(detail) }));
     let kept: RunRecord = serde_json::from_str(&read(dir.join("record.json"))).unwrap();
     assert_eq!(kept.outcome, record.outcome);
     assert!(tidy(&dir));

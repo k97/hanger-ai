@@ -107,18 +107,38 @@ fn openai_defaults_to_the_newest_gpt_mini_that_is_a_chat_model() {
     assert_eq!(default_model(Provider::OpenAi, &undated).as_deref(), Some("gpt-5.1-mini"));
 }
 
+fn gemini_list(ids: &[&str]) -> Vec<ModelInfo> {
+    ids.iter().map(|id| ModelInfo { id: (*id).into(), created: None, methods: vec!["generateContent".into()] }).collect()
+}
+
+/// The names a real key's list held on 2026-11-30 (the chat models among them). `gemini-3.8-flash`
+/// timed out or answered 503, `gemini-2.5-flash` and `-lite` answered 404 "no longer available to
+/// new users", and `gemini-flash-lite-latest` answered in 1.5 s: a model's name does not say which works.
+const REAL_GEMINI: [&str; 22] = [
+    "gemini-2.5-flash", "gemini-2.5-pro", "gemma-4-26b-a4b-it", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest",
+    "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite",
+    "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-omni-flash-preview", "gemini-omni-1.1-flash", "gemini-3.6-flash", "gemini-3.7-flash",
+    "gemini-3.8-flash", "gemini-4-argon", "gemini-2.5-computer-use-preview-10-2025", "antigravity-preview-05-2026", "gemini-robotics-er-2-preview",
+];
+
 #[test]
-fn gemini_defaults_to_the_newest_flash_that_is_not_lite_image_tts_or_live() {
-    let flash = |id: &str| ModelInfo { id: id.into(), created: None, methods: vec!["generateContent".into()] };
-    let list = [
-        flash("gemini-2.5-pro"),
-        flash("gemini-2.5-flash"),
-        flash("gemini-3-flash"),
-        flash("gemini-3.5-flash-lite"),
-        flash("gemini-3.5-flash-image"),
-        flash("gemini-3.5-flash-live"),
-        flash("gemini-3.5-flash-tts"),
-    ];
+fn gemini_prefers_a_stable_flash_lite_then_a_stable_flash() {
+    // The real list: the lite alias, which follows retirements, wins.
+    assert_eq!(default_model(Provider::Gemini, &gemini_list(&REAL_GEMINI)).as_deref(), Some("gemini-flash-lite-latest"));
+    // Without the alias, the newest lite that is not a preview.
+    let no_alias: Vec<&str> = REAL_GEMINI.into_iter().filter(|id| *id != "gemini-flash-lite-latest").collect();
+    assert_eq!(default_model(Provider::Gemini, &gemini_list(&no_alias)).as_deref(), Some("gemini-3.5-flash-lite"));
+    // No lite at all: the newest plain flash that is not a preview.
+    let no_lite: Vec<&str> = no_alias.into_iter().filter(|id| !id.contains("lite")).collect();
+    assert_eq!(default_model(Provider::Gemini, &gemini_list(&no_lite)).as_deref(), Some("gemini-3.8-flash"));
+    // A preview or experimental flash is chosen only when nothing else is.
+    let only_unstable = gemini_list(&["gemini-3-flash-preview", "gemini-3.1-flash-lite-preview", "gemini-2-flash-exp", "gemini-3.5-pro"]);
+    assert_eq!(default_model(Provider::Gemini, &only_unstable).as_deref(), Some("gemini-3.1-flash-lite-preview"));
+}
+
+#[test]
+fn gemini_never_defaults_to_image_tts_or_live_flash() {
+    let list = gemini_list(&["gemini-2.5-pro", "gemini-3.5-flash-lite-image", "gemini-3.5-flash-live", "gemini-3.5-flash-tts", "gemini-3-flash"]);
     assert_eq!(default_model(Provider::Gemini, &list).as_deref(), Some("gemini-3-flash"));
 }
 

@@ -716,7 +716,7 @@ async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
 
     let call = calls(p, &[("call_list", "list_engines", json!({}))]);
     let answer = calls(p, &[("call_submit", "submit_answer", json!({"blocks": [{"kind": "text", "text": "Codex is set up on this Mac."}]}))]);
-    let refused = || Step::Json(401, json!({"error": {"message": "leaky-body-text"}}));
+    let refused = || Step::Json(401, json!({"error": {"message": format!("leaky-body-text: the key {sentinel} is wrong")}}));
     let (list, script) = match scenario {
         Scenario::Answered => (Step::Json(200, listing(p)), vec![call, answer]),
         Scenario::KeyRefusedInTheRun => (Step::Json(200, listing(p)), vec![refused()]),
@@ -757,7 +757,7 @@ async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
     for e in events.lock().unwrap().iter() {
         texts.push(("event (json)".into(), serde_json::to_string(e).unwrap()));
         texts.push(("event (debug)".into(), format!("{e:?}")));
-        if let AgentEvent::Finished { outcome: Outcome::Failed { code }, .. } = e {
+        if let AgentEvent::Finished { outcome: Outcome::Failed { code, .. }, .. } = e {
             texts.push(("error code".into(), code.clone()));
         }
     }
@@ -805,7 +805,7 @@ async fn a_sentinel_key_in_a_whole_run_is_in_the_auth_header_and_nowhere_else() 
             match scenario {
                 Scenario::Answered => assert_eq!(ev.outcome, Some(Outcome::Answered), "{label}"),
                 Scenario::KeyRefusedInTheRun => {
-                    assert_eq!(ev.outcome, Some(Outcome::Failed { code: "authentication_failed".into() }), "{label}")
+                    assert!(matches!(&ev.outcome, Some(Outcome::Failed { code, .. }) if code == "authentication_failed"), "{label}")
                 }
                 Scenario::KeyRefusedWhenListing => assert_eq!(ev.start_error.as_deref(), Some("authentication_failed"), "{label}"),
                 Scenario::Cancelled => assert_eq!(ev.outcome, Some(Outcome::Cancelled), "{label}"),
