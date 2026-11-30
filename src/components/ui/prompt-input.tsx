@@ -19,6 +19,8 @@
  *   (src/lib/utils).
  * - PromptInput hands the form event straight to `onSubmit` (upstream
  *   collects form data and attachments first), and keeps no input of its own.
+ *   `groupClassName` styles the group inside the form (the Ask bar drops its
+ *   border and padding at rest, when the group is the pill's one line).
  * - InputGroup, InputGroupAddon and InputGroupTextarea come from the shadcn
  *   registry upstream; their one-line roles are inlined here as the
  *   container, the footer and the field, in Hanger's tokens (the container
@@ -36,9 +38,10 @@ import { cn } from "../../lib/utils";
 
 export type PromptInputProps = Omit<HTMLAttributes<HTMLFormElement>, "onSubmit"> & {
   onSubmit: NonNullable<HTMLAttributes<HTMLFormElement>["onSubmit"]>;
+  groupClassName?: string;
 };
 
-export const PromptInput = ({ className, onSubmit, children, ...props }: PromptInputProps) => (
+export const PromptInput = ({ className, groupClassName, onSubmit, children, ...props }: PromptInputProps) => (
   <form
     className={cn("w-full", className)}
     onSubmit={(event) => {
@@ -50,7 +53,7 @@ export const PromptInput = ({ className, onSubmit, children, ...props }: PromptI
     <div
       role="group"
       data-slot="input-group"
-      className="flex w-full min-w-0 flex-col rounded-control border border-line-2 bg-page p-1"
+      className={cn("flex w-full min-w-0 flex-col rounded-control border border-line-2 bg-page p-1", groupClassName)}
     >
       {children}
     </div>

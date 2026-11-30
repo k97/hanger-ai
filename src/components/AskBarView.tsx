@@ -7,6 +7,7 @@ import { miniBtnClass } from "./miniButton";
 import { Conversation, ConversationContent } from "./ui/conversation";
 import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "./ui/dropdown-menu";
 import { Message, MessageContent } from "./ui/message";
+import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
 import { Tool, ToolHeader } from "./ui/tool";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { captionClass, quietLineClass } from "./typeRoles";
@@ -26,13 +27,15 @@ import { APPROVE, DECLINE } from "../utils/proposalCopy";
  * elevated surface: at rest a pill holding the field alone; open, a card
  * with the field as its foot. The card shows suggested questions before a
  * thread exists and the conversation after. A model's text is drawn as text
- * and never parsed. No key is typed here: with none saved the card sends
+ * and never parsed. Expanded, the bar is the full-screen chat of the content column (the same thread and field).
+ * No key is typed here: with none saved the card sends
  * the person to Settings.
  */
 
-/** Height of the list inside the open card; the taller one is the Expand toggle's. */
+/** Height of the list inside the floating card; full screen lets it fill the column instead. */
 const LIST_CLASS = "h-80";
-const LIST_TALL_CLASS = "h-[calc(100vh-14rem)] max-h-[44rem]";
+/** Full screen's reading column and its composer: one cap, centred. At 1024px the column is the width minus its gutters. */
+const COLUMN_CLASS = "mx-auto w-full max-w-[44rem]";
 
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 const iconBtnClass =
@@ -43,7 +46,7 @@ const chipClass =
 export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending" | "onDecide" | "isBusy" | "onOpenSettings"> {
   /** The card is showing: the field is focused, or a thread is open. Closed is the pill alone. */
   open: boolean;
-  /** The taller card (the Expand toggle). */
+  /** Full screen (the Expand toggle): with `open`, the bar fills the content column instead of floating. */
   expanded: boolean;
   /** What a question is about, named by the host; the header says "About {name}". */
   subjectName: string;
@@ -81,13 +84,19 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
 }
 
 /** An icon-only button with its tooltip; the label is also its accessible name. */
-function IconButton({ label, hint, children, className, ...rest }: { label: string; hint?: string; children: ReactNode; className?: string } & Omit<ComponentProps<"button">, "aria-label" | "children" | "className">) {
+function IconButton({ label, hint, children, className, submit, ...rest }: { label: string; hint?: string; children: ReactNode; className?: string; submit?: boolean } & Omit<ComponentProps<"button">, "aria-label" | "children" | "className">) {
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
-        <button type="button" aria-label={label} className={className ?? iconBtnClass} {...rest}>
-          {children}
-        </button>
+        {submit ? (
+          <PromptInputSubmit aria-label={label} className={className ?? iconBtnClass} {...rest}>
+            {children}
+          </PromptInputSubmit>
+        ) : (
+          <button type="button" aria-label={label} className={className ?? iconBtnClass} {...rest}>
+            {children}
+          </button>
+        )}
       </TooltipTrigger>
       <TooltipContent side="top">{hint ? `${label} ${hint}` : label}</TooltipContent>
     </Tooltip>
@@ -150,6 +159,7 @@ function AnswerBlocks({ answer, host }: { answer: Answer; host: Pick<AskHost, "r
 export function AskBarView(props: AskBarViewProps) {
   const { open, expanded, setup, setupFailed, turns, startError, question, fieldRef } = props;
   const [scrolled, setScrolled] = useState(false);
+  const full = open && expanded;
   const now = props.now ?? Date.now();
 
   const last = turns.length > 0 ? turns[turns.length - 1] : null;
@@ -171,7 +181,7 @@ export function AskBarView(props: AskBarViewProps) {
     if (!el) return;
     el.style.height = "auto";
     if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
-  }, [fieldRef, question, open]);
+  }, [fieldRef, question, open, full]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // An IME's Enter confirms a composition; it is not a send.
@@ -230,7 +240,7 @@ export function AskBarView(props: AskBarViewProps) {
       label={copy.ASK_SEND_LABEL}
       className="size-8 shrink-0 inline-flex items-center justify-center rounded-pill bg-fill text-on-fill cursor-pointer transition-colors duration-hover disabled:cursor-default disabled:opacity-50"
       disabled={!canSend}
-      onClick={send}
+      submit
     >
       <ArrowUpIcon size={16} aria-hidden="true" />
     </IconButton>
@@ -238,13 +248,13 @@ export function AskBarView(props: AskBarViewProps) {
 
   const picker =
     keyed.length === 0 ? null : keyed.length === 1 ? (
-      <span data-testid="ask-provider" className={`${captionClass} shrink-0 px-1`}>
+      <span data-testid="ask-provider" className={`${captionClass} inline-flex h-8 shrink-0 items-center px-1.5`}>
         {copy.providerName(keyed[0].provider)}
       </span>
     ) : (
       <OverflowMenu
         ariaLabel={copy.AGENT_PICKER_LABEL}
-        align="right"
+        align="left"
         className="min-w-40 p-1"
         trigger={(p) => (
           <button
@@ -252,7 +262,7 @@ export function AskBarView(props: AskBarViewProps) {
             {...p}
             aria-label={`${copy.AGENT_PICKER_LABEL} ${setup?.selected ? copy.providerName(setup.selected) : ""}`.trim()}
             disabled={live}
-            className="h-7 shrink-0 inline-flex items-center gap-1 rounded-control px-2 font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50"
+            className="h-8 shrink-0 inline-flex items-center gap-1 rounded-control px-1.5 font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50"
           >
             {setup?.selected ? copy.providerName(setup.selected) : ""}
             <ChevronDownIcon size={12} aria-hidden="true" />
@@ -304,14 +314,14 @@ export function AskBarView(props: AskBarViewProps) {
   );
 
   const card = open && (
-    <div data-testid="ask-card" className="flex flex-col animate-rise">
-      {empty ? (
+    <div data-testid="ask-card" className={cn("flex flex-col", full ? "min-h-0 flex-1" : "animate-rise")}>
+      {empty && !full ? (
         !noKey && chipsRow
       ) : (
         <>
           <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", scrolled ? "border-line" : "border-transparent")}>
             <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />
-            <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>
+            {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
             <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>
               <PencilSquareIcon size={14} aria-hidden="true" />
             </IconButton>
@@ -324,10 +334,10 @@ export function AskBarView(props: AskBarViewProps) {
             scrollButton={!live}
             anchorKey={last?.key}
             aria-label={copy.AGENT_LABEL}
-            className={cn("flex-none", expanded ? LIST_TALL_CLASS : LIST_CLASS)}
+            className={full ? "min-h-0 flex-1" : cn("flex-none", LIST_CLASS)}
             onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
           >
-            <ConversationContent className="gap-3 px-4 pb-2 pt-3">
+            <ConversationContent className={cn("gap-3 px-4 pb-2 pt-3", full && COLUMN_CLASS)}>
               {turns.map((t, i) => {
                 const calls = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolCalls : [];
                 const answer = t.run.phase === "running" || t.run.phase === "finished" ? t.run.answer : null;
@@ -359,14 +369,14 @@ export function AskBarView(props: AskBarViewProps) {
         </>
       )}
       {waiting.length > 0 && (
-        <div className="px-3 pb-2">
+        <div className={cn("px-3 pb-2", full && COLUMN_CLASS)}>
           <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
         </div>
       )}
     </div>
   );
   const actions = open && (noKey || setupFailed || retry) && (
-    <div className="flex gap-1.5 px-4 pb-1.5">
+    <div className={cn("flex gap-1.5 px-4 pb-1.5", full && COLUMN_CLASS)}>
       {noKey && (
         <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
           {copy.OPEN_SETTINGS_LABEL}
@@ -388,48 +398,63 @@ export function AskBarView(props: AskBarViewProps) {
   const shown = open ? statusLines : null;
 
   return (
-    <div data-testid="ask-bar" className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+    <div
+      data-testid="ask-bar"
+      className={full ? "pointer-events-auto absolute inset-x-0 bottom-0 top-9 z-20 flex" : "pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center"}
+    >
       <div
         ref={props.surfaceRef}
         data-testid="ask-surface"
         className={cn(
-          "pointer-events-auto flex w-[min(100%-1rem,43rem)] flex-col border border-line bg-page font-sans shadow-overlay transition-colors duration-hover focus-within:border-ink-3",
-          open ? "rounded-plane" : "rounded-pill",
+          "flex flex-col font-sans",
+          // Full screen paints nothing: the shell's sheet is the ground, corners included, under the 36px cap.
+          full
+            ? "h-full w-full"
+            : cn(
+                "pointer-events-auto w-[min(100%-1rem,43rem)] border border-line bg-page shadow-overlay transition-colors duration-hover focus-within:border-ink-3",
+                open ? "rounded-plane" : "rounded-pill",
+              ),
         )}
         onClick={() => !open && props.onOpen()}
       >
         {card}
-        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && "px-4 pb-1 pt-2")}>
+        <div role="status" aria-live="polite" className={cn("flex flex-col gap-0.5", open && statusLines.length > 0 && "px-4 pb-1 pt-2", full && COLUMN_CLASS)}>
           {shown}
         </div>
         {actions}
-        <div className={cn("flex items-end gap-2", open ? "px-3 pb-2 pt-1" : "min-h-11 items-center px-4 py-1.5", open && !empty && "border-t border-line pt-2")}>
-          <textarea
-            ref={fieldRef}
-            data-ask-field
-            data-testid="ask-field"
-            aria-label={copy.ASK_PLACEHOLDER}
-            aria-keyshortcuts="Meta+J"
-            rows={1}
-            className="min-w-0 max-h-40 flex-1 resize-none border-0 bg-page py-1.5 font-sans text-base-app leading-body text-ink-1 placeholder:text-ink-3 aria-disabled:cursor-default"
-            placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
-            value={question}
-            // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
-            readOnly={noKey}
-            aria-disabled={noKey || undefined}
-            onFocus={props.onOpen}
-            onChange={(e) => props.onQuestion(e.target.value)}
-            onKeyDown={onKeyDown}
-          />
+        <PromptInput
+          onSubmit={send}
+          className={open ? cn("px-3 pb-3 pt-1.5", full && cn(COLUMN_CLASS, "pb-4")) : "flex min-h-11 items-center px-4 py-1.5"}
+          groupClassName={open ? "p-0" : "flex-row items-center gap-2 border-0 bg-transparent p-0"}
+        >
+          <PromptInputBody>
+            <PromptInputTextarea
+              ref={fieldRef}
+              data-ask-field
+              data-testid="ask-field"
+              aria-label={copy.ASK_PLACEHOLDER}
+              aria-keyshortcuts="Meta+J"
+              rows={1}
+              className={cn("min-w-0 max-h-40 flex-1 bg-page leading-body aria-disabled:cursor-default", open ? "p-3" : "px-0 py-1.5")}
+              placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
+              value={question}
+              // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.
+              readOnly={noKey}
+              aria-disabled={noKey || undefined}
+              onFocus={props.onOpen}
+              onChange={(e) => props.onQuestion(e.target.value)}
+              onKeyDown={onKeyDown}
+            />
+          </PromptInputBody>
           {open ? (
-            <>
+            <PromptInputFooter>
               {picker}
-              {live ? stopButton : sendButton}
-            </>
+              <span className="ml-auto inline-flex">{live ? stopButton : sendButton}</span>
+            </PromptInputFooter>
           ) : (
             <kbd className="inline-flex h-5 shrink-0 items-center rounded-control border border-line px-1.5 font-sans text-micro text-ink-3">{copy.ASK_OPEN_KEY}</kbd>
           )}
-        </div>
+        </PromptInput>
       </div>
     </div>
   );

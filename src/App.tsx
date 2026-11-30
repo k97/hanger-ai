@@ -390,6 +390,9 @@ export default function App() {
   // The screens the inspector column has a subject on. Named because it is
   // read twice: the <aside> renders behind it, and expanded state is released
   // when it goes false — the column owns the only Collapse control there is.
+  // The Ask bar at full screen (Expand) fills the content column and takes the inspector's too. The column is
+  // hidden, not unmounted, so the selection and the inspector's own state are as they were when the bar steps back.
+  const [askFull, setAskFull] = useState(false);
   const inspectorRenders =
     inspectorOpen &&
     !SHEET_SCREENS.has(selectedSidebarItem) &&
@@ -2238,7 +2241,7 @@ export default function App() {
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
      <main>. Never the source list; a content column always follows it. */
-  const mainTrails = !inspectorRenders;
+  const mainTrails = !inspectorRenders || askFull;
   /* The sheet: a column's --page ground, starting under the 36px cap (every
      cap's h-9) rather than behind it, with the --line border along its top.
      The column itself paints --sidebar, once; the sheet sits above that
@@ -2549,7 +2552,7 @@ export default function App() {
               column carries the floor as an inline width so the constant in
               inspectorLayout.ts stays the only copy of it. */}
           <div ref={mainScrollRef} className="flex-1 min-h-0 overflow-x-auto">
-            <div className="h-full flex flex-col min-h-0" style={{ minWidth: MAIN_MIN_WIDTH }}>
+            <div className={`h-full flex flex-col min-h-0 ${askFull ? "invisible" : ""}`} style={{ minWidth: MAIN_MIN_WIDTH }}>
           {/* Render Active Main Pane */}
           {(selectedSidebarItem === "profile" || selectedSidebarItem.startsWith("global")) && (
             <ProfilePane
@@ -2843,6 +2846,7 @@ export default function App() {
             context={ask.context}
             subject={ask.subject}
             subjectName={ask.subjectName}
+            onFullChange={setAskFull}
           />
         </main>
 
@@ -2858,7 +2862,7 @@ export default function App() {
           /* No border of its own: the divider beside <main> is the sheet's
              seam (`sheetClass`), and expanded the column's left edge is the
              source list's or the rail's, where nothing divides. */
-          className={`shrink-0 h-full min-h-0 bg-sidebar isolate flex flex-col relative ${inspectorExpanded ? "flex-1" : ""}`}
+          className={`shrink-0 h-full min-h-0 bg-sidebar isolate relative ${askFull ? "hidden" : "flex flex-col"} ${inspectorExpanded ? "flex-1" : ""}`}
         >
           <div
             data-testid="inspector-sheet"
