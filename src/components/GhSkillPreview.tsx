@@ -77,7 +77,7 @@ export default function GhSkillPreview({
       {answer && "text" in answer && (
         <pre
           data-testid="gh-preview-text"
-          className={`${rowMonoClass} whitespace-pre-wrap break-words rounded-inner border border-line bg-plane p-3`}
+          className={`${rowMonoClass} whitespace-pre-wrap break-words rounded-inner border border-line bg-card p-3`}
         >
           {answer.text}
         </pre>

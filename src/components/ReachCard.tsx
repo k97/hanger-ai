@@ -176,7 +176,7 @@ export default function ReachCard({ reach }: { reach: EngineReachInfo[] }) {
       ))}
       <div
         data-testid="reach-answer"
-        className="flex items-center gap-2.5 px-3 py-2 min-h-8 text-base-app bg-plane"
+        className="flex items-center gap-2.5 px-3 py-2 min-h-8 text-base-app bg-card"
       >
         <span className="w-3.5 h-3.5 shrink-0 grid place-items-center" aria-hidden="true">
           <BrandIcon engineKey={selected.engine_key} engineName={selected.engine_name} size={12} />

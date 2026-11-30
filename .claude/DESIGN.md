@@ -31,6 +31,8 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--sidebar-sel` | `#e6e6e6` | `#4a4a4a` | selection on the sidebar, neutral (`tokens.css:10`, `:186`); dark lifts +17 off the shell's rendered value |
 | `--sidebar-sel-ink` | `#1f1f1f` | `#ececec` | text on `--sidebar-sel` |
 | `--sidebar-ink` | `#3e4144` | `#cfd1d3` | sidebar rows and icons, one shade up from `--ink-2` |
+| `--card` | `var(--page)` | `var(--page)` | a card's fill (`bg-card`, shadcn's own name): the page everywhere, and `--card-shell` inside `.inspector-on-shell` |
+| `--card-shell` | `rgba(255,255,255,.7)` | `rgba(20,20,20,.6)` | a card's fill where the ground is the shell: `--page` at partial alpha, so the shell shows through. The alphas are the lowest that hold 4.5:1 for `--ink-3` over any backdrop (`inspector_card_fill.test.tsx`) |
 | `--plane` | `#f7f7f7` | `#1c1c1c` | list and card surface |
 | `--plane-2` | `#efefef` | `#232323` | hover / press step |
 | `--tint` | `#e8e8e8` | `#2c2c2c` | tonal container for selection |
@@ -591,7 +593,7 @@ full strength with a `border-line-2` ring when selected so the tint reads
 through the dimming (`plateClass`, `:42-47`). Hover never borrows the selected
 colour, so pointing at a plate cannot impersonate pressing it.
 
-One footer inside the card, on `bg-plane`, answers for the selected plate
+One footer inside the card, on `bg-card`, answers for the selected plate
 (`reach-answer`, `:156-170`): the engine's own root folded to `~` by
 `abbreviateHome` (`prose.ts`), "in place" for a store engine with no link, or
 "not linked" / "cannot read this format" for a miss (`answerFor`). At rest
@@ -2433,7 +2435,8 @@ clip it (`Tooltip.tsx:30-36`).
 icon · label · right-aligned value, the divider drawn on "row after row"
 rather than under a single-row card or its own last row (`:3-12`).
 `ListCard` (props `:14-18`, component `:23-29`) is flat on the page:
-`cardClass` (`:20-21`) is a `--line` border and `rounded-inner`, no fill.
+`cardClass` is a `--line` border, `rounded-inner` and `bg-card`, which is the
+page everywhere and the translucent `--card-shell` inside the inspector.
 `ListCardRow` (props `:31-42`, `rowClass` `:44`, component `:46-67`) takes
 an optional 14px `icon`, a `label`, and either a mono `value` or a sans
 `wide` figure pushed to the right edge, plus a trailing control. First
@@ -3012,12 +3015,25 @@ and bottom-right — the way the source list's card is. The white sheet is then
 inspector too (`mainTrails`), and the gutter stays with the column that ends
 the window (`endsWindow`). The switch is `INSPECTOR_ON_SHELL` at the top of
 `App.tsx`: `false` restores the page-ground inspector and `<main>` squared at
-its right. The inspector's children were left as they are: its cards are
-`bg-plane` and keep their ink pairs (the text sits on the card, not on the
-ground); only text set directly on the ground now reads on `--sidebar`
-rather than `--page`, and hover steps (`bg-plane-2`) now step off a grey
-rather than a white ground. Those are screenshot claims, owed in light and
-dark; `sheet_corners.test.tsx` pins the tokens.
+its right. Its cards were first left as they were, and read as opaque slabs
+on the grey; the same day Karthik asked for them "slightly transparent,
+similar to the sidebar, or even more ligher". Every card now fills with
+`bg-card`, and the inspector's `<aside>` carries `inspector-on-shell`
+(`index.css`), which points `--card` at the translucent `--card-shell`
+(`tokens.css`) for its subtree only; the `ListCard`, the review issue's boxes,
+the Reach card's answer footer, the origin sub-rows, the link panel's summary
+and the scan-warnings box all take it, each with the `--line` hairline that
+now does the separating. Left opaque on purpose: the Ask bar and the overlays,
+which are not under the aside, and inside it the Reach plates (their fill is
+what tells reached from unreached), code wells, chips and controls. The switch
+is `INSPECTOR_ON_SHELL`: false drops the scope class and the cards go back to
+`--page`. Text sits on the card, so ink pairs are measured on the composite;
+`inspector_card_fill.test.tsx` holds 4.5:1 for `--ink-1`, `--ink-2` and
+`--ink-3` over backdrops from black to white. Only text set directly on the
+ground reads on `--sidebar` rather than `--page`, and hover steps
+(`bg-plane-2`) now step off a grey rather than a white ground. How a card reads
+over the shell is a screenshot claim, owed in light and dark; `sheet_corners.test.tsx`
+pins the tokens.
 
 **The toggle is instant (2026-08-29).** The rail column carried
 `transition-[width] duration-nav` and eased its collapse over 240ms; the

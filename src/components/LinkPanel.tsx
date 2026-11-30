@@ -376,7 +376,7 @@ export default function LinkPanel({
         </div>
 
         {picked.length > 0 && (
-          <div className="mx-[12px] mt-[18px] bg-plane rounded-plane pt-1 px-3.5 pb-2.5">
+          <div className="mx-[12px] mt-[18px] border border-line bg-card rounded-plane pt-1 px-3.5 pb-2.5">
             <div className="py-2.5 font-flex text-micro uppercase tracking-[.06em] text-ink-3">
               {done ? "What happened" : "What will happen"}
             </div>
