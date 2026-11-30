@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { cancelAgentRun, getAgentSetup, getAgentThread, listAgentThreads, setAgentProvider, startAgentRun } from "../utils/agentClient";
 import type { AiProvider } from "../utils/aiKeysClient";
+import { captureAsk } from "../askTelemetry";
 import { SETTINGS_UNREADABLE, THREAD_UNREADABLE, startErrorCode, type AgentEvent, type AgentSetup, type Answer, type Outcome, type StartErrorCode, type Subject, type ThreadTurn } from "../types/agent";
 
 /** One run, reduced from its events. `toolCalls` are Hanger's own tool names. */
@@ -155,7 +156,10 @@ export function useAgentRun() {
   /** Rejects with the backend's code when the pick is refused; the setup is asked again either way. */
   const pickProvider = useCallback(
     // Always a fresh ask: an answer already in flight was asked before the pick landed.
-    (provider: AiProvider) => setAgentProvider(provider).then(() => undefined).finally(() => void askFresh()),
+    (provider: AiProvider) =>
+      setAgentProvider(provider)
+        .then(() => captureAsk("ai_provider_picked", { provider }))
+        .finally(() => void askFresh()),
     [askFresh],
   );
 
@@ -171,14 +175,38 @@ export function useAgentRun() {
     }
     const key = nextKey();
     setStartError(null);
-    dispatch({ type: "ask", turn: { key, question, provider: setupRef.current?.selected ?? null, run: { phase: "starting" } } });
+    const provider = setupRef.current?.selected ?? null;
+    dispatch({ type: "ask", turn: { key, question, provider, run: { phase: "starting" } } });
+    // What the finish event reports about the run, never its text: the model is the one stored for the provider.
+    const model = setupRef.current?.providers.find((p) => p.provider === provider)?.model ?? undefined;
+    let shortened = false;
+    let finished = false;
     try {
       await startAgentRun(subject, question, threadRef.current, (event) => {
-        if (mine === liveGen.current) dispatch({ type: "event", key, action: event });
+        if (mine !== liveGen.current) return;
+        if (event.kind === "answered") shortened = event.answer.shortened;
+        if (event.kind === "finished") {
+          finished = true;
+          const o = event.outcome;
+          captureAsk("ask_finished", {
+            provider: provider ?? undefined,
+            model,
+            outcome: o.kind,
+            failure: o.kind === "failed" ? o.code : undefined,
+            http_status: o.kind === "failed" ? o.detail?.http_status : undefined,
+            turns: event.turns ?? undefined,
+            tokens: event.tokens ?? undefined,
+            shortened,
+          });
+        }
+        dispatch({ type: "event", key, action: event });
       });
     } catch (err) {
       if (mine !== liveGen.current) return;
-      setStartError(startErrorCode(err));
+      const code = startErrorCode(err);
+      // A start the backend refuses has no finish event, so the run is closed out here.
+      if (!finished) captureAsk("ask_finished", { provider: provider ?? undefined, model, outcome: "failed", failure: code });
+      setStartError(code);
       dispatch({ type: "drop", key });
     }
   }, []);
@@ -186,6 +214,7 @@ export function useAgentRun() {
   const stop = useCallback(async () => {
     const current = runRef.current;
     if (current.phase !== "running") return;
+    captureAsk("ask_stopped", {});
     // `not_running`: the run ended first, and its `finished` event says so.
     await cancelAgentRun(current.runId).catch(() => {});
   }, []);
@@ -193,6 +222,8 @@ export function useAgentRun() {
   /** A fresh thread: `false`, and nothing changes, while a run is live. */
   const newThread = useCallback(() => {
     if (isLive()) return false;
+    // Only a thread with something in it is a chat that was left.
+    if (threadRef.current !== null) captureAsk("ask_new_chat", {});
     moves.current++;
     threadRef.current = null;
     setThreadId(null);
@@ -214,6 +245,7 @@ export function useAgentRun() {
     setThreadId(id);
     setStartError(null);
     dispatch({ type: "replace", turns: loaded.map((t) => persisted(t, nextKey())) });
+    captureAsk("ask_history_opened", {});
   }, []);
 
   return { setup, setupFailed, settingsUnreadable, refreshSetup, pickProvider, turns, threadId, live, startError, ask, stop, newThread, openThread, listThreads: listAgentThreads };

@@ -172,6 +172,39 @@ replaces either is an open TODO.
   `asset_link_completed` (`asset_category`, `mechanism`,
   `all_landed`), `repositories_linked`. No path,
   asset name, server name or URL is sent.
+- **AI events:** the Ask bar, the Agent's runs and the AI keys section send eleven more,
+  all through `captureAsk` in `src/askTelemetry.ts`. The helper lists the keys each event may
+  carry and checks each value against a fixed shape, so anything else is dropped before
+  `posthog.capture` is called. `src/askTelemetry.test.ts` pins the key list per event. Each
+  event fires from one place, where the act happens, and the run's outcome is read from the
+  Agent's own finish event in `useAgentRun`, not from Rust.
+  - `ask_opened`: `surface` (`pill`, `shortcut` or `palette`) and `screen`, one of the ten
+    page_view names. Fires when the card opens, once.
+  - `ask_sent`: `provider`, `source` (`typed`, `suggestion` or `retry`), `earlier_turns` (how
+    many turns the thread already held) and `full_screen`. A typed question that matches a
+    suggestion word for word reads as `suggestion`.
+  - `ask_finished`: `provider`, `model`, `outcome` (`answered`, `tokens_reached`,
+    `turns_reached`, `cancelled`, `timed_out` or `failed`), `failure` (the backend's fixed
+    code, for a failed run), `http_status` (when the provider replied), `turns`, `tokens` and
+    `shortened`. A run the backend refuses to start has no finish event, so it is reported
+    here as `failed` with the start code (`no_key`, `busy` and the like) and no figures.
+    `model` is the one stored for the provider, which the run replaces with the default if
+    the stored one is no longer listed.
+  - `ask_stopped`, `ask_new_chat` (only when the thread held something) and
+    `ask_history_opened` (a past thread was loaded, not the menu opened): no properties.
+  - `ask_expanded`: `full_screen`, the state it moved to.
+  - `ai_key_saved`, `ai_key_removed` and `ai_provider_picked`: `provider`. `ai_model_picked`:
+    `provider` and `model`. Each fires after the backend accepts the change.
+  - Never sent: the question or its length, the answer, a tool line, a thread title or id,
+    a run id, an asset, server, engine or repository name or path, any text from the provider
+    (its error message or status string), a key, a fragment of one, its length, or where it
+    came from. `model` is the only free string besides the failure code, and it must look
+    like a public model id: a fine-tune's `ft:org:name` fails the check and is left out.
+    Every other property is a fixed word, a boolean or a whole number.
+  - Not claimed: the test uses a mocked `capture`, so it shows what Hanger hands to PostHog,
+    not what arrives, and it cannot show the consent gate working in the running app.
+  - GA4 and Sentry are untouched. None of these events goes through either, and the
+    Measurement Protocol events above stay as they were.
 - **Logs:** `hanger renderer initialized` (`onboarding_state`),
   `hanger scan completed` (no attributes), `hanger scan failed`. Written only
   with usage consent, checked in `posthogAppLogger` itself, because logs go
