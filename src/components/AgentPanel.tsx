@@ -71,12 +71,12 @@ export interface AgentPanelViewProps extends AgentPanelHost {
 const warnClass = "font-sans text-small text-state-warning leading-caption";
 
 /** The line, whether Ask may run, and whether no provider has a key, from one walk, so they cannot disagree.
- *  A provider with no model stored draws no line: the run picks a default, and the signed table has no wording for it. */
+ *  A provider with no model stored names itself alone: the run picks a default. */
 function setupState(s: AgentSetup): { line: string | null; ready: boolean; noKey: boolean } {
   if (s.selected === null) return { line: copy.NO_KEY_LINE, ready: false, noKey: true };
   if (s.busy) return { line: copy.AGENT_BUSY_LINE, ready: false, noKey: false };
   const model = s.providers.find((p) => p.provider === s.selected)?.model ?? null;
-  return { line: model === null ? null : copy.readyLine(model, copy.providerName(s.selected)), ready: true, noKey: false };
+  return { line: copy.readyLine(model, copy.providerName(s.selected)), ready: true, noKey: false };
 }
 
 /** `null` for the two codes the setup line already says (the wired panel asks it again). */

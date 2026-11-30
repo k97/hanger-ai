@@ -155,10 +155,11 @@ describe("the setup", () => {
     expect(screen.getByRole("status").textContent).toContain(copy.PICK_FAILED_LINE);
   });
 
-  it("with no model stored yet draws no ready line, and Ask is still open (the run picks a default)", async () => {
+  it("with no model stored yet says only the provider, and Ask is still open (the run picks a default)", async () => {
     backend({ ...ONE, providers: [{ ...ONE.providers[0], model: null }, NONE[1], NONE[2]] });
     await mount();
-    expect(document.body.textContent).not.toContain("Using ");
+    expect(screen.getByText("Using Anthropic.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Using \S+ from /);
     expect(screen.queryByText(copy.READINESS_PENDING_LINE)).toBeNull();
     expect(askBtn().disabled).toBe(false);
   });
@@ -525,7 +526,7 @@ describe("the specimen's states", () => {
     "No key": copy.NO_KEY_LINE,
     "Ready, one provider": "Using sample-model-a from Anthropic.",
     "Ready, two providers": "Using sample-model-b from OpenAI.",
-    "Ready, no model stored yet": copy.EMPTY_CONVERSATION_TITLE,
+    "Ready, no model stored yet": "Using Anthropic.",
     "Setting the provider failed": copy.PICK_FAILED_LINE,
     "Another run is live": copy.AGENT_BUSY_LINE,
     "Question too long": copy.QUESTION_TOO_LONG_LINE,
@@ -579,10 +580,10 @@ describe("the specimen's states", () => {
     expect(container.textContent).not.toContain(copy.tokensReachedLine);
   });
 
-  it("the no-model sample draws no ready line, and only the two-provider samples draw a picker", () => {
+  it("the no-model sample names the provider alone, and only the two-provider samples draw a picker", () => {
     for (const s of SAMPLE_AGENT_STATES) {
       const { container, unmount } = draw(s);
-      if (s.label.startsWith("Ready, ")) expect(container.textContent?.includes("Using "), s.label).toBe(s.label !== "Ready, no model stored yet");
+      if (s.label.startsWith("Ready, ")) expect(/Using \S+ from /.test(container.textContent ?? ""), s.label).toBe(s.label !== "Ready, no model stored yet");
       expect(screen.queryByRole("combobox", { name: copy.AGENT_PICKER_LABEL }) !== null, s.label).toBe(
         s.label === "Ready, two providers" || s.label === "Setting the provider failed",
       );

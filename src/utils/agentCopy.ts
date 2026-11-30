@@ -30,8 +30,9 @@ export const AGENT_QUESTION_LABEL = "Question";
 /** Signed (The Agent screen): no provider has a key. The button leads to Settings' AI keys section. */
 export const NO_KEY_LINE = "Add an AI key in Settings to use the Agent.";
 export const OPEN_SETTINGS_LABEL = "Open Settings";
-/** Signed. `model` is the stored pick; a provider with none stored draws no line (see AgentPanel). */
-export const readyLine = (model: string, provider: string) => `Using ${model} from ${provider}.`;
+/** Signed. `model` is the stored pick; with none stored the line names the provider alone (the "Using {Provider}."
+ *  line the controller added to the naming-round addendum for Task 12; the run picks a default). */
+export const readyLine = (model: string | null, provider: string) => (model === null ? `Using ${provider}.` : `Using ${model} from ${provider}.`);
 export const EMPTY_CONVERSATION_TITLE = "Ask a question";
 export const EMPTY_CONVERSATION_LINE = "The Agent answers from what Hanger has scanned on this Mac.";
 /** Signed: the labels on the two sides of the conversation are `You` and `Agent` (`AGENT_LABEL`). */
