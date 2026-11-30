@@ -144,3 +144,22 @@ export const askQAssetReadBy = (noun: "skill" | "rule" | "subagent") => `Which e
 export const askQEngineServers = (engine: string) => `Which MCP servers does ${engine} have, and are they on?`;
 export const askQEngineBroken = (engine: string) => `What's broken for ${engine}?`;
 export const askQRepoUnparsed = (repo: string) => `Which files in ${repo} couldn't Hanger parse?`;
+
+// The Ask bar (AskBarView.tsx). The placeholder is the same at rest and with a thread open.
+export const ASK_PLACEHOLDER = "Ask anything";
+/** The field while a run is live: it stays editable, and Enter and Send wait for the run to end. */
+export const ASK_LIVE_PLACEHOLDER = "Type your next question while this answers";
+export const ASK_SEND_LABEL = "Send";
+export const ASK_STOP_LABEL = "Stop";
+export const ASK_NEW_CHAT_LABEL = "New chat";
+export const ASK_EXPAND_LABEL = "Expand";
+export const ASK_COLLAPSE_LABEL = "Collapse";
+export const ASK_HISTORY_LABEL = "Chat history";
+export const ASK_ALL_SUGGESTIONS = "All suggestions";
+export const ASK_NO_CHATS_LINE = "No chats yet";
+export const ASK_TRY_AGAIN = "Try again";
+export const ASK_TODAY = "Today";
+export const ASK_YESTERDAY = "Yesterday";
+export const askSubjectLine = (name: string) => `About ${name}`;
+/** `Answer.shortened`: Hanger cut or dropped text to stay under its cap (ipc.md, AgentEvent Schema). */
+export const ASK_SHORTENED_LINE = "Part of this answer was left out because it ran too long.";

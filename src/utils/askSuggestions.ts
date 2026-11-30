@@ -83,3 +83,10 @@ function suggestionsFor({ screen, repoName, selection }: AskContext): Suggestion
 
 /** The lists are static and unique by construction; the test pins both. */
 export const askSuggestions = (ctx: AskContext): Suggestion[] => suggestionsFor(ctx).slice(0, MAX_SUGGESTIONS);
+
+/** Every question that fits the screen, for the "All suggestions" menu: the context's own, then the screen's
+ *  whole-setup questions, each once and none cut. */
+export function askAllSuggestions(ctx: AskContext): Suggestion[] {
+  const seen = new Set<string>();
+  return [...suggestionsFor(ctx), ...(ctx.screen === "review" ? NEEDS_REVIEW : WHOLE_SETUP)].filter((s) => !seen.has(s.id) && seen.add(s.id));
+}

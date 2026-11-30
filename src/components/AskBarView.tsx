@@ -1,0 +1,415 @@
+import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Reference, type AgentPanelHost } from "./AgentReference";
+import { ArrowUpIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
+import OverflowMenu from "./OverflowMenu";
+import ProposalBand from "./ProposalBand";
+import { miniBtnClass } from "./miniButton";
+import { Conversation, ConversationContent } from "./ui/conversation";
+import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "./ui/dropdown-menu";
+import { Message, MessageContent } from "./ui/message";
+import { Tool, ToolHeader } from "./ui/tool";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { captionClass } from "./typeRoles";
+import { cn } from "../lib/utils";
+import type { Turn } from "../hooks/useAgentRun";
+import type { AgentSetup, Answer, StartErrorCode, ThreadSummary } from "../types/agent";
+import type { AiProvider } from "../utils/aiKeysClient";
+import type { Suggestion } from "../utils/askSuggestions";
+import * as copy from "../utils/agentCopy";
+import { outcomeLine, setupState, startErrorLine, threadTimeLabel } from "../utils/agentLines";
+import { APPROVE, DECLINE } from "../utils/proposalCopy";
+
+/**
+ * The floating Ask bar, drawn from what it is given (plan R1 to R15 of
+ * docs/plans/2026-11-30-floating-ask-plan.md; AskBar.tsx wires it to the
+ * thread hook, and the Design system page draws every state of it). One
+ * elevated surface: at rest a pill holding the field alone; open, a card
+ * with the field as its foot. The card shows suggested questions before a
+ * thread exists and the conversation after. A model's text is drawn as text
+ * and never parsed. No key is typed here: with none saved the card sends
+ * the person to Settings.
+ */
+
+/** Height of the list inside the open card; the taller one is the Expand toggle's. */
+const LIST_CLASS = "h-80";
+const LIST_TALL_CLASS = "h-[calc(100vh-14rem)] max-h-[44rem]";
+
+const warnClass = "font-sans text-small text-state-warning leading-caption";
+const iconBtnClass =
+  "size-7 shrink-0 inline-flex items-center justify-center rounded-control text-ink-3 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-3";
+const chipClass =
+  "h-7 max-w-[22rem] px-2.5 inline-flex items-center rounded-pill border border-line font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
+
+export interface AskBarViewProps extends Pick<AgentPanelHost, "resolveAsset" | "resolveEngine" | "pending" | "onDecide" | "isBusy" | "onOpenSettings"> {
+  /** The card is showing: the field is focused, or a thread is open. Closed is the pill alone. */
+  open: boolean;
+  /** The taller card (the Expand toggle). */
+  expanded: boolean;
+  /** What a question is about, named by the host; the header says "About {name}". */
+  subjectName: string;
+  setup: AgentSetup | null;
+  setupFailed: boolean;
+  /** With `setupFailed`: the store holding the preferences would not open. */
+  settingsUnreadable?: boolean;
+  /** `set_agent_provider` refused the pick. */
+  pickFailed?: boolean;
+  turns: readonly Turn[];
+  startError: StartErrorCode | null;
+  question: string;
+  suggestions: readonly Suggestion[];
+  allSuggestions: readonly Suggestion[];
+  /** The newest threads the backend lists; the history icon shows only when there is one. */
+  threads: readonly ThreadSummary[];
+  /** For the history menu's relative times; the wired bar leaves it out. */
+  now?: number;
+  fieldRef: RefObject<HTMLTextAreaElement | null>;
+  surfaceRef?: RefObject<HTMLDivElement | null>;
+  /** The field took focus, or the surface was clicked while closed. */
+  onOpen: () => void;
+  onQuestion: (q: string) => void;
+  /** A chip, the field's Enter and Send all come here with the text to ask. */
+  onSend: (text: string) => void;
+  onStop: () => void;
+  onNewChat: () => void;
+  onToggleExpand: () => void;
+  onOpenThread: (id: string) => void;
+  onPick: (provider: AiProvider) => void;
+  onRetry: () => void;
+  onCheckAgain: () => void;
+}
+
+/** An icon-only button with its tooltip; the label is also its accessible name. */
+function IconButton({ label, hint, children, className, ...rest }: { label: string; hint?: string; children: ReactNode; className?: string } & Omit<ComponentProps<"button">, "aria-label" | "children" | "className">) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
+        <button type="button" aria-label={label} className={className ?? iconBtnClass} {...rest}>
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{hint ? `${label} ${hint}` : label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function HistoryMenu({ threads, now, disabled, onOpenThread, iconOnly }: { threads: readonly ThreadSummary[]; now: number; disabled: boolean; onOpenThread: (id: string) => void; iconOnly?: boolean }) {
+  return (
+    <OverflowMenu
+      ariaLabel={copy.ASK_HISTORY_LABEL}
+      align="left"
+      className="w-72 p-1"
+      trigger={(p) => (
+        <button
+          type="button"
+          {...p}
+          aria-label={copy.ASK_HISTORY_LABEL}
+          disabled={disabled}
+          className={cn(iconBtnClass, !iconOnly && "w-auto gap-0.5 px-1.5")}
+        >
+          <ClockIcon size={14} aria-hidden="true" />
+          {!iconOnly && <ChevronDownIcon size={12} aria-hidden="true" />}
+        </button>
+      )}
+    >
+      {() =>
+        threads.length === 0 ? (
+          <DropdownMenuItem disabled>{copy.ASK_NO_CHATS_LINE}</DropdownMenuItem>
+        ) : (
+          threads.slice(0, 30).map((t) => (
+            <DropdownMenuItem key={t.threadId} onClick={() => onOpenThread(t.threadId)}>
+              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+              <span className={`${captionClass} shrink-0`}>{threadTimeLabel(t.startedMs, now)}</span>
+            </DropdownMenuItem>
+          ))
+        )
+      }
+    </OverflowMenu>
+  );
+}
+
+function AnswerBlocks({ answer, host }: { answer: Answer; host: Pick<AgentPanelHost, "resolveAsset" | "resolveEngine" | "pending"> }) {
+  return (
+    <Message from="assistant">
+      <MessageContent data-testid="ask-answer">
+        {answer.blocks.map((b, i) =>
+          b.kind === "text" ? (
+            <p key={i} className="whitespace-pre-wrap break-words">
+              {b.text}
+            </p>
+          ) : (
+            <Reference key={i} block={b} host={host} />
+          ),
+        )}
+      </MessageContent>
+    </Message>
+  );
+}
+
+export function AskBarView(props: AskBarViewProps) {
+  const { open, expanded, setup, setupFailed, turns, startError, question, fieldRef } = props;
+  const [scrolled, setScrolled] = useState(false);
+  const now = props.now ?? Date.now();
+
+  const last = turns.length > 0 ? turns[turns.length - 1] : null;
+  const run = last?.run ?? null;
+  const live = run !== null && (run.phase === "starting" || run.phase === "running");
+  const noKey = !setupFailed && setup !== null && setupState(setup).noKey;
+  const ready = !setupFailed && setup !== null && !noKey;
+  const keyed = setup?.providers.filter((p) => p.state !== "none") ?? [];
+  const tooLong = [...question].length > copy.QUESTION_CAP;
+  const text = question.trim();
+  const canSend = ready && !live && text !== "" && !tooLong;
+  const send = () => {
+    if (canSend) props.onSend(text);
+  };
+
+  // The field grows with its text up to a few lines. happy-dom has no layout, so this reads 0 there and stays out of the way.
+  useLayoutEffect(() => {
+    const el = fieldRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+  }, [fieldRef, question, open]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // An IME's Enter confirms a composition; it is not a send.
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    send();
+  };
+
+  const filed = turns.flatMap((t) => (t.run.phase === "running" || t.run.phase === "finished" ? t.run.filedProposalIds : []));
+  const waiting = props.pending?.proposals.filter((p) => filed.includes(p.id)) ?? [];
+  const errLine = startError ? startErrorLine(startError, setup?.selected ?? null) : null;
+  const lastProvider = last?.provider ?? setup?.selected ?? null;
+  const retry = run?.phase === "finished" && (run.outcome.kind === "failed" || run.outcome.kind === "cancelled");
+
+  const statusLines: ReactNode[] = [];
+  if (noKey) statusLines.push(<p key="nokey" className={captionClass}>{copy.NO_KEY_LINE}</p>);
+  if (tooLong) statusLines.push(<p key="long" className={warnClass}>{copy.QUESTION_TOO_LONG_LINE}</p>);
+  if (setupFailed) statusLines.push(<p key="setup" className={captionClass}>{props.settingsUnreadable ? copy.SETTINGS_UNREADABLE_LINE : copy.READINESS_FAILED_LINE}</p>);
+  else if (setup === null) statusLines.push(<p key="setup" className={captionClass}>{copy.READINESS_PENDING_LINE}</p>);
+  if (props.pickFailed) statusLines.push(<p key="pick" className={warnClass}>{copy.PICK_FAILED_LINE}</p>);
+  if (errLine) statusLines.push(<p key="err" className={warnClass}>{errLine}</p>);
+  if (live) statusLines.push(<p key="live" className={captionClass}>{copy.AGENT_RUNNING}</p>);
+  if (run?.phase === "finished") {
+    statusLines.push(
+      <p key="outcome" className={run.outcome.kind === "failed" ? warnClass : captionClass}>
+        {outcomeLine(run.outcome, run.turns, run.tokens, lastProvider)}
+      </p>,
+    );
+  }
+
+  const stopButton = (
+    <IconButton
+      label={copy.ASK_STOP_LABEL}
+      className="size-8 shrink-0 inline-flex items-center justify-center rounded-pill bg-fill text-on-fill cursor-pointer transition-colors duration-hover aria-disabled:cursor-default aria-disabled:opacity-50"
+      aria-disabled={run?.phase !== "running" ? true : undefined}
+      onClick={() => run?.phase === "running" && props.onStop()}
+    >
+      <StopIcon size={14} aria-hidden="true" />
+    </IconButton>
+  );
+  const sendButton = (
+    <IconButton
+      label={copy.ASK_SEND_LABEL}
+      className="size-8 shrink-0 inline-flex items-center justify-center rounded-pill bg-fill text-on-fill cursor-pointer transition-colors duration-hover disabled:cursor-default disabled:opacity-50"
+      disabled={!canSend}
+      onClick={send}
+    >
+      <ArrowUpIcon size={16} aria-hidden="true" />
+    </IconButton>
+  );
+
+  const picker =
+    keyed.length === 0 ? null : keyed.length === 1 ? (
+      <span data-testid="ask-provider" className={`${captionClass} shrink-0 px-1`}>
+        {copy.providerName(keyed[0].provider)}
+      </span>
+    ) : (
+      <OverflowMenu
+        ariaLabel={copy.AGENT_PICKER_LABEL}
+        align="right"
+        className="min-w-40 p-1"
+        trigger={(p) => (
+          <button
+            type="button"
+            {...p}
+            aria-label={`${copy.AGENT_PICKER_LABEL} ${setup?.selected ? copy.providerName(setup.selected) : ""}`.trim()}
+            disabled={live}
+            className="h-7 shrink-0 inline-flex items-center gap-1 rounded-control px-2 font-sans text-small text-ink-2 cursor-pointer transition-colors duration-hover hover:bg-plane-2 hover:text-ink-1 disabled:cursor-default disabled:opacity-50"
+          >
+            {setup?.selected ? copy.providerName(setup.selected) : ""}
+            <ChevronDownIcon size={12} aria-hidden="true" />
+          </button>
+        )}
+      >
+        {() => (
+          <DropdownMenuRadioGroup value={setup?.selected ?? ""} onValueChange={(v) => props.onPick(v as AiProvider)}>
+            {keyed.map((p) => (
+              <DropdownMenuRadioItem key={p.provider} value={p.provider}>
+                {copy.providerName(p.provider)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        )}
+      </OverflowMenu>
+    );
+
+  const empty = turns.length === 0;
+  const chipsRow = (
+    <div data-testid="ask-chips" className="flex items-start gap-1.5 px-3 pb-1 pt-3">
+      {props.threads.length > 0 && <HistoryMenu threads={props.threads} now={now} disabled={false} onOpenThread={props.onOpenThread} iconOnly />}
+      {/* Two rows at most and no measuring: what does not fit is clipped, and "All suggestions" lists every question. */}
+      <div className="flex max-h-[62px] min-w-0 flex-1 flex-wrap gap-1.5 overflow-hidden">
+        {props.suggestions.map((s) => (
+          <button key={s.id} type="button" className={chipClass} disabled={!ready} onClick={() => props.onSend(s.text)}>
+            <span className="truncate">{s.text}</span>
+          </button>
+        ))}
+      </div>
+      <OverflowMenu
+        ariaLabel={copy.ASK_ALL_SUGGESTIONS}
+        align="right"
+        className="w-[24rem] p-1"
+        trigger={(p) => (
+          <button type="button" {...p} className={cn(chipClass, "shrink-0 gap-1")} disabled={!ready}>
+            {copy.ASK_ALL_SUGGESTIONS}
+            <ChevronDownIcon size={12} aria-hidden="true" />
+          </button>
+        )}
+      >
+        {() => props.allSuggestions.map((s) => (
+          <DropdownMenuItem key={s.id} onClick={() => props.onSend(s.text)}>
+            <span className="truncate">{s.text}</span>
+          </DropdownMenuItem>
+        ))}
+      </OverflowMenu>
+    </div>
+  );
+
+  const card = open && (
+    <div data-testid="ask-card" className="flex flex-col animate-rise">
+      {empty ? (
+        !noKey && chipsRow
+      ) : (
+        <>
+          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", scrolled ? "border-line" : "border-transparent")}>
+            <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />
+            <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>
+            <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint="⌘N" disabled={live} onClick={props.onNewChat}>
+              <PencilSquareIcon size={14} aria-hidden="true" />
+            </IconButton>
+            <IconButton label={expanded ? copy.ASK_COLLAPSE_LABEL : copy.ASK_EXPAND_LABEL} onClick={props.onToggleExpand}>
+              {expanded ? <CollapseIcon size={14} aria-hidden="true" /> : <ExpandIcon size={14} aria-hidden="true" />}
+            </IconButton>
+          </div>
+          <Conversation
+            follow={false}
+            anchorKey={last?.key}
+            aria-label={copy.AGENT_LABEL}
+            className={cn("flex-none", expanded ? LIST_TALL_CLASS : LIST_CLASS)}
+            onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+          >
+            <ConversationContent className="gap-3 px-4 pb-2 pt-3">
+              {turns.map((t, i) => {
+                const calls = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolCalls : [];
+                const answer = t.run.phase === "running" || t.run.phase === "finished" ? t.run.answer : null;
+                const earlier = t.run.phase === "finished" && i < turns.length - 1 && t.run.outcome.kind !== "answered";
+                return (
+                  <Fragment key={t.key}>
+                    <Message from="user" data-anchor-key={t.key}>
+                      <MessageContent>
+                        <p className="whitespace-pre-wrap break-words">{t.question}</p>
+                      </MessageContent>
+                    </Message>
+                    {calls.map((tool, j) => (
+                      <Tool key={j} className="border-0">
+                        <ToolHeader className="px-0 py-0.5" title={copy.toolTitle(tool)} />
+                      </Tool>
+                    ))}
+                    {answer && <AnswerBlocks answer={answer} host={props} />}
+                    {answer?.shortened && <p className={captionClass}>{copy.ASK_SHORTENED_LINE}</p>}
+                    {earlier && t.run.phase === "finished" && (
+                      <p className={t.run.outcome.kind === "failed" ? warnClass : captionClass}>
+                        {outcomeLine(t.run.outcome, t.run.turns, t.run.tokens, t.provider ?? setup?.selected ?? null)}
+                      </p>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </ConversationContent>
+          </Conversation>
+        </>
+      )}
+      {waiting.length > 0 && (
+        <div className="px-3 pb-2">
+          <ProposalBand proposals={waiting} onDecide={props.onDecide} isBusy={props.isBusy} approveLabel={APPROVE} declineLabel={DECLINE} />
+        </div>
+      )}
+      <div role="status" aria-live="polite" className="flex flex-col gap-0.5 px-4 pb-1 pt-2 empty:hidden">
+        {statusLines}
+      </div>
+      {(noKey || setupFailed || retry) && (
+        <div className="flex gap-1.5 px-4 pb-1.5">
+          {noKey && (
+            <button type="button" className={miniBtnClass} onClick={props.onOpenSettings}>
+              {copy.OPEN_SETTINGS_LABEL}
+            </button>
+          )}
+          {setupFailed && (
+            <button type="button" className={miniBtnClass} onClick={props.onCheckAgain}>
+              {copy.CHECK_AGAIN}
+            </button>
+          )}
+          {retry && (
+            <button type="button" className={miniBtnClass} onClick={props.onRetry}>
+              {copy.ASK_TRY_AGAIN}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div data-testid="ask-bar" className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+      <div
+        ref={props.surfaceRef}
+        data-testid="ask-surface"
+        className={cn(
+          "pointer-events-auto flex w-[min(100%-1rem,43rem)] flex-col border border-line bg-page font-sans shadow-overlay transition-colors duration-hover focus-within:border-ink-3",
+          open ? "rounded-plane" : "rounded-pill",
+        )}
+        onClick={() => !open && props.onOpen()}
+      >
+        {card}
+        <div className={cn("flex items-end gap-2", open ? "px-3 pb-2 pt-1" : "min-h-11 items-center px-4 py-1.5", open && !empty && "border-t border-line pt-2")}>
+          <textarea
+            ref={fieldRef}
+            data-ask-field
+            data-testid="ask-field"
+            aria-label={copy.ASK_PLACEHOLDER}
+            aria-keyshortcuts="Meta+J"
+            rows={1}
+            className="min-w-0 max-h-40 flex-1 resize-none border-0 bg-page py-1.5 font-sans text-base-app leading-body text-ink-1 placeholder:text-ink-3 disabled:cursor-default"
+            placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
+            value={question}
+            disabled={noKey}
+            onFocus={props.onOpen}
+            onChange={(e) => props.onQuestion(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          {open ? (
+            <>
+              {picker}
+              {live ? stopButton : sendButton}
+            </>
+          ) : (
+            <kbd className="inline-flex h-5 shrink-0 items-center rounded-control border border-line px-1.5 font-sans text-micro text-ink-3">⌘J</kbd>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -69,3 +69,13 @@ export function outcomeLine(o: Outcome, turns: number | null, tokens: number | n
       return provider ? copy.failedLine(o.code, copy.providerName(provider)) : copy.FAILED_LINE;
   }
 }
+
+/** When a thread began, for the history menu: "Today", "Yesterday", else the date (the year only when it is not this one). */
+export function threadTimeLabel(startedMs: number, now: number): string {
+  const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  const apart = Math.round((day(now) - day(startedMs)) / 86_400_000);
+  if (apart === 0) return copy.ASK_TODAY;
+  if (apart === 1) return copy.ASK_YESTERDAY;
+  const sameYear = new Date(startedMs).getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat("en", sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" }).format(startedMs);
+}

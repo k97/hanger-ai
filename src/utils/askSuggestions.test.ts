@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askSuggestions, type AskContext } from "./askSuggestions";
+import { askAllSuggestions, askSuggestions, type AskContext } from "./askSuggestions";
 
 const asset = (kind: "skill" | "rule" | "subagent" | "server", annotated = true, name = "x"): AskContext => ({
   screen: "global",
@@ -96,5 +96,37 @@ describe("askSuggestions", () => {
       expect(new Set(out.map((s) => s.id)).size).toBe(out.length);
       expect(new Set(out.map((s) => s.text)).size).toBe(out.length);
     }
+  });
+});
+
+describe("askAllSuggestions", () => {
+  const ids = (ctx: AskContext) => askAllSuggestions(ctx).map((s) => s.id);
+
+  it("is the context's questions first, then the rest of the screen's whole-setup questions", () => {
+    expect(ids(asset("skill"))).toEqual([
+      "asset-read-by",
+      "asset-intact",
+      "asset-remove",
+      "broken",
+      "costliest-servers",
+      "servers-off",
+      "servers-shared",
+    ]);
+    expect(ids({ screen: "review", selection: { kind: "none" } })).toEqual(["broken", "fix-first", "unparsed"]);
+  });
+
+  it("repeats no question, and is not cut to the chips' five", () => {
+    for (const ctx of [asset("server"), asset("rule"), { screen: "repo", repoName: "r", selection: { kind: "none" } } satisfies AskContext]) {
+      const all = ids(ctx);
+      expect(new Set(all).size).toBe(all.length);
+      expect(all.slice(0, askSuggestions(ctx).length)).toEqual(askSuggestions(ctx).map((s) => s.id));
+    }
+    expect(askAllSuggestions(asset("skill")).length).toBeGreaterThan(askSuggestions(asset("skill")).length);
+  });
+
+  it("names the engine in the text it sends", () => {
+    const texts = askAllSuggestions({ screen: "global", selection: { kind: "engine", name: "Codex" } }).map((s) => s.text);
+    expect(texts).toContain("What's broken for Codex?");
+    expect(texts).toContain("Which MCP servers cost the most tokens?");
   });
 });

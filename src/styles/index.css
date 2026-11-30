@@ -532,6 +532,14 @@ body,
   outline: none;
 }
 
+/* The Ask bar's field opts out of the ring above the way the palette's does,
+   and for the same reason: it is the one control inside a surface that
+   already frames it, and the surface shows the focus (its border darkens on
+   focus-within). Unlayered, so a utility cannot undo it. */
+[data-ask-field]:focus-visible {
+  outline: none;
+}
+
 /* Removes the ~300ms double-tap-zoom wait on touch input without disabling
    pinch zoom anywhere else. */
 button,
