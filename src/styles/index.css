@@ -231,6 +231,15 @@ mark { background: transparent; }
 @utility duration-press {
   transition-duration: var(--dur-press);
 }
+/* The meter's gel, once: the glass over the aqua, and the recessed track under
+   it. GelMeter and the on/off Switch both draw through these two, so they
+   cannot drift. Background layers only: the guard forbids shadow utilities. */
+@utility gel-fill {
+  background-image: var(--gel-gloss), var(--gel-aqua);
+}
+@utility gel-track {
+  background: var(--bar-track);
+}
 @utility tabular {
   font-variant-numeric: tabular-nums;
 }

@@ -91,13 +91,15 @@ surface it sits on (`tokens.css:15-16`).
 
 ### Saturated colour appears in exactly three places
 
-System state, the brand mark, and the meter's aqua gel. `--brand` —
+System state, the brand mark, and the aqua gel (the meter's linked share, and an on switch). `--brand` —
 `#009a97` light, `#2fd8d4` dark (`tokens.css:25`, dark block) — paints the
 hanger mark in the rail and nothing else; the token's own comment forbids it
 as a UI state. `--gel-aqua` (`tokens.css:38`, `:179`) is a brand-family
-gradient painted by `GelMeter` and by the legend dots beside it that mirror
-its segments, and marks only a share that is actually true: the linked
-share in the link-state meter, and nothing else — `SummaryStrip.tsx` →
+gradient painted by `GelMeter`, by the legend dots beside it that mirror
+its segments, and by every on `Switch` (Karthik, 2026-11-30: the Settings
+switches "gel-like when selected", like the progress bar). In the meter it
+marks only a share that is actually true: the linked
+share in the link-state meter — `SummaryStrip.tsx` →
 `SEGMENTS` has the one segment carrying `aqua`, and the legend dot that mirrors it —
 never an all-quiet or empty state (Karthik's ruling, 2026-08-15).
 
@@ -1262,8 +1264,9 @@ of pressed-state buttons or a checkbox (Karthik, 2026-11-30: the On and Off pill
 toggle" without being one). Base UI owns the behaviour: a focusable root with `role="switch"`
 and `aria-checked`, Space toggles, and a hidden checkbox takes the `id`, so a `<label htmlFor>`
 names it and a click on the label toggles it. The state is position and tint, never words: a
-36 by 20 pill track with a 1px edge, off `bg-plane-2` with `border-line-2` and an `ink-3` thumb
-at the left, on `bg-fill` with an `on-fill` thumb moved 16px right (`data-checked:translate-x-4`),
+36 by 20 pill track with a 1px edge, off GelMeter's recessed track (`gel-track`, `--bar-track`) with `border-line-2` and an `ink-3` thumb
+at the left, on the aqua gel under its gloss (`gel-fill`, `--gel-gloss` over `--gel-aqua`, the one
+utility GelMeter's linked share also uses) with an `on-fill` thumb (dark in dark mode) moved 16px right (`data-checked:translate-x-4`),
 on the hover beat. No focus-ring utility: the one global ring shows on keyboard focus. Base UI
 calls `onCheckedChange(checked, details)`; a caller passes `(on) => handler(on)` when its handler
 takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract half pins class strings
@@ -1946,7 +1949,8 @@ pinned by `summary_strip.test.tsx`.
 
 **`GelMeter`** (`GelMeter.tsx`) — the design system's one meter: a glassy
 retro-Aqua gel on a recessed track (`--gel-gloss`, `--gel-aqua`,
-`--bar-track`, `tokens.css:37-39`, `:178-180`). Segments are
+`--bar-track`, `tokens.css:37-39`, `:178-180`), painted through the `gel-fill` and `gel-track`
+utilities in `index.css`, which the on `Switch` draws through too. Segments are
 `{key, value, barClass?, aqua?}` — `value` is a backend-owned count that
 sets the segment's flex share, zero-count segments are omitted, and `aqua`
 may mark only a share that is actually true — the linked share, and nothing
