@@ -116,6 +116,37 @@ Nothing else is evidence.
   writes `last_scan_completed_ms` has finished one scan; the first Gate G2
   run on 2026-11-27 was spent on that refusal. Before a live proof, run the
   branch's dev app through one scan and read the key from the store.
+- **A mock that passes says nothing about the provider.** The provider mocks
+  speak the wire as the author remembered it. Seven keyed Gemini runs found
+  what they could not: a listed model that answers 404, the newest model
+  answering 503 or not at all, and a failure that reached the person as a bare
+  `provider_error` (`1922afc8`, `743c27af`, `6bf8f2c1`; `docs/TODO.md` T49).
+  A model pick, timeout or retry is unproven until one keyed run per
+  provider; name the providers with none. T49 still lists Anthropic and
+  OpenAI, and a fixture of a provider's reply is a recording of the real one,
+  not a type's idea of it.
+- **A keyed run takes the key from the environment of that one command, and
+  the key's file is not read by the session.** The live check
+  (`agent_live_gemini.rs` → `gemini_answers_one_question_through_the_runner`)
+  reads `GEMINI_KEY`, holds it in a `MemoryStore`, uses a throwaway HOME and
+  prints counts and codes only; nothing else may carry the key (argv, a log,
+  a report, a commit body). The gitignored root `.env.local` is visible only
+  to the `--no-git` gitleaks walk, so `6265ac69` allowlisted it anchored to
+  that one path: the cost is that a secret force-added there would pass both
+  gates, so never widen it to `.env*` and never add a second key file beside
+  it.
+- **A gate that goes red only under load is a finding, not a pass.** Rerun the
+  file alone, then the gate on a settled tree, and report both runs with the
+  load. The cure is to move the allowance, never the assertion: `6d06c84f`
+  (300 ms to 3 s), `7c4e9dd4` (copy the binary the OS policy daemon kills).
+  A load-dependent fix cannot be red first; its evidence is the failure
+  rate before and an unbroken run after (`7c4e9dd4`: 14 in a row).
+- **A deleted test is a guard that may outlive its screen.** Deleting the
+  Agent screen deleted the test that pinned "no setup login shell at launch",
+  and the bar then asked at every launch; the `--dev` review found it
+  (`61e1066e` fixed it). The markup-sink guard AgentPanel's tests held had to
+  be rebuilt (`98c6583a`). Before deleting a screen's tests, read each
+  assertion for a rule that is not about that screen, and carry it over.
 - **A process started inside a Claude Code session poisons the `claude` it
   spawns.** It inherits `CLAUDE_CODE_CHILD_SESSION`, and `claude mcp
   add-json <name> -` then refuses stdin and writes nothing; `CLAUDECODE` was

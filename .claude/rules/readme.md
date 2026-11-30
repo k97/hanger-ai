@@ -28,6 +28,11 @@ what `docs/` already says. Established 2026-08-30; design in
   three engines by hand and went stale the moment `AGENT_CONFIGS` grew past
   them".
 
+- **A commit that adds a test file regenerates the `tests` region in that
+  commit.** `readme-sync.test.ts` fails otherwise. The 0.9.2 cycle carried
+  eleven `docs(readme)` commits (`git log v0.9.1..main`), three of them
+  test-file counts (`99d49a24`, `91e33aff`, `5b62e0ac`), and one `--dev` blocker (`docs/reviews/2026-11-30-dev-feat-open-items.md`,
+  finding 1). Run `readmeCounts.ts` before the gate, not after it goes red.
 - **Entries are counted between an array literal's bounds**, so a token that
   also appears in a struct definition or an `impl` cannot inflate the number:
   `AgentConfig {` matches 12 times in an 11-entry table, `McpHost {` 18 times

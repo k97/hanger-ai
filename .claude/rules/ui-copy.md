@@ -14,6 +14,17 @@
   not read") goes false when a sibling branch adds X, so at each merge grep
   the merged tree's strings, model-facing ones included, for claims the
   other branch falsifies (the Antigravity sentence, round 39, 2026-11-27).
+- **Claims about what a file holds, what a ruling is, or what a retry does
+  are the ones that went false.** Each was caught by a review, not a test:
+  ipc.md said two files held no provider text, and one held a failed run's
+  detail and the other the question's first 60 characters (`10fa0b24`); a
+  comment called rulings "signed" that were decided under the standing order
+  (`d1c85a69`; "signed" is only what Karthik signed and is committed); a 429
+  line promised that trying again may work, and a 429 can be a daily quota
+  (`38e96982`); a tooltip generated for every engine and kind pair claimed a
+  count for pairs Hanger has no directory for (`cfe78194`). Before writing
+  one, grep the field, the ruling's commit, the status or the table the
+  sentence ranges over.
 - **Empty is a finding; pending is not.** No pane asserts an absence before
   `scannedAt` is set. `.claude/DESIGN.md` → Panes has the states and the
   final strings.

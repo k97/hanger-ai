@@ -190,6 +190,11 @@ time, and they commit to the same branch. `ListAgents` shows the others.
   sweep them (unlike `git commit -- <path>`), so the only move is to wait
   for the holder, never to stash their work.
 
+- **`cargo test` compiles `#[ignore]` tests, so a merge from `main` can break
+  one nobody runs.** `agent_live_gemini.rs` arrived written against the old
+  `drive` signature and the branch's `drive` took the thread's earlier turns
+  (`fa1d5ae6`, fixed in `9fc38600`). After any merge, a compile of the whole
+  test tree is the first gate, before a count.
 - **A branch that predates other merges merges `main` in its own worktree
   first.** Resolve the conflicts there and rerun the gates on that tree,
   never in the main checkout (`3f724c32` before `147d26e4`, 2026-11-28).
