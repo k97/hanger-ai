@@ -24,6 +24,7 @@ const TWO: AgentSetup = {
   selected: "openai",
   busy: false,
 };
+const NONE_SETUP: AgentSetup = { providers: [NONE[0], NONE[1], NONE[2]], selected: null, busy: false };
 const answered: Turn = {
   key: "turn-1",
   question: "q",
@@ -194,5 +195,54 @@ describe("AskBarView, full screen", () => {
     cleanup();
     draw({ open: false, expanded: true, turns: [answered] });
     expect(screen.getByTestId("ask-bar").className).toContain("bottom-10");
+  });
+});
+
+// Hairlines and one surface step. happy-dom paints nothing, so this pins the class contract; that the borders read as
+// 1px and the greys match in both themes needs a screenshot of the real app.
+describe("AskBarView, borders and surfaces", () => {
+  const THICK = /(^|:)(border-[2-9]|border-[xytblr]-[2-9]|ring|ring-[\w[\]./-]+|outline-[2-9])$/;
+  const tokens = (el: Element) => el.className.toString().split(/\s+/).filter(Boolean);
+  const states: [string, Partial<AskBarViewProps>][] = [
+    ["idle pill", { open: false }],
+    ["focused with chips", { suggestions: [{ id: "a", text: "What's broken?" }] }],
+    ["open card", { turns: [answered] }],
+    ["full screen", { turns: [answered], expanded: true }],
+    ["no key", { setup: NONE_SETUP }],
+    ["start error", { startError: "unreachable" }],
+  ];
+
+  it.each(states)("draws no border, ring or outline thicker than 1px anywhere in the %s", (_n, over) => {
+    draw(over);
+    for (const el of Array.from(screen.getByTestId("ask-bar").querySelectorAll("*"))) {
+      expect(tokens(el).filter((c) => THICK.test(c)), el.outerHTML.slice(0, 80)).toEqual([]);
+    }
+  });
+
+  it("gives the outer surface and the inner group the same resting border token, and no mismatched line-2", () => {
+    draw();
+    const surface = tokens(screen.getByTestId("ask-surface"));
+    const group = tokens(field().closest('[role="group"]') as HTMLElement);
+    expect(surface).toContain("border-line");
+    expect(group).toContain("border-line");
+    expect(group).not.toContain("border-line-2");
+    expect(surface).not.toContain("focus-within:border-ink-3");
+  });
+
+  it("steps the focused field's border by one token on the inner group when open, and on the pill when closed", () => {
+    draw();
+    expect(tokens(field().closest('[role="group"]') as HTMLElement)).toContain("focus-within:border-line-2");
+    expect(tokens(screen.getByTestId("ask-surface"))).not.toContain("focus-within:border-line-2");
+    cleanup();
+    draw({ open: false });
+    expect(tokens(screen.getByTestId("ask-surface"))).toContain("focus-within:border-line-2");
+  });
+
+  it("sets the field one surface step off the card: the group is plane, the page is the card, the field paints nothing", () => {
+    draw();
+    expect(tokens(screen.getByTestId("ask-surface"))).toContain("bg-page");
+    expect(tokens(field().closest('[role="group"]') as HTMLElement)).toContain("bg-plane");
+    expect(tokens(field())).toContain("bg-transparent");
+    expect(tokens(field())).not.toContain("bg-page");
   });
 });

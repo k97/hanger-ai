@@ -412,8 +412,9 @@ export function AskBarView(props: AskBarViewProps) {
           full
             ? "h-full w-full"
             : cn(
-                "pointer-events-auto w-[min(100%-1rem,43rem)] border border-line bg-page shadow-overlay transition-colors duration-hover focus-within:border-ink-3",
-                open ? "rounded-plane" : "rounded-pill",
+                "pointer-events-auto w-[min(100%-1rem,43rem)] border border-line bg-page shadow-overlay transition-colors duration-hover",
+                // Open, the field's own group shows focus; the pill has no group, so it steps its own border.
+                open ? "rounded-plane" : "rounded-pill focus-within:border-line-2",
               ),
         )}
         onClick={() => !open && props.onOpen()}
@@ -426,7 +427,7 @@ export function AskBarView(props: AskBarViewProps) {
         <PromptInput
           onSubmit={send}
           className={open ? cn("px-3 pb-3 pt-1.5", full && cn(COLUMN_CLASS, "pb-4")) : "flex min-h-11 items-center px-4 py-1.5"}
-          groupClassName={open ? "p-0" : "flex-row items-center gap-2 border-0 bg-transparent p-0"}
+          groupClassName={open ? "border-line bg-plane p-0 transition-colors duration-hover focus-within:border-line-2" : "flex-row items-center gap-2 border-0 bg-transparent p-0"}
         >
           <PromptInputBody>
             <PromptInputTextarea
@@ -436,7 +437,7 @@ export function AskBarView(props: AskBarViewProps) {
               aria-label={copy.ASK_PLACEHOLDER}
               aria-keyshortcuts="Meta+J"
               rows={1}
-              className={cn("min-w-0 max-h-40 flex-1 bg-page leading-body aria-disabled:cursor-default", open ? "p-3" : "px-0 py-1.5")}
+              className={cn("min-w-0 max-h-40 flex-1 bg-transparent leading-body aria-disabled:cursor-default", open ? "p-3" : "px-0 py-1.5")}
               placeholder={live ? copy.ASK_LIVE_PLACEHOLDER : copy.ASK_PLACEHOLDER}
               value={question}
               // Not `disabled`: WKWebView sends no click to a disabled field, so a person with no key could never open the card.

@@ -2881,8 +2881,11 @@ flight predates it.
 
 *Focus and motion.* The field opts out of the global focus ring by one unlayered rule,
 `[data-ask-field]:focus-visible { outline: none; }` in `index.css`, beside the palette's
-`[cmdk-input]` one and for the same reason (§3 "Focus"); the surface shows focus instead, its
-border darkening to `--ink-3` on `focus-within`. Motion is two beats and nothing else: the card
+`[cmdk-input]` one and for the same reason (§3 "Focus"); the surface shows focus instead. Every border
+on the bar is 1px `--line`: the surface, the composer group and the menus. Focus is one step to
+`--line-2` on `focus-within`, on the composer group when the card is open and on the pill when it
+is not, never `--ink-3` and never a ring. The card is `--page` and the composer group sits one
+step off it on `--plane`, with the field itself transparent. Motion is two beats and nothing else: the card
 and the scroll pill enter with `animate-rise` (the press beat on the shared spring), and
 the surface, header border and buttons ease their colour on `duration-hover`. The list jumps
 rather than scrolling smoothly. Both are removed under `prefers-reduced-motion`. Its strings are
