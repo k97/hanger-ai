@@ -393,6 +393,11 @@ describe("AskBarView, errors and outcomes", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("says when a chat from the history would not open", () => {
+    draw({ threadFailed: true });
+    expect(screen.getByRole("status").textContent).toBe(copy.ASK_THREAD_FAILED_LINE);
+  });
+
   it("draws a refused start as one warn line, and not as a banner or an alert", () => {
     draw({ startError: "not_scanned_yet" });
     expect(screen.getByRole("status").textContent).toBe(copy.NOT_SCANNED_LINE);

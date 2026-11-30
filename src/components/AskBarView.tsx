@@ -53,6 +53,8 @@ export interface AskBarViewProps extends Pick<AgentPanelHost, "resolveAsset" | "
   settingsUnreadable?: boolean;
   /** `set_agent_provider` refused the pick. */
   pickFailed?: boolean;
+  /** A chat from the history list would not load. */
+  threadFailed?: boolean;
   turns: readonly Turn[];
   startError: StartErrorCode | null;
   question: string;
@@ -190,6 +192,7 @@ export function AskBarView(props: AskBarViewProps) {
   if (setupFailed) statusLines.push(<p key="setup" className={captionClass}>{props.settingsUnreadable ? copy.SETTINGS_UNREADABLE_LINE : copy.READINESS_FAILED_LINE}</p>);
   else if (setup === null) statusLines.push(<p key="setup" className={captionClass}>{copy.READINESS_PENDING_LINE}</p>);
   if (props.pickFailed) statusLines.push(<p key="pick" className={warnClass}>{copy.PICK_FAILED_LINE}</p>);
+  if (props.threadFailed) statusLines.push(<p key="thread" className={warnClass}>{copy.ASK_THREAD_FAILED_LINE}</p>);
   if (errLine) statusLines.push(<p key="err" className={warnClass}>{errLine}</p>);
   if (live) statusLines.push(<p key="live" className={captionClass}>{copy.AGENT_RUNNING}</p>);
   if (run?.phase === "finished") {

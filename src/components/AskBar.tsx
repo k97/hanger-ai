@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from "react";
+import { AskBarView } from "./AskBarView";
+import type { AgentPanelHost } from "./AgentReference";
+import { useAgentRun } from "../hooks/useAgentRun";
+import type { Subject, ThreadSummary } from "../types/agent";
+import type { AiProvider } from "../utils/aiKeysClient";
+import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
+
+/**
+ * The floating Ask bar (plan R1 to R15, docs/plans/2026-11-30-floating-ask-plan.md): `AskBarView` wired to
+ * `useAgentRun`. Mounted once in the app shell and never unmounted by a navigation, so the thread and a live run
+ * survive a visit to Settings: `hidden` only stops it drawing and answering keys. It owns whether the card is
+ * open, the keys (Cmd+J toggles, Cmd+N is a new chat, Esc collapses) and the press-outside collapse. None of
+ * them stops a run; only unmounting does.
+ */
+
+export interface AskBarProps extends Omit<AgentPanelHost, "subjectName"> {
+  /** Settings and the Design system page: nothing is drawn and no key is answered, but the thread is kept. */
+  hidden: boolean;
+  /** The screen the bar sits on; a change collapses the card. */
+  navKey: string;
+  /** A change opens the bar and focuses the field (the palette's routes). */
+  focusRequest: number;
+  context: AskContext;
+  /** Read when a question is sent, not before: a row clicked while an answer streams does not move that run. */
+  subject: Subject;
+  /** What the question is about, for the card's header line. */
+  subjectName: string;
+}
+
+// A press inside any of these is not a press outside the bar: a menu's portal, and the approval band wherever it is drawn.
+const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-testid="proposal-band"]';
+
+export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, ...host }: AskBarProps) {
+  const run = useAgentRun();
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [pickFailed, setPickFailed] = useState(false);
+  const [threadFailed, setThreadFailed] = useState(false);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  // What the window-level handlers read: they are bound once per `hidden`, so they cannot close over state.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const subjectRef = useRef(subject);
+  subjectRef.current = subject;
+  const newThreadRef = useRef(run.newThread);
+  newThreadRef.current = run.newThread;
+  const lastSent = useRef("");
+
+  const focusField = () => fieldRef.current?.focus();
+  const collapse = () => {
+    setOpen(false);
+    if (document.activeElement === fieldRef.current) fieldRef.current?.blur();
+  };
+
+  useEffect(() => {
+    if (hidden) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === "j") {
+        e.preventDefault();
+        if (!openRef.current) {
+          setOpen(true);
+          focusField();
+        } else if (document.activeElement === fieldRef.current) collapse();
+        else focusField();
+      } else if (mod && k === "n") {
+        e.preventDefault();
+        // While a run is live this only opens the bar and focuses the field: nothing is cleared.
+        newThreadRef.current();
+        setThreadFailed(false);
+        setOpen(true);
+        focusField();
+      } else if (e.key === "Escape" && openRef.current && !e.defaultPrevented) {
+        // An open menu has already handled its own Esc and marked the event.
+        e.preventDefault();
+        collapse();
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target;
+      if (!openRef.current || !(t instanceof Element) || surfaceRef.current?.contains(t) || t.closest(KEEP_OPEN)) return;
+      collapse();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [hidden]);
+
+  // A change of screen collapses the card; a run in flight is not touched. The first render is not a change.
+  const seenNav = useRef(navKey);
+  useEffect(() => {
+    if (seenNav.current === navKey) return;
+    seenNav.current = navKey;
+    collapse();
+  }, [navKey]);
+
+  const seenFocus = useRef(focusRequest);
+  useEffect(() => {
+    if (seenFocus.current === focusRequest) return;
+    seenFocus.current = focusRequest;
+    setOpen(true);
+    focusField();
+  }, [focusRequest]);
+
+  // The history is asked for when the card opens and when a run ends (a finished run is a thread's newest turn).
+  const { listThreads, live, startError, refreshSetup } = run;
+  useEffect(() => {
+    if (!open || hidden) return;
+    let current = true;
+    listThreads()
+      .then((t) => current && setThreads(t))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [open, hidden, live, listThreads]);
+
+  // A start the backend refused leaves no turn behind, so the question goes back in the field to be edited and sent.
+  useEffect(() => {
+    if (startError !== null) setQuestion((q) => (q === "" ? lastSent.current : q));
+    // The setup line a refused start names is already on screen once the setup is asked again.
+    if (startError === "no_key" || startError === "settings_unreadable") void refreshSetup();
+  }, [startError, refreshSetup]);
+
+  const send = (text: string) => {
+    if (live) return;
+    lastSent.current = text;
+    setThreadFailed(false);
+    setQuestion("");
+    setOpen(true);
+    void run.ask(text, subjectRef.current);
+  };
+
+  if (hidden) return null;
+  const lastTurn = run.turns.length > 0 ? run.turns[run.turns.length - 1] : null;
+
+  return (
+    <AskBarView
+      {...host}
+      open={open}
+      expanded={expanded}
+      subjectName={subjectName}
+      setup={run.setup}
+      setupFailed={run.setupFailed}
+      settingsUnreadable={run.settingsUnreadable}
+      pickFailed={pickFailed}
+      threadFailed={threadFailed}
+      turns={run.turns}
+      startError={run.startError}
+      question={question}
+      suggestions={askSuggestions(context)}
+      allSuggestions={askAllSuggestions(context)}
+      threads={threads}
+      fieldRef={fieldRef}
+      surfaceRef={surfaceRef}
+      onOpen={() => setOpen(true)}
+      onQuestion={setQuestion}
+      onSend={send}
+      onStop={() => void run.stop()}
+      onNewChat={() => {
+        setThreadFailed(false);
+        run.newThread();
+        focusField();
+      }}
+      onToggleExpand={() => setExpanded((x) => !x)}
+      onOpenThread={(id) => {
+        setThreadFailed(false);
+        run.openThread(id).then(
+          () => setOpen(true),
+          () => setThreadFailed(true),
+        );
+      }}
+      onPick={(provider: AiProvider) => {
+        setPickFailed(false);
+        run.pickProvider(provider).catch(() => setPickFailed(true));
+      }}
+      onRetry={() => lastTurn && send(lastTurn.question)}
+      onCheckAgain={() => void refreshSetup()}
+    />
+  );
+}

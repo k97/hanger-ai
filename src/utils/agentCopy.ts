@@ -163,3 +163,4 @@ export const ASK_YESTERDAY = "Yesterday";
 export const askSubjectLine = (name: string) => `About ${name}`;
 /** `Answer.shortened`: Hanger cut or dropped text to stay under its cap (ipc.md, AgentEvent Schema). */
 export const ASK_SHORTENED_LINE = "Part of this answer was left out because it ran too long.";
+export const ASK_THREAD_FAILED_LINE = "Hanger couldn't open that chat.";
