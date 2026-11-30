@@ -374,3 +374,37 @@ describe("AskBarView, the provider chip", () => {
     expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
   });
 });
+
+// The chips row's two controls carry a hairline and the pill; the questions between them stay bare. Class contract: that
+// they read as controls at the same 28px needs a screenshot of the real bar.
+describe("AskBarView, the chips row's bordered controls", () => {
+  const tokens = (el: Element) => el.className.toString().split(/\s+/).filter(Boolean);
+  const SUGGESTIONS = [{ id: "broken", text: "What's broken?" }];
+  const THREADS = [{ threadId: "t1", title: "Earlier", startedMs: 0 }];
+  const row = () => screen.getByTestId("ask-chips");
+
+  it("gives the History button a 1px hairline, the pill and the same 28px box", () => {
+    draw({ suggestions: SUGGESTIONS, allSuggestions: SUGGESTIONS, threads: THREADS });
+    const history = within(row()).getByRole("button", { name: "Recent chats" });
+    for (const c of ["border", "border-line", "rounded-pill", "size-7"]) expect(tokens(history)).toContain(c);
+  });
+
+  it("gives All suggestions a 1px hairline, the pill and the same 28px height", () => {
+    draw({ suggestions: SUGGESTIONS, allSuggestions: SUGGESTIONS, threads: THREADS });
+    const all = within(row()).getByRole("button", { name: "All suggestions" });
+    for (const c of ["border", "border-line", "rounded-pill", "h-7"]) expect(tokens(all)).toContain(c);
+    expect(tokens(all)).not.toContain("rounded-control");
+  });
+
+  it("leaves the question chips borderless", () => {
+    draw({ suggestions: SUGGESTIONS, allSuggestions: SUGGESTIONS, threads: THREADS });
+    const chip = within(row()).getByRole("button", { name: "What's broken?" });
+    expect(tokens(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+    for (const c of ["rounded-control", "h-7"]) expect(tokens(chip)).toContain(c);
+  });
+
+  it("keeps the header's history button as it was: the border is the chips row's", () => {
+    draw({ turns: [answered], threads: THREADS });
+    expect(tokens(screen.getByRole("button", { name: "Recent chats" })).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+  });
+});

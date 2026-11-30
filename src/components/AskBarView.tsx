@@ -143,7 +143,7 @@ function HistoryMenu({ threads, now, disabled, onOpenThread, iconOnly }: { threa
           {...p}
           aria-label={copy.ASK_HISTORY_LABEL}
           disabled={disabled}
-          className={cn(iconBtnClass, !iconOnly && "w-auto gap-0.5 px-1.5")}
+          className={cn(iconBtnClass, iconOnly ? "border border-line" : "w-auto gap-0.5 px-1.5")}
         >
           <ClockIcon size={14} aria-hidden="true" />
           {!iconOnly && <ChevronDownIcon size={12} aria-hidden="true" />}
@@ -368,7 +368,7 @@ export function AskBarView(props: AskBarViewProps) {
         align="right"
         className="w-[24rem] rounded-plane p-1"
         trigger={(p) => (
-          <button type="button" {...p} className={cn(chipClass, "shrink-0 gap-1")} disabled={!ready}>
+          <button type="button" {...p} className={cn(chipClass, "shrink-0 gap-1 rounded-pill border border-line px-2.5")} disabled={!ready}>
             {copy.ASK_ALL_SUGGESTIONS}
             <ChevronDownIcon size={12} aria-hidden="true" />
           </button>
