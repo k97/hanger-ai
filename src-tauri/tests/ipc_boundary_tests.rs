@@ -666,7 +666,7 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
         AgentEvent::ToolCalled { tool: "reach".into() },
         AgentEvent::ProposalFiled { proposal_id: "p".into() },
         AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into() }, turns: Some(1), tokens: Some(1200) },
-        AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![] } },
+        AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![], shortened: false } },
     ];
     let shapes: Vec<Vec<String>> = events
         .iter()

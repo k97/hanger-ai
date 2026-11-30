@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA};
+use tauri_app_lib::agent::answer::{validate, validate_in, Answer, Block, ANSWER_SCHEMA, TEXT_CAP};
 use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::key::KeySource;
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider};
@@ -1044,14 +1044,85 @@ fn control_characters_are_stripped_and_text_is_capped() {
     let raw = json!({"blocks": [{"kind": "text", "text": "a\u{1b}[31mb\u{0}\nc\u{7}"}]});
     let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
     assert_eq!(a.blocks, [Block::Text { text: "a[31mb\nc".into() }]);
-    let long = "x".repeat(5000);
+    let long = "x".repeat(17_000);
     let raw = json!({"blocks": [{"kind": "text", "text": long}]});
     let Block::Text { text } = &validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks[0] else { panic!() };
-    assert_eq!(text.chars().count(), 4000);
+    assert_eq!(text.chars().count(), 16_000);
     // The cap is across blocks, not per block.
-    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(3000)}, {"kind": "text", "text": "z".repeat(3000)}]});
+    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(10_000)}, {"kind": "text", "text": "z".repeat(10_000)}]});
     let total: usize = validate(&raw, &scope(true, &[], &[]), &[]).unwrap().blocks.iter().map(|b| match b { Block::Text { text } => text.chars().count(), _ => 0 }).sum();
-    assert_eq!(total, 4000);
+    assert_eq!(total, 16_000);
+}
+
+fn text_of(a: &Answer) -> Vec<&str> {
+    a.blocks.iter().filter_map(|b| if let Block::Text { text } = b { Some(text.as_str()) } else { None }).collect()
+}
+
+#[test]
+fn a_long_answer_is_cut_at_a_word_and_says_so() {
+    let word = "lorem ";
+    let long = word.repeat(20_000 / word.len() + 1)[..20_000].to_string();
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": long}]}), &scope(true, &[], &[]), &[]).unwrap();
+    let [text] = text_of(&a)[..] else { panic!() };
+    assert!(text.chars().count() <= TEXT_CAP);
+    assert!(text.ends_with("lorem"), "cut mid-word: {:?}", &text[text.len() - 8..]);
+    assert!(long[text.len()..].starts_with(char::is_whitespace));
+    assert!(a.shortened);
+}
+
+#[test]
+fn a_cut_prefers_a_paragraph_then_a_line_then_a_space_and_only_then_the_cap() {
+    let s = scope(true, &[], &[]);
+    let cut = |text: String| text_of(&validate(&json!({"blocks": [{"kind": "text", "text": text}]}), &s, &[]).unwrap()).concat();
+    let run = |n: usize| "x".repeat(n);
+    // A paragraph break, though a later line break and space exist.
+    assert_eq!(cut(format!("{}\n\n{}\n{} {}", run(100), run(100), run(100), run(20_000))), run(100));
+    // No paragraph break: the last line break, though a later space exists.
+    assert_eq!(cut(format!("{}\n{} {}", run(100), run(100), run(20_000))), run(100));
+    // No line break: the last space.
+    assert_eq!(cut(format!("{} {} {}", run(100), run(100), run(20_000))), format!("{} {}", run(100), run(100)));
+    // One unbroken run longer than the cap: at the cap.
+    assert_eq!(cut(run(20_000)).chars().count(), TEXT_CAP);
+}
+
+#[test]
+fn a_block_that_no_longer_fits_marks_the_answer_shortened() {
+    let raw = json!({"blocks": [{"kind": "text", "text": "y ".repeat(5_000)}, {"kind": "text", "text": "z ".repeat(3_500)}, {"kind": "text", "text": "after"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert!(a.shortened);
+    // Once something is cut, nothing after it is let through to fill the gap.
+    assert_eq!(text_of(&a).len(), 2);
+    let raw = json!({"blocks": [{"kind": "text", "text": "y".repeat(16_000)}, {"kind": "text", "text": "dropped"}]});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(text_of(&a).len(), 1);
+    assert!(a.shortened);
+}
+
+#[test]
+fn an_answer_under_the_cap_is_not_shortened_and_the_flag_stays_off_the_wire() {
+    let raw = json!({"blocks": [{"kind": "text", "text": "short"}, {"kind": "text", "text": "  "}], "shortened": true});
+    let a = validate(&raw, &scope(true, &[], &[]), &[]).unwrap();
+    // A model that sets the flag itself is not believed.
+    assert!(!a.shortened);
+    assert!(serde_json::to_value(&a).unwrap().get("shortened").is_none());
+    // A whole-answer exactly at the cap is not cut either.
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": "y".repeat(16_000)}]}), &scope(true, &[], &[]), &[]).unwrap();
+    assert!(!a.shortened);
+    let a = validate(&json!({"blocks": [{"kind": "text", "text": "y"}]}), &scope(true, &[], &[]), &[]).unwrap();
+    assert_eq!(serde_json::to_value(&a).unwrap(), json!({"blocks": [{"kind": "text", "text": "y"}]}));
+}
+
+#[test]
+fn an_answer_saved_before_the_flag_existed_still_reads_and_a_true_flag_is_written() {
+    let old: Answer = serde_json::from_value(json!({"blocks": [{"kind": "text", "text": "old"}]})).unwrap();
+    assert!(!old.shortened);
+    let cut = Answer { shortened: true, ..old };
+    assert_eq!(serde_json::to_value(&cut).unwrap()["shortened"], json!(true));
+}
+
+#[test]
+fn the_schema_tells_the_model_the_text_cap() {
+    assert!(ANSWER_SCHEMA.contains(&format!(r#""maxLength":{TEXT_CAP}"#)));
 }
 
 #[test]
@@ -1072,7 +1143,7 @@ fn an_answer_that_fails_the_schema_is_not_an_answer() {
 
 #[test]
 fn an_answered_event_serializes_with_validated_blocks_only() {
-    let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }] } };
+    let ev = AgentEvent::Answered { answer: Answer { blocks: vec![Block::Asset { asset_id: "/a".into() }], shortened: false } };
     assert_eq!(serde_json::to_value(&ev).unwrap(), json!({"kind":"answered","answer":{"blocks":[{"kind":"asset","asset_id":"/a"}]}}));
 }
 

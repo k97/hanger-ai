@@ -64,7 +64,7 @@ fn put(runs: &Path, r: &Run) -> PathBuf {
     let dir = runs.join(&id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("record.json"), serde_json::to_vec(&record(&id, r)).unwrap()).unwrap();
-    let turn = TurnFile { question: r.question.into(), tool_calls: vec!["list_engines".into()], answer: r.answer.clone().map(|blocks| Answer { blocks }), outcome: Outcome::Answered };
+    let turn = TurnFile { question: r.question.into(), tool_calls: vec!["list_engines".into()], answer: r.answer.clone().map(|blocks| Answer { blocks, shortened: false }), outcome: Outcome::Answered };
     fs::write(dir.join("turn.json"), serde_json::to_vec(&turn).unwrap()).unwrap();
     dir
 }
@@ -293,6 +293,6 @@ fn a_thread_reopens_in_start_order_and_skips_what_it_cannot_read() {
     assert_eq!(qs, ["first", "second"]);
     assert_eq!(got[0].tool_calls, ["list_engines"]);
     assert_eq!(got[0].outcome, Outcome::Answered);
-    assert_eq!(got[0].answer, Some(Answer { blocks: text("a1") }));
+    assert_eq!(got[0].answer, Some(Answer { blocks: text("a1"), shortened: false }));
     assert!(!got[0].run_id.is_empty());
 }
