@@ -1543,6 +1543,28 @@ followed.
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
+**Gemini, first live attempt, 2026-11-30 (`src-tauri/tests/agent_live_gemini.rs`,
+`#[ignore]`, key from `GEMINI_KEY`, throwaway HOME, in-memory key store, real
+`generativelanguage.googleapis.com`).** Three runs, no success; nothing fixed in
+the adapter, because no run showed a rejection to reproduce.
+- Confirmed against the real API: the key header is accepted and the model list
+  parses (`list_models` returned 38 chat models; `default_model` picked
+  `gemini-3.8-flash`, the newest "flash" by name). The MCP child starts and its
+  tool list becomes 13 Gemini declarations plus `submit_answer` (7.9 kB request
+  body); the request is well formed enough to be sent.
+- Not confirmed: any `generateContent` reply was read. Runs 1 and 2 ended
+  `failed: provider_error` on turn 1 about 8 s after the request, with no tool
+  call and no token figure. Run 2's hand-sent copy of the same request, and run
+  3's through a loopback relay, got no reply in 120 s and 180 s. The runner
+  keeps only a code, so the HTTP status behind the two quick failures was not
+  recorded; run 3's relay never saw one. Whether this is an adapter fault (a
+  rejected tool declaration) or a slow or overloaded newest model is unknown.
+- Still owed: one run with `GEMINI_TAP=1` and `GEMINI_MODEL=<a stable listed
+  model>` to read the status and the provider's error text, then a red-first fix
+  against the mock if it is a rejection. Anthropic and OpenAI have had no live
+  run at all. Open question for the default picker: it takes the newest flash
+  by version in the name with no check that the model answers.
+
 ## T50 — "Not measured" on Codex's Skills, Rules and Subagents reads like a missing figure
 
 Found 2026-11-29 by the merged dev build's read-only check. On the overview card
