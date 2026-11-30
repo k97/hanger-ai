@@ -101,9 +101,9 @@ describe("AddServerForm", () => {
     expect(screen.queryByRole("button", { name: "Add variable" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add header" }));
     type("Header", "X-Org");
-    expect(screen.queryByLabelText("Send as a Bearer token")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Send as a Bearer token" })).toBeNull();
     type("Header", "Authorization");
-    fireEvent.click(screen.getByLabelText("Send as a Bearer token"));
+    fireEvent.click(screen.getByRole("switch", { name: "Send as a Bearer token" }));
     type("Shell variable it reads", "DOCS_TOKEN");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_mcp_server", expect.anything()));

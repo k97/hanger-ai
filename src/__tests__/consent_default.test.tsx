@@ -40,11 +40,10 @@ function mountWith(consentUsage: string | null) {
   return render(<App />);
 }
 
-async function usageCheckbox() {
+async function usageSwitch() {
   await waitFor(() => expect(screen.getByText("Welcome to Hanger")).toBeDefined());
   fireEvent.click(screen.getByText("Get started"));
-  const label = screen.getByText("Enable usage analytics").closest("label");
-  return label!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+  return screen.getByRole("switch", { name: /Enable usage analytics/ });
 }
 
 describe("usage consent default", () => {
@@ -55,20 +54,19 @@ describe("usage consent default", () => {
 
   it("arrives pre-ticked when the preference has never been set", async () => {
     mountWith(null);
-    expect((await usageCheckbox()).checked).toBe(true);
+    expect((await usageSwitch()).getAttribute("aria-checked")).toBe("true");
   });
 
   it("stays unticked for a user who previously declined", async () => {
     mountWith("false");
-    expect((await usageCheckbox()).checked).toBe(false);
+    expect((await usageSwitch()).getAttribute("aria-checked")).toBe("false");
   });
 
   it("crash reporting is NOT changed by this — it stays off by default", async () => {
     mountWith(null);
     await waitFor(() => expect(screen.getByText("Welcome to Hanger")).toBeDefined());
     fireEvent.click(screen.getByText("Get started"));
-    const label = screen.getByText("Enable crash reporting").closest("label");
-    const box = label!.querySelector('input[type="checkbox"]') as HTMLInputElement;
-    expect(box.checked).toBe(false);
+    const box = screen.getByRole("switch", { name: /Enable crash reporting/ });
+    expect(box.getAttribute("aria-checked")).toBe("false");
   });
 });
