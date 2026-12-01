@@ -1,7 +1,7 @@
 //! The neutral new-server entry: names only, never a value.
 
 use tauri_app_lib::mcp::switch::entry::{
-    add_name_refused, check, check_fields, from_entry, literals_of, name_is_refused, normalise_name, render, EntryError, EnvRef, HeaderRef,
+    add_name_refused, check, check_fields, from_entry, refuse_launch, literals_of, name_is_refused, normalise_name, render, EntryError, EnvRef, HeaderRef,
     HeaderScheme, Launch, NewServer, UrlTransport, NAME_RULE,
 };
 use serde_json::json;
@@ -857,4 +857,16 @@ fn check_is_the_first_field_problem() {
 fn a_field_is_named_once() {
     let both = url_server(UrlTransport::StreamableHttp, vec![HeaderRef { name: "X_Key".into(), var: "V".into(), scheme: HeaderScheme::Bearer }]);
     assert_eq!(fields(&both), [pair("header.0.name", EntryError::KeyRefused)]);
+}
+
+/// Pinned, not endorsed: `launch_is_secret` reads `-e NAME=value` as a flag with a value `-e`, which names
+/// no secret, so a plain value after it passes, and only a credential-shaped one is caught. The paste
+/// reader drops the value of a docker `-e NAME=value` before the entry is built (paste_cases.json, row 11),
+/// so the screen cannot send one; a caller that did would write it. A change that closes this fails here,
+/// and the plan's note on it (section 3.3) is then done.
+#[test]
+fn a_docker_env_flag_with_a_plain_value_passes_the_launch_check() {
+    let run = |value: &str| ["run", "-i", "--rm", "-e", value, "ghcr.io/x/y:1"].map(String::from);
+    assert_eq!(refuse_launch("docker", &run("GITHUB_TOKEN=abc123"), None), Ok(()));
+    assert_eq!(refuse_launch("docker", &run(&format!("GITHUB_TOKEN={}", ghp())), None), Err(EntryError::SecretInEntry));
 }

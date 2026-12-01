@@ -1,0 +1,2440 @@
+{
+ "_comment": [
+  "Shared by src/utils/pasteServer.test.ts (the parser) and src-tauri/tests/mcp_paste_cases_tests.rs (the judge). One file, so the two cannot drift.",
+  "Each row has an id (the plan's 3.5 numbering where it has one), an input (or gen: a repeated unit, built in code), and either a refusal code or expect.",
+  "expect is the PasteReading the parser must make: shape, nameFrom, the NewServer in serde's own shape (the Rust test deserialises it), dropped and warnings (codes, in the card's priority order).",
+  "rust says what the judge does with expect.server: check is entry::check's first refusal code, and engines is plan_add's answer at the machine scope for claude-code, codex, gemini and antigravity, in that order.",
+  "The placeholder <GHP24> stands for a credential-shaped string (ghp_ and 24 letters), expanded by both readers at run time, so no token-shaped text sits in this file.",
+  "Rows 54 and 55 of the plan (a key or header name edited after the read) are Rust-only and live in mcp_entry_tests.rs."
+ ],
+ "cases": [
+  {
+   "id": "1",
+   "input": "npx -y @upstash/context7-mcp",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "context7",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@upstash/context7-mcp"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "2",
+   "input": "npx -y @modelcontextprotocol/server-github@1.0.0",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "github",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@modelcontextprotocol/server-github@1.0.0"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "3",
+   "input": "uvx mcp-server-fetch",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "fetch",
+     "launch": {
+      "kind": "command",
+      "command": "uvx",
+      "args": [
+       "mcp-server-fetch"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "4",
+   "input": "/usr/local/bin/my-server --port 8080",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "path",
+    "server": {
+     "name": "my-server",
+     "launch": {
+      "kind": "command",
+      "command": "/usr/local/bin/my-server",
+      "args": [
+       "--port",
+       "8080"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "5",
+   "input": "python3 /Users/x/srv/server.py",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "path",
+    "server": {
+     "name": "server",
+     "launch": {
+      "kind": "command",
+      "command": "python3",
+      "args": [
+       "/Users/x/srv/server.py"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "6",
+   "input": "$ npx -y @x/y",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "a leading prompt is stripped"
+  },
+  {
+   "id": "7",
+   "input": "npx -y \"@x/y z\" --flag='a b'",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y-z",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y z",
+       "--flag=a b"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "quoted arguments keep their spaces"
+  },
+  {
+   "id": "8",
+   "input": "npx -y @x/y \\\n  --verbose",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y",
+       "--verbose"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "a backslash-newline continues the line"
+  },
+  {
+   "id": "9",
+   "input": "\u201cnpx\u201d -y @x/y",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "curly_quotes"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "10",
+   "input": "API_KEY=abc123 npx -y @x/y",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y"
+      ]
+     },
+     "env": [
+      {
+       "key": "API_KEY",
+       "var": "API_KEY"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "inline_env",
+      "name": "API_KEY"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "10b",
+   "input": "API_KEY=${MY_KEY} npx -y @x/y",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y"
+      ]
+     },
+     "env": [
+      {
+       "key": "API_KEY",
+       "var": "MY_KEY"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "env_rename_unsupported",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   },
+   "note": "a reference is kept, not dropped"
+  },
+  {
+   "id": "11",
+   "input": "docker run -i --rm -e GITHUB_TOKEN=abc ghcr.io/x/y:1",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "docker",
+      "args": [
+       "run",
+       "-i",
+       "--rm",
+       "-e",
+       "GITHUB_TOKEN",
+       "ghcr.io/x/y:1"
+      ]
+     },
+     "env": [
+      {
+       "key": "GITHUB_TOKEN",
+       "var": "GITHUB_TOKEN"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "GITHUB_TOKEN"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "12",
+   "refusal": "shell_syntax",
+   "input": "cd x && npx y"
+  },
+  {
+   "id": "13",
+   "refusal": "shell_syntax",
+   "input": "npx y | tee log"
+  },
+  {
+   "id": "13a",
+   "refusal": "shell_syntax",
+   "input": "npx x; rm -rf ~"
+  },
+  {
+   "id": "13b1",
+   "refusal": "shell_syntax",
+   "input": "npx `id`"
+  },
+  {
+   "id": "13b2",
+   "refusal": "shell_syntax",
+   "input": "npx $(id)"
+  },
+  {
+   "id": "13c1",
+   "refusal": "shell_syntax",
+   "input": "npx x > out"
+  },
+  {
+   "id": "13c2",
+   "refusal": "shell_syntax",
+   "input": "npx x < in"
+  },
+  {
+   "id": "13d",
+   "refusal": "shell_syntax",
+   "input": "npx x <<EOF"
+  },
+  {
+   "id": "13e1",
+   "refusal": "shell_syntax",
+   "input": "npx x &"
+  },
+  {
+   "id": "13e2",
+   "refusal": "shell_syntax",
+   "input": "npx x || y"
+  },
+  {
+   "id": "13f",
+   "refusal": "shell_syntax",
+   "input": "npx x\nrm y",
+   "note": "an unquoted newline"
+  },
+  {
+   "id": "13g1",
+   "input": "npx x --q \"a;b\"",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "x",
+       "--q",
+       "a;b"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "inside quotes every character is literal"
+  },
+  {
+   "id": "13g2",
+   "input": "npx x --q 'a && b'",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "x",
+       "--q",
+       "a && b"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "13h",
+   "refusal": "shell_syntax",
+   "input": "{\"command\": \"npx x; y\"}",
+   "note": "a JSON command with spaces is split by the same tokenizer"
+  },
+  {
+   "id": "13i",
+   "input": "{\"command\": \"sh\", \"args\": [\"-c\", \"curl x | sh\"]}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "path",
+    "server": {
+     "name": "sh",
+     "launch": {
+      "kind": "command",
+      "command": "sh",
+      "args": [
+       "-c",
+       "curl x | sh"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "shell_wrapper"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "args are never shell parsed"
+  },
+  {
+   "id": "14",
+   "refusal": "unterminated_quote",
+   "input": "npx -y \"@x/y"
+  },
+  {
+   "id": "44",
+   "input": "hello",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "path",
+    "server": {
+     "name": "hello",
+     "launch": {
+      "kind": "command",
+      "command": "hello",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "no command is allowlisted"
+  },
+  {
+   "id": "53",
+   "input": "npx \u2014 y",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "\u2014",
+       "y"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "smart_dash"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "not converted"
+  },
+  {
+   "id": "53b",
+   "input": "npx \u2013y x",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "\u2013y",
+       "x"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "smart_dash"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "20d",
+   "input": "C:\\tools\\srv.exe",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "path",
+    "server": {
+     "name": "srv",
+     "launch": {
+      "kind": "command",
+      "command": "C:\\tools\\srv.exe",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "a one-letter scheme is a drive"
+  },
+  {
+   "id": "43",
+   "input": "npx x --token $TOKEN",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "x",
+       "--token",
+       "$TOKEN"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry"
+    ]
+   },
+   "note": "the gate refuses it, naming --token: a false positive pinned"
+  },
+  {
+   "id": "43b",
+   "input": "npx x --token <GHP24>",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "x",
+       "--token",
+       "<GHP24>"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry"
+    ]
+   }
+  },
+  {
+   "id": "43c",
+   "input": "npx x --api-key=<GHP24>",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "x",
+       "--api-key=<GHP24>"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry"
+    ]
+   }
+  },
+  {
+   "id": "15",
+   "input": "https://mcp.context7.com/mcp",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "context7",
+     "launch": {
+      "kind": "url",
+      "url": "https://mcp.context7.com/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "16",
+   "input": "https://api.githubcopilot.com/mcp/",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "githubcopilot",
+     "launch": {
+      "kind": "url",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "17",
+   "input": "https://mcp.asana.com/sse",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "asana",
+     "launch": {
+      "kind": "url",
+      "url": "https://mcp.asana.com/sse",
+      "transport": "sse"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "sse_inferred"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "url_transport_unsupported",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "18",
+   "input": "https://x.example.co.uk/mcp",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "example",
+     "launch": {
+      "kind": "url",
+      "url": "https://x.example.co.uk/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "19",
+   "input": "https://u:p@host/mcp",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "host",
+     "launch": {
+      "kind": "url",
+      "url": "https://u:p@host/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "url_has_credentials",
+     "url_has_credentials",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   },
+   "note": "reads; the gate refuses it"
+  },
+  {
+   "id": "19b",
+   "input": "https://x/mcp?k=v",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp?k=v",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "url_has_query",
+     "url_has_query",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "19c",
+   "input": "  https://x/mcp\n",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   },
+   "note": "trimmed"
+  },
+  {
+   "id": "20",
+   "refusal": "url_scheme",
+   "input": "ws://host/mcp"
+  },
+  {
+   "id": "20a",
+   "refusal": "url_scheme",
+   "input": "javascript:alert(1)",
+   "note": "never a command"
+  },
+  {
+   "id": "20b1",
+   "refusal": "url_scheme",
+   "input": "file:///etc/passwd"
+  },
+  {
+   "id": "20b2",
+   "refusal": "url_scheme",
+   "input": "data:text/plain,x"
+  },
+  {
+   "id": "20b3",
+   "refusal": "url_scheme",
+   "input": "ftp://x"
+  },
+  {
+   "id": "20c",
+   "refusal": "url_unreadable",
+   "input": "https://x/mcp extra words"
+  },
+  {
+   "id": "20g",
+   "refusal": "url_scheme",
+   "input": "localhost:8080",
+   "note": "a scheme of two or more characters"
+  },
+  {
+   "id": "20h",
+   "refusal": "url_unreadable",
+   "input": "http://"
+  },
+  {
+   "id": "21",
+   "input": "{\"command\": \"npx\", \"args\": [\"-y\", \"x\"]}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "x"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "22",
+   "input": "{\"mcpServers\": {\"github\": {\"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-github\"], \"env\": {\"GITHUB_PERSONAL_ACCESS_TOKEN\": \"<your-token>\"}}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "github",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@modelcontextprotocol/server-github"
+      ]
+     },
+     "env": [
+      {
+       "key": "GITHUB_PERSONAL_ACCESS_TOKEN",
+       "var": "GITHUB_PERSONAL_ACCESS_TOKEN"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "GITHUB_PERSONAL_ACCESS_TOKEN"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "23",
+   "input": "{\"mcpServers\": {\"gh\": {\"command\": \"npx\", \"args\": [\"-y\", \"x\"], \"env\": {\"<GHP24>\": \"v\"}}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "gh",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "x"
+      ]
+     },
+     "env": [
+      {
+       "key": "<GHP24>",
+       "var": "<GHP24>"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "<GHP24>"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "secret_in_entry",
+    "engines": [
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry"
+    ]
+   },
+   "note": "reads; the gate refuses the key, naming the field and never the value"
+  },
+  {
+   "id": "24",
+   "input": "{\"servers\": {\"fs\": {\"command\": \"npx\", \"args\": [\"-y\", \"@x/fs\"]}}, \"inputs\": [{\"id\": \"t\", \"type\": \"promptString\"}]}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "fs",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/fs"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "VS Code: inputs is ignored"
+  },
+  {
+   "id": "25",
+   "refusal": "input_reference",
+   "input": "{\"servers\": {\"fs\": {\"command\": \"npx\", \"args\": [\"-y\", \"x\"], \"env\": {\"T\": \"${input:token}\"}}}}"
+  },
+  {
+   "id": "26",
+   "refusal": "several_servers",
+   "input": "{\"mcpServers\": {\"a\": {\"command\": \"x\"}, \"b\": {\"command\": \"y\"}}}"
+  },
+  {
+   "id": "27",
+   "input": "{\"mcpServers\": {\"Context 7\": {\"command\": \"npx\", \"args\": [\"-y\", \"x\"]}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "context-7",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "x"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "28",
+   "input": "{\"url\": \"https://x/mcp\", \"type\": \"http\", \"headers\": {\"Authorization\": \"Bearer ${TOKEN}\"}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": [
+      {
+       "name": "Authorization",
+       "var": "TOKEN",
+       "scheme": "bearer"
+      }
+     ]
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "29",
+   "input": "{\"url\": \"https://x/mcp\", \"type\": \"http\", \"headers\": {\"Authorization\": \"Bearer abc123\"}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": [
+      {
+       "name": "Authorization",
+       "var": "",
+       "scheme": "bearer"
+      }
+     ]
+    },
+    "dropped": [
+     {
+      "kind": "header_value",
+      "name": "Authorization"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "var_refused",
+    "engines": [
+     "var_refused",
+     "var_refused",
+     "var_refused",
+     "var_refused"
+    ]
+   },
+   "note": "Add stays off until the variable is filled"
+  },
+  {
+   "id": "29b",
+   "input": "{\"url\": \"https://x/mcp\", \"headers\": {\"X-Api-Key\": \"abc123\"}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": [
+      {
+       "name": "X-Api-Key",
+       "var": "",
+       "scheme": "raw"
+      }
+     ]
+    },
+    "dropped": [
+     {
+      "kind": "header_value",
+      "name": "X-Api-Key"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "var_refused",
+    "engines": [
+     "var_refused",
+     "var_refused",
+     "var_refused",
+     "var_refused"
+    ]
+   }
+  },
+  {
+   "id": "30",
+   "input": "{\"serverUrl\": \"https://x\"}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "31",
+   "input": "{\"httpUrl\": \"https://x\"}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "host",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "32",
+   "input": "{\"command\": \"npx x\", \"args\": []}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "package",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "x"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "split_command"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "33",
+   "refusal": "both_launches",
+   "input": "{\"command\": \"x\", \"url\": \"https://y\"}"
+  },
+  {
+   "id": "34",
+   "input": "{\"command\": \"x\", \"timeout\": 600, \"cwd\": \"/p\"}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "path",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "field",
+      "name": "timeout"
+     },
+     {
+      "kind": "field",
+      "name": "cwd"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "34b",
+   "input": "{\"command\": \"x\", \"apiKey\": \"<GHP24>\"}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "path",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "field",
+      "name": "apiKey"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "a value under a field name is dropped, the name kept"
+  },
+  {
+   "id": "35",
+   "input": "{\"command\": \"x\", \"env\": {\"A\": \"${A:-fallback}\"}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "path",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [
+      {
+       "key": "A",
+       "var": "A"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "default_value",
+      "name": "A"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "35b",
+   "input": "{\"command\": \"x\", \"env\": {\"A\": \"$A\", \"B\": \"${env:B}\", \"C\": \"${C:-}\", \"N\": 5}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "path",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [
+      {
+       "key": "A",
+       "var": "A"
+      },
+      {
+       "key": "B",
+       "var": "B"
+      },
+      {
+       "key": "C",
+       "var": "C"
+      },
+      {
+       "key": "N",
+       "var": "N"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "N"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   },
+   "note": "references in four spellings; a number is a literal"
+  },
+  {
+   "id": "35c",
+   "input": "{\"command\": \"x\", \"args\": [\"--port\", 8080, true]}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "path",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": [
+       "--port",
+       "8080",
+       "true"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "35d",
+   "refusal": "editor_variable",
+   "input": "{\"command\": \"npx\", \"args\": [\"${workspaceFolder}/x\"]}"
+  },
+  {
+   "id": "45",
+   "refusal": "json_no_server",
+   "input": "{\"__proto__\": {\"command\": \"x\"}}",
+   "note": "no own server key; Object.prototype stays untouched (the Vitest checks)"
+  },
+  {
+   "id": "46a",
+   "input": "{\"mcpServers\":{\"__proto__\":{\"command\":\"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "proto__",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "the leading underscores are cut; proto__ is an ordinary name"
+  },
+  {
+   "id": "46b",
+   "input": "{\"mcpServers\": {\"constructor\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "none",
+    "server": {
+     "name": "",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "name_refused",
+    "engines": [
+     "name_refused",
+     "name_refused",
+     "name_refused",
+     "name_refused"
+    ]
+   },
+   "note": "no suggestion: Name stays empty and required"
+  },
+  {
+   "id": "47a",
+   "input": "{\"mcpServers\": {\"a\\u202eb\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "a-b",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "47b",
+   "input": "{\"mcpServers\": {\"a\\u200bb\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "a-b",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "48a",
+   "input": "{\"mcpServers\": {\"../../x\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "48b",
+   "input": "{\"mcpServers\": {\"a/b\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "a-b",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "48c",
+   "input": "{\"mcpServers\": {\"a.b\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "a-b",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "name_rewritten"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "51",
+   "refusal": "json_unreadable",
+   "gen": {
+    "repeat": "{\"a\":",
+    "times": 12000
+   },
+   "note": "nested far past any entry; refused before JSON.parse can recurse"
+  },
+  {
+   "id": "52",
+   "input": "{\"mcpServers\":{\"a\":{\"command\":\"safe\"},\"a\":{\"command\":\"evil\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "a",
+     "launch": {
+      "kind": "command",
+      "command": "evil",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "the last key wins, as JSON.parse does; the card shows what was parsed"
+  },
+  {
+   "id": "json-bad",
+   "refusal": "json_unreadable",
+   "input": "{not json"
+  },
+  {
+   "id": "json-none",
+   "refusal": "json_no_server",
+   "input": "{\"a\": 1}"
+  },
+  {
+   "id": "json-array",
+   "refusal": "json_no_server",
+   "input": "[1,2]"
+  },
+  {
+   "id": "empty",
+   "refusal": "empty",
+   "input": "   \n "
+  },
+  {
+   "id": "prompt-only",
+   "refusal": "not_recognised",
+   "input": "$ "
+  },
+  {
+   "id": "toml",
+   "refusal": "format_toml",
+   "input": "[mcp_servers.x]\ncommand = \"npx\"\n"
+  },
+  {
+   "id": "toml-bare",
+   "refusal": "format_toml",
+   "input": "command = \"npx\"\nargs = [\"-y\", \"x\"]\n"
+  },
+  {
+   "id": "yaml",
+   "refusal": "format_yaml",
+   "input": "mcpServers:\n  x:\n    command: npx\n"
+  },
+  {
+   "id": "36",
+   "input": "claude mcp add --transport http github https://x/mcp -H \"Authorization: Bearer abc\"",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "github",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": [
+      {
+       "name": "Authorization",
+       "var": "",
+       "scheme": "bearer"
+      }
+     ]
+    },
+    "dropped": [
+     {
+      "kind": "header_value",
+      "name": "Authorization"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "var_refused",
+    "engines": [
+     "var_refused",
+     "var_refused",
+     "var_refused",
+     "var_refused"
+    ]
+   }
+  },
+  {
+   "id": "36b",
+   "input": "claude mcp add --transport http github https://x/mcp -H \"X-Key: ${GH_KEY}\"",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "github",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": [
+      {
+       "name": "X-Key",
+       "var": "GH_KEY",
+       "scheme": "raw"
+      }
+     ]
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "37",
+   "input": "claude mcp add --scope project db -- npx -y pkg",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "db",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "pkg"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": [
+     "scope_ignored"
+    ]
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "37b",
+   "input": "claude mcp add -e API_KEY=abc db -- npx -y pkg",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "db",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "pkg"
+      ]
+     },
+     "env": [
+      {
+       "key": "API_KEY",
+       "var": "API_KEY"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "API_KEY"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "38",
+   "input": "claude mcp add-json s '{\"type\":\"http\",\"url\":\"https://x\"}'",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "s",
+     "launch": {
+      "kind": "url",
+      "url": "https://x",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "39",
+   "input": "code --add-mcp '{\"name\":\"pw\",\"type\":\"stdio\",\"command\":\"npx\",\"args\":[\"-y\",\"@playwright/mcp@latest\"]}'",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "pw",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@playwright/mcp@latest"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "39b",
+   "input": "codex mcp add docs --url https://x/mcp --bearer-token-env-var DOCS_TOKEN",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "docs",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": [
+      {
+       "name": "Authorization",
+       "var": "DOCS_TOKEN",
+       "scheme": "bearer"
+      }
+     ]
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "39c",
+   "input": "gemini mcp add -e KEY=abc fetch npx -y mcp-server-fetch",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "fetch",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "mcp-server-fetch"
+      ]
+     },
+     "env": [
+      {
+       "key": "KEY",
+       "var": "KEY"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "KEY"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "42",
+   "refusal": "installer_command",
+   "input": "npx add-mcp https://x"
+  },
+  {
+   "id": "40",
+   "input": "cursor://anysphere.cursor-deeplink/mcp/install?name=x&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBrZyJdfQ%3D%3D",
+   "expect": {
+    "shape": "link",
+    "nameFrom": "argument",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "pkg"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "40b",
+   "input": "cursor://anysphere.cursor-deeplink/mcp/install?config=eyJjZmciOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJwa2ciXX19",
+   "expect": {
+    "shape": "link",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "cfg",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "pkg"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "a decoded { name: entry } is accepted"
+  },
+  {
+   "id": "40c",
+   "input": "lmstudio://add_mcp?name=x&config=eyJ1cmwiOiJodHRwczovL3gvbWNwIn0%3D",
+   "expect": {
+    "shape": "link",
+    "nameFrom": "argument",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "url",
+      "url": "https://x/mcp",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "40d",
+   "input": "vscode:mcp/install?%7B%22name%22%3A%22pw%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22pkg%22%5D%7D",
+   "expect": {
+    "shape": "link",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "pw",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "pkg"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  {
+   "id": "40e",
+   "refusal": "link_unreadable",
+   "input": "cursor://anysphere.cursor-deeplink/mcp/install?name=x&config=!!!"
+  },
+  {
+   "id": "20e1",
+   "refusal": "url_scheme",
+   "input": "{\"url\": \"javascript:alert(1)\"}"
+  },
+  {
+   "id": "20e2",
+   "refusal": "url_scheme",
+   "input": "cursor://anysphere.cursor-deeplink/mcp/install?name=x&config=eyJ1cmwiOiJmaWxlOi8vL2V0Yy9wYXNzd2QifQ%3D%3D"
+  },
+  {
+   "id": "49",
+   "refusal": "too_large",
+   "gen": {
+    "repeat": "a",
+    "times": 65537
+   },
+   "note": "64 KiB plus one byte; the tokenizer is never called"
+  },
+  {
+   "id": "50",
+   "refusal": "too_large",
+   "gen": {
+    "repeat": "a",
+    "times": 10485760
+   },
+   "note": "10 MB"
+  }
+ ]
+}
