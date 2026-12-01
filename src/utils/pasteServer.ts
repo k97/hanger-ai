@@ -7,6 +7,7 @@
  */
 
 import type { NewServer } from "../types/newServer";
+import { tokenize } from "./shellTokens";
 
 /** What the text was. */
 export type PasteShape = "command" | "url" | "json" | "cli" | "link";
@@ -46,25 +47,27 @@ export interface PasteReading {
   warnings: PasteWarning[];
 }
 
-/** A paste Hanger will not read. The line for each is written with the screen. */
-export type PasteRefusalCode =
-  | "empty"
-  | "too_large"
-  | "not_recognised"
-  | "json_unreadable"
-  | "json_no_server"
-  | "several_servers"
-  | "both_launches"
-  | "format_toml"
-  | "format_yaml"
-  | "shell_syntax"
-  | "unterminated_quote"
-  | "url_unreadable"
-  | "url_scheme"
-  | "link_unreadable"
-  | "installer_command"
-  | "editor_variable"
-  | "input_reference";
+/** The pastes Hanger will not read. The line for each is written with the screen. */
+export const PASTE_REFUSAL_CODES = [
+  "empty",
+  "too_large",
+  "not_recognised",
+  "json_unreadable",
+  "json_no_server",
+  "several_servers",
+  "both_launches",
+  "format_toml",
+  "format_yaml",
+  "shell_syntax",
+  "unterminated_quote",
+  "url_unreadable",
+  "url_scheme",
+  "link_unreadable",
+  "installer_command",
+  "editor_variable",
+  "input_reference",
+] as const;
+export type PasteRefusalCode = (typeof PASTE_REFUSAL_CODES)[number];
 
 export type PasteResult = { ok: true; reading: PasteReading } | { ok: false; refusal: { code: PasteRefusalCode } };
 
@@ -72,7 +75,9 @@ export type PasteResult = { ok: true; reading: PasteReading } | { ok: false; ref
 export const PASTE_LIMIT_BYTES = 64 * 1024;
 
 /** Stub: refuses everything. */
-export function parsePaste(_text: string): PasteResult {
+export function parsePaste(text: string): PasteResult {
+  void text;
+  void tokenize;
   return { ok: false, refusal: { code: "not_recognised" } };
 }
 
