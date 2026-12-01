@@ -704,3 +704,80 @@ fn variant_h_is_f_with_the_references_only_schema() {
     assert_eq!(variant_tools('F')[1].schema.pointer("/properties/blocks/items/properties/kind/enum").unwrap().as_array().unwrap().len(), 4);
     assert_eq!(variant_history('H').len(), 3);
 }
+
+// ---- the recordings of the K1 and K2 live runs (2026-12-01, gemini-flash-lite-latest) ----
+// The facts asserted are the ones docs/TODO.md T49 records for those runs.
+
+const K1_D: &str = include_str!("fixtures/k1-D.sse");
+const K1_E: &str = include_str!("fixtures/k1-E.sse");
+const K1_F: &str = include_str!("fixtures/k1-F.sse");
+const K1_G: &str = include_str!("fixtures/k1-G.sse");
+const K2_F: &str = include_str!("fixtures/k2-F.sse");
+const K2_H: &str = include_str!("fixtures/k2-H.sse");
+
+/// Non-empty text events before the first functionCall event.
+fn text_events_before_call(sse: &str) -> usize {
+    let mut n = 0;
+    for f in frames_of(sse) {
+        let ks = kinds(&f);
+        n += ks.iter().filter(|k| matches!(k, Kind::Text(c) if *c > 0)).count();
+        if ks.iter().any(|k| matches!(k, Kind::Call { .. })) {
+            break;
+        }
+    }
+    n
+}
+
+fn submit_kinds(sse: &str) -> Vec<String> {
+    analyse(&frames_of(sse)).submit_blocks.expect("a submit_answer call")
+}
+
+#[test]
+fn k1_d_is_the_call_alone_with_a_text_block() {
+    let f = analyse(&frames_of(K1_D));
+    assert_eq!((f.prose_before_call, f.max_events_per_call), (None, 1));
+    assert!(submit_kinds(K1_D).contains(&"text".to_string()));
+}
+
+#[test]
+fn k1_e_has_no_prose_and_the_call_holds_engine_and_text_blocks() {
+    assert_eq!(analyse(&frames_of(K1_E)).prose_before_call, None);
+    let b = submit_kinds(K1_E);
+    assert!(b.contains(&"engine".to_string()) && b.contains(&"text".to_string()), "{b:?}");
+}
+
+#[test]
+fn k1_f_writes_119_chars_in_three_text_events_then_calls_with_engine_and_text_blocks() {
+    assert_eq!(analyse(&frames_of(K1_F)).prose_before_call, Some(119));
+    assert_eq!(text_events_before_call(K1_F), 3);
+    let b = submit_kinds(K1_F);
+    assert!(b.contains(&"engine".to_string()) && b.contains(&"text".to_string()), "{b:?}");
+}
+
+#[test]
+fn k1_g_has_no_prose_and_only_engine_blocks() {
+    assert_eq!(analyse(&frames_of(K1_G)).prose_before_call, None);
+    let b = submit_kinds(K1_G);
+    assert!(!b.is_empty() && b.iter().all(|k| k == "engine"), "{b:?}");
+}
+
+#[test]
+fn k2_f_has_prose_before_a_call_with_a_text_block() {
+    assert!(analyse(&frames_of(K2_F)).prose_before_call.is_some_and(|n| n > 0));
+    assert!(submit_kinds(K2_F).contains(&"text".to_string()));
+}
+
+#[test]
+fn k2_h_has_no_prose_and_only_engine_blocks() {
+    assert_eq!(analyse(&frames_of(K2_H)).prose_before_call, None);
+    let b = submit_kinds(K2_H);
+    assert!(!b.is_empty() && b.iter().all(|k| k == "engine"), "{b:?}");
+}
+
+#[test]
+fn no_recording_holds_a_key_or_the_key_header() {
+    let all = [REC_A, REC_B, REC_C, K1_D, K1_E, K1_F, K1_G, K2_F, K2_H];
+    for (i, r) in all.iter().enumerate() {
+        assert!(!r.contains("AIza") && !r.to_lowercase().contains("x-goog-api-key"), "recording {i} holds a key-shaped string or the header name");
+    }
+}
