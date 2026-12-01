@@ -37,6 +37,8 @@ pub enum VendorFailure {
     NotUndoable,
     NotUserScope,
     MarketplaceInUse,
+    /// Two store folders answer to one listed name, so `gh skill update <name>` would not say which it changed.
+    AmbiguousName,
 }
 
 impl VendorFailure {
@@ -51,6 +53,7 @@ impl VendorFailure {
             VendorFailure::NotUndoable => "not_undoable",
             VendorFailure::NotUserScope => "not_user_scope",
             VendorFailure::MarketplaceInUse => "marketplace_in_use",
+            VendorFailure::AmbiguousName => "ambiguous_name",
         }
     }
 }
