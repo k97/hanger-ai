@@ -421,16 +421,11 @@ pub async fn prepare_with(
     prepare_with_installer(cfg, runs, subject, question, thread_id, sources, None).await
 }
 
-/// Whether the installer exists: S2.4 builds it, writes what a proposal staged and flips this, with its test
-/// (`a_real_run_is_not_offered_propose_install_skill_until_the_installer_exists`). Until then a filed install could not be
-/// applied (Approve answers `install_unavailable`) and its staged bytes would sit on disk, so a real run is offered no
-/// install tool. `k97/s2b` is not releasable before it flips.
-pub const INSTALLER_BUILT: bool = false;
-
-/// The fetcher a real run is prepared with: GitHub's once the installer exists, none before. `start_agent_run` asks this and
-/// names no fetcher of its own; tests and the dev mock call `prepare_with_installer` with a fetcher on 127.0.0.1.
+/// The fetcher a real run is prepared with: GitHub's. `start_agent_run` asks this and names no fetcher of its own; tests and the
+/// dev mock call `prepare_with_installer` with a fetcher on 127.0.0.1. A run with a fetcher is offered `propose_install_skill`,
+/// which approval, Undo and the start-up recovery now complete (`skill_source::{install, undo, recover}`).
 pub fn production_fetcher() -> Option<Fetcher> {
-    INSTALLER_BUILT.then(Fetcher::github)
+    Some(Fetcher::github())
 }
 
 /// `prepare_with`, and when `fetcher` is given and there are sources, the run also offers `propose_install_skill`, which
