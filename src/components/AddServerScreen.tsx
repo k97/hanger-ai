@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import EngineTickRows, { SaveIn, tickedIds } from "./EngineTickRows";
 import PasteBox from "./PasteBox";
 import ResultRows from "./ResultRows";
@@ -71,6 +71,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [focusName, setFocusName] = useState(false);
   // The pane can be closed while an add is still being written; the add finishes, and what it wrote is announced.
+  const captionId = useId();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -249,7 +250,10 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
             inRepository={inRepository}
             onToggle={(id, on) => setTouched((t) => ({ ...t, [id]: on }))}
           />
-          {line && <p className={captionClass}>{line}</p>}
+          {/* Always drawn once there is a card, so a line that arrives later is announced. */}
+          <p id={captionId} role="status" className={captionClass}>
+            {line}
+          </p>
           {copy && verdict.status === "ready" && copy.entry.literal_keys.length > 0 && (
             <p className={captionClass}>{copyValuesLine(copy.entry.literal_keys)}</p>
           )}
@@ -264,7 +268,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
       )}
 
       <div className="flex gap-2">
-        <button type="button" onClick={submit} disabled={!canAdd} className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}>
+        <button type="button" onClick={submit} disabled={!canAdd} aria-describedby={!canAdd && line ? captionId : undefined} className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}>
           {copy ? COPY : "Add"}
         </button>
         <button type="button" className={miniBtnClass} onClick={onCancel}>

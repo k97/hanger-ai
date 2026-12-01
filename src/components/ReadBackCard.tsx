@@ -112,7 +112,7 @@ export default function ReadBackCard({ reading, server, onChange, fields, findin
           />
         </label>
         {code && (
-          <p id={lineId} className={alertClass}>
+          <p id={lineId} role="status" className={alertClass}>
             {fieldLine(key, code)}
           </p>
         )}
@@ -142,7 +142,7 @@ export default function ReadBackCard({ reading, server, onChange, fields, findin
         <code className="font-mono text-small leading-code text-ink-1 break-all">
           <LaunchText launch={launch} />
         </code>
-        {launchProblem && <p className={alertClass}>{fieldLine("launch", launchProblem)}</p>}
+        {launchProblem && <p role="status" className={alertClass}>{fieldLine("launch", launchProblem)}</p>}
       </div>
 
       {launch.kind === "command" ? (
