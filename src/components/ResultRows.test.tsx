@@ -80,7 +80,8 @@ describe("ResultRows, state 7", () => {
   it("every code an add can refuse with reads Not added, never Added, and shows its line", () => {
     for (const code of Object.keys(ADD_LINES) as AddCode[]) {
       renderRows({ engines: ENGINES.slice(0, 1), outcomes: [refused(ENGINES[0], code)] });
-      expect(screen.getByText("Not added"), code).toBeTruthy();
+      // A write that ran but could not be read back is "Not confirmed"; every other refusal wrote nothing.
+      expect(screen.getByText(code === "not_verified" ? "Not confirmed" : "Not added"), code).toBeTruthy();
       expect(screen.queryByText("Added"), code).toBeNull();
       expect(screen.getByText(addLine(code, { engine: "Claude Code", server: "context7" })), code).toBeTruthy();
       cleanup();
@@ -91,6 +92,37 @@ describe("ResultRows, state 7", () => {
     renderRows({ engines: ENGINES.slice(0, 1), outcomes: [refused(ENGINES[0], "some_new_code")] });
     expect(screen.getByText("Not added")).toBeTruthy();
     expect(document.body.textContent).not.toContain("some_new_code");
+  });
+});
+
+describe("ResultRows, a write that could not be read back", () => {
+  const unconfirmed = (e: AddEngine) => refused(e, "not_verified");
+
+  it("is Not confirmed, has no "Nothing was changed" sentence, and keeps Try again", () => {
+    renderRows({ engines: ENGINES.slice(0, 1), outcomes: [unconfirmed(ENGINES[0])] });
+    expect(within(row("Claude Code")).getByText("Not confirmed")).toBeTruthy();
+    expect(within(row("Claude Code")).queryByText("Not added")).toBeNull();
+    expect(screen.getByText(addLine("not_verified", { engine: "Claude Code", server: "context7" }))).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Nothing was changed/);
+    expect(within(row("Claude Code")).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("in a mix, names only the engines that wrote nothing", () => {
+    renderRows({
+      outcomes: [added(ENGINES[0]), unconfirmed(ENGINES[1]), refused(ENGINES[2], "already_there"), refused(ENGINES[3], "changed_since_read")],
+    });
+    expect(screen.getByText("Added to Claude Code. Nothing was changed in Gemini CLI and Antigravity CLI.")).toBeTruthy();
+    expect(within(row("Codex")).getByText("Not confirmed")).toBeTruthy();
+  });
+
+  it("with nothing added and only unconfirmed rows, has no caption to say", () => {
+    renderRows({ engines: ENGINES.slice(0, 2), outcomes: [unconfirmed(ENGINES[0]), unconfirmed(ENGINES[1])] });
+    expect(screen.queryByText(/^Added to|^Nothing was changed/)).toBeNull();
+  });
+
+  it("a code the add table does not know is not claimed to have written nothing", () => {
+    renderRows({ engines: ENGINES.slice(0, 2), outcomes: [added(ENGINES[0]), refused(ENGINES[1], "some_new_code")] });
+    expect(screen.getByText("Added to Claude Code.")).toBeTruthy();
   });
 });
 
