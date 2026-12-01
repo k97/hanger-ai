@@ -162,7 +162,7 @@ pub const LONG: Duration = Duration::from_secs(30);
 
 pub const RUN: &str = "aa11";
 
-pub struct Fake(Vec<RawHit>);
+pub struct Fake(pub Vec<RawHit>);
 
 impl SearchSource for Fake {
     fn name(&self) -> &'static str {

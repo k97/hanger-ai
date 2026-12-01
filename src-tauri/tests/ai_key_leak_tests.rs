@@ -1055,3 +1055,168 @@ async fn a_sentinel_key_in_a_streamed_error_frame_reaches_no_event_error_file_or
     let logged = LOG.lock().unwrap().clone();
     assert!(leaks(&sentinel, &logged).is_empty() && !logged.iter().any(|l| l.contains(ECHOED)), "a key reached a log line: {logged:?}");
 }
+
+// ---- propose_install_skill: the key, outbound (plan 2026-12-01 5.6, S2.2) ---------------------------------------
+//
+// An install is the one thing a run sends to GitHub's API and raw host, from Hanger's own client, in the app's process,
+// while the run's key is held by that process. A GitHub stub on 127.0.0.1 records every request line and header; the
+// provider's mock answers the model's turns itself, because the second needs the `result_id` the first one minted. The
+// run searches, asks to install what it found, and answers. The sentinel must be in no request the stub saw, no request
+// of the provider's except the auth header that must carry it, no event, no file Hanger left (the proposal, the staging
+// folder, the run's records) and no log line. The positive controls are asserted too: a proposal was filed and its files
+// staged, so an absence means the install path ran.
+
+mod github_stub;
+
+mod install {
+    use super::*;
+    use crate::github_stub::{folder, found, plain, Fake, Stub, REPO};
+
+    struct Installed {
+        texts: Vec<(String, String)>,
+        events: Vec<AgentEvent>,
+        outcome: Option<Outcome>,
+        with_the_key: usize,
+        provider_requests: usize,
+        github_requests: usize,
+        github_heads: Vec<String>,
+        proposals: usize,
+        staged_files: usize,
+    }
+
+    /// The first uuid after `result_id` in a request body: the id the search minted, as the tool result carried it back.
+    fn minted(body: &str) -> String {
+        let after = &body[body.find("result_id").expect("the search result reached the model")..];
+        Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap().find(after).expect("a minted id").as_str().to_string()
+    }
+
+    async fn serve_turns(mut stream: TcpStream, p: Provider, sentinel: &str, log: &Mutex<Vec<Seen>>, count: &AtomicUsize) {
+        let Some((target, headers, body)) = read_request(&mut stream).await else { return };
+        let (name, want) = auth_header(p, sentinel);
+        let authed = headers.iter().any(|(k, v)| *k == name && *v == want);
+        let step = if is_listing(&target) {
+            Step::Json(200, listing(p))
+        } else {
+            match count.fetch_add(1, Ordering::SeqCst) {
+                0 => calls(p, &[("call_search", "search_skills", json!({ "query": "pdf" }))]),
+                1 => calls(p, &[("call_install", "propose_install_skill", json!({ "result_id": minted(&body) }))]),
+                _ => calls(p, &[("call_submit", "submit_answer", json!({"blocks": [{"kind": "text", "text": "I asked to install it."}]}))]),
+            }
+        };
+        log.lock().unwrap().push(Seen { target, headers, body });
+        let (status, text) = match (step, authed) {
+            (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
+            (Step::Json(status, v), true) => (status, v.to_string()),
+            _ => unreachable!("this mock only answers with JSON"),
+        };
+        let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+        let _ = stream.write_all(reply.as_bytes()).await;
+    }
+
+    async fn run(p: Provider, sentinel: &str) -> Installed {
+        let tmp = tempfile::Builder::new().prefix("hanger-leak-install-").tempdir().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let (home, log) = (base.join("home"), base.join("log"));
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&log).unwrap();
+        let places = server_places_at(&home, Path::new("/"));
+        let prefs = PreferencesStore::new(&places.db_path).unwrap();
+        prefs.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
+        prefs.set_preference("agent_provider", p.id()).unwrap();
+        let keys = Arc::new(MemoryStore::default());
+        keys.set(p, sentinel).unwrap();
+        let server = base.join("hanger-mcp");
+        fake_server(&server, &log);
+        let shell = base.join("shell");
+        fs::write(&shell, "#!/bin/sh\ntrue\n").unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+        // The provider's mock.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let provider_base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
+        let (logged, count, key) = (seen.clone(), Arc::new(AtomicUsize::new(0)), sentinel.to_string());
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else { return };
+                let (logged, count, key) = (logged.clone(), count.clone(), key.clone());
+                tokio::spawn(async move { serve_turns(stream, p, &key, &logged, &count).await });
+            }
+        });
+        let github = Stub::start(plain(folder())).await;
+        let cfg = RunConfig { places: places.clone(), app_exe: server, shell, path_env: "/usr/bin:/bin".into(), timeout: Duration::from_secs(60), providers: Providers::all_at(&provider_base, keys) };
+        let sources: Vec<Box<dyn tauri_app_lib::skill_source::SearchSource>> = vec![Box::new(Fake(vec![found()]))];
+        let question = "Find a skill for pdf files and install it";
+        let prepared = tauri_app_lib::agent::run::prepare_with_installer(&cfg, &Runs::default(), Subject::Machine, question, Some(THREAD), sources, Some(github.fetcher())).await.unwrap();
+        let events: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
+        let sink = events.clone();
+        let record = tokio::time::timeout(Duration::from_secs(30), tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await })).await.expect("the run did not end").unwrap();
+
+        let events = events.lock().unwrap().clone();
+        let mut texts: Vec<(String, String)> = vec![("record (debug)".into(), format!("{record:?}"))];
+        for e in &events {
+            texts.push(("event (json)".into(), serde_json::to_string(e).unwrap()));
+            texts.push(("event (debug)".into(), format!("{e:?}")));
+        }
+        let data = data_dir_for(&home);
+        walk_files(&data, &mut texts);
+        walk_files(&log, &mut texts);
+        let github_heads = github.heads.lock().unwrap().clone();
+        for (i, head) in github_heads.iter().enumerate() {
+            texts.push((format!("github request {i}"), head.clone()));
+        }
+        let (name, _) = auth_header(p, sentinel);
+        let seen = seen.lock().unwrap();
+        let mut with_the_key = 0;
+        for (i, s) in seen.iter().enumerate() {
+            texts.push((format!("provider request {i} target"), s.target.clone()));
+            texts.push((format!("provider request {i} body"), s.body.clone()));
+            for (k, v) in s.headers.iter().filter(|(k, _)| k != name) {
+                texts.push((format!("provider request {i} header {k}"), v.clone()));
+            }
+            if s.headers.iter().any(|(k, v)| k == name && v.contains(sentinel)) {
+                with_the_key += 1;
+            }
+        }
+        let count_files = |dir: PathBuf| walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file()).count();
+        Installed {
+            texts,
+            events,
+            outcome: record.outcome.clone(),
+            with_the_key,
+            provider_requests: seen.len(),
+            github_requests: github.requests(),
+            github_heads,
+            proposals: count_files(places.proposals.clone()),
+            staged_files: count_files(data.join("staging")),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sentinel_key_is_in_nothing_an_install_sends_or_leaves() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        capture_logs();
+        for p in Provider::ALL {
+            let sentinel = format!("sk-test-SENTINEL-{}-{}", p.id(), uuid::Uuid::new_v4().simple());
+            LOG.lock().unwrap().clear();
+            let ev = run(p, &sentinel).await;
+            let label = p.id();
+            // The install happened, so its absence below means something: three API calls, two raw files, one proposal, staged bytes.
+            assert_eq!(ev.outcome, Some(Outcome::Answered), "{label}");
+            assert_eq!(ev.github_requests, 5, "{label}: {:?}", ev.github_heads);
+            assert!(ev.github_heads.iter().all(|h| h.contains("hanger/") || h.contains("Hanger/")), "{label}: a fixed user agent");
+            assert_eq!((ev.proposals, ev.staged_files), (1, 2), "{label}");
+            let tools: Vec<&str> = ev.events.iter().filter_map(|e| if let AgentEvent::ToolCalled { tool, .. } = e { Some(tool.as_str()) } else { None }).collect();
+            assert_eq!(tools, ["search_skills", "propose_install_skill"], "{label}");
+            assert!(ev.events.iter().any(|e| matches!(e, AgentEvent::ProposalFiled { .. })), "{label}: no proposal event");
+            // The key travelled to the provider, in its auth header on every request, and to GitHub nowhere.
+            assert!(ev.provider_requests >= 3 && ev.with_the_key == ev.provider_requests, "{label}");
+            assert!(ev.github_heads.iter().all(|h| !h.to_lowercase().contains("authorization") && !h.contains(&sentinel)), "{label}");
+            let found: Vec<&str> = ev.texts.iter().filter(|(_, t)| t.contains(&sentinel)).map(|(n, _)| n.as_str()).collect();
+            assert!(found.is_empty(), "{label}: the sentinel reached {found:?}");
+            let logged = LOG.lock().unwrap().clone();
+            assert!(leaks(&sentinel, &logged).is_empty(), "{label}: the sentinel reached a log line: {logged:?}");
+            assert!(REPO.contains('/'));
+        }
+    }
+}
