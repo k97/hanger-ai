@@ -347,7 +347,7 @@ sent to `check_new_server` (a canary in an argument, a URL, a name) appears in i
   (refs, headers, URLs) and project (variables only). Gemini has global (none of the three) and
   project (variables). Antigravity has global (none).
 - **Beyond the table**, in `entry::render`: Gemini and Antigravity refuse any URL (`UrlUnconfirmed`
-  before the row is read); Codex refuses SSE (`UrlTransportUnsupported`) and a renamed variable
+  before the row is read); Hanger refuses SSE for Codex (`UrlTransportUnsupported`; the engine's own CLI stores an `/sse` URL as streamable HTTP, A4) and a renamed variable
   (`EnvRenameUnsupported`).
 - **Trust**: `ops::engine_trusts` (Codex through `codex_trusts`, Gemini through `gemini_trusts`);
   inside `write_new` only.
@@ -893,7 +893,7 @@ listing, remove and Undo, with the repository-scope variants and the `_untrusted
    it? This decides whether a later "Check in {engine}" is possible.
 3. Names with a dot or a space in Codex's TOML and in Claude Code; the parser's name rule is stricter
    than the writer's on purpose, and this shows whether it needs to be.
-4. A URL ending `/sse` against Codex (refusal) and Claude Code (stores `type: sse`).
+4. A URL ending `/sse` against Codex (Hanger's own refusal, `url_transport_unsupported`; whether the engine takes it) and Claude Code (stores `type: sse`).
 5. Several engines in one add, the second one failing, then Undo of each; the real store untouched.
 6. Whether a running session sees a new server without a restart, per engine. Only then may a
    "restart" line exist.
@@ -943,7 +943,7 @@ suggestion agreeing beyond the vector file.
 | Enter reads only when the line already reads cleanly | A person types a one-line JSON and presses Enter expecting a newline; Shift+Enter is the way. |
 | Names: one strict rule in Rust, adds only (`[a-z0-9][a-z0-9_-]{0,63}`), TypeScript only suggests | An existing server named `GitHub` cannot be copied under that name; a server that needs a dot or capital cannot be added. A4 items 3 and 8 say whether to relax. |
 | `shell_syntax` is a courtesy until A4 item 7 says whether an engine uses a shell | If one does, a pasted `"$(...)"` inside double quotes runs when the engine starts; the `Runs` row is the only guard until then. |
-| A bare URL ending `/sse` reads as SSE | A streamable server at `/sse` is refused by Codex; rare, and the warning names the reading. |
+| A bare URL ending `/sse` reads as SSE | A streamable server at `/sse` is not added to Codex by Hanger (Codex's own CLI would take it); rare, and the warning names the reading. |
 | No engine-listing confirmation ships | The person must run the engine's own listing; the copy says "added", never "working". |
 | The all-success pane closes (as drawn), so per-engine Undo lasts only while it is open | The pill's group Undo is the only Undo afterward. Keeping the pane open on success is a one-line change but departs from the HTML. |
 | One Undo stops at its first failure (mirrors `undoGroup`) | Later engines stay added; the line names which. |
