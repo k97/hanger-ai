@@ -388,3 +388,26 @@ fn an_undo_says_whether_it_took_back_an_update_or_an_install() {
     assert!(!of_install.update, "an install's does not");
     assert!(serde_json::to_value(&of_update).unwrap()["update"] == true && serde_json::to_value(&of_install).unwrap()["update"] == false);
 }
+
+#[test]
+fn undo_of_an_update_whose_store_folder_is_gone_changes_nothing_and_says_it_cannot() {
+    // The person removed the folder by hand. There is nothing to move aside, and the old folder stays in its swap folder: an Undo that
+    // marked the Update undone and said it was taken back would say what did not happen (S2b --dev review, 4b). It refuses, and
+    // nothing, the record included, is changed.
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let (_, b) = updated(&fx, &a.record_id);
+    fs::remove_dir_all(fx.store_dir()).unwrap();
+    let swap = swap_dirs(&fx).pop().unwrap();
+    let kept = tree_of(&swap.join(NAME));
+    let before = records::list(&fx.records());
+    assert_eq!(undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).unwrap_err(), UndoError::NotUndoable);
+    assert!(!fx.store_dir().exists(), "nothing was put where the folder was");
+    assert_eq!(tree_of(&swap.join(NAME)), kept, "the old folder is still in its swap folder");
+    assert_eq!(swap_dirs(&fx).len(), 1, "no second swap was started");
+    let mut after = records::list(&fx.records());
+    let mut before = before;
+    after.sort_by(|x, y| x.id.cmp(&y.id));
+    before.sort_by(|x, y| x.id.cmp(&y.id));
+    assert_eq!(after, before, "the Update's record is still live");
+}
