@@ -15,8 +15,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) =
 
 const SERVER: NewServer = { name: "alpha", launch: { kind: "command", command: "npx", args: ["-y", "alpha"] }, env: [], headers: [] };
 const OTHER: NewServer = { ...SERVER, name: "beta" };
-const ANSWER: NewServerCheck = { fields: [], findings: [], engines: [{ engine_id: "codex", take: { kind: "ok" } }] };
-const LATER: NewServerCheck = { fields: [], findings: [], engines: [{ engine_id: "codex", take: { kind: "limit", code: "needs_trust" } }] };
+const ANSWER: NewServerCheck = { fields: [], findings: [], engines: [{ engine_id: "codex", take: { kind: "ok" }, note: null }] };
+const LATER: NewServerCheck = { fields: [], findings: [], engines: [{ engine_id: "codex", take: { kind: "limit", code: "needs_trust" }, note: null }] };
 
 function deferred<T>() {
   let resolve!: (v: T) => void;

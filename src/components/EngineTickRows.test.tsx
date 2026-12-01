@@ -22,7 +22,7 @@ const ENGINES: AddEngine[] = [
 const check = (takes: Record<string, string | null>): NewServerCheck => ({
   fields: [],
   findings: [],
-  engines: ENGINES.map((e) => ({ engine_id: e.id, take: takes[e.id] ? { kind: "limit", code: takes[e.id] as never } : { kind: "ok" } })),
+  engines: ENGINES.map((e) => ({ engine_id: e.id, take: takes[e.id] ? { kind: "limit", code: takes[e.id] as never } : { kind: "ok" }, note: null })),
 });
 const FROM_REPO = check({ "claude-code": "no_entry_write", "gemini-cli": "needs_trust", "antigravity-cli": "no_entry_write" });
 

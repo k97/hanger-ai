@@ -467,9 +467,9 @@ const SAMPLE_ADD_SCREEN_API: AddScreenApi = {
     fields: [],
     findings: [],
     engines: [
-      { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" } },
-      { engine_id: "sample-b", take: { kind: "ok" } },
-      { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" } },
+      { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" }, note: null },
+      { engine_id: "sample-b", take: { kind: "ok" }, note: null },
+      { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" }, note: null },
     ],
   }),
   add: () => Promise.reject("write_failed"),
@@ -489,9 +489,9 @@ function EngineRowsSpecimen() {
           fields: [],
           findings: [],
           engines: [
-            { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" } },
-            { engine_id: "sample-b", take: { kind: "ok" } },
-            { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" } },
+            { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" }, note: null },
+            { engine_id: "sample-b", take: { kind: "ok" }, note: null },
+            { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" }, note: null },
           ],
         }}
         ticked={ticked}

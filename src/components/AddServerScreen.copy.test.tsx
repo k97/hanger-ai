@@ -22,7 +22,7 @@ const ENGINES: AddEngine[] = [
   { id: "codex", name: "Codex", engineKey: "codex" },
 ];
 const reply = (id: string): SwitchReply => ({ context: {} as SwitchReply["context"], receipt_id: `r-${id}`, undoable: true });
-const ALL_OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" } })) };
+const ALL_OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" }, note: null })) };
 const SERVER: NewServer = { name: "alpha", launch: { kind: "command", command: "npx", args: ["-y", "alpha"] }, env: [{ key: "A_KEY", var: "A_KEY" }], headers: [] };
 const ENTRY: EntryFill = { server: SERVER, literal_keys: ["LOG_LEVEL"] };
 

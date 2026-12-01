@@ -85,8 +85,8 @@ export type VerdictNote = "variable_substituted";
 export interface EngineVerdict {
   engine_id: string;
   take: Take;
-  /** Always sent, `null` on a limited row; optional here only so a fixture that predates it still reads as "no note". */
-  note?: VerdictNote | null;
+  /** Always sent by `check_new_server`: `null` on a limited row and where no note applies. */
+  note: VerdictNote | null;
 }
 
 /**
