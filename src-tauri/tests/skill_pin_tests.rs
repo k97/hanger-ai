@@ -40,6 +40,8 @@ enum Reply {
     Redirect(String),
     /// Headers say 100000 bytes; the body never arrives.
     Stall,
+    /// No Content-Length and no end: 16 KiB at a time until the client hangs up, the bytes written counted.
+    Endless(Arc<AtomicUsize>),
 }
 
 struct Seen {
@@ -91,6 +93,16 @@ impl Stub {
                         Reply::Bytes(b) => (200, String::new(), b),
                         Reply::Status(s) => (s, String::new(), Vec::new()),
                         Reply::Redirect(to) => (302, format!("Location: {to}\r\n"), Vec::new()),
+                        Reply::Endless(written) => {
+                            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").await;
+                            let chunk = [b'x'; 16 * 1024];
+                            // Throttled, so a client with no cap buffers a few tens of MiB before the test's deadline, not gigabytes.
+                            while stream.write_all(&chunk).await.is_ok() {
+                                written.fetch_add(chunk.len(), Ordering::SeqCst);
+                                tokio::time::sleep(Duration::from_millis(1)).await;
+                            }
+                            return;
+                        }
                         Reply::Stall => {
                             let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\npartial").await;
                             std::future::pending::<()>().await;
@@ -506,6 +518,40 @@ async fn a_body_longer_than_the_tree_said_is_source_changed() {
     assert_eq!(code(r), "source_changed");
 }
 
+/// A repository whose one file the tree lists as 12 bytes, and whose raw host answers `raw()`.
+fn twelve_byte_repo(raw: impl Fn() -> Reply + Send + Sync + 'static) -> impl Fn(&str) -> Reply + Send + Sync + 'static {
+    move |t: &str| {
+        let p = t.split('?').next().unwrap();
+        if p == "/api/repos/github/awesome-copilot" {
+            return Reply::Json(200, serde_json::json!({ "id": 1, "full_name": REPO, "default_branch": "main", "archived": false, "fork": false, "visibility": "public" }).to_string());
+        }
+        if p.ends_with("/commits/HEAD") {
+            return Reply::Json(200, serde_json::json!({ "sha": COMMIT, "commit": { "tree": { "sha": TREE } } }).to_string());
+        }
+        if p.contains("/git/trees/") {
+            let entry = serde_json::json!({ "path": "SKILL.md", "mode": "100644", "type": "blob", "sha": blob_sha(b"twelve bytes"), "size": 12 });
+            return Reply::Json(200, serde_json::json!({ "sha": TREE, "tree": [entry], "truncated": false }).to_string());
+        }
+        raw()
+    }
+}
+
+#[tokio::test]
+async fn a_body_with_no_length_that_streams_past_the_cap_is_closed_early() {
+    // The raw host sends no Content-Length and never ends. The cap on bytes read (the tree's own size) closes the connection after
+    // the first chunk; without it the client reads until the deadline, so this ends `unreachable` and the stub has written megabytes.
+    let written = Arc::new(AtomicUsize::new(0));
+    let w = written.clone();
+    let stub = Stub::start(twelve_byte_repo(move || Reply::Endless(w.clone()))).await;
+    let pinned = pin_it(&stub).await.unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let started = std::time::Instant::now();
+    let r = fetch::stage(&stub.fetcher(), &pinned, data.path(), "11111111-1111-4111-8111-111111111111", Duration::from_secs(3)).await;
+    assert_eq!(code(r), "source_changed");
+    assert!(started.elapsed() < Duration::from_secs(2), "ended in {:?}", started.elapsed());
+    assert!(written.load(Ordering::SeqCst) < 1024 * 1024, "the stub wrote {} bytes before the client hung up", written.load(Ordering::SeqCst));
+}
+
 #[tokio::test]
 async fn a_404_is_source_gone() {
     let stub = serve(simple()).await;
@@ -582,6 +628,19 @@ async fn the_staging_folder_is_named_by_staging_name_and_never_by_the_tree_sha()
     assert_eq!(s.name, fetch::staging_name("github", REPO, FOLDER, COMMIT, NONCE_A));
     assert_eq!(s.dir.file_name().unwrap(), s.name.as_str());
     assert!(!s.name.contains(&pinned.tree_sha[..16]), "the tree sha is not the key: {}", s.name);
+}
+
+#[tokio::test]
+async fn a_symlinked_staging_directory_is_refused() {
+    // `staging/` itself is a link to somewhere else (as a same-user process could leave it): nothing is written through it.
+    let stub = serve(simple()).await;
+    let pinned = pin_it(&stub).await.unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), data.path().join("staging")).unwrap();
+    let r = fetch::stage(&stub.fetcher(), &pinned, data.path(), NONCE_A, LONG).await;
+    assert_eq!(code(r), "write_failed");
+    assert!(fs::read_dir(outside.path()).unwrap().next().is_none(), "something was written through the link");
 }
 
 #[tokio::test]
