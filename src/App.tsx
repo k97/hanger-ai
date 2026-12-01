@@ -118,7 +118,9 @@ import type { Preview } from "./types/mcpProposals";
 import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { useGhSkills } from "./hooks/useGhSkills";
 import { useUpdatableGhSkill } from "./hooks/useUpdatableGhSkill";
+import { useHangerSkillUpdate } from "./hooks/useHangerSkillUpdate";
 import GhSkillUpdate from "./components/GhSkillUpdate";
+import HangerSkillUpdate from "./components/HangerSkillUpdate";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
@@ -1439,6 +1441,8 @@ export default function App() {
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
   // The gh skill the inspector may update: never one Hanger installed itself, whose install record, not its own keys, says where it came from.
   const ghSkillOfSelected = useUpdatableGhSkill(selectedAsset?.path, ghSkills.skills, lastScanAt);
+  // A skill Hanger installed: its own Update files a proposal for the band, from the install record and nothing the skill says.
+  const hangerUpdate = useHangerSkillUpdate(selectedAsset?.path, lastScanAt);
   // A kept server in the inspector (T4 of
   // docs/plans/2026-11-25-ia-engines-into-global.md), by its `stash:` key. It
   // has no inventory asset, so it is a selection of its own, never set with
@@ -2992,7 +2996,14 @@ export default function App() {
                   ) : undefined
                 }
                 skillUpdate={
-                  selectedAsset?.category === "Skills" && ghSkillOfSelected ? (
+                  selectedAsset?.category === "Skills" && hangerUpdate.source ? (
+                    <HangerSkillUpdate
+                      source={hangerUpdate.source}
+                      pending={hangerUpdate.pending}
+                      line={hangerUpdate.line}
+                      onUpdate={() => void hangerUpdate.update()}
+                    />
+                  ) : selectedAsset?.category === "Skills" && ghSkillOfSelected ? (
                     <GhSkillUpdate
                       skill={ghSkillOfSelected}
                       pending={ghSkills.busy}

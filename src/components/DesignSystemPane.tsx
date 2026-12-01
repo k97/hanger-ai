@@ -55,6 +55,7 @@ import KeptSkillsGroup from "./KeptSkillsGroup";
 import GroupTicks, { groupHead, type TickGroup } from "./GroupTicks";
 import KeptSkillDetail from "./KeptSkillDetail";
 import GhSkillUpdate from "./GhSkillUpdate";
+import HangerSkillUpdate from "./HangerSkillUpdate";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
 import { RecentChanges } from "./RecentChanges";
@@ -171,6 +172,8 @@ import {
   SAMPLE_PRESETS,
   SAMPLE_PRESET_PLAN,
   SAMPLE_GH_SKILL,
+  SAMPLE_HANGER_SOURCE,
+  SAMPLE_UPDATE_PROPOSAL,
   SAMPLE_TABS,
   SAMPLE_AI_KEYS_API,
   SAMPLE_ASK_MODELS,
@@ -1897,6 +1900,14 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
+          <Specimen name="HangerSkillUpdate" file="HangerSkillUpdate.tsx" note="Update on the inspector of a skill Hanger installed itself: where it came from (the install record's repository and commit), a note when the folder has been changed since, the button, and the line the last press left: up to date, an update waiting for approval, or why it could not be prepared. Sample skill; Update does nothing">
+            <div className="max-w-[384px] flex flex-col gap-3">
+              <HangerSkillUpdate source={SAMPLE_HANGER_SOURCE} pending={false} line={null} onUpdate={() => {}} />
+              <HangerSkillUpdate source={{ ...SAMPLE_HANGER_SOURCE, changed_locally: true }} pending={false} line="The update to pdf-forms is waiting for your approval." onUpdate={() => {}} />
+              <HangerSkillUpdate source={SAMPLE_HANGER_SOURCE} pending line="pdf-forms is up to date." onUpdate={() => {}} />
+            </div>
+          </Specimen>
+
           <Specimen name="SearchPalette" file="SearchPalette.tsx" note="⌘K's panel without its wash; the rows are fixtures in the backend's order and the mark is the matched run — type, and nothing filters, because the backend ranks" unclipped>
             <SearchPaletteSpecimen />
           </Specimen>
@@ -1988,6 +1999,11 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="SkillInstallCard" file="SkillInstallCard.tsx" note="the install an agent proposed, under the approval band's line: where the skill comes from and goes, every file with its size and type, the flags, and each text file's text. SKILL.md opens whole, a script opens at its first 200 lines marked Runs code, another text file opens when asked with Show all for the rest, and a binary file has no body. Sample data: nothing is fetched or read">
             <div className="max-w-[384px]">
               <SkillInstallCard preview={SAMPLE_INSTALL_PROPOSAL} readFile={sampleReadInstallFile} />
+            </div>
+            {/* The same card for the person's own Update: each file marked against the install record, one the new folder lost, and the
+                warning for a folder they changed. */}
+            <div className="max-w-[384px] mt-4">
+              <SkillInstallCard preview={SAMPLE_UPDATE_PROPOSAL} readFile={sampleReadInstallFile} />
             </div>
           </Specimen>
 

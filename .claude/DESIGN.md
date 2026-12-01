@@ -2869,7 +2869,15 @@ every script open at once, another text file when asked, each as a `pre` of text
 text-small leading-code`, `bg-plane rounded-inner`, at most `max-h-72`, scrolling) with "Showing N of M
 lines" and **Show all** (`miniBtnClass`) when the backend says there is more; a binary file is a row with
 no button and the line "Hanger doesn't show its contents." Every name and line is a text node (the
-markup-sink guard names this file and the band). Both are
+markup-sink guard names this file and the band). The person's own Update (the install flag `update`) draws the same card with a
+mark after each file's size tag (New, Changed, Removed or Unchanged, each the backend's word for it; `text-ink-1`, and `text-ink-3`
+for Unchanged), the files the new folder lost as rows of their own with the mark and no button, and a flag line in `quietLineClass`
+when the folder in the store is not what the install wrote; its line above is "This replaces your copy of {name}. Hanger keeps the old
+folder, and Undo puts it back." and its ask line "Update {name} from {repo}", with no asker (the proposal is recorded as the
+person's). **`HangerSkillUpdate`** (`HangerSkillUpdate.tsx`, `source`, `pending`, `line` and `onUpdate` props) sits where gh's Update
+sits, on the inspector of a skill Hanger installed: a `captionClass` provenance line (repository and the first twelve characters of the
+commit, a text node, with "You've changed it since." when the folder has changed), **Update** in the outlined mini (`miniBtnClass`,
+half opacity while a check runs), and a `role="status"` `captionClass` line for the last press. Both are shown under Composites. Both are
 disabled, at half opacity, while that proposal's decision runs (`isBusy`, the
 switch hook's `busyKeyOf("proposals", id)`). A preview with no direction (an
 Undo whose earlier proposal Hanger can no longer read) is headed "Hanger can't

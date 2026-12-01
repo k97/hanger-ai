@@ -20,6 +20,7 @@ import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/ask
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
 import type { GhSkill } from "../types/vendorCli";
+import type { SkillSourceRow } from "../types/skillSources";
 import type { Plugins } from "../types/plugins";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
@@ -371,6 +372,43 @@ const SAMPLE_INSTALL_TEXT: Record<string, InstallFileText> = {
   "SKILL.md": { lines: ["---", "name: pdf-forms", "description: Fill in PDF forms.", "---", "", "# PDF forms", "Run scripts/fill_form.py with the form's path."], shown_lines: 7, total_lines: 7, truncated: false },
   "reference/forms.md": { lines: ["# Field names", "Each field is named in the form's own text."], shown_lines: 200, total_lines: 340, truncated: true },
   "scripts/fill_form.py": { lines: ["#!/usr/bin/env python3", "import sys", "print(sys.argv[1])"], shown_lines: 3, total_lines: 3, truncated: false },
+};
+/** The same skill as a person-filed Update: each file marked against the install record, one the new folder no longer has, and the
+ *  warning for a folder the person changed. Every mark is a literal; nothing is read. */
+export const SAMPLE_UPDATE_PROPOSAL: Preview = {
+  ...SAMPLE_INSTALL_PROPOSAL,
+  id: "00000000-0000-4000-8000-0000000000a2",
+  asked_by: "You",
+  change: {
+    type: "install_skill",
+    files: SAMPLE_INSTALL_FILES,
+    file_count: 4,
+    total_bytes: 59650,
+    runs_code_count: 1,
+    binary_count: 1,
+    flags: [
+      {
+        type: "update",
+        local_changes: true,
+        changes: [
+          { path: "SKILL.md", status: "changed" },
+          { path: "reference/forms.md", status: "unchanged" },
+          { path: "scripts/fill_form.py", status: "changed" },
+          { path: "assets/form-template.png", status: "new" },
+          { path: "reference/old-fields.md", status: "removed" },
+        ],
+      },
+    ],
+    query: "pdf forms",
+  },
+};
+/** A skill Hanger installed, for the HangerSkillUpdate specimen: a plain sample, the backend is never called from the page. */
+export const SAMPLE_HANGER_SOURCE: SkillSourceRow = {
+  name: "pdf-forms",
+  repo: "sample-org/agent-skills",
+  commit: "c6c7ee0fccacd621aa968a4aa2a486caafe6e794",
+  changed_locally: false,
+  path: "/sample/.agents/skills/pdf-forms",
 };
 /** `read_install_file`'s stand-in on the Design system page: the sample text above, and nothing is read. */
 export const sampleReadInstallFile = async (_id: string, path: string): Promise<InstallFileText> => {
