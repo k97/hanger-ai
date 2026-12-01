@@ -150,4 +150,15 @@ describe("state 7, one refused", () => {
     expect(await screen.findByText(addLine("not_undoable", { engine: "Claude Code", server: "context7" }))).toBeTruthy();
     expect(within(row("Claude Code")).getByText("Added")).toBeTruthy();
   });
+
+  it("an engine taken back is no part of what the pane announces when a retry then writes the rest", async () => {
+    refuse = { codex: ["write_failed"] };
+    const { onAdded } = setup();
+    await pasteAndAdd("npx -y @upstash/context7-mcp");
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Result" })).findByRole("button", { name: "Undo" }));
+    await within(row("Claude Code")).findByText("Removed");
+    fireEvent.click(within(row("Codex")).getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(onAdded.mock.calls[0][0].outcomes.map((o: { engineId: string }) => o.engineId)).toEqual(["codex"]);
+  });
 });
