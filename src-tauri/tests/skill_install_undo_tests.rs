@@ -1,0 +1,512 @@
+//! Undo of an install, and Redo (plan 2026-12-01, S2.5, R6). Undo moves the installed folder aside into Hanger's backups
+//! (`<data dir>/backups/skills/<uuid>/<name>`) with the skill switch's own move (`ops::switch_off_with`), so it removes the links to
+//! the skill and records their text, never deletes a byte, and is not stopped by a `.DS_Store` or by the person's own edits: it
+//! moves the folder as it is and says whether it had changed. Redo (`ops::switch_on`) puts the folder and its links back.
+//!
+//! The kill tests abort a child process (this binary run again) right after an in-process stop, which leaves the disk a kill at
+//! that step leaves; the start-up pass then has to leave the skill either installed with its links or moved aside with its links
+//! removed, never half. Every test installs into a throwaway home; the last one reads the real skills folder's mtime.
+
+mod github_stub;
+
+use std::fs;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use github_stub::{folder, world, World};
+use serde_json::Value;
+use tauri_app_lib::mcp::switch::apply::{command_receipts_dir, load_command, CommandReceipt, ReverseProgram};
+use tauri_app_lib::mcp::switch::ops::ClaudeCli;
+use tauri_app_lib::mcp_server::approve;
+use tauri_app_lib::mcp_server::places::server_places_in;
+use tauri_app_lib::mcp_server::proposals::{self, Ask, Status};
+use tauri_app_lib::skill_source::install::{install, Installed, Request};
+use tauri_app_lib::skill_source::pin::PinnedFile;
+use tauri_app_lib::skill_source::recover::at_start;
+use tauri_app_lib::skill_source::records;
+use tauri_app_lib::skill_source::undo::{backups_places, redo_install, redo_install_with, undo_install, undo_install_with, UndoError};
+use tauri_app_lib::skill_switch::keep::{self, Stage};
+use tauri_app_lib::skill_switch::ops::{Seams, Step};
+use tauri_app_lib::skill_switch::tree::fingerprint;
+use tauri_app_lib::vendor_cli::{can_undo, undo, Cli, UndoContext, VendorFailure};
+
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+fn no_cli() -> ClaudeCli {
+    ClaudeCli { program: None, path_env: String::new() }
+}
+
+struct Filed {
+    repo: String,
+    repo_id: u64,
+    commit: String,
+    folder: String,
+    tree_sha: String,
+    staging: String,
+    name: String,
+    files: Vec<PinnedFile>,
+    found_by: Option<String>,
+}
+
+impl Filed {
+    fn of(places: &tauri_app_lib::mcp_server::places::ServerPlaces, id: &str) -> Filed {
+        match proposals::load(&places.proposals, id, now()).unwrap().ask {
+            Ask::InstallSkill { repo, repo_id, commit, folder, tree_sha, staging, name, files, found_by, .. } => {
+                Filed { repo, repo_id, commit, folder, tree_sha, staging, name, files, found_by }
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    fn request(&self) -> Request<'_> {
+        Request {
+            repo: &self.repo,
+            repo_id: self.repo_id,
+            commit: &self.commit,
+            folder: &self.folder,
+            tree_sha: &self.tree_sha,
+            staging: &self.staging,
+            name: &self.name,
+            files: &self.files,
+            found_by: self.found_by.as_deref(),
+        }
+    }
+}
+
+/// A run that filed an install, the proposal's id, and nothing yet in the store.
+async fn filed() -> (World, String) {
+    let mut w = world(folder()).await;
+    let rid = w.search().await;
+    let said: Value = serde_json::from_str(&w.install(&rid).await.text).unwrap();
+    let id = said["result"]["id"].as_str().unwrap().to_string();
+    (w, id)
+}
+
+/// An installed skill: the world, the proposal's id and what the installer returned.
+async fn installed() -> (World, String, Installed) {
+    let (w, id) = filed().await;
+    let f = Filed::of(&w.places, &id);
+    let done = install(&w.places.skills, &w.places.data_dir, &f.request(), now()).expect("installed");
+    (w, id, done)
+}
+
+fn store_dir(w: &World) -> PathBuf {
+    w.home.join(".agents/skills/pdf-tools")
+}
+
+fn records_dir(w: &World) -> PathBuf {
+    records::records_dir(&w.places.data_dir)
+}
+
+fn backups(w: &World) -> PathBuf {
+    backups_places(&w.places.skills, &w.places.data_dir).keep
+}
+
+/// `<home>/.cursor/skills/pdf-tools -> <store>/pdf-tools`: one of the places an engine links one skill from.
+fn link_in(w: &World) -> PathBuf {
+    let place = w.home.join(".cursor/skills");
+    fs::create_dir_all(&place).unwrap();
+    let link = place.join("pdf-tools");
+    symlink(store_dir(w), &link).unwrap();
+    link
+}
+
+fn gone(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err()
+}
+
+/// Every file under `dir` with its bytes, relative: so "nothing was deleted" is a comparison.
+fn files_under(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .map(|e| (e.path().strip_prefix(dir).unwrap().display().to_string(), fs::read(e.path()).unwrap()))
+        .collect();
+    out.sort();
+    out
+}
+
+fn the_entry(w: &World) -> keep::SkillReceipt {
+    let mut all = keep::list(&backups(w));
+    assert_eq!(all.len(), 1, "one entry in the backups: {all:?}");
+    all.remove(0)
+}
+
+// ---- Undo moves aside and deletes nothing ----------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn undo_moves_the_folder_aside_and_deletes_nothing() {
+    let (w, _id, done) = installed().await;
+    let before = files_under(&store_dir(&w));
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("undone");
+    assert!(!undone.already_gone && !undone.changed_since_install);
+    assert!(gone(&store_dir(&w)), "the store no longer holds it");
+    let entry = the_entry(&w);
+    assert_eq!((entry.name.as_str(), entry.stage), ("pdf-tools", Stage::Kept));
+    assert_eq!(files_under(&backups(&w).join(&entry.id).join("pdf-tools")), before, "every installed file is in the backups, byte for byte");
+    let record = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(record.undone);
+    assert_eq!(record.fingerprint, entry.fingerprint.clone().unwrap(), "unchanged, so the two fingerprints agree");
+    assert!(records::sources(&records_dir(&w)).is_empty(), "no provenance for a skill that is not there");
+}
+
+#[tokio::test]
+async fn undo_removes_the_links_and_redo_puts_them_back() {
+    let (w, _id, done) = installed().await;
+    let link = link_in(&w);
+    let text = fs::read_link(&link).unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("undone");
+    assert_eq!(undone.links_removed, 1);
+    assert!(gone(&link), "nothing dangles: the link to the skill is removed with it");
+    let redone = redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).expect("redone");
+    assert_eq!(redone.links_restored, 1);
+    assert_eq!(fs::read_link(&link).unwrap(), text, "the link is back, with its own text");
+    assert!(store_dir(&w).join("SKILL.md").is_file());
+    let record = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(!record.undone, "installed again");
+    assert_eq!(fingerprint(&store_dir(&w)).unwrap(), record.fingerprint, "exactly as it was");
+    assert!(keep::list(&backups(&w)).is_empty(), "the backups entry went when the folder came back");
+    assert_eq!(records::sources(&records_dir(&w)).len(), 1);
+}
+
+#[tokio::test]
+async fn undo_succeeds_with_a_ds_store_in_the_folder() {
+    let (w, _id, done) = installed().await;
+    fs::write(store_dir(&w).join(".DS_Store"), b"finder").unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("a stray .DS_Store does not stop it");
+    assert!(!undone.changed_since_install, "and it is not a change: the fingerprint skips it");
+    assert!(gone(&store_dir(&w)));
+}
+
+#[tokio::test]
+async fn undo_succeeds_after_the_person_edited_a_file_and_says_so() {
+    let (w, _id, done) = installed().await;
+    fs::write(store_dir(&w).join("SKILL.md"), "my own notes\n").unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("an edit does not stop it");
+    assert!(undone.changed_since_install, "the notice can say the person had changed it");
+    let entry = the_entry(&w);
+    assert_eq!(fs::read(backups(&w).join(&entry.id).join("pdf-tools/SKILL.md")).unwrap(), b"my own notes\n", "their version is what was kept");
+}
+
+#[tokio::test]
+async fn undo_after_chmod_plus_x_is_not_mistaken_for_unchanged() {
+    let (w, _id, done) = installed().await;
+    let skill = store_dir(&w).join("SKILL.md");
+    fs::set_permissions(&skill, fs::Permissions::from_mode(0o755)).unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert!(undone.changed_since_install, "a mode bit is a change, though no byte moved");
+}
+
+#[tokio::test]
+async fn undo_frees_the_name() {
+    let (w, id, done) = installed().await;
+    assert!(proposals::install_name_free(&w.places, "pdf-tools").is_err(), "taken while installed");
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert!(proposals::install_name_free(&w.places, "pdf-tools").is_ok(), "an undone skill does not block its own name");
+    // So the same skill can be installed again, and it is a second, separate record.
+    let f = Filed::of(&w.places, &id);
+    let again = install(&w.places.skills, &w.places.data_dir, &Filed { staging: f.staging.clone(), ..f }.request(), now());
+    // The staged bytes were removed by nothing (this test installs directly), so the second install reads them again.
+    assert!(again.is_ok(), "{again:?}");
+}
+
+#[tokio::test]
+async fn undo_of_a_folder_that_is_gone_is_marked_undone_and_shows_already_gone() {
+    let (w, _id, done) = installed().await;
+    fs::remove_dir_all(store_dir(&w)).unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("nothing to move is not a failure");
+    assert!(undone.already_gone);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "the record no longer claims a skill that is not there");
+    assert!(keep::list(&backups(&w)).is_empty(), "nothing was made in the backups");
+    assert_eq!(undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap_err(), UndoError::NotUndoable, "and a second Undo has nothing to take back");
+}
+
+#[tokio::test]
+async fn a_second_undo_and_an_unknown_record_are_not_undoable() {
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert_eq!(undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap_err(), UndoError::NotUndoable);
+    for bad in ["", "../x", "not-a-uuid", "00000000-0000-4000-8000-000000000000"] {
+        assert_eq!(undo_install(&w.places.skills, &w.places.data_dir, &[], bad).unwrap_err(), UndoError::NotUndoable, "{bad:?}");
+    }
+}
+
+#[tokio::test]
+async fn redo_is_refused_when_the_name_is_taken_and_leaves_the_backup() {
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    fs::create_dir_all(store_dir(&w)).unwrap();
+    fs::write(store_dir(&w).join("SKILL.md"), "theirs\n").unwrap();
+    assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::AlreadyThere);
+    assert_eq!(fs::read(store_dir(&w).join("SKILL.md")).unwrap(), b"theirs\n");
+    assert_eq!(the_entry(&w).stage, Stage::Kept, "the kept folder is still there to put back");
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
+#[tokio::test]
+async fn redo_of_an_install_that_was_never_undone_is_not_undoable() {
+    let (w, _id, done) = installed().await;
+    assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::NotUndoable);
+}
+
+// ---- killed in the middle of an Undo or a Redo ----------------------------------------------------------------------------------
+
+/// The child: Undo (or Redo) in this binary again, stopped at the named step with no clean-up, and aborted at once.
+#[test]
+fn child_undo_then_abort() {
+    let Ok(step) = std::env::var("HANGER_CHILD_STEP") else { return };
+    let (home, data, record) = (std::env::var("HANGER_CHILD_HOME").unwrap(), std::env::var("HANGER_CHILD_DATA").unwrap(), std::env::var("HANGER_CHILD_RECORD").unwrap());
+    let places = server_places_in(Path::new(&home), Path::new("/"), Path::new(&data));
+    let seams = |stop_at| Seams { stop_at: Some(stop_at), ..Seams::default() };
+    match step.as_str() {
+        "after_receipt" => drop(undo_install_with(&places.skills, &places.data_dir, &[], &record, seams(Step::AfterReceipt))),
+        "after_links" => drop(undo_install_with(&places.skills, &places.data_dir, &[], &record, seams(Step::AfterLinks))),
+        "after_move" => drop(undo_install_with(&places.skills, &places.data_dir, &[], &record, seams(Step::AfterMove))),
+        "after_restore_move" => drop(redo_install_with(&places.skills, &places.data_dir, &record, seams(Step::AfterRestoreMove))),
+        other => panic!("{other}"),
+    }
+    std::process::abort();
+}
+
+fn killed_at(w: &World, record: &str, step: &str) {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_undo_then_abort", "--nocapture", "--test-threads=1"])
+        .env("HANGER_CHILD_STEP", step)
+        .env("HANGER_CHILD_HOME", &w.home)
+        .env("HANGER_CHILD_DATA", &w.places.data_dir)
+        .env("HANGER_CHILD_RECORD", record)
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(6), "the child was aborted at {step}: {status:?}");
+}
+
+#[tokio::test]
+async fn a_killed_undo_at_each_switch_off_step_is_recovered() {
+    // Before the move (the receipt written; the links removed): the skill is still in the store, so recovery puts it back as it was.
+    for step in ["after_receipt", "after_links"] {
+        let (w, _id, done) = installed().await;
+        let link = link_in(&w);
+        let text = fs::read_link(&link).unwrap();
+        let fp = fingerprint(&store_dir(&w)).unwrap();
+        killed_at(&w, &done.record_id, step);
+        assert_eq!(the_entry(&w).stage, Stage::Moving, "{step}: the switch left its receipt");
+        let did = at_start(&w.places.skills, &w.places.data_dir, now());
+        assert_eq!(did.rolled_back, 1, "{step}");
+        assert_eq!(fingerprint(&store_dir(&w)).unwrap(), fp, "{step}: installed, as it was");
+        assert_eq!(fs::read_link(&link).unwrap(), text, "{step}: with its link");
+        assert!(keep::list(&backups(&w)).is_empty(), "{step}: nothing half-made is left in the backups");
+        assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone, "{step}: still the install's record");
+        assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).rolled_back, 0, "{step}: once only");
+    }
+    // After the move: the skill is in the backups and its links are already gone, so recovery finishes the Undo.
+    let (w, _id, done) = installed().await;
+    let link = link_in(&w);
+    let fp = fingerprint(&store_dir(&w)).unwrap();
+    killed_at(&w, &done.record_id, "after_move");
+    assert!(gone(&store_dir(&w)) && gone(&link), "the kill came after the move");
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert_eq!(did.finished, 1);
+    let entry = the_entry(&w);
+    assert_eq!((entry.stage, entry.fingerprint.as_deref()), (Stage::Kept, Some(fp.as_str())), "kept, with its fingerprint recorded");
+    assert!(gone(&store_dir(&w)) && gone(&link), "moved aside with its links removed, never half");
+    let record = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(record.undone, "the install is undone");
+    // And it can be put back.
+    redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).expect("redo after a recovered Undo");
+    assert_eq!(fingerprint(&store_dir(&w)).unwrap(), fp);
+    assert_eq!(fs::read_link(&link).unwrap(), store_dir(&w).as_path().as_os_str(), "the link came back");
+}
+
+#[tokio::test]
+async fn a_killed_redo_is_completed_at_start() {
+    let (w, _id, done) = installed().await;
+    let link = link_in(&w);
+    let fp = fingerprint(&store_dir(&w)).unwrap();
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    killed_at(&w, &done.record_id, "after_restore_move");
+    assert!(store_dir(&w).is_dir() && gone(&link), "the folder is back and the link is not yet");
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert_eq!(did.finished, 1);
+    assert_eq!(fingerprint(&store_dir(&w)).unwrap(), fp);
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is back");
+    assert!(keep::list(&backups(&w)).is_empty());
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
+#[tokio::test]
+async fn an_entry_the_switch_finished_but_the_record_never_heard_of_is_completed() {
+    // The kill fell after the keep said "kept" and before the record was marked: the entry is Kept, the record is not undone.
+    let (w, _id, done) = installed().await;
+    tauri_app_lib::skill_switch::ops::switch_off(&backups_places(&w.places.skills, &w.places.data_dir), &[], "pdf-tools").unwrap();
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert_eq!(did.finished, 1);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "the record now says what the disk says");
+    assert!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).is_ok(), "and the entry is the one Redo uses");
+}
+
+#[tokio::test]
+async fn recovery_removes_a_stray_receipt_temp_file_and_leaves_a_kept_entry_alone() {
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    let tmp = backups(&w).join(&entry.id).join("receipt.json.tmp");
+    fs::write(&tmp, b"{ half").unwrap();
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert!(!tmp.exists(), "a half-written receipt is never read and is removed");
+    assert_eq!((did.rolled_back, did.finished), (0, 0));
+    assert_eq!(the_entry(&w), entry, "the entry itself is as it was");
+}
+
+// ---- the receipt program, the app's Undo and Recent changes --------------------------------------------------------------------
+
+fn ctx(w: &World) -> UndoContext {
+    UndoContext {
+        gh: Cli { program: None, path_env: String::new() },
+        claude: Cli { program: None, path_env: String::new() },
+        places: w.places.skills.clone(),
+        projects: vec![],
+        receipts: command_receipts_dir(&w.places.data_dir),
+    }
+}
+
+fn receipt_of(w: &World, done: &Installed) -> CommandReceipt {
+    load_command(&command_receipts_dir(&w.places.data_dir), done.receipt_id.as_deref().unwrap()).expect("the install wrote a receipt")
+}
+
+#[tokio::test]
+async fn the_install_receipt_is_undone_by_the_vendor_undo_and_reports_what_it_found() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    assert!(can_undo(&receipt));
+    fs::write(store_dir(&w).join("SKILL.md"), "edited\n").unwrap();
+    let reply = undo(&receipt, &ctx(&w)).await.expect("undone");
+    assert!(gone(&store_dir(&w)));
+    let found = reply.install.expect("an install's reply says what the Undo found");
+    assert!(found.changed_since_install && !found.already_gone);
+    assert_eq!(undo(&receipt, &ctx(&w)).await.unwrap_err(), VendorFailure::NotUndoable, "once");
+}
+
+#[tokio::test]
+async fn an_install_receipt_with_a_reverse_that_is_not_one_install_key_is_refused() {
+    let (w, _id, done) = installed().await;
+    let good = receipt_of(&w, &done);
+    for args in [vec![], vec!["install:../x".to_string()], vec!["install:not-a-uuid".to_string()], vec![good.reverse_args[0].clone(), "extra".into()], vec!["skill:pdf-tools".into()]] {
+        let receipt = CommandReceipt { reverse_args: args.clone(), ..good.clone() };
+        assert!(!can_undo(&receipt), "{args:?}");
+        let refused = undo(&receipt, &ctx(&w)).await.unwrap_err();
+        assert!(matches!(refused, VendorFailure::RefusedValue | VendorFailure::NotUndoable), "{args:?}: {refused:?}");
+    }
+    assert!(store_dir(&w).is_dir(), "nothing was moved");
+    assert_eq!(good.program, ReverseProgram::SkillInstall);
+}
+
+#[tokio::test]
+async fn undo_of_an_old_gh_install_receipt_still_switches_off_into_the_keep() {
+    // An install made by `gh skill install` before the Agent could install: its receipt is a SkillSwitch with `skill:<name>`.
+    let tmp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(tmp.path()).unwrap().join("home");
+    let data = tmp.path().join("data");
+    let places = server_places_in(&home, Path::new("/"), &data);
+    fs::create_dir_all(home.join(".agents/skills/pdf")).unwrap();
+    fs::write(home.join(".agents/skills/pdf/SKILL.md"), "x\n").unwrap();
+    let receipt = CommandReceipt {
+        id: format!("cmd:{}", uuid::Uuid::new_v4()),
+        at_ms: now(),
+        what: "gh skill · install · pdf".into(),
+        program: ReverseProgram::SkillSwitch,
+        reverse_args: vec!["skill:pdf".into()],
+        reverse_stdin_stash: None,
+    };
+    let ctx = UndoContext {
+        gh: Cli { program: None, path_env: String::new() },
+        claude: Cli { program: None, path_env: String::new() },
+        places: places.skills.clone(),
+        projects: vec![],
+        receipts: command_receipts_dir(&data),
+    };
+    assert!(can_undo(&receipt));
+    let reply = undo(&receipt, &ctx).await.unwrap();
+    assert!(reply.receipt_id.unwrap().starts_with("kept:"), "it went into the real keep, not the backups");
+    assert!(!home.join(".agents/skills/pdf").exists());
+    assert_eq!(tauri_app_lib::skill_switch::keep::list(&places.skills.keep).len(), 1);
+    assert!(reply.install.is_none());
+}
+
+#[tokio::test]
+async fn the_apps_own_undo_of_an_approved_install_moves_it_aside() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (w, id) = filed().await;
+    assert!(!approve::pending(&w.places, now()).proposals.is_empty());
+    let applied = approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.expect("approved");
+    assert!(matches!(applied.status, Status::Applied { receipt_id: Some(_), .. }));
+    let undone = approve::undo_approved(&w.places, &no_cli(), &[], &id, now()).await.expect("undone");
+    assert!(matches!(undone.status, Status::Undone { .. }), "{:?}", undone.status);
+    assert!(gone(&store_dir(&w)));
+    assert_eq!(the_entry(&w).name, "pdf-tools");
+    assert_eq!(approve::undo_approved(&w.places, &no_cli(), &[], &id, now()).await.unwrap_err(), "not_undoable", "it reads Undone now");
+}
+
+#[tokio::test]
+async fn an_approved_propose_undo_takes_an_install_back_the_same_way() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (w, id) = filed().await;
+    assert!(!approve::pending(&w.places, now()).proposals.is_empty());
+    approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.expect("approved");
+    let asked = proposals::propose_undo(&w.places, &id, None, now()).expect("an applied install can be asked back");
+    assert!(!approve::pending(&w.places, now()).proposals.is_empty());
+    approve::decide(&w.places, &no_cli(), &[], &asked.result.id, true, &now).await.expect("the Undo approved");
+    assert!(gone(&store_dir(&w)));
+    assert!(matches!(proposals::load(&w.places.proposals, &id, now()).unwrap().status, Status::Undone { .. }));
+}
+
+#[tokio::test]
+async fn an_install_proposal_cannot_be_taken_back_through_a_record_of_another_name() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (w, id) = filed().await;
+    assert!(!approve::pending(&w.places, now()).proposals.is_empty());
+    approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.expect("approved");
+    // A saved proposal whose receipt names some other record: the Undo must not move a skill that is not this proposal's.
+    let mut saved = proposals::load(&w.places.proposals, &id, now()).unwrap();
+    saved.status = Status::Applied { receipt_id: Some(format!("cmd:{}", uuid::Uuid::new_v4())), stopped_at: None };
+    proposals::save(&w.places.proposals, &saved).unwrap();
+    assert_eq!(approve::undo_approved(&w.places, &no_cli(), &[], &id, now()).await.unwrap_err(), "not_undoable");
+    assert!(store_dir(&w).is_dir());
+}
+
+#[tokio::test]
+async fn a_recent_changes_row_for_the_install_is_undoable_until_it_is_undone() {
+    let (w, _id, done) = installed().await;
+    let row = |w: &World| {
+        let all = tauri_app_lib::recent::list(&w.places.switch, &w.places.skills);
+        let mut rows: Vec<_> = all.changes.into_iter().filter(|c| c.verb.as_deref() == Some("install")).collect();
+        assert_eq!(rows.len(), 1, "one row for the install");
+        rows.remove(0)
+    };
+    let before = row(&w);
+    assert_eq!(before.name.as_deref(), Some("pdf-tools"));
+    assert_eq!(before.id, done.receipt_id.clone().unwrap());
+    assert!(before.undoable, "the row offers Undo");
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert!(!row(&w).undoable, "and no longer once it is undone: a retry could not succeed");
+}
+
+// ---- the real machine is not touched -----------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn nothing_here_touches_the_real_skills_folder() {
+    let real = std::env::var_os("HOME").map(PathBuf::from).unwrap().join(".agents/skills");
+    let before = fs::metadata(&real).and_then(|m| m.modified()).ok();
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap();
+    assert_ne!(w.home, std::env::var_os("HOME").map(PathBuf::from).unwrap());
+    assert!(!backups(&w).starts_with(std::env::var_os("HOME").map(PathBuf::from).unwrap().join("Library")), "the backups are the throwaway data dir's");
+    assert_eq!(fs::metadata(&real).and_then(|m| m.modified()).ok(), before, "the real ~/.agents/skills moved");
+}
