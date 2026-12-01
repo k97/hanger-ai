@@ -428,6 +428,146 @@
    }
   },
   {
+   "id": "11b",
+   "input": "{\"command\": \"docker\", \"args\": [\"run\", \"-i\", \"--rm\", \"-e\", \"POSTGRES_PASSWORD=hunter2plain\", \"img\"]}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "package",
+    "server": {
+     "name": "img",
+     "launch": {
+      "kind": "command",
+      "command": "docker",
+      "args": [
+       "run",
+       "-i",
+       "--rm",
+       "-e",
+       "POSTGRES_PASSWORD",
+       "img"
+      ]
+     },
+     "env": [
+      {
+       "key": "POSTGRES_PASSWORD",
+       "var": "POSTGRES_PASSWORD"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "POSTGRES_PASSWORD"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   },
+   "note": "the same rewrite as a command line: a plain value after -e never leaves"
+  },
+  {
+   "id": "11c",
+   "input": "claude mcp add-json db '{\"command\": \"docker\", \"args\": [\"run\", \"--env=DB_PASS=hunter2plain\", \"img\"]}'",
+   "expect": {
+    "shape": "cli",
+    "nameFrom": "argument",
+    "server": {
+     "name": "db",
+     "launch": {
+      "kind": "command",
+      "command": "docker",
+      "args": [
+       "run",
+       "--env=DB_PASS",
+       "img"
+      ]
+     },
+     "env": [
+      {
+       "key": "DB_PASS",
+       "var": "DB_PASS"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "DB_PASS"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   }
+  },
+  {
+   "id": "11d",
+   "input": "{\"command\": \"podman\", \"args\": [\"run\", \"-eDB_PASS=hunter2plain\", \"-e\", \"KEEP=\", \"img\"]}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "package",
+    "server": {
+     "name": "img",
+     "launch": {
+      "kind": "command",
+      "command": "podman",
+      "args": [
+       "run",
+       "-eDB_PASS",
+       "-e",
+       "KEEP",
+       "img"
+      ]
+     },
+     "env": [
+      {
+       "key": "DB_PASS",
+       "var": "DB_PASS"
+      },
+      {
+       "key": "KEEP",
+       "var": "KEEP_IT"
+      }
+     ],
+     "headers": []
+    },
+    "dropped": [
+     {
+      "kind": "env_value",
+      "name": "DB_PASS"
+     }
+    ],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "env_rename_unsupported",
+     "refs_unconfirmed",
+     "refs_unconfirmed"
+    ]
+   },
+   "note": "a reference after -e keeps its variable"
+  },
+  {
    "id": "12",
    "refusal": "shell_syntax",
    "input": "cd x && npx y"
