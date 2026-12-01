@@ -1778,7 +1778,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AssetActions" file="AssetActions.tsx" note="the inspector header's actions: the trigger opens the split button Open in {editor}, Link to… and Copy path; the ⋮ beside it keeps the cap's old menu" unclipped>
+          <Specimen name="AssetActions" file="AssetActions.tsx" note="the inspector header's actions: the split button (the editor's mark opens in it; the chevron lists the editors and Finder), then the ⋮ with Update, Link to…, Needs review, Copy path and Reveal in Finder. Sample editor; Update does nothing" unclipped>
             <div className="flex items-center justify-end w-[384px] border border-line rounded-inner bg-page p-2">
               <AssetActions
                 chosenEditor="Sample editor"
@@ -1787,6 +1787,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 onLink={() => {}}
                 onCopyPath={() => {}}
                 onReveal={() => {}}
+                onUpdate={() => {}}
                 findings={SAMPLE_FINDINGS}
                 onReview={() => {}}
               />
@@ -1889,11 +1890,10 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="GhSkillUpdate" file="GhSkillUpdate.tsx" note="Update on a store skill's inspector, and in its place the line that says why gh won't: a pinned skill, then one gh has no source for. Sample skills; Update does nothing">
+          <Specimen name="GhSkillUpdate" file="GhSkillUpdate.tsx" note="The line under a store skill's name that says why gh won't update it: a pinned skill, then one gh has no source for. A skill gh will update draws nothing here; its Update is in the header ⋮ (AssetActions). Sample skills">
             <div className="max-w-[384px] flex flex-col gap-3">
-              <GhSkillUpdate skill={SAMPLE_GH_SKILL} onUpdate={() => {}} pending={false} />
-              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, pinned: true }} onUpdate={() => {}} pending={false} />
-              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, source_url: null }} onUpdate={() => {}} pending={false} />
+              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, pinned: true }} />
+              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, source_url: null }} />
             </div>
           </Specimen>
 

@@ -119,6 +119,7 @@ import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { useGhSkills } from "./hooks/useGhSkills";
 import { useUpdatableGhSkill } from "./hooks/useUpdatableGhSkill";
 import GhSkillUpdate from "./components/GhSkillUpdate";
+import { ghUpdateOffered } from "./utils/updatableGhSkill";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
@@ -2986,6 +2987,12 @@ export default function App() {
                       onLink={onLinkForCap}
                       onCopyPath={onCopyPathForCap}
                       onReveal={onRevealForCap}
+                      onUpdate={
+                        selectedAsset.category === "Skills" && ghSkillOfSelected && ghUpdateOffered(ghSkillOfSelected)
+                          ? () => void ghSkills.update(ghSkillOfSelected.name)
+                          : undefined
+                      }
+                      updatePending={ghSkills.busy}
                       findings={assetFindings ?? { issues: [], count: 0, severity: "warning" }}
                       onReview={routeToReview}
                     />
@@ -2993,11 +3000,7 @@ export default function App() {
                 }
                 skillUpdate={
                   selectedAsset?.category === "Skills" && ghSkillOfSelected ? (
-                    <GhSkillUpdate
-                      skill={ghSkillOfSelected}
-                      pending={ghSkills.busy}
-                      onUpdate={() => void ghSkills.update(ghSkillOfSelected.name)}
-                    />
+                    <GhSkillUpdate skill={ghSkillOfSelected} />
                   ) : null
                 }
                 /* A store skill switched off from its header: its kept

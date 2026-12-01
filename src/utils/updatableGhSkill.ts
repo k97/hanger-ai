@@ -30,3 +30,11 @@ export function updatableGhSkill(
   const sharesName = skills.some((s) => s !== found && hangerOwned(s) && s.name === found.name);
   return hangerOwned(found) || sharesName ? null : found;
 }
+
+/**
+ * Whether gh will offer an update for a listed skill: a folder in the store, not pinned, with a
+ * source. The inspector's header ⋮ draws Update when this holds; `GhSkillUpdate` says why when it
+ * does not.
+ */
+export const ghUpdateOffered = (skill: GhSkill): boolean =>
+  skill.switch !== null && !skill.pinned && skill.source_url !== null;
