@@ -1126,9 +1126,9 @@ Declares a new server for one engine, in that engine's own config, and records a
   - `server`: `NewServer`
   - `copyFrom`: `string | null` (optional): the registration key of the server being copied (the key `get_mcp_server_entry` took). The backend merges that server's non-secret literal env and header values into the entry after it is rendered, so a person's copy equals `copy_for`'s; a literal the secret detector flags is `secret_in_entry`. No value is in the form or the reply.
   - `project`: `string | null` (optional): a linked repository's path. The server goes in that repository's own Codex or Gemini CLI file, only when git does not track it; an unlinked path, or a store that cannot be read, is `not_found` (the only code `project` adds; no store text is ever sent), a tracked file `read_only`, a repository Codex or Gemini CLI does not trust `needs_trust`, Claude Code `no_entry_write`. Only Codex and Gemini CLI have a `Project` row in `ENTRY_WRITES`; a project add for Claude Code or Antigravity CLI answers `no_entry_write`.
-- **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `url_has_query`, `var_refused`, `bearer_not_authorization`, `input_reference`, `needs_trust`, `name_refused`.
+- **Response:** `SwitchReply` (as `set_mcp_server_enabled`'s, with a `receipt_id` for `undo_mcp_switch`) or `string`. `Err` is a `SwitchFailure` code, including `already_there`, `no_entry_write`, `refs_unconfirmed`, `env_rename_unsupported`, `url_unconfirmed`, `url_transport_unsupported`, `secret_in_entry`, `launch_mismatch`, `url_has_credentials`, `url_has_query`, `var_refused`, `bearer_not_authorization`, `input_reference`, `needs_trust`, `name_refused`, `key_refused`, `input_too_large`.
 
-Never carries a path, a value from a file, or text a command printed.
+Never carries a path, a value from a file, or text a command printed. The Add server screen calls it once per ticked engine; `check_new_server` (entry 69) says beforehand what each call would answer.
 
 ## 54. remove_mcp_server
 
@@ -1323,3 +1323,32 @@ The turns of one thread, for display, oldest first by `started_ms`. It reads `tu
 - `tool_calls`: `string[]` (Hanger's tool names, in call order)
 - `answer`: `{ blocks, shortened? } | null` (the validated answer of entry 57's `AgentEvent` schema, `shortened` included when it was `true`; `null` when the run gave none)
 - `outcome`: the `outcome` of entry 57's `AgentEvent` schema (`answered`, `tokens_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code, detail? }`, the `detail` of a provider's failed reply kept as the run ended)
+
+---
+
+## 69. check_new_server
+
+Judges a parsed server entry before it is written, for each first-cut engine at one scope. It takes the entry the person is adding (`NewServer`: the launch command and arguments or the URL, the name, variable and header names; never a literal env or header value, which the webview drops before this call). It answers codes and field names only. The entry crosses IPC as the person's own configuration: the judge refuses a token-shaped argument, a URL's user name or password, any query or fragment, and a token-shaped name, and the reply never carries any text it was sent. Reads engine config files and trust lists, resolves the engine command's path and runs `git ls-files`; writes nothing; starts no engine.
+
+- **Command Name:** `check_new_server`
+- **Arguments:**
+  - `server`: `NewServer`
+  - `project`: `string | null` (optional): as `add_mcp_server`'s. An unlinked path, or a store that cannot be read, is `not_found`.
+  - `copyFrom`: `string | null` (optional): as `add_mcp_server`'s, so a copy's literal values count in the verdict (`secret_in_entry`). A source that is not there is `not_found`.
+- **Response:** `NewServerCheck`. `Err` is a `SwitchFailure` code: `not_found` only.
+
+### NewServerCheck Schema
+- `fields`: `FieldProblem[]` (each refusal of `entry::check`, on the field that caused it; empty when the entry is clean)
+- `findings`: `ConfigFinding[]` (what Needs review would raise; `key` is the kind of place the finding was, `arg`, `launch`, `userinfo`, `url-username` or a runner's name, never a flag or a query key)
+- `engines`: `EngineVerdict[]` (always four, in the order Claude Code, Codex, Gemini CLI, Antigravity CLI)
+
+### FieldProblem Schema
+- `field`: `string` (`name`, `launch`, `env`, `headers`, `env.<i>.key`, `env.<i>.var`, `header.<i>.name`, `header.<i>.var`; a fixed spelling and an index, never text that was sent)
+- `code`: `SwitchFailure` (`name_refused`, `key_refused`, `var_refused`, `secret_in_entry`, `bearer_not_authorization`, `launch_mismatch`, `input_too_large`)
+
+### EngineVerdict Schema
+- `engine_id`: `string`
+- `take`: `{ kind: "ok" }` or `{ kind: "limit", code }`, where `code` is the `SwitchFailure` the write would answer. It names only what a write can find without running anything: a refusal of the entry or the engine's row, a repository the engine does not trust, a tracked file, a missing engine command, a name already declared, a config that does not parse. What only a write finds (`would_not_come_back`, `cli_failed`, `not_verified`, `changed_since_read`, `write_failed`) is never in a verdict. `ok` means Hanger would write it, not that the engine reads it.
+
+The verdict is the answer of `plan_add` and `plan_add_io`, the two functions `add_mcp_server` calls, so it cannot differ from the write; `mcp_add_gate_tests.rs` asserts that for every cell of its table.
+
