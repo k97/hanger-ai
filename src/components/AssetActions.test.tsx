@@ -313,3 +313,200 @@ describe("AssetActions: ⌘O", () => {
     expect(e.defaultPrevented).toBe(false);
   });
 });
+
+/**
+ * The header's actions, reworked (Karthik, page feedback 2026-12-02): the pencil
+ * popover is gone. The editor split button (the remembered editor's mark, then a
+ * chevron that lists every detected editor and Finder, as in T3 Code) sits where
+ * the popover trigger was; the ⋮ holds everything else, with Update first when gh
+ * lists one. happy-dom lays nothing out, so the 384 fit and the chevron's
+ * alignment are NOT claimed here; they need a frame from the running app.
+ */
+describe("AssetActions: the split button, in the header group", () => {
+  const chevron = () => screen.getByRole("button", { name: "Choose an editor" });
+  async function openList() {
+    fireEvent.click(chevron());
+    return screen.findByRole("menu", { name: "Open in" });
+  }
+
+  it("draws the split button, then the ⋮, and no pencil popover", () => {
+    renderActions();
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["Open in Zed", "Choose an editor", "More actions"]);
+    expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("the main button opens in the remembered editor and says so in its title", () => {
+    const cb = renderActions();
+    const main = screen.getByRole("button", { name: "Open in Zed" });
+    expect(main.getAttribute("title")).toBe("Open in Zed");
+    fireEvent.click(main);
+    expect(cb.onOpenInEditor).toHaveBeenCalledTimes(1);
+    expect(cb.onOpenWith).not.toHaveBeenCalled();
+    expect(cb.onPickEditor).not.toHaveBeenCalled();
+  });
+
+  it("is named Open with… before an editor is chosen, and still calls onOpenInEditor", () => {
+    const cb = renderActions({ chosenEditor: null });
+    fireEvent.click(screen.getByRole("button", { name: "Open with…" }));
+    expect(cb.onOpenInEditor).toHaveBeenCalledTimes(1);
+  });
+
+  it("an Option-click on the main button reaches the one-off picker instead", () => {
+    const cb = renderActions();
+    fireEvent.click(screen.getByRole("button", { name: "Open in Zed" }), { altKey: true });
+    expect(cb.onPickEditor).toHaveBeenCalledTimes(1);
+    expect(cb.onOpenInEditor).not.toHaveBeenCalled();
+  });
+
+  it("an Option-click with no picker wired still opens in the remembered editor", () => {
+    const cb = renderActions({ onPickEditor: undefined });
+    fireEvent.click(screen.getByRole("button", { name: "Open in Zed" }), { altKey: true });
+    expect(cb.onOpenInEditor).toHaveBeenCalledTimes(1);
+  });
+
+  it("the chevron lists every detected editor in order, Finder last, asked of the backend on open", async () => {
+    renderActions();
+    expect(invoke).not.toHaveBeenCalledWith("detect_editors", undefined);
+    const list = await openList();
+    await waitFor(() =>
+      expect(within(list).getAllByRole("menuitem").map((i) => i.textContent?.replace("⌘O", ""))).toEqual([
+        "Cursor",
+        "Visual Studio Code",
+        "Zed",
+        "Finder",
+      ])
+    );
+    expect(invoke).toHaveBeenCalledWith("detect_editors", undefined);
+  });
+
+  it("shows ⌘O on the remembered editor's row only", async () => {
+    renderActions();
+    const list = await openList();
+    await within(list).findByText("Zed");
+    const hinted = within(list).getAllByRole("menuitem").filter((i) => i.textContent?.includes("⌘O"));
+    expect(hinted.map((i) => i.textContent?.replace("⌘O", ""))).toEqual(["Zed"]);
+    expect(hinted[0].querySelector("span.text-ink-3")?.textContent).toBe("⌘O");
+  });
+
+  it("picking an editor opens with it and remembers it: onOpenWith(name), not onOpenInEditor", async () => {
+    const cb = renderActions();
+    await openList();
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Cursor/ }));
+    expect(cb.onOpenWith).toHaveBeenCalledWith("Cursor");
+    expect(cb.onOpenInEditor).not.toHaveBeenCalled();
+  });
+
+  it("Finder reveals, and is not an editor to remember", async () => {
+    const cb = renderActions();
+    await openList();
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Finder/ }));
+    expect(cb.onReveal).toHaveBeenCalledTimes(1);
+    expect(cb.onOpenWith).not.toHaveBeenCalled();
+  });
+
+  it("lists only Finder when the backend answers no editors, and survives a rejected detect", async () => {
+    invoke.mockImplementation(() => Promise.reject(new Error("no")));
+    renderActions();
+    const list = await openList();
+    expect(within(list).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Finder"]);
+  });
+
+  it("draws the brand mark where the sprite knows the editor, the pencil where it does not", async () => {
+    invoke.mockImplementation((cmd: string) =>
+      Promise.resolve(
+        cmd === "detect_editors"
+          ? [
+              { name: "Cursor", bundleId: "c", path: "/c" },
+              { name: "BBEdit", bundleId: "b", path: "/b" },
+            ]
+          : null
+      )
+    );
+    renderActions({ chosenEditor: "Cursor" });
+    expect(screen.getByRole("button", { name: "Open in Cursor" }).querySelector("[data-brand]")?.getAttribute("data-brand")).toBe("cursor");
+    await openList();
+    const cursor = await screen.findByRole("menuitem", { name: /Cursor/ });
+    expect(cursor.querySelector("[data-brand]")?.getAttribute("data-brand")).toBe("cursor");
+    const bbedit = screen.getByRole("menuitem", { name: /BBEdit/ });
+    expect(bbedit.querySelector("[data-brand]")).toBeNull();
+    expect(bbedit.querySelector("svg")).toBeTruthy();
+  });
+
+  it("draws no split button for an asset with nothing to open (the ⋮ stays for Reveal)", () => {
+    renderActions({ onOpenInEditor: undefined, onLink: undefined, onCopyPath: undefined });
+    expect(screen.queryByRole("button", { name: "Choose an editor" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open (in|with)/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "More actions" })).toBeTruthy();
+  });
+});
+
+describe("AssetActions: the ⋮ menu, reworked", () => {
+  async function openMenu() {
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    return screen.findByRole("menu", { name: "More actions" });
+  }
+  const labels = (menu: HTMLElement) => within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+
+  it("holds Update, Link to…, Copy path and Reveal in Finder, in that order, and no Open with", async () => {
+    renderActions({ onUpdate: vi.fn() });
+    expect(labels(await openMenu())).toEqual(["Update", "Link to…", "Copy path", "Reveal in Finder"]);
+  });
+
+  it("puts Needs review · n between Link to… and Copy path", async () => {
+    renderActions({ onUpdate: vi.fn(), findings: ONE_FINDING });
+    expect(labels(await openMenu())).toEqual([
+      "Update",
+      "Link to…",
+      "Needs review · 1",
+      "Copy path",
+      "Reveal in Finder",
+    ]);
+  });
+
+  it("has no Open with item even before an editor is chosen: the split button owns it", async () => {
+    renderActions({ chosenEditor: null });
+    expect(labels(await openMenu())).toEqual(["Link to…", "Copy path", "Reveal in Finder"]);
+  });
+
+  it("has no Update item when gh lists no update for the asset", async () => {
+    renderActions();
+    expect(within(await openMenu()).queryByRole("menuitem", { name: "Update" })).toBeNull();
+  });
+
+  it("Update calls the update handler and nothing else", async () => {
+    const onUpdate = vi.fn();
+    const cb = renderActions({ onUpdate });
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "Update" }));
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(cb.onLink).not.toHaveBeenCalled();
+    expect(cb.onCopyPath).not.toHaveBeenCalled();
+  });
+
+  it("holds Update while an update or another gh write runs", async () => {
+    const onUpdate = vi.fn();
+    renderActions({ onUpdate, updatePending: true });
+    const item = within(await openMenu()).getByRole("menuitem", { name: "Update" });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("each remaining item calls its own handler", async () => {
+    const cb = renderActions();
+    for (const [name, handler] of [
+      ["Link to…", cb.onLink],
+      ["Copy path", cb.onCopyPath],
+      ["Reveal in Finder", cb.onReveal],
+    ] as const) {
+      fireEvent.click(within(await openMenu()).getByRole("menuitem", { name }));
+      expect(handler).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("an asset whose only action is Update still draws the ⋮", () => {
+    render(<AssetActions findings={NO_FINDINGS} onReview={vi.fn()} onUpdate={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "More actions" })).toBeTruthy();
+  });
+});

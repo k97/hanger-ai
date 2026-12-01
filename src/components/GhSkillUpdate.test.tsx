@@ -39,4 +39,10 @@ describe("GhSkillUpdate", () => {
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(container.textContent).toBe("");
   });
+
+  it("a listed skill with a source and no pin draws nothing here: its Update is in the header ⋮", () => {
+    const { container } = render(<GhSkillUpdate skill={LOCAL_SKILL} />);
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(container.textContent).toBe("");
+  });
 });
