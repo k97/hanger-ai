@@ -79,6 +79,12 @@ pub fn safe_arg(value: &str) -> bool {
 /// Reads do not take it.
 pub(crate) static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Takes `WRITES` for a test that needs to hold another writer in place (an approval of an Update must wait for it). Not for the app.
+#[doc(hidden)]
+pub async fn hold_writes() -> tokio::sync::MutexGuard<'static, ()> {
+    WRITES.lock().await
+}
+
 /// Run the program once and return its stdout.
 pub(crate) async fn run(cli: &Cli, args: &[&str], timeout: Duration) -> Result<String, VendorFailure> {
     let program = cli.program.as_deref().ok_or(VendorFailure::NotInstalled)?;

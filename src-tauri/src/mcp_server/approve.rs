@@ -897,10 +897,16 @@ pub async fn decide(
         },
         // The card is built again from the staged bytes, with no network, and the bytes are hashed again as they are written:
         // the lock is held for disk work only, never across a fetch.
-        Ask::InstallSkill { .. } => match shown_holds(p, &found).await {
-            Ok(()) => install_skill(p, &found, now_ms),
-            Err(code) => Err(code),
-        },
+        // An Update replaces the store's folder, so it takes the lock every other writer of the store holds (`gh skill update`, an Undo
+        // or a Redo from Recent changes), before it reads the card again and until it has written. A new install adds a name and, as
+        // before, does not.
+        Ask::InstallSkill { update_of, .. } => {
+            let _writes = if update_of.is_some() { Some(crate::vendor_cli::hold_writes().await) } else { None };
+            match shown_holds(p, &found).await {
+                Ok(()) => install_skill(p, &found, now_ms),
+                Err(code) => Err(code),
+            }
+        }
         ask => switch(p, cli, projects, ask).await,
     };
     found.status = match &ran {
@@ -1092,7 +1098,11 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
             // A load taken back only in part is not taken back: the proposal stays applied.
             undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
         }
-        Ask::InstallSkill { name, .. } => take_back_install(p, projects, name, receipt),
+        // The same lock the vendor Undo of this receipt holds (`vendor_cli::undo`): an install's or an Update's Undo moves folders in the store.
+        Ask::InstallSkill { name, .. } => {
+            let _writes = crate::vendor_cli::hold_writes().await;
+            take_back_install(p, projects, name, receipt)
+        }
         Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
     }
 }
