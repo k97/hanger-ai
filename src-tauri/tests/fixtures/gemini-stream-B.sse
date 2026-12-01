@@ -1,0 +1,8 @@
+data: {"candidates": [{"content": {"parts": [{"text": "I am"}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 412,"candidatesTokenCount": 2,"totalTokenCount": 414,"promptTokensDetails": [{"modality": "TEXT","tokenCount": 412}],"serviceTier": "standard"},"modelVersion": "MODEL_VERSION","responseId": "RESPONSE_ID"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " going to list the AI engines on this Mac."}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 412,"candidatesTokenCount": 12,"totalTokenCount": 424,"promptTokensDetails": [{"modality": "TEXT","tokenCount": 412}],"serviceTier": "standard"},"modelVersion": "MODEL_VERSION","responseId": "RESPONSE_ID"}
+
+data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "list_engines","args": {},"id": "call_17881584292967919608"},"thoughtSignature": "EqQBCqEBAVjVB3sC0s2eewTldg9622yNxwhvG0sGaq3j2KHth/Uh2UyYBJ3fLgHuftHEkgtdxnFPxxI0/5z7BxnzNUmxmGfRYUIJtihSRt1+E0wXv0kYdxJ1Osoc+p23iYNvDyZp9N6oj4BtY/bP4cTO7OqqPemOoJoUEu27WHLF5Iu2JJq9lT2jIKViRetx5apj7ITlPtaaHGbQng1R2CY2gwKJOYc="}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 412,"candidatesTokenCount": 22,"totalTokenCount": 434,"promptTokensDetails": [{"modality": "TEXT","tokenCount": 412}],"serviceTier": "standard"},"modelVersion": "MODEL_VERSION","responseId": "RESPONSE_ID"}
+
+data: {"candidates": [{"content": {"parts": [{"text": ""}],"role": "model"},"finishReason": "STOP","index": 0}],"usageMetadata": {"promptTokenCount": 412,"candidatesTokenCount": 22,"totalTokenCount": 434,"promptTokensDetails": [{"modality": "TEXT","tokenCount": 412}],"serviceTier": "standard"},"modelVersion": "MODEL_VERSION","responseId": "RESPONSE_ID"}
+
