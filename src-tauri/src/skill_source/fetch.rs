@@ -99,6 +99,8 @@ pub struct Fetcher {
     client: reqwest::Client,
     api: String,
     raw: String,
+    /// Whether the client refuses a plain http URL: true for `github()`, false for the loopback bases of tests.
+    https_only: bool,
 }
 
 impl Fetcher {
@@ -134,7 +136,7 @@ impl Fetcher {
         if !https_only {
             builder = builder.no_proxy();
         }
-        Fetcher { client: builder.build().expect("a client with these options builds"), api, raw }
+        Fetcher { client: builder.build().expect("a client with these options builds"), api, raw, https_only }
     }
 
     pub(crate) fn api_url(&self, path: &str) -> String {
