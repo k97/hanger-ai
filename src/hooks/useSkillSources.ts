@@ -14,7 +14,7 @@ export function useSkillSources(scannedAt: Date | number | null): SkillSource[] 
     let cancelled = false;
     invoke<SkillSource[]>("get_skill_sources")
       .then((rows) => {
-        if (!cancelled) setSources(rows);
+        if (!cancelled) setSources(Array.isArray(rows) ? rows : null);
       })
       .catch(() => {
         if (!cancelled) setSources(null);
