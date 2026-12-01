@@ -330,6 +330,23 @@ async fn a_record_whose_folder_changed_before_recovery_is_left_alone_and_gets_no
     assert_eq!(fs::read(store_dir(&w).join("SKILL.md")).unwrap(), b"edited\n");
 }
 
+/// Review finding 1b: recovery never deletes a folder it did not make. A folder in the store that no record names is the person's
+/// own (or another tool's), and the start-up pass, which runs on every launch, must leave it exactly as it was.
+#[tokio::test]
+async fn a_store_folder_no_record_names_survives_the_start_up_pass() {
+    let (w, _id) = filed().await;
+    let own = w.home.join(".agents/skills/my-own-skill");
+    fs::create_dir_all(own.join("notes")).unwrap();
+    fs::write(own.join("SKILL.md"), "mine\n").unwrap();
+    fs::write(own.join("notes/a.txt"), "a\n").unwrap();
+    let fp = fingerprint(&own).unwrap();
+    // No record names it, so recovery has nothing to complete or discard for it.
+    let did = at_start(&w.places.skills, &w.places.data_dir, now() + 2 * DAY_MS);
+    assert_eq!((did.completed, did.discarded), (0, 0));
+    assert_eq!(fingerprint(&own).unwrap(), fp, "the person's skill is as it was");
+    assert!(own.join("notes/a.txt").is_file());
+}
+
 #[tokio::test]
 async fn a_finished_install_is_not_touched_by_the_start_up_pass() {
     let (w, id) = filed().await;
