@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { RecentChange, RecentChanges, RecentReply } from "../types/recentChanges";
+import type { UndoReply } from "../types/vendorCli";
+import { installUndoLine } from "../utils/proposalCopy";
 
 /**
  * The Recent changes list and its two writes (docs/ipc.md entries 29 to 31).
@@ -45,13 +47,16 @@ export function useRecentChanges({
     onChanged?.();
   };
 
-  const undo = (c: RecentChange) =>
-    write(async () => {
+  /** Resolves to a notice for the row when the Undo has something to say beyond the list changing (an install's Undo). */
+  const undo = async (c: RecentChange): Promise<string | undefined> => {
+    let notice: string | undefined;
+    await write(async () => {
       if (c.source === "kept_server") {
         await invoke("undo_mcp_switch", { engineId: c.engine_id, receiptId: c.id });
         await refresh();
       } else if (c.source === "vendor_cli") {
-        await invoke("undo_vendor_change", { receiptId: c.id });
+        const reply = await invoke<UndoReply>("undo_vendor_change", { receiptId: c.id });
+        notice = installUndoLine(c.name ?? "", reply?.install) ?? undefined;
         await refresh();
       } else if (c.source === "kept_skill") {
         await invoke("undo_skill_switch", { receiptId: c.id });
@@ -60,6 +65,8 @@ export function useRecentChanges({
         setChanges((await invoke<RecentReply>("undo_recent_change", { receiptId: c.id })).changes);
       }
     });
+    return notice;
+  };
 
   const restore = (c: RecentChange) =>
     write(async () => {

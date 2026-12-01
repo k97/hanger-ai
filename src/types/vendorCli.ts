@@ -67,8 +67,17 @@ export interface GhUpdated {
   undoable: boolean;
 }
 
+/** What an install's Undo found, as `undo_vendor_change` replies (`docs/ipc.md` entry 43). */
+export interface InstallUndoFound {
+  already_gone: boolean;
+  changed_since_install: boolean;
+  links_removed: number;
+  /** Where the folder went, a path under Hanger's data folder; null when nothing moved. */
+  backup: string | null;
+}
+
 export interface UndoReply {
   receipt_id: string | null;
   /** Only an install's Undo: what it found (`docs/ipc.md` entry 43). */
-  install?: { already_gone: boolean; changed_since_install: boolean; links_removed: number; backup: string | null };
+  install?: InstallUndoFound;
 }

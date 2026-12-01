@@ -72,12 +72,14 @@ function Row({
   onRestore,
 }: {
   change: RecentChange;
-  onUndo: (c: RecentChange) => Promise<void>;
+  /** Resolves to a notice for the row, when the Undo has one (an install's: where its folder went). */
+  onUndo: (c: RecentChange) => Promise<string | void>;
   onRestore: (c: RecentChange) => Promise<void>;
 }) {
   const [warning, setWarning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   // Kept entries and vendor writes keep no copy to restore.
   const offersNoRestore = change.source !== "file" && change.source !== "key";
   const names = { engine: change.engine_name ?? "", server: change.name ?? "", file: change.path || undefined };
@@ -88,6 +90,7 @@ function Row({
   const run = async (write: () => Promise<void>, lineFor: (code: string) => string) => {
     setBusy(true);
     setFailure(null);
+    setNotice(null);
     try {
       await write();
     } catch (err) {
@@ -98,7 +101,9 @@ function Row({
   };
   const undo = () =>
     run(
-      () => onUndo(change),
+      async () => {
+        setNotice((await onUndo(change)) ?? null);
+      },
       (code) =>
         change.source === "kept_skill"
           ? skillFailureLine(code, names.server)
@@ -168,6 +173,7 @@ function Row({
           </div>
         </div>
       )}
+      {notice && <p role="status" className={cn(captionClass, "col-span-2 mt-1 text-ink-2")}>{notice}</p>}
       {failure && (
         <p role="alert" className={cn(captionClass, "col-span-2 mt-1 text-state-danger")}>
           {failure}
@@ -180,7 +186,8 @@ function Row({
 export interface RecentChangesProps {
   /** null until the list arrives: then nothing is said about it. */
   changes: RecentChangesList | null;
-  onUndo: (c: RecentChange) => Promise<void>;
+  /** Resolves to a notice for the row, when the Undo has one (an install's: where its folder went). */
+  onUndo: (c: RecentChange) => Promise<string | void>;
   onRestore: (c: RecentChange) => Promise<void>;
 }
 

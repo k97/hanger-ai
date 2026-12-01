@@ -11,6 +11,7 @@
  */
 
 import type { Change, InstallFlag, PendingProposals, Preview } from "../types/mcpProposals";
+import type { InstallUndoFound } from "../types/vendorCli";
 import { ghInstalledLine } from "./ghSkillCopy";
 import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
@@ -268,8 +269,19 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
   return switchedLine(p.undo ? (on ? "undo_on" : "undo_off") : on ? "on" : "off", names);
 }
 
-/** No install can be taken back before S2.5, which adds the sentence that says the folder was kept (plan R6) with the move-aside it describes. */
+/** The band's Undo of an install: Undo moves the folder into Hanger's backups and keeps it (plan R6). The band's reply does not carry
+ *  where, so this line says only what is true of every install; Recent changes says where (`installUndoLine`). */
 const installUndoneLine = (name: string) => `Took ${name} out of the global store.`;
+
+/** The notice under a Recent changes row after an install's Undo. Undo never refuses, so a skill the person had replaced or edited
+ *  is moved aside too: the line says so and says where it went. `null` when the reply says nothing about an install. */
+export function installUndoLine(name: string, found: InstallUndoFound | undefined): string | null {
+  if (!found) return null;
+  if (found.already_gone || found.backup === null) return `${name} was already gone.`;
+  return found.changed_since_install
+    ? `You'd changed ${name}. Hanger moved your version out of the global store, to ${found.backup}.`
+    : `Took ${name} out of the global store. Hanger kept the folder at ${found.backup}.`;
+}
 
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
