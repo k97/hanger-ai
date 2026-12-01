@@ -30,7 +30,7 @@ pub const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_DEPTH: usize = 6;
 /// A path-scoped tree for a folder of 200 files is a few tens of KiB; this is the body cap on it.
 const MAX_API_BYTES: u64 = 1024 * 1024;
-/// Files fetched at a time.
+/// Files fetched at a time. Carried by the semaphore this sizes in `fetch_all`; no test notices a change to it.
 const PARALLEL: usize = 4;
 
 const API: &str = "https://api.github.com";
@@ -356,6 +356,7 @@ fn write_files(root: &Path, files: &[PinnedFile], bytes: &[Vec<u8>]) -> Result<(
             return Err(SourceError::WriteFailed);
         }
         use std::io::Write;
+        // `create_new` (O_CREAT|O_EXCL) already refuses an existing link, dangling or not; `O_NOFOLLOW` is a second belt that no test shows alone.
         let mut out = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&at).map_err(io)?;
         out.write_all(body).map_err(io)?;
     }
