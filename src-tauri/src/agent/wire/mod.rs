@@ -75,6 +75,7 @@ use serde_json::Value;
 
 use crate::agent::event::ProviderDetail;
 use crate::agent::keystore::{Provider, SecretKey};
+use crate::agent::sse::Frame;
 
 mod anthropic;
 mod gemini;
@@ -194,9 +195,39 @@ impl WireFailure {
     }
 }
 
+/// A stream the provider cannot be read from: an error frame, a frame that is not JSON, or a stream that
+/// ended before its terminal event. `body` is the error frame, for `provider_detail`; it is the only
+/// provider text that survives, and only through `provider_detail`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejected {
+    pub body: Option<Vec<u8>>,
+}
+
+/// Turns one provider reply's frames into the body its non-streaming call would have returned, so that
+/// `Wire::parse` and the exact `Reply::turn` replay run unchanged. One assembler is made per request.
+pub trait Assembler: Send {
+    /// One frame in. Out: the visible model text the frame carried (not yet cleaned), empty when none.
+    fn push(&mut self, frame: &Frame) -> Result<String, Rejected>;
+    /// The stream is over. The assembled body, or `Rejected` when it ended before its terminal event.
+    fn finish(self: Box<Self>) -> Result<Vec<u8>, Rejected>;
+}
+
 pub trait Wire: Send + Sync {
     /// The provider's public origin, the production `base_url`.
     fn origin(&self) -> &'static str;
+    /// Whether this provider's runs stream in production. False for every provider until its
+    /// recording is committed (`tests/fixtures/stream/`), which `agent_stream_fixture_tests.rs` enforces.
+    fn streams(&self) -> bool {
+        false
+    }
+    /// This provider's stream assembler, `None` while it has none (Anthropic and OpenAI).
+    fn assembler(&self) -> Option<Box<dyn Assembler>> {
+        None
+    }
+    /// `request`, asking for a stream. Only called when `assembler` is `Some`.
+    fn stream_request(&self, base_url: &str, key: &SecretKey, model: &str, system: &str, history: &[Value], tools: &[ToolDef]) -> Result<Request, WireFailure> {
+        self.request(base_url, key, model, system, history, tools)
+    }
     fn request(
         &self,
         base_url: &str,
