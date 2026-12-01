@@ -5,7 +5,7 @@ import ResultRows from "./ResultRows";
 import ReadBackCard from "./ReadBackCard";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import type { RegistryApi } from "./RegistrySearch";
-import { captionClass } from "./typeRoles";
+import { captionClass, sectionHeadClass } from "./typeRoles";
 import type { EntryGroup } from "../hooks/useMcpSwitch";
 import { useAddServer, type AddApi, type AddRequest } from "../hooks/useAddServer";
 import { useNewServerCheck, type CheckApi } from "../hooks/useNewServerCheck";
@@ -13,14 +13,18 @@ import {
   CHECKING,
   CHECK_TIMEOUT,
   CHOOSE_ENGINE,
+  COPY,
   NO_ENGINE,
   NO_ENGINE_IN_REPOSITORY,
   SAVE_IN_GLOBAL,
   addsToLine,
+  copySourceLine,
+  copyingLine,
 } from "../utils/addScreenCopy";
-import { parsePaste, type PasteResult } from "../utils/pasteServer";
-import { addRefusalLine } from "../utils/switchCopy";
-import type { AddEngine, AddOutcome, NewServer } from "../types/newServer";
+import { parsePaste, serialiseServer, type PasteResult } from "../utils/pasteServer";
+import { joinNames } from "../utils/prose";
+import { addRefusalLine, copyPreviewLine, copyValuesLine } from "../utils/switchCopy";
+import type { AddEngine, AddOutcome, EntryFill, NewServer } from "../types/newServer";
 
 /**
  * The Add server screen (docs/plans/2026-12-01-add-server-redesign.md, section 7): a paste box, a card that reads
@@ -38,6 +42,8 @@ export interface AddServerScreenProps {
   enginesUnreadable?: boolean;
   /** Set when opened from a repository's view: "Save in" appears and starts on the repository. */
   repository?: { path: string };
+  /** "Copy to…": the registration key and name of the server being copied, and the entry read from it. There is no paste box. */
+  copy?: { key: string; name: string; entry: EntryFill };
   /**
    * Called once when the add is done and the pane should close: every engine written, or Done pressed with some
    * still added. The group is what the notice and its one Undo take over; the caller closes the pane.
@@ -53,11 +59,13 @@ export interface AddServerScreenProps {
 /** How long typing waits before the text is read. A paste, a chip and Enter read at once. */
 const READ_PAUSE_MS = 400;
 
-export default function AddServerScreen({ engines, enginesUnreadable, repository, onAdded, onChanged, onCancel, api, registryApi }: AddServerScreenProps) {
+export default function AddServerScreen({ engines, enginesUnreadable, repository, copy, onAdded, onChanged, onCancel, api, registryApi }: AddServerScreenProps) {
   const [text, setText] = useState("");
   const [read, setRead] = useState<PasteResult | null>(null);
   // The card's entry as the person has edited it; it starts over only when the text read is new.
-  const [server, setServer] = useState<NewServer | null>(null);
+  const [server, setServer] = useState<NewServer | null>(copy?.entry.server ?? null);
+  // A Registry listing wrote the text, not the person: the event says where the server came from.
+  const [fromRegistry, setFromRegistry] = useState(false);
   const [scope, setScope] = useState<"global" | "repository">(repository ? "repository" : "global");
   // The engines the person ticked or cleared by hand: `true` or `false`, kept across later verdicts.
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -71,7 +79,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   const adder = useAddServer(api);
   // An entry with no name is not asked about: every engine would answer with the name's refusal.
   const judged = server !== null && server.name !== "" ? server : null;
-  const verdict = useNewServerCheck(judged, { project }, api);
+  const verdict = useNewServerCheck(judged, { project, copyFrom: copy?.key }, api);
   const ticked = useMemo(() => tickedIds(engines, verdict.check, touched), [engines, verdict.check, touched]);
 
   useEffect(() => () => clearTimeout(readTimer.current), []);
@@ -100,6 +108,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   }
 
   function onText(next: string, how: "type" | "paste" | "now") {
+    setFromRegistry(false);
     setText(next);
     if (how === "type") {
       clearTimeout(readTimer.current);
@@ -117,8 +126,8 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   const reading = read?.ok ? read.reading : null;
 
   const groupOf = (outcomes: AddOutcome[], request: AddRequest, gone: ReadonlySet<string>): EntryGroup => ({
-    kind: "added",
-    source: reading?.shape ?? "command",
+    kind: copy ? "copied" : "added",
+    source: copy ? "copy" : fromRegistry ? "registry" : (reading?.shape ?? "command"),
     serverName: request.server.name,
     project: request.project,
     // An engine taken back is no longer part of the add.
@@ -134,7 +143,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
 
   function submit() {
     if (!canAdd || judged === null) return;
-    const request = { engines: pickedEngines.map((e) => ({ id: e.id, name: e.name })), server: judged, project };
+    const request = { engines: pickedEngines.map((e) => ({ id: e.id, name: e.name })), server: judged, project, copyFrom: copy?.key };
     void adder.add(request).then((outcomes) => settle(outcomes, request));
   }
 
@@ -154,9 +163,12 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
       case "timeout":
         return CHECK_TIMEOUT;
       case "failed":
-        return addRefusalLine(verdict.code, { engine: "", server: server?.name ?? "" });
+        return copy ? copySourceLine(verdict.code) : addRefusalLine(verdict.code, { engine: "", server: server?.name ?? "" });
       case "ready":
-        if (pickedEngines.length > 0) return addsToLine(pickedEngines.map((e) => e.name));
+        if (pickedEngines.length > 0) {
+          const names = pickedEngines.map((e) => e.name);
+          return copy ? copyPreviewLine({ server: copy.name, engine: joinNames(names) }) : addsToLine(names);
+        }
         if (anyCanTake) return CHOOSE_ENGINE;
         return inRepository ? NO_ENGINE_IN_REPOSITORY : NO_ENGINE;
     }
@@ -182,23 +194,27 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   }
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
-      <PasteBox
-        value={text}
-        refusal={read && !read.ok ? read.refusal.code : null}
-        onChange={onText}
-        onReadNow={() => {
-          if (commit(text)?.ok) setFocusName(true);
-        }}
-        onRegistryFill={() => {}}
-        registryApi={registryApi}
-      />
+    // Not a <form>: the Registry search under the paste box is one, and a form inside a form would send its Enter to Add.
+    <div className="flex flex-col gap-5">
+      {copy ? (
+        <p className={sectionHeadClass}>{copyingLine(copy.name)}</p>
+      ) : (
+        <PasteBox
+          value={text}
+          refusal={read && !read.ok ? read.refusal.code : null}
+          onChange={onText}
+          onReadNow={() => {
+            if (commit(text)?.ok) setFocusName(true);
+          }}
+          onRegistryFill={(listed) => {
+            const written = serialiseServer(listed);
+            setText(written);
+            commit(written);
+            setFromRegistry(true);
+          }}
+          registryApi={registryApi}
+        />
+      )}
 
       {server && (
         <>
@@ -221,6 +237,9 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
             onToggle={(id, on) => setTouched((t) => ({ ...t, [id]: on }))}
           />
           {line && <p className={captionClass}>{line}</p>}
+          {copy && verdict.status === "ready" && copy.entry.literal_keys.length > 0 && (
+            <p className={captionClass}>{copyValuesLine(copy.entry.literal_keys)}</p>
+          )}
           {verdict.status === "ready" && !anyCanTake && inRepository && (
             <div>
               <button type="button" className={miniBtnClass} onClick={() => setScope("global")}>
@@ -232,13 +251,13 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
       )}
 
       <div className="flex gap-2">
-        <button type="submit" disabled={!canAdd} className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}>
-          Add
+        <button type="button" onClick={submit} disabled={!canAdd} className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}>
+          {copy ? COPY : "Add"}
         </button>
         <button type="button" className={miniBtnClass} onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </form>
+    </div>
   );
 }

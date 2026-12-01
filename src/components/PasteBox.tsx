@@ -121,7 +121,16 @@ export default function PasteBox({ value, refusal, onChange, onReadNow, onRegist
           <ChevronRightIcon size={12} aria-hidden="true" className={registryOpen ? "rotate-90" : undefined} />
           Search the MCP Registry
         </button>
-        {registryOpen && <RegistrySearch onFill={onRegistryFill} api={registryApi} />}
+        {registryOpen && (
+          <RegistrySearch
+            onFill={(server) => {
+              // The listing is now in the box and the card reads it: the search has done its job.
+              setRegistryOpen(false);
+              onRegistryFill(server);
+            }}
+            api={registryApi}
+          />
+        )}
       </div>
     </div>
   );

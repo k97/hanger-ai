@@ -146,6 +146,9 @@ describe("PasteBox, the Registry", () => {
     fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
     fireEvent.click(await screen.findByRole("button", { name: /^(Add|Use)$/ }));
     await vi.waitFor(() => expect(onRegistryFill).toHaveBeenCalledWith(server));
+    // The listing is in the box now; the search closes behind it.
+    expect(link.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("searchbox")).toBeNull();
   });
 });
 

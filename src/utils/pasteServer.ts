@@ -771,3 +771,42 @@ export function parsePaste(text: string): PasteResult {
 function fail(code: PasteRefusalCode): PasteResult {
   return { ok: false, refusal: { code } };
 }
+
+// --- the other way: a server written as text ---------------------------------------------------------
+
+const BARE_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+/** One word of a command line, quoted the way `tokenize` reads it back; `null` when no quoting of this tokenizer's can say it. */
+function shellWord(word: string): string | null {
+  if (BARE_WORD.test(word)) return word;
+  // Single quotes are literal, so any word without a single quote or a newline survives them.
+  return word !== "" && !/['\n\r]/.test(word) ? `'${word}'` : null;
+}
+
+const canon = (s: NewServer) => JSON.stringify([s.name, s.launch, s.env, s.headers]);
+
+function jsonEntry(s: NewServer): Record<string, unknown> {
+  const env = Object.fromEntries(s.env.map((e) => [e.key, `\${${e.var}}`]));
+  const headers = Object.fromEntries(s.headers.map((h) => [h.name, `${h.scheme === "bearer" ? "Bearer " : ""}\${${h.var}}`]));
+  if (s.launch.kind === "url") {
+    return { url: s.launch.url, type: s.launch.transport === "sse" ? "sse" : "http", ...(s.headers.length > 0 && { headers }) };
+  }
+  return { command: s.launch.command, args: argsOf(s.launch), ...(s.env.length > 0 && { env }) };
+}
+
+/**
+ * A server as the text a person would paste, so a Registry listing can fill the paste box and the card read it like
+ * any other paste. A command line or an address when that reads back as this very server, name included; JSON
+ * otherwise, since a line cannot say a variable, a header, or a name the package does not give. References only.
+ */
+export function serialiseServer(s: NewServer): string {
+  if (s.env.length === 0 && s.headers.length === 0) {
+    const words = s.launch.kind === "url" ? null : [s.launch.command, ...argsOf(s.launch)].map(shellWord);
+    const line = s.launch.kind === "url" ? s.launch.url : words!.every((w) => w !== null) ? words!.join(" ") : null;
+    if (line !== null) {
+      const back = parsePaste(line);
+      if (back.ok && canon(back.reading.server) === canon(s)) return line;
+    }
+  }
+  return JSON.stringify({ mcpServers: { [s.name]: jsonEntry(s) } }, null, 2);
+}

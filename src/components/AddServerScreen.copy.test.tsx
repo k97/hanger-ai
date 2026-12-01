@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import AddServerScreen, { type AddScreenApi } from "./AddServerScreen";
 import type { RegistryApi } from "./RegistrySearch";
@@ -29,7 +29,7 @@ const ENTRY: EntryFill = { server: SERVER, literal_keys: ["LOG_LEVEL"] };
 afterEach(cleanup);
 
 function setup(over: Partial<React.ComponentProps<typeof AddServerScreen>> = {}, check: AddScreenApi["check"] = async () => ALL_OK) {
-  const api = { check: vi.fn(check), add: vi.fn(async (id: string) => reply(id)), undo: vi.fn() } satisfies AddScreenApi;
+  const api = { check: vi.fn(check), add: vi.fn(async (id: string, ..._rest: unknown[]) => reply(id)), undo: vi.fn() } satisfies AddScreenApi;
   const onAdded = vi.fn();
   render(<AddServerScreen engines={ENGINES} api={api} onAdded={onAdded} onCancel={vi.fn()} copy={{ key: "k-1", name: "alpha", entry: ENTRY }} {...over} />);
   return { api, onAdded };
@@ -107,7 +107,9 @@ describe("13 the Registry fills the box", () => {
     const search = screen.getByRole("searchbox");
     fireEvent.change(search, { target: { value: "weather" } });
     fireEvent.submit(search.closest("form")!);
-    fireEvent.click(await screen.findByRole("button", { name: /^(Add|Use)$/ }));
+    // The screen's own Add is on the page too: the Registry's button is the one in the listing's row.
+    const listing = (await screen.findByText("io.acme/weather")).closest("li") as HTMLElement;
+    fireEvent.click(within(listing).getByRole("button", { name: /^(Add|Use)$/ }));
     const box = (await screen.findByLabelText("Paste a command, URL or JSON")) as HTMLTextAreaElement;
     await vi.waitFor(() => expect(box.value).toBe(serialiseServer(registered)));
     expect((await screen.findByLabelText("Name") as HTMLInputElement).value).toBe("weather");

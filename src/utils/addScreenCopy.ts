@@ -137,3 +137,24 @@ export function resultLine(added: string[], untouched: string[]): string | null 
   if (untouched.length > 0) return `Nothing was changed in ${joinNames(untouched)}.`;
   return null;
 }
+
+// Copy to… (7.3, state 12): what is copied, and why the source could not be read, named as the source and no engine.
+export const COPY = "Copy";
+export function copyingLine(server: string): string {
+  return `Copying ${server}`;
+}
+
+/**
+ * Why `check_new_server` refused a copy as a whole: the source, not an engine, is what it could not take. The two
+ * codes that name an engine in the add table are worded for the server being copied; the rest need no engine.
+ */
+export function copySourceLine(code: string): string {
+  switch (code) {
+    case "unparseable":
+      return "Hanger couldn't read the config of the server being copied, or couldn't make sense of it. Check the file's permissions and contents, then try again.";
+    case "no_entry_write":
+      return "Hanger can't copy servers from where this one is declared yet.";
+    default:
+      return addRefusalLine(code, { engine: "", server: "" });
+  }
+}
