@@ -344,6 +344,10 @@ fn an_update_refuses_what_it_is_not_an_update_of() {
     let mut other = v2.request();
     other.repo_id = 9999;
     assert_eq!(update(&fx.places.skills, &fx.data, &a.record_id, &other, now()).unwrap_err(), SwapError::NotCurrent);
+    // A staged folder whose name is not the install's: the record, not the request, says which store folder this replaces.
+    let mut other = v2.request();
+    other.name = "other-name";
+    assert_eq!(update(&fx.places.skills, &fx.data, &a.record_id, &other, now()).unwrap_err(), SwapError::NotCurrent, "name");
     let mut other = v2.request();
     other.folder = "skills/other";
     assert_eq!(update(&fx.places.skills, &fx.data, &a.record_id, &other, now()).unwrap_err(), SwapError::NotCurrent);
