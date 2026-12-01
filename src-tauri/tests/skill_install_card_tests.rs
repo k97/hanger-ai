@@ -172,10 +172,14 @@ async fn a_folder_holding_other_skills_says_how_many() {
 
 #[tokio::test]
 async fn a_changed_or_linked_staged_file_makes_the_card_unavailable_and_the_read_refuse() {
-    // One changed byte.
+    // One changed byte, so the size is the proposal's and only the hash tells.
     let (w, id) = filed(folder()).await;
     let staged = w.places.data_dir.join("staging").join(w.staged().pop().unwrap());
-    fs::write(staged.join("SKILL.md"), "---\nname: pdf-tools\n---\nchanged\n").unwrap();
+    let mut bytes = fs::read(staged.join("SKILL.md")).unwrap();
+    let last = bytes.len() - 2;
+    bytes[last] ^= 0x01;
+    assert_eq!(bytes.len(), SKILL_MD.len());
+    fs::write(staged.join("SKILL.md"), bytes).unwrap();
     let Change::Unavailable { code } = card(&w).change else { panic!() };
     assert_eq!(code, "staging_changed");
     assert_eq!(read(&w, &id, "SKILL.md", true), Err("staging_changed".to_string()));
