@@ -1067,3 +1067,140 @@ exec env -i HOME="$TH" CLAUDE_CONFIG_DIR="$CCD" CODEX_HOME="$CXH" \
   "$@"
 ```
 
+## Rerun on k97/a4fix
+
+Rerun on 2026-12-02 of the three live tests that were red or whose copy changed, on the code of `k97/a4fix` at `2148b2d5` (detached scratch worktree at `/tmp/a4-rerun-wt`, a symlinked `node_modules`, `CARGO_TARGET_DIR` shared with the A4 worktree). Same safety rules as the first run: its own throwaway `HOME` per test under `/private/tmp/hanger-a4-live.G3AaBk`, `env -i`, the assert-wrapper (it printed `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` before each engine command; first line of each output below), no model run, no credential file read, the real engine configs never written. Built with `cargo test --test mcp_entry_live --no-run` (exit 0), then each test run as the binary through the wrapper, from the A4 recipe in "Rerunning":
+
+```text
+$TH=<throwaway>/rr/<test>; tw.sh $TH perl -e 'alarm 300; exec @ARGV' target/debug/deps/mcp_entry_live-<hash> <test> --ignored --exact --nocapture --test-threads=1
+```
+
+### `live_a4_trust_codex`
+
+Exit code: 0
+
+```text
+HOME=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_trust_codex CLAUDE_CONFIG_DIR=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_trust_codex/.claude CODEX_HOME=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_trust_codex/.codex cwd=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_trust_codex/work
+
+running 1 test
+test live_a4_trust_codex ... | engine | case | the function says | the engine honours the repository's file |
+|---|---|---|---|
+| codex | untrusted | false | false: `` |
+| codex | repo-trusted | true | true: `trust-repo-trusted  /usr/bin/touch  /private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_trust_codex/hanger` |
+| codex | repo-untrusted-level | false | false: `` |
+| codex | parent-trusted | false | false: `` |
+| codex | repo-trusted-other-spelling | false | false: `` |
+| codex | parent-trusted-repo-untrusted-level | false | false: `` |
+| codex | url-server | none (Hanger writes no URL here) | true: `trust-url-server  http://127.0.0.1:9/mcp  -                     enabled  Unknown` |
+
+evidence: /private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_trust_codex/evidence/a4-trust-codex
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 1.38s
+```
+
+### `live_a4_matrix_gemini`
+
+Exit code: 0
+
+```text
+HOME=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_gemini CLAUDE_CONFIG_DIR=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_gemini/.claude CODEX_HOME=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_gemini/.codex cwd=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_gemini/work
+
+running 1 test
+test live_a4_matrix_gemini ... | engine | scope | cell | verdict | write | the engine's own readback |
+|---|---|---|---|---|---|
+| gemini | user | plain | ok | ok | `✗ c-plain: /usr/bin/touch /private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_gemini/hanger-live-started/c-pl` |
+| gemini | user | var | refs_unconfirmed | refs_unconfirmed |  |
+| gemini | user | renamed | refs_unconfirmed | refs_unconfirmed |  |
+| gemini | user | url | url_unconfirmed | url_unconfirmed |  |
+| gemini | user | sse | url_unconfirmed | url_unconfirmed |  |
+| gemini | user | url-header | url_unconfirmed | url_unconfirmed |  |
+| gemini | user | url-bearer | url_unconfirmed | url_unconfirmed |  |
+| gemini | user | secret-arg | secret_in_entry | secret_in_entry |  |
+| gemini | user | token-var | secret_in_entry | secret_in_entry |  |
+| gemini | user | token-key | secret_in_entry | secret_in_entry |  |
+| gemini | user | long | input_too_large | input_too_large |  |
+| gemini | user | bad-name | name_refused | name_refused |  |
+| gemini | user | bad-scheme | launch_mismatch | launch_mismatch |  |
+| gemini | user | declared | already_there | already_there |  |
+
+evidence: /private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_gemini/evidence/a4-matrix-gemini
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 2.91s
+```
+
+### `live_a4_matrix_codex`
+
+Exit code: 0
+
+```text
+HOME=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_codex CLAUDE_CONFIG_DIR=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_codex/.claude CODEX_HOME=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_codex/.codex cwd=/private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_codex/work
+
+running 1 test
+test live_a4_matrix_codex ... | engine | scope | cell | verdict | write | the engine's own readback |
+|---|---|---|---|---|---|
+| codex | user | plain | ok | ok | `"name": "c-plain",` |
+| codex | user | var | ok | ok | `"name": "c-var",` |
+| codex | user | renamed | env_rename_unsupported | env_rename_unsupported |  |
+| codex | user | url | ok | ok | `"name": "c-url",` |
+| codex | user | sse | url_transport_unsupported | url_transport_unsupported |  |
+| codex | user | url-header | ok | ok | `"name": "c-url-header",` |
+| codex | user | url-bearer | ok | ok | `"name": "c-url-bearer",` |
+| codex | user | secret-arg | secret_in_entry | secret_in_entry |  |
+| codex | user | token-var | secret_in_entry | secret_in_entry |  |
+| codex | user | token-key | secret_in_entry | secret_in_entry |  |
+| codex | user | long | input_too_large | input_too_large |  |
+| codex | user | bad-name | name_refused | name_refused |  |
+| codex | user | bad-scheme | launch_mismatch | launch_mismatch |  |
+| codex | user | declared | already_there | already_there |  |
+
+evidence: /private/tmp/hanger-a4-live.G3AaBk/rr/live_a4_matrix_codex/evidence/a4-matrix-codex
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 0.42s
+```
+
+### Real configs, before and after the rerun
+
+Before:
+
+```text
+2026-12-02 01:20:38 (1796134838) size=215389  /Users/karthik/.claude.json
+2026-12-02 01:20:38 (1796134838) size=1504  /Users/karthik/.claude
+2026-12-02 01:20:34 (1796134834) size=2176  /Users/karthik/.codex
+2026-12-01 19:00:22 (1796112022) size=768  /Users/karthik/.gemini
+2026-12-01 10:50:50 (1796082650) size=17376  /Users/karthik/.agents/skills
+2026-12-02 01:03:23 (1796133803) size=39522304  /Users/karthik/Library/Application Support/com.rkarthik.hanger/hanger.db
+2026-12-02 01:03:23 (1796133803) size=384  /Users/karthik/Library/Application Support/com.rkarthik.hanger
+
+/Users/karthik/.codex/config.toml mtime=2026-12-01 10:51:19 throwaway_refs=0 name_refs=0
+/Users/karthik/.gemini/settings.json mtime=2026-12-01 10:51:22 throwaway_refs=0 name_refs=0
+/Users/karthik/.gemini/config/mcp_config.json mtime=2026-12-01 10:05:29 throwaway_refs=0 name_refs=0
+/Users/karthik/.gemini/trustedFolders.json mtime=2026-11-29 00:34:31 throwaway_refs=0 name_refs=0
+/Users/karthik/.claude.json mtime=2026-12-02 01:20:38 throwaway_refs=0 name_refs=0
+hanger.db rows mentioning throwaway (asset_search/assets abs_path): 0
+```
+
+After:
+
+```text
+2026-12-02 01:21:38 (1796134898) size=215389  /Users/karthik/.claude.json
+2026-12-02 01:20:38 (1796134838) size=1504  /Users/karthik/.claude
+2026-12-02 01:20:34 (1796134834) size=2176  /Users/karthik/.codex
+2026-12-01 19:00:22 (1796112022) size=768  /Users/karthik/.gemini
+2026-12-01 10:50:50 (1796082650) size=17376  /Users/karthik/.agents/skills
+2026-12-02 01:21:25 (1796134885) size=39522304  /Users/karthik/Library/Application Support/com.rkarthik.hanger/hanger.db
+2026-12-02 01:21:25 (1796134885) size=384  /Users/karthik/Library/Application Support/com.rkarthik.hanger
+
+/Users/karthik/.codex/config.toml mtime=2026-12-01 10:51:19 throwaway_refs=0 name_refs=0
+/Users/karthik/.gemini/settings.json mtime=2026-12-01 10:51:22 throwaway_refs=0 name_refs=0
+/Users/karthik/.gemini/config/mcp_config.json mtime=2026-12-01 10:05:29 throwaway_refs=0 name_refs=0
+/Users/karthik/.gemini/trustedFolders.json mtime=2026-11-29 00:34:31 throwaway_refs=0 name_refs=0
+/Users/karthik/.claude.json mtime=2026-12-02 01:21:38 throwaway_refs=0 name_refs=0
+hanger.db rows mentioning throwaway (asset_search/assets abs_path): 0
+```
+
+`~/.codex`, `~/.gemini`, `~/.agents/skills`, `~/.claude/` and the four engine files an escaped engine would have written have the same mtimes. `~/.claude.json` and `hanger.db` are written by running Claude Code sessions and the dev app (my attribution, not verified): `~/.claude.json` moved 01:20:38 to 01:21:38 and `hanger.db` 01:03:23 to 01:21:25, as in the first run. The count-only reads of the real files and the real store for the throwaway root and the names used are 0 before and after.
+
+Result: `live_a4_trust_codex` is green (case `repo-trusted-other-spelling` now agrees: the function says false, Codex lists nothing); `live_a4_matrix_gemini` and `live_a4_matrix_codex` are green, with the same verdicts and writes as the first run. The throwaway of this rerun, `/private/tmp/hanger-a4-live.G3AaBk`, was not removed by this task (see the worker report).
