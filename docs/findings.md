@@ -1003,6 +1003,14 @@ may need an engine's own key and has to be judged on its own:
 - `mcp/switch/project.rs`, which runs `/usr/bin/env` to unset git variables.
 The Agent's own MCP child is not on this list: it starts with a cleared environment (`agent/mcp_client.rs`).
 
+**What the allowlist costs.** It drops `SSH_AUTH_SOCK` and every `GIT_*` variable. A `gh` or `git` operation that reaches a remote over SSH, or reads a `GIT_*` setting (`GIT_SSH_COMMAND`, `GIT_CONFIG_*`), will fail under it, and the failure can read as "not signed in", because Hanger maps a `gh` that refuses to that state. The skill search and `gh skill list` use HTTPS and the person's own `gh` credentials, so they are not affected, and nothing has been seen to fail. Any later install path (S2) that runs `gh` or `git` must be checked against this list before it ships, and gets `SSH_AUTH_SOCK` or a `GIT_*` name added by name, with a test, if it needs one.
+
+## A key typed with separators passes the search's key check as short words (2026-12-01, known limit)
+
+`host_tools::check_query` refuses a query word shaped like a key, or 20 or more characters with a digit. It checks the query word by word, and a query word is a run between spaces. A secret the person pasted into their question can still reach the query when it is cut into pieces of fewer than 20 characters with spaces, or when its own separators make each word short enough: the re-check showed `xoxb-1234-abcd`, `AKIA_...` and `a.b.c` shapes passing as separate short words, since the word rule also accepts a word's parts split on `.`, `_` and `-`. No code was changed; the ruling is to record it.
+
+It is bounded. It needs the person to paste their own secret into their own question, and then the model to search with its pieces. A run makes at most 4 calls of 80 characters. GitHub receives the words as the person's own account, and the Ask bar's step line shows each query as it goes out, so the person sees it leave. The mitigation that remains is the one the plan names for scenario 17: the person's own words can carry something private, and Hanger does not claim to stop that.
+
 ## Eleven commits of `k97/p2b1-backend` do not compile the test tree (2026-12-01)
 
 `f0b02108` (T2b.3) added `ttft_ms` and `worked_ms` to `AgentEvent::Finished`. The struct literal
