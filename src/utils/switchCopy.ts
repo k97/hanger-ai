@@ -131,12 +131,78 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
  */
 export type AddCode = Exclude<SwitchFailure, "wrong_engine" | "source_has_values">;
 
-/** Stub: no line until the commit that writes them. */
-export const ADD_LINES = {} as Record<AddCode, (n: Names) => string>;
+/**
+ * The add screen's own table: one string for each code an add or its Undo can refuse with, read by the row
+ * before Add and by the result row alike, through `addLine`. It does not read `FAILURE_LINES`, which is
+ * worded for switching ("can't switch", "left it on", "kept its copy"). Each line is true of the code that
+ * emits it (docs/plans/2026-12-01-add-server-redesign.md, 4.3), names the engine it is given and no other,
+ * and says what Hanger read or confirmed, never what an engine does. No line carries text the person sent.
+ */
+export const ADD_LINES: Record<AddCode, (n: Names) => string> = {
+  // `entry::check` and `plan_add`: the entry or the engine's row, before anything is read.
+  name_refused: () =>
+    "A name uses lowercase letters, digits, hyphens and underscores, up to 64 characters, and starts with a letter or digit. It can't be constructor or prototype.",
+  key_refused: () =>
+    "A variable name uses letters, digits and underscores. A header name uses letters, digits and hyphens. This one doesn't.",
+  var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",
+  secret_in_entry: () =>
+    "These settings include what looks like a secret. Hanger won't write it. Move the secret into a shell variable and refer to that.",
+  bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
+  launch_mismatch: () =>
+    "This isn't a command, or an http or https address, in a shape Hanger writes. Variables go on a command server and headers on a URL server. Nothing was written.",
+  input_too_large: () => "This is too long for Hanger to write.",
+  input_reference: () =>
+    "This refers to a value only VS Code asks for, so Hanger won't write it. Put the value in a shell variable and refer to that instead.",
+  url_has_credentials: () =>
+    "This URL has a username or password in it. Hanger won't write it. Use a header that reads a shell variable instead.",
+  url_has_query: () =>
+    "This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
+  no_entry_write: (n) =>
+    n.inRepository
+      ? `Hanger doesn't write ${n.engine} servers to a repository.`
+      : `Hanger can't add or remove ${n.engine} servers yet. It hasn't confirmed how ${n.engine} stores them.`,
+  env_rename_unsupported: (n) =>
+    `${n.engine} passes a variable under its own name only. Use the same name for both, or add this server in ${n.engine} by hand.`,
+  refs_unconfirmed: (n) =>
+    `Hanger hasn't confirmed how ${n.engine} reads a shell variable in a server's settings. Add this server in ${n.engine} by hand.`,
+  url_unconfirmed: (n) =>
+    n.inRepository
+      ? `Hanger hasn't confirmed that ${n.engine} reads a URL server from a repository's file.`
+      : `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
+  url_transport_unsupported: (n) =>
+    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+  // `plan_add_io`: what Hanger reads before it writes.
+  needs_trust: (n) =>
+    `Hanger doesn't see ${n.engine} trusting this repository, so it won't add a server here. Trust the folder in ${n.engine}, then try again.`,
+  read_only: () =>
+    "Hanger won't change this repository's settings file. Git tracks it, or Hanger couldn't confirm the file is safe to change.",
+  cli_not_found: (n) => `Hanger couldn't find the ${n.engine} command on this machine.`,
+  already_there: (n) =>
+    n.inRepository
+      ? `${n.server} is already declared for ${n.engine} in this repository. Hanger changed nothing.`
+      : `${n.server} is already declared for ${n.engine}. Hanger changed nothing.`,
+  unparseable: (n) =>
+    n.inRepository
+      ? `Hanger can't read ${n.engine}'s settings file in this repository. Fix it in an editor and try again.`
+      : `Hanger can't read ${n.engine}'s config. Fix it in an editor and try again.`,
+  // Not an engine's answer: the repository is not linked, or the server being copied is gone.
+  not_found: () => "Hanger can't find that repository or server any more.",
+  // The write itself, found only by writing.
+  would_not_come_back: (n) =>
+    `${n.engine}'s own command wouldn't save this server exactly as given, so Hanger didn't add it.`,
+  cli_failed: (n) => `${n.engine}'s command didn't add the server. Its config shows no new entry.`,
+  not_verified: (n) =>
+    `Hanger couldn't confirm what ${n.engine} saved. The server may or may not be added. Check ${n.engine}'s own list.`,
+  changed_since_read: (n) => `${n.engine}'s config changed while Hanger was working. Nothing was written. Try again.`,
+  write_failed: (n) => `Hanger couldn't write the change to ${n.engine}'s config.`,
+  // Pressing Undo on a row.
+  not_undoable: (n) =>
+    `Hanger can't take this back now. ${n.engine}'s config has changed since Hanger added the server, Hanger's copy of the old one is gone, or Hanger no longer has the record. Remove the server from the MCP servers list.`,
+};
 
-/** The line for an add refusal, from the one table: the row before Add and the result row both ask here. Stub. */
-export function addLine(_code: AddCode, _n: Names): string {
-  return "";
+/** The line for an add refusal, from the one table: the row before Add and the result row both ask here. */
+export function addLine(code: AddCode, n: Names): string {
+  return ADD_LINES[code](n);
 }
 
 /**
