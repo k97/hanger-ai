@@ -666,7 +666,7 @@ No line of a config file is shown unless every changed line holds only the flag 
 
 ## 26. decide_mcp_proposal
 
-Approves or declines one waiting proposal. An approval runs, in the app, the same switch `set_mcp_server_enabled` or `set_skill_enabled` runs, with all its checks; an approved Undo takes back the earlier proposal's change, as `undo_mcp_switch` or `undo_skill_switch` would, and that proposal then reads `undone`. A decline changes nothing but the proposal. Two decisions on one proposal run one after the other: the second gets `not_waiting` and writes nothing. An approved install checks the global store and Hanger's keep for its name and nothing else: a dangling link of the same name that the person left in an engine's own skills folder points at the new folder and reads it the moment it lands (accepted in writing, S2c review finding 5: a leftover link of the person's own, not a route a skill can make).
+Approves or declines one waiting proposal. An approval runs, in the app, the same switch `set_mcp_server_enabled` or `set_skill_enabled` runs, with all its checks; an approved Undo takes back the earlier proposal's change, as `undo_mcp_switch` or `undo_skill_switch` would, and that proposal then reads `undone`. A decline changes nothing but the proposal. Two decisions on one proposal run one after the other: the second gets `not_waiting` and writes nothing. An install's own failures are the installer's codes: `name_refused` (the name could not be a folder directly under the store), `already_there`, `staging_changed` (the staged folder is gone or a byte or a link in it changed), `cross_volume` (the store is on another disk from Hanger's data folder), `write_failed`, and the decision's `changed_since_read` (the card read again on this disk differs from the one shown) and `not_undoable` (an update, which only the person's own button files). Nothing is written to the store on any of them. An approved install checks the global store and Hanger's keep for its name and nothing else: a dangling link of the same name that the person left in an engine's own skills folder points at the new folder and reads it the moment it lands (accepted in writing, S2c review finding 5: a leftover link of the person's own, not a route a skill can make).
 
 - **Command Name:** `decide_mcp_proposal`
 - **Arguments:**
@@ -713,7 +713,7 @@ Takes back the change an approved proposal made, from the app's own Undo. The pr
   - `id`: `string` (the id of an approved proposal)
 - **Response:** `Proposal` (its `status` is `undone`, with the Undo's own receipt) or `string` (a failure code)
 
-Anything but an approved proposal that changed something, and is not itself an Undo, is `not_undoable` ("This can't be undone now."), including an id Hanger has no proposal for. A switch's failure is its own code, from the tables under `set_mcp_server_enabled` and `set_skill_enabled`, and the proposal stays `applied`. `not_saved` means the Undo was made and could not be recorded.
+Anything but an approved proposal that changed something, and is not itself an Undo, is `not_undoable` ("This can't be undone now."), including an id Hanger has no proposal for. A switch's failure is its own code, from the tables under `set_mcp_server_enabled` and `set_skill_enabled`, and the proposal stays `applied`. `not_saved` means the Undo was made and could not be recorded. An install's Undo moves its folder into `<data dir>/backups/skills/` and deletes nothing, so it never refuses a folder the person edited; its own codes are `not_undoable`, `changed_since_read` (a link changed while Hanger worked), `other_volume`, `write_failed` and `already_there`. The reply carries no path: Recent changes says where the folder went and offers Redo (entry 72).
 
 ### Request Example
 ```json
@@ -777,6 +777,7 @@ Returns every write Hanger made to an engine's configuration, with the servers a
 - `project`: `string | null` (a key write under `projects`: the sanitised project path)
 - `verb`: `string | null` (a `vendor_cli` row's verb, the receipt's second description segment: `install`, `uninstall`, `enable`, `disable`, `update`, `marketplace-add`, `marketplace-remove`; `null` for every other row)
 - `undoable`: `boolean`
+- `redoable`: `true`, present only when it is true: an install made by Hanger whose Undo moved its folder aside and left it there (the record is undone and the backups entry it names is still kept). `redo_vendor_change` (entry 72) takes the row's `id`. Absent for every other row, for an Undo that found nothing to move, and once the set-aside folder is gone or a Redo is under way
 - `restorable`: `boolean` (`false` for a key write and for a kept entry)
 
 ### Response Example
@@ -1015,7 +1016,7 @@ Takes back one vendor write by the `receipt_id` its reply carried. A gh install 
 - **Arguments:**
   - `receiptId`: `string`
 - **Response:** `UndoReply` (`receipt_id`: `string | null`, and `install`, present only for an install's Undo: `already_gone` (nothing was at the skill's place, so the record is marked undone and nothing moved), `changed_since_install` (the folder's fingerprint when moved differs from the install's; a `.DS_Store` does not count, a mode bit does) and `links_removed` and `backup`: where the folder went, a path under Hanger's data folder with the home as `~` (never content), `null` when nothing moved. Undo never refuses a folder the person replaced or edited, so this is how the notice tells them where it is) or `string` (a `VendorFailure` code). An install made by Hanger (`program` `skill_install`, reverse `install:<record id>`) is undone by moving its folder into `<data dir>/backups/skills/<uuid>/` and deleting nothing; the person's edits and a `.DS_Store` do not refuse it.
-- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key, or a Claude plugin reverse that is not one of the six forms), `unparseable` (a Claude Undo whose CLI answer Hanger could not read; the Gh arm never returns it). A Claude Undo can also fail `not_run`, `cli_refused`, `not_user_scope`, `marketplace_in_use` or `not_installed`; for those the Plugins pane and a Claude row in Recent changes show the Plugins pane's line for that code. A non-Claude row gets the generic line for any other code.
+- **Failure codes the Recent changes row words:** `already_there` (a skill with that name is back in the store), `not_undoable` (no receipt, no reverse, or a program Undo cannot run yet), `refused_value` (a skill-switch reverse that is not one `skill:<name>` key, or a Claude plugin reverse that is not one of the six forms), `unparseable` (a Claude Undo whose CLI answer Hanger could not read; the Gh arm never returns it). A Claude Undo can also fail `not_run`, `cli_refused`, `not_user_scope`, `marketplace_in_use` or `not_installed`; for those the Plugins pane and a Claude row in Recent changes show the Plugins pane's line for that code. A non-Claude row gets the generic line for any other code. An install's Undo is taken back by `redo_vendor_change` (entry 72).
 
 ---
 
@@ -1394,3 +1395,28 @@ One file of a waiting install, for its card (`mcp_server::approve::install_file`
 - `shown_lines`: `number` (the backend's count of `lines`)
 - `total_lines`: `number`
 - `truncated`: `boolean` (there is more than `lines` shows: lines past the 200th, or a line that was cut)
+
+---
+
+## 72. redo_vendor_change
+
+Puts an install back that its Undo moved aside (`skill_source::undo::redo_install`), by the same `cmd:<uuid>` receipt id the Recent changes row holds. The receipt must be an install's (`program` `skill_install`, one `install:<record id>` reverse); anything else, an id that names no receipt, an install that is not undone and one whose set-aside folder is gone is `not_undoable` and nothing moves. It is the skill switch's own `switch_on` on the backups entry: the folder comes back with `rename_no_replace`, each link Undo removed is put back with its own text, and the entry is removed. It takes the same lock as every other vendor write, so it cannot overlap an Undo. It reads and writes only Hanger's data folder and the store, makes no network request and runs no program.
+
+- **Command Name:** `redo_vendor_change`
+- **Arguments:**
+  - `receiptId`: `string`
+- **Response:** `Redone` or `string` (an `UndoError` code)
+
+### Redone Schema
+- `links_restored`: `number`
+- `links_not_restored`: `number` (links whose own folder is gone, so they could not be put back)
+
+### Failure Codes
+`not_undoable`; `already_there` (something is at the skill's place again: the set-aside folder is kept and nothing is overwritten); `changed_since_read` (a link changed while Hanger worked; nothing moved); `changed_since_kept` (the folder in the backups is no longer what was put there; nothing moved); `other_volume`; `write_failed`; and `not_recorded`: the skill **is** back, and its record could not be marked installed. The next start repairs the record (`skill_source::recover`) when the folder is the one that was installed; a Redo of a folder the person had edited before the Undo is not found that way, and its record stays undone.
+
+### Request Example
+```json
+{
+  "receiptId": "cmd:00000000-0000-4000-8000-0000000000c2"
+}
+```

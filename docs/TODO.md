@@ -1684,3 +1684,21 @@ assert the flags (`an_engine_whose_repository_file_git_tracks_is_flagged`, `the_
 `get_mcp_add_targets` go with them or are shown to have another caller; `docs/ipc.md` entry 55 drops the sentence that
 says they are unread; the per-kind counts (`shared-asset-machinery.md`) and `cargo test` are reported before and
 after. Not done without the ruling: `verification.md`, Scope forbids deleting a test to land a change.
+
+## T52 — Skill install: what S2d left queued
+
+Found 2026-12-02 building S2d (`docs/plans/2026-12-01-agent-skill-search-and-install.md`, "What S2d built"). Each is named in the plan's owed
+tables for S2.2 or S2.4, or is a nit from the S2c review; none is S2.6 or S2.7 work, so none was done there. Each was read against the tree that day.
+
+- `pin` and `stage` take a `Duration` (`fetch::stage(.., deadline: Duration)`), not the run's cancel token the plan names (4.3 step 5): the host tool drops the future when the token fires.
+- `Pinned` has public fields and `stage` trusts them; only `pin` builds one today. Make them private behind accessors, or have `stage` re-run `pin`'s entry checks.
+- `pin::target` answers `root_skill` for any path that does not end `/SKILL.md`, so `skills/x/skill.md` reads as a root skill. Correct it to `unsupported_entry`, or accept the mislabel in writing.
+- `component_ok` (`agent/host_tools.rs`) allows a component that starts with `-`. Safe while every write is a Rust `fs` call and `install_slot` refuses a leading `-` for the store name; no staged or installed name may ever be handed to a command as an argument (`nothing_under_skill_source_starts_a_program` guards `skill_source`).
+- A live record whose folder the person deleted by hand blocks that name for the Agent (`already_there`) until Undo in Recent changes marks it already gone.
+- An install whose receipt write failed (`receipt_id: None`, completed at the next start) cannot be taken back by `propose_undo`, so the tool description's "propose_undo can take it back" is false for that case only.
+- An Undo whose record write fails after the folder moved answers `write_failed` through `vendor_cli::undo`'s `Err(_) => NotUndoable`, and the row says "Hanger can't take this one back now. Nothing was changed." The folder **was** moved. Redo has its own `not_recorded` for the same shape; Undo needs the same code and a line, and the start-up pass already completes the record (`recover::backups`).
+- A Redo of a folder the person edited before the Undo, killed before its record write, stays undone (`recover::redone_unrecorded` compares the install's fingerprint). Storing the moved folder's fingerprint on the record at Undo would close it.
+- The band's own Undo says "Took {name} out of the global store." and nothing of where the folder went or that Redo exists: `undo_mcp_proposal` returns the proposal, not the Undo's facts.
+
+**Done when:** each is fixed with its own red test or recorded as accepted in writing.
+

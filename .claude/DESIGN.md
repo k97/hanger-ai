@@ -1163,7 +1163,7 @@ would filter that line straight back out (`:40`).
 described in §9.
 
 **`RecentChanges`** (`RecentChanges.tsx`, props at `interface
-RecentChangesProps`) — `changes`, `onUndo`, `onRestore`. Every write Hanger
+RecentChangesProps`) — `changes`, `onUndo`, `onRedo`, `onRestore`. Every write Hanger
 made to an engine's configuration, with the servers and skills it keeps off,
 newest first (`get_recent_changes`, docs/ipc.md entry 29). Its sheet,
 `RecentChangesSheet`, reads and writes through `useRecentChanges` and is the
@@ -1186,7 +1186,15 @@ Restore, and Undo only when the backend sends `undoable: true` (`vendor_cli::can
 a skill-switch receipt with its reverse; Claude and `gh` receipts stay unavailable
 until 5c), which calls `undo_vendor_change`; its line is
 `vendorLine`, "Changed {name} with {engine}'s own command" ("a vendor's" with no
-engine), signed in the naming round's P4 addendum. Restore opens an inline warning on a `bg-plane` ground
+engine), signed in the naming round's P4 addendum. An install Hanger made (`verb` `install`, an
+`install:<record id>` reverse) is undone by moving its folder aside, and its row then says where
+(`installUndoLine`: the folder's path under Hanger's data folder, or that the person's own changes
+went with it). While the folder is still set aside the backend sends `redoable: true` and the same
+`miniSetClass` holds a **Redo** (`RowButton`, no reason, beside the unavailable Undo): it calls
+`redo_vendor_change` (docs/ipc.md entry 72), says "{name} is back in the global store." under the row
+(`installRedoneLine`) and reads the list again, which draws Undo for it once more; a refusal puts
+`installRedoFailureLine`'s line under the row and keeps the button. No other row has a Redo, and
+`onRedo` is optional: a host that leaves it out draws none. Restore opens an inline warning on a `bg-plane` ground
 (`restoreWarningLine`, "Restore this copy" filled, "Cancel" outlined) and
 writes only from its own button, never a dialog. That tinted box is a
 confirmation control, part of the row's Restore: it is not a notice, and
