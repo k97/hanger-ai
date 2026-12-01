@@ -438,3 +438,22 @@ fn the_too_large_and_already_there_lines_name_what_also_earns_them() {
     assert!(strings::install_refusal("already_there").contains("record of an earlier install"), "{}", strings::install_refusal("already_there"));
     assert!(strings::refusal_text(Refusal::AlreadyThere).contains("record of an earlier install"));
 }
+
+// ---- the tool is not offered to a real run until it can finish (S2b --dev review, finding 3) -------------------------
+
+/// Until S2.4 builds the installer, a person who presses Approve on an install gets "can't write yet" and the staged bytes stay
+/// on disk. So `start_agent_run` hands the run no fetcher, and `propose_install_skill` is not in a real run's tool list. The dev
+/// mock and the leak tests drive `prepare_with_installer` with a stub fetcher directly. S2.4 flips `INSTALLER_BUILT` and this test
+/// together; `k97/s2b` is not releasable before it.
+#[test]
+fn a_real_run_is_not_offered_propose_install_skill_until_the_installer_exists() {
+    use tauri_app_lib::agent::run::{production_fetcher, INSTALLER_BUILT};
+    assert!(!INSTALLER_BUILT, "the installer is S2.4's: flip this and the test in the commit that builds it");
+    assert!(production_fetcher().is_none(), "a real run was handed a GitHub fetcher");
+    // The one place a real run is prepared asks that function, and names no fetcher of its own.
+    let lib = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
+    let start = lib.find("async fn start_agent_run").expect("start_agent_run is in lib.rs");
+    let body = &lib[start..start + lib[start..].find("\n}\n").unwrap()];
+    assert!(body.contains("production_fetcher()"), "start_agent_run does not ask production_fetcher: {body}");
+    assert!(!lib.contains("Fetcher::github("), "lib.rs builds a GitHub fetcher of its own");
+}
