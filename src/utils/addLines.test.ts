@@ -29,7 +29,7 @@ describe("NOTE_LINES", () => {
   });
 
   it("names the engine it is given and no other, and quotes no variable", () => {
-    expect(NOTE_LINES.variable_substituted(names(false))).toBe("Engine X replaces this with the value of a variable when it starts the server.");
+    expect(NOTE_LINES.variable_substituted(names(false))).toBe("Engine X replaces a variable in the command or an argument with its value when it starts the server.");
   });
 });
 

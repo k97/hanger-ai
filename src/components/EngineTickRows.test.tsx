@@ -161,7 +161,7 @@ describe("a note on a row the engine can take (A4 disagreement 3)", () => {
     ...check(takes),
     engines: check(takes).engines.map((v) => (v.engine_id === "claude-code" ? { ...v, note } : v)),
   });
-  const LINE = "Claude Code replaces this with the value of a variable when it starts the server.";
+  const LINE = "Claude Code replaces a variable in the command or an argument with its value when it starts the server.";
 
   it("shows the line under the row, and leaves the tick as it was", () => {
     renderRows({ check: noted("variable_substituted"), ticked: new Set(["claude-code"]), inRepository: false });
@@ -172,13 +172,13 @@ describe("a note on a row the engine can take (A4 disagreement 3)", () => {
 
   it("says nothing without a note, on a row that is limited, or when the entry itself was refused", () => {
     renderRows({ check: noted(null) });
-    expect(screen.queryByText(/replaces this/)).toBeNull();
+    expect(screen.queryByText(/replaces a variable/)).toBeNull();
     cleanup();
     renderRows({ check: noted("variable_substituted", { "claude-code": "cli_not_found" }) });
-    expect(screen.queryByText(/replaces this/)).toBeNull();
+    expect(screen.queryByText(/replaces a variable/)).toBeNull();
     cleanup();
     renderRows({ check: noted("variable_substituted"), blockedBy: "why" });
-    expect(screen.queryByText(/replaces this/)).toBeNull();
+    expect(screen.queryByText(/replaces a variable/)).toBeNull();
   });
 });
 
