@@ -37,7 +37,6 @@ describe("proposalCopy names the install kind", () => {
     const p = install({}, { type: "unavailable", code: "staging_changed" });
     expect(changeCopy(p).line).toBe("Hanger can't make this change now. The files for pdf-tools changed on this Mac after Hanger fetched them, so it wrote nothing.");
     expect(decideFailureLine("staging_changed", p)).toBe("The files for pdf-tools changed on this Mac after Hanger fetched them, so it wrote nothing.");
-    expect(decideFailureLine("install_unavailable", p)).toBe("Hanger can't write pdf-tools yet, so nothing was installed.");
     expect(decideFailureLine("expired", p)).toBe("This change expired. Ask the engine again.");
     expect(decideFailureLine("no_such_code", p)).not.toContain("no_such_code");
   });

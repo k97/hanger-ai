@@ -152,7 +152,6 @@ function switchLine(code: string, p: Preview): string {
  *  the skill's name only. */
 function installFailureLine(code: string, name: string): string {
   if (code === "staging_changed") return `The files for ${name} changed on this Mac after Hanger fetched them, so it wrote nothing.`;
-  if (code === "install_unavailable") return `Hanger can't write ${name} yet, so nothing was installed.`;
   return skillFailureLine(code, name);
 }
 
