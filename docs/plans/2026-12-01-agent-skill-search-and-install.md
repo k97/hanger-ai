@@ -1518,6 +1518,14 @@ one-click Update.
 
 **Unproven:** a real GitHub Update (every stub is hand-written), a model (none files an update), power loss (every kill test is a process abort, which keeps the page cache), the Update button and card on screen (no screenshot: Karthik's eyes), and `sync_all` on a directory making a rename durable on APFS.
 
+**After the S2b `--dev` review** (`docs/reviews/2026-12-02-dev-k97-s2u.md`, "Trim first", one blocking finding; the coordinator's rulings of 2026-12-02):
+
+- **Finding 1 (blocking), fixed.** The Agent guards name `skill_source::swap`, `swap::`, `update_with` and `undo_update`, and the brace scan reads `update` and `swap` as installer modules; the reviewer's two plants are tests that fail on them. Still names, a tripwire.
+- **Finding 2, three tests added:** a staged name that differs from the record's is refused; the kill loop asserts no point ends `failed`; the journal write's order (write, sync the file, rename, sync the folder) is pinned by text, because an fsync cannot be observed from a test. The fsync itself stays unproven.
+- **Finding 4, four lines made true.** `not_in_store` says the skill is not in the global store (it is answered for any non-folder, not only a switched-off skill); the replaces line says "so Undo can put it back" (it can refuse); an Undo of an Update whose store folder was removed by hand now refuses and changes nothing, so the band's "Took the update back" is never said of an Undo that moved nothing; telemetry's paragraph says the request stops after the folder's tree.
+- **Finding 5, fixed.** An Update's approval, and the app's Undo of an install or an Update, take `vendor_cli`'s `WRITES` (lock order: `DECIDING`, then `WRITES`).
+- **Merge with `main`.** `GhSkillUpdate` takes only the skill and gh's Update is a row of the header's menu; one hook (`useInspectorSkillUpdate`) now chooses: a skill with a record gets Hanger's control and not gh's menu row.
+
 ### S3: remove the row, add the chip (2 to 3 days)
 
 Merges only after S2's `--dev` gate passes. Same release as S1 and S2 (answer 7).
