@@ -13,7 +13,19 @@
 //!   Q1  does `:streamGenerateContent?alt=sse` deliver a `functionCall`'s `args` in pieces, or whole?
 //!   Q2  does any prompt variant put prose BEFORE the call in the same turn, and does
 //!       `thinkingConfig.includeThoughts` produce thought parts?
-//! Three variants, one attempt each, stopping after the first model turn:
+//! K1 (the final answer turn) is the second ignored test: after `list_engines` has been answered, what
+//! does the model write, and what does its `submit_answer` carry? Run it alone with
+//!
+//!   cd src-tauri && GEMINI_KEY=... cargo test --test agent_live_gemini_stream k1 -- --ignored --nocapture
+//!
+//! D production prompt; E plus "Write your answer as a short plain-text reply first, then call
+//! submit_answer with only references (no text blocks)."; F plus "Before you call submit_answer, write
+//! your whole answer in plain text, then call submit_answer with the references you used and put the same
+//! text in a text block."; G is E with the references-only schema of the P2a contract (commit c862e698^).
+//! D, E and F send the production `ANSWER_SCHEMA`. Per variant it prints event shapes and block kinds
+//! (never text), and `GEMINI_RECORD` records `gemini-stream-<D|E|F|G>.sse` the same way.
+//!
+//! K0: three variants, one attempt each, stopping after the first model turn:
 //!   A  the production system prompt and a tool set of a stand-in `list_engines` plus `submit_answer`
 //!   B  A plus "Before you call any function, write one short sentence saying what you are about to do."
 //!   C  B with `generationConfig.thinkingConfig.includeThoughts = true`
@@ -23,6 +35,7 @@
 //! `:streamGenerateContent?alt=sse`. The key lives in a `MemoryStore`, goes out in that one header, and
 //! every printed line is kept and checked at the end not to contain it.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -30,12 +43,22 @@ use serde_json::{json, Value};
 use tauri_app_lib::agent::answer::ANSWER_SCHEMA;
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::runner::{system_prompt, SUBMIT_ANSWER, SUBMIT_ANSWER_DESCRIPTION};
-use tauri_app_lib::agent::wire::{http_client, wire, ToolDef};
+use tauri_app_lib::agent::wire::{http_client, wire, ToolDef, ToolResult};
 
 const QUESTION: &str = "Which engines are on this Mac?";
 const DEFAULT_MODEL: &str = "gemini-flash-lite-latest";
 const PROSE_FIRST: &str = "Before you call any function, write one short sentence saying what you are about to do.";
 const MAX_EVENT_LINES: usize = 40;
+/// K1 variant E (and G): ask for the answer as prose first, references only in the call.
+const PLAIN_THEN_REFS: &str = "Write your answer as a short plain-text reply first, then call submit_answer with only references (no text blocks).";
+/// K1 variant F: the whole answer as prose, then the call with references and the same text in a text block.
+const PLAIN_THEN_BOTH: &str = "Before you call submit_answer, write your whole answer in plain text, then call submit_answer with the references you used and put the same text in a text block.";
+/// The P2a `ANSWER_SCHEMA` (references only, no `text` kind), copied from `src/agent/answer.rs` at
+/// commit c862e698^ (`git show c862e698^:src-tauri/src/agent/answer.rs`). Production still sends the
+/// schema with `text`; this copy exists only so variant G can ask the real API about the old shape.
+const REFS_ONLY_SCHEMA: &str = r#"{"type":"object","properties":{"blocks":{"type":"array","maxItems":50,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["asset","engine","proposal"]},"asset_id":{"type":"string","maxLength":512},"engine_id":{"type":"string","maxLength":512},"proposal_id":{"type":"string","maxLength":512}},"required":["kind"]}}},"required":["blocks"]}"#;
+/// What the stand-in `list_engines` returned to the model in K1: two engines, invented paths.
+const ENGINES_RESULT: &str = r#"{"engines":[{"id":"claude-code","name":"Claude Code","found":true,"path":"~/.claude"},{"id":"codex","name":"Codex","found":true,"path":"~/.codex"}]}"#;
 
 // ---- pure helpers (unit-tested below, no network) ----------------------------
 
@@ -84,7 +107,8 @@ impl SseFrames {
 enum Kind {
     Text(usize),
     Thought(usize),
-    Call { name: String, keys: Vec<String>, bytes: usize, signed: bool },
+    /// `blocks` is the `kind` of each item in `args.blocks`, in order; never their text.
+    Call { name: String, keys: Vec<String>, bytes: usize, signed: bool, blocks: Vec<String> },
 }
 
 impl Kind {
@@ -92,7 +116,10 @@ impl Kind {
         match self {
             Kind::Text(n) => format!("text({n})"),
             Kind::Thought(n) => format!("thought({n})"),
-            Kind::Call { name, keys, bytes, signed } => format!("functionCall({name}, [{}], {bytes}{})", keys.join(","), if *signed { ", signed" } else { "" }),
+            Kind::Call { name, keys, bytes, signed, blocks } => {
+                let blocks = if blocks.is_empty() { String::new() } else { format!(", blocks[{}]", blocks_summary(blocks)) };
+                format!("functionCall({name}, [{}], {bytes}{}{blocks})", keys.join(","), if *signed { ", signed" } else { "" })
+            }
         }
     }
 }
@@ -106,7 +133,8 @@ fn kinds(frame: &Value) -> Vec<Kind> {
                 let args = c.get("args");
                 let keys = args.and_then(Value::as_object).map(|o| o.keys().cloned().collect()).unwrap_or_default();
                 let name = c.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
-                return Some(Kind::Call { name, keys, bytes: args.map_or(0, |a| a.to_string().len()), signed: p.get("thoughtSignature").is_some() });
+                let blocks = args.and_then(|a| a.get("blocks")).and_then(Value::as_array).map(|b| b.iter().map(|i| i.get("kind").and_then(Value::as_str).unwrap_or("?").to_string()).collect()).unwrap_or_default();
+                return Some(Kind::Call { name, keys, bytes: args.map_or(0, |a| a.to_string().len()), signed: p.get("thoughtSignature").is_some(), blocks });
             }
             let n = p.get("text").and_then(Value::as_str)?.chars().count();
             Some(if p.get("thought") == Some(&json!(true)) { Kind::Thought(n) } else { Kind::Text(n) })
@@ -125,18 +153,38 @@ struct Facts {
     /// Characters of non-thought text before the first functionCall part; None when there is none, or no call.
     prose_before_call: Option<usize>,
     thought_parts: usize,
+    /// Characters of all non-thought text in the stream, before or after any call.
+    text_chars: usize,
+    /// The `kind` of each block in the last `submit_answer` call's args; None when it was never called.
+    submit_blocks: Option<Vec<String>>,
+}
+
+/// `kind=count` pairs, sorted by kind: "engine=2,text=1".
+fn blocks_summary(kinds: &[String]) -> String {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for k in kinds {
+        *counts.entry(k).or_default() += 1;
+    }
+    counts.iter().map(|(k, n)| format!("{k}={n}")).collect::<Vec<_>>().join(",")
 }
 
 fn analyse(frames: &[Value]) -> Facts {
-    let (mut text, mut seen_call, mut prose, mut thoughts) = (0, false, None, 0);
+    let (mut text, mut seen_call, mut prose, mut thoughts, mut all_text, mut submit) = (0, false, None, 0, 0, None);
     let mut calls: Vec<(String, usize, usize)> = Vec::new(); // (name, args bytes, event index)
     for (i, f) in frames.iter().enumerate() {
         for k in kinds(f) {
             match k {
-                Kind::Text(n) if !seen_call => text += n,
-                Kind::Text(_) => {}
+                Kind::Text(n) => {
+                    all_text += n;
+                    if !seen_call {
+                        text += n;
+                    }
+                }
                 Kind::Thought(_) => thoughts += 1,
-                Kind::Call { name, bytes, .. } => {
+                Kind::Call { name, bytes, blocks, .. } => {
+                    if name == SUBMIT_ANSWER {
+                        submit = Some(blocks);
+                    }
                     if !seen_call {
                         seen_call = true;
                         prose = (text > 0).then_some(text);
@@ -154,7 +202,7 @@ fn analyse(frames: &[Value]) -> Facts {
     let max_events_per_call = calls.iter().map(|c| events_of(&c.0)).max().unwrap_or(0);
     // shortcut: compares by function name, so two parallel calls to one function read as a split; the printed per-event shapes tell them apart.
     let first_args_final = calls.first().filter(|c| events_of(&c.0) > 1).map(|first| calls.iter().rfind(|c| c.0 == first.0).is_some_and(|last| last.1 == first.1));
-    Facts { events: frames.len(), calls: calls.len(), max_events_per_call, first_args_final, prose_before_call: prose, thought_parts: thoughts }
+    Facts { events: frames.len(), calls: calls.len(), max_events_per_call, first_args_final, prose_before_call: prose, thought_parts: thoughts, text_chars: all_text, submit_blocks: submit }
 }
 
 /// `responseId` and `modelVersion` values replaced by fixed placeholders.
@@ -163,12 +211,52 @@ fn redact_sse(raw: &str) -> String {
     re.replace_all(raw, |c: &regex::Captures| format!("{}{}\"", &c[1], if &c[2] == "responseId" { "RESPONSE_ID" } else { "MODEL_VERSION" })).into_owned()
 }
 
-fn variant_system(v: char) -> String {
-    if v == 'A' {
-        system_prompt()
-    } else {
-        format!("{}\n{PROSE_FIRST}", system_prompt())
+/// The tools of a variant: the stand-in `list_engines` and `submit_answer` with the production schema,
+/// or, for G, the references-only one.
+fn variant_tools(v: char) -> Vec<ToolDef> {
+    let mut t = tools();
+    if v == 'G' {
+        t[1].schema = serde_json::from_str(REFS_ONLY_SCHEMA).expect("REFS_ONLY_SCHEMA is JSON");
     }
+    t
+}
+
+/// The conversation of a variant. A-C: the question. D-G (K1): the question, the model's earlier
+/// `list_engines` call replayed from the K0 recording A (its id and thought signature are real), and
+/// the stand-in's two-engine result in the production wire's own `functionResponse` shape.
+fn variant_history(v: char) -> Vec<Value> {
+    let w = wire(Provider::Gemini);
+    let mut history = Vec::new();
+    w.push_user(&mut history, QUESTION);
+    if !matches!(v, 'D'..='G') {
+        return history;
+    }
+    let turn = frames_of(REC_A)[0]["candidates"][0]["content"].clone();
+    let id = turn["parts"][0]["functionCall"]["id"].as_str().unwrap_or("").to_string();
+    history.push(turn);
+    w.push_results(&mut history, &[ToolResult { id, name: "list_engines".into(), text: ENGINES_RESULT.into(), is_error: false }]);
+    history
+}
+
+/// A K1 summary line: whether prose came before the call and what blocks the call carried.
+fn row_k1(v: char, r: &Run) -> String {
+    let Some(f) = &r.facts else {
+        let why = if r.status == 0 { "no response".to_string() } else { format!("HTTP {} {}", r.status, r.error_status.as_deref().unwrap_or("-")) };
+        return format!("{v}: {why}; no stream");
+    };
+    let prose = f.prose_before_call.map_or("no".to_string(), |n| format!("yes {n} chars"));
+    let blocks = f.submit_blocks.as_ref().map_or("no submit_answer call".to_string(), |b| format!("kinds=[{}]", blocks_summary(b)));
+    format!("{v}: prose before call: {prose}; call blocks: {blocks}")
+}
+
+fn variant_system(v: char) -> String {
+    let extra = match v {
+        'A' | 'D' => return system_prompt(),
+        'E' | 'G' => PLAIN_THEN_REFS,
+        'F' => PLAIN_THEN_BOTH,
+        _ => PROSE_FIRST,
+    };
+    format!("{}\n{extra}", system_prompt())
 }
 
 fn variant_body(v: char, mut body: Value) -> Value {
@@ -201,9 +289,7 @@ fn u(v: &Value, k: &str) -> String {
 
 async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, say: &mut impl FnMut(String)) -> Run {
     let w = wire(Provider::Gemini);
-    let mut history = Vec::new();
-    w.push_user(&mut history, QUESTION);
-    let req = w.request(w.origin(), key, model, &variant_system(v), &history, &tools()).expect("the production request builds");
+    let req = w.request(w.origin(), key, model, &variant_system(v), &variant_history(v), &variant_tools(v)).expect("the production request builds");
     let url = req.url.replace(":generateContent", ":streamGenerateContent?alt=sse");
     let body = variant_body(v, serde_json::from_slice(&req.body).expect("the request body is JSON"));
     let client = http_client(Duration::from_secs(30)).expect("a client");
@@ -294,9 +380,8 @@ fn row(v: char, r: &Run) -> String {
     format!("{v} | HTTP {} | {q1} | {prose} | thought parts: {}", r.status, if f.thought_parts > 0 { format!("yes {}", f.thought_parts) } else { "no".into() })
 }
 
-#[tokio::test]
-#[ignore = "calls the real Gemini API; needs GEMINI_KEY"]
-async fn gemini_streams_a_function_call() {
+/// Runs `variants` once each against the real API and prints `rows`; checks the key is in no printed line.
+async fn run_live(title: &str, variants: &[char], row_of: fn(char, &Run) -> String) {
     let Some(secret) = key_from(std::env::var("GEMINI_KEY").ok()) else {
         eprintln!("SKIPPED: GEMINI_KEY is not set, so no live request was made");
         return;
@@ -311,17 +396,32 @@ async fn gemini_streams_a_function_call() {
         println!("{l}");
         lines.push(l);
     };
-    say(format!("K0 probe: model = {model}; variants A (production prompt), B (prose-first), C (B + includeThoughts)"));
+    say(format!("{title}: model = {model}"));
     let mut rows = Vec::new();
-    for v in ['A', 'B', 'C'] {
+    for &v in variants {
         let run = probe(v, &model, &key, &secret, &mut say).await;
-        rows.push(row(v, &run));
+        rows.push(row_of(v, &run));
     }
-    say("SUMMARY (variant | status | Q1 args | Q2 prose | Q2 thoughts)".into());
+    say("SUMMARY".into());
     for r in rows {
         say(r);
     }
     assert!(!lines.iter().any(|l| l.contains(&secret)), "the key appeared in printed output");
+}
+
+/// K0: variants A (production prompt), B (prose-first), C (B + includeThoughts), first turn.
+#[tokio::test]
+#[ignore = "calls the real Gemini API; needs GEMINI_KEY"]
+async fn gemini_streams_a_function_call() {
+    run_live("K0 probe, variants A (production prompt), B (prose-first), C (B + includeThoughts)", &['A', 'B', 'C'], row).await;
+}
+
+/// K1: the final answer turn, after `list_engines` has been answered. D (production prompt),
+/// E (prose, then references only), F (prose, then references and the same text), G (E with the P2a schema).
+#[tokio::test]
+#[ignore = "calls the real Gemini API; needs GEMINI_KEY"]
+async fn k1_final_answer_turn() {
+    run_live("K1 probe, final answer turn, variants D (production), E (prose then refs), F (prose then refs + text), G (E + references-only schema)", &['D', 'E', 'F', 'G'], row_k1).await;
 }
 
 // ---- unit tests over canned SSE text -----------------------------------------
@@ -341,8 +441,8 @@ const THOUGHT: &str = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\"
 #[test]
 fn a_whole_call_in_one_event() {
     let f = analyse(&frames_of(WHOLE));
-    assert_eq!(f, Facts { events: 1, calls: 1, max_events_per_call: 1, first_args_final: None, prose_before_call: None, thought_parts: 0 });
-    assert_eq!(kinds(&frames_of(WHOLE)[0]), vec![Kind::Call { name: "list_engines".into(), keys: vec![], bytes: 2, signed: true }]);
+    assert_eq!(f, Facts { events: 1, calls: 1, max_events_per_call: 1, first_args_final: None, prose_before_call: None, thought_parts: 0, text_chars: 0, submit_blocks: None });
+    assert_eq!(kinds(&frames_of(WHOLE)[0]), vec![Kind::Call { name: "list_engines".into(), keys: vec![], bytes: 2, signed: true, blocks: vec![] }]);
 }
 
 #[test]
@@ -424,4 +524,70 @@ fn the_k0_recordings_say_whole_args_prose_before_the_call_and_no_thoughts() {
         assert_eq!((f.calls, f.max_events_per_call, f.prose_before_call, f.thought_parts), (1, 1, Some(46), 0));
     }
     assert!([REC_A, REC_B, REC_C].iter().all(|r| !r.contains("AIza")), "a recording holds a key-shaped string");
+}
+
+// ---- K1: the final answer turn --------------------------------------------------
+
+const ANSWER_CALL: &str = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Two engines.\"}]}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"submit_answer\",\"args\":{\"blocks\":[{\"kind\":\"text\",\"text\":\"PRIVATEWORDS\"},{\"kind\":\"engine\",\"engine_id\":\"codex\"},{\"kind\":\"engine\",\"engine_id\":\"claude-code\"}]}}}]},\"finishReason\":\"STOP\"}]}\n\n";
+
+#[test]
+fn a_submit_answer_call_reports_its_block_kinds_and_never_their_text() {
+    let frames = frames_of(ANSWER_CALL);
+    let Kind::Call { blocks, .. } = &kinds(&frames[1])[0] else { panic!("a call") };
+    assert_eq!(blocks, &["text", "engine", "engine"]);
+    let shown = kinds(&frames[1])[0].show();
+    assert!(shown.contains("blocks[engine=2,text=1]") && !shown.contains("PRIVATEWORDS"), "{shown}");
+    let f = analyse(&frames);
+    assert_eq!((f.prose_before_call, f.text_chars), (Some(12), 12));
+    assert_eq!(f.submit_blocks, Some(vec!["text".to_string(), "engine".into(), "engine".into()]));
+    assert_eq!(analyse(&frames_of(WHOLE)).submit_blocks, None, "list_engines is not submit_answer");
+    assert_eq!(blocks_summary(&[]), "");
+}
+
+#[test]
+fn the_final_turn_replays_the_recorded_call_and_answers_it() {
+    assert_eq!(variant_history('A').len(), 1);
+    let h = variant_history('D');
+    assert_eq!(h.len(), 3);
+    assert_eq!(h[0]["role"], "user");
+    let call = &h[1]["parts"][0];
+    assert_eq!((h[1]["role"].as_str(), call["functionCall"]["name"].as_str()), (Some("model"), Some("list_engines")));
+    assert!(call["thoughtSignature"].is_string(), "the recorded signature goes back with the call");
+    let reply = &h[2]["parts"][0]["functionResponse"];
+    assert_eq!((h[2]["role"].as_str(), reply["name"].as_str()), (Some("user"), Some("list_engines")));
+    assert_eq!(reply["id"], call["functionCall"]["id"]);
+    let out: Value = serde_json::from_str(reply["response"]["output"].as_str().unwrap()).unwrap();
+    assert_eq!(out["engines"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn only_variant_g_takes_the_references_only_schema() {
+    let kinds_of = |v| variant_tools(v)[1].schema.pointer("/properties/blocks/items/properties/kind/enum").unwrap().clone();
+    for v in ['A', 'D', 'E', 'F'] {
+        assert_eq!(variant_tools(v)[0].name, "list_engines");
+        assert_eq!(kinds_of(v), json!(["text", "asset", "engine", "proposal"]), "{v}");
+    }
+    assert_eq!(kinds_of('G'), json!(["asset", "engine", "proposal"]));
+}
+
+#[test]
+fn the_final_turn_variants_add_their_own_sentence_to_the_production_prompt() {
+    assert_eq!(variant_system('D'), system_prompt());
+    assert!(variant_system('E').ends_with(PLAIN_THEN_REFS) && variant_system('E').starts_with(&system_prompt()));
+    assert!(variant_system('F').ends_with(PLAIN_THEN_BOTH));
+    assert_eq!(variant_system('G'), variant_system('E'));
+    assert_eq!(variant_system('B'), variant_system('C'));
+}
+
+#[test]
+fn the_k1_summary_line_names_prose_and_block_kinds() {
+    let run = |prose, blocks: Option<Vec<&str>>| Run {
+        status: 200,
+        error_status: None,
+        facts: Some(Facts { events: 2, calls: 1, max_events_per_call: 1, first_args_final: None, prose_before_call: prose, thought_parts: 0, text_chars: 0, submit_blocks: blocks.map(|b| b.into_iter().map(String::from).collect()) }),
+    };
+    assert_eq!(row_k1('E', &run(Some(30), Some(vec!["engine", "engine", "asset"]))), "E: prose before call: yes 30 chars; call blocks: kinds=[asset=1,engine=2]");
+    assert_eq!(row_k1('D', &run(None, Some(vec!["text"]))), "D: prose before call: no; call blocks: kinds=[text=1]");
+    assert_eq!(row_k1('D', &run(None, None)), "D: prose before call: no; call blocks: no submit_answer call");
+    assert_eq!(row_k1('F', &Run { status: 400, error_status: Some("INVALID_ARGUMENT".into()), facts: None }), "F: HTTP 400 INVALID_ARGUMENT; no stream");
 }
