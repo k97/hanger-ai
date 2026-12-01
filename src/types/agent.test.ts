@@ -110,6 +110,12 @@ describe("parseThreadTurns", () => {
     ]);
     expect(parseThreadTurns([])).toEqual([]);
   });
+  it("reads ended_ms as the turn's end time: a whole number is kept, null and absent mean the run has none, anything else spoils the thread", () => {
+    expect(parseThreadTurns([{ ...turn, ended_ms: 1_800_000_000_000 }])?.[0].endedMs).toBe(1_800_000_000_000);
+    expect(parseThreadTurns([{ ...turn, ended_ms: null }])?.[0]).not.toHaveProperty("endedMs");
+    expect(parseThreadTurns([turn])?.[0]).not.toHaveProperty("endedMs");
+    for (const bad of ["1800000000000", 1.5, -1, Number.NaN, {}]) expect(parseThreadTurns([{ ...turn, ended_ms: bad }])).toBeNull();
+  });
   it("is null for a reply the backend never builds, and one bad turn spoils the whole thread", () => {
     for (const bad of [null, {}, "x", [null]]) expect(parseThreadTurns(bad)).toBeNull();
     for (const over of [

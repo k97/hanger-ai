@@ -720,6 +720,18 @@ describe("AskBarView, the answer's actions", () => {
     expect(p.onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("hangs the time its answer was produced on the last answer's row, and none on a turn that has no time", () => {
+    const at = new Date(2026, 11, 2, 14, 14).getTime();
+    draw({ turns: [{ ...done("turn-1", "q1", answer("One.")), answeredAt: at - 60_000 }, { ...done("turn-2", "q2", answer("Two.")), answeredAt: at }] });
+    const times = screen.getByTestId("ask-card").querySelectorAll("time");
+    expect(times).toHaveLength(1);
+    expect(times[0].getAttribute("datetime")).toBe(new Date(at).toISOString());
+    expect(times[0].textContent).toBe("2:14 pm");
+    cleanup();
+    draw({ turns: [done("turn-1", "q1", answer("One."))] });
+    expect(screen.getByTestId("ask-card").querySelector("time")).toBeNull();
+  });
+
   it("offers the actions under the last answer only, never an earlier one or a live run", () => {
     draw({ turns: [done("turn-1", "q1", answer("One.")), done("turn-2", "q2", answer("Two."))] });
     expect(screen.getAllByRole("button", { name: copy.ASK_COPY_ANSWER })).toHaveLength(1);
