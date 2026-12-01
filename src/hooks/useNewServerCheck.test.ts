@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, cleanup } from "@testing-library/react";
 import { useNewServerCheck, CHECK_DEBOUNCE_MS, CHECK_TIMEOUT_MS, type CheckApi } from "./useNewServerCheck";
 import type { NewServer, NewServerCheck } from "../types/newServer";
 
@@ -32,7 +32,10 @@ describe("useNewServerCheck", () => {
     vi.useFakeTimers();
     invoke.mockReset();
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("is idle, and asks nothing, with no entry", async () => {
     const check = vi.fn();

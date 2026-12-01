@@ -12,6 +12,10 @@ const SRC_ROOT = path.resolve(__dirname, "..");
 const FILES = [
   "components/PasteBox.tsx",
   "components/ReadBackCard.tsx",
+  "components/EngineTickRows.tsx",
+  "components/AddServerScreen.tsx",
+  "hooks/useAddServer.ts",
+  "hooks/useNewServerCheck.ts",
   "utils/pasteServer.ts",
   "utils/addScreenCopy.ts",
 ];

@@ -1,4 +1,5 @@
 import { PASTE_LIMIT_BYTES, type Dropped, type PasteRefusalCode, type PasteWarningCode } from "./pasteServer";
+import { joinNames } from "./prose";
 import { ADD_LINES, addRefusalLine } from "./switchCopy";
 
 /**
@@ -107,4 +108,17 @@ export function fieldLine(field: string, code: string): string {
     if (field.startsWith("env.") || field.startsWith("header.")) return FIELD_LINES.secretVariable;
   }
   return addRefusalLine(code, { engine: "", server: "" });
+}
+
+// What the engine rows and the caption under them say (7.3, states 2, 5 and 10).
+export const CHECKING = "Checking what each engine takes.";
+export const CHECK_TIMEOUT = "Hanger couldn't check the engines.";
+export const NO_ENGINE_IN_REPOSITORY = "No engine can take this server in this repository.";
+export const NO_ENGINE = "No engine can take this server.";
+export const CHOOSE_ENGINE = "Choose at least one engine.";
+export const SAVE_IN_GLOBAL = "Save in Global";
+
+/** `engines` are the ticked engines' names, in the order of the rows. */
+export function addsToLine(engines: string[]): string {
+  return `Adds to ${joinNames(engines)}.`;
 }

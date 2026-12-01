@@ -94,6 +94,13 @@ export interface NewServerCheck {
   engines: EngineVerdict[];
 }
 
+/** An engine the Add server screen may write to (`get_mcp_add_targets`); what it can take at the scope comes from the verdict. */
+export interface AddEngine {
+  id: string;
+  name: string;
+  engineKey: string | null;
+}
+
 /**
  * What one engine answered when an add reached it: written (with the reply, which carries the receipt its Undo
  * takes) or refused (with the backend's code). An engine the person did not tick has no outcome.
