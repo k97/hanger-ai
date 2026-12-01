@@ -317,6 +317,21 @@ describe("ReadBackCard, a finding names the place, not the judge's key", () => {
   });
 });
 
+describe("ReadBackCard, a finding's sentence is read whole", () => {
+  it("wraps every finding's summary: nothing the person agrees to is cut at 384", () => {
+    const findings: ConfigFinding[] = [
+      { check: "unpinned_package", key: "npx", pattern: "unpinned" },
+      { check: "plaintext_secret", key: "launch", pattern: "sensitive-key-value" },
+    ];
+    renderCard("npx -y x", { findings });
+    for (const summary of [unpinnedWarningLine("npx"), "A flag in the command is named like a secret and holds a literal value."]) {
+      const span = screen.getByText(summary);
+      expect(span.className, summary).not.toMatch(/truncate/);
+      expect(span.className, summary).toMatch(/break-words/);
+    }
+  });
+});
+
 describe("ReadBackCard, findings", () => {
   it("draws one disclosure per finding, open", () => {
     const finding: ConfigFinding = { check: "unpinned_package", key: "npx", pattern: "unpinned" };
