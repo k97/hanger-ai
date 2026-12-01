@@ -257,7 +257,7 @@ function toSpans(line: string): Span[] {
 }
 
 /** Joins a paragraph's lines with a space, or a hard break where a line asked for one. */
-function linesToSpans(lines: string[]): Span[] {
+function linesToSpans(lines: string[], soft: boolean): Span[] {
   const spans: Span[] = [];
   let pendingBreak = false;
   lines.forEach((raw, index) => {
@@ -272,7 +272,7 @@ function linesToSpans(lines: string[]): Span[] {
     }
     if (index > 0) push(spans, pendingBreak ? hardBreak() : { text: " " });
     for (const span of toSpans(text)) push(spans, span);
-    pendingBreak = hard;
+    pendingBreak = hard || soft;
   });
   return spans;
 }
@@ -350,12 +350,12 @@ function readTable(lines: string[], start: number): { block: Block; next: number
   };
 }
 
-function toItem(content: string[]): ListItem {
+function toItem(content: string[], soft: boolean): ListItem {
   const task = TASK.exec(content[0]);
   const first = task ? (task[2] ?? "") : content[0];
   // The item's body is a document of its own: its first paragraph is the
   // item's text and anything after — a sub-list, a fence — its children.
-  const blocks = parseBlocks([first, ...content.slice(1)]);
+  const blocks = parseBlocks([first, ...content.slice(1)], soft);
   const [head, ...rest] = blocks;
   const item: ListItem = head?.kind === "paragraph" ? { spans: head.spans } : { spans: [] };
   const children = head?.kind === "paragraph" ? rest : blocks;
@@ -364,7 +364,7 @@ function toItem(content: string[]): ListItem {
   return item;
 }
 
-function readList(lines: string[], start: number): { block: Block; next: number } {
+function readList(lines: string[], start: number, soft: boolean): { block: Block; next: number } {
   const ordered = /^\d/.test(MARKER.exec(lines[start])![2]);
   const items: ListItem[] = [];
   let i = start;
@@ -401,19 +401,19 @@ function readList(lines: string[], start: number): { block: Block; next: number 
       content.push(line.trimStart());
       i++;
     }
-    items.push(toItem(content));
+    items.push(toItem(content, soft));
   }
 
   return { block: { kind: "list", ordered, items }, next: i };
 }
 
-function parseBlocks(lines: string[]): Block[] {
+function parseBlocks(lines: string[], soft: boolean): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
 
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
-    blocks.push({ kind: "paragraph", spans: linesToSpans(paragraph) });
+    blocks.push({ kind: "paragraph", spans: linesToSpans(paragraph, soft) });
     paragraph = [];
   };
 
@@ -480,7 +480,7 @@ function parseBlocks(lines: string[]): Block[] {
         inner.push(lines[i]);
         i++;
       }
-      blocks.push({ kind: "quote", blocks: parseBlocks(inner) });
+      blocks.push({ kind: "quote", blocks: parseBlocks(inner, soft) });
       continue;
     }
 
@@ -496,7 +496,7 @@ function parseBlocks(lines: string[]): Block[] {
 
     if (MARKER.test(line)) {
       flushParagraph();
-      const list = readList(lines, i);
+      const list = readList(lines, i, soft);
       blocks.push(list.block);
       i = list.next;
       continue;
@@ -510,12 +510,16 @@ function parseBlocks(lines: string[]): Block[] {
   return blocks;
 }
 
-/** Reads the document body into the block list the renderer walks. */
-export function toBlocks(body: string): Block[] {
+/**
+ * Reads the document body into the block list the renderer walks. `softBreaks` draws a single newline inside a
+ * paragraph as a line break, the way a chat does; the default is CommonMark's, a space, which the skill reader keeps.
+ * A fence and inline code never take one, and a blank line ends the paragraph either way.
+ */
+export function toBlocks(body: string, { softBreaks = false }: { softBreaks?: boolean } = {}): Block[] {
   // A leading tab indents like four spaces so nesting reads the same either way.
   const lines = body
     .replace(/\r\n/g, "\n")
     .replace(/^\t+/gm, (tabs) => "    ".repeat(tabs.length))
     .split("\n");
-  return parseBlocks(lines);
+  return parseBlocks(lines, softBreaks);
 }

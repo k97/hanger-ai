@@ -3047,7 +3047,7 @@ scrolled, then the `Conversation`, `h-80`.
 The list holds, per turn: the question as a `Message from="user"`; one `Tool` line per tool the
 run called (`toolTitle`, Hanger's titles, never the raw id); the answer as a `Message
 from="assistant"` (`data-testid="ask-answer"`) whose text blocks are, for a validated answer, `AskText`
-(`AskText.tsx`: `toBlocks` once per text, drawn by `MarkdownDoc`'s `Blocks` with `plainLinks` and a corner
+(`AskText.tsx`: `toBlocks` once per text with `softBreaks`, so a single newline is a line break as in a chat and a blank line a paragraph break, never inside a fence, drawn by `MarkdownDoc`'s `Blocks` with `plainLinks` and a corner
 button on each fence; paragraphs, lists, a table, a quote, a rule and fenced code, all React elements built from
 data, a link drawn as its text and its address in `text-ink-3` with no `a`, no button and no handler, an image as
 its alt text and address, anything the parser does not read left as the typed characters, and the control and

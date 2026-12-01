@@ -34,10 +34,10 @@ const OPTIONS: BlocksOptions = { plainLinks: true, code: (text) => <FenceCopy te
 /**
  * One text block of a validated answer, read as markdown and drawn as React elements. The parser covers a document
  * subset and leaves anything else as text, so an unfinished `**`, an open fence or half a link shows as the characters
- * typed; nothing here makes a link, an image or a script. The block is parsed once per text, not once per render.
+ * typed; a single newline is a line break, as in a chat; nothing here makes a link, an image or a script. The block is parsed once per text, not once per render.
  */
 export function AskText({ text }: { text: string }) {
-  const blocks = useMemo(() => toBlocks(cleanAnswerText(text)), [text]);
+  const blocks = useMemo(() => toBlocks(cleanAnswerText(text), { softBreaks: true }), [text]);
   return (
     <div className="break-words [&>:last-child]:mb-0">
       <Blocks blocks={blocks} options={OPTIONS} />
