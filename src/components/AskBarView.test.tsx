@@ -582,7 +582,7 @@ describe("AskBarView, the steps group", () => {
   });
 
   it.each([
-    [0, "Worked for 0s"],
+    [0, "Worked for under 1s"],
     [59_400, "Worked for 59s"],
     [65_000, "Worked for 1m 5s"],
     [120_000, "Worked for 2m"],

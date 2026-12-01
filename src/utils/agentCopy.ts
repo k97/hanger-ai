@@ -42,8 +42,9 @@ export const UNAVAILABLE_LINE = "Not available now";
 
 export const AGENT_RUNNING = "Working";
 /** The steps group's header once a run is over: the run's measured time, from its started event to its finished
- *  event, to the nearest second. */
+ *  event, to the nearest second; a run under a second says so rather than "0s". */
 export function workedLine(ms: number): string {
+  if (ms < 1000) return "Worked for under 1s";
   const total = Math.round(ms / 1000);
   const m = Math.floor(total / 60);
   const s = total % 60;
