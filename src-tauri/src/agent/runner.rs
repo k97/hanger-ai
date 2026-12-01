@@ -5,8 +5,9 @@
 //!
 //! Ends, in the order they are checked each turn: a refusal (`failed: refused`);
 //! a call to a tool Hanger did not offer (`failed: unexpected_tool`, and nothing
-//! in that reply is called); `submit_answer` (`Answered`, the raw arguments go
-//! back for `answer::validate_in`); the token cap; the turn cap. A reply with
+//! in that reply is called); `submit_answer` (`Answered`; the raw arguments and that reply's
+//! own text go back, for `answer::with_leading_text` and `answer::validate_in`; today's prompt asks for text
+//! blocks inside the call, so the reply's text is normally empty and unused); the token cap; the turn cap. A reply with
 //! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
@@ -86,6 +87,9 @@ pub struct RunResult {
     /// The `submit_answer` arguments as the model wrote them, for `answer::validate_in`.
     /// `Value::Null` when the provider's argument string was not JSON.
     pub answer_raw: Option<Value>,
+    /// The text of the reply that carried `submit_answer`, whatever the arguments held: the answer's
+    /// prose, for `answer::with_leading_text`. An earlier reply's text is never carried over.
+    pub answer_text: Option<String>,
 }
 
 /// `AGENT_SYSTEM_PROMPT` and the one sentence that tells the model how to finish.
@@ -109,6 +113,7 @@ pub struct PriorTurn {
 struct Progress {
     turns: u32,
     tokens: Option<u64>,
+    answer_text: Option<String>,
 }
 
 /// Run `question` to an end after the thread's `prior` turns, which go in as plain text with no
@@ -135,7 +140,7 @@ pub async fn drive(
         _ = watch.cancelled() => (Outcome::Cancelled, None),
         _ = tokio::time::sleep(caps.wall) => (Outcome::TimedOut, None),
     };
-    RunResult { outcome, turns: progress.turns, tokens: progress.tokens, answer_raw }
+    RunResult { outcome, turns: progress.turns, tokens: progress.tokens, answer_raw, answer_text: progress.answer_text }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -217,6 +222,7 @@ async fn turns(
             return (failed("unexpected_tool"), None);
         }
         if let Some(answer) = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER) {
+            progress.answer_text = Some(reply.text);
             return (Outcome::Answered, Some(answer.args.clone()));
         }
         if progress.tokens.is_some_and(|t| t >= caps.tokens) {

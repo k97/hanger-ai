@@ -45,6 +45,12 @@ fn plain(c: char) -> bool {
     !c.is_control() && !is_format(c)
 }
 
+/// Model text as a person may be shown it: newlines and every `plain` character, nothing else.
+/// One per-character filter, so cleaning each piece of a stream and joining equals cleaning the whole.
+pub(crate) fn clean_text(text: &str) -> String {
+    text.chars().filter(|c| *c == '\n' || plain(*c)).collect()
+}
+
 /// An id a person could be shown: bounded, non-empty, nothing invisible.
 fn plausible(id: &str) -> bool {
     !id.is_empty() && id.chars().count() <= ID_CAP && id.chars().all(plain)
@@ -90,6 +96,21 @@ fn cut(text: &str, room: usize) -> Option<&str> {
     Some(head[..at].trim_end())
 }
 
+/// The arguments `validate_in` should read, given the text of the reply that carried the call.
+/// The answer's prose is the reply's own text and the call attaches references, so when `raw` holds
+/// no text block with anything in it, `said` goes in front as one. A call that still carries its own
+/// text (the old shape) is used as written, and so is anything that is not an object with `blocks`.
+pub fn with_leading_text(raw: &serde_json::Value, said: Option<&str>) -> serde_json::Value {
+    let holds_text = |blocks: &Vec<serde_json::Value>| blocks.iter().any(|b| b["kind"] == "text" && b["text"].as_str().is_some_and(|t| !t.trim().is_empty()));
+    let mut out = raw.clone();
+    if let (Some(said), Some(blocks)) = (said.filter(|t| !t.trim().is_empty()), out.get_mut("blocks").and_then(|b| b.as_array_mut())) {
+        if !holds_text(blocks) {
+            blocks.insert(0, serde_json::json!({"kind": "text", "text": said}));
+        }
+    }
+    out
+}
+
 /// `validate` for a caller with no store to ask: a machine run keeps an asset id it cannot resolve.
 pub fn validate(raw: &serde_json::Value, scope: &Scope, filed: &[String]) -> Option<Answer> {
     validate_in(raw, scope, filed, &[])
@@ -110,7 +131,7 @@ pub fn validate_in(raw: &serde_json::Value, scope: &Scope, filed: &[String], mac
         .into_iter()
         .filter_map(|b| match b {
             Block::Text { text } => {
-                let text: String = text.chars().filter(|c| *c == '\n' || plain(*c)).collect();
+                let text = clean_text(&text);
                 let text = match cut(&text, room) {
                     Some(head) if !text.trim().is_empty() => {
                         shortened = true;
@@ -140,4 +161,49 @@ pub fn validate_in(raw: &serde_json::Value, scope: &Scope, filed: &[String], mac
         .take(MAX_BLOCKS)
         .collect();
     (!kept.is_empty()).then_some(Answer { blocks: kept, shortened })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The filter `validate_in` carried inline before `clean_text`: the oracle the shared one must equal.
+    fn old_inline(text: &str) -> String {
+        text.chars().filter(|c| *c == '\n' || plain(*c)).collect()
+    }
+
+    #[test]
+    fn clean_text_keeps_newlines_and_drops_the_rest_of_the_controls() {
+        for (input, want) in [
+            ("a\nb\n\nc", "a\nb\n\nc"),
+            ("a\r\nb", "a\nb"),
+            ("tab\there", "tabhere"),
+            ("esc\u{1b}[31m", "esc[31m"),
+            ("nul\u{0}x", "nulx"),
+            ("bidi\u{202e}override\u{2066}x", "bidioverridex"),
+            ("zero\u{200b}width\u{feff}joiner\u{200d}", "zerowidthjoiner"),
+            ("soft\u{ad}hyphen", "softhyphen"),
+            ("line\u{2028}sep", "line\u{2028}sep"),
+            ("héllo 世界 🙂", "héllo 世界 🙂"),
+            ("", ""),
+        ] {
+            assert_eq!(clean_text(input), want, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn clean_text_equals_the_old_inline_filter_on_every_char() {
+        for c in (0..=0x10FFFFu32).filter_map(char::from_u32) {
+            let s = c.to_string();
+            assert_eq!(clean_text(&s), old_inline(&s), "U+{:04X}", c as u32);
+        }
+    }
+
+    /// A per-character filter: cleaning each delta and joining equals cleaning the whole.
+    #[test]
+    fn clean_text_of_pieces_joined_equals_clean_text_of_the_whole() {
+        let whole = "one\r\ntwo\u{202e}\n\u{200b}three\tfour \u{1f642}";
+        let pieces: String = whole.chars().map(|c| clean_text(&c.to_string())).collect();
+        assert_eq!(pieces, clean_text(whole));
+    }
 }

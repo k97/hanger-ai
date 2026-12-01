@@ -84,6 +84,11 @@ async fn gemini_answers_one_question_through_the_runner() {
     println!("LIVE run: turns = {}, tokens = {:?}", result.turns, result.tokens);
     println!("LIVE run: tool calls (names) = {tools:?}");
     println!("LIVE run: submit_answer called = {}", result.answer_raw.is_some());
+    // The prose of the reply that carried the call (`RunResult::answer_text`): a length and a flag, asserted on nowhere.
+    // Replies before the final one that made no tool call were nudged; that count is derived, exact when no reply made two calls.
+    let said = result.answer_text.as_deref().map(|t| t.chars().count());
+    println!("LIVE run: answer_text present = {}, length = {} chars, empty = {}", said.is_some(), said.unwrap_or(0), said.is_none_or(|n| n == 0));
+    println!("LIVE run: text-only replies before the call (derived) = {}", result.turns.saturating_sub(1).saturating_sub(tools.len() as u32));
     // The runner keeps a failure as a fixed code, not the status: 401/403/400-invalid-key is
     // authentication_failed, 429 rate_limited, any other non-2xx or a reply that was cut short provider_error.
     if let Outcome::Failed { code, detail } = &result.outcome {

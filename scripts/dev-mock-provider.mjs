@@ -21,6 +21,13 @@
 //     how many earlier turns the request carried ("Earlier turns seen: N"), so a
 //     follow-up in a thread is visibly remembered. N is the user messages in the
 //     request minus the new question; a tool result is not a turn.
+//   - "contract" in the newest user message (an opt-in mode: today's prompt asks for text blocks inside
+//     `submit_answer`, so no real model is known to answer this way, see docs/TODO.md T49): the same tool call, then the final reply is prose
+//     (the sentence above) plus a references-only `submit_answer` (one engine, codex), the contract
+//     of docs/plans/2026-12-01-ask-streaming-and-ai-elements.md section 4
+//   - "nudge": the reply after the tool result is prose and no call, so Hanger nudges, and the one
+//     after the nudge is the "contract" reply
+//   The default keeps the old shape (one text block inside `submit_answer`) so that stays covered.
 // It never produces any other tool name. In particular it files no write
 // proposal: every propose_* tool takes ids only Hanger's own tools can give it
 // (an engine id and a server key, a saved preset), so a mock run shows no proposal frame.
@@ -66,6 +73,15 @@ const providers = {
       content: [{ type: "tool_use", id: `call_${name}`, name, input: args }],
       stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 20 },
     }),
+    says: (text) => ({
+      id: "msg_mock", type: "message", role: "assistant", content: [{ type: "text", text }],
+      stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 20 },
+    }),
+    callsWithText: (text, name, args) => ({
+      id: "msg_mock", type: "message", role: "assistant",
+      content: [{ type: "text", text }, { type: "tool_use", id: `call_${name}`, name, input: args }],
+      stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 20 },
+    }),
     refusal: () => ({
       id: "msg_mock", type: "message", role: "assistant", content: [], stop_reason: "refusal",
       stop_details: { type: "refusal", category: "mock", explanation: "mock refusal" },
@@ -90,6 +106,19 @@ const providers = {
       output: [{ id: `fc_${name}`, call_id: `call_${name}`, type: "function_call", name, arguments: JSON.stringify(args), status: "completed" }],
       usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
     }),
+    says: (text) => ({
+      id: "resp_mock", status: "completed",
+      output: [{ id: "msg_mock", type: "message", role: "assistant", content: [{ type: "output_text", text }] }],
+      usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+    }),
+    callsWithText: (text, name, args) => ({
+      id: "resp_mock", status: "completed",
+      output: [
+        { id: "msg_mock", type: "message", role: "assistant", content: [{ type: "output_text", text }] },
+        { id: `fc_${name}`, call_id: `call_${name}`, type: "function_call", name, arguments: JSON.stringify(args), status: "completed" },
+      ],
+      usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+    }),
     refusal: () => ({
       id: "resp_mock", status: "completed",
       output: [{ id: "msg_mock", type: "message", role: "assistant", content: [{ type: "refusal", refusal: "mock refusal" }] }],
@@ -110,6 +139,14 @@ const providers = {
     }),
     calls: (name, args) => ({
       candidates: [{ content: { role: "model", parts: [{ functionCall: { id: `call_${name}`, name, args } }] }, finishReason: "STOP", index: 0 }],
+      usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
+    }),
+    says: (text) => ({
+      candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP", index: 0 }],
+      usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
+    }),
+    callsWithText: (text, name, args) => ({
+      candidates: [{ content: { role: "model", parts: [{ text }, { functionCall: { id: `call_${name}`, name, args } }] }, finishReason: "STOP", index: 0 }],
       usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
     }),
     refusal: () => ({ promptFeedback: { blockReason: "SAFETY", safetyRatings: [] }, usageMetadata: { promptTokenCount: 12, totalTokenCount: 12 } }),
@@ -137,21 +174,34 @@ function keyOf(provider, headers) {
   return provider === "openai" ? raw.replace(/^Bearer\s*/i, "") : raw;
 }
 
-/** The newest user message, lower-cased: what the keywords below look at. */
-function asked(provider, body) {
+/** The person's messages in a request, oldest first: Hanger's nudge is a user entry too, and is not one. */
+function personTurns(provider, body) {
   const p = providers[provider];
   const history = Array.isArray(p.history(body)) ? p.history(body) : [];
-  return JSON.stringify(history.filter(p.isTurn).at(-1) ?? "").toLowerCase();
+  return history.filter(p.isTurn).filter((m) => !JSON.stringify(m).includes("Plain text isn't an answer"));
+}
+
+/** The newest user message, lower-cased: what the keywords below look at. */
+function asked(provider, body) {
+  return JSON.stringify(personTurns(provider, body).at(-1) ?? "").toLowerCase();
 }
 
 function reply(provider, body) {
   const p = providers[provider];
   const history = Array.isArray(p.history(body)) ? p.history(body) : [];
-  const turns = history.filter(p.isTurn);
+  const turns = personTurns(provider, body);
   const ask = JSON.stringify(turns.at(-1) ?? "").toLowerCase();
   if (ask.includes("refuse")) return p.refusal();
   const answered = JSON.stringify(history).includes(p.result);
   const earlier = Math.max(0, turns.length - 1);
+  if (ask.includes("contract") || ask.includes("nudge")) {
+    const prose = `This is a mock answer. Earlier turns seen: ${earlier}.`;
+    const final = () => p.callsWithText(prose, "submit_answer", { blocks: [{ kind: "engine", engine_id: "codex" }] });
+    if (!answered) return p.calls("list_engines", {});
+    if (!ask.includes("nudge")) return final();
+    // Until Hanger's nudge is in the request the model only narrates.
+    return JSON.stringify(history).includes("Call submit_answer") ? final() : p.says("Let me check what I found.");
+  }
   return answered ? p.calls("submit_answer", answer(earlier, ask)) : p.calls("list_engines", {});
 }
 
