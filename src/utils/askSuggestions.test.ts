@@ -12,6 +12,7 @@ const GLOBAL = [
   ["costliest-servers", "Which MCP servers cost the most tokens?"],
   ["servers-off", "Which MCP servers are switched off?"],
   ["servers-shared", "Which MCP servers are set up in more than one engine?"],
+  ["find-skill", "Which skills could I add?"],
 ];
 const REVIEW = [
   ["broken", "What's broken?"],
@@ -140,6 +141,7 @@ describe("askAllSuggestions", () => {
       "costliest-servers",
       "servers-off",
       "servers-shared",
+      "find-skill",
     ]);
     expect(ids({ screen: "review", selection: { kind: "none" } })).toEqual(["broken", "fix-first", "unparsed"]);
   });
@@ -151,6 +153,15 @@ describe("askAllSuggestions", () => {
       expect(all.slice(0, askSuggestions(ctx).length)).toEqual(askSuggestions(ctx).map((s) => s.id));
     }
     expect(askAllSuggestions(asset("skill")).length).toBeGreaterThan(askSuggestions(asset("skill")).length);
+  });
+
+  it("keeps the find-a-skill question in every non-review menu, so clicking it is a suggestion for telemetry", () => {
+    // AskBar tells `source: "suggestion"` by matching the sent text against this list.
+    const FIND = "Which skills could I add?";
+    for (const ctx of [asset("skill"), asset("server"), { screen: "global", selection: { kind: "none" } } satisfies AskContext, { screen: "repo", repoName: "r", selection: { kind: "none" } } satisfies AskContext]) {
+      expect(askAllSuggestions(ctx).some((s) => s.text === FIND), JSON.stringify(ctx)).toBe(true);
+    }
+    expect(askAllSuggestions({ screen: "review", selection: { kind: "none" } }).some((s) => s.text === FIND)).toBe(false);
   });
 
   it("names the engine in the text it sends", () => {
