@@ -1816,9 +1816,10 @@ on Authorization only; a line for each thing the reading dropped; findings as
 repository, starting on the repository and never moving to Global by itself;
 **Add to** (`EngineTickRows`: a checkbox per engine, ticked when the verdict
 says it can take the server, with the add table's line for a limit on its row,
-or, on a row it can take, the verdict's note line (`NOTE_LINES`: a variable in
-the command or an argument that the engine replaces itself), unless the entry
-itself was refused; either is tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
+or, on a row it can take, its note lines (the verdict's `NOTE_LINES`, a variable
+in the command or an argument that the engine replaces itself, and `addedNote`,
+a Gemini row at Global listed as disabled in an untrusted folder), unless the
+entry itself was refused; a note never turns the tick or Add off; either is tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
 "Checking what each engine takes.", "Hanger couldn't check the engines." after
 five seconds, or "No engine can take this server in this repository." with a
 "Save in Global" button); **Add** and **Cancel**. The ticks are checkboxes, not

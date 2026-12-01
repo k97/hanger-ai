@@ -143,7 +143,9 @@ export function wroteNothing(code: string): boolean {
 }
 
 /**
- * What an added row says beyond "Added", where the engine's own listing contradicts "working": Gemini CLI 0.71.1
+ * What an engine's row says where the engine's own listing contradicts "working", under its tick before Add (an add
+ * to every ticked engine closes the pane, so the result row alone would never show it) and on its result row when the
+ * pane stays open on a partial add: Gemini CLI 0.71.1
  * lists a user-scope server as Disabled from any folder it doesn't trust, and Hanger can't know the folder the
  * person starts it in (docs/diagnostics/2026-12-02-add-server-live-checks.md, disagreement 1). A repository add
  * already needed the engine's trust, so it carries no note. `null` for every other row.
