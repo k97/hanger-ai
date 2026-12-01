@@ -68,6 +68,7 @@ import ProposalBand from "./ProposalBand";
 import SkillInstallCard from "./SkillInstallCard";
 import { AskBarView } from "./AskBarView";
 import { AskActions } from "./AskActions";
+import { AskText } from "./AskText";
 import { AskSteps } from "./AskSteps";
 import type { AgentSetup } from "../types/agent";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
@@ -269,6 +270,22 @@ const SAMPLE_AGENT_HOST = {
   resolveEngine: sampleAgentEngine,
   pending: SAMPLE_AGENT_PENDING,
 };
+
+/** What an answer's text block can hold, for the AskText specimen: the shapes the document parser reads. */
+const ASK_TEXT_SAMPLE = [
+  "Two engines read it: **Claude Code** from `~/.claude/skills` and **Codex** from `~/.codex/skills`.",
+  "- Claude Code\n- Codex\n  - through a symlink",
+  "| Engine | Reads it |\n| --- | --- |\n| Claude Code | yes |\n| Codex | yes |",
+  "```sh\nls ~/.claude/skills\nls ~/.codex/skills\n```",
+  "More in [the docs](https://example.com/docs/skills).",
+].join("\n\n");
+
+/** An answer written to do harm. Every piece must come out as text. The words are split where a scan would trip on them. */
+const ASK_TEXT_HOSTILE = [
+  '<script>steal(1)</script> <img src=x onerror="steal(2)">',
+  "[a](javascript:" + "alert" + "(1)) ![x](https://evil.example/p.png) [d](data:text/html;base64,AAAA)",
+  "pay\u202Ecod.exe",
+].join("\n\n");
 
 /** One state of the Ask bar: the real `AskBarView` in a relative, fixed-height box, because the bar is
  *  `absolute` at the foot of the main column and needs a column to sit in. Every handler does nothing. */
@@ -2051,6 +2068,13 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="AskActions" file="AskActions.tsx" note="the row under the last answer: two icon buttons, Copy answer, which puts the answer's text blocks on the clipboard and turns into a check named Copied for two seconds once the clipboard took it, and Try again, which asks the same question again; each says its name in a tip. At the right edge, when the answer was produced as a local time, quiet, with the full date and time in its title; a turn with no time draws none. References are not text and are not copied. Sample answer and a fixed sample time; Try again does nothing here">
             <div data-testid="ask-actions-specimen" className="max-w-[384px]">
               <AskActions answer={{ blocks: [{ kind: "text", text: "Sample answer text." }], shortened: false }} at={new Date(2026, 11, 2, 14, 14).getTime()} onRetry={() => {}} />
+            </div>
+          </Specimen>
+
+          <Specimen name="AskText" file="AskText.tsx" note="one text block of a validated answer, read as markdown and drawn as elements, on the answer's own type: paragraphs, bold, code and a list; a table; a fenced block with a Copy code button in its corner, which copies that block's text only and turns into a check named Copied for two seconds; and a link, drawn as its text and its address with no underline, no button and nothing to click. The last block is a hostile answer drawn as text: a script tag, an image tag with a handler, a javascript: link, an image and a data: link make no element, and a bidi control inside a word is removed. Sample text; nothing is fetched or sent">
+            <div data-testid="ask-text-specimen" className="flex max-w-[384px] flex-col gap-3 text-base-app text-ink-1 leading-body">
+              <AskText text={ASK_TEXT_SAMPLE} />
+              <AskText text={ASK_TEXT_HOSTILE} />
             </div>
           </Specimen>
 
