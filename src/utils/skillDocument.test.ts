@@ -450,5 +450,9 @@ describe("toBlocks — the inline cap for an answer", () => {
 
   it("leaves the skill reader without a cap", () => {
     expect(strongs(toBlocks(`${x(5000)}**a**`))).toBe(1);
+    const head = toBlocks(`# ${x(5000)}**a**`)[0];
+    expect(head.kind === "heading" && head.spans.some((s) => s.strong)).toBe(true);
+    const table = toBlocks(`| h |\n| --- |\n| ${x(5000)}**a** |`)[0];
+    expect(table.kind === "table" && table.rows[0][0].some((s) => s.strong)).toBe(true);
   });
 });

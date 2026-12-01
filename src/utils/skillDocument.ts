@@ -256,9 +256,23 @@ function toSpans(line: string): Span[] {
   return spans;
 }
 
+/** The inline marks of the first `budget` characters, then the rest as typed. */
+function capped(text: string, budget: number): Span[] {
+  const at = Math.max(budget, 0);
+  const spans = toSpans(text.slice(0, at));
+  push(spans, { text: text.slice(at) });
+  return spans;
+}
+
+/** A heading or a table cell: one line, with the cap an answer's paragraph has and no other change. */
+function oneLine(text: string, o: ReadOpts): Span[] {
+  return o.answer ? capped(text, ANSWER_INLINE_CAP) : toSpans(text);
+}
+
 /** Joins a paragraph's lines with a space, or a hard break where a line asked for one. */
 function linesToSpans(lines: string[], o: ReadOpts): Span[] {
   const spans: Span[] = [];
+  let budget = o.answer ? ANSWER_INLINE_CAP : Infinity;
   let pendingBreak = false;
   lines.forEach((raw, index) => {
     const body = raw.trimStart();
@@ -271,7 +285,8 @@ function linesToSpans(lines: string[], o: ReadOpts): Span[] {
       text = body.slice(0, -1).trimEnd();
     }
     if (index > 0) push(spans, pendingBreak ? hardBreak() : { text: " " });
-    for (const span of toSpans(text)) push(spans, span);
+    for (const span of capped(text, budget)) push(spans, span);
+    budget -= text.length;
     pendingBreak = hard || o.soft;
   });
   return spans;
@@ -287,6 +302,12 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 const MARKER = /^( *)([-*+]|\d+[.)])( +)(.*)$/;
 const TASK = /^\[( |x|X)\](?:\s+(.*))?$/;
 const COMMENT_OPEN = /^\s*<!--/;
+/**
+ * How much of a paragraph's text an answer reads for inline marks; the rest is drawn as typed. `INLINE` backtracks:
+ * a run of "[" took about a second at 16,000 characters in JavaScriptCore, and an answer can be that long.
+ */
+export const ANSWER_INLINE_CAP = 4000;
+
 /** The levels of quote and list an answer is read to; a model can write a 16,000 character line of markers. */
 const MAX_ANSWER_DEPTH = 6;
 
@@ -343,7 +364,7 @@ function alignOf(divider: string): Align {
   return left && right ? "center" : right ? "right" : left ? "left" : null;
 }
 
-function readTable(lines: string[], start: number): { block: Block; next: number } | null {
+function readTable(lines: string[], start: number, o: ReadOpts): { block: Block; next: number } | null {
   const header = splitCells(lines[start]);
   const dividers = splitCells(lines[start + 1]);
   if (header.length !== dividers.length) return null;
@@ -354,11 +375,11 @@ function readTable(lines: string[], start: number): { block: Block; next: number
     // GFM's rule: a long row loses its extra cells and a short one is padded.
     const cells = splitCells(lines[i]).slice(0, header.length);
     while (cells.length < header.length) cells.push("");
-    rows.push(cells.map(toSpans));
+    rows.push(cells.map((cell) => oneLine(cell, o)));
     i++;
   }
   return {
-    block: { kind: "table", align: dividers.map(alignOf), header: header.map(toSpans), rows },
+    block: { kind: "table", align: dividers.map(alignOf), header: header.map((cell) => oneLine(cell, o)), rows },
     next: i,
   };
 }
@@ -482,7 +503,7 @@ function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
     const heading = HEADING.exec(line);
     if (heading) {
       flushParagraph();
-      blocks.push({ kind: "heading", level: heading[1].length, spans: toSpans(heading[2].trim()) });
+      blocks.push({ kind: "heading", level: heading[1].length, spans: oneLine(heading[2].trim(), o) });
       i++;
       continue;
     }
@@ -511,7 +532,7 @@ function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
     }
 
     if (line.includes("|") && i + 1 < lines.length && isDivider(lines[i + 1])) {
-      const table = readTable(lines, i);
+      const table = readTable(lines, i, o);
       if (table) {
         flushParagraph();
         blocks.push(table.block);
