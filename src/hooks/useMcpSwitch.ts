@@ -5,8 +5,11 @@ import type { EngineContext, SwitchReply } from "../types/engineContext";
 import type { SkillSwitchReply } from "../types/skillSwitch";
 import type { PlannedSwitch, ProfileLoad } from "../types/profiles";
 import type { Preview, Proposal } from "../types/mcpProposals";
+import type { AddOutcome } from "../types/newServer";
+import { joinNames } from "../utils/prose";
 import {
   addFailureLine,
+  addRefusalLine,
   codeOf,
   entryLine,
   failureLine,
@@ -85,15 +88,16 @@ export interface RemoveRequest {
   project?: string;
 }
 
-/** An add or a copy the form already sent. */
-export interface EntryAnnouncement {
+/**
+ * An add or a copy the screen already sent, to every engine it ticked: what each answered, in the order
+ * they were written. The Add server form announces a group of one.
+ */
+export interface EntryGroup {
   kind: "added" | "copied";
-  engineId: string;
-  engineName: string;
   serverName: string;
-  reply: SwitchReply;
-  /** The repository the server went into, so its Undo asks the same one. */
+  /** The repository the server went into, so each Undo asks the same one. */
   project?: string;
+  outcomes: readonly AddOutcome[];
 }
 
 /** A skill switch: `skill:<name>` off, or `kept-skill:<uuid>` back on
@@ -148,9 +152,9 @@ export interface McpSwitch {
   /** Removes a declared server from one engine (`remove_mcp_server`). Sets
    *  the notice; its Undo is `undo_mcp_switch` on the reply's receipt. */
   removeServer(a: RemoveRequest): Promise<EngineContext | null>;
-  /** Says a server was added or copied: the form made the call, so this only
-   *  sets the notice and its Undo, and asks for the rescan. */
-  announceEntry(a: EntryAnnouncement): void;
+  /** Says a server was added or copied to one or several engines: the screen made the calls, so this
+   *  only sets one notice, one Undo for every engine written, and asks for one rescan. */
+  announceEntries(g: EntryGroup): void;
   /** Sends a group's requests one at a time and sets one notice for them. */
   switchAll(a: GroupSwitchRequest): Promise<void>;
   /** Loads a preset and sets one notice whose receipt is the `load_id`.
@@ -189,6 +193,15 @@ type LastSwitch =
       removed: boolean;
       /** Set for an add or remove in a repository; its Undo sends it too. */
       project?: string;
+    }
+  | {
+      /** An add or a copy that reached several engines: its Undo takes back each receipt, last made first. */
+      kind: "entries";
+      serverName: string;
+      /** Set for an add in a repository; every Undo sends it too. */
+      project?: string;
+      engines: string[];
+      receipts: GroupReceipt[];
     }
   | {
       kind: "skill";
@@ -376,25 +389,56 @@ export function useMcpSwitch({
     [hold, release, show]
   );
 
-  const announceEntry = useCallback(
-    (a: EntryAnnouncement) => {
+  const announceEntries = useCallback(
+    (g: EntryGroup) => {
+      const added = g.outcomes.flatMap((o) => (o.status === "added" ? [o] : []));
+      if (added.length === 0) return;
+      const keyOf = (engineId: string) => busyKeyOf(engineId, g.serverName);
+      const names = { engine: joinNames(added.map((o) => o.engineName)), server: g.serverName };
       groupRef.current = null;
-      lastRef.current = {
-        kind: "entry",
-        engineName: a.engineName,
-        serverName: a.serverName,
-        busyKey: busyKeyOf(a.engineId, a.serverName),
-        removed: false,
-        project: a.project,
-      };
-      show({
-        kind: "done",
-        line: entryLine(a.kind, { engine: a.engineName, server: a.serverName }),
-        receiptEngineId: a.engineId,
-        receiptId: a.reply.receipt_id,
-        undoable: a.reply.undoable,
-        pending: false,
-      });
+      if (added.length === 1) {
+        // One engine: the notice and Undo the Add server form has always had.
+        const [a] = added;
+        lastRef.current = {
+          kind: "entry",
+          engineName: a.engineName,
+          serverName: g.serverName,
+          busyKey: keyOf(a.engineId),
+          removed: false,
+          project: g.project,
+        };
+        show({
+          kind: "done",
+          line: entryLine(g.kind, names),
+          receiptEngineId: a.engineId,
+          receiptId: a.reply.receipt_id,
+          undoable: a.reply.undoable,
+          pending: false,
+        });
+      } else {
+        const receipts = added.flatMap((o) =>
+          o.reply.receipt_id === null
+            ? []
+            : [{ engineId: o.engineId, engineName: o.engineName, busyKey: keyOf(o.engineId), receiptId: o.reply.receipt_id }]
+        );
+        lastRef.current = {
+          kind: "entries",
+          serverName: g.serverName,
+          project: g.project,
+          engines: added.map((o) => o.engineName),
+          receipts,
+        };
+        const lastReceipt = receipts[receipts.length - 1];
+        show({
+          kind: "done",
+          line: entryLine(g.kind, names),
+          // The receipt Undo starts with; it takes back every engine written.
+          receiptEngineId: lastReceipt?.engineId ?? added[added.length - 1].engineId,
+          receiptId: lastReceipt?.receiptId ?? null,
+          undoable: receipts.length > 0 && added.every((o) => o.reply.undoable),
+          pending: false,
+        });
+      }
       onChangedRef.current();
     },
     [show]
@@ -649,6 +693,50 @@ export function useMcpSwitch({
     [holdAll, releaseAll, show]
   );
 
+  /** Takes back every engine an add reached, last made first, and stops at the first that refuses. */
+  const undoEntries = useCallback(
+    async (current: Extract<SwitchNoticeState, { kind: "done" }>, last: Extract<LastSwitch, { kind: "entries" }>): Promise<null> => {
+      const keys = last.receipts.map((r) => r.busyKey);
+      if (!holdAll(keys)) return null;
+      show({ ...current, pending: true });
+      let changed = false;
+      try {
+        for (const r of [...last.receipts].reverse()) {
+          try {
+            const reply = await invoke<SwitchReply>("undo_mcp_switch", {
+              engineId: r.engineId,
+              receiptId: r.receiptId,
+              ...(last.project !== undefined && { project: last.project }),
+            });
+            changed = true;
+            // A repository's context must not replace the machine's in App's list; the rescan rereads it.
+            if (last.project === undefined) onContextRef.current?.(reply.context);
+          } catch (err) {
+            show({
+              kind: "failed",
+              line: addRefusalLine(codeOf(err), { engine: r.engineName, server: last.serverName, inRepository: last.project !== undefined }),
+            });
+            return null;
+          }
+        }
+        // Each Undo made a receipt of its own; none is offered, so nothing puts the server back from here.
+        show({
+          kind: "done",
+          line: entryLine("undo_added", { engine: joinNames(last.engines), server: last.serverName }),
+          receiptEngineId: current.receiptEngineId,
+          receiptId: null,
+          undoable: false,
+          pending: false,
+        });
+        return null;
+      } finally {
+        if (changed) onChangedRef.current();
+        releaseAll(keys);
+      }
+    },
+    [holdAll, releaseAll, show]
+  );
+
   const undo = useCallback(async (): Promise<EngineContext | null> => {
     const current = noticeRef.current;
     const group = groupRef.current;
@@ -677,6 +765,7 @@ export function useMcpSwitch({
       }
       return null;
     }
+    if (last.kind === "entries") return undoEntries(current, last);
     if (!hold(last.busyKey)) return null;
     show({ ...current, pending: true });
     if (last.kind === "proposal") {
@@ -770,9 +859,9 @@ export function useMcpSwitch({
     } finally {
       release(last.busyKey);
     }
-  }, [hold, holdAll, release, releaseAll, show, showProfile, undoGroup]);
+  }, [hold, holdAll, release, releaseAll, show, showProfile, undoEntries, undoGroup]);
 
   const dismiss = useCallback(() => show(null), [show]);
 
-  return { notice, busyKeys, switchServer, removeServer, announceEntry, switchSkill, switchAll, loadProfile, decideProposal, undo, dismiss };
+  return { notice, busyKeys, switchServer, removeServer, announceEntries, switchSkill, switchAll, loadProfile, decideProposal, undo, dismiss };
 }

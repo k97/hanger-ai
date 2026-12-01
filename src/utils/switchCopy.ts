@@ -206,6 +206,14 @@ export function addLine(code: AddCode, n: Names): string {
 }
 
 /**
+ * The line for an add or its Undo that was refused: the add table's own where the code is one an add can answer
+ * with, the switch table's otherwise (a code only a switch has, or one the webview does not know).
+ */
+export function addRefusalLine(code: string, n: Names): string {
+  return Object.prototype.hasOwnProperty.call(ADD_LINES, code) ? addLine(code as AddCode, n) : failureLine(code, n);
+}
+
+/**
  * Whether a rejection is one of the backend's failure codes. An own-key check,
  * so `"toString"` is not a code.
  */
