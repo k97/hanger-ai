@@ -56,6 +56,19 @@ that tells the truth from the `tauri dev` app:
   stale process is evidence for a config: `trafficLightPosition` was retuned
   4.5pt from one, and it would have put the release lights 4.5pt low. The
   installed release app is the reference for window-server geometry.
+- **A debug build launches without taking the front.** `tauri dev` relaunches
+  the app after every Rust change, and a relaunch used to steal focus from
+  whatever was being typed in. Two things took it: tao's `launched` calls
+  `activateIgnoringOtherApps(true)` (`tao-0.37.3/src/platform_impl/macos/app_state.rs`,
+  `launched`), and the window's `focus` option, default true, picks
+  `makeKeyAndOrderFront` over `orderFront` (`window_delegate.rs`, `if visible`).
+  `dev_icon::launch_focus` turns both off for a debug build, so the window is
+  shown and can be driven and captured by window id, but the app is not
+  activated unless nothing else is frontmost. The window can still be key
+  inside its own inactive app. Release is unchanged. To get the old behaviour
+  for one run: `HANGER_DEV_FOCUS=1 bun run tauri dev` (read in debug builds
+  only). Check by `osascript -e 'tell application "System Events" to get name
+  of first process whose frontmost is true'` before and after the relaunch.
 - **A third session may be driving the app.** Relaunches, a moved pointer and
   swallowed clicks mid-sequence all happened on 2026-08-28. Verify every step
   by the store and the frame, not by the click having been sent; capture
