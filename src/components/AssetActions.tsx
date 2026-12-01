@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import OverflowMenu, { menuActionClass } from "./OverflowMenu";
@@ -75,6 +75,17 @@ function EditorMark({ name }: { name: string | null | undefined }) {
   );
 }
 
+/** One 14px box for every ⋮ row's mark, so a mark drawn larger (Copy path's is 14 x 1.2) cannot push its label. */
+function RowIcon({ children }: { children: ReactNode }) {
+  return <span className="w-3.5 h-3.5 grid place-items-center shrink-0">{children}</span>;
+}
+
+// Deferred: Base UI's own first-row pick lands in the commit that mounts the list, and the row is
+// not in its list yet when this ref runs, so a focus here would be ignored or overridden.
+const focusRow = (el: HTMLElement | null) => {
+  if (el) queueMicrotask(() => el.focus());
+};
+
 function severityDot(severity: "warning" | "danger"): string {
   return severity === "danger" ? "bg-state-danger" : "bg-state-warning";
 }
@@ -117,6 +128,10 @@ export default function AssetActions({
       .catch(() => setEditors([]));
   };
 
+  // Base UI highlights a row when it takes focus. Focusing the row the button opens, as it mounts,
+  // puts the highlight there: the list arrives after the menu opens on a first open, and Base UI's own
+  // pick would be the first row (Finder, before the editors land). Else the first editor.
+  const target = editors.find((e) => e.name === chosenEditor) ?? editors[0];
   const showSplit = Boolean(onOpenInEditor);
   const hasLead = Boolean(onUpdate || onLink || findings.count > 0);
   const hasTail = Boolean(onCopyPath || onReveal);
@@ -171,6 +186,7 @@ export default function AssetActions({
                   editors.map((editor) => (
                     <DropdownMenuItem
                       key={editor.bundleId}
+                      ref={editor === target ? focusRow : undefined}
                       onClick={() => onOpenWith(editor.name)}
                       className={menuActionClass}
                     >
@@ -208,37 +224,39 @@ export default function AssetActions({
             <>
               {onUpdate && (
                 <DropdownMenuItem onClick={() => onUpdate()} disabled={updatePending} className={menuActionClass}>
-                  <ArrowDownTrayIcon size={14} aria-hidden="true" className="text-ink-3" />
+                  <RowIcon><ArrowDownTrayIcon size={14} aria-hidden="true" className="text-ink-3" /></RowIcon>
                   <span>Update</span>
                 </DropdownMenuItem>
               )}
               {onLink && (
                 <DropdownMenuItem onClick={() => onLink()} className={menuActionClass}>
-                  <LinkIcon size={14} aria-hidden="true" className="text-ink-3" />
+                  <RowIcon><LinkIcon size={14} aria-hidden="true" className="text-ink-3" /></RowIcon>
                   <span>Link to…</span>
                 </DropdownMenuItem>
               )}
               {findings.count > 0 && (
                 <DropdownMenuItem onClick={() => onReview(findings.issues[0])} className={menuActionClass}>
-                  <span className="w-3.5 grid place-items-center">
+                  <RowIcon>
                     <i
                       aria-hidden="true"
                       className={`w-2 h-2 rounded-pill not-italic ${severityDot(findings.severity)}`}
                     />
-                  </span>
+                  </RowIcon>
                   <span>Needs review · {findings.count}</span>
                 </DropdownMenuItem>
               )}
               {hasLead && hasTail && <DropdownMenuSeparator />}
               {onCopyPath && (
                 <DropdownMenuItem onClick={() => onCopyPath()} className={menuActionClass}>
-                  <Square2StackIcon size={14} aria-hidden="true" className="text-ink-3" />
+                  <RowIcon><Square2StackIcon size={14} aria-hidden="true" className="text-ink-3" /></RowIcon>
                   <span>Copy path</span>
                 </DropdownMenuItem>
               )}
               {onReveal && (
                 <DropdownMenuItem onClick={() => onReveal()} className={menuActionClass}>
-                  <RevealInFileManagerIcon size={14} aria-hidden="true" className="text-ink-3" />
+                  <RowIcon>
+                    <RevealInFileManagerIcon size={14} aria-hidden="true" className="text-ink-3" />
+                  </RowIcon>
                   <span>Reveal in Finder</span>
                 </DropdownMenuItem>
               )}

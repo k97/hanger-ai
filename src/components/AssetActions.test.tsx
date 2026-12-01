@@ -260,6 +260,9 @@ describe("AssetActions: the split button, in the header group", () => {
     const list = await openList();
     await within(list).findByText("Zed");
     await waitFor(() => expect(highlighted(list)).toEqual(["Zed"]));
+    // Still there after Base UI's own frame-deferred work has run.
+    await new Promise((r) => setTimeout(r, 80));
+    expect(highlighted(list)).toEqual(["Zed"]);
   });
 
   it("opens the second time, the list already known, on the remembered editor too", async () => {
