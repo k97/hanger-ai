@@ -1,3 +1,7 @@
+import { describe, it, expect } from "vitest";
+import * as fs from "fs";
+import * as path from "path";
+
 // The inspector body's scrollbar draws over the content and takes no layout
 // width (Karthik, 2026-12-02: "make the scrollbar absolute position rather
 // than taking up space"). It used to be a custom 6px ::-webkit-scrollbar,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import OverlayThumb from "./OverlayThumb";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { MANAGE_URL } from "../utils/mcpServerView";
 import { diffLaunch, type LaunchDiffToken } from "../utils/launchDiff";
@@ -999,7 +1000,8 @@ export default function McpServerDetail({
       {/* One scroll region for the whole panel, as in AssetDetail. The tools
           list used to cap itself at 240px, which meant two nested scrollbars
           and a list you could only read a sixth of at a time. */}
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-gutter-stable scroll-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay">
+        <OverlayThumb />
       {tab === "tools" ? (
         <div role="tabpanel" id="panel-tools" aria-labelledby="tab-tools">
         {/* What a request actually carries, ahead of the list that produced

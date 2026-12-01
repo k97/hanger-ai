@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import OverlayThumb from "./OverlayThumb";
 import { invoke } from "@tauri-apps/api/core";
 import posthog, { isPostHogConfigured } from "../posthog";
 import { CheckIcon, ExclamationTriangleIcon, FileTextIcon, Link2Icon, UnlinkIcon } from "./icons";
@@ -252,7 +253,8 @@ export default function LinkPanel({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col font-sans">
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-gutter-stable scroll-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay">
+        <OverlayThumb />
         <div className="px-[12px] pt-4">
           <span className={labelClass} id="link-destinations">
             Destinations
