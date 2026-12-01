@@ -44,6 +44,12 @@ describe("updatableGhSkill", () => {
     expect(updatableGhSkill(`${STORE}/terraform`, [hostile], [record("terraform")])).toBeNull();
   });
 
+  it("a listed name that is a record's name is excluded even from another folder", () => {
+    // `gh skill update <name>` finds a skill by the name gh lists, so that name is compared too.
+    const other = listed("terraform", { path: "/Users/demo/.claude/skills/elsewhere" });
+    expect(updatableGhSkill("/Users/demo/.claude/skills/elsewhere", [other], [record("terraform")])).toBeNull();
+  });
+
   it("the folder name is compared, not the path's spelling", () => {
     // gh may spell a path as /private/var where Hanger has /var.
     const s = listed("terraform", { path: "/private/var/x/.agents/skills/terraform" });
