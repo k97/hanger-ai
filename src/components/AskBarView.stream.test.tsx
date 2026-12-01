@@ -117,10 +117,17 @@ describe("AskBarView, the preview", () => {
   it("keeps the same answer box when the validated answer carries the same text, so the slot is not redrawn", () => {
     const view = draw(streaming(PROSE));
     const before = answerBox();
+    const firstBefore = firstP();
     redraw(view, settled([{ kind: "text", text: PROSE }, { kind: "engine", engine_id: "claude-code" }]));
-    // The box persists; the text inside it is now read as markdown (P4, validated answers only), so it is a new element.
+    // The answer box persists and the words are identical. The first paragraph's element is NOT preserved: it was the
+    // preview's own <p>, and the validated answer is AskText's div > p (P4), so React remounts it. Before P4 this test
+    // pinned "the same paragraph element, so nothing is redrawn"; that guarantee is gone while the preview stays plain,
+    // and the `not.toBe` below is the tripwire: when P3 sends the preview through AskText, restore the old pin
+    // (`expect(firstP()).toBe(firstBefore)`) and delete this line. Streaming is dark today, so no person sees the swap.
     expect(answerBox()).toBe(before);
+    expect(answerBox().textContent).toContain(PROSE);
     expect(firstP().textContent).toBe(PROSE);
+    expect(firstP()).not.toBe(firstBefore);
     // The chip arrives under the text.
     expect(within(answerBox()).getByText("Claude Code")).toBeTruthy();
   });
