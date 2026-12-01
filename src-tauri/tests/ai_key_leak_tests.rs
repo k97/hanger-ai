@@ -21,7 +21,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::key::{clear_key, key_status, resolve_key, save_key, AiKeyStatus};
-use tauri_app_lib::agent::keystore::{KeyError, KeyStore, MemoryStore, Provider, SecretKey};
+use tauri_app_lib::agent::keystore::{KeyError, KeyStore, MemoryStore, NoKeychain, Provider, SecretKey};
 use tauri_app_lib::agent::run::{prepare, Providers, RunConfig, Runs, Subject};
 use tauri_app_lib::mcp_server::places::{data_dir_for, server_places_at};
 use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
@@ -352,6 +352,11 @@ async fn a_sentinel_key_reaches_no_reply_error_or_log_line() {
         seen.push(format!("{e:?}"));
     }
     seen.push(serde_json::to_string(&wire(key_status(&Broken, &shell, quick).await)).unwrap());
+    // The store a dev build swaps in to skip the Keychain: it refuses a write with a fixed code and reports nothing.
+    assert_eq!(save_key(&NoKeychain, "openai", &sentinel), Err("keychain_unavailable".to_string()));
+    seen.push(save_key(&NoKeychain, "openai", &sentinel).unwrap_err());
+    seen.push(clear_key(&NoKeychain, "openai").unwrap_err());
+    seen.push(serde_json::to_string(&wire(key_status(&NoKeychain, &shell, quick).await)).unwrap());
     assert_eq!(clear_key(&store, "openai"), Ok(()));
     seen.push(serde_json::to_string(&wire(key_status(&store, &shell, quick).await)).unwrap());
 
