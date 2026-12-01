@@ -504,7 +504,8 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
                             onClick={() => navigator.clipboard?.writeText(text).catch(() => {})}
                             className="w-[21px] h-[21px] rounded-pill grid place-items-center text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover cursor-pointer"
                           >
-                            <Square2StackIcon size={13} aria-hidden="true" />
+                            {/* Square2StackIcon draws 1.2 times the size it is given (its optical factor); View source's mark has none. */}
+                            <Square2StackIcon size={13 / 1.2} aria-hidden="true" />
                           </button>
                         </Tooltip>
                         {showsTabs && (
