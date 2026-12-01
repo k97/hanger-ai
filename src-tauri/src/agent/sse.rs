@@ -8,8 +8,11 @@
 //! frame. At the end of the stream `finish` returns an event whose lines are complete but lack the closing
 //! blank line; a half-written last line is dropped, so a cut stream never yields half a frame.
 //!
-//! The reader holds no more than `MAX_BODY_BYTES` of input in all (`SseError::TooLong`), the same bound a
-//! whole reply has.
+//! The reader takes no more than `MAX_BODY_BYTES` of input in all (`SseError::TooLong`). The cap counts the
+//! bytes on the wire, not the merged body a whole reply is capped on: each Gemini frame repeats a roughly
+//! 300-byte envelope (`usageMetadata`, `responseId`, `modelVersion`), so a very long answer streamed in
+//! tiny frames (about 10,000 of them) reaches the cap where the same answer read whole would not. No
+//! recording is near it (5 to 6 frames each); a long keyed run is what would show whether it matters.
 
 use super::wire::MAX_BODY_BYTES;
 
