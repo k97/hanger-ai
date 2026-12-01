@@ -1233,6 +1233,51 @@ async fn the_first_text_time_is_none_when_only_an_earlier_turn_streamed() {
     assert!(matches!(events.last(), Some(AgentEvent::Finished { ttft_ms: None, turns: Some(2), .. })), "{:?}", events.last());
 }
 
+// ---- the coalescer: preview text leaves in few events, in order, never after a later event ----------------------------
+
+fn one_char_frames(n: usize) -> Vec<Frame> {
+    (0..n).map(|i| gemini_text(&char::from(b'a' + (i % 26) as u8).to_string(), i as u64)).collect()
+}
+
+fn deltas_in(events: &[AgentEvent]) -> usize {
+    events.iter().filter(|e| matches!(e, AgentEvent::TextDelta { .. })).count()
+}
+
+/// 200 one-character events in one burst. With the flush as far off as a test can make it, the text goes out at the next
+/// non-text event: one `text_delta`, whole. With a short flush it goes out in a few. The test counts events and checks
+/// order and text, and reads no clock.
+#[tokio::test]
+async fn two_hundred_one_character_deltas_leave_as_fewer_events_with_the_same_text() {
+    let want: String = (0..200).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+    let mut frames = one_char_frames(200);
+    frames.extend([call(Some("x")), gemini_finish(9)]);
+    let b = bench(gemini_bench(vec![Step::Sse(frames.clone())])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(deltas_in(&events), 1, "the whole burst goes out at turn_ended");
+    assert_eq!(preview_of(&events), want);
+    assert_eq!(order_of(&events), ["started", "turn_started", "text_delta", "turn_ended", "answered", "finished"]);
+
+    let b = bench(gemini_bench(vec![Step::Sse(frames)])).await;
+    let (_, events) = go_streaming(&b, "q", Duration::from_millis(5)).await;
+    assert!((1..200).contains(&deltas_in(&events)), "{} text_delta events for 200 deltas", deltas_in(&events));
+    assert_eq!(preview_of(&events), want);
+}
+
+/// Text goes out before any later event of the run, so `text_delta`, `turn_ended`, `tool_called` hold the order they happened in.
+#[tokio::test]
+async fn preview_text_goes_out_before_the_next_event_of_any_other_kind() {
+    let first = Step::Sse(vec![gemini_text("Let me ", 5), gemini_text("look.", 6), gemini_call("call_list", "list_engines", json!({}), 8), gemini_finish(8)]);
+    let b = bench(gemini_bench(vec![first, Step::Sse(vec![gemini_text("Done.", 5), call(Some("Done.")), gemini_finish(9)])])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(
+        order_of(&events),
+        ["started", "turn_started", "text_delta", "turn_ended", "tool_called", "tool_finished", "turn_started", "text_delta", "turn_ended", "answered", "finished"]
+    );
+    let turns: Vec<u32> = events.iter().filter_map(|e| if let AgentEvent::TextDelta { turn, .. } = e { Some(*turn) } else { None }).collect();
+    assert_eq!(turns, [1, 2], "each turn's text carries its own turn");
+    assert_eq!(preview_of(&events), "Let me look.Done.");
+}
+
 #[tokio::test]
 async fn an_answer_that_fails_the_schema_is_failed_not_shown() {
     for bad in [json!({"blocks": "nope"}), json!({"blocks": [{"kind": "html", "text": "<b>"}]}), json!({"blocks": []}), json!({})] {
