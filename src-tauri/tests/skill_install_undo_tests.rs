@@ -836,6 +836,35 @@ async fn a_live_record_that_names_a_kept_entry_is_neither_redone_nor_redoable() 
     assert!(!tauri_app_lib::skill_source::undo::is_redoable(&w.places.data_dir, &done.record_id));
 }
 
+/// S2d review F7: a Redo that can never work stops being offered. A kept folder the person edited is refused (`changed_since_kept`)
+/// and a kept folder that is gone is `not_undoable`; the row read again after the refusal must not draw the button that just failed.
+/// `already_there` is not on this list: the person can clear the place and try again, so the button stays.
+#[tokio::test]
+async fn a_row_is_not_redoable_when_its_kept_folder_was_edited_or_is_gone() {
+    let row = |w: &World| tauri_app_lib::recent::list(&w.places.switch, &w.places.skills).changes.into_iter().find(|c| c.verb.as_deref() == Some("install")).unwrap();
+    // Edited in the backups: Redo refuses it, so the row stops offering it.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert!(row(&w).redoable, "offered while the kept folder is as it was");
+    let entry = the_entry(&w);
+    fs::write(backups(&w).join(&entry.id).join("pdf-tools/SKILL.md"), "edited in the backups\n").unwrap();
+    assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::ChangedSinceKept);
+    assert!(!row(&w).redoable, "a Redo that is refused for good is not offered");
+    // The kept folder deleted by hand with its receipt left behind.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    fs::remove_dir_all(backups(&w).join(&entry.id).join("pdf-tools")).unwrap();
+    assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::NotUndoable);
+    assert!(!row(&w).redoable);
+    // And a refusal that can be cleared keeps the button: something is at the place.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    fs::create_dir_all(store_dir(&w)).unwrap();
+    assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::AlreadyThere);
+    assert!(row(&w).redoable, "the person can clear the place and try again");
+}
+
 // ---- the real machine is not touched -----------------------------------------------------------------------------------------
 
 #[tokio::test]
