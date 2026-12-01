@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { approvedLine, askLine, changeCopy, decideFailureLine, installFlagLine, installUndoLine, proposalUndoneLine } from "./proposalCopy";
+import { approvedLine, askLine, changeCopy, decideFailureLine, installFlagLine, installUndoLine, proposalUndoneLine, undoFailureLine } from "./proposalCopy";
 import type { Change, InstallFlag, Preview } from "../types/mcpProposals";
 
 /** The person's own Update (plan 2026-12-01, S2b.5): its words, none of them an engine's or the Agent's. */
@@ -75,10 +75,31 @@ describe("Recent changes words an Update's Undo", () => {
     expect(installUndoLine("pdf-tools", found({ changed_since_install: true }))).toBe(
       "You'd changed pdf-tools. Hanger put the old version back and kept your version at ~/Library/Application Support/x/backups/skills/abc/pdf-tools."
     );
-    expect(installUndoLine("pdf-tools", found({ already_gone: true, backup: null }))).toBe("pdf-tools was already gone.");
+    expect(installUndoLine("pdf-tools", found({ already_gone: true, backup: null }))).toBe("pdf-tools was already gone, so there was nothing to take back.");
   });
   it("an install's Undo keeps its words", () => {
     expect(installUndoLine("pdf-tools", found({ update: false }))).toMatch(/^Took pdf-tools out of the global store\./);
     expect(installUndoLine("pdf-tools", { already_gone: false, changed_since_install: false, links_removed: 0, backup: "~/x" })).toBe("Took pdf-tools out of the global store. Hanger kept the folder at ~/x.");
+  });
+});
+
+describe("an Update whose folder is already gone (S2b re-check, finding 1)", () => {
+  const BACKUP = "~/Library/Application Support/x/backups/skills/abc/pdf-tools";
+  const gone = (over = {}) => ({ already_gone: true, changed_since_install: false, links_removed: 0, backup: BACKUP, update: true, ...over });
+
+  it("Recent changes says the folder was gone, that nothing was taken back, and where the old version is", () => {
+    expect(installUndoLine("pdf-tools", gone())).toBe("pdf-tools was already gone, so there was nothing to take back. The old version is at ~/Library/Application Support/x/backups/skills/abc/pdf-tools.");
+    expect(installUndoLine("pdf-tools", gone({ backup: null }))).toBe("pdf-tools was already gone, so there was nothing to take back.");
+    // An install's keeps its own words.
+    expect(installUndoLine("pdf-tools", gone({ update: false, backup: null }))).toBe("pdf-tools was already gone.");
+  });
+
+  it("the band's Undo of an Update words its own codes, and is not told it cannot update", () => {
+    const p = update();
+    expect(undoFailureLine("already_gone", p)).toBe("pdf-tools was already gone, so there was nothing to take back.");
+    expect(undoFailureLine("not_undoable", p)).toBe("Hanger can't take the update to pdf-tools back now. Nothing was changed.");
+    expect(undoFailureLine("backup_gone", p)).toBe("Hanger can't find the folder it set aside, so it left pdf-tools as it is.");
+    // Decisions keep theirs: the same code on an approval still says it cannot update.
+    expect(decideFailureLine("not_undoable", p)).toBe("Hanger can't update pdf-tools from this change. Nothing was changed.");
   });
 });
