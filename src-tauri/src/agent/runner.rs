@@ -34,6 +34,10 @@
 //! `TEXT_CAP` for the turn. Only a streaming run sends `turn_started`, `text_delta`, `tool_finished` and `turn_ended`. A
 //! stream has no 120 s total: `Caps::idle` bounds each wait for bytes. Quiet before any text was shown gets the one silent
 //! retry; quiet after, or any failure inside the stream (an error frame, a cut), ends the run and is not retried.
+//! A streaming run also asks for its answer as prose first, then in `submit_answer`'s text block (`system_prompt(true)`,
+//! contract F); a run that does not stream keeps the prompt it had.
+//! A run that a provider's reply ended also says which internal path did (`RunResult::ended`, a fixed `Ended` class), since
+//! several share the code `provider_error`. It is not an event and is never sent.
 //! Nothing here prints or logs.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -47,11 +51,12 @@ use super::host_tools::{Call, HostTools};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
-use super::sse::SseReader;
+use super::sse::{SseError, SseReader};
 use super::wire::{http_client, provider_detail, read_body, stream_client, BodyError, Rejected, ToolCall, ToolDef, ToolResult, Wire};
 use crate::engine_status::stream::CancelToken;
 use crate::mcp_server::agent::offers;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
+use crate::mcp_server::strings::STREAM_ANSWER_SENTENCE;
 
 pub const SUBMIT_ANSWER: &str = "submit_answer";
 /// Model-facing: the `submit_answer` tool's description.
@@ -112,11 +117,47 @@ pub struct RunResult {
     /// only when the call holds no text block (`answer::with_leading_text`, the defined fallback). An earlier
     /// reply's text is never carried over.
     pub answer_text: Option<String>,
+    /// Which internal path ended a run that failed on a provider's reply, as a fixed class (`None` for a run that
+    /// answered or ended some other way). For a test or a report to tell apart failures that share one outcome code;
+    /// nothing sends it anywhere.
+    pub ended: Option<Ended>,
 }
 
-/// `AGENT_SYSTEM_PROMPT` and the one sentence that tells the model how to finish.
-pub fn system_prompt() -> String {
-    format!("{AGENT_SYSTEM_PROMPT}\n{ENDING}")
+/// The internal reason a reply ended a run, whatever code the person sees. A fixed set: no variant carries provider text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// A stream held an `error` object (its words reach `detail`, cleaned).
+    StreamErrorFrame,
+    /// A stream frame the assembler could not read (not JSON).
+    StreamFrameRefused,
+    /// A stream closed with no finish event.
+    StreamNoFinish,
+    /// A stream's bytes were not UTF-8.
+    StreamNotUtf8,
+    /// A stream passed `MAX_BODY_BYTES`.
+    StreamTooLong,
+    /// No byte for `Caps::idle`.
+    StreamIdle,
+    /// The connection failed or timed out while a reply was being read.
+    Transport,
+    /// A body read whole passed `MAX_BODY_BYTES`.
+    BodyTooLong,
+    /// `Wire::parse` refused the body, whole or assembled: an HTTP error status, or a 2xx the wire cannot read
+    /// (a finish reason other than a stop, no usable content). `detail.http_status` tells them apart.
+    ReplyRejected,
+    /// The provider declined to answer.
+    Refused,
+    /// A call to a tool Hanger did not offer.
+    UnexpectedTool,
+    /// A second reply with no `submit_answer`, after the nudge.
+    NoAnswer,
+}
+
+/// `AGENT_SYSTEM_PROMPT` and the one sentence that tells the model how to finish. A run that streams gets one more
+/// sentence, `STREAM_ANSWER_SENTENCE`; a run that does not gets the prompt it always had.
+pub fn system_prompt(stream: bool) -> String {
+    let prompt = format!("{AGENT_SYSTEM_PROMPT}\n{ENDING}");
+    if stream { format!("{prompt}\n{STREAM_ANSWER_SENTENCE}") } else { prompt }
 }
 
 fn failed(code: &str) -> Outcome {
@@ -136,6 +177,7 @@ struct Progress {
     turns: u32,
     tokens: Option<u64>,
     answer_text: Option<String>,
+    ended: Option<Ended>,
 }
 
 /// Run `question` to an end after the thread's `prior` turns, which go in as plain text with no
@@ -184,7 +226,7 @@ pub async fn drive_with(
         _ = watch.cancelled() => (Outcome::Cancelled, None),
         _ = tokio::time::sleep(caps.wall) => (Outcome::TimedOut, None),
     };
-    RunResult { outcome, turns: progress.turns, tokens: progress.tokens, answer_raw, answer_text: progress.answer_text }
+    RunResult { outcome, turns: progress.turns, tokens: progress.tokens, answer_raw, answer_text: progress.answer_text, ended: progress.ended }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -262,8 +304,14 @@ async fn turns(
                         tokio::time::sleep(wait_before_retry(caps, None)).await;
                         continue;
                     }
-                    Streamed::Idle { .. } => return (failed("unreachable"), None),
-                    Streamed::Failed(outcome) => return (outcome, None),
+                    Streamed::Idle { .. } => {
+                        progress.ended = Some(Ended::StreamIdle);
+                        return (failed("unreachable"), None);
+                    }
+                    Streamed::Failed(outcome, why) => {
+                        progress.ended = Some(why);
+                        return (outcome, None);
+                    }
                 }
             }
             // The stream client has no total timeout, so a body read whole (a 2xx that is not an event stream, or an error
@@ -278,8 +326,14 @@ async fn turns(
             };
             let body = match read {
                 Ok(body) => body,
-                Err(BodyError::TooLong) => return (failed("provider_error"), None),
-                Err(BodyError::Read(e)) => return (transport(&e), None),
+                Err(BodyError::TooLong) => {
+                    progress.ended = Some(Ended::BodyTooLong);
+                    return (failed("provider_error"), None);
+                }
+                Err(BodyError::Read(e)) => {
+                    progress.ended = Some(Ended::Transport);
+                    return (transport(&e), None);
+                }
             };
             if retried || !RETRIED.contains(&status) {
                 break (status, body);
@@ -289,15 +343,20 @@ async fn turns(
         };
         let reply = match wire.parse(status, &body) {
             Ok(r) => r,
-            Err(f) => return (Outcome::Failed { code: f.code().into(), detail: Some(provider_detail(status, &body, key)) }, None),
+            Err(f) => {
+                progress.ended = Some(Ended::ReplyRejected);
+                return (Outcome::Failed { code: f.code().into(), detail: Some(provider_detail(status, &body, key)) }, None);
+            }
         };
         if let Some(t) = reply.tokens {
             progress.tokens = Some(progress.tokens.unwrap_or(0) + t);
         }
         if reply.refused {
+            progress.ended = Some(Ended::Refused);
             return (failed("refused"), None);
         }
         if reply.calls.iter().any(|c| c.name != SUBMIT_ANSWER && !offers(&c.name) && !host.as_ref().is_some_and(|h| h.offers(&c.name))) {
+            progress.ended = Some(Ended::UnexpectedTool);
             return (failed("unexpected_tool"), None);
         }
         let submitted = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER);
@@ -316,6 +375,7 @@ async fn turns(
         wire.push_assistant(&mut history, &reply);
         if reply.calls.is_empty() {
             if nudged {
+                progress.ended = Some(Ended::NoAnswer);
                 return (failed("no_answer"), None);
             }
             nudged = true;
@@ -378,7 +438,7 @@ enum Streamed {
     Body(Vec<u8>),
     /// No byte for `Caps::idle`. `shown`: a preview text of this request has reached the sink.
     Idle { shown: bool },
-    Failed(Outcome),
+    Failed(Outcome, Ended),
 }
 
 fn is_event_stream(res: &reqwest::Response) -> bool {
@@ -403,10 +463,15 @@ fn rejected(why: Rejected, status: u16, key: &SecretKey) -> Outcome {
     Outcome::Failed { code: "provider_error".into(), detail: why.body.map(|body| provider_detail(status, &body, key)) }
 }
 
+/// Why the assembler refused a frame: an error object (it kept the frame as the body) or a frame it could not read.
+fn refused_frame(why: &Rejected) -> Ended {
+    if why.body.is_some() { Ended::StreamErrorFrame } else { Ended::StreamFrameRefused }
+}
+
 /// The frames of a streamed reply through the provider's assembler, each text it carries sent as a preview,
 /// until the stream ends. The body is `MAX_BODY_BYTES` at most, as a whole reply is.
 async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, turn: u32, key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
-    let Some(mut assembler) = wire.assembler() else { return Streamed::Failed(failed("provider_error")) };
+    let Some(mut assembler) = wire.assembler() else { return Streamed::Failed(failed("provider_error"), Ended::StreamNoFinish) };
     let status = res.status().as_u16();
     let (mut reader, mut room, mut shown) = (SseReader::default(), TEXT_CAP, false);
     loop {
@@ -415,25 +480,35 @@ async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, t
             Err(_) => return Streamed::Idle { shown },
             Ok(Ok(Some(chunk))) => chunk,
             Ok(Ok(None)) => break,
-            Ok(Err(e)) => return Streamed::Failed(transport(&e)),
+            Ok(Err(e)) => return Streamed::Failed(transport(&e), Ended::Transport),
         };
-        let Ok(frames) = reader.feed(&chunk) else { return Streamed::Failed(failed("provider_error")) };
+        let frames = match reader.feed(&chunk) {
+            Ok(frames) => frames,
+            Err(SseError::NotUtf8) => return Streamed::Failed(failed("provider_error"), Ended::StreamNotUtf8),
+            Err(SseError::TooLong) => return Streamed::Failed(failed("provider_error"), Ended::StreamTooLong),
+        };
         for frame in frames {
             match assembler.push(&frame) {
                 Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
-                Err(why) => return Streamed::Failed(rejected(why, status, key)),
+                Err(why) => {
+                    let ended = refused_frame(&why);
+                    return Streamed::Failed(rejected(why, status, key), ended);
+                }
             }
         }
     }
     if let Some(frame) = reader.finish() {
         match assembler.push(&frame) {
             Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
-            Err(why) => return Streamed::Failed(rejected(why, status, key)),
+            Err(why) => {
+                    let ended = refused_frame(&why);
+                    return Streamed::Failed(rejected(why, status, key), ended);
+                }
         }
     }
     match assembler.finish() {
         Ok(body) => Streamed::Body(body),
-        Err(why) => Streamed::Failed(rejected(why, status, key)),
+        Err(why) => Streamed::Failed(rejected(why, status, key), Ended::StreamNoFinish),
     }
 }
 

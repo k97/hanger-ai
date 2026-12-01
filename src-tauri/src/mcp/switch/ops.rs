@@ -343,6 +343,10 @@ pub enum SwitchFailure {
     VarRefused,
     /// A `Bearer` header on anything but `Authorization`.
     BearerNotAuthorization,
+    /// An env key or a header name that is empty or not spelt as one.
+    KeyRefused,
+    /// A field of the entry is over its cap.
+    InputTooLarge,
 }
 
 impl SwitchFailure {
@@ -377,6 +381,8 @@ impl SwitchFailure {
             SwitchFailure::InputReference => "input_reference",
             SwitchFailure::VarRefused => "var_refused",
             SwitchFailure::BearerNotAuthorization => "bearer_not_authorization",
+            SwitchFailure::KeyRefused => "key_refused",
+            SwitchFailure::InputTooLarge => "input_too_large",
         }
     }
 }
@@ -439,6 +445,8 @@ impl From<EntryError> for SwitchFailure {
             EntryError::UnsupportedHost => SwitchFailure::NoEntryWrite,
             EntryError::LaunchMismatch => SwitchFailure::LaunchMismatch,
             EntryError::InputReference => SwitchFailure::InputReference,
+            EntryError::KeyRefused => SwitchFailure::KeyRefused,
+            EntryError::InputTooLarge => SwitchFailure::InputTooLarge,
         }
     }
 }
@@ -1427,6 +1435,268 @@ pub struct AddTarget {
     pub repo_file_tracked: bool,
 }
 
+/// Where in an add a refusal is found (docs/plans/2026-12-01-add-server-redesign.md, 4.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddStage {
+    /// `plan_add` and `entry::check`: no I/O, depends only on the entry, the scope and the static table.
+    Pure,
+    /// `plan_add_io`: reads config files and trust lists, runs `git`, looks up the CLI; runs no engine, writes nothing.
+    Io,
+    /// Only the write itself: a command run or a file written. A verdict never says these.
+    Exec,
+    /// Pressing Undo on a row.
+    Undo,
+}
+
+impl SwitchFailure {
+    /// The stage of an add that can refuse with this code, or `None` when no add or Undo returns it.
+    /// An exhaustive match with no catch-all arm: a variant added to the enum does not compile until
+    /// someone says which stage it belongs to, and `ADD_CODES` must then list it.
+    pub fn add_stage(self) -> Option<AddStage> {
+        use AddStage::{Exec, Io, Pure, Undo};
+        match self {
+            SwitchFailure::NameRefused
+            | SwitchFailure::KeyRefused
+            | SwitchFailure::VarRefused
+            | SwitchFailure::SecretInEntry
+            | SwitchFailure::BearerNotAuthorization
+            | SwitchFailure::LaunchMismatch
+            | SwitchFailure::InputTooLarge
+            | SwitchFailure::InputReference
+            | SwitchFailure::UrlHasCredentials
+            | SwitchFailure::UrlHasQuery
+            | SwitchFailure::NoEntryWrite
+            | SwitchFailure::EnvRenameUnsupported
+            | SwitchFailure::RefsUnconfirmed
+            | SwitchFailure::UrlUnconfirmed
+            | SwitchFailure::UrlTransportUnsupported => Some(Pure),
+            // `not_found`: the repository is not linked, which the command wrapper answers before this.
+            SwitchFailure::NeedsTrust
+            | SwitchFailure::ReadOnly
+            | SwitchFailure::CliNotFound
+            | SwitchFailure::AlreadyThere
+            | SwitchFailure::Unparseable
+            | SwitchFailure::NotFound => Some(Io),
+            SwitchFailure::WouldNotComeBack
+            | SwitchFailure::CliFailed
+            | SwitchFailure::NotVerified
+            | SwitchFailure::ChangedSinceRead
+            | SwitchFailure::WriteFailed => Some(Exec),
+            SwitchFailure::NotUndoable => Some(Undo),
+            // Returned by no add and no Undo: a key that is another engine's, and a kept source's values.
+            SwitchFailure::WrongEngine | SwitchFailure::SourceHasValues => None,
+        }
+    }
+}
+
+/// The codes `add_stage` gives a stage, in the order of the plan's table (4.5). The add screen's
+/// `ADD_LINES` has one string for each and none for any other; the Vitest reads this block as text.
+pub const ADD_CODES: [&str; 27] = [
+    "name_refused",
+    "key_refused",
+    "var_refused",
+    "secret_in_entry",
+    "bearer_not_authorization",
+    "launch_mismatch",
+    "input_too_large",
+    "input_reference",
+    "url_has_credentials",
+    "url_has_query",
+    "no_entry_write",
+    "env_rename_unsupported",
+    "refs_unconfirmed",
+    "url_unconfirmed",
+    "url_transport_unsupported",
+    "needs_trust",
+    "read_only",
+    "cli_not_found",
+    "already_there",
+    "unparseable",
+    "not_found",
+    "would_not_come_back",
+    "cli_failed",
+    "not_verified",
+    "changed_since_read",
+    "write_failed",
+    "not_undoable",
+];
+
+/// What `plan_add` settles with no I/O: the engine's row and the entry as the engine spells it, before a
+/// copy's literals are merged in (the caller merges them: `write_new` the real values, `dry_add` their keys).
+#[doc(hidden)]
+pub struct Planned<'r> {
+    pub row: &'r EntryRow,
+    pub rendered: serde_json::Value,
+}
+
+/// What `plan_add_io` read: the file the entry goes in, its text, and the text it would have after. `next`
+/// is set for a machine-scope file engine only: a repository's file is read again by `write_project_file`
+/// inside its own edit (so `plan_add_io` judges it and the writer keeps its own read), and Claude Code's
+/// own command writes its file.
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct PlannedIo {
+    pub target: Option<(PathBuf, Dialect)>,
+    pub body: Option<String>,
+    pub next: Option<String>,
+}
+
+/// The pure half of an add, in `write_new`'s order: `entry::check`, `literals_fit`, the engine's row
+/// (`NoEntryWrite`), `entry::render`, what the row confirms (`RefsUnconfirmed`, `UrlUnconfirmed`) and
+/// `entry::refuse_new_launch`. No I/O. `write_new`, `dry_add` and `check_for_add` all call it, so the
+/// card's verdict and the writer's refusal cannot come from two copies of these checks.
+#[doc(hidden)]
+pub fn plan_add<'r>(
+    rows: &'r [EntryRow],
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    server: &NewServer,
+    literals: &Literals,
+) -> Result<Planned<'r>, SwitchFailure> {
+    entry::check(server)?;
+    literals_fit(server, literals)?;
+    let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
+    let rendered = entry::render(engine_id, server)?;
+    if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
+        return Err(SwitchFailure::RefsUnconfirmed);
+    }
+    if matches!(server.launch, Launch::Url { .. }) && !row.urls {
+        return Err(SwitchFailure::UrlUnconfirmed);
+    }
+    entry::refuse_new_launch(&server.launch)?;
+    Ok(Planned { row, rendered })
+}
+
+/// The half of an add that reads, in `write_new`'s order: for a repository the target, the engine's trust,
+/// git, and the file judged in memory (`unparseable`, `already_there`); for Claude Code the command's
+/// presence and the name check `claude_add` makes; for a machine file engine the file read and the entry
+/// added in memory. It never runs `claude`, never writes, and starts no engine. `planned.rendered` is the
+/// entry as the writer will write it, a copy's literals merged in.
+///
+/// What it cannot know, and leaves to the write: Claude Code's pre-flight (`WouldNotComeBack`), `CliFailed`,
+/// a `.claude.json` that exists and cannot be read (`NotVerified`), `ChangedSinceRead` and `WriteFailed`.
+#[doc(hidden)]
+pub async fn plan_add_io(
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    engine_id: &str,
+    project: Option<&KnownProject>,
+    planned: &Planned<'_>,
+    server: &NewServer,
+) -> Result<PlannedIo, SwitchFailure> {
+    if let Some(project) = project {
+        let (path, dialect) = entry_target_in(project, planned.row).ok_or(SwitchFailure::NoEntryWrite)?;
+        if !engine_trusts(places, engine_id, project) {
+            return Err(SwitchFailure::NeedsTrust);
+        }
+        refuse_if_tracked(project, &path).await?;
+        // The writer's own defence in depth (it also refuses the machine's own file), asked here so the
+        // verdict and the write agree when the repository is the home folder.
+        if !project_file_refused(places, engine_id, project.real_path()).await.is_empty() {
+            return Err(SwitchFailure::ReadOnly);
+        }
+        let body = read_body(&path)?;
+        entries::add_server(body.as_deref(), dialect, &server.name, &planned.rendered)?;
+        return Ok(PlannedIo { target: Some((path, dialect)), body, next: None });
+    }
+    if uses_claude_cli(engine_id) {
+        cli.program.as_deref().ok_or(SwitchFailure::CliNotFound)?;
+        let config = engine_base(&places.home, CLAUDE_CONFIG);
+        if vendor::user_entry(&config, &server.name).is_some() {
+            return Err(SwitchFailure::AlreadyThere);
+        }
+        return Ok(PlannedIo::default());
+    }
+    let (path, dialect) = entry_target(places, planned.row).ok_or(SwitchFailure::NoEntryWrite)?;
+    let body = read_body(&path)?;
+    let next = entries::add_server(body.as_deref(), dialect, &server.name, &planned.rendered)?;
+    Ok(PlannedIo { target: Some((path, dialect)), body, next: Some(next) })
+}
+
+/// One field of a `NewServer` the judge refuses, with the code. The field is a fixed spelling and an index
+/// (`entry::FieldError`), never text the person sent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FieldProblem {
+    pub field: String,
+    pub code: SwitchFailure,
+}
+
+/// What one engine does with the entry at the scope, as the writer would answer it before running anything.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Take {
+    Ok,
+    Limit { code: SwitchFailure },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EngineVerdict {
+    pub engine_id: String,
+    pub take: Take,
+}
+
+/// The judge's answer for a parsed entry. Codes, field names and engine ids only: nothing the person sent
+/// comes back.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NewServerCheck {
+    pub fields: Vec<FieldProblem>,
+    pub findings: Vec<ConfigFinding>,
+    pub engines: Vec<EngineVerdict>,
+}
+
+/// A finding as the reply may carry it. `key` is the flag, the query parameter or the argument a secret
+/// was found under, which is text the person sent, so it is replaced by the kind of place it was: a
+/// positional `arg`, the URL's `userinfo` or `url-username`, a runner's own name (the unpinned-package
+/// finding's, from a fixed set), and `launch` for any flag or query key.
+fn safe_finding(mut finding: ConfigFinding) -> ConfigFinding {
+    if !matches!(finding.key.as_str(), "arg" | "userinfo" | "url-username" | "npx" | "uvx" | "bunx" | "pnpm") {
+        finding.key = "launch".to_string();
+    }
+    finding
+}
+
+/// Judge `server` for each first-cut engine at the scope `project` names (`None`: the machine): each field
+/// of the entry the judge refuses, what Hanger would raise in Needs review, and for each engine whether the
+/// writer would take it or what stops it. The engines' answers are `plan_add` and `plan_add_io`, the same
+/// two functions `write_new` calls, so they cannot differ from the write. It reads config files and
+/// trust lists, looks up the engine's command and runs `git ls-files`; it writes nothing and runs no
+/// engine, so what only a write can find (`WouldNotComeBack`, `CliFailed`, `NotVerified`, `ChangedSinceRead`,
+/// `WriteFailed`) is not in a verdict. `copy_from` (a registration key) makes the copy's literals count, as
+/// `add_copying` does; a source that is not there is its own refusal. Nothing the person sent is in the
+/// answer: field names are fixed spellings and indexes, and a finding's key is a kind of place.
+pub async fn check_for_add(
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    project: Option<&KnownProject>,
+    server: &NewServer,
+    copy_from: Option<&str>,
+) -> Result<NewServerCheck, SwitchFailure> {
+    let literals = match copy_from {
+        Some(key) => copy_source(places, key)?.1,
+        None => Literals::default(),
+    };
+    let fields: Vec<FieldProblem> = entry::check_fields(server)
+        .into_iter()
+        .map(|problem| FieldProblem { field: problem.field, code: problem.error.into() })
+        .collect();
+    // An entry over a cap is read by nothing else (`entry::cap_problems`): no argument pairs, no regexes.
+    let over = fields.iter().any(|p: &FieldProblem| p.code == SwitchFailure::InputTooLarge);
+    let findings = if over { Vec::new() } else { check_entry(server).into_iter().map(safe_finding).collect() };
+    let mut engines = Vec::with_capacity(ADD_ENGINES.len());
+    for engine_id in ADD_ENGINES {
+        let take = match plan_add(rows, engine_id, project, server, &literals) {
+            Err(code) => Take::Limit { code },
+            Ok(planned) => match plan_add_io(places, cli, engine_id, project, &planned, server).await {
+                Ok(_) => Take::Ok,
+                Err(code) => Take::Limit { code },
+            },
+        };
+        engines.push(EngineVerdict { engine_id: engine_id.to_string(), take });
+    }
+    Ok(NewServerCheck { fields, findings, engines })
+}
+
 /// The first-cut engines, in the order the add form lists them.
 const ADD_ENGINES: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
 
@@ -1534,7 +1804,15 @@ fn launch_secrets(launch: &Launch) -> Vec<ConfigFinding> {
         Launch::Url { url, .. } => (&[], Some(url)),
     };
     let pairs = launch_pairs(args, url);
-    secret_findings(pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+    let mut found = secret_findings(pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())));
+    // A literal after docker's `-e` is a secret in an argument whatever the flag is called; the finding says
+    // where it is and carries neither the variable's name nor its value.
+    if let Launch::Command { command, args } = launch {
+        if crate::mcp::findings::container_env_literal(command, args) {
+            found.push(ConfigFinding { check: crate::mcp::findings::Check::PlaintextSecret, key: "arg".into(), pattern: "container-env-value".into() });
+        }
+    }
+    found
 }
 
 /// What Hanger would warn about in this entry before it is written: an
@@ -1799,28 +2077,16 @@ async fn write_new<P>(
 where
     P: FnMut(&str) -> Option<Measured>,
 {
-    entry::check(&server)?;
-    literals_fit(&server, &literals)?;
-    let row = entry_row_for(rows, engine_id, project).ok_or(SwitchFailure::NoEntryWrite)?;
-    let mut rendered = entry::render(engine_id, &server)?;
-    if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
-        return Err(SwitchFailure::RefsUnconfirmed);
-    }
-    if matches!(server.launch, Launch::Url { .. }) && !row.urls {
-        return Err(SwitchFailure::UrlUnconfirmed);
-    }
-    entry::refuse_new_launch(&server.launch)?;
+    let mut planned = plan_add(rows, engine_id, project, &server, &literals)?;
     // After `render`, so a value never enters a `NewServer` or a reply.
-    merge_literals(engine_id, &mut rendered, &literals);
+    merge_literals(engine_id, &mut planned.rendered, &literals);
+    let io = plan_add_io(places, cli, engine_id, project, &planned, &server).await?;
+    let rendered = &planned.rendered;
 
     let receipt_id = if let Some(project) = project {
-        let (path, dialect) = entry_target_in(project, row).ok_or(SwitchFailure::NoEntryWrite)?;
-        if !engine_trusts(places, engine_id, project) {
-            return Err(SwitchFailure::NeedsTrust);
-        }
-        refuse_if_tracked(project, &path).await?;
+        let (path, dialect) = io.target.ok_or(SwitchFailure::NoEntryWrite)?;
         let what = format!("{engine_id} · {} · add · in project", server.name);
-        let edit = |body: Option<&str>| Ok(Some(entries::add_server(body, dialect, &server.name, &rendered)?));
+        let edit = |body: Option<&str>| Ok(Some(entries::add_server(body, dialect, &server.name, rendered)?));
         let receipt = write_project_file(
             places, engine_id, project.real_path(), &path, entry_format(dialect), &what,
             Seams { before_write: &|| {} }, edit, |_, _| true,
@@ -1830,18 +2096,17 @@ where
     } else if uses_claude_cli(engine_id) {
         let program = cli.program.as_deref().ok_or(SwitchFailure::CliNotFound)?;
         let config = engine_base(&places.home, CLAUDE_CONFIG);
-        let text = serde_json::to_string(&rendered).map_err(|_| SwitchFailure::WriteFailed)?;
+        let text = serde_json::to_string(rendered).map_err(|_| SwitchFailure::WriteFailed)?;
         let receipt =
             vendor::claude_add(&config, &server.name, &text, &places.stash, &places.commands, program, &cli.path_env)
                 .await?;
         receipt.id
     } else {
-        let (path, dialect) = entry_target(places, row).ok_or(SwitchFailure::NoEntryWrite)?;
-        let body = read_body(&path)?;
-        let next = entries::add_server(body.as_deref(), dialect, &server.name, &rendered)?;
+        let (path, dialect) = io.target.ok_or(SwitchFailure::NoEntryWrite)?;
+        let next = io.next.ok_or(SwitchFailure::WriteFailed)?;
         let what = format!("{engine_id} · {} · add", server.name);
         let receipt =
-            apply::safe_replace(&path, body.as_deref(), &next, entry_format(dialect), &places.backups, &what)?;
+            apply::safe_replace(&path, io.body.as_deref(), &next, entry_format(dialect), &places.backups, &what)?;
         format!("{FILE}{}", receipt.id)
     };
     Ok(entry_reply(places, engine_id, project, receipt_id, probe_of).await)
@@ -2025,17 +2290,7 @@ pub struct DryAdd {
 /// value is replaced by its key, so no value is in what this returns.
 #[doc(hidden)]
 pub fn dry_add(rows: &[EntryRow], places: &SwitchPlaces, engine_id: &str, server: &NewServer, literals: &Literals) -> Result<DryAdd, SwitchFailure> {
-    entry::check(server)?;
-    literals_fit(server, literals)?;
-    let row = entry_row(rows, engine_id).ok_or(SwitchFailure::NoEntryWrite)?;
-    let mut rendered = entry::render(engine_id, server)?;
-    if (!server.env.is_empty() && !row.env_refs) || (!server.headers.is_empty() && !row.header_refs) {
-        return Err(SwitchFailure::RefsUnconfirmed);
-    }
-    if matches!(server.launch, Launch::Url { .. }) && !row.urls {
-        return Err(SwitchFailure::UrlUnconfirmed);
-    }
-    entry::refuse_new_launch(&server.launch)?;
+    let Planned { row, mut rendered } = plan_add(rows, engine_id, None, server, literals)?;
     let by_key = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| (key.clone(), key.clone())).collect();
     merge_literals(engine_id, &mut rendered, &Literals { env: by_key(&literals.env), headers: by_key(&literals.headers) });
     if uses_claude_cli(engine_id) {

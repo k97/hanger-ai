@@ -164,6 +164,13 @@ the line above." **Is `shell_syntax` a control?** It is a courtesy and a consent
 boundary: Hanger passes arguments as an argv array, and whether an engine spawns the command through
 a shell is unknown (A4 item 7). If any engine does, `$(` and a backtick inside double quotes become a
 risk the quoting rule leaves open; the A4 result decides whether to refuse them even inside quotes.
+**What the judge refuses and what only the reader refuses** (A1 review, findings 5 and 6, ruling 5):
+Rust refuses `${input:id}` in the command, an argument or the URL (`input_reference`) and an empty
+command (`launch_mismatch`) on the field `launch`, so an entry edited in the card after the read meets
+them. `shell_syntax` and `editor_variable` are **TypeScript-only**: Rust does not look for chained
+commands or `${workspaceFolder}`, so a command typed or edited in the card after the read reaches the
+writer unchecked. They are courtesy checks that spare the person a surprise, not a boundary; the
+`Runs` row is the person's consent.
 At most one warning is shown on the card, in this priority: `shell_wrapper`, `sse_inferred`,
 `name_rewritten`, `smart_dash`, `curly_quotes`, `split_command`; the rest are not drawn.
 A token that starts with U+2013 or U+2014 where a flag is expected is not converted to `--`; it raises
@@ -295,7 +302,7 @@ test of 3.1. Inputs (abbreviated):
 | 24 | `{"servers":{…}, "inputs":[…]}` (VS Code) | entry read, `inputs` ignored |
 | 25 | VS Code entry with `"${input:token}"` | refused `input_reference` |
 | 26 | `{"mcpServers":{"a":{…},"b":{…}}}` | refused `several_servers` |
-| 27 | `{"mcpServers":{"Context 7":{…}}}` | name `Context-7`, warning |
+| 27 | `{"mcpServers":{"Context 7":{…}}}` | name `Context-7`, warning. **Stale** (A1 review, finding 12): ruling 2 and row 48 lowercase it, `context-7`, and `paste_cases.json` says so |
 | 28 | `{"url":"https://x/mcp","type":"http","headers":{"Authorization":"Bearer ${TOKEN}"}}` | bearer header, var `TOKEN` |
 | 29 | same, `"Bearer abc123"` | bearer header, `var` empty, `header_value` dropped, Add off |
 | 30 | `{"serverUrl":"https://x"}` (Windsurf) | url |
@@ -314,7 +321,7 @@ test of 3.1. Inputs (abbreviated):
 | 43 | `--token $TOKEN` inside args | reads; the gate refuses `secret_in_entry` naming `--token` |
 | 44 | `hello` | **reads as a command named `hello`** (no allowlist); name `hello` |
 | 45 | `{"__proto__":{"command":"x"}}` as the whole document | refused `json_no_server`; `JSON.parse` makes an own key and nothing is merged or assigned (a test checks `Object.prototype` is untouched) |
-| 46 | `{"mcpServers":{"__proto__":{"command":"x"}}}` and a typed name `constructor` | the suggestion is empty; the judge refuses `name_refused` on the field |
+| 46 | `{"mcpServers":{"__proto__":{"command":"x"}}}` and a typed name `constructor` | the suggestion is empty; the judge refuses `name_refused` on the field. **Stale for `__proto__`** (A1 review, finding 12): the shared rule cuts the leading underscores, so the suggestion is `proto__`, a valid and harmless name, with `name_rewritten`; the suggestion for `constructor` is empty, as the row says. `paste_cases.json` rows 46a and 46b say so |
 | 47 | `{"mcpServers":{"a\u202eb":{"command":"x"}}}` and a name with U+200B | the suggestion drops them; a typed one is refused by the judge |
 | 48 | `{"mcpServers":{"../../x":{"command":"x"}}}`, `a/b`, `a.b`, `Context 7` | suggestions `x`, `a-b`, `a-b`, `context-7`; typed, each is refused by the judge |
 | 49 | 64 KiB + 1 byte of any text | refused `too_large`; a spy shows the tokenizer was not called |
@@ -381,8 +388,16 @@ Claude Code the CLI lookup and the name check `claude_add` already makes (`vendo
 `pub(crate)` with its `Read` enum); or for a file engine `read_body` and `entries::add_server` in
 memory (`unparseable`, `already_there`). It never runs `claude` and never writes. Then:
 
+- **The repository file.** `write_new`'s repository branch reads and edits the file *inside*
+  `write_project_file`'s edit closure, not through `read_body`. So `plan_add_io` reads the project file
+  itself (the same `NotFound`-is-empty read) and runs `entries::add_server` on it in memory, which gives
+  `unparseable` and `already_there` for a repository add exactly as for a global one; it returns that
+  text in `PlannedIo`. `write_project_file` keeps its own read and edit and `safe_replace` keeps its
+  `ChangedSinceRead` check, so the repository branch reads the file twice (once to judge, once to write);
+  the second read is the writer's own guard and stays. The matrix has repository cells for "name already
+  there" and "unreadable", so a gap shows red.
 - `write_new` calls `plan_add`, then `plan_add_io`, then writes with the `body` and `next` that
-  `plan_add_io` returned (so the writer reads the file once, as it does now).
+  `plan_add_io` returned for a global file engine (so that writer reads the file once, as it does now).
 - `dry_add` calls `plan_add` (gains project awareness for free, so it stops disagreeing with the
   writer there).
 - A new `check_for_add` and its Tauri command call `plan_add` and `plan_add_io` for each of
@@ -413,7 +428,12 @@ with the old form. `copy_from` is passed so a copy's literals count (`literals_f
 field: a name over 64 characters; a command over 4,096; an argument over 4,096; more than 256
 arguments; a URL over 2,048; a variable or key or header name over 128; more than 64 env entries or
 32 headers; and a `NewServer` whose serialised size is over 64 KiB. The caps run first, before any
-regex or `reqwest::Url::parse`. A 10 MB string is still deserialised by serde before the command body
+regex or `reqwest::Url::parse`. After them `check` also refuses a URL launch whose scheme is not `http`
+or `https` (and one `reqwest::Url::parse` cannot read), with the existing code `launch_mismatch` on the
+field `launch`: no new code, so the code set, `ADD_CODES` and `ipc.md` entry 53 do not move, and A1.5
+words the `launch_mismatch` line so it is true of a bad scheme as well as of a mixed entry. The parser
+refuses `javascript:`, `file:` and the rest first (`url_scheme`); this is the Rust backstop for a URL
+that arrives another way (a Registry fill, a copy, a bug), because Rust wins. A 10 MB string is still deserialised by serde before the command body
 runs (whether Tauri bounds an IPC payload is unchecked; section 9, unproven), so the real defence is
 that the normal path never sends one: the paste is capped in the webview, and the card's typed fields
 take `maxLength` one past Rust's cap, so an over-long paste lands as over-cap and is refused by the
@@ -446,7 +466,8 @@ are not literals.
 | `not_verified` | `claude_add`: the entry is there but different, or the file is unreadable; or `apply`'s read-back | "Hanger couldn't confirm what {engine} saved. The server may or may not be added; check {engine}'s own list." (the switch line says "kept its copy") |
 | `cli_failed` | `claude_add`: the command ran and the file shows no entry; the receipt is dropped | "{engine}'s command didn't add the server. Nothing was changed." |
 | `unparseable` | `read_body` / `entries::add_server` | "Hanger can't read {engine}'s config. Fix it in an editor and try again." (no path: the frontend has none) |
-| `secret_in_entry`, `url_has_credentials`, `url_has_query`, `input_reference`, `launch_mismatch`, `var_refused`, `key_refused`, `bearer_not_authorization`, `name_refused`, `input_too_large`, `env_rename_unsupported`, `refs_unconfirmed`, `url_transport_unsupported`, `already_there`, `cli_not_found`, `changed_since_read`, `write_failed` | `entry::check`, `plan_add`, `plan_add_io`, `write_new` | the existing line where it is true of an add (checked one by one in A1.5), else a rewrite; field-level lines are in the next paragraph |
+| `already_there` | `entries::add_server` (`EntryEditError::AlreadyThere`) or `claude_add`'s name check, a server of that name already declared in that file | **Rewrite, named in A1.5's checklist.** The existing `FAILURE_LINES` line ends "kept its copy", which is switch and copy wording and false of an add: nothing is kept. The add line says what is true: "{engine} already has a server with this name. Hanger didn't change anything." (A1.5 shows it to the humanizer pass.) Same-name servers in *other* scopes or engines are not refused (section 6) |
+| `secret_in_entry`, `url_has_credentials`, `url_has_query`, `input_reference`, `launch_mismatch`, `var_refused`, `key_refused`, `bearer_not_authorization`, `name_refused`, `input_too_large`, `env_rename_unsupported`, `refs_unconfirmed`, `url_transport_unsupported`, `cli_not_found`, `changed_since_read`, `write_failed` | `entry::check`, `plan_add`, `plan_add_io`, `write_new` | the existing line where it is true of an add (checked one by one in A1.5), else a rewrite; field-level lines are in the next paragraph |
 
 Field lines (shown under the field, from `FieldProblem`): a token-shaped name or variable, "That looks
 like a secret, not a variable name. Put the secret in a shell variable and enter that variable's
@@ -533,11 +554,14 @@ refusal before any write, is explicitly not wanted ("never roll back").
   Claude Code the receipt's reverse is `claude mcp remove <name> --scope user`. The reply carries the
   Undo's own receipt, which could undo the Undo; the add screen does **not** offer it (no Redo): the
   row reads "Removed" and nothing more. This is "restore from the receipt", not a toggle.
-  **`not_undoable` shows only when the person presses Undo.** The row stays "Added" and carries, under
-  it: "Hanger can't take this back now. {engine}'s file has changed since Hanger added it, or Hanger's
-  copy is gone. Remove the server from the MCP servers list." (the list has Remove: `onRemove` in
-  `McpServerDetail`). Two causes are expected and not bugs: a second add to the same Codex or Gemini
-  file, and the engine rewriting its own settings. `project` must travel (see section 1). After the
+  An add that **created** the file is undone by deleting the file (`UndoStep::Remove`), not by putting
+  a backup back, so no line says "put back". **`not_undoable` shows only when the person presses Undo.**
+  The row stays "Added" and carries, under it: "Hanger can't take this back now. {engine}'s file has
+  changed since Hanger added it, Hanger's copy is gone, or Hanger no longer has the record. Remove the
+  server from the MCP servers list." (the list has Remove: `onRemove` in `McpServerDetail`). There are
+  three causes, and the third is real: `undo_at_with` answers `not_undoable` for a receipt it cannot find
+  (an unknown `cmd:` receipt too). Two of the causes are expected and not bugs: a second add to the same
+  Codex or Gemini file, and the engine rewriting its own settings. `project` must travel (see section 1). After the
   pane closes on all-success (state 8, as drawn), the black pill carries one Undo for the whole add: a
   new `entry` kind of `LastGroup` that holds `project`, undoes the receipts last made, first undone,
   and stops at the first failure with a line that names the engine that stayed; engines already taken
@@ -588,6 +612,18 @@ home. No product code runs `claude mcp list`, `codex mcp list` or `gemini mcp li
   That is true of the code (`engine_trusts` reads `config.toml` or `trustedFolders.json`, and
   `NeedsTrust` is refused before any write) and claims nothing about the engine; `gemini_trusts` is
   itself marked `shortcut` for one version. That the engine then reads the file is A4's to prove.
+- **Known limit: a same-name server in another scope or engine is not refused.** The only name check
+  is per file (`already_there`). A user-scope Claude Code `github` and a repository `github` in a
+  `.mcp.json` or `.codex/config.toml` shadow each other, and so do the same name in two engines; the
+  gate does not look across scopes. Left as it is; recorded here so nobody reads `already_there` as
+  "no server of this name exists anywhere".
+- **Known limits of the name check** (A1 re-check, R4). A server name is judged by the detector's own
+  shapes (`VALUE_PATTERNS`), no more: an `sk-` name is refused only with nine or more characters after
+  the hyphen, so `sk-learn-docs` and `sk-mcp-server` are **false positives** (refused as
+  `secret_in_entry`) and stay so; a 40-hex name is accepted (no detector has that shape); an `AKIA` name is
+  uppercase, so the name rule refuses it, but its lowercased suggestion is not what the case-sensitive
+  detector sees. The reader applies no credential rule to a name by design, so Add is not disabled before
+  the judge answers. "Token-shaped" in the documents means those shapes.
 - An engine that cannot confirm says nothing it cannot back. No "restart to pick it up" line ships:
   the research doc quotes add-mcp ("some agents require a restart") and Codex's app ("select
   Restart"), none of which this tree has verified for the four engines.
@@ -766,8 +802,8 @@ the gate before or after a capture, never alongside.
 
 | Task | Files | Red first | Size | Risk |
 |---|---|---|---|---|
-| A1.0 `entry::check` closes its gaps (rulings 1, 2, 3) | `entry.rs` (`check`, `NAME_RULE`, `add_name_refused`, `normalise_name`, `EntryError::KeyRefused`, `InputTooLarge`), `ops.rs` (`SwitchFailure::KeyRefused`, `InputTooLarge`, their arms in `code()` and `From<EntryError>`), `official_registry.rs` (`suggested_name` ends in `normalise_name`), `src/types/engineContext.ts` (the `SwitchFailure` mirror), `switchCopy.ts` (`FAILURE_LINES` is a `Record`, so `tsc` forces the two lines), `src-tauri/tests/fixtures/name_vectors.json` | **Fails today:** an env `key` of `ghp_` + 24 letters with a clean `var` passes `check` and `render` writes it into the config (Claude Code, Gemini and Antigravity write `key`; Codex's `env_http_headers` writes the header `name`); an empty `key` passes; names `Context 7`, `a/b`, `..`, `constructor` and a U+202E name pass; a 10 MB command passes. All in `mcp_entry_tests.rs`, then an end-to-end test that `add_for_with` into a tempdir config leaves the file without the token | M | see "Other callers" below. The strict name rule applies to **adds only**: `name_is_refused` stays as it is, because `vendor.rs` and `approve.rs` use it to switch and remove servers that already exist under any name |
-| A1.1 A net for the writer | `src-tauri/tests/mcp_add_gate_tests.rs` (the 4.4 matrix, I/O cells included, against today's `write_new` plus A1.0) | green on arrival by design; the planted divergence in A1.2 turns it red | M | the matrix must really reach `write_new`; use the throwaway-home pattern of `mcp_switch_tests.rs` |
+| A1.0 `entry::check` closes its gaps (rulings 1, 2, 3) | `entry.rs` (`check`, `NAME_RULE`, `add_name_refused`, `normalise_name`, `EntryError::KeyRefused`, `InputTooLarge`), `ops.rs` (`SwitchFailure::KeyRefused`, `InputTooLarge`, their arms in `code()` and `From<EntryError>`), `official_registry.rs` (`suggested_name` ends in `normalise_name`), `src/types/engineContext.ts` (the `SwitchFailure` mirror), `switchCopy.ts` (`FAILURE_LINES` is a `Record`, so `tsc` forces the two lines), `src-tauri/tests/fixtures/name_vectors.json` | **Fails today:** an env `key` of `ghp_` + 24 letters with a clean `var` passes `check` and `render` writes it into the config (Claude Code, Gemini and Antigravity write `key`; Codex's `env_http_headers` writes the header `name`); an empty `key` passes; names `Context 7`, `a/b`, `..`, `constructor` and a U+202E name pass; a 10 MB command passes; a `ws:` or `javascript:` URL passes `check`. All in `mcp_entry_tests.rs`, then an end-to-end test through the two cells that really write a key or a header name: **Gemini at repository scope** (a trusted tempdir; its `Project` row has `env_refs: true`) with a token-shaped env `key`, and **Codex Global** with a URL server and a token-shaped header `name` (`env_http_headers` writes the name as given). Antigravity's Global row has `env_refs: false` and Claude Code cannot write with `ClaudeCli { program: None }`, so neither is a cell for this test. It asserts `add_at_with` answers `Err` and the file on disk holds no token | M | see "Other callers" below. The strict name rule applies to **adds only**: `name_is_refused` stays as it is, because `vendor.rs` and `approve.rs` use it to switch and remove servers that already exist under any name |
+| A1.1 A net for the writer | `src-tauri/tests/mcp_add_gate_tests.rs` (the 4.4 matrix, I/O cells included, against today's `write_new` plus A1.0). `check_for_add` does not exist until A1.3, so A1.1 pins each cell's expected `add_at_with` answer as a table; A1.3 extends the same table to assert verdict equals write result | green on arrival by design; the planted divergence in A1.2 turns it red | M | the matrix must really reach `write_new`; use the throwaway-home pattern of `mcp_switch_tests.rs` |
 | A1.2 Extract `plan_add` and `plan_add_io`, add `add_stage` | `mcp/switch/ops.rs` (`write_new`, `dry_add`, `SwitchFailure::add_stage`, `ADD_CODES`), `vendor.rs` (`read_entry` and `Read` to `pub(crate)`) | a planted extra `if` in `write_new` turns A1.1 red; a planted missing arm in `add_stage` does not compile | L | `write_new` is shared by `add_for`, `add_at`, `add_copying`, `copy_for`; `dry_add` serves proposals. The file engine's `body` is read once and reused for the write (`safe_replace` keeps its `ChangedSinceRead` check against it). Production source changes get their own red/green cycle and diff (`verification.md`) |
 | A1.3 `check_for_add` + `check_new_server` | `ops.rs`, `lib.rs` (command, handler list), `docs/ipc.md` entry 69 (the wording in section 5), `src/types/newServer.ts`, `ipc_boundary_tests.rs` | verdict equals write result, per A1.1's matrix; a canary in an argument, URL and name never appears in the reply | M | latency (measure `search_path` + git on this machine); a wrapper that formats an error fails the boundary guard; `check_new_server` joins that guard's list |
 | A1.4 The parser | `src/utils/pasteServer.ts`, `src-tauri/tests/fixtures/paste_cases.json`, `name_vectors.json` (shared with A1.0), `src/utils/pasteServer.test.ts`, one cargo test reading the fixtures | the rows of 3.5 (the original 44 and the dangerous rows added by the gate) | XL | the tokenizer, the shell-syntax rule, the scheme rule and the reference rules; mutation-prove each in a detached worktree. The `suggestName` test reads `name_vectors.json`, the Rust `normalise_name` test reads the same file, so the two cannot drift |
@@ -836,6 +872,13 @@ and the Switch-or-checkbox ruling before (c) lands.
 Docs: `ipc.md` 52, 53, 55; `DESIGN.md`; `docs/telemetry.md`; README `ipc` and `tests` regions
 (regenerate, never hand-edit). Types: `AddEngine`, `AddTarget` in `src/types/engineContext.ts`.
 
+**A3 owes two field lines** (A1 re-check, R4 and R6). A token-shaped server name is `secret_in_entry` on
+the field `name`; `ADD_LINES.secret_in_entry` ("These settings include what looks like a secret ... move
+the secret into a shell variable") does not fit a name, so the card needs its own line for that field.
+And `unparseable` also comes back for a copy source's unreadable file, where "{engine}'s config" would
+name the wrong engine: the copy's `Err` carries no engine, so the card must name the source's engine
+itself (its `Names` carries one) or say "the server being copied".
+
 ### A4: live checks, run by the coordinator · size M
 
 In a throwaway `HOME` (`HANGER_LIVE_HOME_IS_THROWAWAY=1`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`
@@ -857,10 +900,15 @@ listing, remove and Undo, with the repository-scope variants and the `_untrusted
 7. **Does each engine start a server's command through a shell?** This decides whether `shell_syntax`
    is a control or a courtesy (3.3) and whether `$(` and a backtick inside quotes must also be
    refused. Without running anything harmful: in a throwaway `HOME`, add a server per engine whose
-   command is `/usr/bin/touch` and whose single argument is `$HOME/hanger-sentinel-<engine>` (an
-   unquoted variable), and a second whose argument is `a;touch $HOME/hanger-sentinel2-<engine>` and a
-   third `$(touch $HOME/hanger-sentinel3-<engine>)`. Start the engine's non-interactive listing or a
-   one-shot run that connects to it. Read which sentinel files exist. A shell expands `$HOME` in the
+   command is `/usr/bin/touch` and whose single argument is `$HANGER_PROBE/hanger-sentinel-<engine>` (an
+   unquoted custom variable, exported only to the engine's environment and pointing inside the
+   throwaway; not `$HOME`, so a leaked real `HOME` cannot write outside it), and a second whose
+   argument is `a;touch /abs/throwaway/hanger-sentinel2-<engine>` (a literal absolute path inside the
+   throwaway) and a
+   third `$(touch /abs/throwaway/hanger-sentinel3-<engine>)`. Run the engine's `mcp list` or `mcp get` **only**, with the throwaway as the working directory (a
+   direct spawn resolves a relative path there); no model run, because Claude Code's login lives in the
+   macOS Keychain, which `HOME` does not isolate. Gemini has no environment override that relocates
+   `.gemini` (`ops.rs` comment), so `HOME` is its only isolation: say so in the result. Read which sentinel files exist. A shell expands `$HOME` in the
    first, runs the `touch` after `;` in the second and runs the substitution in the third; a direct
    spawn creates a file literally named with `$HOME` (or none) and runs neither. The commands only
    create empty files in the throwaway `HOME`; nothing arbitrary runs. Record per engine: shell or
@@ -914,6 +962,14 @@ suggestion agreeing beyond the vector file.
   and the checkbox ruling. The `--plan` gate ran (`docs/reviews/2026-12-01-plan-2026-12-01-add-server-redesign.md`,
   "Needs answers"); section 12 answers it and a second pass of the gate is owed to whoever did not write
   these edits.
+- **Status after the A1 `--dev` review** (`docs/reviews/2026-12-01-dev-k97-addserver-a1.md`, verdict
+  "Trim first"; the trim is the commits after `e1389c71` on `k97/addserver-a1`). Owed to Karthik before
+  A3 lands the strings: sign-off on the `ADD_LINES` that make a new claim about an engine or the person's
+  files: `no_entry_write` (both scopes), `url_unconfirmed`, `refs_unconfirmed`, `needs_trust`, `read_only`,
+  `already_there`, `unparseable` (reworded after the review: it now fits a permission error),
+  `not_undoable`, `would_not_come_back`, and `url_has_query` (reworded: it now names the `@`). There are
+  no new labels in A1. Still owed: the checkbox-versus-Switch ruling, "Result", "Done", "Try again", "Use"
+  (A3), and the A4 live checks.
 
 ## 12. Rulings on the plan gate
 
@@ -1060,3 +1116,21 @@ message names it as an `invariants.md` edit and its cause (a ruling, not a drive
 - **Shell spawn.** Added to A4 as item 7, as a sentinel test in a throwaway `HOME`: harmless
   `/usr/bin/touch` commands that only create empty files, so the coordinator learns per engine whether
   a shell is involved without running anything arbitrary.
+
+### Corrections from the plan gate's re-check addendum
+
+Six small items from the addendum in `docs/reviews/2026-12-01-plan-2026-12-01-add-server-redesign.md`,
+folded in before A1 starts (none changes a ruling):
+
+1. A1.0's end-to-end red test uses the Gemini-repository and Codex-header cells, not Antigravity.
+2. `entry::check` gets an `http`/`https` scheme check (code `launch_mismatch`, field `launch`; 4.2).
+3. `plan_add_io` covers the repository file's `already_there` and `unparseable` by reading the file
+   itself and running `entries::add_server` in memory; the writer keeps its own read (4.2).
+4. The `already_there` line is rewritten, and named in A1.5's checklist (4.3).
+5. Undo wording: an add that created the file is undone by deleting it, and `not_undoable` has a
+   third cause, "Hanger no longer has the record" (section 5).
+6. A4 item 7 is tightened: a custom variable and absolute throwaway paths, `mcp list` or `mcp get`
+   only, no model run, the throwaway as working directory, `HOME` as Gemini's only isolation.
+
+Recorded as a known limit, not fixed: a same-name server in another scope or engine is not refused
+(section 6).

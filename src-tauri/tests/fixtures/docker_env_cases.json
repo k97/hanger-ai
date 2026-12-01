@@ -1,0 +1,958 @@
+{
+ "_comment": [
+  "The docker layouts, one table. src/utils/pasteServer.test.ts reads it through parsePaste (a JSON entry with this command and these args) and src-tauri/tests/mcp_paste_cases_tests.rs reads it through findings::container_env_literal and entry::refuse_launch. Add a layout here and both run it.",
+  "literal: the judge refuses the launch (a NAME=value, with a value that is not empty and not a reference, after an -e or --env anywhere in a docker, podman, nerdctl or finch launch). out_args, env and dropped: what the reader makes of it (the value goes, -e NAME stays, NAME is passed from the environment, a reference keeps its variable).",
+  "A single-dash word is an env flag when it is zero or more of i t d q P and then e: -e, -ie, -e=A=v, -eA=v, -ieA=v. The word after -e or -ie is the pair. After the image counts: the rule does not find the image."
+ ],
+ "cases": [
+  {
+   "id": "e-sep",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "env-sep",
+   "command": "docker",
+   "args": [
+    "run",
+    "--env",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "--env",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "env-eq",
+   "command": "docker",
+   "args": [
+    "run",
+    "--env=A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "--env=A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "e-joined",
+   "command": "docker",
+   "args": [
+    "run",
+    "-eA=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-eA",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "e-eq",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e=A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e=A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ],
+   "note": "pflag's -e=value"
+  },
+  {
+   "id": "two",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "-e",
+    "B=w",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "-e",
+    "B",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    },
+    {
+     "key": "B",
+     "var": "B"
+    }
+   ],
+   "dropped": [
+    "A",
+    "B"
+   ]
+  },
+  {
+   "id": "cap-add",
+   "command": "docker",
+   "args": [
+    "run",
+    "--cap-add",
+    "NET_ADMIN",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "--cap-add",
+    "NET_ADMIN",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "security-opt",
+   "command": "docker",
+   "args": [
+    "run",
+    "--security-opt",
+    "no-new-privileges",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "--security-opt",
+    "no-new-privileges",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "device",
+   "command": "docker",
+   "args": [
+    "run",
+    "--device",
+    "/dev/x",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "--device",
+    "/dev/x",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "short-h",
+   "command": "docker",
+   "args": [
+    "run",
+    "-h",
+    "host",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-h",
+    "host",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cluster-ie",
+   "command": "docker",
+   "args": [
+    "run",
+    "-ie",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-ie",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cluster-ie-joined",
+   "command": "docker",
+   "args": [
+    "run",
+    "-ieA=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-ieA",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "container-run",
+   "command": "docker",
+   "args": [
+    "container",
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "container",
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "context",
+   "command": "docker",
+   "args": [
+    "--context",
+    "x",
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "--context",
+    "x",
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "compose",
+   "command": "docker",
+   "args": [
+    "compose",
+    "run",
+    "-e",
+    "A=v",
+    "svc"
+   ],
+   "literal": true,
+   "out_args": [
+    "compose",
+    "run",
+    "-e",
+    "A",
+    "svc"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "global-H",
+   "command": "docker",
+   "args": [
+    "-H",
+    "host",
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "-H",
+    "host",
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "exec",
+   "command": "docker",
+   "args": [
+    "exec",
+    "-e",
+    "A=v",
+    "c",
+    "sh"
+   ],
+   "literal": true,
+   "out_args": [
+    "exec",
+    "-e",
+    "A",
+    "c",
+    "sh"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "after-image",
+   "command": "docker",
+   "args": [
+    "run",
+    "img",
+    "sh",
+    "-e",
+    "A=v"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "img",
+    "sh",
+    "-e",
+    "A"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ],
+   "note": "the rare false refusal the rule accepts: the flag may be the container command's own"
+  },
+  {
+   "id": "cmd-podman",
+   "command": "podman",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cmd-nerdctl",
+   "command": "nerdctl",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cmd-finch",
+   "command": "finch",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cmd-upper",
+   "command": "DOCKER",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cmd-path",
+   "command": "/usr/local/bin/docker",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "cmd-exe",
+   "command": "C:\\bin\\Docker.exe",
+   "args": [
+    "run",
+    "-e",
+    "A=v",
+    "img"
+   ],
+   "literal": true,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "name-only",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "env-name-only",
+   "command": "docker",
+   "args": [
+    "run",
+    "--env",
+    "A",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "--env",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "empty-value",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "A=",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": [
+    "A"
+   ]
+  },
+  {
+   "id": "reference",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "A=${B}",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "B"
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "reference-env",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "A=${env:B}",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "B"
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "reference-cluster",
+   "command": "docker",
+   "args": [
+    "run",
+    "-ie",
+    "A=${B}",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-ie",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "B"
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "last-arg",
+   "command": "docker",
+   "args": [
+    "run",
+    "img",
+    "-e"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "img",
+    "-e"
+   ],
+   "env": [],
+   "dropped": []
+  },
+  {
+   "id": "env-file",
+   "command": "docker",
+   "args": [
+    "run",
+    "--env-file",
+    ".env",
+    "-e",
+    "A",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "--env-file",
+    ".env",
+    "-e",
+    "A",
+    "img"
+   ],
+   "env": [
+    {
+     "key": "A",
+     "var": "A"
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "no-env",
+   "command": "docker",
+   "args": [
+    "run",
+    "--rm",
+    "-p",
+    "8080:80",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "--rm",
+    "-p",
+    "8080:80",
+    "img"
+   ],
+   "env": [],
+   "dropped": []
+  },
+  {
+   "id": "not-docker",
+   "command": "node",
+   "args": [
+    "-e",
+    "x=1"
+   ],
+   "literal": false,
+   "out_args": [
+    "-e",
+    "x=1"
+   ],
+   "env": [],
+   "dropped": [],
+   "note": "-e is a script to node"
+  },
+  {
+   "id": "long-flag-with-e",
+   "command": "docker",
+   "args": [
+    "run",
+    "--entrypoint",
+    "sh",
+    "--name",
+    "tre",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "--entrypoint",
+    "sh",
+    "--name",
+    "tre",
+    "img"
+   ],
+   "env": [],
+   "dropped": [],
+   "note": "double-dash words that merely contain an e are not env flags"
+  },
+  {
+   "id": "unknown-env-word",
+   "command": "docker",
+   "args": [
+    "run",
+    "-env",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-env",
+    "img"
+   ],
+   "env": [],
+   "dropped": [],
+   "note": "a word that starts like an env flag but has no = is not one: -env is not the variable nv"
+  },
+  {
+   "id": "flag-then-flag",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "--rm",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-e",
+    "--rm",
+    "img"
+   ],
+   "env": [],
+   "dropped": [],
+   "note": "-e followed by a flag has no pair; nothing is read as one"
+  }
+ ]
+}

@@ -70,12 +70,113 @@ pub enum EntryError {
     InputReference,
     /// The entry's shape is not one Hanger can copy (env on a URL server, headers on a command server, a value it cannot read whole).
     LaunchMismatch,
+    /// An env `key` or a header `name` that is empty or not spelt as a variable or a header name is.
+    KeyRefused,
+    /// A field over its cap, or an entry over its total (`cap_problems`).
+    InputTooLarge,
 }
 
 /// A name that must not become an argument. One that starts with `-` would
 /// be read as an option.
 pub fn name_is_refused(name: &str) -> bool {
     name.is_empty() || name.starts_with('-') || name.chars().any(char::is_control)
+}
+
+/// The pattern a server name must match when it is added: `[a-z0-9][a-z0-9_-]{0,63}`, an explicit ASCII
+/// class (never `\w`, which matches letters of other scripts), and not `constructor` or `prototype`.
+/// Adds only: `name_is_refused` stays as it is, because switching and removing act on servers that
+/// already exist under any name.
+pub const NAME_RULE: &str = "[a-z0-9][a-z0-9_-]{0,63}";
+
+/// Whether `name` breaks `NAME_RULE`. Bytes, so a letter of another script, a bidi or zero-width
+/// character fails the ASCII class by construction.
+pub fn add_name_refused(name: &str) -> bool {
+    let b = name.as_bytes();
+    let first = b.first().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest = b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'));
+    !first || !rest || b.len() > MAX_NAME || name == "constructor" || name == "prototype"
+}
+
+/// A name the add path accepts, made from `raw`, or `None` when nothing is left. Lowercases ASCII only,
+/// turns every other character into `-`, collapses runs of `-`, cuts leading `-` and `_`, cuts to 64, and
+/// gives no suggestion for an empty result, `constructor` or `prototype`. The TypeScript `suggestName`
+/// does the same steps; both read `tests/fixtures/name_vectors.json`.
+pub fn normalise_name(raw: &str) -> Option<String> {
+    let mut mapped = String::with_capacity(raw.len().min(MAX_NAME * 4));
+    for c in raw.chars() {
+        let c = c.to_ascii_lowercase();
+        let c = if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' { c } else { '-' };
+        if c == '-' && mapped.ends_with('-') {
+            continue;
+        }
+        mapped.push(c);
+    }
+    let name: String = mapped.trim_start_matches(['-', '_']).chars().take(MAX_NAME).collect();
+    (!name.is_empty() && name != "constructor" && name != "prototype").then_some(name)
+}
+
+// The caps `check` enforces, in bytes unless a count. The webview refuses a paste of 64 KiB before it
+// reads it, so none of these is reached by a real paste; they bound what a caller can hand the judge.
+const MAX_NAME: usize = 64;
+const MAX_COMMAND: usize = 4096;
+const MAX_ARG: usize = 4096;
+const MAX_ARGS: usize = 256;
+const MAX_URL: usize = 2048;
+const MAX_REF_NAME: usize = 128;
+const MAX_ENV: usize = 64;
+const MAX_HEADERS: usize = 32;
+const MAX_TOTAL: usize = 64 * 1024;
+
+/// Every string field of the entry against its cap, and the whole against `MAX_TOTAL`, each on the field
+/// that is over. Run first: no regex, no URL parse and no allocation proportional to the input comes
+/// before it, and when any field is over, nothing else is read.
+fn cap_problems(server: &NewServer) -> Vec<FieldError> {
+    let mut out = Vec::new();
+    let mut over = |field: String| out.push(FieldError { field, error: EntryError::InputTooLarge });
+    let mut total = server.name.len();
+    if server.name.len() > MAX_NAME {
+        over("name".into());
+    }
+    if server.env.len() > MAX_ENV {
+        over("env".into());
+    }
+    if server.headers.len() > MAX_HEADERS {
+        over("headers".into());
+    }
+    let launch_over;
+    match &server.launch {
+        Launch::Command { command, args } => {
+            launch_over = command.len() > MAX_COMMAND || args.len() > MAX_ARGS || args.iter().any(|a| a.len() > MAX_ARG);
+            total += command.len() + args.iter().map(String::len).sum::<usize>();
+        }
+        Launch::Url { url, .. } => {
+            launch_over = url.len() > MAX_URL;
+            total += url.len();
+        }
+    }
+    for (i, e) in server.env.iter().enumerate() {
+        total += e.key.len() + e.var.len();
+        if e.key.len() > MAX_REF_NAME {
+            over(format!("env.{i}.key"));
+        }
+        if e.var.len() > MAX_REF_NAME {
+            over(format!("env.{i}.var"));
+        }
+    }
+    for (i, h) in server.headers.iter().enumerate() {
+        total += h.name.len() + h.var.len();
+        if h.name.len() > MAX_REF_NAME {
+            over(format!("header.{i}.name"));
+        }
+        if h.var.len() > MAX_REF_NAME {
+            over(format!("header.{i}.var"));
+        }
+    }
+    // The whole is over with no one field over: it is the launch that is long, being the part that grows.
+    if launch_over || total > MAX_TOTAL {
+        over("launch".into());
+    }
+    out
 }
 
 /// A variable name Hanger will write or copy: a valid spelling that is not shaped like a credential.
@@ -90,28 +191,111 @@ fn var_name(v: &str) -> Result<(), EntryError> {
     Ok(())
 }
 
-/// Names, variable spellings and the Bearer rule. Writes nothing.
-pub fn check(server: &NewServer) -> Result<(), EntryError> {
-    if name_is_refused(&server.name) {
+/// A server name: the add rule, and then the credential shape the rule cannot see (`ghp_` and 24
+/// lowercase letters is inside it). A name goes into the config and onto `claude mcp add-json`'s command line.
+fn server_name(name: &str) -> Result<(), EntryError> {
+    if add_name_refused(name) {
         return Err(EntryError::NameRefused);
     }
-    for v in server.env.iter().map(|e| &e.var).chain(server.headers.iter().map(|h| &h.var)) {
-        var_name(v)?;
+    if matches_value_pattern(name) {
+        return Err(EntryError::SecretInEntry);
     }
-    let bad_bearer = server.headers.iter().any(|h| {
-        h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization")
-    });
-    if bad_bearer {
-        return Err(EntryError::BearerNotAuthorization);
+    Ok(())
+}
+
+/// An env key, the name the server sees: a variable spelling, and not shaped like a credential.
+/// A credential shape is judged first, so `ghp_` and 24 letters is `SecretInEntry`, not a bad spelling.
+fn key_name(key: &str) -> Result<(), EntryError> {
+    if matches_value_pattern(key) {
+        return Err(EntryError::SecretInEntry);
     }
+    if !var_is_valid(key) {
+        return Err(EntryError::KeyRefused);
+    }
+    Ok(())
+}
+
+/// A header name: `[A-Za-z0-9][A-Za-z0-9-]*`, and not shaped like a credential (judged first).
+fn header_name(name: &str) -> Result<(), EntryError> {
+    if matches_value_pattern(name) {
+        return Err(EntryError::SecretInEntry);
+    }
+    let mut chars = name.chars();
+    let spelt = chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !spelt {
+        return Err(EntryError::KeyRefused);
+    }
+    Ok(())
+}
+
+/// One refusal of `check`, against the field of the entry that caused it. `field` is one of `name`,
+/// `launch`, `env`, `headers`, `env.<i>.key`, `env.<i>.var`, `header.<i>.name`, `header.<i>.var`: a fixed
+/// spelling and an index, never text the person sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldError {
+    pub field: String,
+    pub error: EntryError,
+}
+
+fn note(out: &mut Vec<FieldError>, field: String, result: Result<(), EntryError>) {
+    if let Err(error) = result {
+        if !out.iter().any(|p| p.field == field) {
+            out.push(FieldError { field, error });
+        }
+    }
+}
+
+/// Every field of the entry `check` refuses, at most one refusal per field, in `check`'s order: sizes
+/// first (and nothing else is read when a field is over its cap), then the name, each env entry's key and
+/// variable, each header's name and variable, the Bearer rule, the kind of launch against its env and
+/// headers, and the URL's scheme. Writes nothing.
+pub fn check_fields(server: &NewServer) -> Vec<FieldError> {
+    let caps = cap_problems(server);
+    if !caps.is_empty() {
+        return caps;
+    }
+    let mut out = Vec::new();
+    note(&mut out, "name".into(), server_name(&server.name));
+    for (i, e) in server.env.iter().enumerate() {
+        note(&mut out, format!("env.{i}.key"), key_name(&e.key));
+        note(&mut out, format!("env.{i}.var"), var_name(&e.var));
+    }
+    for (i, h) in server.headers.iter().enumerate() {
+        note(&mut out, format!("header.{i}.name"), header_name(&h.name));
+        note(&mut out, format!("header.{i}.var"), var_name(&h.var));
+    }
+    for (i, h) in server.headers.iter().enumerate() {
+        let bad_bearer = h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization");
+        note(&mut out, format!("header.{i}.name"), if bad_bearer { Err(EntryError::BearerNotAuthorization) } else { Ok(()) });
+    }
+    // A `${input:id}` is written as text and no engine asks for it, and a command that is nothing is no
+    // launch. The reader refuses both too; this is for what it did not read (an entry edited afterwards).
+    let (command, args, url): (Option<&str>, &[String], Option<&str>) = match &server.launch {
+        Launch::Command { command, args } => (Some(command), args, None),
+        Launch::Url { url, .. } => (None, &[], Some(url)),
+    };
+    let input = command.into_iter().chain(args.iter().map(String::as_str)).chain(url).any(has_input_reference);
+    note(&mut out, "launch".into(), if input { Err(EntryError::InputReference) } else { Ok(()) });
+    note(&mut out, "launch".into(), if command.is_some_and(|c| c.trim().is_empty()) { Err(EntryError::LaunchMismatch) } else { Ok(()) });
     let mismatch = match server.launch {
         Launch::Url { .. } => !server.env.is_empty(),
         Launch::Command { .. } => !server.headers.is_empty(),
     };
-    if mismatch {
-        return Err(EntryError::LaunchMismatch);
+    note(&mut out, "launch".into(), if mismatch { Err(EntryError::LaunchMismatch) } else { Ok(()) });
+    // `http` and `https` only, whatever sent the URL: the parser refuses the rest first, and this is the
+    // backstop for a URL that arrives another way. A URL that does not parse is a mismatch as well.
+    if let Launch::Url { url, .. } = &server.launch {
+        let scheme_ok = reqwest::Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"));
+        note(&mut out, "launch".into(), if scheme_ok { Ok(()) } else { Err(EntryError::LaunchMismatch) });
     }
-    Ok(())
+    out
+}
+
+/// Sizes, names, keys, variable spellings, the URL's scheme and the Bearer rule: the first refusal
+/// `check_fields` finds. Writes nothing. Every string that can reach a config file is read here, whoever
+/// typed it: `render`, `write_new` and `dry_add` all call it.
+pub fn check(server: &NewServer) -> Result<(), EntryError> {
+    check_fields(server).into_iter().next().map_or(Ok(()), |problem| Err(problem.error))
 }
 
 /// The entry as the engine spells it. A JSON object for every host; Codex's
@@ -378,6 +562,10 @@ pub fn from_entry(entry: &Value, dialect: Dialect, host_id: &str) -> Result<NewS
 /// finds nothing in them.
 pub fn literals_of(entry: &Value, dialect: Dialect, host_id: &str) -> Result<Literals, EntryError> {
     let (_, lits) = split(entry, dialect, host_id)?;
+    // The keys of these literals go into the target's file after `render`, so `check` never reads them.
+    if lits.env.iter().chain(&lits.headers).any(|(key, _)| matches_value_pattern(key)) {
+        return Err(EntryError::SecretInEntry);
+    }
     let pairs = lits.env.iter().chain(&lits.headers).map(|(k, v)| (k.as_str(), v.as_str()));
     if !crate::mcp::findings::secret_findings(pairs).is_empty() {
         return Err(EntryError::SecretInEntry);

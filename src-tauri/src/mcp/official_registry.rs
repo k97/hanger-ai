@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::mcp::findings::{is_exact_version, unpinned_finding};
-use crate::mcp::switch::entry::{name_is_refused, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
+use crate::mcp::switch::entry::{name_is_refused, normalise_name, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
 
 pub const REGISTRY_BASE: &str = "https://registry.modelcontextprotocol.io/v0.1";
 pub const REGISTRY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -136,8 +136,9 @@ fn env_var_name(name: &str) -> String {
 /// (`mcp`, `server`, ...), so `com.githubcard/mcp` is `githubcard`, not `mcp`. A
 /// namespace segment (the first) gives its last non-empty `.` label. Empty segments are
 /// skipped. All generic: the last segment. A key `entry::name_is_refused` would refuse
-/// (a `-x` label) falls back to the last non-empty segment; if that is refused too,
-/// the add's own `NameRefused` stands.
+/// (a `-x` label) falls back to the last non-empty segment. The result ends in
+/// `entry::normalise_name`, so a Registry fill never lands a name the add refuses; when that leaves
+/// nothing the name is empty and the add's own `NameRefused` stands.
 pub fn suggested_name(registry_name: &str) -> String {
     const GENERIC: [&str; 6] = ["mcp", "server", "mcp-server", "mcp_server", "mcpserver", "server-mcp"];
     let segments: Vec<&str> = registry_name.split('/').filter(|s| !s.is_empty()).collect();
@@ -148,7 +149,7 @@ pub fn suggested_name(registry_name: &str) -> String {
         Some((_, segment)) => segment,
         None => last,
     };
-    if name_is_refused(key) { last } else { key }.to_string()
+    normalise_name(if name_is_refused(key) { last } else { key }).unwrap_or_default()
 }
 
 /// Map one registry record to an entry pinned at an exact version. Pure.

@@ -193,7 +193,9 @@ export type SwitchFailure =
   | "needs_trust"
   | "input_reference"
   | "var_refused"
-  | "bearer_not_authorization";
+  | "bearer_not_authorization"
+  | "key_refused"
+  | "input_too_large";
 
 /** What `search_mcp_registry` and `get_mcp_registry_entry` reject with. */
 export type RegistryRefusalCode =

@@ -1160,6 +1160,26 @@ fn check_mcp_server_entry(server: mcp::switch::entry::NewServer) -> Vec<mcp::fin
     mcp::switch::ops::check_entry(&server)
 }
 
+/// Judge a parsed server entry before it is written, for each first-cut engine at one scope: each field
+/// the judge refuses, what Needs review would say, and per engine whether the writer would take it or
+/// what stops it. `project` is as for `add_mcp_server` (an unlinked path is `"not_found"`); `copy_from`
+/// makes a copy's literals count. Reads config files and trust lists, resolves the engine command's
+/// path and runs `git ls-files`; writes nothing and starts no engine. `Err` is a `SwitchFailure` code.
+/// The reply carries codes, field names and engine ids, and none of the text it was sent.
+#[tauri::command]
+async fn check_new_server(
+    app: AppHandle,
+    server: mcp::switch::entry::NewServer,
+    project: Option<String>,
+    copy_from: Option<String>,
+) -> Result<mcp::switch::ops::NewServerCheck, String> {
+    let known = known_project(&app, project)?;
+    let cli = claude_cli_for("claude-code").await;
+    mcp::switch::ops::check_for_add(mcp::registry::ENTRY_WRITES, &switch_places(&app), &cli, known.as_ref(), &server, copy_from.as_deref())
+        .await
+        .map_err(|failure| failure.code().to_string())
+}
+
 /// Declare a new server for one engine. `Err` is a `SwitchFailure` code.
 /// With `project` (a linked repository; no match is `"not_found"`), the server
 /// goes in that repository's own Codex or Gemini CLI file, and only when git
@@ -3033,6 +3053,7 @@ pub fn run() {
             get_mcp_registry_entry,
             get_mcp_server_entry,
             check_mcp_server_entry,
+            check_new_server,
             add_mcp_server,
             remove_mcp_server,
             measure_engine_context,

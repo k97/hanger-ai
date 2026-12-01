@@ -183,8 +183,69 @@ pub enum LaunchRefusal {
     UrlUnreadable,
 }
 
+/// A reference to a shell variable and nothing else: `${NAME}`, `${NAME:-}` or `${env:NAME}`.
+static ENV_REFERENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*(?::-)?\}$").expect("static pattern"));
+
+/// How a word of a container launch carries an environment pair, when it does.
+enum EnvFlag<'a> {
+    /// `-e`, `--env`, `-ie`: the next word is the pair.
+    Next,
+    /// `--env=A=v`, `-eA=v`, `-e=A=v`, `-ieA=v`: the pair is in the word.
+    Inline(&'a str),
+    No,
+}
+
+/// A single-dash word is an env flag when it is zero or more of `i t d q P` and then `e`. The pair is what
+/// follows the `e` (a leading `=` dropped), or the next word when nothing does. A joined pair needs an `=`, so
+/// an unknown word such as `-env` is not read as the variable `nv`. `docker_env_cases.json` holds the layouts,
+/// and the TypeScript reader (`dockerEnv` in `pasteServer.ts`) follows the same rule.
+fn env_flag(word: &str) -> EnvFlag<'_> {
+    if word == "--env" {
+        return EnvFlag::Next;
+    }
+    if let Some(pair) = word.strip_prefix("--env=") {
+        return EnvFlag::Inline(pair);
+    }
+    let Some(body) = word.strip_prefix('-').filter(|b| !b.starts_with('-')) else { return EnvFlag::No };
+    let rest = body.trim_start_matches(['i', 't', 'd', 'q', 'P']);
+    match rest.strip_prefix('e') {
+        Some("") => EnvFlag::Next,
+        Some(pair) if pair.contains('=') => EnvFlag::Inline(pair.strip_prefix('=').unwrap_or(pair)),
+        _ => EnvFlag::No,
+    }
+}
+
+/// Whether a `docker`, `podman`, `nerdctl` or `finch` launch passes an environment variable a literal value:
+/// an env flag (`env_flag`) anywhere in it whose pair is `NAME=value` with a value that is not empty and not
+/// a reference to a shell variable. A literal env value never crosses, whatever its shape, so only a name
+/// (`-e NAME`), an empty value or a reference is allowed.
+/// The rule does not look for the subcommand or the image, which would need a table of the flags that take a
+/// value and would be wrong for each one missing from it. So a flag after the image is read too, and
+/// `docker run img sh -e A=v` is refused: the rare false refusal the rule accepts.
+pub fn container_env_literal(command: &str, args: &[String]) -> bool {
+    let base = command.rsplit(['/', '\\']).next().unwrap_or(command).to_ascii_lowercase();
+    if !matches!(base.strip_suffix(".exe").unwrap_or(&base), "docker" | "podman" | "nerdctl" | "finch") {
+        return false;
+    }
+    let literal = |pair: &str| pair.split_once('=').is_some_and(|(_, v)| !v.is_empty() && !ENV_REFERENCE.is_match(v));
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let found = match env_flag(word) {
+            EnvFlag::Next => words.next().is_some_and(literal),
+            EnvFlag::Inline(pair) => literal(pair),
+            EnvFlag::No => false,
+        };
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
 /// The one test a launch passes before Hanger writes or copies it: the detector finds nothing in
-/// its arguments or URL, `redact_launch` would change none of it, and the URL is its own sanitised form.
+/// its arguments or URL, `redact_launch` would change none of it, no docker `-e` carries a literal value
+/// (`container_env_literal`), and the URL is its own sanitised form.
 /// The scan keeps the detector alone (a `?region=` is not a finding there).
 pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Option<LaunchRefusal> {
     let parsed = match url.map(reqwest::Url::parse) {
@@ -198,7 +259,7 @@ pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Op
     let pairs = launch_pairs(args, url);
     let flagged = !secret_findings(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_empty();
     let plain = std::iter::once(command).filter(|c| !c.is_empty()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
-    if flagged || crate::mcp::redact::redact_launch(command, args) != plain {
+    if flagged || container_env_literal(command, args) || crate::mcp::redact::redact_launch(command, args) != plain {
         return Some(LaunchRefusal::Secret);
     }
     url.filter(|u| crate::mcp::dialect::sanitise_url(u) != *u).map(|_| LaunchRefusal::UrlQuery)

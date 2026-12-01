@@ -277,13 +277,13 @@ fn row_k1(v: char, r: &Run) -> String {
 
 fn variant_system(v: char) -> String {
     let extra = match v {
-        'A' | 'D' => return system_prompt(),
+        'A' | 'D' => return system_prompt(false),
         'E' | 'G' => PLAIN_THEN_REFS,
         'F' => PLAIN_THEN_BOTH,
         'H' => PLAIN_THEN_REFS_ONLY,
         _ => PROSE_FIRST,
     };
-    format!("{}\n{extra}", system_prompt())
+    format!("{}\n{extra}", system_prompt(false))
 }
 
 fn variant_body(v: char, mut body: Value) -> Value {
@@ -594,7 +594,7 @@ fn only_variant_c_asks_for_thoughts_and_only_b_and_c_ask_for_prose_first() {
     assert!(variant_body('A', base.clone()).pointer("/generationConfig/thinkingConfig").is_none());
     assert!(variant_body('B', base.clone()).pointer("/generationConfig/thinkingConfig").is_none());
     assert_eq!(variant_body('C', base).pointer("/generationConfig/thinkingConfig/includeThoughts"), Some(&json!(true)));
-    assert_eq!(variant_system('A'), system_prompt());
+    assert_eq!(variant_system('A'), system_prompt(false));
     assert!(variant_system('B').ends_with(PROSE_FIRST) && variant_system('C').ends_with(PROSE_FIRST));
 }
 
@@ -662,8 +662,8 @@ fn only_variant_g_takes_the_references_only_schema() {
 
 #[test]
 fn the_final_turn_variants_add_their_own_sentence_to_the_production_prompt() {
-    assert_eq!(variant_system('D'), system_prompt());
-    assert!(variant_system('E').ends_with(PLAIN_THEN_REFS) && variant_system('E').starts_with(&system_prompt()));
+    assert_eq!(variant_system('D'), system_prompt(false));
+    assert!(variant_system('E').ends_with(PLAIN_THEN_REFS) && variant_system('E').starts_with(&system_prompt(false)));
     assert!(variant_system('F').ends_with(PLAIN_THEN_BOTH));
     assert_eq!(variant_system('G'), variant_system('E'));
     assert_eq!(variant_system('B'), variant_system('C'));

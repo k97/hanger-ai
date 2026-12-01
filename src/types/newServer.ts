@@ -1,14 +1,14 @@
 /**
  * What the add commands take and the Registry commands hand back:
- * `add_mcp_server`, `check_mcp_server_entry`, `search_mcp_registry`,
- * `get_mcp_registry_entry` and `get_mcp_server_entry` (docs/ipc.md §49-53).
+ * `add_mcp_server`, `check_mcp_server_entry`, `check_new_server`, `search_mcp_registry`,
+ * `get_mcp_registry_entry` and `get_mcp_server_entry` (docs/ipc.md §49-53 and §69).
  *
  * A hand-written mirror of `mcp::switch::entry`, `mcp::official_registry` and
  * `mcp::findings`, narrowed to what they emit: a refusal is one of the
  * backend's six codes, never an arbitrary string.
  */
 
-import type { RegistryRefusalCode } from "./engineContext";
+import type { RegistryRefusalCode, SwitchFailure } from "./engineContext";
 
 export type UrlTransport = "streamable-http" | "sse";
 
@@ -67,4 +67,29 @@ export interface ConfigFinding {
   key: string;
   /** The detector's slug. */
   pattern: string;
+}
+
+/** One field of the entry the judge refuses: a fixed spelling and an index, never text that was sent. */
+export interface FieldProblem {
+  /** `name`, `launch`, `env`, `headers`, `env.<i>.key`, `env.<i>.var`, `header.<i>.name` or `header.<i>.var`. */
+  field: string;
+  code: SwitchFailure;
+}
+
+/** What one engine does with the entry at the scope, as the writer would answer it before running anything. */
+export type Take = { kind: "ok" } | { kind: "limit"; code: SwitchFailure };
+
+export interface EngineVerdict {
+  engine_id: string;
+  take: Take;
+}
+
+/**
+ * `check_new_server`'s answer (docs/ipc.md §69). Codes, field names and engine ids, and a finding's key is
+ * the kind of place it was (`arg`, `launch`, `userinfo`, `url-username` or a runner), never text that was sent.
+ */
+export interface NewServerCheck {
+  fields: FieldProblem[];
+  findings: ConfigFinding[];
+  engines: EngineVerdict[];
 }

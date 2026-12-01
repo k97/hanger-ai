@@ -1595,6 +1595,24 @@ worked every time is F: prose first, then a call that repeats the text. Three ru
 is a sample, not a rate. Recorded streams are in `src-tauri/tests/fixtures/` on
 `k97/k0-probe`. Anthropic and OpenAI have no keyed streaming run.
 
+**Update 2026-12-01 (streaming P2b-2, keyed runs of contract F through the real runner, `gemini-flash-lite-latest`,
+`agent_live_gemini.rs` on `k97/p2b2`, key in the environment of each command, leak check 0):** counts only; no text from any
+run was kept. With the production F sentence: batch 1 (3 runs) prose before the call 3, non-empty `Answered` 2 (run 3 was
+nudged once and ended `failed:no_answer`); batch 2 (3 runs) prose 3, `Answered` 3. A `GEMINI_RUNS=8` batch: runs 1 to 5
+`Answered`, runs 6 to 8 `rate_limited` (429, not samples); of the 5, preview equal to the validated text 0, prose before the call
+at most 4, a third turn (a nudge) in 3. Two more batches ended in 429 and are not samples. Over the 11 valid runs with the
+production sentence: `Answered` 10. In the first four batches the preview was not the validated text in 7 of 8 valid runs.
+The alternate sentence (`GEMINI_PROMPT_VARIANT=once`, 3 runs): run 1 the preview was the answer written twice, run 2
+`failed:provider_error` with HTTP 200 after 11 text events and no validated block, run 3 no prose before the call. Ruling 12's
+bar (prose preview before the call and a non-empty `Answered`, 3 of 3) was met by one batch of three and missed by another, so it
+is not reliably met, and by the plan the flip does not ship: `Wire::streams` for Gemini is false again (revert of `a4820c28`)
+and ruling 8 is reopened. The F sentence, the harness, `GEMINI_RUNS`, `RunResult::ended` and the dev-mock route stay on the branch,
+inert while dark. Open: (1) the preview differs from the validated text in nearly every run, so a person would watch a swap
+when `answered` lands; (2) the HTTP 200 failure is an error frame or a finish reason that is not a stop, most likely
+`MALFORMED_FUNCTION_CALL` (`docs/diagnostics/2026-12-01-stream-provider-error-http-200.md`), not yet seen with a printed class;
+(3) whether to nudge on a non-stop finish after prose has streamed is undecided; (4) 429s ended three batches, so the
+sample is thin. Anthropic and OpenAI still have no keyed streaming run.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 

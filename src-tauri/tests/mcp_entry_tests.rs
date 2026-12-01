@@ -1,8 +1,8 @@
 //! The neutral new-server entry: names only, never a value.
 
 use tauri_app_lib::mcp::switch::entry::{
-    check, from_entry, literals_of, name_is_refused, render, EntryError, EnvRef, HeaderRef, HeaderScheme, Launch, NewServer,
-    UrlTransport,
+    add_name_refused, check, check_fields, from_entry, refuse_launch, literals_of, name_is_refused, normalise_name, render, EntryError, EnvRef, HeaderRef,
+    HeaderScheme, Launch, NewServer, UrlTransport, NAME_RULE,
 };
 use serde_json::json;
 
@@ -564,4 +564,376 @@ fn a_shell_default_on_a_variable_named_input_is_not_an_input_reference() {
     // A real reference anywhere in the same value is still refused.
     let e = json!({"command":"bash","args":["-c","echo ${input:-x} ${input:t}"]});
     assert_eq!(from_entry(&e, Dialect::McpServers, "claude-code").unwrap_err(), EntryError::InputReference);
+}
+
+// --- A1.0: `check` reads every key, name, URL and size (rulings 1 to 3) --------
+
+fn with_name(mut s: NewServer, name: &str) -> NewServer {
+    s.name = name.into();
+    s
+}
+
+#[test]
+fn an_env_key_is_judged_as_a_variable_spelling_and_for_a_credential_shape() {
+    // The token is the key; `var` is clean, as it is after "Use a different shell variable".
+    assert_eq!(check(&gh(&ghp(), "MY_TOKEN")), Err(EntryError::SecretInEntry));
+    assert_eq!(check(&gh(&sk(), "MY_TOKEN")), Err(EntryError::SecretInEntry));
+    for bad in ["", "1ABC", "A B", "A-B", "A.B", "A\u{202e}B"] {
+        assert_eq!(check(&gh(bad, "MY_TOKEN")), Err(EntryError::KeyRefused), "key {bad:?}");
+    }
+    assert_eq!(check(&gh("GITHUB_PERSONAL_ACCESS_TOKEN", "MY_TOKEN")), Ok(()));
+}
+
+#[test]
+fn a_header_name_is_judged_as_a_header_name_and_for_a_credential_shape() {
+    let named = |name: &str| url_server(UrlTransport::StreamableHttp, vec![raw(name, "MY_TOKEN")]);
+    assert_eq!(check(&named(&ghp())), Err(EntryError::SecretInEntry));
+    for bad in ["", "a b", "-x", "X_Key", "X:Key", "X-Key\n", "X\u{200b}Key"] {
+        assert_eq!(check(&named(bad)), Err(EntryError::KeyRefused), "header {bad:?}");
+    }
+    for ok in ["Authorization", "X-Api-Key", "X-Id", "x-key"] {
+        assert_eq!(check(&named(ok)), Ok(()), "header {ok:?}");
+    }
+}
+
+#[test]
+fn a_name_is_judged_by_the_strict_rule_on_every_path() {
+    for bad in ["Context 7", "GitHub", "a/b", "a.b", "..", "../../x", "constructor", "prototype", "__proto__", "a\u{202e}b", "a\u{200b}b", "_x"] {
+        assert_eq!(check(&with_name(gh("K", "V"), bad)), Err(EntryError::NameRefused), "name {bad:?}");
+    }
+    for ok in ["a", "context7", "my_server-2", "0day", &"a".repeat(64)] {
+        assert_eq!(check(&with_name(gh("K", "V"), ok)), Ok(()), "name {ok:?}");
+    }
+}
+
+#[test]
+fn the_name_vectors_hold_for_the_rule_and_the_suggester() {
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/name_vectors.json")).expect("name_vectors.json is JSON");
+    let cases = file["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 35, "the vector file must not be emptied");
+    // The rule is also stated as a pattern; the function and the pattern agree on every vector.
+    let pattern = regex::Regex::new(&format!("^{NAME_RULE}$")).unwrap();
+    for case in cases {
+        let raw = case["raw"].as_str().unwrap();
+        let valid = case["valid"].as_bool().unwrap();
+        assert_eq!(!add_name_refused(raw), valid, "valid? {raw:?}");
+        let by_pattern = pattern.is_match(raw) && raw != "constructor" && raw != "prototype";
+        assert_eq!(by_pattern, valid, "pattern on {raw:?}");
+        let suggested = normalise_name(raw);
+        assert_eq!(suggested.as_deref(), case["suggested"].as_str(), "suggestion for {raw:?}");
+        if let Some(s) = suggested {
+            assert!(!add_name_refused(&s), "a suggestion must be acceptable: {s:?}");
+        }
+    }
+}
+
+#[test]
+fn every_field_has_a_cap_and_a_refusal_that_says_so() {
+    let big = |n: usize| "x".repeat(n);
+    let cmd = |c: String, args: Vec<String>| NewServer { launch: Launch::Command { command: c, args }, ..gh("K", "V") };
+    // A 10 MB command: refused, and refused by size, not by anything it contains.
+    assert_eq!(check(&cmd(big(10 * 1024 * 1024), vec![])), Err(EntryError::InputTooLarge));
+    assert_eq!(check(&cmd(big(4097), vec![])), Err(EntryError::InputTooLarge));
+    assert_eq!(check(&cmd("npx".into(), vec![big(4097)])), Err(EntryError::InputTooLarge));
+    assert_eq!(check(&cmd("npx".into(), vec!["a".into(); 257])), Err(EntryError::InputTooLarge));
+    assert_eq!(check(&cmd(big(4096), vec![big(4096)])), Ok(()));
+    assert_eq!(check(&with_name(gh("K", "V"), &"a".repeat(65))), Err(EntryError::InputTooLarge));
+    let url = |u: String| NewServer {
+        launch: Launch::Url { url: u, transport: UrlTransport::StreamableHttp },
+        env: vec![],
+        ..gh("K", "V")
+    };
+    assert_eq!(check(&url(format!("https://a.example/{}", big(2100)))), Err(EntryError::InputTooLarge));
+    let mut long_var = gh("K", "V");
+    long_var.env = vec![EnvRef { key: "K".into(), var: big(129) }];
+    assert_eq!(check(&long_var), Err(EntryError::InputTooLarge));
+    long_var.env = vec![EnvRef { key: big(129), var: "V".into() }];
+    assert_eq!(check(&long_var), Err(EntryError::InputTooLarge));
+    let mut many = gh("K", "V");
+    many.env = (0..65).map(|i| EnvRef { key: format!("K{i}"), var: format!("V{i}") }).collect();
+    assert_eq!(check(&many), Err(EntryError::InputTooLarge));
+    let mut headers = url_server(UrlTransport::StreamableHttp, vec![]);
+    headers.headers = (0..33).map(|i| raw(&format!("X-H{i}"), &format!("V{i}"))).collect();
+    assert_eq!(check(&headers), Err(EntryError::InputTooLarge));
+    // Each argument is within its cap and the whole entry is not: 256 x 4096 bytes is a megabyte.
+    assert_eq!(check(&cmd("npx".into(), vec![big(4096); 256])), Err(EntryError::InputTooLarge));
+}
+
+#[test]
+fn a_url_is_http_or_https_and_nothing_else() {
+    let url = |u: &str| NewServer {
+        launch: Launch::Url { url: u.into(), transport: UrlTransport::StreamableHttp },
+        env: vec![],
+        ..gh("K", "V")
+    };
+    for bad in ["ws://h.example/mcp", "wss://h.example/mcp", "javascript:alert(1)", "file:///etc/passwd", "data:text/plain,x", "ftp://h.example/x", "not a url", ""] {
+        assert_eq!(check(&url(bad)), Err(EntryError::LaunchMismatch), "{bad:?}");
+    }
+    for ok in ["http://localhost:8080/mcp", "https://h.example/mcp"] {
+        assert_eq!(check(&url(ok)), Ok(()), "{ok:?}");
+    }
+}
+
+// --- A1.0, end to end: what `check` lets through is written -------------------
+
+use std::fs;
+use std::path::PathBuf;
+use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces};
+use tauri_app_lib::mcp::switch::project::KnownProject;
+
+/// `engine_base` reads these two from the process environment, which every test in this file shares and
+/// which a session running inside Claude Code has set. Held for a whole test.
+static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct Bench {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    places: SwitchPlaces,
+}
+
+fn bench() -> Bench {
+    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    std::env::remove_var("CODEX_HOME");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = fs::canonicalize(dir.path()).expect("real temp dir");
+    for sub in ["home", "system", "repo"] {
+        fs::create_dir_all(root.join(sub)).unwrap();
+    }
+    let places = SwitchPlaces {
+        home: root.join("home"),
+        system: root.join("system"),
+        backups: root.join("data").join("switch").join("backups"),
+        stash: root.join("data").join("switch").join("stash"),
+        commands: root.join("data").join("commands"),
+        data_dir: root.join("data"),
+    };
+    Bench { _dir: dir, root, places }
+}
+
+fn no_cli() -> ClaudeCli {
+    ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() }
+}
+
+#[tokio::test]
+async fn a_token_shaped_env_key_is_not_written_into_a_repository_file() {
+    let _turn = ENV.lock().await;
+    let b = bench();
+    let repo = b.root.join("repo");
+    fs::create_dir_all(b.places.home.join(".gemini")).unwrap();
+    fs::write(
+        b.places.home.join(".gemini/trustedFolders.json"),
+        json!({ repo.to_string_lossy(): "TRUST_FOLDER" }).to_string(),
+    )
+    .unwrap();
+    let spelled = repo.to_string_lossy().into_owned();
+    let project = KnownProject::among(&spelled, std::slice::from_ref(&spelled)).expect("a known root");
+    // Gemini's repository row takes variables. The key is the token; `var` is clean.
+    let got = ops::add_at(&b.places, &no_cli(), "gemini", Some(&project), gh(&ghp(), "MY_TOKEN"), |_| None).await;
+    assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
+    let file = repo.join(".gemini/settings.json");
+    let on_disk = fs::read_to_string(&file).unwrap_or_default();
+    assert!(!on_disk.contains(&ghp()), "the token reached the repository file");
+}
+
+#[tokio::test]
+async fn a_token_shaped_header_name_is_not_written_into_codex_config() {
+    let _turn = ENV.lock().await;
+    let b = bench();
+    fs::create_dir_all(b.places.home.join(".codex")).unwrap();
+    // Codex's global row takes URLs and headers; `env_http_headers` writes the header name as given.
+    let server = url_server(UrlTransport::StreamableHttp, vec![raw(&ghp(), "MY_TOKEN")]);
+    let got = ops::add_for(&b.places, &no_cli(), "codex", server, |_| None).await;
+    assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
+    let on_disk = fs::read_to_string(b.places.home.join(".codex/config.toml")).unwrap_or_default();
+    assert!(!on_disk.contains(&ghp()), "the token reached the Codex config");
+}
+
+#[tokio::test]
+async fn a_name_that_breaks_the_rule_is_not_added_to_a_file_engine() {
+    let _turn = ENV.lock().await;
+    let b = bench();
+    fs::create_dir_all(b.places.home.join(".codex")).unwrap();
+    for bad in ["Context 7", "a/b", "constructor", "a\u{202e}b"] {
+        let got = ops::add_for(&b.places, &no_cli(), "codex", with_name(gh("K", "K"), bad), |_| None).await;
+        assert_eq!(got.err(), Some(SwitchFailure::NameRefused), "{bad:?}");
+    }
+    assert!(!b.places.home.join(".codex/config.toml").exists());
+}
+
+/// A copy's literal env keys and header names are carried by `merge_literals` after `render`, so
+/// `check` never sees them. Probed 2026-12-01: a token-shaped key with a harmless value passed
+/// `literals_of`. It is refused now, as a token-shaped key is anywhere else.
+#[test]
+fn a_copy_source_whose_literal_key_is_shaped_like_a_credential_is_refused() {
+    let env = json!({"command": "x", "env": {ghp(): "harmless"}});
+    assert_eq!(literals_of(&env, Dialect::McpServers, "claude-code").err(), Some(EntryError::SecretInEntry));
+    let headers = json!({"url": "https://a.example/mcp", "type": "http", "headers": {ghp(): "harmless"}});
+    assert_eq!(literals_of(&headers, Dialect::McpServers, "claude-code").err(), Some(EntryError::SecretInEntry));
+    let toml = json!({"url": "https://a.example/mcp", "http_headers": {sk(): "harmless"}});
+    assert_eq!(literals_of(&toml, Dialect::CodexToml, "codex").err(), Some(EntryError::SecretInEntry));
+}
+
+// --- A1.3: every refusal, on the field that caused it ---------------------------------------------
+
+fn fields(server: &NewServer) -> Vec<(String, EntryError)> {
+    check_fields(server).into_iter().map(|p| (p.field, p.error)).collect()
+}
+
+fn pair(field: &str, error: EntryError) -> (String, EntryError) {
+    (field.to_string(), error)
+}
+
+#[test]
+fn each_refusal_is_named_on_its_field_in_checks_order() {
+    let mut s = with_name(gh("", "1BAD"), "Context 7");
+    s.env.push(EnvRef { key: ghp(), var: "OK_VAR".into() });
+    s.env.push(EnvRef { key: "FINE".into(), var: "FINE".into() });
+    assert_eq!(
+        fields(&s),
+        [
+            pair("name", EntryError::NameRefused),
+            pair("env.0.key", EntryError::KeyRefused),
+            pair("env.0.var", EntryError::VarRefused),
+            pair("env.1.key", EntryError::SecretInEntry),
+        ]
+    );
+    // A URL server with an env entry, a bad header name and Bearer on another header.
+    let mut u = url_server(UrlTransport::StreamableHttp, vec![raw("X_Key", "V"), HeaderRef { name: "X-Api-Key".into(), var: "V".into(), scheme: HeaderScheme::Bearer }]);
+    u.env.push(EnvRef { key: "K".into(), var: "V".into() });
+    assert_eq!(
+        fields(&u),
+        [
+            pair("header.0.name", EntryError::KeyRefused),
+            pair("header.1.name", EntryError::BearerNotAuthorization),
+            pair("launch", EntryError::LaunchMismatch),
+        ]
+    );
+    // A URL with a scheme that is not http is a problem of the launch.
+    let ws = NewServer { launch: Launch::Url { url: "ws://h.example/mcp".into(), transport: UrlTransport::StreamableHttp }, env: vec![], ..gh("K", "V") };
+    assert_eq!(fields(&ws), [pair("launch", EntryError::LaunchMismatch)]);
+    assert_eq!(fields(&gh("K", "V")), []);
+}
+
+#[test]
+fn a_cap_is_named_on_its_field_and_nothing_else_is_read() {
+    let big = |n: usize| "x".repeat(n);
+    // Over its cap, a field is the only thing said: no regex ran on it, or on a name that is also bad.
+    let long = NewServer { launch: Launch::Command { command: big(10 * 1024 * 1024), args: vec![] }, ..with_name(gh("K", "V"), "Context 7") };
+    assert_eq!(fields(&long), [pair("launch", EntryError::InputTooLarge)]);
+    assert_eq!(fields(&with_name(gh("K", "V"), &big(65))), [pair("name", EntryError::InputTooLarge)]);
+    let mut var = gh("K", "V");
+    var.env = vec![EnvRef { key: "K".into(), var: big(129) }];
+    assert_eq!(fields(&var), [pair("env.0.var", EntryError::InputTooLarge)]);
+    let mut many = gh("K", "V");
+    many.env = (0..65).map(|i| EnvRef { key: format!("K{i}"), var: format!("V{i}") }).collect();
+    assert_eq!(fields(&many), [pair("env", EntryError::InputTooLarge)]);
+    let mut headers = url_server(UrlTransport::StreamableHttp, vec![]);
+    headers.headers = (0..33).map(|i| raw(&format!("X-H{i}"), &format!("V{i}"))).collect();
+    assert_eq!(fields(&headers), [pair("headers", EntryError::InputTooLarge)]);
+}
+
+/// `check` is the first of `check_fields`, so the two cannot answer differently.
+#[test]
+fn check_is_the_first_field_problem() {
+    let mut mixed = with_name(gh("", "1BAD"), "Context 7");
+    mixed.env.push(EnvRef { key: ghp(), var: "OK_VAR".into() });
+    let servers = [
+        gh("K", "V"),
+        mixed,
+        with_name(gh("K", "V"), "constructor"),
+        url_server(UrlTransport::Sse, vec![bearer()]),
+        url_server(UrlTransport::StreamableHttp, vec![raw("X_Key", "V")]),
+        NewServer { launch: Launch::Command { command: "x".repeat(5000), args: vec![] }, ..gh("K", "V") },
+    ];
+    for s in servers {
+        let first = check_fields(&s).into_iter().next();
+        assert_eq!(check(&s), first.map_or(Ok(()), |p| Err(p.error)), "{}", s.name);
+    }
+}
+
+/// A header with two things wrong is one problem, on its field: the first of them.
+#[test]
+fn a_field_is_named_once() {
+    let both = url_server(UrlTransport::StreamableHttp, vec![HeaderRef { name: "X_Key".into(), var: "V".into(), scheme: HeaderScheme::Bearer }]);
+    assert_eq!(fields(&both), [pair("header.0.name", EntryError::KeyRefused)]);
+}
+
+/// `launch_is_secret` read `-e NAME=value` as a flag `-e`, which names no secret, so a plain value after it
+/// passed and only a credential-shaped one was caught (the pinned answer, until review finding 1 of
+/// 2026-12-01). A literal env value never crosses, whatever its shape, so docker's `-e` and `--env` take a
+/// name or a reference and nothing else.
+#[test]
+fn a_docker_env_flag_with_a_literal_value_is_refused() {
+    let run = |flag: &[&str]| {
+        let mut args = vec!["run".to_string(), "-i".to_string(), "--rm".to_string()];
+        args.extend(flag.iter().map(|s| s.to_string()));
+        args.push("ghcr.io/x/y:1".to_string());
+        args
+    };
+    for command in ["docker", "podman", "/usr/local/bin/docker"] {
+        for flag in [
+            vec!["-e", "GITHUB_TOKEN=abc123"],
+            vec!["--env", "GITHUB_TOKEN=abc123"],
+            vec!["--env=GITHUB_TOKEN=abc123"],
+            vec!["-eGITHUB_TOKEN=abc123"],
+            vec!["-e", "LOG_LEVEL=debug"],
+        ] {
+            assert_eq!(refuse_launch(command, &run(&flag), None), Err(EntryError::SecretInEntry), "{command} {flag:?}");
+        }
+    }
+    let token = format!("GITHUB_TOKEN={}", ghp());
+    assert_eq!(refuse_launch("docker", &run(&["-e", &token]), None), Err(EntryError::SecretInEntry));
+    // A name alone, a reference and an empty value carry no value. (`--env=GITHUB_TOKEN` is refused by
+    // `redact_launch`, which reads a secret word in any `--flag=word`; a different, older rule.)
+    for flag in [vec!["-e", "GITHUB_TOKEN"], vec!["-e", "GITHUB_TOKEN=${MY_TOKEN}"], vec!["--env=LOG_LEVEL"], vec!["-e", "A="]] {
+        assert_eq!(refuse_launch("docker", &run(&flag), None), Ok(()), "{flag:?}");
+    }
+    // The rule does not find the image, so a flag after it is read too: the rare false refusal it accepts
+    // (re-check R1; the table of layouts is docker_env_cases.json).
+    let after = ["run", "ghcr.io/x/y:1", "-e", "K=v"].map(String::from);
+    assert_eq!(refuse_launch("docker", &after, None), Err(EntryError::SecretInEntry));
+    // `-e` means something else to other commands: node's is a script.
+    assert_eq!(refuse_launch("node", &["-e".to_string(), "x=1".to_string()], None), Ok(()));
+}
+
+/// The name rule is an ASCII class, and `ghp_` and 24 lowercase letters is inside it, so a name can be a
+/// credential. It is judged as one on the field `name` (review finding 2, 2026-12-01).
+#[test]
+fn a_name_shaped_like_a_credential_is_refused_though_the_rule_allows_it() {
+    let github_pat = format!("github_pat_{}", "a".repeat(24));
+    let glpat = format!("glpat-{}", "a".repeat(12));
+    for name in [ghp(), sk().to_lowercase(), github_pat, glpat] {
+        assert!(!add_name_refused(&name), "the rule itself accepts {name:?}: this is the gap");
+        assert_eq!(check(&with_name(gh("K", "V"), &name)), Err(EntryError::SecretInEntry), "{name:?}");
+        assert_eq!(fields(&with_name(gh("K", "V"), &name)), [pair("name", EntryError::SecretInEntry)], "{name:?}");
+    }
+    // An ordinary name that merely contains the letters is fine.
+    assert_eq!(check(&with_name(gh("K", "V"), "ghp-notes")), Ok(()));
+}
+
+/// Review findings 5 and 6: `${input:id}` and an empty command were refused by the TypeScript reader only,
+/// so an entry edited in the card after the read, or sent by anything else, reached the writer.
+#[test]
+fn an_input_reference_and_an_empty_command_are_refused_on_the_launch() {
+    let cmd = |command: &str, args: &[&str]| NewServer {
+        launch: Launch::Command { command: command.into(), args: args.iter().map(|a| a.to_string()).collect() },
+        ..gh("K", "V")
+    };
+    let url = |u: &str| NewServer { launch: Launch::Url { url: u.into(), transport: UrlTransport::StreamableHttp }, env: vec![], ..gh("K", "V") };
+    for bad in [
+        cmd("npx", &["-y", "${input:token}"]),
+        cmd("${input:bin}", &[]),
+        cmd("npx", &["--key=${input:k}x"]),
+        url("https://a.example/${input:path}"),
+    ] {
+        assert_eq!(fields(&bad), [pair("launch", EntryError::InputReference)], "{bad:?}");
+        assert_eq!(check(&bad), Err(EntryError::InputReference));
+    }
+    for empty in ["", "  ", "\t"] {
+        assert_eq!(fields(&cmd(empty, &["-y"])), [pair("launch", EntryError::LaunchMismatch)], "{empty:?}");
+    }
+    // A shell default on a variable that is named input is not a reference (the existing rule).
+    assert_eq!(fields(&cmd("npx", &["${input:-x}"])), []);
+    assert_eq!(fields(&cmd("npx", &["-y", "x"])), []);
 }

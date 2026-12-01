@@ -93,6 +93,13 @@ pub fn gemini_finish(total: u64) -> Frame {
     gemini(json!([{"text": ""}]), Some("STOP"), total)
 }
 
+/// The closing event of a reply the model did not finish cleanly: `finishReason` is `reason` and there is no content,
+/// as Gemini sends `MALFORMED_FUNCTION_CALL` or `MAX_TOKENS`. The frame carries no recorded provider text; its message is invented.
+pub fn gemini_stopped_by(reason: &str, total: u64) -> Frame {
+    let candidate = json!({"finishReason": reason, "finishMessage": "invented for a test", "index": 0});
+    Frame::now(sse_frame(None, &json!({"candidates": [candidate], "usageMetadata": {"promptTokenCount": total, "candidatesTokenCount": 0, "totalTokenCount": total}}).to_string()))
+}
+
 /// An error object in a frame of its own, as a provider sends one mid-stream.
 pub fn gemini_error(message: &str) -> Frame {
     Frame::now(sse_frame(None, &json!({"error": {"code": 503, "message": message, "status": "UNAVAILABLE"}}).to_string()))
