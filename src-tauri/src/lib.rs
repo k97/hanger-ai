@@ -27,6 +27,7 @@ pub mod profiles;
 pub mod watcher;
 pub mod scan;
 pub mod window_drag;
+pub mod window_theme;
 
 use domain::Inventory;
 use scanner::DirectoryScanner;
@@ -2910,6 +2911,16 @@ pub fn run() {
             // See src/dev_icon.rs for why the window, not just the Dock tile,
             // has to carry this.
             if let Some(window) = app.get_webview_window("main") {
+                // The saved light/dark choice goes to the window before the
+                // page loads: the vibrancy material under the transparent
+                // webview follows the window's appearance, and the page's own
+                // `setTheme` arrives about 0.28 s late (window_theme.rs).
+                if let Ok(store) = get_store(handle) {
+                    let saved = store.get_preference("theme").ok().flatten();
+                    if let Some(theme) = window_theme::startup_theme(saved.as_deref()) {
+                        let _ = window.set_theme(Some(theme));
+                    }
+                }
                 let title = dev_icon::window_title(cfg!(debug_assertions));
                 // A title change makes AppKit re-lay out the titlebar, which
                 // drops `trafficLightPosition` back to the OS default
