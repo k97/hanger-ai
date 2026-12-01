@@ -715,3 +715,25 @@ async fn a_valid_name_shaped_like_a_credential_is_refused_and_not_echoed() {
     let wrote = ops::add_for(&b.places, &cli, "codex", new, |_| None).await;
     assert_eq!(wrote.err(), Some(SwitchFailure::SecretInEntry));
 }
+
+/// Review findings 5 and 6, through the verdict and the writer: an input reference and an empty command
+/// are refused by every engine's verdict and by the write, with the same code.
+#[tokio::test]
+async fn an_input_reference_and_an_empty_command_stop_at_the_judge_and_the_writer() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let with = |command: &str, args: &[&str]| NewServer {
+        launch: Launch::Command { command: command.into(), args: args.iter().map(|a| a.to_string()).collect() },
+        ..server(Srv::Plain)
+    };
+    for (new, code) in [
+        (with("npx", &["-y", "${input:token}"]), SwitchFailure::InputReference),
+        (with("", &[]), SwitchFailure::LaunchMismatch),
+    ] {
+        let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, None).await.unwrap();
+        assert!(check.engines.iter().all(|v| v.take == Take::Limit { code }), "{code:?}: {:?}", check.engines);
+        assert_eq!(ops::add_for(&b.places, &cli, "codex", new, |_| None).await.err(), Some(code));
+    }
+    assert!(!b.places.home.join(".codex/config.toml").exists());
+}

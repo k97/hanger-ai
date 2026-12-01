@@ -1902,6 +1902,36 @@
    "note": "no suggestion: Name stays empty and required"
   },
   {
+   "id": "33b",
+   "input": "{\"command\": \"\"}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "none",
+    "server": {
+     "name": "",
+     "launch": {
+      "kind": "command",
+      "command": "",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "launch_mismatch",
+    "engines": [
+     "launch_mismatch",
+     "launch_mismatch",
+     "launch_mismatch",
+     "launch_mismatch"
+    ]
+   },
+   "note": "reads (Name stays empty and Add off); a name typed over it must still not reach the writer"
+  },
+  {
    "id": "46c",
    "input": "{\"mcpServers\": {\"<GHP24>\": {\"command\": \"x\"}}}",
    "expect": {

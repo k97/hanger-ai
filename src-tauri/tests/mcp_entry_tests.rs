@@ -910,3 +910,29 @@ fn a_name_shaped_like_a_credential_is_refused_though_the_rule_allows_it() {
     // An ordinary name that merely contains the letters is fine.
     assert_eq!(check(&with_name(gh("K", "V"), "ghp-notes")), Ok(()));
 }
+
+/// Review findings 5 and 6: `${input:id}` and an empty command were refused by the TypeScript reader only,
+/// so an entry edited in the card after the read, or sent by anything else, reached the writer.
+#[test]
+fn an_input_reference_and_an_empty_command_are_refused_on_the_launch() {
+    let cmd = |command: &str, args: &[&str]| NewServer {
+        launch: Launch::Command { command: command.into(), args: args.iter().map(|a| a.to_string()).collect() },
+        ..gh("K", "V")
+    };
+    let url = |u: &str| NewServer { launch: Launch::Url { url: u.into(), transport: UrlTransport::StreamableHttp }, env: vec![], ..gh("K", "V") };
+    for bad in [
+        cmd("npx", &["-y", "${input:token}"]),
+        cmd("${input:bin}", &[]),
+        cmd("npx", &["--key=${input:k}x"]),
+        url("https://a.example/${input:path}"),
+    ] {
+        assert_eq!(fields(&bad), [pair("launch", EntryError::InputReference)], "{bad:?}");
+        assert_eq!(check(&bad), Err(EntryError::InputReference));
+    }
+    for empty in ["", "  ", "\t"] {
+        assert_eq!(fields(&cmd(empty, &["-y"])), [pair("launch", EntryError::LaunchMismatch)], "{empty:?}");
+    }
+    // A shell default on a variable that is named input is not a reference (the existing rule).
+    assert_eq!(fields(&cmd("npx", &["${input:-x}"])), []);
+    assert_eq!(fields(&cmd("npx", &["-y", "x"])), []);
+}
