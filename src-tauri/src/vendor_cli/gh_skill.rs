@@ -159,8 +159,9 @@ async fn run_search(gh: &Cli, query: &str, limit: Option<u32>, timeout: Duration
         return Err(VendorFailure::RefusedValue);
     }
     let limit = limit.map(|n| n.to_string());
-    // `path` is asked for only by a caller that limits its results (the Agent's); the plain `search` keeps the four
-    // fields it always sent, so a `gh` without `path` cannot break it.
+    // `path` is asked for only by a caller that limits its results (the Agent's, through `search_limited`). The plain
+    // `search` has no caller in the app now, only tests that pin gh's refusals and timeout, and keeps the four fields it
+    // always sent.
     let mut args = vec!["skill", "search", "--json", if limit.is_some() { "skillName,repo,description,stars,path" } else { "skillName,repo,description,stars" }];
     if let Some(n) = limit.as_deref() {
         args.extend(["--limit", n]);
