@@ -1435,6 +1435,72 @@ pub struct AddTarget {
     pub repo_file_tracked: bool,
 }
 
+/// Where in an add a refusal is found (docs/plans/2026-12-01-add-server-redesign.md, 4.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddStage {
+    /// `plan_add` and `entry::check`: no I/O, depends only on the entry, the scope and the static table.
+    Pure,
+    /// `plan_add_io`: reads config files and trust lists, runs `git`, looks up the CLI; runs no engine, writes nothing.
+    Io,
+    /// Only the write itself: a command run or a file written. A verdict never says these.
+    Exec,
+    /// Pressing Undo on a row.
+    Undo,
+}
+
+impl SwitchFailure {
+    /// The stage of an add that can refuse with this code, or `None` when no add or Undo returns it.
+    /// Stub: every code answers `None` until the commit that classifies them.
+    pub fn add_stage(self) -> Option<AddStage> {
+        None
+    }
+}
+
+/// The codes `add_stage` gives a stage. Stub: empty until the commit that classifies them.
+pub const ADD_CODES: [&str; 0] = [];
+
+/// What `plan_add` settles with no I/O: the engine's row and the entry as the engine spells it, before a
+/// copy's literals are merged in. Stub type: `plan_add` returns an error until the extraction commit.
+#[doc(hidden)]
+pub struct Planned<'r> {
+    pub row: &'r EntryRow,
+    pub rendered: serde_json::Value,
+}
+
+/// What `plan_add_io` read: the file the entry goes in, its text, and the text it would have after.
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct PlannedIo {
+    pub target: Option<(PathBuf, Dialect)>,
+    pub body: Option<String>,
+    pub next: Option<String>,
+}
+
+/// The pure half of an add. Stub: refuses everything until the extraction commit.
+#[doc(hidden)]
+pub fn plan_add<'r>(
+    _rows: &'r [EntryRow],
+    _engine_id: &str,
+    _project: Option<&KnownProject>,
+    _server: &NewServer,
+    _literals: &Literals,
+) -> Result<Planned<'r>, SwitchFailure> {
+    Err(SwitchFailure::NotFound)
+}
+
+/// The half of an add that reads. Stub: refuses everything until the extraction commit.
+#[doc(hidden)]
+pub async fn plan_add_io(
+    _places: &SwitchPlaces,
+    _cli: &ClaudeCli,
+    _engine_id: &str,
+    _project: Option<&KnownProject>,
+    _planned: &Planned<'_>,
+    _server: &NewServer,
+) -> Result<PlannedIo, SwitchFailure> {
+    Err(SwitchFailure::NotFound)
+}
+
 /// The first-cut engines, in the order the add form lists them.
 const ADD_ENGINES: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
 
