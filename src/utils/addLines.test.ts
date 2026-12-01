@@ -55,6 +55,19 @@ describe("ADD_LINES", () => {
     expect(addLine("needs_trust", names(true))).toMatch(/Hanger doesn't see Engine X trusting this repository/);
     // `already_there` and the switch's "kept its copy" are different claims: nothing is kept by an add.
     expect(addLine("already_there", names(false))).not.toMatch(/kept|copy/i);
+    // `url_has_query` is also what `sanitise_url` cutting at an @ earns (review finding 4): the line names
+    // all three, and does not say the URL ends in a query string.
+    const query = addLine("url_has_query", names(false));
+    expect(query).toMatch(/query/);
+    expect(query).toMatch(/fragment/);
+    expect(query).toMatch(/@/);
+    expect(query).not.toMatch(/ends in/);
+    // `unparseable` is also an unreadable file (permissions, a folder in its place, bytes that are not text):
+    // it does not send the person to an editor only.
+    for (const repo of [false, true]) {
+      expect(addLine("unparseable", names(repo))).toMatch(/permission/i);
+      expect(addLine("unparseable", names(repo))).not.toMatch(/editor/i);
+    }
     // `would_not_come_back` and `not_verified` are Claude Code's own command's: neither says "left it on".
     expect(addLine("would_not_come_back", names(false))).not.toMatch(/left it on/i);
   });

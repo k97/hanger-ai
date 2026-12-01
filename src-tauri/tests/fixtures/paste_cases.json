@@ -1148,6 +1148,36 @@
    }
   },
   {
+   "id": "19d",
+   "input": "https://host.example/@scope/x",
+   "expect": {
+    "shape": "url",
+    "nameFrom": "host",
+    "server": {
+     "name": "host",
+     "launch": {
+      "kind": "url",
+      "url": "https://host.example/@scope/x",
+      "transport": "streamable-http"
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "url_has_query",
+     "url_has_query",
+     "url_unconfirmed",
+     "url_unconfirmed"
+    ]
+   },
+   "note": "no query and no fragment, but an @ that sanitise_url would cut: the same refusal, which the line says"
+  },
+  {
    "id": "19c",
    "input": "  https://x/mcp\n",
    "expect": {
