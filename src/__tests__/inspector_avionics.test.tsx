@@ -534,12 +534,10 @@ describe("Avionics A5 — Docked Right Inspector Integration", () => {
     const subagentRow = await screen.findByText("Inspector Subagent One");
     fireEvent.click(subagentRow);
 
-    const overflowTrigger = await screen.findByRole("button", { name: "More actions" });
     const expandTrigger = await screen.findByRole("button", { name: "Expand inspector" });
     const toggleTrigger = await screen.findByRole("button", { name: "Toggle inspector" });
 
     for (const [name, el] of [
-      ["More actions", overflowTrigger],
       ["Expand inspector", expandTrigger],
       ["Toggle inspector", toggleTrigger],
     ] as const) {

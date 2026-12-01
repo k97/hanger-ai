@@ -85,6 +85,7 @@ import Flyout from "./components/Flyout";
 import AddServerPane from "./components/AddServerPane";
 import type { AddEngine } from "./components/AddServerForm";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
+import AssetActions from "./components/AssetActions";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
 import { SelectionOriginContext, type SelectionOrigin } from "./components/selectionOrigin";
 import type { SortField, SortDirection } from "./utils/sortUtils";
@@ -2925,20 +2926,7 @@ export default function App() {
                  solves above, and the same measured 51px answers it. */
               leadingColumn={inspectorExpanded && sidebarCollapsed}
               clampTo={asideRef}
-              onLink={onLinkForCap}
-              onOpenInEditor={onOpenInEditorForCap}
-              chosenEditor={chosenEditor}
-              onPickEditor={
-                selectedAsset
-                  ? async () => {
-                      const found = await invoke<DetectedEditor[]>("detect_editors").catch(() => []);
-                      setDetectedEditors(found ?? []);
-                      setPickerFor({ name: selectedAsset.name, path: openTargetForCap });
-                    }
-                  : undefined
-              }
-              onCopyPath={onCopyPathForCap}
-              onReveal={onRevealForCap}
+              hasActions={Boolean(selectedAsset)}
               onReview={routeToReview}
               onToggleExpanded={toggleInspectorExpanded}
               onToggleInspector={toggleInspector}
@@ -3057,6 +3045,29 @@ export default function App() {
                       onInstall={() => void ghSkills.install(selectedGhHit.repo, selectedGhHit.name)}
                     />
                   )
+                }
+                /* The asset's actions moved here from the cap (round 61). A
+                   kept server or skill has no path, so the cap's old
+                   predicates still hide every row: nothing selected, no
+                   actions. */
+                headerActions={
+                  selectedAsset && capAsset ? (
+                    <AssetActions
+                      chosenEditor={chosenEditor}
+                      onOpenInEditor={onOpenInEditorForCap}
+                      onOpenWith={(name) => applyEditorChoice(name, true, openTargetForCap)}
+                      onPickEditor={async () => {
+                        const found = await invoke<DetectedEditor[]>("detect_editors").catch(() => []);
+                        setDetectedEditors(found ?? []);
+                        setPickerFor({ name: selectedAsset.name, path: openTargetForCap });
+                      }}
+                      onLink={onLinkForCap}
+                      onCopyPath={onCopyPathForCap}
+                      onReveal={onRevealForCap}
+                      findings={assetFindings ?? { issues: [], count: 0, severity: "warning" }}
+                      onReview={routeToReview}
+                    />
+                  ) : undefined
                 }
                 skillUpdate={
                   selectedAsset?.category === "Skills" && ghSkillOfSelected ? (

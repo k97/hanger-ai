@@ -38,6 +38,7 @@ import InfoPopover from "./InfoPopover";
 import FindingChip from "./FindingChip";
 import FindingPopover from "./FindingPopover";
 import InspectorCap from "./InspectorCap";
+import AssetActions from "./AssetActions";
 import ListCard, { ListCardRow } from "./ListCard";
 import ReachCard from "./ReachCard";
 import ReviewPillActions from "./ReviewPillActions";
@@ -1643,9 +1644,9 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="InspectorCap" file="InspectorCap.tsx" note="the inspector column's cap; when the row overflows, Link to… sheds into ⋮ first, then the chip" unclipped>
+          <Specimen name="InspectorCap" file="InspectorCap.tsx" note="the inspector column's cap; when the row overflows the chip sheds into the header's ⋮, leaving a dot on the glyph" unclipped>
             {/* Wider than the inspector's 384px floor so nothing sheds here
-                and both Link to… and the chip are on the surface. */}
+                and the chip is on the surface. */}
             <div ref={capHostRef} className="relative w-[448px] border border-line rounded-inner bg-page">
               <InspectorCap
                 asset={{ category: "Skills" }}
@@ -1653,13 +1654,25 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 findings={SAMPLE_FINDINGS}
                 inspectorExpanded={false}
                 clampTo={capHostRef}
-                onLink={() => {}}
-                onOpenInEditor={() => {}}
-                onCopyPath={() => {}}
-                onReveal={() => {}}
+                hasActions
                 onReview={() => {}}
                 onToggleExpanded={() => {}}
                 onToggleInspector={() => {}}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="AssetActions" file="AssetActions.tsx" note="the inspector header's actions: the trigger opens the split button Open in {editor}, Link to… and Copy path; the ⋮ beside it keeps the cap's old menu" unclipped>
+            <div className="flex items-center justify-end w-[384px] border border-line rounded-inner bg-page p-2">
+              <AssetActions
+                chosenEditor="Sample editor"
+                onOpenInEditor={() => {}}
+                onOpenWith={() => {}}
+                onLink={() => {}}
+                onCopyPath={() => {}}
+                onReveal={() => {}}
+                findings={SAMPLE_FINDINGS}
+                onReview={() => {}}
               />
             </div>
           </Specimen>
