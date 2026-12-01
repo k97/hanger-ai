@@ -70,9 +70,13 @@ export interface ListRowProps {
  * right one figure. No column headers name any of it.
  *
  * The name truncates; the right slot and the figure never wrap or shrink
- * (Review Focus 1). Hover is `plane`; selected is T3's: the page colour and
- * an inset `line-2` ring. Focus shows through the global `:focus-visible`
- * ring, and Enter selects (Review Focus 4).
+ * (Review Focus 1). Hover is `plane`; selected is a quiet `tint` fill in the
+ * row's own radius, with no ring or border (Karthik, 2026-12-02: the T3 ring
+ * was "harsh"; the fill is what macOS draws behind a selected source-list
+ * row). `tint` is the token for selection on the page, which the list lane
+ * sits on. Over it `ink-3` falls to 4.15:1 in dark, so a selected row's
+ * secondary text is `ink-2`. A selected row takes no hover fill. Focus shows
+ * through the global `:focus-visible` ring, and Enter selects (Review Focus 4).
  */
 export default function ListRow({
   kind,
@@ -118,6 +122,7 @@ export default function ListRow({
   };
 
   const Icon = ICON_FOR[kind];
+  const quiet = selected ? "text-ink-2" : "text-ink-3";
 
   return (
     <div
@@ -129,7 +134,7 @@ export default function ListRow({
       onClick={onSelect}
       onKeyDown={onSelect ? onKeyDown : undefined}
       className={`flex items-start gap-2.5 px-2.5 py-[7px] rounded-[6px] font-sans transition-colors duration-hover ease-spring ${
-        selected ? "bg-page ring-1 ring-inset ring-line-2" : onSelect ? "cursor-pointer hover:bg-plane" : ""
+        selected ? "bg-tint" : onSelect ? "cursor-pointer hover:bg-plane" : ""
       }`}
     >
       <span className="flex items-center h-[22px] shrink-0 text-ink-3">
@@ -139,7 +144,7 @@ export default function ListRow({
         <div className="flex items-center gap-2 h-[22px] min-w-0">
           <span
             data-testid="list-row-name"
-            className={`flex-1 min-w-0 truncate text-base-app font-medium ${muted ? "text-ink-3" : "text-ink-1"}`}
+            className={`flex-1 min-w-0 truncate text-base-app font-medium ${muted ? quiet : "text-ink-1"}`}
           >
             {name}
           </span>
@@ -155,14 +160,14 @@ export default function ListRow({
         {(detail || figure || action) && (
           <div className="flex items-center gap-1.5 mt-px min-w-0">
             {detail && (
-              <span data-testid="list-row-detail" className="min-w-0 truncate text-small text-ink-3">
+              <span data-testid="list-row-detail" className={`min-w-0 truncate text-small ${quiet}`}>
                 {detail}
               </span>
             )}
             {figure && (
               <span
                 data-testid="list-row-figure"
-                className={`ml-auto shrink-0 whitespace-nowrap tabular text-small ${figureTone ? toneClass[figureTone] : "text-ink-3"}`}
+                className={`ml-auto shrink-0 whitespace-nowrap tabular text-small ${figureTone ? toneClass[figureTone] : quiet}`}
               >
                 {figure}
               </span>
