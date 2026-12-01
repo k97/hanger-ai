@@ -496,19 +496,31 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
                     icon={<DocumentIcon size={14} aria-hidden="true" />}
                     label={<span className="font-mono">{basenameOf(shownPath)}</span>}
                     trailing={
-                      showsTabs ? (
-                        <Tooltip label="View source" placement="bottom">
+                      <span data-testid="file-card-actions" className="ml-auto flex items-center gap-1">
+                        <Tooltip label="Copy contents" placement="bottom">
                           <button
                             type="button"
-                            aria-label="View source"
-                            aria-pressed={view === "source"}
-                            onClick={() => setView((v) => (v === "source" ? "preview" : "source"))}
-                            className="ml-auto w-[21px] h-[21px] rounded-pill grid place-items-center text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover cursor-pointer"
+                            aria-label="Copy contents"
+                            onClick={() => navigator.clipboard?.writeText(text).catch(() => {})}
+                            className="w-[21px] h-[21px] rounded-pill grid place-items-center text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover cursor-pointer"
                           >
-                            <CodeBracketIcon size={13} aria-hidden="true" />
+                            <Square2StackIcon size={13} aria-hidden="true" />
                           </button>
                         </Tooltip>
-                      ) : undefined
+                        {showsTabs && (
+                          <Tooltip label="View source" placement="bottom">
+                            <button
+                              type="button"
+                              aria-label="View source"
+                              aria-pressed={view === "source"}
+                              onClick={() => setView((v) => (v === "source" ? "preview" : "source"))}
+                              className="w-[21px] h-[21px] rounded-pill grid place-items-center text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover cursor-pointer"
+                            >
+                              <CodeBracketIcon size={13} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
+                        )}
+                      </span>
                     }
                   />
                   {view === "preview" && document ? (

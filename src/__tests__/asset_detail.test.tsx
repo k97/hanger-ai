@@ -173,6 +173,21 @@ describe("Asset detail — the inspector's document screen", () => {
     expect(screen.getByText("bun").tagName).toBe("CODE");
   });
 
+  it("copies the file's text from the card's header, beside View source, in the preview and in the source view", async () => {
+    render(<Harness asset={asset} inventory={inventory} />);
+    const copy = await screen.findByRole("button", { name: "Copy contents" });
+    // Beside the </> button, in the same trailing slot.
+    const slot = copy.closest("[data-testid='file-card-actions']");
+    expect(slot).not.toBeNull();
+    expect(screen.getByRole("button", { name: "View source" }).closest("[data-testid='file-card-actions']")).toBe(slot);
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(DOC));
+    writeText.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "View source" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy contents" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(DOC));
+  });
+
   it("shows the raw file when asked for Source", async () => {
     render(<Harness asset={asset} inventory={inventory} />);
     fireEvent.click(await screen.findByRole("button", { name: "View source" }));
