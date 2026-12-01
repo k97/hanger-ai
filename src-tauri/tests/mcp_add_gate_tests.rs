@@ -737,3 +737,48 @@ async fn an_input_reference_and_an_empty_command_stop_at_the_judge_and_the_write
     }
     assert!(!b.places.home.join(".codex/config.toml").exists());
 }
+
+// --- review finding 3: what `copyFrom` does to a verdict --------------------------------------------
+
+/// A machine with a Claude Code source server `github`, and its registration key.
+fn copy_bench(env: &str) -> (Bench, String) {
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let file = b.places.home.join(".claude.json");
+    fs::write(&file, format!(r#"{{"mcpServers": {{"github": {{"command": "gh-mcp", "env": {env}}}}}}}"#)).unwrap();
+    let key = format!("{}:github", file.display());
+    (b, key)
+}
+
+/// A source with a plain literal: the copy is a verdict like any other, the literal is neither in the reply
+/// nor a reason to refuse, and the write that follows agrees with it.
+#[tokio::test]
+async fn a_copy_source_with_a_plain_literal_gives_a_verdict_and_the_write_agrees() {
+    let _turn = ENV.lock().await;
+    let (b, key) = copy_bench(r#"{"LOG_LEVEL": "debuglevelcanary"}"#);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = NewServer { name: "copied".into(), ..server(Srv::Plain) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, Some(&key)).await.expect("the source is there");
+    let codex = check.engines.iter().find(|v| v.engine_id == "codex").unwrap();
+    assert_eq!(codex.take, Take::Ok, "{:?}", check.engines);
+    assert!(!serde_json::to_string(&check).unwrap().contains("debuglevelcanary"));
+    let wrote = ops::add_copying(&b.places, &cli, "codex", None, new, Some(&key), |_| None).await;
+    assert!(wrote.is_ok(), "{:?}", wrote.err());
+    // The literal env values of a copy cannot sit on a URL entry: that is a verdict (a limit), not an error.
+    let url = NewServer { name: "copied-url".into(), ..server(Srv::Url) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &url, Some(&key)).await.expect("a verdict");
+    assert!(check.engines.iter().all(|v| v.take == Take::Limit { code: SwitchFailure::LaunchMismatch }), "{:?}", check.engines);
+}
+
+/// A source holding a secret literal is not a verdict at all: the call is an `Err` with the code the copy
+/// itself refuses with, the same one `add_copying` answers.
+#[tokio::test]
+async fn a_copy_source_holding_a_secret_literal_is_an_error_not_a_verdict() {
+    let _turn = ENV.lock().await;
+    let (b, key) = copy_bench(&format!(r#"{{"API_KEY": "{}"}}"#, token()));
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = NewServer { name: "copied".into(), ..server(Srv::Plain) };
+    let got = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, Some(&key)).await;
+    assert_eq!(got.err(), Some(SwitchFailure::SecretInEntry));
+    let wrote = ops::add_copying(&b.places, &cli, "codex", None, new, Some(&key), |_| None).await;
+    assert_eq!(wrote.err(), Some(SwitchFailure::SecretInEntry));
+}
