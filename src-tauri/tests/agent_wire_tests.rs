@@ -457,6 +457,23 @@ mod gemini {
         assert_eq!(b["tools"][0]["functionDeclarations"][0]["name"], "get_weather");
     }
 
+    /// `streamGenerateContent?alt=sse` with the key in `x-goog-api-key`, which a keyed probe observed to answer 200
+    /// `text/event-stream` (docs/TODO.md T49). The body is the plain request's, byte for byte.
+    #[test]
+    fn the_stream_request_is_the_plain_one_with_the_stream_url_and_the_key_still_only_in_the_header() {
+        let history = [json!({"role": "user", "parts": [{"text": "hi"}]})];
+        let plain = w().request("https://generativelanguage.googleapis.com", &key(SENTINEL), "model-x", "be brief", &history, &[weather()]).unwrap();
+        let stream = w().stream_request("https://generativelanguage.googleapis.com", &key(SENTINEL), "model-x", "be brief", &history, &[weather()]).unwrap();
+        assert_eq!((stream.method.as_str(), stream.url.as_str()), ("POST", "https://generativelanguage.googleapis.com/v1beta/models/model-x:streamGenerateContent?alt=sse"));
+        assert_key_only_in_header(&stream, "x-goog-api-key", SENTINEL);
+        assert_eq!(stream.body, plain.body);
+        assert_eq!(stream.headers, plain.headers);
+        // The same checks as a plain request: a model id is one path segment, and a base with a query is refused.
+        assert_eq!(w().stream_request("https://h.example", &key(SENTINEL), "a/b", "", &[], &[]).err(), Some(WireFailure::NoModel));
+        assert!(w().stream_request("https://h.example?x=1", &key(SENTINEL), "model-x", "", &[], &[]).is_err());
+        assert!(w().stream_request("http://example.com", &key(SENTINEL), "model-x", "", &[], &[]).is_err(), "a key does not go out in the clear");
+    }
+
     #[test]
     fn a_model_id_is_a_path_segment_and_nothing_else() {
         let url = |m: &str| w().request("https://h.example", &key(SENTINEL), m, "", &[], &[]).map(|r| r.url);
@@ -577,6 +594,17 @@ fn an_earlier_answer_goes_back_as_plain_assistant_text_in_each_providers_shape()
     }
 }
 
+
+/// Anthropic and OpenAI have no stream assembler in this phase: they are asked the plain request, and never stream.
+#[test]
+fn a_provider_with_no_assembler_gets_the_plain_request_and_does_not_stream() {
+    for (p, base) in [(Provider::Anthropic, "https://api.anthropic.com"), (Provider::OpenAi, "https://api.openai.com")] {
+        let w = wire(p);
+        assert!(w.assembler().is_none() && !w.streams(), "{p:?}");
+        let (plain, stream) = (w.request(base, &key(SENTINEL), "m", "s", &[], &[]).unwrap(), w.stream_request(base, &key(SENTINEL), "m", "s", &[], &[]).unwrap());
+        assert_eq!((plain.url, plain.body), (stream.url, stream.body), "{p:?}");
+    }
+}
 
 #[test]
 fn every_provider_has_a_wire_on_its_public_origin() {

@@ -173,7 +173,7 @@ async fn the_answer_counts_the_earlier_turns_it_was_sent() {
     }
 }
 
-/// "contract": the final reply is prose and a references-only `submit_answer` (the P2a contract).
+/// "contract": the final reply is prose and a references-only `submit_answer`: the defined fallback, where the prose leads the answer.
 #[tokio::test]
 async fn a_contract_question_gets_prose_and_a_references_only_call_on_every_provider() {
     let Some(script) = start() else { return };

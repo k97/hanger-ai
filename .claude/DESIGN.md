@@ -360,6 +360,8 @@ text is clipped out of a gradient of `--color-ink-3` and `--color-ink-1` that on
 `background-position` (no layout), resting on plain ink-3 at both ends so the reduced-motion rule
 at the foot of `index.css`, which stops it, leaves the ordinary colour (`AskSteps`;
 `shimmer-utility.test.ts` pins the contract, and that it moves and reads in both themes is a screenshot claim);
+`animate-caret`, the other status motion: the caret after streaming text, a hard opacity blink that is fully drawn at rest, so
+the same reduced-motion rule leaves it steady (`AskBarView`'s `Caret`; `caret-utility.test.ts` pins the contract);
 `animate-tip` for tooltips, which scales from `0.97` rather than `0` because
 "nothing in the world appears from nothing" (`:285-297`); and `animate-fade-in`
 (`:259-269`), the one with no geometry, for a scrim — which has no edge to
@@ -3031,7 +3033,8 @@ and nothing to open. When the answer begins it closes itself, and a run that is 
 `useAgentRun` as `Turn.workedMs`), or, for a chat opened from disk, which keeps its steps and not its time,
 "2 steps" (`stepsLine`, from the stored list's own length). A click on the header wins over the automatic state from
 then on; the chevron turns from down to right as it closes. A finished turn with no tool step draws no group. A search's step reads its title and the words it went out with, "Search for skills · terraform" (`stepLine`; the words are `toolDetails`, by position beside `toolCalls`, drawn as text, and a chat opened from disk has titles only). The
-header cannot say which step is running: the stream reports a call when it starts, not when it ends. The status line
+header cannot say which step is running: the stream reports a call when it starts and when it ends, and the line has no
+state of its own yet. The status line
 still announces "Working" once, as a `sr-only` line, so a screen reader hears it without a second visible line.
 Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two mini buttons: **Copy answer**, which
 puts the answer's text blocks on the clipboard, joined by a blank line, with no reference name, and reads "Copied"
@@ -3039,7 +3042,27 @@ for two seconds once the clipboard took the write (`ask_answer_copied`, no prope
 asks the same question again (`ask_sent` with source `retry`, the path a failed turn's Try again takes). The Design
 system page draws both on their own (`ask-steps-specimen`, `ask-actions-specimen`) and inside the bar's states.
 Model text reaches none of this as markup: both files are in `no-markup-sinks-in-ask.test.ts`. Not yet built: a live
-elapsed time on the Working line, a state per tool step, and text that streams (P2b onward).
+elapsed time on the Working line and a state per tool step (`tool_finished` is read and not drawn).
+
+*The answer arriving* (P2b-1, webview half; dark until the backend's `streams()` gate opens, so a person sees it only on the
+mock provider in a debug build). A reply's text streams into the answer's own slot as a **preview**, a state of the run
+(`RunState.preview`), never the answer: `useAgentRun` applies it once per animation frame (the deltas wait in the ask, and any
+other event applies them first so the text keeps its place among the tool calls), and the validated `answered` replaces it in
+the same update, `finished` of any outcome drops it, and a stopped, failed or timed-out run shows only what was validated.
+`AskBarView` draws the preview through the same `AnswerBlocks` as the answer, as one text block, so the paragraph with the same
+words is the same DOM node when the answer lands: nothing is redrawn, a rephrased text changes in place, and the references
+appear under it. A reply that ran tools was narration: at `turn_ended` with calls it leaves the slot and `AskSteps` draws it as
+plain caption text among the tool lines, at the step it came before (`RunState.narration`; never persisted). While the preview
+grows, a caret (`animate-caret`, an opacity blink in `index.css`, a hidden `Caret` mark that is no text) follows its last word and
+the log is `aria-busy` so a screen reader waits instead of reading each word; "Working" is still said once by the status line
+and the outcome once at the end. The Working shimmer stops at the first word (`answered` on `AskSteps` now means "the answer has
+begun") and returns if that text turns out to be narration, and the group closes with the first word as it did with the answer.
+Copy answer and Try again are drawn for the validated answer only. The scroll-to-bottom pill now shows during a live run, with a
+small static dot (`Conversation`'s `live`), because the pill is the only sign of text growing below the fold; the question stays
+pinned as before and nothing follows the foot. The Design system page draws the state (`ask-state-typing`) and a live group with
+narration. What happy-dom cannot show and a real frame must: that the caret blinks and rests steady under reduced motion, that
+the pinned question holds as text grows, that the pill and its dot appear, the render cost at about 20 updates a second, and
+what VoiceOver reads while the log is busy.
 
 *Keys.* ⌘J opens and focuses the field when closed, collapses and blurs it when it holds focus,
 and focuses it when open but unfocused. ⌘N is a new chat, and while a run is live it only opens
@@ -3098,7 +3121,7 @@ system page keeps its specimen. `Conversation` is the scroll node itself (no
 separate scroller) and has two modes. By default it follows its foot with one layout effect while
 the reader is within 8px of it, letting go when they scroll up (only the Design system specimen draws
 this). With `follow={false}`, the Ask bar's mode, it pins the message named by `anchorKey`, keeps a
-spacer under it and draws the scroll-to-bottom pill. The spacer is sized by subtracting its own height from `scrollHeight`, not by
+spacer under it and draws the scroll-to-bottom pill (with a small static dot while `live`). The spacer is sized by subtracting its own height from `scrollHeight`, not by
 zeroing it first (the zeroing made the browser clamp `scrollTop`, so a status line that shortened the list slid the pinned question
 down). It jumps and never animates, and a child that
 grows with no host render (an image loading) is not followed. `Message`'s `from` sets the plate and the side; it parses

@@ -635,6 +635,25 @@ export const SAMPLE_ASK_STATES: AskState[] = [
     turns: [turn({ phase: "running", runId: "r", toolCalls: ["find_assets", "reach"], filedProposalIds: [], answer: null })],
     threads: SAMPLE_ASK_THREADS,
   },
+  {
+    id: "typing",
+    label: "The answer arriving: a narrated step in the group, which has closed, and the text so far with its caret (the validated answer replaces it in the same place: Expanded, below)",
+    box: "h-[34rem]",
+    open: true,
+    setup: AGENT_ONE_KEY,
+    turns: [
+      turn({
+        phase: "running",
+        runId: "r",
+        toolCalls: ["find_assets", "reach"],
+        filedProposalIds: [],
+        answer: null,
+        narration: [{ at: 1, text: "Now the engines that read it." }],
+        preview: { turn: 3, text: "Two engines read it, through the shared skills folder. Claude Code reads it from", at: 2 },
+      }),
+    ],
+    threads: SAMPLE_ASK_THREADS,
+  },
   { id: "expanded", label: "Expanded, with an answer, its closed steps group, references and actions", box: "h-[40rem]", open: true, expanded: true, setup: AGENT_ONE_KEY, turns: [turn(ANSWERED, 12_400)], threads: SAMPLE_ASK_THREADS },
   {
     id: "proposal",

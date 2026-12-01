@@ -1002,3 +1002,17 @@ may need an engine's own key and has to be judged on its own:
   which need the shell's environment by design;
 - `mcp/switch/project.rs`, which runs `/usr/bin/env` to unset git variables.
 The Agent's own MCP child is not on this list: it starts with a cleared environment (`agent/mcp_client.rs`).
+
+## Eleven commits of `k97/p2b1-backend` do not compile the test tree (2026-12-01)
+
+`f0b02108` (T2b.3) added `ttft_ms` and `worked_ms` to `AgentEvent::Finished`. The struct literal
+in `src-tauri/tests/ipc_boundary_tests.rs` (`Finished { outcome, turns, tokens }`, one line, at that
+commit) then misses two fields, an E0063 by construction; the fix lands only in the branch tip
+`1309963c`. So `cargo test` cannot build the `ipc_boundary_tests` target at any commit from
+`f0b02108` through `f4984482` (11 commits, `git log --oneline f0b02108^..f4984482`), and a
+`git bisect` over the branch needs the tip's version of that file to get a build. Found by the
+full gate, not by the per-target runs the work was done with. History was not rewritten; the
+per-commit failure was derived from the two files at `f0b02108`, not rebuilt commit by commit.
+The lesson for the next cycle: after changing a type that tests construct as a literal, grep every
+`tests/*.rs` for it without a `head` and compile the whole tree (`cargo test --no-run`) before
+the commit that changes it.

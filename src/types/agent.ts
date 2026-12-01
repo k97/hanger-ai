@@ -51,14 +51,30 @@ export interface ProviderDetail {
   message?: string;
 }
 
+/** The events of a run, in the order the backend sends them (plan section 5 of
+ *  docs/plans/2026-12-01-ask-streaming-and-ai-elements.md). `turn` counts provider replies from 1. The last
+ *  four kinds before `answered` exist only when the backend streams (a debug build on the mock provider until
+ *  P2b-2); a run that does not stream sends `started`, `tool_called`, `answered` and `finished` as before. */
 export type AgentEvent =
   | { kind: "started"; run_id: string }
-  /** Hanger's own tool name. `detail` is a search's words as Hanger sent them: model text, but only the person's own
-   *  words, checked in Rust (docs/ipc.md entry 57). Draw it as text. */
+  /** A provider request begins. A retry of the same request is not a new turn. */
+  | { kind: "turn_started"; turn: number }
+  /** Preview text of that turn, coalesced and already cleaned in Rust. Never the answer: only `answered` is. */
+  | { kind: "text_delta"; turn: number; text: string }
+  /** Hanger's own tool name. The tool is now running. `detail` is a search's words as Hanger sent them: model text, but only
+   *  words the person used, checked in Rust (docs/ipc.md entry 57). Draw it as text. */
   | { kind: "tool_called"; tool: string; detail?: string }
+  /** The tool's result is back: `ok` is "it did not error", and no result text ever crosses. */
+  | { kind: "tool_finished"; tool: string; ok: boolean; ms: number }
+  /** The reply is complete. `calls` is the Hanger tools that reply ran, not counting `submit_answer`: above 0 the turn's text
+   *  was narration, at 0 it is a candidate answer (the answer if the same reply called `submit_answer`, a preview to be
+   *  replaced if it did not). */
+  | { kind: "turn_ended"; turn: number; calls: number }
   | { kind: "proposal_filed"; proposal_id: string }
   | { kind: "answered"; answer: Answer }
-  | { kind: "finished"; outcome: Outcome; turns: number | null; tokens: number | null };
+  /** `ttft_ms`: from `started` to the first text of the last turn, null when nothing streamed. `worked_ms`: the run's
+   *  own time. Both are absent only from a backend older than the streaming events; when present they are checked. */
+  | { kind: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; ttft_ms?: number | null; worked_ms?: number };
 
 /** One row of the history list (docs/ipc.md entry 67), mapped from snake_case. */
 export interface ThreadSummary {
@@ -74,6 +90,8 @@ export interface ThreadTurn {
   toolCalls: string[];
   answer: Answer | null;
   outcome: Outcome;
+  /** How long the run took (entry 68's `worked_ms`); absent for a turn stored before the backend kept it. */
+  workedMs?: number;
 }
 
 /** `get_agent_setup`'s `Err` when the store holding the preferences will not open. */
@@ -121,6 +139,9 @@ type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isNumOrNull = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v));
+const isWhole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+/** A reply's number: whole and from 1. */
+const isTurn = (v: unknown): v is number => isWhole(v) && v >= 1;
 
 function parseBlock(v: unknown): Block | null {
   if (!isRec(v)) return null;
@@ -182,10 +203,18 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
   switch (v.kind) {
     case "started":
       return isStr(v.run_id) ? { kind: "started", run_id: v.run_id } : null;
+    case "turn_started":
+      return isTurn(v.turn) ? { kind: "turn_started", turn: v.turn } : null;
+    case "text_delta":
+      return isTurn(v.turn) && isStr(v.text) ? { kind: "text_delta", turn: v.turn, text: v.text } : null;
     case "tool_called":
       if (!isStr(v.tool)) return null;
       // Rust sends at most 80 characters; a longer or non-text detail is not one it built, so only the call is kept.
       return isStr(v.detail) && v.detail.length <= 200 ? { kind: "tool_called", tool: v.tool, detail: v.detail } : { kind: "tool_called", tool: v.tool };
+    case "tool_finished":
+      return isStr(v.tool) && typeof v.ok === "boolean" && isWhole(v.ms) ? { kind: "tool_finished", tool: v.tool, ok: v.ok, ms: v.ms } : null;
+    case "turn_ended":
+      return isTurn(v.turn) && isWhole(v.calls) ? { kind: "turn_ended", turn: v.turn, calls: v.calls } : null;
     case "proposal_filed":
       return isStr(v.proposal_id) ? { kind: "proposal_filed", proposal_id: v.proposal_id } : null;
     case "answered": {
@@ -194,8 +223,19 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
     }
     case "finished": {
       const outcome = parseOutcome(v.outcome);
-      return outcome && isNumOrNull(v.turns) && isNumOrNull(v.tokens)
-        ? { kind: "finished", outcome, turns: v.turns, tokens: v.tokens }
+      // The two figures are optional only as a pair of absences (today's backend); a present one that is wrong drops the
+      // event, and a dropped `finished` would leave the run on "running", so absence must not.
+      const ttft = v.ttft_ms === undefined ? true : v.ttft_ms === null || isWhole(v.ttft_ms);
+      const worked = v.worked_ms === undefined || isWhole(v.worked_ms);
+      return outcome && isNumOrNull(v.turns) && isNumOrNull(v.tokens) && ttft && worked
+        ? {
+            kind: "finished",
+            outcome,
+            turns: v.turns,
+            tokens: v.tokens,
+            ...(v.ttft_ms !== undefined ? { ttft_ms: v.ttft_ms as number | null } : {}),
+            ...(v.worked_ms !== undefined ? { worked_ms: v.worked_ms as number } : {}),
+          }
         : null;
     }
     default:
@@ -235,7 +275,9 @@ function parseThreadTurn(v: unknown): ThreadTurn | null {
   const outcome = parseOutcome(v.outcome);
   const answer = v.answer === null ? null : parseAnswer(v.answer);
   if (!outcome || (v.answer !== null && !answer)) return null;
-  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome };
+  // `Option<u64>`: null and absent both mean the file has no time; anything else that is not a whole number spoils the thread.
+  if (v.worked_ms !== undefined && v.worked_ms !== null && !isWhole(v.worked_ms)) return null;
+  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome, ...(isWhole(v.worked_ms) ? { workedMs: v.worked_ms } : {}) };
 }
 
 /** `get_agent_thread`'s reply, whole or `null`: a turn dropped from the middle would show a conversation that

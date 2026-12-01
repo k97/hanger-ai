@@ -665,8 +665,12 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
         AgentEvent::Started { run_id: "r".into() },
         AgentEvent::ToolCalled { tool: "reach".into(), detail: None },
         AgentEvent::ProposalFiled { proposal_id: "p".into() },
-        AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into(), detail: None }, turns: Some(1), tokens: Some(1200) },
+        AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into(), detail: None }, turns: Some(1), tokens: Some(1200), ttft_ms: None, worked_ms: 7 },
         AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![], shortened: false } },
+        AgentEvent::TurnStarted { turn: 1 },
+        AgentEvent::TextDelta { turn: 1, text: "t".into() },
+        AgentEvent::ToolFinished { tool: "reach".into(), ok: true, ms: 3 },
+        AgentEvent::TurnEnded { turn: 1, calls: 0 },
     ];
     let shapes: Vec<Vec<String>> = events
         .iter()
@@ -680,8 +684,16 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
     assert_eq!(shapes[0], ["kind", "run_id"]);
     assert_eq!(shapes[1], ["kind", "tool"]);
     assert_eq!(shapes[2], ["kind", "proposal_id"]);
-    assert_eq!(shapes[3], ["kind", "outcome", "tokens", "turns"]);
+    // `ttft_ms` is present as null when nothing streamed, never missing.
+    assert_eq!(shapes[3], ["kind", "outcome", "tokens", "ttft_ms", "turns", "worked_ms"]);
+    assert_eq!(serde_json::to_value(&events[3]).unwrap()["ttft_ms"], serde_json::Value::Null);
     assert_eq!(shapes[4], ["answer", "kind"]);
+    assert_eq!(shapes[5], ["kind", "turn"]);
+    assert_eq!(shapes[6], ["kind", "text", "turn"]);
+    assert_eq!(shapes[7], ["kind", "ms", "ok", "tool"]);
+    assert_eq!(shapes[8], ["calls", "kind", "turn"]);
+    let kinds: Vec<String> = events.iter().map(|e| serde_json::to_value(e).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+    assert_eq!(&kinds[5..], ["turn_started", "text_delta", "tool_finished", "turn_ended"]);
 
     let lib = include_str!("../src/lib.rs");
     for name in ["get_agent_setup", "start_agent_run", "cancel_agent_run", "list_agent_threads", "get_agent_thread"] {

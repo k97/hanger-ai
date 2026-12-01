@@ -1,0 +1,40 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": {
+              "name": "submit_answer",
+              "args": {
+                "blocks": [
+                  {
+                    "text": "I found two AI engines on your Mac: Claude Code (engine_id: claude-code) and Codex (engine_id: codex).",
+                    "kind": "text"
+                  }
+                ]
+              },
+              "id": "CALL_ID_1"
+            },
+            "thoughtSignature": "SIGNATURE_1"
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 464,
+    "candidatesTokenCount": 55,
+    "totalTokenCount": 519,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 464
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}

@@ -6,8 +6,10 @@
 //! Ends, in the order they are checked each turn: a refusal (`failed: refused`);
 //! a call to a tool Hanger did not offer (`failed: unexpected_tool`, and nothing
 //! in that reply is called); `submit_answer` (`Answered`; the raw arguments and that reply's
-//! own text go back, for `answer::with_leading_text` and `answer::validate_in`; today's prompt asks for text
-//! blocks inside the call, so the reply's text is normally empty and unused); the token cap; the turn cap. A reply with
+//! own text go back. The prompt asks for text blocks inside the call, and those are the answer. When the reply
+//! had prose and the call holds no text block with anything in it, the prose leads the answer: the defined
+//! fallback, `answer::with_leading_text`, then `answer::validate_in` cleans and caps it like any text. An earlier
+//! reply's text is never carried); the token cap; the turn cap. A reply with
 //! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
@@ -24,20 +26,29 @@
 //! Each call retries at most once, no other status is retried, and a cancel or the wall clock
 //! ends the wait. A call whose reply has not started within `Caps::first_byte` gets the same one
 //! retry, then ends `failed: unreachable`. A retry is not a turn: `Progress::turns` counts the replies asked for.
+//!
+//! A run streams when `Caps::stream` is set and the provider has a stream assembler (`Wire::assembler`, Gemini only
+//! today; `Wire::streams` decides it for a real run and is false for all three). A 2xx `text/event-stream` reply is read
+//! frame by frame (`sse`): the assembler turns the frames into the body the non-streaming call would have returned, which
+//! `Wire::parse` reads unchanged, and each frame's text goes out as a `text_delta`, cleaned and counted against
+//! `TEXT_CAP` for the turn. Only a streaming run sends `turn_started`, `text_delta`, `tool_finished` and `turn_ended`. A
+//! stream has no 120 s total: `Caps::idle` bounds each wait for bytes. Quiet before any text was shown gets the one silent
+//! retry; quiet after, or any failure inside the stream (an error frame, a cut), ends the run and is not retried.
 //! Nothing here prints or logs.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use reqwest::header::RETRY_AFTER;
+use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use serde_json::Value;
 
-use super::answer::ANSWER_SCHEMA;
+use super::answer::{clean_text, ANSWER_SCHEMA, TEXT_CAP};
 use super::event::{AgentEvent, Outcome};
 use super::host_tools::{Call, HostTools};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
-use super::wire::{http_client, provider_detail, read_body, BodyError, ToolCall, ToolDef, ToolResult, Wire};
+use super::sse::SseReader;
+use super::wire::{http_client, provider_detail, read_body, stream_client, BodyError, Rejected, ToolCall, ToolDef, ToolResult, Wire};
 use crate::engine_status::stream::CancelToken;
 use crate::mcp_server::agent::offers;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
@@ -64,22 +75,28 @@ pub struct Caps {
     pub turns: u32,
     /// Summed over the usage figures the provider sends. A provider that sends none never trips it.
     pub tokens: u64,
-    /// One HTTP request, from the first byte sent to the last read.
+    /// One HTTP request, from the first byte sent to the last read. A stream has no such total.
     pub request: Duration,
     /// The whole run, tool calls included.
     pub wall: Duration,
     /// How long a provider may take to start replying (its response headers). A non-streaming reply
-    /// starts when it is whole, so this is also the longest a reply may take to generate.
+    /// starts when it is whole, so this is also the longest a reply may take to generate; a stream's
+    /// headers arrive at once, so for one it bounds only them (`idle` bounds the rest).
     pub first_byte: Duration,
     /// The wait before the one retry of a 429, 500 or 503, before jitter (up to a quarter of it).
     pub retry_wait: Duration,
     /// The longest a `Retry-After` is honoured.
     pub retry_after_max: Duration,
+    /// Ask the provider for a stream and send the preview events. Only a provider with a stream assembler
+    /// streams; for the others this changes nothing. Off by default: `Wire::streams` decides it for a real run.
+    pub stream: bool,
+    /// The longest a stream may go without a byte before the run gives up on it (`unreachable`, after one silent retry if nothing was shown).
+    pub idle: Duration,
 }
 
 impl Default for Caps {
     fn default() -> Self {
-        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, first_byte: Duration::from_secs(30), retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10) }
+        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, first_byte: Duration::from_secs(30), retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10), stream: false, idle: Duration::from_secs(30) }
     }
 }
 
@@ -91,8 +108,9 @@ pub struct RunResult {
     /// The `submit_answer` arguments as the model wrote them, for `answer::validate_in`.
     /// `Value::Null` when the provider's argument string was not JSON.
     pub answer_raw: Option<Value>,
-    /// The text of the reply that carried `submit_answer`, whatever the arguments held: the answer's
-    /// prose, for `answer::with_leading_text`. An earlier reply's text is never carried over.
+    /// The text of the reply that carried `submit_answer`, whatever the arguments held. It leads the answer
+    /// only when the call holds no text block (`answer::with_leading_text`, the defined fallback). An earlier
+    /// reply's text is never carried over.
     pub answer_text: Option<String>,
 }
 
@@ -184,7 +202,9 @@ async fn turns(
     sink: &mut impl FnMut(AgentEvent),
     progress: &mut Progress,
 ) -> (Outcome, Option<Value>) {
-    let Ok(client) = http_client(caps.request) else { return (failed("unreachable"), None) };
+    // A provider with no stream assembler (Anthropic and OpenAI for now) never streams, whatever `caps.stream` says.
+    let streaming = caps.stream && wire.assembler().is_some();
+    let Ok(client) = (if streaming { stream_client() } else { http_client(caps.request) }) else { return (failed("unreachable"), None) };
     let mut tools: Vec<ToolDef> = match mcp.list_tools().await {
         Ok(listed) => listed.into_iter().map(|t| ToolDef { name: t.name, description: t.description, schema: t.input_schema }).collect(),
         Err(code) => return (from_mcp(code), None),
@@ -207,9 +227,14 @@ async fn turns(
             return (Outcome::TurnsReached, None);
         }
         progress.turns += 1;
+        let turn = progress.turns;
+        if streaming {
+            sink(AgentEvent::TurnStarted { turn });
+        }
         let mut retried = false;
         let (status, body) = loop {
-            let request = match wire.request(base_url, key, model, system, &history, &tools) {
+            let built = if streaming { wire.stream_request(base_url, key, model, system, &history, &tools) } else { wire.request(base_url, key, model, system, &history, &tools) };
+            let request = match built {
                 Ok(r) => r,
                 Err(f) => return (failed(f.code()), None),
             };
@@ -227,7 +252,31 @@ async fn turns(
             };
             let status = res.status().as_u16();
             let retry_after = res.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_string);
-            let body = match read_body(res).await {
+            // A 2xx that is not an event stream (a gateway that ignored the request) is read whole, as today.
+            if streaming && (200..300).contains(&status) && is_event_stream(&res) {
+                match read_stream(res, wire, caps, turn, key, sink).await {
+                    Streamed::Body(body) => break (status, body),
+                    // Quiet before anything reached the sink: ask once more, like a reply that never started.
+                    Streamed::Idle { shown: false } if !retried => {
+                        retried = true;
+                        tokio::time::sleep(wait_before_retry(caps, None)).await;
+                        continue;
+                    }
+                    Streamed::Idle { .. } => return (failed("unreachable"), None),
+                    Streamed::Failed(outcome) => return (outcome, None),
+                }
+            }
+            // The stream client has no total timeout, so a body read whole (a 2xx that is not an event stream, or an error
+            // reply) is bounded here by `Caps::request`, as the plain client bounds it. Elapsed is `timed_out`, as `transport` says.
+            let read = if streaming {
+                match tokio::time::timeout(caps.request, read_body(res)).await {
+                    Ok(read) => read,
+                    Err(_) => return (Outcome::TimedOut, None),
+                }
+            } else {
+                read_body(res).await
+            };
+            let body = match read {
                 Ok(body) => body,
                 Err(BodyError::TooLong) => return (failed("provider_error"), None),
                 Err(BodyError::Read(e)) => return (transport(&e), None),
@@ -251,7 +300,13 @@ async fn turns(
         if reply.calls.iter().any(|c| c.name != SUBMIT_ANSWER && !offers(&c.name) && !host.as_ref().is_some_and(|h| h.offers(&c.name))) {
             return (failed("unexpected_tool"), None);
         }
-        if let Some(answer) = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER) {
+        let submitted = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER);
+        if streaming {
+            // `submit_answer` ends the run before any other call in its reply runs.
+            let runs = if submitted.is_some() { 0 } else { reply.calls.len().min(MAX_CALLS_PER_REPLY) };
+            sink(AgentEvent::TurnEnded { turn, calls: runs as u32 });
+        }
+        if let Some(answer) = submitted {
             progress.answer_text = Some(reply.text);
             return (Outcome::Answered, Some(answer.args.clone()));
         }
@@ -274,7 +329,7 @@ async fn turns(
                 results.push(ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error: true });
                 continue;
             }
-            match run_tool(mcp, host.as_deref_mut(), call, sink).await {
+            match run_tool(mcp, host.as_deref_mut(), call, streaming, sink).await {
                 Ok(r) => results.push(r),
                 Err(code) => return (from_mcp(code), None),
             }
@@ -284,13 +339,15 @@ async fn turns(
 }
 
 /// One call: on the host's own tools when it offers the name, else on the child. `Err` is a dead child; a refusal
-/// by the tool is a result the model reads. The event goes out once the call is checked, before it runs.
-async fn run_tool(mcp: &mut McpChild, host: Option<&mut HostTools>, call: &ToolCall, sink: &mut impl FnMut(AgentEvent)) -> Result<ToolResult, String> {
+/// by the tool is a result the model reads. The event goes out once the call is checked, before it runs. When the run
+/// streams, a call that was reported as called is reported as finished too, with no result text.
+async fn run_tool(mcp: &mut McpChild, host: Option<&mut HostTools>, call: &ToolCall, streaming: bool, sink: &mut impl FnMut(AgentEvent)) -> Result<ToolResult, String> {
     let result = |text: String, is_error: bool| ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error };
     if !call.args.is_object() {
         return Ok(result(BAD_ARGUMENTS.into(), true));
     }
     if let Some(host) = host.filter(|h| h.offers(&call.name)) {
+        let began = Instant::now();
         let reply = match host.begin(&call.name, &call.args) {
             Call::Refused(reply) => {
                 sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
@@ -302,11 +359,82 @@ async fn run_tool(mcp: &mut McpChild, host: Option<&mut HostTools>, call: &ToolC
                 host.search(query).await
             }
         };
+        if streaming {
+            sink(AgentEvent::ToolFinished { tool: call.name.clone(), ok: !reply.is_error, ms: began.elapsed().as_millis() as u64 });
+        }
         return Ok(result(reply.text, reply.is_error));
     }
     sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
+    let began = Instant::now();
     let reply = mcp.call(&call.name, call.args.clone()).await?;
+    if streaming {
+        sink(AgentEvent::ToolFinished { tool: call.name.clone(), ok: !reply.is_error, ms: began.elapsed().as_millis() as u64 });
+    }
     Ok(result(reply.text, reply.is_error))
+}
+
+enum Streamed {
+    /// The body the non-streaming call would have returned, for `Wire::parse`.
+    Body(Vec<u8>),
+    /// No byte for `Caps::idle`. `shown`: a preview text of this request has reached the sink.
+    Idle { shown: bool },
+    Failed(Outcome),
+}
+
+fn is_event_stream(res: &reqwest::Response) -> bool {
+    res.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/event-stream"))
+}
+
+/// The cleaned text of one frame as a `TextDelta`, cut at what is left of this turn's `TEXT_CAP` characters.
+/// No `cut()`: that looks back for a break and cannot run on text still arriving.
+fn preview(said: &str, turn: u32, room: &mut usize, shown: &mut bool, sink: &mut impl FnMut(AgentEvent)) {
+    let text: String = clean_text(said).chars().take(*room).collect();
+    if !text.is_empty() {
+        *room -= text.chars().count();
+        *shown = true;
+        sink(AgentEvent::TextDelta { turn, text });
+    }
+}
+
+/// A stream the assembler refused, as the run's failure. An error frame's words go through `provider_detail`, as a
+/// failed reply's do: the run's key and key-shaped strings removed, 200 characters. The HTTP status is the stream's
+/// own (a 2xx), since an error inside a stream has none of its own. Anything else the provider sent stays unread.
+fn rejected(why: Rejected, status: u16, key: &SecretKey) -> Outcome {
+    Outcome::Failed { code: "provider_error".into(), detail: why.body.map(|body| provider_detail(status, &body, key)) }
+}
+
+/// The frames of a streamed reply through the provider's assembler, each text it carries sent as a preview,
+/// until the stream ends. The body is `MAX_BODY_BYTES` at most, as a whole reply is.
+async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, turn: u32, key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
+    let Some(mut assembler) = wire.assembler() else { return Streamed::Failed(failed("provider_error")) };
+    let status = res.status().as_u16();
+    let (mut reader, mut room, mut shown) = (SseReader::default(), TEXT_CAP, false);
+    loop {
+        // The idle limit: each wait for bytes is bounded, and a byte resets it. Dropping `res` closes the connection.
+        let chunk = match tokio::time::timeout(caps.idle, res.chunk()).await {
+            Err(_) => return Streamed::Idle { shown },
+            Ok(Ok(Some(chunk))) => chunk,
+            Ok(Ok(None)) => break,
+            Ok(Err(e)) => return Streamed::Failed(transport(&e)),
+        };
+        let Ok(frames) = reader.feed(&chunk) else { return Streamed::Failed(failed("provider_error")) };
+        for frame in frames {
+            match assembler.push(&frame) {
+                Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
+                Err(why) => return Streamed::Failed(rejected(why, status, key)),
+            }
+        }
+    }
+    if let Some(frame) = reader.finish() {
+        match assembler.push(&frame) {
+            Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
+            Err(why) => return Streamed::Failed(rejected(why, status, key)),
+        }
+    }
+    match assembler.finish() {
+        Ok(body) => Streamed::Body(body),
+        Err(why) => Streamed::Failed(rejected(why, status, key)),
+    }
 }
 
 /// Statuses that mean "try again shortly": rate limited, server error, overloaded.

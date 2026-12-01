@@ -1,0 +1,36 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "I am going to list the AI engines on this Mac."
+          },
+          {
+            "functionCall": {
+              "name": "list_engines",
+              "args": {},
+              "id": "CALL_ID_1"
+            },
+            "thoughtSignature": "SIGNATURE_1"
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 412,
+    "candidatesTokenCount": 22,
+    "totalTokenCount": 434,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 412
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}

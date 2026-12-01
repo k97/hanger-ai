@@ -216,10 +216,25 @@ fn analyse(frames: &[Value]) -> Facts {
     Facts { events: frames.len(), calls: calls.len(), max_events_per_call, first_args_final, prose_before_call: prose, thought_parts: thoughts, text_chars: all_text, submit_blocks: submit }
 }
 
-/// `responseId` and `modelVersion` values replaced by fixed placeholders.
+/// A recording made committable: `responseId` and `modelVersion` become fixed placeholders, and each distinct
+/// thinking signature and call id becomes `SIGNATURE_n` / `CALL_ID_n` (numbered in order of appearance, so the same
+/// value keeps the same placeholder within one recording).
 fn redact_sse(raw: &str) -> String {
     let re = Regex::new(r#"("(responseId|modelVersion)"\s*:\s*")[^"]*""#).expect("a valid pattern");
-    re.replace_all(raw, |c: &regex::Captures| format!("{}{}\"", &c[1], if &c[2] == "responseId" { "RESPONSE_ID" } else { "MODEL_VERSION" })).into_owned()
+    let out = re.replace_all(raw, |c: &regex::Captures| format!("{}{}\"", &c[1], if &c[2] == "responseId" { "RESPONSE_ID" } else { "MODEL_VERSION" })).into_owned();
+    let number = |out: String, field: &str, label: &str| {
+        let re = Regex::new(&format!(r#"("{field}"\s*:\s*")([^"]*)""#)).expect("a valid pattern");
+        let mut seen: Vec<String> = Vec::new();
+        re.replace_all(&out, |c: &regex::Captures| {
+            let n = seen.iter().position(|v| v == &c[2]).unwrap_or_else(|| {
+                seen.push(c[2].to_string());
+                seen.len() - 1
+            });
+            format!("{}{label}_{}\"", &c[1], n + 1)
+        })
+        .into_owned()
+    };
+    number(number(out, "thoughtSignature", "SIGNATURE"), "id", "CALL_ID")
 }
 
 /// The tools of a variant: the stand-in `list_engines` and `submit_answer` with the production schema,
@@ -551,7 +566,16 @@ fn a_multibyte_character_split_across_chunks_is_kept() {
 }
 
 #[test]
-fn the_recording_loses_the_response_id_and_model_version_only() {
+fn a_recording_loses_signatures_and_call_ids_to_numbered_placeholders_the_same_value_the_same_number() {
+    let raw = "data: {\"parts\":[{\"functionCall\":{\"id\":\"call_9\",\"args\":{}},\"thoughtSignature\":\"Zm9v+YmFy/AAAA==\"}]}\n\ndata: {\"parts\":[{\"functionCall\":{\"id\":\"call_7\"},\"thoughtSignature\":\"c2Vjb25k\"},{\"functionCall\":{\"id\":\"call_9\"},\"thoughtSignature\":\"Zm9v+YmFy/AAAA==\"}]}\n\n";
+    let out = redact_sse(raw);
+    assert!(!out.contains("call_9") && !out.contains("call_7") && !out.contains("Zm9v") && !out.contains("c2Vjb25k"), "{out}");
+    assert_eq!(out.matches("CALL_ID_1").count(), 2, "{out}");
+    assert_eq!((out.matches("CALL_ID_2").count(), out.matches("SIGNATURE_1").count(), out.matches("SIGNATURE_2").count()), (1, 2, 1), "{out}");
+}
+
+#[test]
+fn the_recording_loses_the_response_id_and_model_version_too() {
     let out = redact_sse("data: {\"responseId\": \"abc123\",\"modelVersion\":\"gemini-x-001\",\"keep\":\"abc123\"}\n\n");
     assert!(!out.contains("gemini-x-001") && out.contains("RESPONSE_ID") && out.contains("MODEL_VERSION"), "{out}");
     assert!(out.contains("\"keep\":\"abc123\""), "{out}");

@@ -7,8 +7,9 @@
 //! no event, no record, no file, no argument and no child's environment, and
 //! `Prepared` has no `Debug`. A run's folder holds `record.json` (a hash of the
 //! question and a `title`, the question's first 60 characters as one line) and
-//! `turn.json` (the question as asked, the tool names, the validated answer and the
-//! outcome: see `thread`); neither holds a key or a header. The question is on disk in
+//! `turn.json` (the question as asked, the tool names, the validated answer, the
+//! outcome and how long the run worked: see `thread`); neither holds a key or a header,
+//! and neither holds the streamed preview. The question is on disk in
 //! both, whole in `turn.json` and its opening in the title. The only provider text
 //! besides the validated answer is a failed outcome's `detail` in `turn.json`, which
 //! `wire::provider_detail` has already made safe to show. The orchestration takes a sink and no Tauri type,
@@ -21,7 +22,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -300,6 +301,78 @@ impl Prepared {
     pub fn run_id(&self) -> &str {
         &self.run_id
     }
+
+    /// Runs the loop to its end and sends: `Started`, then each tool call and filed proposal as it happens (and,
+    /// when the provider streams, its turns, preview text and tool results), then the validated `Answered` when
+    /// the run gave one, then one `Finished`. The record is rewritten before `Finished` goes out. The question goes
+    /// to the provider and nowhere else; the key goes into one request header. The MCP child is gone when `drive`
+    /// returns. A run streams when its provider's `Wire::streams` says so, which is false for every provider today.
+    pub async fn run(self, sink: impl FnMut(AgentEvent)) -> RunRecord {
+        let stream = wire(self.provider).streams();
+        self.run_flushing(sink, stream, TEXT_FLUSH).await
+    }
+}
+
+/// How often accumulated preview text is sent on.
+pub const TEXT_FLUSH: Duration = Duration::from_millis(50);
+/// The most one `text_delta` carries, in bytes.
+const FRAME_BYTES: usize = 4096;
+
+/// Preview text that has arrived and not yet gone out, so a provider's chunk rate is not the webview's event rate.
+/// Text of one turn accumulates; it leaves on the flush tick, before any event of another kind (so order holds),
+/// when the next turn's text starts, and in frames of at most `FRAME_BYTES`.
+#[derive(Default)]
+struct TextBatch {
+    turn: u32,
+    text: String,
+}
+
+impl TextBatch {
+    fn add(&mut self, turn: u32, text: String, sink: &mut impl FnMut(AgentEvent)) {
+        if turn != self.turn {
+            self.flush(sink);
+            self.turn = turn;
+        }
+        self.text.push_str(&text);
+    }
+
+    fn flush(&mut self, sink: &mut impl FnMut(AgentEvent)) {
+        let mut rest = std::mem::take(&mut self.text);
+        while !rest.is_empty() {
+            let mut end = rest.len().min(FRAME_BYTES);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            let tail = rest.split_off(end);
+            sink(AgentEvent::TextDelta { turn: self.turn, text: std::mem::replace(&mut rest, tail) });
+        }
+    }
+
+    /// The run ended with text still waiting: a stop, a failure or a timeout. The preview is removed on those, so it is not sent.
+    fn drop_pending(&mut self) {
+        self.text.clear();
+    }
+}
+
+/// One event from the run's loop on its way to the sink: text waits in `batch`, anything else sends it first.
+fn deliver(ev: AgentEvent, batch: &mut TextBatch, record: &mut RunRecord, sink: &mut impl FnMut(AgentEvent), began: Instant, first_text: &mut Option<(u32, u64)>) {
+    note_first_text(&ev, began, first_text);
+    match ev {
+        AgentEvent::TextDelta { turn, text } => batch.add(turn, text, sink),
+        other => {
+            batch.flush(sink);
+            forward(record, sink, other);
+        }
+    }
+}
+
+/// Notes the first text of each turn: `(turn, ms since the run began)`, the latest turn's, for `Finished::ttft_ms`.
+fn note_first_text(ev: &AgentEvent, began: Instant, first: &mut Option<(u32, u64)>) {
+    if let AgentEvent::TextDelta { turn, .. } = ev {
+        if first.is_none_or(|(t, _)| t != *turn) {
+            *first = Some((*turn, began.elapsed().as_millis() as u64));
+        }
+    }
 }
 
 fn private_dir(path: &Path) -> std::io::Result<()> {
@@ -445,19 +518,21 @@ fn emit_filed(filed: &Path, sent: &mut Vec<String>, record: &mut RunRecord, sink
 }
 
 impl Prepared {
-    /// Runs the loop to its end and sends: `Started`, then each tool call and
-    /// filed proposal as it happens, then the validated `Answered` when the run
-    /// gave one, then one `Finished`. The record is rewritten before `Finished`
-    /// goes out. The question goes to the provider and nowhere else; the key goes
-    /// into one request header. The MCP child is gone when `drive` returns.
-    pub async fn run(self, mut sink: impl FnMut(AgentEvent)) -> RunRecord {
+    /// `run` with the two things a test must set: whether the run streams, and how often accumulated preview
+    /// text is flushed (`TEXT_FLUSH` in production).
+    pub async fn run_flushing(self, mut sink: impl FnMut(AgentEvent), stream: bool, flush: Duration) -> RunRecord {
+        let began = Instant::now();
+        let mut first_text: Option<(u32, u64)> = None;
+        let mut batch = TextBatch::default();
         let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, asked, prior, mut host, places, cancel, timeout, scope, _slot } =
             self;
         sink(AgentEvent::Started { run_id: run_id.clone() });
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut sent = Vec::new();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        let caps = Caps { wall: timeout, ..Caps::default() };
+        // A zero period would panic; a test that wants "never" passes a long one.
+        let mut text_tick = tokio::time::interval(flush.max(Duration::from_millis(1)));
+        let caps = Caps { wall: timeout, stream, ..Caps::default() };
         // A child that would not start ends the run with its own code (`mcp_start`, `mcp_timeout`, ...).
         let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
             Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None },
@@ -468,15 +543,21 @@ impl Prepared {
                 loop {
                     tokio::select! {
                         r = &mut working => break r,
-                        Some(ev) = rx.recv() => forward(&mut record, &mut sink, ev),
-                        _ = tick.tick() => emit_filed(&filed, &mut sent, &mut record, &mut sink),
+                        Some(ev) = rx.recv() => deliver(ev, &mut batch, &mut record, &mut sink, began, &mut first_text),
+                        _ = text_tick.tick() => batch.flush(&mut sink),
+                        _ = tick.tick() => {
+                            batch.flush(&mut sink);
+                            emit_filed(&filed, &mut sent, &mut record, &mut sink)
+                        }
                     }
                 }
             }
         };
         while let Ok(ev) = rx.try_recv() {
-            forward(&mut record, &mut sink, ev);
+            deliver(ev, &mut batch, &mut record, &mut sink, began, &mut first_text);
         }
+        // A reply that ended sent its text at its own `turn_ended`; what is left belongs to a reply that did not.
+        batch.drop_pending();
         emit_filed(&filed, &mut sent, &mut record, &mut sink);
 
         let mut outcome = result.outcome;
@@ -494,13 +575,15 @@ impl Prepared {
                 outcome = Outcome::Failed { code: "unreadable_answer".into(), detail: None };
             }
         }
+        // One figure for `turn.json` and for `finished`, so a reopened turn reads what the live one said.
+        let worked_ms = began.elapsed().as_millis() as u64;
         record.ended_ms = Some(now_ms());
         record.outcome = Some(outcome.clone());
         record.turns = Some(result.turns);
         record.tokens = result.tokens;
         // The audit copy is best effort once the run is over: the answer has been given.
         let _ = save_record(&dir, &record);
-        let _ = thread::write_turn(&dir, &TurnFile { question: asked, tool_calls: record.tools_called.clone(), answer: answer.clone(), outcome: outcome.clone() });
+        let _ = thread::write_turn(&dir, &TurnFile { question: asked, tool_calls: record.tools_called.clone(), answer: answer.clone(), outcome: outcome.clone(), worked_ms: Some(worked_ms) });
         // The child and its group are gone (`drive` returned and dropped it), so nothing reads the scope now.
         // A failure changes nothing; the record stays.
         let _ = fs::remove_file(dir.join("scope.json"));
@@ -509,7 +592,59 @@ impl Prepared {
         if let Some(answer) = answer {
             sink(AgentEvent::Answered { answer });
         }
-        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens });
+        let ttft_ms = first_text.filter(|(turn, _)| *turn == result.turns).map(|(_, ms)| ms);
+        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens, ttft_ms, worked_ms });
         record
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn deltas(batch: &mut TextBatch, adds: &[(u32, &str)], flush: bool) -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        let mut sink = |e: AgentEvent| {
+            if let AgentEvent::TextDelta { turn, text } = e {
+                out.push((turn, text));
+            }
+        };
+        for (turn, text) in adds {
+            batch.add(*turn, text.to_string(), &mut sink);
+        }
+        if flush {
+            batch.flush(&mut sink);
+        }
+        out
+    }
+
+    #[test]
+    fn deltas_that_arrive_between_flushes_leave_as_one_event_with_the_same_text() {
+        let adds: Vec<(u32, &str)> = (0..200).map(|_| (1, "x")).collect();
+        assert_eq!(deltas(&mut TextBatch::default(), &adds, true), [(1, "x".repeat(200))]);
+        assert_eq!(deltas(&mut TextBatch::default(), &[], true), [], "nothing pending sends nothing");
+    }
+
+    #[test]
+    fn a_frame_is_at_most_4_kib_and_never_splits_a_character() {
+        let text = "é世🙂".repeat(2_000); // 18,000 bytes of two-, three- and four-byte characters
+        let got = deltas(&mut TextBatch::default(), &[(1, &text)], true);
+        assert!(got.len() >= 5 && got.iter().all(|(_, t)| t.len() <= FRAME_BYTES && !t.is_empty()), "{:?}", got.iter().map(|(_, t)| t.len()).collect::<Vec<_>>());
+        assert_eq!(got.iter().map(|(_, t)| t.as_str()).collect::<String>(), text);
+    }
+
+    #[test]
+    fn a_new_turns_text_sends_the_old_turns_first_and_never_joins_it() {
+        let mut batch = TextBatch::default();
+        assert_eq!(deltas(&mut batch, &[(1, "one "), (1, "more"), (2, "two")], false), [(1, "one more".to_string())]);
+        assert_eq!(deltas(&mut batch, &[], true), [(2, "two".to_string())]);
+    }
+
+    #[test]
+    fn dropped_text_is_never_sent() {
+        let mut batch = TextBatch::default();
+        assert_eq!(deltas(&mut batch, &[(1, "draft")], false), []);
+        batch.drop_pending();
+        assert_eq!(deltas(&mut batch, &[], true), []);
     }
 }

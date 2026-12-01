@@ -35,23 +35,38 @@ pub struct ProviderDetail {
     pub message: Option<String>,
 }
 
+/// What a run tells its listener. `TurnStarted`, `TextDelta`, `ToolFinished` and `TurnEnded` are sent only
+/// when the run streams (`Caps::stream` on a provider with a stream assembler); a run that does not stream
+/// sends the events it always did.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentEvent {
     Started { run_id: String },
-    /// `detail` is the words of a `search_skills` call, as Hanger sent them. They are model text, but Hanger checked
-    /// them first: every word is one the person used in their own questions, and the characters are a fixed class
-    /// (`agent::host_tools`). A call that was refused sent nothing, so it has none; neither has a call to the
-    /// child's tools.
+    /// A provider request begins; `turn` counts from 1. A retry of a request is not a new turn.
+    TurnStarted { turn: u32 },
+    /// Preview text of `turn`: model text, so it has passed `answer::clean_text` and the `TEXT_CAP` running
+    /// count of that turn. A preview only: the validated `Answered` replaces it. Frames of at most 4 KB.
+    TextDelta { turn: u32, text: String },
+    /// The tool is now running, on the MCP child or in the app (a host tool). `detail` is the words of a
+    /// `search_skills` call, as Hanger sent them. They are model text, but Hanger checked them first: every
+    /// word is one the person used in their questions, and the characters are a fixed class (`agent::host_tools`).
+    /// A call that was refused sent nothing, so it has none; neither has a call to the child's tools.
     ToolCalled {
         tool: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
+    /// The tool's result is back: whether it was not an error, and how long it took. No result text.
+    ToolFinished { tool: String, ok: bool, ms: u64 },
+    /// The reply of `turn` is complete. `calls` is the Hanger tool calls in it that will run, never
+    /// `submit_answer`: 0 for the reply that carries `submit_answer` or has no call at all.
+    TurnEnded { turn: u32, calls: u32 },
     ProposalFiled { proposal_id: String },
-    /// The model's answer, and only after `answer::validate`. The one event with model prose in it: see
-    /// `ToolCalled` for the only other model text, which is made of words the person used.
+    /// Model text, and only after `answer::validate`. With `TextDelta`, the only events that carry prose; a
+    /// search's words in `ToolCalled` are the one other model text, made of words the person used.
     Answered { answer: Answer },
-    /// `tokens` is what the provider said the run used, `None` if it never said.
-    Finished { outcome: Outcome, turns: Option<u32>, tokens: Option<u64> },
+    /// `tokens` is what the provider said the run used, `None` if it never said. `ttft_ms` is from `Started`
+    /// to the first `TextDelta` of the last turn, `None` when that turn streamed nothing; `worked_ms` is
+    /// from `Started` to this event.
+    Finished { outcome: Outcome, turns: Option<u32>, tokens: Option<u64>, ttft_ms: Option<u64>, worked_ms: u64 },
 }

@@ -97,10 +97,12 @@ fn cut(text: &str, room: usize) -> Option<&str> {
     Some(head[..at].trim_end())
 }
 
-/// The arguments `validate_in` should read, given the text of the reply that carried the call.
-/// The answer's prose is the reply's own text and the call attaches references, so when `raw` holds
-/// no text block with anything in it, `said` goes in front as one. A call that still carries its own
-/// text (the old shape) is used as written, and so is anything that is not an object with `blocks`.
+/// The arguments `validate_in` should read, given the text of the reply that carried the call: the
+/// defined fallback for a call with no text block. When `raw` holds no text block with anything in it,
+/// `said` goes in front as one, so the prose a person watched stream is the answer's leading text and
+/// the call's references follow it. `validate_in` then cleans and caps it like any text. A call that
+/// carries its own text block is used as written (it is the answer), and so is anything that is not
+/// an object with `blocks`. Only the reply that carried the call counts; an earlier reply's text never gets here.
 pub fn with_leading_text(raw: &serde_json::Value, said: Option<&str>) -> serde_json::Value {
     let holds_text = |blocks: &Vec<serde_json::Value>| blocks.iter().any(|b| b["kind"] == "text" && b["text"].as_str().is_some_and(|t| !t.trim().is_empty()));
     let mut out = raw.clone();

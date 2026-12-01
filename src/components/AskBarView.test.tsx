@@ -824,10 +824,12 @@ describe("AskBarView, the live region and the scroll pill", () => {
     expect(pill()).not.toBeNull();
   });
 
-  it("hides the pill while a run is live", () => {
+  // Forced by P2b-1 (plan section 7.3, T2b.12): the pill was hidden while a run was live because "live" meant a few tool
+  // lines. With text streaming below the fold it is the only sign that more is arriving, so it shows.
+  it("shows the pill while a run is live", () => {
     draw({ turns: [running("a", "Q?")] });
     below();
-    expect(pill()).toBeNull();
+    expect(pill()).not.toBeNull();
   });
 
   it("names the shortcuts from the copy constants", () => {

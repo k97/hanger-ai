@@ -1890,7 +1890,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the model picker (click the chip) for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was; full screen (Expand) with tool lines, an answer and its references, the one centred column; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
+          <Specimen name="AskBarView" file="AskBarView.tsx" note="the floating Ask bar, once per state, each the real bar in a fixed box that stands in for the main column (the bar is absolute at the foot of it): at rest as a pill with the field and ⌘J; focused before a thread with the question chips, All suggestions and the history icon; the model picker (click the chip) for a person with a key in two providers; no key, which sends a person to Settings; streaming with Stop where Send was, and the answer arriving as text with its caret (the validated answer takes the same place, as in the full-screen state after it); full screen (Expand) with tool lines, an answer and its references, the one centred column; a change waiting in the approval band; an answer cut for length and said so; a refusal; a busy provider with its own words under the line; and the history menu with no earlier chats (click the clock). Sample data; nothing sends, and the field and buttons do nothing">
             <div className="flex flex-col gap-6">
               {SAMPLE_ASK_STATES.map((s) => (
                 <AskBarSpecimen key={s.id} s={s} />
@@ -1898,9 +1898,10 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AskSteps" file="AskSteps.tsx" note="what a run did before it answered, as one group under the question: while it works, the shimmering Working line, open, with a line for each tool step so far (or the line alone before the first); once the run is over, Worked for its measured time, closed; and for a chat opened from disk, the steps it kept (it has no time). The header is the only control: a click opens or closes the list. Sample tool names; nothing runs">
+          <Specimen name="AskSteps" file="AskSteps.tsx" note="what a run did before it answered, as one group under the question: while it works, the shimmering Working line, open, with a line for each tool step so far and, between them, the text a reply said while it ran tools (or the line alone before the first step); the shimmer stops at the first word of the answer and the group closes; once the run is over, Worked for its measured time, closed; and for a chat opened from disk, the steps it kept (it has no time). The header is the only control: a click opens or closes the list. Sample tool names; nothing runs">
             <div data-testid="ask-steps-specimen" className="flex max-w-[384px] flex-col gap-3">
               <AskSteps calls={["find_assets", "reach"]} live answered={false} />
+              <AskSteps calls={["find_assets", "reach"]} live answered={false} narration={[{ at: 1, text: "Now the engines that read it." }]} />
               <AskSteps calls={[]} live answered={false} />
               <AskSteps calls={["find_assets", "reach"]} live={false} answered workedMs={12_400} />
               <AskSteps calls={["find_assets", "reach"]} live={false} answered workedMs={65_000} />
