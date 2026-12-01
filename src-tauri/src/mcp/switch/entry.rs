@@ -268,6 +268,15 @@ pub fn check_fields(server: &NewServer) -> Vec<FieldError> {
         let bad_bearer = h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization");
         note(&mut out, format!("header.{i}.name"), if bad_bearer { Err(EntryError::BearerNotAuthorization) } else { Ok(()) });
     }
+    // A `${input:id}` is written as text and no engine asks for it, and a command that is nothing is no
+    // launch. The reader refuses both too; this is for what it did not read (an entry edited afterwards).
+    let (command, args, url): (Option<&str>, &[String], Option<&str>) = match &server.launch {
+        Launch::Command { command, args } => (Some(command), args, None),
+        Launch::Url { url, .. } => (None, &[], Some(url)),
+    };
+    let input = command.into_iter().chain(args.iter().map(String::as_str)).chain(url).any(has_input_reference);
+    note(&mut out, "launch".into(), if input { Err(EntryError::InputReference) } else { Ok(()) });
+    note(&mut out, "launch".into(), if command.is_some_and(|c| c.trim().is_empty()) { Err(EntryError::LaunchMismatch) } else { Ok(()) });
     let mismatch = match server.launch {
         Launch::Url { .. } => !server.env.is_empty(),
         Launch::Command { .. } => !server.headers.is_empty(),

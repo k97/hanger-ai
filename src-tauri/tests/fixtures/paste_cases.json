@@ -1921,15 +1921,15 @@
     "warnings": []
    },
    "rust": {
-    "check": "launch_mismatch",
+    "check": "name_refused",
     "engines": [
-     "launch_mismatch",
-     "launch_mismatch",
-     "launch_mismatch",
-     "launch_mismatch"
+     "name_refused",
+     "name_refused",
+     "name_refused",
+     "name_refused"
     ]
    },
-   "note": "reads (Name stays empty and Add off); a name typed over it must still not reach the writer"
+   "note": "reads, with Name empty and Add off; the judge names the name first (a name typed over an empty command is refused on launch: mcp_entry_tests.rs)"
   },
   {
    "id": "46c",
