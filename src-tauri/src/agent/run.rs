@@ -7,8 +7,9 @@
 //! no event, no record, no file, no argument and no child's environment, and
 //! `Prepared` has no `Debug`. A run's folder holds `record.json` (a hash of the
 //! question and a `title`, the question's first 60 characters as one line) and
-//! `turn.json` (the question as asked, the tool names, the validated answer and the
-//! outcome: see `thread`); neither holds a key or a header. The question is on disk in
+//! `turn.json` (the question as asked, the tool names, the validated answer, the
+//! outcome and how long the run worked: see `thread`); neither holds a key or a header,
+//! and neither holds the streamed preview. The question is on disk in
 //! both, whole in `turn.json` and its opening in the title. The only provider text
 //! besides the validated answer is a failed outcome's `detail` in `turn.json`, which
 //! `wire::provider_detail` has already made safe to show. The orchestration takes a sink and no Tauri type,

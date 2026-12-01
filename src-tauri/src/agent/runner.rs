@@ -23,6 +23,14 @@
 //! Each call retries at most once, no other status is retried, and a cancel or the wall clock
 //! ends the wait. A call whose reply has not started within `Caps::first_byte` gets the same one
 //! retry, then ends `failed: unreachable`. A retry is not a turn: `Progress::turns` counts the replies asked for.
+//!
+//! A run streams when `Caps::stream` is set and the provider has a stream assembler (`Wire::assembler`, Gemini only
+//! today; `Wire::streams` decides it for a real run and is false for all three). A 2xx `text/event-stream` reply is read
+//! frame by frame (`sse`): the assembler turns the frames into the body the non-streaming call would have returned, which
+//! `Wire::parse` reads unchanged, and each frame's text goes out as a `text_delta`, cleaned and counted against
+//! `TEXT_CAP` for the turn. Only a streaming run sends `turn_started`, `text_delta`, `tool_finished` and `turn_ended`. A
+//! stream has no 120 s total: `Caps::idle` bounds each wait for bytes. Quiet before any text was shown gets the one silent
+//! retry; quiet after, or any failure inside the stream (an error frame, a cut), ends the run and is not retried.
 //! Nothing here prints or logs.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -63,12 +71,13 @@ pub struct Caps {
     pub turns: u32,
     /// Summed over the usage figures the provider sends. A provider that sends none never trips it.
     pub tokens: u64,
-    /// One HTTP request, from the first byte sent to the last read.
+    /// One HTTP request, from the first byte sent to the last read. A stream has no such total.
     pub request: Duration,
     /// The whole run, tool calls included.
     pub wall: Duration,
     /// How long a provider may take to start replying (its response headers). A non-streaming reply
-    /// starts when it is whole, so this is also the longest a reply may take to generate.
+    /// starts when it is whole, so this is also the longest a reply may take to generate; a stream's
+    /// headers arrive at once, so for one it bounds only them (`idle` bounds the rest).
     pub first_byte: Duration,
     /// The wait before the one retry of a 429, 500 or 503, before jitter (up to a quarter of it).
     pub retry_wait: Duration,
