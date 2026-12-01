@@ -194,6 +194,44 @@ async fn undo_succeeds_after_the_person_edited_a_file_and_says_so() {
     assert_eq!(fs::read(backups(&w).join(&entry.id).join("pdf-tools/SKILL.md")).unwrap(), b"my own notes\n", "their version is what was kept");
 }
 
+/// Review finding 2 (ruling 2): Undo never refuses (R6), so a skill the person replaced or edited is moved aside too. The reply says so
+/// and says where: a path under Hanger's data folder, with the home as `~`, never the folder's content.
+#[tokio::test]
+async fn undo_of_a_replaced_skill_says_it_changed_and_where_it_went() {
+    let (w, _id, done) = installed().await;
+    // The person deleted the installed skill and made a different one of the same name.
+    fs::remove_dir_all(store_dir(&w)).unwrap();
+    fs::create_dir_all(store_dir(&w)).unwrap();
+    fs::write(store_dir(&w).join("SKILL.md"), "---\nname: pdf-tools\n---\nmy own, not the installed one\n").unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("it never refuses");
+    assert!(undone.changed_since_install && !undone.already_gone);
+    let entry = the_entry(&w);
+    let backup = undone.backup.clone().expect("it says where the folder went");
+    assert_eq!(backup, format!("~/Library/Application Support/com.rkarthik.hanger/backups/skills/{}/pdf-tools", entry.id));
+    let real = w.home.join(backup.strip_prefix("~/").unwrap());
+    assert_eq!(fs::read(real.join("SKILL.md")).unwrap(), b"---\nname: pdf-tools\n---\nmy own, not the installed one\n", "the path is where their version is");
+    assert!(!serde_json::to_string(&undone).unwrap().contains("my own"), "a path, never the content");
+}
+
+#[tokio::test]
+async fn an_undo_that_found_nothing_to_move_names_no_backup() {
+    let (w, _id, done) = installed().await;
+    fs::remove_dir_all(store_dir(&w)).unwrap();
+    let undone = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert!(undone.already_gone && undone.backup.is_none());
+}
+
+#[tokio::test]
+async fn the_vendor_undo_reply_carries_the_backup_for_the_recent_changes_notice() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    fs::write(store_dir(&w).join("SKILL.md"), "edited\n").unwrap();
+    let reply = undo(&receipt, &ctx(&w)).await.unwrap();
+    let json = serde_json::to_value(&reply).unwrap();
+    assert_eq!(json["install"]["changed_since_install"], true);
+    assert!(json["install"]["backup"].as_str().unwrap().starts_with("~/Library/Application Support/com.rkarthik.hanger/backups/skills/"));
+}
+
 #[tokio::test]
 async fn undo_after_chmod_plus_x_is_not_mistaken_for_unchanged() {
     let (w, _id, done) = installed().await;
