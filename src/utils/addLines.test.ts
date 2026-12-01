@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import { block, read, ROOT } from "../__tests__/rustTables";
-import { ADD_LINES, addLine, type AddCode } from "./switchCopy";
+import { ADD_LINES, addLine, addRefusalLine, failureLine, type AddCode } from "./switchCopy";
 
 const names = (inRepository: boolean) => ({ engine: "Engine X", server: "srv", inRepository });
 
@@ -98,5 +98,28 @@ describe("the add screen reads its lines from ADD_LINES alone", () => {
     const present = SCREEN.filter((f) => fs.existsSync(path.join(ROOT, f)));
     expect(present.length).toBeGreaterThanOrEqual(2);
     for (const file of present) expect(read(file), file).not.toMatch(SWITCH_LOOKUPS);
+  });
+});
+
+describe("addRefusalLine", () => {
+  const N = { engine: "Codex", server: "alpha", inRepository: true };
+
+  it("gives a code the add table has that table's line, not the switch table's", () => {
+    expect(addRefusalLine("not_undoable", N)).toBe(addLine("not_undoable", N));
+    expect(addRefusalLine("not_undoable", N)).not.toBe(failureLine("not_undoable", N));
+  });
+
+  it("gives a code only a switch has the switch table's line, and does not throw", () => {
+    // `wrong_engine` and `source_has_values` are the two failures no add returns (they are not AddCode).
+    for (const code of ["wrong_engine", "source_has_values"]) {
+      expect(Object.prototype.hasOwnProperty.call(ADD_LINES, code)).toBe(false);
+      expect(addRefusalLine(code, N)).toBe(failureLine(code, N));
+    }
+  });
+
+  it("gives a code nobody knows the generic line, and never the code or an inherited property", () => {
+    for (const code of ["", "nonsense_code", "toString", "constructor", "__proto__"]) {
+      expect(addRefusalLine(code, N)).toBe("Hanger couldn't make that change. Nothing was changed.");
+    }
   });
 });

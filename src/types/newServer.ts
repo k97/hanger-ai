@@ -8,7 +8,7 @@
  * backend's six codes, never an arbitrary string.
  */
 
-import type { RegistryRefusalCode, SwitchFailure } from "./engineContext";
+import type { RegistryRefusalCode, SwitchFailure, SwitchReply } from "./engineContext";
 
 export type UrlTransport = "streamable-http" | "sse";
 
@@ -93,3 +93,11 @@ export interface NewServerCheck {
   findings: ConfigFinding[];
   engines: EngineVerdict[];
 }
+
+/**
+ * What one engine answered when an add reached it: written (with the reply, which carries the receipt its Undo
+ * takes) or refused (with the backend's code). An engine the person did not tick has no outcome.
+ */
+export type AddOutcome =
+  | { status: "added"; engineId: string; engineName: string; reply: SwitchReply }
+  | { status: "refused"; engineId: string; engineName: string; code: string };

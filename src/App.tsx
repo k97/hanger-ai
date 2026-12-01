@@ -2952,13 +2952,12 @@ export default function App() {
                   repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
                   copyFrom={addPane.copyFrom}
                   onAdded={(reply, engine, server, project) => {
-                    mcpSwitch.announceEntry({
+                    mcpSwitch.announceEntries({
                       kind: addPane.copyFrom ? "copied" : "added",
-                      engineId: engine.id,
-                      engineName: engine.name,
+                      source: addPane.copyFrom ? "copy" : "form",
                       serverName: server.name,
-                      reply,
                       project,
+                      outcomes: [{ status: "added", engineId: engine.id, engineName: engine.name, reply }],
                     });
                     // A repository's context is not the machine's: the rescan rereads it.
                     if (project === undefined) recordContext(reply.context);

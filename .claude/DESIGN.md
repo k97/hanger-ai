@@ -1804,7 +1804,7 @@ head's or empty state's Add server button, or from a row's Copy to…, which
 reads the entry into the same form (button "Copy", a preview line naming the
 engine chosen) and drops the search. Picking a row or another screen closes it.
 A successful add or copy sets the switch notice with Undo
-(`useMcpSwitch.announceEntry`; its Undo sends the repository too when the
+(`useMcpSwitch.announceEntries`, a group of one engine here; its Undo sends the repository too when the
 add went into one). Opened from a repository's view (`RepoPane`'s Add server
 button, in its MCP servers head and in its MCP servers category empty state,
 which hands App the repository path and its engine contexts) the form adds a
