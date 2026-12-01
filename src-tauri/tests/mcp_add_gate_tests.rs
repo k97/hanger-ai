@@ -597,7 +597,7 @@ fn canary_servers(c: &str) -> Vec<(&'static str, NewServer)> {
     let mut header_var = url("https://a.example/mcp".into());
     header_var.headers = vec![HeaderRef { name: "X-Key".into(), var: c.to_string(), scheme: HeaderScheme::Raw }];
     vec![
-        ("name", NewServer { name: c.to_string(), ..cmd("npx", vec![]) }),
+        ("name", NewServer { name: format!("{c} x"), ..cmd("npx", vec![]) }),
         ("command", cmd(c, vec![])),
         ("argument value", cmd("npx", vec!["--token".into(), c.to_string()])),
         ("positional argument", cmd("npx", vec!["-y".into(), c.to_string()])),

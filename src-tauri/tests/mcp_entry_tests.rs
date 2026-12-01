@@ -851,3 +851,10 @@ fn check_is_the_first_field_problem() {
         assert_eq!(check(&s), first.map_or(Ok(()), |p| Err(p.error)), "{}", s.name);
     }
 }
+
+/// A header with two things wrong is one problem, on its field: the first of them.
+#[test]
+fn a_field_is_named_once() {
+    let both = url_server(UrlTransport::StreamableHttp, vec![HeaderRef { name: "X_Key".into(), var: "V".into(), scheme: HeaderScheme::Bearer }]);
+    assert_eq!(fields(&both), [pair("header.0.name", EntryError::KeyRefused)]);
+}
