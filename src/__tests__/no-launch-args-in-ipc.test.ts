@@ -35,12 +35,6 @@ const OFFENDERS: RegExp[] = [
  */
 const ALLOWLIST: { file: string; line: string; reason: string }[] = [
   {
-    file: "src/components/AddServerForm.tsx",
-    line: 'return launch?.kind === "command" ? launch.args.join("\\n") : "";',
-    reason:
-      "NewServer.launch.args is serialised (entry.rs NewServer derives Serialize); the guard protects Tool.args, which is skip_serializing",
-  },
-  {
     file: "src/components/ReadBackCard.tsx",
     line: 'return [launch.command, ...launch.args].map(word).join(" ");',
     reason:

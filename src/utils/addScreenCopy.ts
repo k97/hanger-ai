@@ -154,6 +154,8 @@ export function copySourceLine(code: string): string {
       return "Hanger couldn't read the config of the server being copied, or couldn't make sense of it. Check the file's permissions and contents, then try again.";
     case "no_entry_write":
       return "Hanger can't copy servers from where this one is declared yet.";
+    case "not_found":
+      return "Hanger can't find that server any more.";
     default:
       return addRefusalLine(code, { engine: "", server: "" });
   }

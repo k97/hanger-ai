@@ -202,7 +202,7 @@ describe("the Add server action", () => {
     for (const id of IDS.filter((x) => x !== "codex")) {
       expect((within(pane).getByRole("checkbox", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(true);
     }
-    expect(checkReads.at(-1)?.project).toBe("/Users/demo/repo");
+    expect(checkReads[checkReads.length - 1]?.project).toBe("/Users/demo/repo");
     expect(within(pane).getByText("Adds to Engine C.")).toBeTruthy();
   });
 
@@ -212,8 +212,9 @@ describe("the Add server action", () => {
     mockPreferences.selected_sidebar_item = "/Users/demo/repo";
     const pane = await openAdd([REPO_TOOL]);
     paste(pane);
-    await waitFor(() => expect((within(pane).getByRole("checkbox", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true));
-    expect(within(pane).getByText(addLine("read_only", { engine: NAMES.codex, server: "context7", inRepository: true }))).toBeTruthy();
+    // The rows are off before the verdict too, so the line is what says the verdict landed.
+    expect(await within(pane).findByText(addLine("read_only", { engine: NAMES.codex, server: "context7", inRepository: true }))).toBeTruthy();
+    expect((within(pane).getByRole("checkbox", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true);
     expect((within(pane).getByRole("checkbox", { name: NAMES.gemini }) as HTMLInputElement).disabled).toBe(false);
     expect(targetReads.every((r) => r === undefined || (r as { project?: string }).project === undefined)).toBe(true);
   });

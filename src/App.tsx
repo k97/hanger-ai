@@ -83,7 +83,7 @@ import type { LinkGraph } from "./utils/linkMapLayout";
 import SidebarScanModal from "./components/SidebarScanModal";
 import Flyout from "./components/Flyout";
 import AddServerPane from "./components/AddServerPane";
-import type { AddEngine } from "./components/AddServerForm";
+import type { AddEngine } from "./types/newServer";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
 import AssetActions from "./components/AssetActions";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
@@ -1237,15 +1237,9 @@ export default function App() {
   // scan, beside the contexts; a read that fails keeps what was there.
   const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
   const [addTargetsFailed, setAddTargetsFailed] = useState(false);
-  // The repository whose form is open, read through a ref: the scan listener
-  // holds the first render's `refreshAddTargets`, which would otherwise ask
-  // for the machine's answer and drop the repository's tracked-file flags.
-  const addRepositoryRef = useRef<string | undefined>(undefined);
-  addRepositoryRef.current = addPane?.repository?.path;
   const refreshAddTargets = async () => {
     try {
-      const project = addRepositoryRef.current;
-      const reply = await invoke<AddTarget[]>("get_mcp_add_targets", project ? { project } : undefined);
+      const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
       if (Array.isArray(reply)) setAddTargets(reply);
       setAddTargetsFailed(!Array.isArray(reply));
     } catch {
@@ -1256,20 +1250,10 @@ export default function App() {
   const addColumnOpen = addPane !== null;
   useEffect(() => {
     if (addColumnOpen) void refreshAddTargets();
-  }, [addColumnOpen, addPane?.repository?.path]);
-  const addEngines: AddEngine[] = addTargets.map((t) => ({
-    id: t.engine_id,
-    name: t.engine_name,
-    engineKey: t.engine_key,
-    refused: t.can_add ? undefined : "no_entry_write",
-  }));
-
-  // "This repository" offers the same engines, each refused unless a Project
-  // row exists (`can_add_in_project`).
-  const addEnginesInRepository: AddEngine[] = addTargets.map((t, i) => ({
-    ...addEngines[i],
-    refused: !t.can_add_in_project ? "no_entry_write" : t.repo_file_tracked ? "repo_file_tracked" : undefined,
-  }));
+  }, [addColumnOpen]);
+  // What each engine can take, here or in a repository, is the verdict's to say
+  // (`check_new_server`): the screen needs only who the engines are.
+  const addEngines: AddEngine[] = addTargets.map((t) => ({ id: t.engine_id, name: t.engine_name, engineKey: t.engine_key }));
 
   // App's switch state; the repository view runs its own for "Turn off
   // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
@@ -2949,20 +2933,17 @@ export default function App() {
                 <AddServerPane
                   engines={addEngines}
                   enginesUnreadable={addTargetsFailed}
-                  repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
+                  repository={addPane.repository}
                   copyFrom={addPane.copyFrom}
-                  onAdded={(reply, engine, server, project) => {
-                    mcpSwitch.announceEntries({
-                      kind: addPane.copyFrom ? "copied" : "added",
-                      source: addPane.copyFrom ? "copy" : "form",
-                      serverName: server.name,
-                      project,
-                      outcomes: [{ status: "added", engineId: engine.id, engineName: engine.name, reply }],
-                    });
+                  onAdded={(group) => {
+                    mcpSwitch.announceEntries(group);
                     // A repository's context is not the machine's: the rescan rereads it.
-                    if (project === undefined) recordContext(reply.context);
+                    if (group.project === undefined) {
+                      for (const o of group.outcomes) if (o.status === "added") recordContext(o.reply.context);
+                    }
                     setAddPane(null);
                   }}
+                  onChanged={onSwitchChanged}
                   onCancel={() => setAddPane(null)}
                 />
               </div>

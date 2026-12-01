@@ -26,7 +26,6 @@ import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "./ui/toolt
 import UnderlineTabs from "./UnderlineTabs";
 import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl";
 import OverflowMenu from "./OverflowMenu";
-import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
 import AddServerPane from "./AddServerPane";
 import AddServerScreen, { type AddScreenApi } from "./AddServerScreen";
 import EngineTickRows, { SaveIn } from "./EngineTickRows";
@@ -704,23 +703,11 @@ const ICON_ROSTER = Object.entries(Icons)
 // The pill pair, once hoisted in DiscoveryPane.tsx (removed, round 50); the cap
 // button and field as hoisted in App.tsx. Repeated here rather than exported — one place should
 // own them, and that place does not exist yet (recorded in DESIGN.md).
-const ADD_ENGINES: AddEngine[] = [
-  { id: "sample-a", name: "Sample engine", engineKey: "claude_code" },
-  { id: "sample-b", name: "Second sample", engineKey: "codex" },
-  { id: "sample-c", name: "Sample not yet written", engineKey: "gemini_cli", refused: "no_entry_write" },
-];
-
 const SAMPLE_NEW_SERVER: NewServer = {
   name: "files",
   launch: { kind: "command", command: "npx", args: ["-y", "@acme/files"] },
   env: [{ key: "ACME_TOKEN", var: "ACME_TOKEN" }],
   headers: [],
-};
-
-// A specimen makes no IPC call: the stubs answer what the commands would.
-const SAMPLE_ADD_API: AddServerApi = {
-  check: async () => [{ check: "unpinned_package", key: "npx", pattern: "unpinned-version" }],
-  add: () => Promise.reject("no_entry_write"),
 };
 
 const SAMPLE_REGISTRY_ANSWER: RegistryAnswer = {
@@ -1283,18 +1270,6 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AddServerForm" file="AddServerForm.tsx" note="the inspector column's form for adding a server; the engine that can't be written yet shows its reason in secondary ink and its choice is off, and the unpinned warning is the check's answer before anything is written">
-            <div className="max-w-[352px]">
-              <AddServerForm
-                engines={ADD_ENGINES}
-                initial={SAMPLE_NEW_SERVER}
-                api={SAMPLE_ADD_API}
-                onAdded={() => {}}
-                onCancel={() => {}}
-              />
-            </div>
-          </Specimen>
-
           <Specimen name="RegistrySearch" file="RegistrySearch.tsx" note="the top of the same column; a version Hanger can't add has its reason where the button would be">
             <div className="max-w-[352px]">
               <RegistrySearch
@@ -1305,11 +1280,11 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the Registry search above the form, under a cap that carries the one head">
+          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the paste screen with the column's padding, under a cap that carries the one head; a copy reads its entry first and has no paste box">
             <div className="max-w-[384px]">
               <AddServerPane
-                engines={ADD_ENGINES}
-                api={SAMPLE_ADD_API}
+                engines={SAMPLE_ADD_SCREEN_ENGINES}
+                api={SAMPLE_ADD_SCREEN_API}
                 registryApi={SAMPLE_REGISTRY_API}
                 onAdded={() => {}}
                 onCancel={() => {}}
