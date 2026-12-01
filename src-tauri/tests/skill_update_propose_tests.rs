@@ -205,7 +205,7 @@ fn rs_under(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// What an Update is reached by, and what reads an install's staged file: neither is the Agent's.
-const NAMES: &[&str] = &["propose_skill_update", "skill_source::update", "propose_update", "PERSON_ASKER", "read_install_file", "install_file("];
+const NAMES: &[&str] = &["propose_skill_update", "skill_source::update", "skill_source::swap", "swap::", "skill_source::{update", "skill_source::{swap", "propose_update", "PERSON_ASKER", "read_install_file", "install_file("];
 
 fn names_one(text: &str) -> bool {
     NAMES.iter().any(|w| text.contains(w))

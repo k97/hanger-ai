@@ -95,7 +95,8 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
 ///
 /// S2d: and the Redo surface, `redo_install` and the `redo_vendor_change` command (`vendor_cli::redo` is caught as `vendor_cli`).
 ///
-/// S2b: and the person's Update, `skill_source::update`, the `propose_skill_update` command and the `propose_update` filer.
+/// S2b: and the person's Update, `skill_source::update`, the `propose_skill_update` command and the `propose_update` filer; and, from the
+/// S2b `--dev` review (finding 1), `skill_source::swap`, the module that overwrites the store folder, with its entry points by name.
 const AGENT_EXTRA: &[&str] = &[
     "Command::new",
     "run_capture",
@@ -109,6 +110,10 @@ const AGENT_EXTRA: &[&str] = &[
     "redo_install",
     "redo_vendor_change",
     "skill_source::update",
+    "skill_source::swap",
+    "swap::",
+    "update_with",
+    "undo_update",
     "propose_skill_update",
     "propose_update",
     "approve::decide",
@@ -117,7 +122,7 @@ const AGENT_EXTRA: &[&str] = &[
 
 /// The `skill_source` modules the Agent never imports. A brace import (`use crate::skill_source::{pin, install}`) names none of the
 /// strings above, so it is read here, one item at a time: the first path segment of each item, aliased or not, over any number of lines.
-const INSTALLER_MODULES: &[&str] = &["install", "undo", "recover"];
+const INSTALLER_MODULES: &[&str] = &["install", "undo", "recover", "update", "swap"];
 
 fn brace_imports(text: &str) -> Vec<String> {
     let braces = regex::Regex::new(r"skill_source::\{([^}]*)\}").unwrap();
