@@ -1363,7 +1363,22 @@ symlink, dashed tracked copy), colour carries state (`text-ink-2`,
 `text-state-warning`, `text-state-danger`). The legend maps the same
 exhaustive enum lists the renderer matches on (`linkMapLayout.ts`,
 `EDGE_MECHANISMS`/`EDGE_STATES`), so it cannot describe a style that is
-never drawn. Projects are a layer, toggled inside a Maps-style layers
+never drawn. **The canvas is the whole sheet** (Karthik, 2026-12-01): the
+viewport has no padding, border or ground of its own (`m-px` keeps the
+sheet's hairline, `rounded-plane` clips the dot grid and the svg to the
+sheet's corners), and takes no `--ask-clearance` — a canvas has no last row
+to scroll clear, so the floating Ask bar draws over the map and stays
+clickable. The legend is a passive `bg-plane` bar on the map's top edge
+(`absolute top-3 left-3`, `border-line`, `rounded-inner`, `pointer-events-none`
+so a drag that starts on it still pans), stepping to `left-[324px]` while the
+docked card holds the left edge; it wraps rather than reaching the layers
+control. `+`/`−`/Fit sit on the right edge at mid-height, not in a corner,
+because no corner of the foot is clear of the idle pill at every width.
+`fitCamera(content, viewport, insetTop, insetBottom)` takes `LEGEND_INSET`
+(56px) and `ASK_CLEARANCE_PX` (`askClearance.ts`, pinned to `--ask-clearance`)
+so the content centres in the band between the legend and the idle pill while
+the canvas keeps the full height; the existing `ResizeObserver` on the viewport refits on every size
+change. Projects are a layer, toggled inside a Maps-style layers
 control in the canvas's top-right corner (default off, persisted as
 `linkmap_show_projects`); hiding them takes their edges and re-spreads the
 columns (`layoutLinkGraph` `kinds` option). Node text truncates in the
@@ -3351,7 +3366,7 @@ left and the map at ~8 / 18 did not (Karthik, 2026-08-28, annotated
 frames). So every screen now opens at 18: `ProfilePane` and `RepoPane` at
 `pt-[18px]` (`ProfilePane.tsx:987`, `RepoPane.tsx:529`), the
 Design system page's prose headers at `pt-[18px]` (were `pt-5`), and the
-link map's canvas at `px-[18px] pt-[18px]` (was `pt-2.5`, `LinkMapPane.tsx:423`). `src/__tests__/shell_first_gap.test.tsx`
+link map's canvas at `px-[18px] pt-[18px]` (was `pt-2.5`; the map has since gone edge to edge on 2026-12-01, see `LinkMapPane` above). `src/__tests__/shell_first_gap.test.tsx`
 and the `trackBox.className` strings in both pane integration tests pin the
 two panes.
 

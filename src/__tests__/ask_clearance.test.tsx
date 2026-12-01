@@ -16,7 +16,7 @@ import PluginsSheet from "../components/PluginsPane";
 import PresetsSheet from "../components/ProfileControl";
 import LinkMapPane from "../components/LinkMapPane";
 import { deriveReviewIssues } from "../utils/reviewIssues";
-import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
+import { ASK_CLEARANCE_CLASS, ASK_CLEARANCE_REM } from "../utils/askClearance";
 import type { Inventory } from "../App";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined) }));
@@ -45,6 +45,8 @@ describe("the Ask bar's clearance", () => {
     expect(bar).toContain("absolute inset-x-0 bottom-10 z-20");
     expect(bar).toContain("flex min-h-11 items-center");
     expect(rem).toBeGreaterThan(2.5 + 2.75 + 0.125);
+    // The link map's fit inset reads the same extent in TS; the two must not drift.
+    expect(ASK_CLEARANCE_REM).toBe(rem);
   });
 
   it("Global's list", () => {
@@ -79,9 +81,11 @@ describe("the Ask bar's clearance", () => {
     has(container.firstElementChild);
   });
 
-  it("the Link map's legend row sits above the bar", () => {
+  it("the Link map takes no clearance: its canvas runs under the bar", () => {
     const graph = { nodes: [], edges: [], warnings: [], empty_state: null } as never;
-    render(<LinkMapPane graph={graph} loading={false} showProjects={false} onToggleProjects={vi.fn()} noticesSeen="" onNoticesSeen={vi.fn()} onOpenProject={vi.fn()} onShowEngineAssets={vi.fn()} onReview={vi.fn()} />);
-    has(screen.queryByTestId("map-legend")?.parentElement);
+    const { container } = render(<LinkMapPane graph={graph} loading={false} showProjects={false} onToggleProjects={vi.fn()} noticesSeen="" onNoticesSeen={vi.fn()} onOpenProject={vi.fn()} onShowEngineAssets={vi.fn()} onReview={vi.fn()} />);
+    // A canvas has no last row to scroll clear, so the bar floats over it (2026-12-01).
+    expect(screen.queryByTestId("map-legend")).toBeTruthy();
+    expect(container.innerHTML).not.toContain(ASK_CLEARANCE_CLASS);
   });
 });

@@ -77,4 +77,38 @@ describe("linkMapCamera", () => {
     const cam: Camera = { x: 10, y: 20, scale: 2 };
     expect(viewBoxOf(cam, viewport)).toBe(`10 20 ${1100 / 2} ${520 / 2}`);
   });
+
+  it("fit with a top inset centres the content in the band under the overlay", () => {
+    const inset = 56;
+    const cam = fitCamera(content, viewport, inset);
+    const top = toViewport({ x: 0, y: 0 }, cam).y;
+    const bottom = toViewport({ x: 0, y: content.height }, cam).y;
+    // Height binds here (416px usable against 470 world units), so the
+    // content sits exactly one padding below the inset and one above the foot.
+    expect(top).toBeCloseTo(inset + 24, 5);
+    expect(bottom).toBeCloseTo(viewport.height - 24, 5);
+    // The window shows everything, as fit always does.
+    expect(viewport.height / cam.scale).toBeGreaterThanOrEqual(content.height);
+  });
+
+  it("fit with no inset is the old fit, and a larger sheet fits larger", () => {
+    expect(fitCamera(content, viewport, 0)).toEqual(fitCamera(content, viewport));
+    const tall = { width: 1100, height: 900 };
+    // Width binds on the taller sheet: the whole 1052px of usable width.
+    expect(fitCamera(content, tall, 56).scale).toBeCloseTo(1052 / 880, 5);
+    expect(fitCamera(content, tall, 56).scale).toBeGreaterThan(fitCamera(content, viewport, 56).scale);
+  });
+
+  it("fit with a bottom inset keeps the lowest content clear of what floats over the foot", () => {
+    const top = 56, bottom = 96;
+    const cam = fitCamera(content, viewport, top, bottom);
+    // 520 - 56 - 96 - 48 = 320 usable against 470: height binds, scale 320/470.
+    expect(cam.scale).toBeCloseTo(320 / 470, 5);
+    expect(toViewport({ x: 0, y: 0 }, cam).y).toBeCloseTo(top + 24, 5);
+    expect(toViewport({ x: 0, y: content.height }, cam).y).toBeCloseTo(viewport.height - bottom - 24, 5);
+  });
+
+  it("a zero bottom inset is the top-only fit", () => {
+    expect(fitCamera(content, viewport, 56, 0)).toEqual(fitCamera(content, viewport, 56));
+  });
 });

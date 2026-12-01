@@ -640,4 +640,50 @@ describe("LinkMapPane", () => {
     fireEvent.click(screen.getByTestId("map-node-1"));
     expect(within(screen.getByTestId("map-placecard")).queryByRole("button", { name: /flagged/ })).toBeNull();
   });
+
+  describe("the map fills the sheet", () => {
+    const viewportOf = () => screen.getByRole("img", { name: "Link map" }).parentElement as HTMLElement;
+
+    it("has no padding, border or ask clearance of its own: the sheet's edge is the map's edge", () => {
+      const { container } = render(
+        <LinkMapPane graph={graph()} loading={false} showProjects onToggleProjects={vi.fn()} onOpenProject={vi.fn()}
+          noticesSeen={null} onNoticesSeen={vi.fn()} onShowEngineAssets={vi.fn()} onReview={vi.fn()} />,
+      );
+      const everyClass = [...container.querySelectorAll("*")].map((el) => el.getAttribute("class") ?? "").join(" ");
+      expect(everyClass).not.toMatch(/ask-clearance/);
+      expect(everyClass).not.toMatch(/(^|\s)p[xt]-\[18px\]/);
+      const vp = viewportOf().className;
+      expect(vp).not.toMatch(/(^|\s)border(\s|$)/);
+      // The sheet is the ground; a bg-page here would square off its corners.
+      expect(vp).not.toContain("bg-page");
+    });
+
+    it("draws the legend on the map, not in a strip beside it", () => {
+      renderPane(graph());
+      const legend = screen.getByTestId("map-legend");
+      expect(viewportOf().contains(legend)).toBe(true);
+      expect(legend.className).toContain("absolute");
+      expect(legend.className).toContain("top-3");
+      expect(legend.className).not.toContain("shrink-0");
+      for (const label of ["Symlink", "Tracked copy", "Linked", "Drifted", "Dangling"]) {
+        expect(legend.textContent).toContain(label);
+      }
+    });
+
+    it("steps the legend aside when a card docks over the left edge, and back when it closes", () => {
+      renderPane(graph());
+      expect(screen.getByTestId("map-legend").className).toContain("left-3");
+      fireEvent.click(screen.getByTestId("map-node-2"));
+      expect(screen.getByTestId("map-legend").className).toContain("left-[324px]");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.getByTestId("map-legend").className).toContain("left-3");
+    });
+
+    it("keeps the zoom controls off the foot, where the idle Ask pill sits", () => {
+      renderPane(graph());
+      const stack = screen.getByTestId("zoom-in").parentElement as HTMLElement;
+      expect(stack.className).not.toMatch(/bottom-/);
+      expect(stack.className).toContain("right-3");
+    });
+  });
 });
