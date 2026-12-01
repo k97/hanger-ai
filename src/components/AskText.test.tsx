@@ -305,3 +305,38 @@ describe("raw HTML in an answer is text, and what is drawn is what Copy answer c
     ]);
   });
 });
+
+describe("an answer cannot nest blocks without limit", () => {
+  // TEXT_CAP is 16,000 characters, which holds a line of 15,999 quote markers or 7,999 list markers: parsed one level
+  // per marker, that overflows the stack (dev review of k97/p4, finding 2). Six levels are read; the rest is text.
+  const list = (levels: number, tail = "deep") => "- ".repeat(levels) + tail;
+
+  it("draws a 5000-deep list and a 16,000-character run of quote markers without throwing, in under a second", () => {
+    for (const text of [list(5000), ">".repeat(15999) + "x", list(7999), "> ".repeat(7999) + "x"]) {
+      const t0 = performance.now();
+      const { container } = draw(text);
+      expect(performance.now() - t0, text.slice(0, 12)).toBeLessThan(1000);
+      expect(container.textContent!.length).toBeGreaterThan(0);
+      cleanup();
+    }
+  });
+
+  it("reads six levels of list and quote and draws the rest as the text it is", () => {
+    const { container } = draw(list(9));
+    expect(container.querySelectorAll("li")).toHaveLength(6);
+    expect(container.querySelector("ul ul ul ul ul ul ul")).toBeNull();
+    // What is below the sixth level is drawn, markers and all.
+    expect(container.textContent).toBe("- - - deep");
+    cleanup();
+    const quotes = draw("> ".repeat(9) + "deep");
+    expect(quotes.container.querySelectorAll("blockquote")).toHaveLength(6);
+    expect(quotes.container.textContent).toBe("> > > deep");
+  });
+
+  it("reads a list nested by indentation to the same depth", () => {
+    const lines = Array.from({ length: 9 }, (_, i) => `${"  ".repeat(i)}- n${i}`).join("\n");
+    const { container } = draw(lines);
+    expect(container.querySelectorAll("li")).toHaveLength(6);
+    for (let i = 0; i < 9; i++) expect(container.textContent).toContain(`n${i}`);
+  });
+});
