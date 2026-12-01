@@ -100,6 +100,8 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
   onOpenThread: (id: string) => void;
   /** A row of the model menu: the vendor and the model together. */
   onPick: (provider: AiProvider, model: string) => void;
+  /** The menu's Auto row: forget the pick and let the backend choose again. */
+  onAuto?: () => void;
   /** The model menu opened: the host loads each keyed vendor's list the first time and keeps it. */
   onModels?: () => void;
   /** What the host has of each vendor's models; a vendor it has not asked for is drawn as loading. */
@@ -311,8 +313,9 @@ export function AskBarView(props: AskBarViewProps) {
     </IconButton>
   );
 
-  const selected = setup?.selected ?? null;
-  const picker = setup && selected ? <ModelPicker setup={setup} selected={selected} models={props.models ?? {}} live={live} fieldRef={fieldRef} onOpen={() => props.onModels?.()} onPick={props.onPick} /> : null;
+  const picker = setup && !setupFailed ? (
+    <ModelPicker setup={setup} models={props.models ?? {}} live={live} fieldRef={fieldRef} onOpen={() => props.onModels?.()} onPick={props.onPick} onAuto={() => props.onAuto?.()} onOpenSettings={props.onOpenSettings} />
+  ) : null;
 
   const empty = turns.length === 0;
   const chipsRow = (

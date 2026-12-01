@@ -36,6 +36,7 @@ const READY: AgentSetup = {
     { provider: "gemini", state: "none", model: null },
   ],
   selected: "anthropic",
+  auto: false,
   busy: false,
 };
 const MACHINE: Subject = { kind: "machine" };

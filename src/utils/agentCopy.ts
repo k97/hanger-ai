@@ -22,6 +22,12 @@ export const providerName = (id: AiProvider) => PROVIDER_NAMES[id];
 
 export const AGENT_LABEL = "Agent";
 export const AGENT_PICKER_LABEL = "Run with";
+/** The model menu's first row and the chip before any pick (Karthik's words, 2026-12-02 page feedback). */
+export const AUTO_LABEL = "Auto";
+/** The chip with no key saved: the menu behind it holds the way to add one. */
+export const SELECT_MODEL_LABEL = "Select model";
+/** The Auto row's second line: the model Auto runs now. */
+export const autoUsesLine = (model: string) => `Uses ${model}`;
 
 /** Signed (The Agent screen): no provider has a key. The button leads to Settings' AI keys section. */
 export const NO_KEY_LINE = "Add an AI key in Settings to use the Agent.";

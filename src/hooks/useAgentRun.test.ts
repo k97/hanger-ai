@@ -26,6 +26,7 @@ const READY: AgentSetup = {
     { provider: "gemini", state: "none", model: null },
   ],
   selected: "anthropic",
+  auto: false,
   busy: false,
 };
 const MACHINE: Subject = { kind: "machine" };
@@ -96,7 +97,7 @@ describe("setup", () => {
   });
 
   it("keeps null, and says it failed, for a reply the backend never builds", async () => {
-    backend({ get_agent_setup: () => ({ providers: [], selected: null, busy: false }) });
+    backend({ get_agent_setup: () => ({ providers: [], selected: null, auto: true, busy: false }) });
     const { result } = await mountAsked();
     expect(result.current.setup).toBeNull();
     expect(result.current.setupFailed).toBe(true);

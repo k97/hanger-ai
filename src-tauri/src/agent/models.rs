@@ -25,6 +25,8 @@ use crate::preferences::PreferencesStore;
 
 /// The preference holding which provider the Ask bar runs.
 pub const PROVIDER_PREF: &str = "agent_provider";
+/// `set_agent_provider`'s word for "no pick": the first keyed provider, by the fixed order.
+const AUTO: &str = "auto";
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 const MODEL_ID_MAX: usize = 100;
 
@@ -58,6 +60,8 @@ pub struct ProviderSetup {
 pub struct AgentSetup {
     pub providers: Vec<ProviderSetup>,
     pub selected: Option<Provider>,
+    /// No provider has been picked (or the one picked lost its key): `selected` is the first keyed one, not a choice.
+    pub auto: bool,
     pub busy: bool,
 }
 
@@ -194,15 +198,23 @@ fn has_key(status: &[(Provider, KeySource)], provider: Provider) -> bool {
     status.iter().any(|&(p, s)| p == provider && s != KeySource::None)
 }
 
+/// The provider the person picked: the stored one, if it still has a key.
+fn picked_provider(stored: Option<&str>, status: &[(Provider, KeySource)]) -> Option<Provider> {
+    stored.and_then(Provider::parse).filter(|&p| has_key(status, p))
+}
+
 /// The provider a run uses: the stored one if it has a key, else the first of
 /// Anthropic, OpenAI, Gemini that has one, else none.
 pub fn choose_provider(stored: Option<&str>, status: &[(Provider, KeySource)]) -> Option<Provider> {
-    let stored = stored.and_then(Provider::parse).filter(|&p| has_key(status, p));
-    stored.or_else(|| Provider::ALL.into_iter().find(|&p| has_key(status, p)))
+    picked_provider(stored, status).or_else(|| Provider::ALL.into_iter().find(|&p| has_key(status, p)))
 }
 
 /// What `set_agent_provider` does. `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
+/// `"auto"` stores itself, which `Provider::parse` reads as no pick: Auto needs no key and leaves the models alone.
 pub fn set_provider(prefs: &PreferencesStore, status: &[(Provider, KeySource)], provider: &str) -> Result<(), String> {
+    if provider == AUTO {
+        return prefs.set_preference(PROVIDER_PREF, AUTO).map_err(unreadable);
+    }
     let provider = Provider::parse(provider).ok_or("unknown_provider")?;
     if !has_key(status, provider) {
         return Err("no_key".to_string());
@@ -219,5 +231,6 @@ pub fn agent_setup(prefs: &PreferencesStore, status: &[(Provider, KeySource)], b
         })
         .collect::<Result<Vec<_>, String>>()?;
     let stored = prefs.get_preference(PROVIDER_PREF).map_err(unreadable)?;
-    Ok(AgentSetup { providers, selected: choose_provider(stored.as_deref(), status), busy })
+    let auto = picked_provider(stored.as_deref(), status).is_none();
+    Ok(AgentSetup { providers, selected: choose_provider(stored.as_deref(), status), auto, busy })
 }

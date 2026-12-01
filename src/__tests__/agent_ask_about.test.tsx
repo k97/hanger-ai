@@ -40,7 +40,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "start_scan") return "mock-scan-id";
     if (cmd === "get_agent_setup") {
       setupAsks++;
-      return { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false };
+      return { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", auto: false, busy: false };
     }
     if (cmd === "search_assets")
       return { hits: [{ kind: "skill", id: SKILL, path: SKILL, name: "pdf-forms", server: null, place: "global", snippet: "pdf-forms", rank: 0 }], total: 1 };

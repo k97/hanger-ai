@@ -20,6 +20,7 @@ const NO_KEY = {
     { provider: "gemini", state: "none", model: null },
   ],
   selected: null,
+  auto: true,
   busy: false,
 };
 vi.mock("@tauri-apps/api/core", () => ({

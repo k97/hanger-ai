@@ -216,9 +216,10 @@ export function useAgentRun() {
   /** Rejects with the backend's code when the pick is refused; the setup is asked again either way. */
   const pickProvider = useCallback(
     // Always a fresh ask: an answer already in flight was asked before the pick landed.
-    (provider: AiProvider) =>
+    (provider: AiProvider | "auto") =>
       setAgentProvider(provider)
-        .then(() => captureAsk("ai_provider_picked", { provider }))
+        // Auto names no provider, and the event's one field is a provider.
+        .then(() => provider !== "auto" && captureAsk("ai_provider_picked", { provider }))
         .finally(() => void askFresh()),
     [askFresh],
   );

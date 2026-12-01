@@ -3033,16 +3033,24 @@ growing to `max-h-36`; the pill's field is `flex-1` in its row) and one `PromptI
 (the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
 live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
 the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
-`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. A
+`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. Before
+the person picks (`AgentSetup.auto`) it reads "Auto" with no mark, and with no key saved "Select
+model" with no mark. A
 run can replace a stored model that is no longer listed, so the label is the stored one, not a
 promise of what runs. It is the model picker's trigger (`ModelPicker.tsx`): a button named
-"Run with {provider}" with a chevron, disabled while live, for one keyed provider as much as for
-several. It opens one menu upward from the bar (`OverflowMenu` with `side="top"`; Esc returns focus to
-the field): a group per keyed provider, headed by that provider's mark
+"Run with {provider}" ("Run with Auto", or "Select model") with a chevron, disabled while live, for
+one keyed provider as much as for several. It opens one menu upward from the bar (`OverflowMenu` with
+`side="top"`; Esc returns focus to the field). With no key it holds the no-key line and an Open
+Settings item. Otherwise it opens on an **Auto** radio row, with a second line naming the model Auto
+runs (the first keyed provider's, once its list is in), then a group per keyed provider, headed by that
+provider's mark
 and name in the quiet label voice (no heading with a single keyed provider), its models under it as
-radio rows with the check on the one stored for the selected provider, the only check in the menu.
+radio rows with the check on the one stored for the selected provider, the only check in the menu
+(on Auto while nothing is picked, and on no model row then).
 A row of another provider sets the provider, then the model (`AskBar.tsx`, `set_agent_provider`
-then `set_ai_model`, each only when it changes), then the setup is asked again, so the chip follows.
+then `set_ai_model`, each only when it changes; while Auto is chosen the provider is written even
+when it did not change, since that write is the pick), then the setup is asked again, so the chip
+follows. The Auto row writes `set_agent_provider("auto")`.
 The lists come from `list_ai_models`, one call per keyed provider in parallel when the menu first
 opens, kept for the session (a failed one is asked again on the next open). While a list loads its
 group shows three `bg-tint` placeholder rows pulsing under `motion-safe`, aria-hidden and not menu

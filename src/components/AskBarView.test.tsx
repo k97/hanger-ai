@@ -15,13 +15,14 @@ const NONE = [
   { provider: "openai", state: "none", model: null },
   { provider: "gemini", state: "none", model: null },
 ] as const;
-const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", busy: false };
+const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", auto: false, busy: false };
 const TWO: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "shell", model: "model-b" }, NONE[2]],
   selected: "openai",
+  auto: false,
   busy: false,
 };
-const NO_KEY: AgentSetup = { providers: [...NONE], selected: null, busy: false };
+const NO_KEY: AgentSetup = { providers: [...NONE], selected: null, auto: true, busy: false };
 
 const answer = (text: string, shortened = false): Answer => ({ blocks: [{ kind: "text", text }], shortened });
 const done = (key: string, question: string, a: Answer | null, outcome: Outcome = { kind: "answered" }, tools: string[] = []): Turn => ({

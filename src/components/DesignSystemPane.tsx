@@ -69,7 +69,6 @@ import { AskBarView } from "./AskBarView";
 import { AskActions } from "./AskActions";
 import { AskSteps } from "./AskSteps";
 import type { AgentSetup } from "../types/agent";
-import type { AiProvider } from "../utils/aiKeysClient";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
 import { Reference } from "./AgentReference";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
@@ -175,6 +174,8 @@ import {
   SAMPLE_TABS,
   SAMPLE_AI_KEYS_API,
   SAMPLE_ASK_MODELS,
+  AGENT_AUTO,
+  AGENT_NO_KEY,
   AGENT_ONE_KEY,
   AGENT_TWO_KEYS,
 } from "../data/designSystemFixtures";
@@ -309,21 +310,23 @@ function AskBarSpecimen({ s }: { s: AskState }) {
   );
 }
 
-/** The model picker's chip in four states; each menu opens on a click and every pick does nothing. */
+/** The model picker's chip in six states; each menu opens on a click and every pick does nothing. */
 function ModelPickerSpecimen() {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
-  const draw = (label: string, setup: AgentSetup, models: ModelLists, selected: AiProvider) => (
+  const draw = (label: string, setup: AgentSetup, models: ModelLists) => (
     <div className="flex flex-col gap-2">
       <span className="font-flex text-micro text-ink-3">{label}</span>
-      <ModelPicker setup={setup} selected={selected} models={models} live={false} fieldRef={fieldRef} onOpen={() => {}} onPick={() => {}} />
+      <ModelPicker setup={setup} models={models} live={false} fieldRef={fieldRef} onOpen={() => {}} onPick={() => {}} onAuto={() => {}} onOpenSettings={() => {}} />
     </div>
   );
   return (
     <div className="flex flex-wrap gap-x-8 gap-y-4">
-      {draw("Two vendors", AGENT_TWO_KEYS, SAMPLE_ASK_MODELS, "openai")}
-      {draw("One vendor: no heading", AGENT_ONE_KEY, SAMPLE_ASK_MODELS, "anthropic")}
-      {draw("A list loading", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "loading" }, "openai")}
-      {draw("A list that failed", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "failed" }, "openai")}
+      {draw("Nothing picked: Auto", AGENT_AUTO, SAMPLE_ASK_MODELS)}
+      {draw("No key saved: Select model", AGENT_NO_KEY, {})}
+      {draw("Two vendors, a model picked", AGENT_TWO_KEYS, SAMPLE_ASK_MODELS)}
+      {draw("One vendor: no heading", AGENT_ONE_KEY, SAMPLE_ASK_MODELS)}
+      {draw("A list loading", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "loading" })}
+      {draw("A list that failed", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "failed" })}
     </div>
   );
 }
