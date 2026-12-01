@@ -242,9 +242,12 @@ fn applied() -> Status {
     Status::Applied { receipt_id: None, stopped_at: None }
 }
 
-/// Round 43 Q10, amended 2026-12-01 by round 61 answer 5: one new verb, `install_skill`, filed as a proposal.
-/// Skill updates, plugin installs and updates, and restoring an old copy are still not in it.
-const Q10: [&str; 9] = ["server", "skill", "undo", "read", "add", "remove", "add_from_registry", "apply_profile", "install_skill"];
+/// Round 43 Q10: the verbs the child's tools (`AGENT_TOOLS`) may file.
+const Q10: [&str; 8] = ["server", "skill", "undo", "read", "add", "remove", "add_from_registry", "apply_profile"];
+/// Round 43 Q10 as amended 2026-12-01 by round 61 answer 5: one new verb, `install_skill`, filed as a proposal, and only by a
+/// host tool (`HOST_TOOLS`, which runs in the app's process and is the only caller that pins and stages). The child's walk stays on `Q10`.
+/// Skill updates, plugin installs and updates, and restoring an old copy are in neither.
+const Q10_HOST: [&str; 9] = ["server", "skill", "undo", "read", "add", "remove", "add_from_registry", "apply_profile", "install_skill"];
 
 #[test]
 fn agent_mode_lists_exactly_agent_tools() {
@@ -707,14 +710,14 @@ fn a_machine_scope_does_not_answer_an_id_two_assets_share() {
 
 // ---- the host tools (plan 2026-12-01 S1.3) ----
 
-/// The tools the Agent runs in the app process hold to the same verbs as the child's: the second walk of Q10.
-fn outside_q10(table: &[(&str, &[&str])]) -> Vec<String> {
-    table.iter().flat_map(|(name, verbs)| verbs.iter().filter(|v| !Q10.contains(v)).map(move |v| format!("{name} may file `{v}`"))).collect()
+/// The tools the Agent runs in the app process hold to the child's verbs and `install_skill`: the second walk of Q10.
+fn outside_q10(table: &[(&str, &[&str])], allowed: &[&str]) -> Vec<String> {
+    table.iter().flat_map(|(name, verbs)| verbs.iter().filter(|v| !allowed.contains(v)).map(move |v| format!("{name} may file `{v}`"))).collect()
 }
 
 #[test]
 fn host_tools_hold_only_what_q10_allows() {
-    let found = outside_q10(tauri_app_lib::agent::host_tools::HOST_TOOLS);
+    let found = outside_q10(tauri_app_lib::agent::host_tools::HOST_TOOLS, &Q10_HOST);
     assert!(found.is_empty(), "{found:?}");
     assert!(!tauri_app_lib::agent::host_tools::HOST_TOOLS.is_empty(), "the walk saw no host tool");
 }
@@ -723,7 +726,11 @@ fn host_tools_hold_only_what_q10_allows() {
 #[test]
 fn a_planted_verb_outside_q10_in_a_host_tool_table_fails_the_walk() {
     let planted: &[(&str, &[&str])] = &[("search_skills", &[]), ("update_a_skill", &["update_skill"]), ("install", &["install_plugin", "skill"])];
-    assert_eq!(outside_q10(planted), ["update_a_skill may file `update_skill`", "install may file `install_plugin`"]);
+    assert_eq!(outside_q10(planted, &Q10_HOST), ["update_a_skill may file `update_skill`", "install may file `install_plugin`"]);
+    // The child's walk is on the old list: a row of the child's table that files `install_skill` is named by it.
+    let child: &[(&str, &[&str])] = &[("find_assets", &[]), ("propose_skill_switch", &["skill", "install_skill"])];
+    assert_eq!(outside_q10(child, &Q10), ["propose_skill_switch may file `install_skill`"]);
+    assert!(outside_q10(child, &Q10_HOST).is_empty(), "and only the host's list lets it through");
 }
 
 /// The runner offers the child's tools and the host's in one list, so no name may be both.
