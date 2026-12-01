@@ -80,12 +80,11 @@ describe("updatableGhSkill", () => {
 });
 
 describe("App.tsx", () => {
-  // No test renders App's inspector, so a pure helper alone would stay green if its call were
-  // deleted. This reads the call site; a rendered check is S4's.
+  // The records reach the decision inside `useUpdatableGhSkill`, which its own test renders; this only reads that App calls
+  // the hook and not a bare `find` over gh's listing. A rendered inspector is S4's.
   const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-  it("draws gh Update only through updatableGhSkill, fed by the install records", () => {
-    expect(app).toMatch(/updatableGhSkill\(\s*selectedAsset\?\.path/);
-    expect(app).toMatch(/useSkillSources\(/);
+  it("draws gh Update only through useUpdatableGhSkill", () => {
+    expect(app).toMatch(/useUpdatableGhSkill\(\s*selectedAsset\?\.path,\s*ghSkills\.skills,\s*lastScanAt\s*\)/);
     expect(app).not.toMatch(/ghSkills\.skills\.find\(/);
   });
 });
