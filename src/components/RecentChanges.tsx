@@ -23,7 +23,7 @@ import {
   vendorFailureLine,
 } from "../utils/switchCopy";
 import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
-import { installRedoFailureLine, installUndoNotRecordedLine } from "../utils/proposalCopy";
+import { installRedoFailureLine, installUndoNotRecordedLine, installUndoBackupGoneLine } from "../utils/proposalCopy";
 
 /**
  * A mini button that may be unavailable. Unavailable is `aria-disabled`, not
@@ -106,7 +106,9 @@ function Row({
   const undoFailureLine = (code: string): string => {
     if (change.source === "kept_skill") return skillFailureLine(code, names.server);
     if (change.source !== "vendor_cli") return failureLine(code, names);
-    return code === "not_recorded" ? installUndoNotRecordedLine(names.server) : vendorFailureLine(code, change.engine_id === "claude-code");
+    if (code === "not_recorded") return installUndoNotRecordedLine(names.server);
+    if (code === "backup_gone") return installUndoBackupGoneLine(names.server);
+    return vendorFailureLine(code, change.engine_id === "claude-code");
   };
   const undo = () =>
     run(

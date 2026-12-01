@@ -39,12 +39,24 @@ export interface InstallFile {
   runs_code: boolean;
 }
 
+/** How one file of an Update stands against the install record it replaces (`approve.rs` `ChangeStatus`). */
+export type FileChangeStatus = "new" | "changed" | "removed" | "unchanged";
+
+/** One file of an Update, by path, with its mark. A `removed` file is the record's and not in the new folder. */
+export interface FileChange {
+  path: string;
+  status: FileChangeStatus;
+}
+
 /** What an install's card says besides its files (`approve.rs` `InstallFlag`). */
 export type InstallFlag =
   | { type: "preset_keys"; keys: string[] }
   | { type: "name_differs"; name: string }
   | { type: "name_taken"; name: string }
-  | { type: "nested_skills"; count: number };
+  | { type: "nested_skills"; count: number }
+  /** This replaces the person's copy of a skill Hanger installed (an Update). `changes` marks every file of both folders against
+   *  the install record, and `local_changes` is true when the folder in the store is no longer what that record installed. */
+  | { type: "update"; changes: FileChange[]; local_changes: boolean };
 
 /** `read_install_file`'s answer (docs/ipc.md entry 71): the backend's own counts. `truncated` is true when there is
  *  more than `lines` shows: lines past the 200th, or a line that was cut. */

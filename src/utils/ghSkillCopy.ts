@@ -6,8 +6,8 @@ import type { VendorFailureCode } from "../types/vendorCli";
  * from the backend's replies; nothing here counts anything.
  */
 
-// `not_recorded` is an install Undo's code (`installUndoNotRecordedLine`); gh never answers it.
-const FAILURE_LINES: Record<Exclude<VendorFailureCode, "not_recorded">, (name: string) => string> = {
+// `not_recorded` and `backup_gone` are an install Undo's codes (`installUndoNotRecordedLine`, `installUndoBackupGoneLine`); gh never answers them.
+const FAILURE_LINES: Record<Exclude<VendorFailureCode, "not_recorded" | "backup_gone">, (name: string) => string> = {
   not_installed: () => "Hanger couldn't find gh on this machine.",
   refused_value: () =>
     "Hanger won't pass that to gh. Use letters, numbers, dots, dashes and underscores, and don't start with a dash.",

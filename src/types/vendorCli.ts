@@ -22,7 +22,8 @@ export type VendorFailureCode =
   | "not_user_scope"
   | "marketplace_in_use"
   | "ambiguous_name"
-  | "not_recorded";
+  | "not_recorded"
+  | "backup_gone";
 
 export interface GhSkill {
   name: string;
@@ -56,6 +57,8 @@ export interface InstallUndoFound {
   links_removed: number;
   /** Where the folder went, a path under Hanger's data folder; null when nothing moved. */
   backup: string | null;
+  /** This Undo took back an Update: the old folder is back in the store and `backup` is where the new one went. Always sent. */
+  update?: boolean;
 }
 
 /** What `redo_vendor_change` answers (`docs/ipc.md` entry 72): the skill is back; links the switch could not put back are counted. */

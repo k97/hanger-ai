@@ -31,6 +31,11 @@ export const NOT_SAVED_LINE =
  *  it is always this. */
 const AGENT = "Hanger's Agent";
 
+/** An Update the person asked for: its install card carries the update flag. It is theirs, so it has no asker's name to quote. */
+function isUpdate(p: Preview): boolean {
+  return p.target.kind === "skill_install" && p.change.type === "install_skill" && p.change.flags.some((f) => f.type === "update");
+}
+
 function asker(p: Preview): string {
   return p.asked_by ?? "An engine";
 }
@@ -99,6 +104,7 @@ function readWhat(p: Preview): string {
 export function askLine(p: Preview): string {
   if (p.target.kind === "read") return `${AGENT} asks to read ${readWhat(p)}`;
   if (p.target.kind === "skill_install") {
+    if (isUpdate(p) && !p.undo) return `Update ${p.name} from ${p.target.repo}`;
     return p.undo ? `${asker(p)} asks to take ${p.name} back out of the global store` : `${asker(p)} asks to install ${p.name} from ${p.target.repo}`;
   }
   if (p.target.kind === "profile") {
@@ -141,7 +147,7 @@ function switchLine(code: string, p: Preview): string {
     case "server":
       return failureLine(code, { engine: p.target.engine_name, server: p.name, file: p.target.config_path });
     case "skill_install":
-      return installFailureLine(code, p.name, p.undo);
+      return installFailureLine(code, p.name, p.undo, isUpdate(p));
     case "skill":
     case "read":
       return skillFailureLine(code, p.name);
@@ -164,10 +170,28 @@ const INSTALL_FAILURE_LINES: Record<string, (name: string) => string> = {
 /** An install's Undo moved the folder and could not save the record of it, so it is not "nothing was changed". */
 export const installUndoNotRecordedLine = (name: string) => `${name} is out of the global store, but Hanger couldn't save its record.`;
 
-function installFailureLine(code: string, name: string, undo: boolean): string {
+/** An Update's own words for the codes an install words as "nothing was installed", and the two only an Update answers
+ *  (`not_in_store`; `not_recorded`, where the swap finished and its record did not, and the next start writes it). */
+const UPDATE_FAILURE_LINES: Record<string, (name: string) => string> = {
+  ...INSTALL_FAILURE_LINES,
+  already_there: (n) => `Something else took the place of ${n} while Hanger was updating it. Hanger left that alone and kept the old folder.`,
+  cross_volume: (n) => `The global store is on another disk from Hanger's data folder, so Hanger can't update ${n}. Nothing was changed.`,
+  write_failed: (n) => `Hanger couldn't update ${n}. Its old folder is kept.`,
+  changed_since_read: (n) => `The card for ${n} changed after you opened it, so Hanger changed nothing.`,
+  not_undoable: (n) => `Hanger can't update ${n} from this change. Nothing was changed.`,
+  not_in_store: (n) => `${n} isn't in the global store now, so Hanger didn't update it.`,
+  not_recorded: (n) => `${n} was updated, but Hanger couldn't save its record. Hanger will finish that the next time it starts.`,
+};
+
+/** An Update's Undo found the folder it set aside gone: nothing moved, and the new files stay. */
+export const installUndoBackupGoneLine = (name: string) => `Hanger can't find the folder it set aside, so it left ${name} as it is.`;
+
+function installFailureLine(code: string, name: string, undo: boolean, update: boolean): string {
   if (undo && code === "not_recorded") return installUndoNotRecordedLine(name);
-  if (undo || !Object.prototype.hasOwnProperty.call(INSTALL_FAILURE_LINES, code)) return skillFailureLine(code, name);
-  return INSTALL_FAILURE_LINES[code](name);
+  if (undo && code === "backup_gone") return installUndoBackupGoneLine(name);
+  const lines = update ? UPDATE_FAILURE_LINES : INSTALL_FAILURE_LINES;
+  if (undo || !Object.prototype.hasOwnProperty.call(lines, code)) return skillFailureLine(code, name);
+  return lines[code](name);
 }
 
 /** The file a server change lands in. A skill's change is never `lines` or
@@ -226,7 +250,9 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
   unavailable: (c, p) => ({ line: `Hanger can't make this change now. ${switchLine(c.code, p)}`, code: [] }),
   // The files and flags are drawn by the card (`SkillInstallCard`); this is the line above it.
   install_skill: (_, p) => ({
-    line: `Hanger will add ${p.name} from ${p.target.kind === "skill_install" ? p.target.repo : ""} to the global store. These are all of its files:`,
+    line: isUpdate(p)
+      ? `This replaces your copy of ${p.name}. Hanger keeps the old folder, and Undo puts it back.`
+      : `Hanger will add ${p.name} from ${p.target.kind === "skill_install" ? p.target.repo : ""} to the global store. These are all of its files:`,
     code: [],
   }),
 };
@@ -272,7 +298,7 @@ const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
   if (p.target.kind === "read") return `${AGENT} can read ${readWhat(p)} for the rest of this run.`;
-  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : approvedInstallLine(p.name);
+  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : isUpdate(p) ? `Updated ${p.name}.` : approvedInstallLine(p.name);
   if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);
@@ -298,6 +324,11 @@ export const INSTALL_CARD_WARNING =
 export function installUndoLine(name: string, found: InstallUndoFound | undefined): string | null {
   if (!found) return null;
   if (found.already_gone || found.backup === null) return `${name} was already gone.`;
+  if (found.update) {
+    return found.changed_since_install
+      ? `You'd changed ${name}. Hanger put the old version back and kept your version at ${found.backup}.`
+      : `Took the update to ${name} back. Hanger kept the new folder at ${found.backup}.`;
+  }
   return found.changed_since_install
     ? `You'd changed ${name}. Hanger moved your version out of the global store, to ${found.backup}.`
     : `Took ${name} out of the global store. Hanger kept the folder at ${found.backup}.`;
@@ -325,7 +356,7 @@ export function installRedoFailureLine(code: string, name: string): string {
 
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
-  if (p.target.kind === "skill_install") return installUndoneLine(p.name);
+  if (p.target.kind === "skill_install") return isUpdate(p) ? `Took the update to ${p.name} back.` : installUndoneLine(p.name);
   if (p.entry) return p.entry === "add" ? removedLine(p) : backInLine(p);
   const backOn = p.to !== "on";
   if (p.target.kind === "profile") return `Took back the ${p.name} preset.`;
@@ -355,7 +386,7 @@ export function installFileFailureLine(code: string): string {
 }
 
 /** One line under the install's facts: what its `SKILL.md` or its folder says that the person should know. */
-export function installFlagLine(flag: InstallFlag, folderName: string): string {
+export function installFlagLine(flag: InstallFlag, folderName: string): string | null {
   switch (flag.type) {
     case "preset_keys":
       return "A line match found github-* settings in this skill. Hanger ignores them.";
@@ -365,5 +396,8 @@ export function installFlagLine(flag: InstallFlag, folderName: string): string {
       return `"${flag.name}" is also the name of a skill you already have.`;
     case "nested_skills":
       return `This folder holds ${countNoun(flag.count, "other skill", "other skills")}.`;
+    // The marks are drawn on the file rows; only a folder the person changed has a line.
+    case "update":
+      return flag.local_changes ? `You've changed ${folderName} since it was installed. This update replaces your changes, and Hanger keeps them in the old folder.` : null;
   }
 }

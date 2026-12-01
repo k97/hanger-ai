@@ -4,7 +4,7 @@ import { miniBtnClass } from "./miniButton";
 import { captionClass, quietLineClass, rowMonoClass, rowValueClass } from "./typeRoles";
 import { INSTALL_CARD_WARNING, bytesLabel, installFileFailureLine, installFlagLine, installReadingLine } from "../utils/proposalCopy";
 import { countNoun, joinNames } from "../utils/prose";
-import type { InstallFile, InstallFileText, Preview } from "../types/mcpProposals";
+import type { FileChangeStatus, InstallFile, InstallFileText, Preview } from "../types/mcpProposals";
 
 /**
  * The card an install proposal draws in the approval band: where the skill comes from and goes, every file with its
@@ -20,6 +20,8 @@ import type { InstallFile, InstallFileText, Preview } from "../types/mcpProposal
 export type ReadInstallFile = (proposalId: string, path: string, full: boolean) => Promise<InstallFileText>;
 
 const KIND_LABEL: Record<InstallFile["kind"], string> = { text: "Text", script: "Script", binary: "Binary" };
+/** An Update's mark on a file, against the install record (`ChangeStatus` in `approve.rs`): the backend's word for it. */
+const STATUS_LABEL: Record<FileChangeStatus, string> = { new: "New", changed: "Changed", removed: "Removed", unchanged: "Unchanged" };
 
 /** A tag beside a file's name; a warning-toned one is a flag the person should see. */
 const tagClass = "font-sans text-small leading-caption";
@@ -62,7 +64,13 @@ function FileBody({ id, path, whole, readFile }: { id: string; path: string; who
   );
 }
 
-function FileRow({ id, file, readFile }: { id: string; file: InstallFile; readFile: ReadInstallFile }) {
+/** A file's mark under an Update; an install's rows have none. */
+function Mark({ status }: { status: FileChangeStatus | undefined }) {
+  if (status === undefined) return null;
+  return <span className={`${tagClass} ${status === "unchanged" ? "text-ink-3" : "text-ink-1"}`}>{STATUS_LABEL[status]}</span>;
+}
+
+function FileRow({ id, file, status, readFile }: { id: string; file: InstallFile; status?: FileChangeStatus; readFile: ReadInstallFile }) {
   // SKILL.md and every script open at once; the rest open when asked. A binary file never opens.
   const [open, setOpen] = useState(file.path === "SKILL.md" || file.kind === "script");
   const tags = (
@@ -71,6 +79,7 @@ function FileRow({ id, file, readFile }: { id: string; file: InstallFile; readFi
       {file.runs_code && <span className={`${tagClass} text-state-warning`}>Runs code</span>}
       {file.executable && <span className={`${tagClass} text-ink-3`}>Executable</span>}
       <span className={`${tagClass} text-ink-3`}>{bytesLabel(file.size)}</span>
+      <Mark status={status} />
     </>
   );
   if (file.kind === "binary") {
@@ -108,6 +117,9 @@ function Fact({ label, value }: { label: string; value: string }) {
 export default function SkillInstallCard({ preview, readFile }: { preview: Preview; readFile: ReadInstallFile }) {
   const { target, change } = preview;
   if (target.kind !== "skill_install" || change.type !== "install_skill") return null;
+  // An Update marks each file against the install record; the files the new folder lacks are rows of their own, with no body.
+  const update = change.flags.find((flag) => flag.type === "update");
+  const marks = new Map((update?.changes ?? []).map((c) => [c.path, c.status] as const));
   return (
     <div data-testid="skill-install-card" className="flex flex-col gap-2 font-sans">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
@@ -123,15 +135,26 @@ export default function SkillInstallCard({ preview, readFile }: { preview: Previ
       {change.runs_code_count > 0 && (
         <p className={`${quietLineClass} text-state-warning`}>{`${countNoun(change.runs_code_count, "file", "files")} can run code.`}</p>
       )}
-      {change.flags.map((flag, i) => (
-        <p key={i} className={quietLineClass}>
-          {installFlagLine(flag, target.name)}
-        </p>
-      ))}
+      {change.flags.map((flag, i) => {
+        const line = installFlagLine(flag, target.name);
+        return line === null ? null : (
+          <p key={i} className={quietLineClass}>
+            {line}
+          </p>
+        );
+      })}
       <ul className="border border-line rounded-inner bg-card overflow-hidden [&>*+*]:border-t [&>*+*]:border-line">
         {change.files.map((file) => (
-          <FileRow key={file.path} id={preview.id} file={file} readFile={readFile} />
+          <FileRow key={file.path} id={preview.id} file={file} status={marks.get(file.path)} readFile={readFile} />
         ))}
+        {(update?.changes ?? [])
+          .filter((c) => c.status === "removed")
+          .map((c) => (
+            <li key={`removed:${c.path}`} data-file={c.path} className="px-2.5 py-1.5 flex flex-wrap items-baseline gap-x-2">
+              <span className={`${rowMonoClass} break-all`}>{c.path}</span>
+              <Mark status={c.status} />
+            </li>
+          ))}
       </ul>
     </div>
   );

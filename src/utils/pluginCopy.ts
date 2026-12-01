@@ -52,8 +52,8 @@ export const pluginUpToDateLine = (name: string) => `${name} is already up to da
 export const PLUGIN_ALREADY_INSTALLED_LINE = "That plugin is already installed.";
 export const PLUGIN_UNDONE_LINE = "That change is undone.";
 
-// `ambiguous_name` and `not_recorded` are skill codes; a plugin write never answers them, so it has no line here and falls to `cli_refused`'s.
-const FAILURE_LINES: Record<Exclude<VendorFailureCode, "ambiguous_name" | "not_recorded">, string> = {
+// `ambiguous_name`, `not_recorded` and `backup_gone` are skill codes; a plugin write never answers them, so it has no line here and falls to `cli_refused`'s.
+const FAILURE_LINES: Record<Exclude<VendorFailureCode, "ambiguous_name" | "not_recorded" | "backup_gone">, string> = {
   not_installed: "Hanger couldn't find Claude Code on this machine.",
   refused_value: "Hanger won't pass that to Claude Code. Use plugin@marketplace, owner/repo, or an https:// address with no password in it.",
   not_run: "Claude Code didn't finish in time. Check the plugin list before you try again.",
