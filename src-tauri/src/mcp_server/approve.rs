@@ -1115,7 +1115,13 @@ fn take_back_install(p: &ServerPlaces, projects: &[PathBuf], name: &str, receipt
     if record.name != name {
         return Err(NOT_UNDOABLE.into());
     }
-    skill_source::undo::undo_install(&p.skills, &p.data_dir, projects, id).map(|_| None).map_err(|error| error.code().to_string())
+    match skill_source::undo::undo_install(&p.skills, &p.data_dir, projects, id) {
+        // The band's reply carries no facts, so an Update whose folder was already gone says so by its code: the record is marked undone
+        // and nothing was taken back, which "Took the update back" would not be true of.
+        Ok(undone) if undone.already_gone && undone.update => Err("already_gone".to_string()),
+        Ok(_) => Ok(None),
+        Err(error) => Err(error.code().to_string()),
+    }
 }
 
 /// An approved `Undo { of }`: take back `of`'s receipt, and save `of` as

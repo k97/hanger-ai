@@ -422,6 +422,15 @@ pub fn undo_update(places: &SkillPlaces, data_dir: &Path, record: &InstallRecord
     if PathBuf::from(&done.backup) != incoming {
         return Err(UndoError::NotUndoable);
     }
+    // The person removed the store folder by hand: nothing to move aside, and nothing to take back. As for an install (S2c, S2d) the record
+    // is marked undone so the name is not held, nothing is moved or deleted, and the answer says the folder was already gone, with where
+    // the old version still is. It is not "taken back": the old folder stays in its swap folder (S2b re-check, finding 1).
+    let slot = places.store.join(&record.name);
+    if matches!(fs::symlink_metadata(&slot), Err(error) if error.kind() == io::ErrorKind::NotFound) {
+        finish_undo(data_dir, &record.id).map_err(|_| UndoError::WriteFailed)?;
+        let kept = fs::symlink_metadata(&incoming).is_ok_and(|m| m.is_dir()).then(|| shown_path(&places.home, &incoming));
+        return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: kept, update: true });
+    }
     match fs::symlink_metadata(&incoming) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(UndoError::BackupGone),
         Err(_) => return Err(UndoError::WriteFailed),
@@ -432,11 +441,7 @@ pub fn undo_update(places: &SkillPlaces, data_dir: &Path, record: &InstallRecord
     if fingerprint(&incoming).ok().as_deref() != Some(done.old_fp.as_str()) {
         return Err(UndoError::ChangedSinceKept);
     }
-    let slot = places.store.join(&record.name);
     match fs::symlink_metadata(&slot) {
-        // Nothing to move aside. An Undo that marked the Update undone and said it took it back would say what did not happen: it
-        // changes nothing, and the old folder stays in its swap folder.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(UndoError::NotUndoable),
         Err(_) => return Err(UndoError::WriteFailed),
         Ok(meta) if !meta.is_dir() => return Err(UndoError::NotUndoable),
         Ok(_) => {}
