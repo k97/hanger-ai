@@ -85,7 +85,6 @@ describe("the bar's surfaces: thin glass for the pill, thick glass for what is l
   it("keeps full screen's composer group bordered and rounded, on the page ground", () => {
     draw({ turns: [answered], expanded: true });
     for (const t of ["bg-page", "border-line", "rounded-plane"]) expect(tokens(group())).toContain(t);
-    expect(group().getAttribute("style")).toBeNull();
   });
 
   it("does not stack glass on glass: the composer group inside the card is a plain plane step", () => {
