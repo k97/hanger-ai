@@ -37,7 +37,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 mod common;
-use common::{gemini_call, gemini_finish, gemini_text, write_sse, Frame};
+use common::{gemini_call, gemini_error, gemini_finish, gemini_text, write_sse, Frame};
 
 const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
 const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000005";
@@ -1004,6 +1004,38 @@ async fn frames_that_showed_nothing_do_not_count_as_reaching_the_sink() {
     let quiet_call = Step::Sse(vec![gemini_call("call_x", "list_engines", json!({}), 5), Frame::stall(AN_HOUR)]);
     let (mock, ran) = run_script(Provider::Gemini, vec![quiet_call, f_reply(&["Back."], "Back.")], &quiet_after_idle()).await;
     assert_eq!((ran.result.outcome, mock.count()), (Outcome::Answered, 2));
+}
+
+/// An error object in a frame after a delta ends the run as a failure with no second request, even for a status that is
+/// retried before a reply has begun. Its words are the one provider text that gets out, cleaned like any failed reply's:
+/// the run's key and anything key-shaped removed, 200 characters, and the HTTP status is the stream's own 200.
+#[tokio::test]
+async fn an_error_frame_after_a_delta_ends_failed_with_a_clamped_redacted_detail_and_no_retry() {
+    let echoed = concat!("AIza", "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q");
+    let message = format!("Overloaded. Key {SENTINEL} and {echoed} are wrong. {}", "x".repeat(300));
+    let (mock, ran) = run_script(Provider::Gemini, vec![Step::Sse(vec![gemini_text("Partial", 5), gemini_error(&message)])], &streaming()).await;
+    let Outcome::Failed { code, detail: Some(detail) } = &ran.result.outcome else { panic!("no detail: {:?}", ran.result.outcome) };
+    assert_eq!((code.as_str(), detail.http_status, detail.status.as_deref()), ("provider_error", 200, Some("UNAVAILABLE")));
+    let said = detail.message.as_deref().unwrap();
+    assert!(said.starts_with("Overloaded. Key <redacted> and <redacted> are wrong."), "{said}");
+    assert_eq!(said.chars().count(), 200);
+    let wire = format!("{:?}", ran.events) + &serde_json::to_string(&ran.result.outcome).unwrap();
+    assert!(!wire.contains(SENTINEL) && !wire.contains(echoed), "a key reached an event or the outcome");
+    assert_eq!((mock.count(), ran.events), (1, vec![AgentEvent::TurnStarted { turn: 1 }, delta(1, "Partial")]), "a failure after a delta is not retried");
+    mock.assert_key_only_in_the_header(Provider::Gemini);
+}
+
+/// A stream that ends with no finish event is a provider error and no answer, with nothing of the provider's in it.
+#[tokio::test]
+async fn a_stream_cut_before_its_finish_event_is_a_provider_error_never_an_answer() {
+    let cut = Step::Sse(vec![gemini_text("Half an ans", 5)]);
+    let (mock, ran) = run_script(Provider::Gemini, vec![cut], &streaming()).await;
+    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!((mock.count(), ran.result.answer_raw), (1, None));
+    // The call arrived but its closing event did not.
+    let no_finish = Step::Sse(vec![gemini_call("call_submit", "submit_answer", answer_args(), 9)]);
+    let (_, ran) = run_script(Provider::Gemini, vec![no_finish], &streaming()).await;
+    assert_eq!((ran.result.outcome, ran.result.answer_raw), (failed("provider_error"), None));
 }
 
 macro_rules! every_provider {

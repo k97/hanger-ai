@@ -328,15 +328,18 @@ fn preview(said: &str, turn: u32, room: &mut usize, shown: &mut bool, sink: &mut
     }
 }
 
-/// A stream the assembler refused, as the run's failure.
-fn rejected(_why: Rejected) -> Outcome {
-    failed("provider_error")
+/// A stream the assembler refused, as the run's failure. An error frame's words go through `provider_detail`, as a
+/// failed reply's do: the run's key and key-shaped strings removed, 200 characters. The HTTP status is the stream's
+/// own (a 2xx), since an error inside a stream has none of its own. Anything else the provider sent stays unread.
+fn rejected(why: Rejected, status: u16, key: &SecretKey) -> Outcome {
+    Outcome::Failed { code: "provider_error".into(), detail: why.body.map(|body| provider_detail(status, &body, key)) }
 }
 
 /// The frames of a streamed reply through the provider's assembler, each text it carries sent as a preview,
 /// until the stream ends. The body is `MAX_BODY_BYTES` at most, as a whole reply is.
-async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, turn: u32, _key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
+async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, turn: u32, key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
     let Some(mut assembler) = wire.assembler() else { return Streamed::Failed(failed("provider_error")) };
+    let status = res.status().as_u16();
     let (mut reader, mut room, mut shown) = (SseReader::default(), TEXT_CAP, false);
     loop {
         // The idle limit: each wait for bytes is bounded, and a byte resets it. Dropping `res` closes the connection.
@@ -350,19 +353,19 @@ async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, t
         for frame in frames {
             match assembler.push(&frame) {
                 Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
-                Err(why) => return Streamed::Failed(rejected(why)),
+                Err(why) => return Streamed::Failed(rejected(why, status, key)),
             }
         }
     }
     if let Some(frame) = reader.finish() {
         match assembler.push(&frame) {
             Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
-            Err(why) => return Streamed::Failed(rejected(why)),
+            Err(why) => return Streamed::Failed(rejected(why, status, key)),
         }
     }
     match assembler.finish() {
         Ok(body) => Streamed::Body(body),
-        Err(why) => Streamed::Failed(rejected(why)),
+        Err(why) => Streamed::Failed(rejected(why, status, key)),
     }
 }
 
