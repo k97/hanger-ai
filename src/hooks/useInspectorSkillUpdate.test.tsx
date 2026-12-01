@@ -67,10 +67,17 @@ describe("useInspectorSkillUpdate", () => {
     expect(await menuItems()).toContain("Update");
   });
 
-  it("while the records have not answered, neither Update is offered", async () => {
-    invoke.mockImplementation(() => new Promise(() => {}));
-    const { result } = renderHook(() => useInspectorSkillUpdate(asset, [LOCAL_SKILL], null));
-    expect(result.current.hanger.source).toBeNull();
+  it("before the records have answered, neither Update is offered", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_skill_sources" ? [ROW] : undefined));
+    const renders: { ghMenu: unknown; ghLine: unknown; source: unknown }[] = [];
+    const { result } = renderHook(() => {
+      const got = useInspectorSkillUpdate(asset, [LOCAL_SKILL], null);
+      renders.push({ ghMenu: got.ghMenu, ghLine: got.ghLine, source: got.hanger.source });
+      return got;
+    });
+    // The first render has no answer: a slow or failed read must not draw gh's Update on a skill that might have a record.
+    expect(renders[0]).toEqual({ ghMenu: null, ghLine: null, source: null });
+    await waitFor(() => expect(result.current.hanger.source).not.toBeNull());
     expect(result.current.ghMenu).toBeNull();
   });
 

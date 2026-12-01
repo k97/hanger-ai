@@ -117,11 +117,9 @@ import { APPROVE, DECLINE, REVIEW } from "./utils/proposalCopy";
 import type { Preview } from "./types/mcpProposals";
 import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { useGhSkills } from "./hooks/useGhSkills";
-import { useUpdatableGhSkill } from "./hooks/useUpdatableGhSkill";
-import { useHangerSkillUpdate } from "./hooks/useHangerSkillUpdate";
+import { useInspectorSkillUpdate } from "./hooks/useInspectorSkillUpdate";
 import GhSkillUpdate from "./components/GhSkillUpdate";
 import HangerSkillUpdate from "./components/HangerSkillUpdate";
-import { ghUpdateOffered } from "./utils/updatableGhSkill";
 import SwitchNotice from "./components/SwitchNotice";
 import { assetOpenTarget } from "./openTarget";
 import { openInEditor } from "./openInEditor";
@@ -1441,9 +1439,8 @@ export default function App() {
 
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
   // The gh skill the inspector may update: never one Hanger installed itself, whose install record, not its own keys, says where it came from.
-  const ghSkillOfSelected = useUpdatableGhSkill(selectedAsset?.path, ghSkills.skills, lastScanAt);
-  // A skill Hanger installed: its own Update files a proposal for the band, from the install record and nothing the skill says.
-  const hangerUpdate = useHangerSkillUpdate(selectedAsset?.path, lastScanAt);
+  const skillUpdate = useInspectorSkillUpdate(selectedAsset, ghSkills.skills, lastScanAt);
+  // A skill Hanger installed gets its own Update, which files a proposal for the band from the install record and nothing the skill says.
   // A kept server in the inspector (T4 of
   // docs/plans/2026-11-25-ia-engines-into-global.md), by its `stash:` key. It
   // has no inventory asset, so it is a selection of its own, never set with
@@ -2992,9 +2989,7 @@ export default function App() {
                       onCopyPath={onCopyPathForCap}
                       onReveal={onRevealForCap}
                       onUpdate={
-                        selectedAsset.category === "Skills" && ghSkillOfSelected && ghUpdateOffered(ghSkillOfSelected)
-                          ? () => void ghSkills.update(ghSkillOfSelected.name)
-                          : undefined
+                        skillUpdate.ghMenu ? () => void ghSkills.update(skillUpdate.ghMenu!.name) : undefined
                       }
                       updatePending={ghSkills.busy}
                       findings={assetFindings ?? { issues: [], count: 0, severity: "warning" }}
@@ -3003,15 +2998,15 @@ export default function App() {
                   ) : undefined
                 }
                 skillUpdate={
-                  selectedAsset?.category === "Skills" && hangerUpdate.source ? (
+                  skillUpdate.hanger.source ? (
                     <HangerSkillUpdate
-                      source={hangerUpdate.source}
-                      pending={hangerUpdate.pending}
-                      line={hangerUpdate.line}
-                      onUpdate={() => void hangerUpdate.update()}
+                      source={skillUpdate.hanger.source}
+                      pending={skillUpdate.hanger.pending}
+                      line={skillUpdate.hanger.line}
+                      onUpdate={() => void skillUpdate.hanger.update()}
                     />
-                  ) : selectedAsset?.category === "Skills" && ghSkillOfSelected ? (
-                    <GhSkillUpdate skill={ghSkillOfSelected} />
+                  ) : skillUpdate.ghLine ? (
+                    <GhSkillUpdate skill={skillUpdate.ghLine} />
                   ) : null
                 }
                 /* A store skill switched off from its header: its kept
