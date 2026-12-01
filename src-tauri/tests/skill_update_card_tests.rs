@@ -105,6 +105,10 @@ async fn an_update_card_does_not_say_the_name_is_taken_by_the_skill_it_updates()
     let _one = ONE_AT_A_TIME.lock().await;
     let fx = Fx::new();
     let (_, a) = fx.install_v1();
+    // The skill is in the inventory, as a scan of the store would have put it there: that is what "taken" asks.
+    let store = tauri_app_lib::preferences::PreferencesStore::new(&fx.places.db_path).unwrap();
+    let root = store.upsert_root("engine_global", fx.home.join(".agents").to_str().unwrap(), None, ".agents", 1).unwrap();
+    store.upsert_asset(root, None, "skill", "global", NAME, fx.store_dir().to_str().unwrap(), None, None, "ok", None, 1, 1).unwrap();
     file(&fx, &a.record_id, &fx.stage_v2());
     let Change::InstallSkill { flags, .. } = card(&fx).change else { panic!() };
     assert!(!flags.iter().any(|f| matches!(f, InstallFlag::NameTaken { .. } | InstallFlag::NameDiffers { .. })), "{flags:?}");
@@ -157,4 +161,17 @@ async fn an_install_card_has_no_update_flag() {
     proposals::propose_install(&fx.places, ask, Some(proposals::AGENT_ASKER), now()).unwrap();
     let Change::InstallSkill { flags, .. } = card(&fx).change else { panic!() };
     assert!(!flags.iter().any(|f| matches!(f, InstallFlag::Update { .. })), "{flags:?}");
+}
+
+#[tokio::test]
+async fn a_skill_switched_off_since_the_update_was_filed_has_no_update_to_approve() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let id = file(&fx, &a.record_id, &fx.stage_v2());
+    tauri_app_lib::skill_switch::ops::switch_off(&fx.places.skills, &[], NAME).unwrap();
+    let shown = card(&fx);
+    assert!(matches!(&shown.change, Change::Unavailable { code } if code == "not_in_store"), "{:?}", shown.change);
+    assert_eq!(approve::decide(&fx.places, &no_cli(), &[], &id, true, &now).await.unwrap_err(), "not_in_store");
+    assert!(!fx.store_dir().exists(), "nothing was put where the skill was switched off");
 }

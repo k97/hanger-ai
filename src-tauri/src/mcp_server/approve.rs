@@ -115,6 +115,29 @@ pub enum InstallFlag {
     NameTaken { name: String },
     /// The folder holds other skills, each with its own `SKILL.md`.
     NestedSkills { count: usize },
+    /// This replaces the person's copy of a skill Hanger installed (an Update). `changes` marks every file of both folders against
+    /// the install record; `local_changes` is true when the folder in the store is no longer what that record installed (read now).
+    Update { changes: Vec<FileChange>, local_changes: bool },
+}
+
+/// How one file of an Update stands against the install record it replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeStatus {
+    /// In the new folder, not in the record.
+    New,
+    /// In both, with another blob or another mode.
+    Changed,
+    /// In the record, not in the new folder.
+    Removed,
+    Unchanged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FileChange {
+    /// Through `clean_text`: a record's paths came from a repository.
+    pub path: String,
+    pub status: ChangeStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -360,7 +383,7 @@ fn install_skill(p: &ServerPlaces, found: &Proposal, now_ms: i64) -> Result<Opti
 /// The install card, built from the proposal and the staged folder on this disk: no network, so a poll stays fast and a
 /// flaky connection cannot read as a changed card. Anything it cannot read says so (`staging_changed`), and is never approved past.
 fn install_card(p: &ServerPlaces, ask: &Ask) -> Said {
-    let Ask::InstallSkill { repo, commit, staging, name, files, found_by, .. } = ask else { return unknown(NOT_UNDOABLE) };
+    let Ask::InstallSkill { repo, commit, staging, name, files, found_by, update_of, .. } = ask else { return unknown(NOT_UNDOABLE) };
     let one_line = |text: &str| clean_text(&text.replace('\n', " ")).trim().to_string();
     let target = PreviewTarget::SkillInstall {
         name: one_line(name),
@@ -368,6 +391,17 @@ fn install_card(p: &ServerPlaces, ask: &Ask) -> Said {
         commit_short: one_line(&commit.chars().take(12).collect::<String>()),
         engines: agents_reading_shared_dir().iter().map(|c| c.name.to_string()).collect(),
     };
+    // An Update names the install it replaces, which must still be the current one; the card is for that folder in the store.
+    let replaced = match update_of {
+        None => None,
+        Some(id) => match skill_source::records::current_records(&skill_source::records::records_dir(&p.data_dir)).into_iter().find(|r| &r.id == id) {
+            Some(record) => Some(record),
+            None => return (name.clone(), None, target, unavailable(NOT_UNDOABLE)),
+        },
+    };
+    if replaced.is_some() && !fs::symlink_metadata(p.skills.store.join(name)).is_ok_and(|m| m.is_dir()) {
+        return (name.clone(), None, target, unavailable("not_in_store"));
+    }
     let change = match view::view(&p.data_dir, staging, files) {
         Err(code) => unavailable(code),
         Ok(staged) => Change::InstallSkill {
@@ -375,7 +409,7 @@ fn install_card(p: &ServerPlaces, ask: &Ask) -> Said {
             total_bytes: staged.files.iter().map(|f| f.size).sum(),
             runs_code_count: staged.files.iter().filter(|f| f.runs_code).count(),
             binary_count: staged.files.iter().filter(|f| f.kind == FileKind::Binary).count(),
-            flags: install_flags(p, name, &staged),
+            flags: install_flags(p, name, &staged, replaced.as_ref().map(|record| (record, files.as_slice()))),
             query: found_by.as_deref().map(one_line),
             files: staged.files,
         },
@@ -383,10 +417,35 @@ fn install_card(p: &ServerPlaces, ask: &Ask) -> Said {
     (name.clone(), None, target, change)
 }
 
-/// The lines under the file list: preset `github-*` keys, a `name:` that is not the folder's or is an installed skill's, and
-/// how many other skills the folder holds.
-fn install_flags(p: &ServerPlaces, folder_name: &str, staged: &StagedView) -> Vec<InstallFlag> {
+/// How each file of the new folder, and of the record, stands: the new folder's files in their order, then the record's that it lacks.
+fn file_changes(record: &skill_source::records::InstallRecord, files: &[skill_source::pin::PinnedFile]) -> Vec<FileChange> {
+    let shown = |path: &str| clean_text(&path.replace('\n', " ")).trim().to_string();
+    let had: std::collections::HashMap<&str, (&str, &str)> = record.files.iter().map(|f| (f.path.as_str(), (f.blob_sha.as_str(), f.mode.as_str()))).collect();
+    let mut changes: Vec<FileChange> = files
+        .iter()
+        .map(|f| {
+            let status = match had.get(f.path.as_str()) {
+                None => ChangeStatus::New,
+                Some(&(blob, mode)) if blob == f.blob_sha && mode == f.mode => ChangeStatus::Unchanged,
+                Some(_) => ChangeStatus::Changed,
+            };
+            FileChange { path: shown(&f.path), status }
+        })
+        .collect();
+    let mut gone: Vec<&str> = record.files.iter().map(|f| f.path.as_str()).filter(|p| !files.iter().any(|f| f.path == *p)).collect();
+    gone.sort_unstable();
+    changes.extend(gone.into_iter().map(|path| FileChange { path: shown(path), status: ChangeStatus::Removed }));
+    changes
+}
+
+/// The lines under the file list: for an Update, which files change and whether the folder in the store was changed by hand; preset
+/// `github-*` keys, a `name:` that is not the folder's or is an installed skill's, and how many other skills the folder holds.
+fn install_flags(p: &ServerPlaces, folder_name: &str, staged: &StagedView, replaced: Option<(&skill_source::records::InstallRecord, &[skill_source::pin::PinnedFile])>) -> Vec<InstallFlag> {
     let mut flags = Vec::new();
+    if let Some((record, files)) = replaced {
+        let local_changes = crate::skill_switch::tree::fingerprint(&p.skills.store.join(folder_name)).ok().as_deref() != Some(record.fingerprint.as_str());
+        flags.push(InstallFlag::Update { changes: file_changes(record, files), local_changes });
+    }
     if !staged.facts.preset_gh_keys.is_empty() {
         flags.push(InstallFlag::PresetKeys { keys: staged.facts.preset_gh_keys.clone() });
     }
@@ -394,9 +453,12 @@ fn install_flags(p: &ServerPlaces, folder_name: &str, staged: &StagedView) -> Ve
         if name != folder_name {
             flags.push(InstallFlag::NameDiffers { name: name.clone() });
         }
-        let taken = tools::scanned(p).ok().is_some_and(|(conn, _)| {
-            conn.query_row("SELECT count(*) FROM assets WHERE category = 'skill' AND name = ?1", [name], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
-        });
+        // An Update's own name is the installed skill's: that is not a collision.
+        let own = replaced.is_some() && name == folder_name;
+        let taken = !own
+            && tools::scanned(p).ok().is_some_and(|(conn, _)| {
+                conn.query_row("SELECT count(*) FROM assets WHERE category = 'skill' AND name = ?1", [name], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
+            });
         if taken {
             flags.push(InstallFlag::NameTaken { name: name.clone() });
         }
