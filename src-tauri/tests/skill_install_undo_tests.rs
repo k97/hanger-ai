@@ -28,7 +28,7 @@ use tauri_app_lib::skill_source::recover::at_start;
 use tauri_app_lib::skill_source::records;
 use tauri_app_lib::skill_source::undo::{backups_places, redo_install, redo_install_with, undo_install, undo_install_with, UndoError};
 use tauri_app_lib::skill_switch::keep::{self, Stage};
-use tauri_app_lib::skill_switch::ops::{Seams, Step};
+use tauri_app_lib::skill_switch::ops::{switch_on, Seams, Step};
 use tauri_app_lib::skill_switch::tree::fingerprint;
 use tauri_app_lib::vendor_cli::{can_undo, undo, Cli, UndoContext, VendorFailure};
 
@@ -307,6 +307,12 @@ fn child_undo_then_abort() {
         "after_links" => drop(undo_install_with(&places.skills, &places.data_dir, &[], &record, seams(Step::AfterLinks))),
         "after_move" => drop(undo_install_with(&places.skills, &places.data_dir, &[], &record, seams(Step::AfterMove))),
         "after_restore_move" => drop(redo_install_with(&places.skills, &places.data_dir, &record, seams(Step::AfterRestoreMove))),
+        // `redo_install_with` after `switch_on_with` returned and before `records::write`: the switch is whole (the folder is back, its
+        // links are back, the entry is removed) and the record still says undone. Run here as the switch alone, which leaves that disk.
+        "after_switch_on" => {
+            let entry = records::load(&records::records_dir(&places.data_dir), &record).and_then(|r| r.moved_aside).expect("an undone record names its entry");
+            drop(switch_on(&backups_places(&places.skills, &places.data_dir), &entry));
+        }
         other => panic!("{other}"),
     }
     std::process::abort();
@@ -375,6 +381,74 @@ async fn a_killed_redo_is_completed_at_start() {
     assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is back");
     assert!(keep::list(&backups(&w)).is_empty());
     assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
+/// Review of S2c, finding 4: a Redo killed after the switch finished and before its record write leaves the folder back, the backups
+/// entry removed and the record `undone` naming that entry. With nothing to repair it, Hanger forgets where the skill came from and the
+/// gh Update exclusion lapses for it (R9). Recovery makes the record live again.
+#[tokio::test]
+async fn a_redo_killed_before_its_record_write_is_made_live_again_at_start() {
+    let (w, _id, done) = installed().await;
+    let link = link_in(&w);
+    let fp = fingerprint(&store_dir(&w)).unwrap();
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    killed_at(&w, &done.record_id, "after_switch_on");
+    assert_eq!(fingerprint(&store_dir(&w)).unwrap(), fp, "the folder is back");
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "and its link");
+    assert!(keep::list(&backups(&w)).is_empty(), "the entry went with the move");
+    let stuck = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(stuck.undone && stuck.moved_aside.is_some(), "the record still says undone, naming an entry that is gone");
+    assert!(records::sources(&records_dir(&w)).is_empty() && !tauri_app_lib::skill_source::undo::is_live(&w.places.data_dir, &done.record_id));
+
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert_eq!(did.finished, 1);
+    let record = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(!record.undone && record.moved_aside.is_none(), "installed again, as Redo itself would have left it");
+    assert_eq!(records::sources(&records_dir(&w)).len(), 1, "provenance is back");
+    assert!(tauri_app_lib::skill_source::undo::is_live(&w.places.data_dir, &done.record_id));
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0, "once only");
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("and it can be taken back again");
+}
+
+/// The arm decides from the disk and never guesses: it needs the entry gone, a folder at the store path with the record's own
+/// fingerprint, and no other install of the name that is live.
+#[tokio::test]
+async fn an_undone_record_is_made_live_only_when_the_folder_at_its_place_is_the_one_it_installed() {
+    // (a) The normal state after an Undo: the entry is there. Nothing to repair.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "an Undo with its entry in the backups stays undone");
+
+    // (b) The entry is gone but another skill, or the person's edit, is at the place: it is not this install's, so it is not claimed.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    fs::remove_dir_all(backups(&w).join(&entry.id)).unwrap();
+    fs::create_dir_all(store_dir(&w)).unwrap();
+    fs::write(store_dir(&w).join("SKILL.md"), "someone else's pdf-tools\n").unwrap();
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "a different folder at the place is left unclaimed");
+
+    // (c) Nothing at the place: there is nothing to make live.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    fs::remove_dir_all(backups(&w).join(&entry.id)).unwrap();
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+
+    // (d) The same skill was installed again since: that record is the live one, and this one is not revived beside it.
+    let (w, id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    fs::remove_dir_all(backups(&w).join(&entry.id)).unwrap();
+    let f = Filed::of(&w.places, &id);
+    let again = install(&w.places.skills, &w.places.data_dir, &f.request(), now() + 1).expect("installed again");
+    assert_ne!(again.record_id, done.record_id);
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "two live records of one name are never made");
+    assert!(!records::load(&records_dir(&w), &again.record_id).unwrap().undone);
 }
 
 #[tokio::test]
