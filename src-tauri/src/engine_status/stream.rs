@@ -1,6 +1,6 @@
 //! Run one program and hand back each line it prints, as it prints it.
 //!
-//! The streaming sibling of `run::run_capture`. Nothing is logged from this
+//! The streaming sibling of `run::run_capture_inheriting`. Nothing is logged from this
 //! module, on any path: a CLI's output can carry account details.
 
 use std::path::Path;
@@ -186,7 +186,7 @@ pub async fn run_streaming(
     let mut status = None;
     let mut why = None;
 
-    // The child is owned out here, as in `run_capture`: the run ends when it
+    // The child is owned out here, as in `run_capture_inheriting`: the run ends when it
     // exits, however long stdout stays open.
     while why.is_none() && status.is_none() {
         tokio::select! {

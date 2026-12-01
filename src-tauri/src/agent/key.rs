@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::keystore::{KeyError, KeyStore, Provider, SecretKey};
-use crate::engine_status::run::run_capture;
+use crate::engine_status::run::run_capture_inheriting;
 
 const KEY_START: &str = "__HANGER_KEY_START__";
 const KEY_END: &str = "__HANGER_KEY_END__";
@@ -69,7 +69,7 @@ pub struct AiKeyStatus {
 /// pair, or the value is empty.
 pub async fn key_from_shell(shell: &Path, provider: Provider, timeout: Duration) -> Option<String> {
     let script = value_script(provider);
-    let captured = run_capture(shell, &["-l", "-i", "-c", &script], None, &[], timeout).await?;
+    let captured = run_capture_inheriting(shell, &["-l", "-i", "-c", &script], None, &[], timeout).await?;
     if !captured.ok {
         return None;
     }
@@ -84,7 +84,7 @@ pub async fn key_from_shell(shell: &Path, provider: Provider, timeout: Duration)
 /// no key. All false when the shell times out, fails or prints no marker.
 pub async fn key_states_in_shell(shell: &Path, timeout: Duration) -> Vec<(Provider, bool)> {
     let script = presence_script();
-    let out = run_capture(shell, &["-l", "-i", "-c", &script], None, &[], timeout).await;
+    let out = run_capture_inheriting(shell, &["-l", "-i", "-c", &script], None, &[], timeout).await;
     let out = out.filter(|c| c.ok).map(|c| c.stdout).unwrap_or_default();
     Provider::ALL.iter().map(|&p| (p, out.contains(&present_marker(p)))).collect()
 }

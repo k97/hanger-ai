@@ -1,5 +1,9 @@
 //! Run one program, once, and keep what it printed.
 //!
+//! The helpers here are named for what the child inherits: `run_capture_inheriting` and `run_capture_both_inheriting`
+//! give it this process's whole environment (an engine's probe may need that engine's own keys), so a caller picks
+//! that on purpose.
+//!
 //! Nothing is logged from this module, on any path: a CLI's output can carry
 //! account details and its arguments can carry names.
 
@@ -12,8 +16,8 @@ use tokio::process::Command;
 
 /// What a program that ran to completion printed.
 ///
-/// There is no stderr field: `run_capture` discards stderr at spawn. A caller
-/// that needs it uses `run_capture_both`. Neither stream is ever logged.
+/// There is no stderr field: `run_capture_inheriting` discards stderr at spawn. A caller
+/// that needs it uses `run_capture_both_inheriting`. Neither stream is ever logged.
 pub struct Captured {
     /// Whether the program exited with status 0. `false` means it ran and
     /// refused, which a caller must be able to tell from "did not run".
@@ -42,7 +46,7 @@ pub struct Captured {
 ///
 /// The spawn carries `kill_on_drop(true)`, so dropping this future also kills
 /// the program.
-pub async fn run_capture(
+pub async fn run_capture_inheriting(
     program: &Path,
     args: &[&str],
     stdin: Option<&[u8]>,
@@ -62,9 +66,9 @@ pub struct CapturedBoth {
     pub stderr: String,
 }
 
-/// `run_capture` that keeps stderr too. Same parameters, same `None` cases,
+/// `run_capture_inheriting` that keeps stderr too. Same parameters, same `None` cases,
 /// same timeout and kill behaviour.
-pub async fn run_capture_both(
+pub async fn run_capture_both_inheriting(
     program: &Path,
     args: &[&str],
     stdin: Option<&[u8]>,

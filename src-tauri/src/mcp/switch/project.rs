@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::mcp::dialect::strip_jsonc;
 use crate::engine_status::resolve::{resolve_in, search_path};
-use crate::engine_status::run::run_capture;
+use crate::engine_status::run::run_capture_inheriting;
 
 /// A repository Hanger has linked, with its real path.
 ///
@@ -85,13 +85,13 @@ pub async fn refused_files_with(real: &Path, files: &[PathBuf], git: Option<&Pat
         let relative = file.strip_prefix(real).unwrap_or(&file);
         let untracked = match (git, real.to_str(), relative.to_str()) {
             (Some(git), Some(root), Some(relative)) => {
-                // `env -u` because `run_capture` can only add variables, and an inherited one points git at another repo's index.
+                // `env -u` because `run_capture_inheriting` can only add variables, and an inherited one points git at another repo's index.
                 let mut args = vec![];
                 for var in INHERITED_GIT_STATE {
                     args.extend(["-u", var]);
                 }
                 args.extend([git, "-C", root, "ls-files", "--", relative]);
-                let asked = run_capture(Path::new("/usr/bin/env"), &args, None, &[("PATH", path)], Duration::from_secs(5)).await;
+                let asked = run_capture_inheriting(Path::new("/usr/bin/env"), &args, None, &[("PATH", path)], Duration::from_secs(5)).await;
                 asked.is_some_and(|out| out.ok && out.stdout.trim().is_empty())
             }
             _ => false,

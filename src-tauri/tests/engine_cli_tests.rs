@@ -479,11 +479,11 @@ fn auth_text_prefers_non_blank_stdout_then_stderr() {
 
 #[tokio::test]
 async fn run_capture_both_keeps_each_stream() {
-    use tauri_app_lib::engine_status::run::run_capture_both;
+    use tauri_app_lib::engine_status::run::run_capture_both_inheriting;
     let t = tempfile::tempdir().unwrap();
     let p = t.path().join("two");
     script(&p, "echo out; echo err >&2; exit 3");
-    let got = run_capture_both(&p, &[], None, &[], Duration::from_secs(2)).await.expect("the script runs");
+    let got = run_capture_both_inheriting(&p, &[], None, &[], Duration::from_secs(2)).await.expect("the script runs");
     assert!(!got.ok);
     assert_eq!((got.stdout.as_str(), got.stderr.as_str()), ("out\n", "err\n"));
 }
