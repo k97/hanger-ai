@@ -1,8 +1,8 @@
 //! What a person's Approve, Decline and Undo do to an install proposal. S2.3 had no installer, so approving was refused with
 //! `install_unavailable`; S2.4 built it, and the first test below now asserts the install itself (the plan's own instruction:
 //! "replaces the expectation in `approving_an_install_is_install_unavailable_marks_it_failed_and_writes_nothing` with the install
-//! itself"). Taking an install back is still refused with `not_undoable` until S2.5, and the record that crosses IPC carries no
-//! file list. These are the refusals the S2b `--dev` review found unpinned: each arm in `approve.rs` (`switch`, `take_back`,
+//! itself"). S2.5 built the Undo (`skill_install_undo_tests`); here a receipt that is no install's is still `not_undoable`, and the
+//! record that crosses IPC carries no file list. These are the refusals the S2b `--dev` review found unpinned: each arm in `approve.rs` (`switch`, `take_back`,
 //! `fit_to_leave`) was planted away and every test stayed green.
 //!
 //! An install is approved only as the card was shown, and the cache that remembers the card is process-wide and cleared by every
