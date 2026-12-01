@@ -13,6 +13,12 @@ internal-refactor commits are omitted.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-01
+
+- **The link map fills the whole sheet, with the legend on top** ([a667a67c](https://github.com/k97/hanger-ai/commit/a667a67c)),
+  and its fit leaves room for the Ask bar ([b9ac08ff](https://github.com/k97/hanger-ai/commit/b9ac08ff)).
+- **A short explainer on the Presets screen** ([5c3b2750](https://github.com/k97/hanger-ai/commit/5c3b2750)).
+
 ## [0.9.3] - 2026-12-01
 
 - **A model picker in the Ask bar** ([1329a326](https://github.com/k97/hanger-ai/commit/1329a326)): one menu with each keyed vendor's models.
