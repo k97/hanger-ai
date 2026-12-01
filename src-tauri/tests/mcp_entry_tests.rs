@@ -859,14 +859,35 @@ fn a_field_is_named_once() {
     assert_eq!(fields(&both), [pair("header.0.name", EntryError::KeyRefused)]);
 }
 
-/// Pinned, not endorsed: `launch_is_secret` reads `-e NAME=value` as a flag with a value `-e`, which names
-/// no secret, so a plain value after it passes, and only a credential-shaped one is caught. The paste
-/// reader drops the value of a docker `-e NAME=value` before the entry is built (paste_cases.json, row 11),
-/// so the screen cannot send one; a caller that did would write it. A change that closes this fails here,
-/// and the plan's note on it (section 3.3) is then done.
+/// `launch_is_secret` read `-e NAME=value` as a flag `-e`, which names no secret, so a plain value after it
+/// passed and only a credential-shaped one was caught (the pinned answer, until review finding 1 of
+/// 2026-12-01). A literal env value never crosses, whatever its shape, so docker's `-e` and `--env` take a
+/// name or a reference and nothing else.
 #[test]
-fn a_docker_env_flag_with_a_plain_value_passes_the_launch_check() {
-    let run = |value: &str| ["run", "-i", "--rm", "-e", value, "ghcr.io/x/y:1"].map(String::from);
-    assert_eq!(refuse_launch("docker", &run("GITHUB_TOKEN=abc123"), None), Ok(()));
-    assert_eq!(refuse_launch("docker", &run(&format!("GITHUB_TOKEN={}", ghp())), None), Err(EntryError::SecretInEntry));
+fn a_docker_env_flag_with_a_literal_value_is_refused() {
+    let run = |flag: &[&str]| {
+        let mut args = vec!["run".to_string(), "-i".to_string(), "--rm".to_string()];
+        args.extend(flag.iter().map(|s| s.to_string()));
+        args.push("ghcr.io/x/y:1".to_string());
+        args
+    };
+    for command in ["docker", "podman", "/usr/local/bin/docker"] {
+        for flag in [
+            vec!["-e", "GITHUB_TOKEN=abc123"],
+            vec!["--env", "GITHUB_TOKEN=abc123"],
+            vec!["--env=GITHUB_TOKEN=abc123"],
+            vec!["-eGITHUB_TOKEN=abc123"],
+            vec!["-e", "LOG_LEVEL=debug"],
+        ] {
+            assert_eq!(refuse_launch(command, &run(&flag), None), Err(EntryError::SecretInEntry), "{command} {flag:?}");
+        }
+    }
+    let token = format!("GITHUB_TOKEN={}", ghp());
+    assert_eq!(refuse_launch("docker", &run(&["-e", &token]), None), Err(EntryError::SecretInEntry));
+    // A name alone, a reference and an empty value carry no value.
+    for flag in [vec!["-e", "GITHUB_TOKEN"], vec!["-e", "GITHUB_TOKEN=${MY_TOKEN}"], vec!["--env=GITHUB_TOKEN"], vec!["-e", "A="]] {
+        assert_eq!(refuse_launch("docker", &run(&flag), None), Ok(()), "{flag:?}");
+    }
+    // `-e` means something else to other commands: node's is a script.
+    assert_eq!(refuse_launch("node", &["-e".to_string(), "x=1".to_string()], None), Ok(()));
 }

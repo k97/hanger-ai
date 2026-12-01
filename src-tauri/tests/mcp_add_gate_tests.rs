@@ -670,3 +670,28 @@ async fn one_verdict_in_a_repository_costs_what_it_costs() {
     assert_eq!(check.engines.len(), 4);
     assert!(first < std::time::Duration::from_secs(20), "a verdict took {first:?}");
 }
+
+/// A docker `-e NAME=value` is judged `secret_in_entry` for every engine, shows in Needs review as a secret
+/// in an argument (`arg`), and neither the name nor the value comes back.
+#[tokio::test]
+async fn a_docker_env_literal_is_refused_and_never_echoed() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = NewServer {
+        launch: Launch::Command {
+            command: "docker".into(),
+            args: ["run", "-i", "--rm", "-e", "ZZNAMECANARY=zzvaluecanary", "ghcr.io/x/y:1"].map(String::from).to_vec(),
+        },
+        ..server(Srv::Plain)
+    };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, None).await.unwrap();
+    assert!(
+        check.engines.iter().all(|v| v.take == Take::Limit { code: SwitchFailure::SecretInEntry }),
+        "{:?}",
+        check.engines
+    );
+    assert!(check.findings.iter().any(|f| f.key == "arg"), "a secret in an argument is a finding: {:?}", check.findings);
+    let wire = serde_json::to_string(&check).unwrap().to_lowercase();
+    assert!(!wire.contains("zzvaluecanary") && !wire.contains("zznamecanary"), "{wire}");
+}
