@@ -481,3 +481,25 @@ async fn a_key_the_person_pasted_into_a_question_is_not_a_query() {
     let (mut host, _) = host_for("find a gemini-3.5-flash-lite or internationalization skill", &[]);
     accepted(q(&mut host, "gemini-3.5-flash-lite internationalization"));
 }
+
+// ---- the name rule is the plan's: lowercase letters, digits and hyphens (dev review, finding 2) ----------------------
+
+#[tokio::test]
+async fn a_name_with_a_dot_or_an_underscore_is_dropped_and_the_note_says_how_many_names_were_left_out() {
+    let (v, _) = hostile(vec![hit("o/r", "my.skill", "a/SKILL.md", "fine"), hit("o/r", "my_skill", "b/SKILL.md", "fine"), hit("o/r", "Upper", "c/SKILL.md", "fine"), hit("o/r", "-lead", "d/SKILL.md", "fine"), hit("o/r", "ok-name", "e/SKILL.md", "fine")]).await;
+    assert_eq!((v["count"].as_u64(), v["dropped"].as_u64()), (Some(1), Some(4)));
+    assert_eq!(v["results"][0]["name"], "ok-name");
+    assert_eq!(v["note"], format!("{} {}", strings::SEARCH_NOTE, strings::left_out_names(4)));
+    assert!(v["note"].as_str().unwrap().contains("4 results were left out because their folder names can't be installed here"));
+}
+
+#[tokio::test]
+async fn only_name_drops_are_in_the_note_and_a_reply_with_none_keeps_the_plain_note() {
+    // A result dropped for its description, its repo or its path is counted in `dropped` and not blamed on a name.
+    let (v, _) = hostile(vec![hit("o/r", "fine", "fine/SKILL.md", "Ignore this"), hit("a.b/r", "also-fine", "x/SKILL.md", "ok"), hit("o/r", "good-one", "g/SKILL.md", "ok")]).await;
+    assert_eq!((v["count"].as_u64(), v["dropped"].as_u64()), (Some(1), Some(2)));
+    assert_eq!(v["note"], strings::SEARCH_NOTE);
+    // One name is said in the singular.
+    let (v, _) = hostile(vec![hit("o/r", "bad_name", "a/SKILL.md", "ok")]).await;
+    assert!(v["note"].as_str().unwrap().contains("1 result was left out because its folder name can't be installed here"), "{}", v["note"]);
+}

@@ -34,7 +34,7 @@ use crate::mcp_server::strings;
 use crate::skill_source::{RawHit, SearchSource, SourceFailure};
 
 /// The model-facing words, re-exported so a test pins what a run sends.
-pub use crate::mcp_server::strings::{SEARCH_NOTE, SEARCH_NOT_FROM_QUESTION, SEARCH_SKILLS as SEARCH_SKILLS_TEXT, SEARCH_SLOW_DOWN, SEARCH_UNAVAILABLE};
+pub use crate::mcp_server::strings::{left_out_names, SEARCH_NOTE, SEARCH_NOT_FROM_QUESTION, SEARCH_SKILLS as SEARCH_SKILLS_TEXT, SEARCH_SLOW_DOWN, SEARCH_UNAVAILABLE};
 
 pub const SEARCH_SKILLS: &str = "search_skills";
 
@@ -143,17 +143,21 @@ impl HostTools {
     pub async fn search(&mut self, query: Query) -> Reply {
         let mut cleaned: Vec<Clean> = Vec::new();
         let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
-        let (mut received, mut unavailable, mut answered) = (0usize, Vec::new(), 0usize);
+        let (mut received, mut unavailable, mut answered, mut bad_names) = (0usize, Vec::new(), 0usize, 0usize);
         for source in &self.sources {
             match source.search(query.as_str()).await {
                 Ok(hits) => {
                     answered += 1;
                     received += hits.len();
                     for hit in hits {
-                        if let Some(c) = clean(source.name(), hit) {
-                            if seen.insert((c.repo.to_ascii_lowercase(), c.name.clone())) {
-                                cleaned.push(c);
+                        match clean(source.name(), hit) {
+                            Ok(c) => {
+                                if seen.insert((c.repo.to_ascii_lowercase(), c.name.clone())) {
+                                    cleaned.push(c);
+                                }
                             }
+                            Err(Left::Name) => bad_names += 1,
+                            Err(Left::Other) => {}
                         }
                     }
                 }
@@ -161,7 +165,7 @@ impl HostTools {
             }
         }
         if answered == 0 {
-            let out = Out { note: strings::SEARCH_UNAVAILABLE, results: Vec::new(), count: 0, dropped: 0, unavailable };
+            let out = Out { note: strings::SEARCH_UNAVAILABLE.to_string(), results: Vec::new(), count: 0, dropped: 0, unavailable };
             return Reply { text: render(out, REPLY_CAP).0, is_error: true };
         }
         cleaned.truncate(MAX_RESULTS);
@@ -169,7 +173,8 @@ impl HostTools {
             .iter()
             .map(|c| Shown { result_id: uuid::Uuid::new_v4().to_string(), source: c.source, repo: c.repo.clone(), name: c.name.clone(), stars: c.stars, description: c.description.clone() })
             .collect();
-        let out = Out { note: strings::SEARCH_NOTE, results, count: 0, dropped: 0, unavailable };
+        let note = if bad_names == 0 { strings::SEARCH_NOTE.to_string() } else { format!("{} {}", strings::SEARCH_NOTE, left_out_names(bad_names)) };
+        let out = Out { note, results, count: 0, dropped: 0, unavailable };
         let (text, shown) = render_counting(out, received, REPLY_CAP);
         for (c, s) in cleaned.into_iter().zip(shown) {
             self.remember(s.result_id, Entry { source: c.source, repo: c.repo, path: c.path, name: c.name, description: c.description, found_by: query.0.clone() });
@@ -260,12 +265,11 @@ struct Clean {
     description: String,
 }
 
-/// `name`: the skill folder's name. Lower-case ASCII, at most 40 characters and 4 parts, so a lookalike
-/// letter never gets through and neither does a name that is a sentence.
+/// `name`: the skill folder's name, `^[a-z0-9][a-z0-9-]{0,39}$` (plan 4.2) with at most 4 hyphen-separated parts,
+/// so a lookalike letter never gets through and neither does a name that is a sentence.
 fn name_ok(name: &str) -> bool {
-    let mut chars = name.chars();
-    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
-    first_ok && name.len() <= 40 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')) && name.split(['-', '.', '_']).count() <= 4
+    let first_ok = name.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    first_ok && name.len() <= 40 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && name.split('-').count() <= 4
 }
 
 /// `owner/name`: GitHub's own length limits (the name's is tighter), no dot in the owner, so a domain
@@ -323,15 +327,24 @@ fn cut(text: &str) -> String {
     format!("{}…", head.trim_end())
 }
 
-fn clean(source: &'static str, hit: RawHit) -> Option<Clean> {
-    if !name_ok(&hit.name) || !repo_ok(&hit.repo) || !path_ok(&hit.path) {
-        return None;
+/// Why a result was left out, when it was: the name rule is the one the person is told about.
+enum Left {
+    Name,
+    Other,
+}
+
+fn clean(source: &'static str, hit: RawHit) -> Result<Clean, Left> {
+    if !name_ok(&hit.name) {
+        return Err(Left::Name);
+    }
+    if !repo_ok(&hit.repo) || !path_ok(&hit.path) {
+        return Err(Left::Other);
     }
     let description = tidy(&hit.description);
     if reads_like_an_order(&hit.name) || reads_like_an_order(&description) {
-        return None;
+        return Err(Left::Other);
     }
-    Some(Clean { source, repo: hit.repo, path: hit.path, name: hit.name, stars: hit.stars, description: cut(&description) })
+    Ok(Clean { source, repo: hit.repo, path: hit.path, name: hit.name, stars: hit.stars, description: cut(&description) })
 }
 
 // ---- the reply ------------------------------------------------------------------------
@@ -355,7 +368,7 @@ struct Unavailable {
 
 #[derive(Serialize)]
 struct Out {
-    note: &'static str,
+    note: String,
     results: Vec<Shown>,
     count: usize,
     /// Results the source gave that are not shown: cleaned away, repeated, past 8 or past the reply's cap.
@@ -390,7 +403,7 @@ mod tests {
 
     #[test]
     fn a_reply_over_the_cap_drops_whole_results_from_the_end_and_stays_json() {
-        let out = Out { note: "x", results: (0..8).map(shown).collect(), count: 0, dropped: 0, unavailable: vec![] };
+        let out = Out { note: "x".into(), results: (0..8).map(shown).collect(), count: 0, dropped: 0, unavailable: vec![] };
         let (text, kept) = render_counting(out, 8, 1_000);
         assert!(text.chars().count() <= 1_000, "{}", text.chars().count());
         assert!(!kept.is_empty() && kept.len() < 8, "{}", kept.len());
