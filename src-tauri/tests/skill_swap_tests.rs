@@ -390,24 +390,61 @@ fn an_undo_says_whether_it_took_back_an_update_or_an_install() {
 }
 
 #[test]
-fn undo_of_an_update_whose_store_folder_is_gone_changes_nothing_and_says_it_cannot() {
-    // The person removed the folder by hand. There is nothing to move aside, and the old folder stays in its swap folder: an Undo that
-    // marked the Update undone and said it was taken back would say what did not happen (S2b --dev review, 4b). It refuses, and
-    // nothing, the record included, is changed.
+fn undo_of_an_update_whose_store_folder_is_gone_is_marked_undone_and_moves_nothing() {
+    // The person removed the folder by hand. As for an install (S2c, S2d): the record is marked undone so the name is not held, nothing
+    // is moved or deleted, and the answer says the folder was already gone, which is not the same as the update taken back. The old folder
+    // stays in its swap folder, and the answer says where (S2b re-check, finding 1: refusing outright left no exit).
     let fx = Fx::new();
     let (_, a) = fx.install_v1();
     let (_, b) = updated(&fx, &a.record_id);
     fs::remove_dir_all(fx.store_dir()).unwrap();
     let swap = swap_dirs(&fx).pop().unwrap();
     let kept = tree_of(&swap.join(NAME));
-    let before = records::list(&fx.records());
-    assert_eq!(undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).unwrap_err(), UndoError::NotUndoable);
+    let undone = undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).expect("nothing to move is not a failure");
+    assert!(undone.already_gone && undone.update, "{undone:?}");
+    assert!(!undone.changed_since_install);
+    assert!(undone.backup.as_deref().is_some_and(|p| p.contains("backups") && p.ends_with(NAME)), "it says where the old version is: {:?}", undone.backup);
     assert!(!fx.store_dir().exists(), "nothing was put where the folder was");
-    assert_eq!(tree_of(&swap.join(NAME)), kept, "the old folder is still in its swap folder");
+    assert_eq!(tree_of(&swap.join(NAME)), kept, "the old folder is still whole in its swap folder");
     assert_eq!(swap_dirs(&fx).len(), 1, "no second swap was started");
-    let mut after = records::list(&fx.records());
-    let mut before = before;
-    after.sort_by(|x, y| x.id.cmp(&y.id));
-    before.sort_by(|x, y| x.id.cmp(&y.id));
-    assert_eq!(after, before, "the Update's record is still live");
+    assert!(records::load(&fx.records(), &b.record_id).unwrap().undone, "the Update no longer claims a folder that is not there");
+    assert!(!records::load(&fx.records(), &a.record_id).unwrap().undone, "the install it replaced is current again");
+}
+
+#[test]
+fn a_gone_folder_after_an_update_is_a_way_out_in_two_undos_and_frees_the_name() {
+    // S2b re-check, finding 1, exactly: Update applied, the folder deleted by hand, Undo twice. The second no longer refuses, and the
+    // name is free for the Agent's install again (it was `already_there` while any live record named it).
+    use tauri_app_lib::mcp_server::proposals::install_name_free;
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let (_, b) = updated(&fx, &a.record_id);
+    fs::remove_dir_all(fx.store_dir()).unwrap();
+    assert!(install_name_free(&fx.places, NAME).is_err(), "while a record names it, the name is held");
+    assert!(undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).unwrap().already_gone);
+    assert!(install_name_free(&fx.places, NAME).is_err(), "the install it replaced is current again and still holds the name");
+    let second = undo_install(&fx.places.skills, &fx.data, &[], &a.record_id).expect("the second Undo no longer refuses");
+    assert!(second.already_gone && !second.update, "{second:?}");
+    assert!(install_name_free(&fx.places, NAME).is_ok(), "the name is free");
+    assert!(!fx.store_dir().exists());
+}
+
+#[test]
+fn a_store_folder_that_is_there_is_still_moved_aside_with_the_backup_checks_first() {
+    // The exit above is only for a folder that is gone: one that is there is moved aside as before, and the backup refusals still
+    // come first.
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let (_, b) = updated(&fx, &a.record_id);
+    let new_tree = tree_of(&fx.store_dir());
+    let undone = undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).unwrap();
+    assert!(!undone.already_gone && undone.update);
+    assert!(swap_dirs(&fx).iter().any(|d| d.join(NAME).exists() && tree_of(&d.join(NAME)) == new_tree), "the new folder was moved aside whole");
+    let (_, b2) = updated(&fx, &a.record_id);
+    fs::remove_dir_all(swap_dirs(&fx).into_iter().find(|d| read_first_id(d, &b2.record_id)).unwrap().join(NAME)).unwrap();
+    assert_eq!(undo_install(&fx.places.skills, &fx.data, &[], &b2.record_id).unwrap_err(), UndoError::BackupGone, "the folder is there, so the backup check still decides");
+}
+
+fn read_first_id(dir: &Path, record: &str) -> bool {
+    dir.file_name().is_some_and(|n| n == record)
 }
