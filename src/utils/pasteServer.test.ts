@@ -160,9 +160,9 @@ describe("docker layouts (docker_env_cases.json)", () => {
   const layouts: Layout[] = JSON.parse(read("docker_env_cases.json")).cases;
 
   it("is not emptied", () => {
-    expect(layouts.length).toBeGreaterThanOrEqual(35);
+    expect(layouts.length).toBeGreaterThanOrEqual(37);
     expect(layouts.filter((l) => l.literal).length).toBeGreaterThanOrEqual(24);
-    expect(layouts.filter((l) => !l.literal).length).toBeGreaterThanOrEqual(11);
+    expect(layouts.filter((l) => !l.literal).length).toBeGreaterThanOrEqual(13);
   });
 
   it.each(layouts)("layout $id: the value goes, the name stays", (l) => {

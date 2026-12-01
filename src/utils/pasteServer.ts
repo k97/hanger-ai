@@ -207,6 +207,8 @@ function firstWord(args: string[], skip: Set<string> = new Set()): string | unde
   return undefined;
 }
 
+// Only for suggesting a name (which word is the image): a wrong guess changes the suggestion, never what is
+// kept or dropped. The env rule below does not use it.
 const DOCKER_VALUE_FLAGS = new Set([
   "-e", "--env", "-v", "--volume", "-p", "--publish", "--name", "--network", "--net", "-w", "--workdir", "-u", "--user",
   "--entrypoint", "--mount", "--platform", "-l", "--label", "--add-host", "--env-file", "--memory", "-m", "--cpus",
@@ -518,12 +520,36 @@ function parseJson(text: string): unknown {
 
 // --- command lines ----------------------------------------------------------------------------------
 
-/** `docker run -e NAME=value img`: the value goes, `-e NAME` stays, and NAME is passed from the environment. */
+/** How a word of a container launch carries an environment pair, if it does (the Rust `env_flag`). */
+type EnvFlag = { kind: "next" } | { kind: "inline"; prefix: string; pair: string } | null;
+
+/**
+ * A single-dash word is an env flag when it is zero or more of `i t d q P` and then `e`; the pair is what
+ * follows (a leading `=` kept in the prefix), or the next word when nothing does. A joined pair needs an `=`,
+ * so a word such as `-env` is not read as the variable `nv`. The same rule as the judge's `env_flag`, and
+ * `docker_env_cases.json` is the one table of layouts both read.
+ */
+function envFlag(word: string): EnvFlag {
+  if (word === "--env") return { kind: "next" };
+  if (word.startsWith("--env=")) return { kind: "inline", prefix: "--env=", pair: word.slice(6) };
+  const m = /^-([itdqP]*)e([\s\S]*)$/.exec(word);
+  if (!m) return null;
+  if (m[2] === "") return { kind: "next" };
+  if (!m[2].includes("=")) return null;
+  const eq = m[2].startsWith("=") ? 1 : 0;
+  return { kind: "inline", prefix: `-${m[1]}e${m[2].slice(0, eq)}`, pair: m[2].slice(eq) };
+}
+
+const CONTAINER_COMMANDS = new Set(["docker", "podman", "nerdctl", "finch"]);
+
+/**
+ * `docker run -e NAME=value img`: the value goes, `-e NAME` stays, and NAME is passed from the environment.
+ * Every env flag in the launch is read, wherever it sits, as the judge reads it: this reader does not look
+ * for the subcommand or the image, so a flag it has never heard of cannot hide a pair.
+ */
 function dockerEnv(command: string, args: string[], env: EnvRef[], acc: Acc): string[] {
-  if (!["docker", "podman"].includes(baseName(command).toLowerCase())) return args;
+  if (!CONTAINER_COMMANDS.has(baseName(command).toLowerCase())) return args;
   const out = [...args];
-  const run = out.indexOf("run");
-  if (run < 0) return out;
   const take = (spec: string): string => {
     const eq = spec.indexOf("=");
     if (eq < 0) {
@@ -535,17 +561,13 @@ function dockerEnv(command: string, args: string[], env: EnvRef[], acc: Acc): st
     if (!env.some((e) => e.key === key)) env.push(ref);
     return key;
   };
-  for (let i = run + 1; i < out.length; i++) {
-    const a = out[i];
-    if (!a.startsWith("-")) break;
-    if ((a === "-e" || a === "--env") && i + 1 < out.length) {
+  for (let i = 0; i < out.length; i++) {
+    const flag = envFlag(out[i]);
+    if (flag === null) continue;
+    if (flag.kind === "inline") {
+      out[i] = flag.prefix + take(flag.pair);
+    } else if (i + 1 < out.length && !out[i + 1].startsWith("-")) {
       out[i + 1] = take(out[i + 1]);
-      i++;
-    } else if (a.startsWith("--env=")) {
-      out[i] = `--env=${take(a.slice(6))}`;
-    } else if (/^-e[^-]/.test(a)) {
-      out[i] = `-e${take(a.slice(2))}`;
-    } else if (DOCKER_VALUE_FLAGS.has(a)) {
       i++;
     }
   }

@@ -915,6 +915,44 @@
    "env": [],
    "dropped": [],
    "note": "double-dash words that merely contain an e are not env flags"
+  },
+  {
+   "id": "unknown-env-word",
+   "command": "docker",
+   "args": [
+    "run",
+    "-env",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-env",
+    "img"
+   ],
+   "env": [],
+   "dropped": [],
+   "note": "a word that starts like an env flag but has no = is not one: -env is not the variable nv"
+  },
+  {
+   "id": "flag-then-flag",
+   "command": "docker",
+   "args": [
+    "run",
+    "-e",
+    "--rm",
+    "img"
+   ],
+   "literal": false,
+   "out_args": [
+    "run",
+    "-e",
+    "--rm",
+    "img"
+   ],
+   "env": [],
+   "dropped": [],
+   "note": "-e followed by a flag has no pair; nothing is read as one"
   }
  ]
 }

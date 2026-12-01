@@ -63,7 +63,7 @@ fn the_judge_reads_every_env_flag_of_every_docker_layout() {
     let text = include_str!("fixtures/docker_env_cases.json");
     let file: Value = serde_json::from_str(text).expect("docker_env_cases.json is JSON");
     let rows = file["cases"].as_array().expect("cases");
-    assert!(rows.len() >= 35, "the table must not be emptied");
+    assert!(rows.len() >= 37, "the table must not be emptied");
     let (mut literal, mut passing) = (0, 0);
     for row in rows {
         let id = row["id"].as_str().unwrap();
@@ -80,5 +80,5 @@ fn the_judge_reads_every_env_flag_of_every_docker_layout() {
             passing += 1;
         }
     }
-    assert!(literal >= 24 && passing >= 11, "{literal} refused, {passing} passed");
+    assert!(literal >= 24 && passing >= 13, "{literal} refused, {passing} passed");
 }
