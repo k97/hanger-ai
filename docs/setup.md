@@ -43,6 +43,10 @@ Before starting, ensure your development environment has the following tools ins
    bun run tauri dev
    ```
 
+   A debug build starts without taking focus, so a relaunch does not pull the
+   front from whatever you are typing in. Set `HANGER_DEV_FOCUS=1` to get the
+   old behaviour.
+
 ---
 
 ## Environment Variables

@@ -45,6 +45,19 @@ pub fn window_title(is_dev: bool) -> &'static str {
     }
 }
 
+/// Whether this launch may take the front from whatever is frontmost.
+///
+/// `tauri dev` relaunches the app after every Rust change; a relaunch that
+/// activates steals focus from whoever is typing. Two things activate at
+/// launch: tao's `launched` calls `activateIgnoringOtherApps(true)`, and the
+/// window's `focus` option picks `makeKeyAndOrderFront` over `orderFront`.
+/// `false` turns both off. A dev build is quiet unless `dev_override`
+/// (`HANGER_DEV_FOCUS=1`) asks otherwise; a release build always focuses.
+/// Takes `is_dev` for the reason `window_title` does.
+pub fn launch_focus(is_dev: bool, dev_override: bool) -> bool {
+    !is_dev || dev_override
+}
+
 /// Point the Dock tile at the DEV icon, rendered for the current appearance.
 ///
 /// Best-effort: any failure leaves the existing icon alone rather than
