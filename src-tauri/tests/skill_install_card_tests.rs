@@ -256,7 +256,7 @@ async fn read_install_file_cuts_a_text_file_at_200_lines_and_skill_md_at_its_cap
     let long = format!("{}\nshort\n", "x".repeat(3_000));
     // SKILL.md exactly at the 256 KiB cap: shown whole in the full view.
     let mut skill = String::from("---\nname: pdf-tools\n---\n");
-    while skill.len() < 256 * 1024 - 9 {
+    while skill.len() + 17 < 256 * 1024 {
         skill.push_str("0123456789abcdef\n");
     }
     skill.push_str(&"y".repeat(256 * 1024 - skill.len()));

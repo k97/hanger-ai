@@ -242,7 +242,7 @@ pub fn staging_name(source: &str, repo: &str, folder: &str, commit: &str, nonce:
 }
 
 /// A name `staging_name` could have made: 16 hex, a hyphen, a lower-case uuid.
-fn staging_name_ok(name: &str) -> bool {
+pub(crate) fn staging_name_ok(name: &str) -> bool {
     let Some((key, nonce)) = name.split_once('-') else { return false };
     key.len() == 16 && key.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) && nonce_ok(nonce)
 }

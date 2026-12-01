@@ -18,7 +18,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::Serialize;
 use similar::{ChangeTag, TextDiff};
 
-use crate::agents::engine_base;
+use crate::agents::{agents_reading_shared_dir, engine_base};
 use crate::domain::RegistrationKey;
 use crate::mcp::discover::{discover_machine_at, engine_display_name};
 use crate::mcp::registry::{switch_for, ScopeTier, SwitchKind, ENTRY_WRITES};
@@ -31,10 +31,14 @@ use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_fl
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
 use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, AGENT_ASKER, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
+use crate::agent::answer::clean_text;
 use crate::mcp_server::tools::{self, public_key, public_name};
 use crate::preferences::sanitise_path;
 use crate::profiles;
+use crate::skill_source::view::{self, StagedView};
 use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
+
+pub use crate::skill_source::view::{FileKind, FileText, InstallFile};
 
 /// How the card names Hanger's own agent as the asker (`proposals::AGENT_ASKER`). The
 /// web side keeps the same words for a read that carries no asker (`proposalCopy.ts`).
@@ -78,6 +82,9 @@ pub enum PreviewTarget {
     Profile { profile: String, change_count: usize, skipped_count: usize },
     /// `engine_id` is set for `engine_context` only.
     Read { tool: ReadTool, engine_id: Option<String> },
+    /// One skill folder going into the global store. `engines` are those that read that folder in place, by their display
+    /// names. `replaces` is whether it takes the place of an install of Hanger's own (an Update; never an Agent's).
+    SkillInstall { name: String, repo: String, commit_short: String, engines: Vec<String>, replaces: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -91,6 +98,22 @@ pub enum Change {
     MoveSkill,
     Nothing,
     Unavailable { code: String },
+    /// An install, from the staged folder: every count is Hanger's, and the files' text is not here (`install_file` reads it).
+    InstallSkill { files: Vec<InstallFile>, file_count: usize, total_bytes: u64, runs_code_count: usize, binary_count: usize, flags: Vec<InstallFlag>, query: Option<String> },
+}
+
+/// What the card says about an install beyond its files.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum InstallFlag {
+    /// `SKILL.md` carries `github-*` keys: Hanger ignores them (`flags::skill_facts` says what it matches).
+    PresetKeys { keys: Vec<String> },
+    /// `SKILL.md`'s `name:` is not the folder's name.
+    NameDiffers { name: String },
+    /// `SKILL.md`'s `name:` is an installed skill's name.
+    NameTaken { name: String },
+    /// The folder holds other skills, each with its own `SKILL.md`.
+    NestedSkills { count: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -300,13 +323,77 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
-        // The card is built from the staged folder in the next commit; until then Hanger says it cannot describe it.
-        Ask::InstallSkill { .. } => unknown(INSTALL_UNAVAILABLE),
+        Ask::InstallSkill { .. } => install_card(p, ask),
     }
 }
 
 /// An install cannot be approved yet: the installer is S2.4. The proposal fails with this code and nothing is written.
 const INSTALL_UNAVAILABLE: &str = "install_unavailable";
+
+/// The install card, built from the proposal and the staged folder on this disk: no network, so a poll stays fast and a
+/// flaky connection cannot read as a changed card. Anything it cannot read says so (`staging_changed`), and is never approved past.
+fn install_card(p: &ServerPlaces, ask: &Ask) -> Said {
+    let Ask::InstallSkill { repo, commit, staging, name, files, found_by, update_of, .. } = ask else { return unknown(NOT_UNDOABLE) };
+    let one_line = |text: &str| clean_text(&text.replace('\n', " ")).trim().to_string();
+    let target = PreviewTarget::SkillInstall {
+        name: one_line(name),
+        repo: one_line(repo),
+        commit_short: one_line(&commit.chars().take(12).collect::<String>()),
+        engines: agents_reading_shared_dir().iter().map(|c| c.name.to_string()).collect(),
+        replaces: update_of.is_some(),
+    };
+    let change = match view::view(&p.data_dir, staging, files) {
+        Err(code) => unavailable(code),
+        Ok(staged) => Change::InstallSkill {
+            file_count: staged.files.len(),
+            total_bytes: staged.files.iter().map(|f| f.size).sum(),
+            runs_code_count: staged.files.iter().filter(|f| f.runs_code).count(),
+            binary_count: staged.files.iter().filter(|f| f.kind == FileKind::Binary).count(),
+            flags: install_flags(p, name, &staged),
+            query: found_by.as_deref().map(one_line),
+            files: staged.files,
+        },
+    };
+    (name.clone(), None, target, change)
+}
+
+/// The lines under the file list: preset `github-*` keys, a `name:` that is not the folder's or is an installed skill's, and
+/// how many other skills the folder holds.
+fn install_flags(p: &ServerPlaces, folder_name: &str, staged: &StagedView) -> Vec<InstallFlag> {
+    let mut flags = Vec::new();
+    if !staged.facts.preset_gh_keys.is_empty() {
+        flags.push(InstallFlag::PresetKeys { keys: staged.facts.preset_gh_keys.clone() });
+    }
+    if let Some(name) = &staged.facts.frontmatter_name {
+        if name != folder_name {
+            flags.push(InstallFlag::NameDiffers { name: name.clone() });
+        }
+        let taken = tools::scanned(p).ok().is_some_and(|(conn, _)| {
+            conn.query_row("SELECT count(*) FROM assets WHERE category = 'skill' AND name = ?1", [name], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
+        });
+        if taken {
+            flags.push(InstallFlag::NameTaken { name: name.clone() });
+        }
+    }
+    let nested = staged.files.iter().filter(|f| f.path != "SKILL.md" && f.path.rsplit('/').next() == Some("SKILL.md")).count();
+    if nested > 0 {
+        flags.push(InstallFlag::NestedSkills { count: nested });
+    }
+    flags
+}
+
+/// One file of a waiting install, for the card: `Err` is a code (`not_found`, `not_waiting`, `staging_changed`, `binary`).
+/// Only a waiting proposal answers, and only for a path the proposal lists, so nothing else on disk is reachable by it.
+/// The webview's command; nothing the Agent runs calls it.
+pub fn install_file(p: &ServerPlaces, proposal_id: &str, path: &str, full: bool, now_ms: i64) -> Result<FileText, String> {
+    let found = load(&p.proposals, proposal_id, now_ms).ok_or("not_found")?;
+    let Ask::InstallSkill { staging, files, .. } = &found.ask else { return Err("not_found".into()) };
+    if found.status != Status::Waiting {
+        return Err("not_waiting".into());
+    }
+    let file = files.iter().find(|f| f.path == path).ok_or("not_found")?;
+    view::read_text(&p.data_dir, staging, file, full).map_err(str::to_string)
+}
 
 /// The name, the file and the change of an add that `dry` worked out. A file
 /// host shows the lines its file gains; Claude Code, whose command takes the
@@ -781,6 +868,8 @@ fn fit_to_leave(mut proposal: Proposal) -> Proposal {
     match &mut proposal.ask {
         Ask::Server { key, .. } | Ask::Remove { key, .. } => *key = public_key(key),
         Ask::Add { from_key, .. } => *from_key = public_key(from_key),
+        // The card carries the files; the record that crosses IPC does not.
+        Ask::InstallSkill { files, .. } => files.clear(),
         _ => {}
     }
     proposal
