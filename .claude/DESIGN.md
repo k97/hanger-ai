@@ -828,7 +828,7 @@ the icon names the kind, where a `getSingularType` chip did until Task 3),
 then the reason as the detail — `ReachCard.tsx` → `missTitle`, the Reach
 card's own route title for a miss ("Not linked", "Another engine's
 format"), so the list and the inspector name one miss one way. A row opens
-its asset in the inspector; the cap's Link to… is the way to act. Pinned by
+its asset in the inspector; the header's Link to… is the way to act. Pinned by
 `engine_lens_pane.test.tsx` and `global_groups.test.tsx`.
 
 **`CollapsibleGroup`** (`CollapsibleGroup.tsx`) — `id`, `label`, `figure`,
@@ -1567,16 +1567,18 @@ lands 19px from the panel's edge against the title's and the tab's ink at
 20px, the 1px being the border sitting outside the ink. Anything that
 changes the scrollbar width has to move that 12 with it.
 
-**The cap sheds two things, in order, when it does not fit, and none of it
-runs under test.** After every render, one effect compares the row's own
-`scrollWidth` against its `clientWidth` and climbs one rung — sheds `Link
-to…` first, the finding chip second — when the row overflows
-(`InspectorCap.tsx:199-206`); at the second rung, where the chip has gone,
-the kind glyph's state dot takes over as the only mark on the surface saying
-a finding exists, and it draws at no other width (`:214`). A second,
-separate effect holds a `ResizeObserver` on the same row purely to catch it
-growing back, resetting
-the climb to `0` the same width it left (`:179-193`). Both are inert under
+**The cap sheds the finding chip when it does not fit, and none of it runs
+under test.** After every render, one effect compares the row's own
+`scrollWidth` against its `clientWidth` and climbs one rung when the row
+overflows. The first rung is empty since round 61: it used to shed `Open`
+into the ⋮, and both left the cap for the inspector header
+(`AssetActions`, below), so it costs one extra pass and moves nothing. At
+the second rung the chip goes and the kind glyph's state dot takes over as
+the only mark on the surface saying a finding exists; it draws at no other
+width. The chip's `Needs review · n` is now the header ⋮'s, which shows it
+whenever the asset has findings. A second, separate effect holds a
+`ResizeObserver` on the same row purely to catch it growing back, resetting
+the climb to `0` the same width it left. Both are inert under
 `happy-dom`, the environment every component test runs in, for two different
 reasons: the render-time comparison never overflows because `scrollWidth`
 and `clientWidth` both read `0` there — the same limitation the kind tabs'
@@ -1592,17 +1594,14 @@ test-only `forceShed` prop drives the collapsed states directly instead
 broken threshold, a flipped comparison, or a disconnected ref in either
 effect would still pass every test in the suite.
 
-**An MCP server's cap never sheds and never draws a ⋮**, derived from the
-absence of its callbacks rather than a category check: `canShed` is
-`Boolean(onLink || onCopyPath || onReveal || onOpenInEditor)`
-(`InspectorCap.tsx:171`), and a server has none of the four — no path to
-copy, nowhere to reveal, nothing to open, nothing to link — so `canShed` is
-`false` and the effective shed is pinned to `0` regardless of `forceShed` or
-the measured `autoShed` (`:172`). Its finding chip therefore stays on the
-surface at every width, and `menuHasContent` never turns true for it, so no
-⋮ renders at all (`:151-157`; `InspectorCap.test.tsx`'s two "never sheds an
-MCP server's cap" cases, at `forceShed=1` and `forceShed=2`). Karthik's
-ruling, 2026-08-24.
+**A kept server's cap never sheds**, derived from the absence of an actions
+menu rather than a category check: `hasActions` is true only while an asset
+is selected (App passes `Boolean(selectedAsset)`), and a kept server is not a
+selected asset, so the effective shed is pinned to `0` regardless of
+`forceShed` or the measured `autoShed`. Its finding chip stays on the surface
+at every width, because there is no header ⋮ to take `Needs review`
+(`InspectorCap.test.tsx`, "never sheds a cap with no header actions").
+Karthik's ruling, 2026-08-24, restated for round 61 when the ⋮ moved.
 
 **A server's findings are matched by identity, never by the config file it
 shares.** `~/.claude.json` typically declares ten servers in one file, and a
@@ -2736,11 +2735,10 @@ well as the two panel-level controls it used to hold alone: a kind glyph —
 dotted only at the width where the finding chip has shed into the menu, so
 the two never state the same finding at once (`:214`) — a sentence-case
 `kind · place` eyebrow (`captionClass`, `InspectorCap.tsx:253`), a finding
-chip, then the open CTA — `Open with` until an editor is chosen, `Open`
-after, and `Open with…` while Option is held — a ⋮ overflow (`OverflowMenu`,
-above), and
-Expand/Collapse plus Toggle inspector (`:159-335`; the shed order, its
-measurement, and the MCP exception are under Inspectors, above). Renders
+chip, then
+Expand/Collapse plus Toggle inspector. The open CTA and the ⋮ overflow left for the
+inspector header in round 61 (`AssetActions`, below); the shed order, its
+measurement and the kept-server exception are under Inspectors, above. Renders
 only the two trailing controls when nothing is selected (`asset: null`,
 pinned by `InspectorCap.test.tsx`'s "renders only Expand and Hide" case).
 With `asset: null` and a `title` it leads with that head in `sectionHeadClass`
@@ -2755,6 +2753,30 @@ declare its own two trailing buttons, copied verbatim from `App.tsx` rather
 than imported from a shared module (`:79-85`; the duplication itself, and
 why, is recorded under Repeated variants are hoisted, not computed, §6,
 below).
+
+**`AssetActions`** (`AssetActions.tsx`) — the inspector header's actions
+(Karthik, round 61), drawn by `Flyout`'s title row through its `headerActions`
+slot at the row's right end, before the On/Off switch (one `ml-auto` group
+holds both, so the switch's own `ml-auto` has nothing left to split). An icon
+button named "Actions" (28px, `headerBtnClass`, the cap's 27px toolbar voice
+one step up) opens a `ui/popover` panel hung from its right edge: the split
+button `Open in {editor}` (a wide segment, then a chevron segment behind a
+`--line-2` hairline; `Open with…` until an editor is chosen), `Link to…`, then
+`Copy path`, each a 32px row. The chevron expands the detected editors
+inline (`detect_editors` runs when the panel opens), each with its brand mark
+when `resolveBrand` knows the display name (Cursor, Visual Studio Code, Zed,
+Windsurf) and the generic pencil when it does not, then Finder last with its
+own mark, which reveals; the remembered editor's row carries `⌘O`
+right-aligned in `captionClass`. Picking an editor opens with it and
+remembers it. No Reveal row: Finder in the list is the reveal. Beside the
+trigger sits the ⋮ the cap used to carry, its items as they were (`Link to…`,
+`Needs review · n`, `Copy path`, `Reveal in Finder`, `Open with …`, with the
+Option one-off picker); it duplicates the panel on purpose, for now. A row
+whose callback is absent is not drawn, and with no row at all the whole group
+is not drawn, so a kept server's header has no actions. `⌘O` opens in the
+default editor while this is mounted and focus is not in a text field.
+Unverified against a real frame: the panel's placement, the split button's
+look and the inline list's fit against T3 Code's side menu.
 
 **`SwitchNotice`** (`SwitchNotice.tsx`) — `notice`, `onUndo`, `onDismiss`, `waiting?`:
 the line after an MCP server is switched off or on, fed by `useMcpSwitch`
@@ -3801,7 +3823,7 @@ props from `src/data/designSystemFixtures.ts`: `GelMeter`, `MechanismGlyph`,
 the twelve that had landed after the page without a specimen —
 `SegmentedTrack` (its specimen became `ui/tabs`'s on 2026-11-26), `UnderlineTabs`, `ViewControl`, `OverflowMenu`,
 `InfoPopover`, `FindingChip` under Controls, with the mini button tier
-(`miniButton.ts`: fill, tonal, outlined — the fill is the cap's open CTA)
+(`miniButton.ts`: fill, tonal, outlined — the fill was the cap's open CTA until round 61 moved it)
 beside them; `InspectorCap`, `ListCard`, `ReachCard`, `OriginValue`,
 `ScanStamp`, `SearchPalette` under Components; plus the two that landed the
 same day, `FindingPopover` under Controls (`DesignSystemPane.tsx:748-771`)

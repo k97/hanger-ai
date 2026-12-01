@@ -140,10 +140,6 @@ describe("shell marks are 16px boxes (I2)", () => {
           findings,
           inspectorExpanded: false,
           clampTo: host,
-          onLink: () => {},
-          onOpenInEditor: () => {},
-          onCopyPath: () => {},
-          onReveal: () => {},
           onReview: () => {},
           onToggleExpanded: () => {},
           onToggleInspector: () => {},
@@ -154,10 +150,8 @@ describe("shell marks are 16px boxes (I2)", () => {
     const svg = button.querySelector("svg");
     expect(svg?.getAttribute("width")).toBe("16");
 
-    // EllipsisVerticalIcon, factor 1.2: 16 * 1.2 = 19.2.
-    const moreActions = screen.getByLabelText("More actions");
-    const ellipsis = moreActions.querySelector("svg");
-    expect(ellipsis?.getAttribute("width")).toBe("19.2");
+    // The ⋮ (EllipsisVerticalIcon, factor 1.2, 19.2) moved to AssetActions with the
+    // menu; AssetActions.test.tsx pins it there.
 
     // ExpandIcon (inspectorExpanded: false above), factor 1: a plain 16px box.
     const expandButton = screen.getByLabelText("Expand inspector");

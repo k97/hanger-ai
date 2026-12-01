@@ -143,6 +143,9 @@ interface FlyoutProps {
   /** Update, or the line saying why there is none, for a store skill gh lists;
    *  drawn under the skill's name. */
   skillUpdate?: ReactNode;
+  /** The selected asset's actions (`AssetActions`): drawn in the title row at
+   *  its right end, before the On/Off switch. */
+  headerActions?: ReactNode;
 }
 
 interface RuleSection {
@@ -297,6 +300,7 @@ export default function Flyout({
   ghHit = null,
   ghBody = null,
   skillUpdate = null,
+  headerActions = null,
 }: FlyoutProps) {
   const [linking, setLinking] = useState<FlatAssetItem | null>(null);
 
@@ -984,36 +988,42 @@ export default function Flyout({
               ? selectedBubble.name
               : "Asset Inspector"}
           </h2>
-          {headerServer && headerState && (
-            <AllEnginesSwitch
-              server={headerServer}
-              state={headerState}
-              pending={headerPending}
-              onToggle={switchEveryEngine}
-            />
-          )}
-          {skillInfo && skillInfo.read_only === null && (
-            <HeaderSwitch
-              testId="skill-header-switch"
-              label={skillSwitchLabel(skillFolder, true)}
-              pressed
-              on
-              stateWord={skillStateLabel(true)}
-              pending={skillPending}
-              onToggle={switchSkillOff}
-            />
-          )}
-          {shownKeptSkill && switcher && (
-            <HeaderSwitch
-              testId="skill-header-switch"
-              label={skillSwitchLabel(shownKeptSkill.name, false)}
-              pressed={false}
-              on={false}
-              stateWord={skillStateLabel(false)}
-              pending={keptSkillBusy}
-              onToggle={switchKeptSkillOn}
-            />
-          )}
+          {/* The right end of the row: the asset's actions, then the switch.
+              One group carries the push to the edge, so the switch's own
+              `ml-auto` has no free space left to split with it. */}
+          <div className="ml-auto shrink-0 flex items-center gap-2">
+            {!linking && targetAsset && headerActions}
+            {headerServer && headerState && (
+              <AllEnginesSwitch
+                server={headerServer}
+                state={headerState}
+                pending={headerPending}
+                onToggle={switchEveryEngine}
+              />
+            )}
+            {skillInfo && skillInfo.read_only === null && (
+              <HeaderSwitch
+                testId="skill-header-switch"
+                label={skillSwitchLabel(skillFolder, true)}
+                pressed
+                on
+                stateWord={skillStateLabel(true)}
+                pending={skillPending}
+                onToggle={switchSkillOff}
+              />
+            )}
+            {shownKeptSkill && switcher && (
+              <HeaderSwitch
+                testId="skill-header-switch"
+                label={skillSwitchLabel(shownKeptSkill.name, false)}
+                pressed={false}
+                on={false}
+                stateWord={skillStateLabel(false)}
+                pending={keptSkillBusy}
+                onToggle={switchKeptSkillOn}
+              />
+            )}
+          </div>
         </div>
         )}
         {!linking && targetAsset && skillUpdate}
