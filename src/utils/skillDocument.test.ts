@@ -415,3 +415,40 @@ describe("toBlocks — soft breaks", () => {
     expect(toBlocks("```\na\nb\n```", { softBreaks: true })).toEqual([{ kind: "code", language: "", text: "a\nb" }]);
   });
 });
+
+describe("toBlocks — the inline cap for an answer", () => {
+  // The inline pattern is quadratic on some inputs (a run of "[" took a second at 16,000 characters in JavaScriptCore),
+  // so an answer's inline marks are read in the first 4,000 characters of a paragraph and the rest is plain text.
+  const strongs = (blocks: ReturnType<typeof toBlocks>) =>
+    blocks.flatMap((b) => (b.kind === "paragraph" ? b.spans : [])).filter((s) => s.strong).length;
+  const x = (n: number) => "x".repeat(n);
+
+  it("reads a mark that ends at character 4,000 and not one that ends at 4,001", () => {
+    expect(strongs(toBlocks(`${x(3995)}**a**`, { answer: true }))).toBe(1);
+    expect(strongs(toBlocks(`${x(3996)}**a**`, { answer: true }))).toBe(0);
+  });
+
+  it("draws everything past the cap, unread, in the same paragraph", () => {
+    const raw = `${x(4000)}**a** and [b](https://example.com)`;
+    const [block] = toBlocks(raw, { answer: true });
+    expect(block.kind === "paragraph" && block.spans.map((s) => s.text).join("")).toBe(raw);
+    expect(block.kind === "paragraph" && block.spans.some((s) => s.strong || s.href)).toBe(false);
+  });
+
+  it("counts the cap across the lines of one paragraph, not per line", () => {
+    const at = (n: number) => toBlocks(`${x(3000)}\n${"y".repeat(n)}**a**`, { answer: true, softBreaks: true });
+    expect(strongs(at(995))).toBe(1);
+    expect(strongs(at(996))).toBe(0);
+  });
+
+  it("caps a heading and a table cell the same way", () => {
+    const head = toBlocks(`# ${x(3996)}**a**`, { answer: true })[0];
+    expect(head.kind === "heading" && head.spans.some((s) => s.strong)).toBe(false);
+    const table = toBlocks(`| h |\n| --- |\n| ${x(3996)}**a** |`, { answer: true })[0];
+    expect(table.kind === "table" && table.rows[0][0].some((s) => s.strong)).toBe(false);
+  });
+
+  it("leaves the skill reader without a cap", () => {
+    expect(strongs(toBlocks(`${x(5000)}**a**`))).toBe(1);
+  });
+});
