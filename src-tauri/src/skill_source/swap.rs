@@ -431,7 +431,7 @@ pub fn undo_update(places: &SkillPlaces, data_dir: &Path, record: &InstallRecord
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             // Already gone: nothing to move aside. The Update is marked undone, and the old folder stays in its backup.
             finish_undo(data_dir, &record.id).map_err(|_| UndoError::WriteFailed)?;
-            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: None });
+            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: None, update: true });
         }
         Err(_) => return Err(UndoError::WriteFailed),
         Ok(meta) if !meta.is_dir() => return Err(UndoError::NotUndoable),
@@ -465,5 +465,5 @@ pub fn undo_update(places: &SkillPlaces, data_dir: &Path, record: &InstallRecord
         SwapError::NotRecorded => UndoError::NotRecorded,
         _ => UndoError::WriteFailed,
     })?;
-    Ok(Undone { already_gone: false, changed_since_install: old_fp != record.fingerprint, links_removed: 0, backup: Some(shown_path(&places.home, &backup)) })
+    Ok(Undone { already_gone: false, changed_since_install: old_fp != record.fingerprint, links_removed: 0, backup: Some(shown_path(&places.home, &backup)), update: true })
 }

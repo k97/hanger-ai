@@ -82,6 +82,9 @@ pub struct Undone {
     /// content. `None` when nothing was moved. This is what lets the notice say where a skill the person had changed is
     /// (review of S2c, finding 2): Undo never refuses, so it moves a replaced or edited folder as it finds it.
     pub backup: Option<String>,
+    /// This Undo took back an Update: the old folder is back in the store, and `backup` is where the new one went. An install's Undo
+    /// leaves the store without the skill, so Recent changes words the two differently.
+    pub update: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -144,7 +147,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             record.undone = true;
             marked(&record)?;
-            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: None });
+            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: None, update: false });
         }
         Err(_) => return Err(UndoError::WriteFailed),
         Ok(_) => {}
@@ -158,7 +161,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
     record.moved_aside = Some(switched.id);
     // A failure here leaves the skill aside and the record saying installed; the start-up pass completes it.
     records::write(&dir, &record).map_err(|_| UndoError::NotRecorded)?;
-    Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links, backup: Some(backup) })
+    Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links, backup: Some(backup), update: false })
 }
 
 /// A path as the person reads it: the home as `~`. Spelled from the places' own home, not the environment, so it is the same
