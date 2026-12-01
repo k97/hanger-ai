@@ -964,8 +964,11 @@ fn answered_blocks(events: &[AgentEvent]) -> Vec<Block> {
     events.iter().find_map(|e| if let AgentEvent::Answered { answer } = e { Some(answer.blocks.clone()) } else { None }).expect("no Answered")
 }
 
+/// The defined fallback (ruling 13 of the Ask streaming plan): the prose of the reply that carried the call leads the
+/// answer when the call holds no text block with anything in it. These are the three cases the `--dev` review of the
+/// first version found, plus what is left alone.
 #[test]
-fn the_calls_reply_text_goes_in_front_of_arguments_that_hold_no_text() {
+fn a_text_less_call_after_prose_keeps_the_prose_as_the_leading_text_block() {
     let raw = references_only();
     assert_eq!(with_leading_text(&raw, Some("Codex is set up.")), json!({"blocks": [{"kind": "text", "text": "Codex is set up."}, {"kind": "engine", "engine_id": "codex"}]}));
     assert_eq!(with_leading_text(&json!({"blocks": []}), Some("Only prose.")), json!({"blocks": [{"kind": "text", "text": "Only prose."}]}));
@@ -975,8 +978,30 @@ fn the_calls_reply_text_goes_in_front_of_arguments_that_hold_no_text() {
     }
 }
 
+fn blocks_after_prose(args: Value, said: &str) -> Vec<Block> {
+    let scope = Scope { machine: true, engine_ids: Default::default(), asset_ids: Default::default() };
+    validate(&with_leading_text(&args, Some(said)), &scope, &[]).expect("an answer").blocks
+}
+
+/// On `main` before P2a this was `unreadable_answer`; ruling 13 makes it the prose the person already watched stream.
+#[test]
+fn an_empty_blocks_array_after_prose_is_the_prose_alone_ruling_13() {
+    assert_eq!(blocks_after_prose(json!({"blocks": []}), "Only prose."), [Block::Text { text: "Only prose.".into() }]);
+}
+
+#[test]
+fn references_only_after_prose_are_the_prose_then_the_references_ruling_13() {
+    assert_eq!(blocks_after_prose(references_only(), "Codex is set up."), [Block::Text { text: "Codex is set up.".into() }, Block::Engine { engine_id: "codex".into() }]);
+}
+
+/// A text block with nothing in it is not text, so the prose leads and the blank block is dropped by `validate_in`.
+#[test]
+fn a_blank_text_block_after_prose_is_not_text_so_the_prose_leads_ruling_13() {
+    assert_eq!(blocks_after_prose(json!({"blocks": [{"kind": "text", "text": "  \n"}]}), "Prose after a blank block."), [Block::Text { text: "Prose after a blank block.".into() }]);
+}
+
 #[tokio::test]
-async fn the_reply_text_leads_the_answer_and_the_call_attaches_the_references() {
+async fn a_text_less_call_after_prose_gives_the_prose_then_the_references_through_the_run() {
     let b = bench(Opts { script: vec![said_and_submitted("Codex is set up on this Mac.", references_only(), 10)], ..Opts::default() }).await;
     let (_, record, events) = go(&b, &Runs::default(), "q").await.unwrap();
     assert_eq!(answered_blocks(&events), [Block::Text { text: "Codex is set up on this Mac.".into() }, Block::Engine { engine_id: "codex".into() }]);
@@ -986,8 +1011,26 @@ async fn the_reply_text_leads_the_answer_and_the_call_attaches_the_references() 
     assert!(turn.contains("Codex is set up on this Mac."), "{turn}");
 }
 
+/// The leading prose is model text like any other: through `run` and `validate_in` it loses its bidi override and
+/// is cut back to a break inside `TEXT_CAP`, and the answer says it was shortened.
 #[tokio::test]
-async fn narration_before_a_nudge_is_not_in_the_answer() {
+async fn prose_beside_a_text_less_call_is_cleaned_and_capped_like_any_text_block() {
+    let prose = format!("Codex \u{202e}is set up.\n\n{}", "alpha beta gamma.\n\n".repeat(1_000));
+    assert!(prose.chars().count() > TEXT_CAP);
+    let b = bench(Opts { script: vec![said_and_submitted(&prose, references_only(), 10)], ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    let AgentEvent::Answered { answer } = events.iter().find(|e| matches!(e, AgentEvent::Answered { .. })).expect("no Answered") else { unreachable!() };
+    let [Block::Text { text }, Block::Engine { engine_id }] = &answer.blocks[..] else { panic!("{:?}", answer.blocks) };
+    assert_eq!(engine_id, "codex");
+    assert!(text.starts_with("Codex is set up.\n\nalpha beta"), "{}", &text[..40]);
+    assert!(!text.contains('\u{202e}'), "a bidi override reached the answer");
+    // Cut back to a paragraph break inside the cap, with nothing of the tail after it.
+    assert!(text.chars().count() <= TEXT_CAP && text.chars().count() > TEXT_CAP - 100 && text.ends_with("gamma."), "{}", text.chars().count());
+    assert!(answer.shortened, "a cut answer says so");
+}
+
+#[tokio::test]
+async fn an_earlier_nudged_replys_text_is_never_the_answer() {
     // "Let me check the servers." was nudged; the next reply calls with references and no text of its own.
     let b = bench(Opts { script: vec![said("Let me check the servers.", 10), submit(references_only(), 10)], ..Opts::default() }).await;
     let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
@@ -1001,15 +1044,15 @@ async fn narration_before_a_nudge_is_not_in_the_answer() {
 }
 
 #[tokio::test]
-async fn a_call_that_still_carries_text_blocks_gives_exactly_the_old_answer() {
-    let old = json!({"blocks": [{"kind": "text", "text": "The old shape's own text."}, {"kind": "engine", "engine_id": "codex"}]});
+async fn a_call_with_its_own_text_block_is_the_answer_whatever_the_prose_said() {
+    let old = json!({"blocks": [{"kind": "text", "text": "The call's own text."}, {"kind": "engine", "engine_id": "codex"}]});
     let b = bench(Opts { script: vec![said_and_submitted("Prose the call's text replaces.", old.clone(), 10)], ..Opts::default() }).await;
     let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    assert_eq!(answered_blocks(&events), [Block::Text { text: "The old shape's own text.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "The call's own text.".into() }, Block::Engine { engine_id: "codex".into() }]);
     // Without any reply text it is what it always was.
     let b = bench(Opts { script: vec![submit(old, 10)], ..Opts::default() }).await;
     let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
-    assert_eq!(answered_blocks(&events), [Block::Text { text: "The old shape's own text.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "The call's own text.".into() }, Block::Engine { engine_id: "codex".into() }]);
     // A text block with nothing in it is not text: the reply's prose still leads.
     let blank = json!({"blocks": [{"kind": "text", "text": "  \n"}, {"kind": "engine", "engine_id": "codex"}]});
     let b = bench(Opts { script: vec![said_and_submitted("Prose after a blank block.", blank, 10)], ..Opts::default() }).await;

@@ -6,8 +6,10 @@
 //! Ends, in the order they are checked each turn: a refusal (`failed: refused`);
 //! a call to a tool Hanger did not offer (`failed: unexpected_tool`, and nothing
 //! in that reply is called); `submit_answer` (`Answered`; the raw arguments and that reply's
-//! own text go back, for `answer::with_leading_text` and `answer::validate_in`; today's prompt asks for text
-//! blocks inside the call, so the reply's text is normally empty and unused); the token cap; the turn cap. A reply with
+//! own text go back. The prompt asks for text blocks inside the call, and those are the answer. When the reply
+//! had prose and the call holds no text block with anything in it, the prose leads the answer: the defined
+//! fallback, `answer::with_leading_text`, then `answer::validate_in` cleans and caps it like any text. An earlier
+//! reply's text is never carried); the token cap; the turn cap. A reply with
 //! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
@@ -87,8 +89,9 @@ pub struct RunResult {
     /// The `submit_answer` arguments as the model wrote them, for `answer::validate_in`.
     /// `Value::Null` when the provider's argument string was not JSON.
     pub answer_raw: Option<Value>,
-    /// The text of the reply that carried `submit_answer`, whatever the arguments held: the answer's
-    /// prose, for `answer::with_leading_text`. An earlier reply's text is never carried over.
+    /// The text of the reply that carried `submit_answer`, whatever the arguments held. It leads the answer
+    /// only when the call holds no text block (`answer::with_leading_text`, the defined fallback). An earlier
+    /// reply's text is never carried over.
     pub answer_text: Option<String>,
 }
 

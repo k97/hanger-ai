@@ -714,7 +714,7 @@ async fn a_nudge_can_still_get_an_answer(p: Provider) {
     assert_eq!(ran.result.answer_raw, Some(answer_args()));
 }
 
-async fn the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer(p: Provider) {
+async fn the_prose_of_the_reply_that_carried_the_call_comes_back_beside_the_arguments(p: Provider) {
     let said = "Codex is set up on this Mac.";
     let mock = Mock::start(p, vec![said_and_called(p, said, &[("call_submit", "submit_answer", references_only())], 10)]).await;
     let fx = fixture();
@@ -723,20 +723,21 @@ async fn the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer(p
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
     assert_eq!(ran.result.outcome, Outcome::Answered);
     assert_eq!(ran.result.turns, 1);
-    // The arguments stay as the model wrote them; the reply's own text rides beside them.
+    // The arguments stay as the model wrote them; the reply's own text rides beside them, and `run` puts
+    // it in front when the call holds no text block (ruling 13).
     assert_eq!(ran.result.answer_raw, Some(references_only()));
     assert_eq!(ran.result.answer_text.as_deref(), Some(said));
     mock.assert_key_only_in_the_header(p);
 }
 
-async fn narration_before_a_nudge_is_not_the_answers_text(p: Provider) {
+async fn an_earlier_replys_prose_is_never_carried_as_the_answers_leading_text(p: Provider) {
     let mock = Mock::start(p, vec![text(p, "Let me check the servers.", 10), calls(p, &[("call_submit", "submit_answer", references_only())], 10)]).await;
     let fx = fixture();
     let cancel = CancelToken::new();
     let mut child = fx.start(&fx.exe, &cancel).await;
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
     assert_eq!((ran.result.outcome.clone(), ran.result.turns), (Outcome::Answered, 2));
-    // The nudged reply sent no text of its own, so there is none to lead the answer.
+    // The nudged reply sent no text of its own, so there is none to lead the answer: the earlier reply's prose is never carried.
     assert_eq!(ran.result.answer_text.as_deref().unwrap_or("").trim(), "", "{:?}", ran.result.answer_text);
     assert_eq!(ran.result.answer_raw, Some(references_only()));
     assert_eq!(mock.count(), 2);
@@ -860,8 +861,8 @@ every_provider!(
     calls_past_the_eighth_in_one_reply_are_answered_not_run,
     text_twice_is_no_answer,
     a_nudge_can_still_get_an_answer,
-    the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer,
-    narration_before_a_nudge_is_not_the_answers_text,
+    the_prose_of_the_reply_that_carried_the_call_comes_back_beside_the_arguments,
+    an_earlier_replys_prose_is_never_carried_as_the_answers_leading_text,
     the_turn_cap,
     the_token_cap,
     no_listener_is_unreachable,
