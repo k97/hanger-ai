@@ -631,6 +631,16 @@ fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
     }
 }
 
+/// `check_mcp_server_entry` was the old Add server form's check of a typed entry. The screen that replaced it asks
+/// `check_new_server`, which answers the same findings and more, so the command is gone: its only caller was deleted
+/// (docs/ipc.md entry 52 is retired, and the number is kept because other documents cite entries by it).
+#[test]
+fn the_old_entry_check_is_not_a_command_any_more() {
+    let lib = include_str!("../src/lib.rs");
+    assert!(!lib.contains("fn check_mcp_server_entry"), "check_mcp_server_entry is still defined");
+    assert!(!lib.contains("check_mcp_server_entry,"), "check_mcp_server_entry is still registered");
+}
+
 /// What the agent's commands may put on the wire. The setup reply has a fixed
 /// set of fields and `state` is a source, never a value; the events are a closed
 /// enum of ids, tool names and codes. `SecretKey` has no `Serialize`, and its
