@@ -11,6 +11,9 @@
 //! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
+//! The runner also offers the run's host tools (`host_tools`, S1: `search_skills`) after the child's: a call
+//! to one runs in this process, a call to any other name Hanger did not offer still ends the run.
+//!
 //! The key is only ever handed to `Wire::request`, which exposes it once per
 //! request, into a header. A failure is a fixed code; the body is not kept. When a
 //! provider's reply fails the turn, the outcome also carries `ProviderDetail`: the HTTP
@@ -30,6 +33,7 @@ use serde_json::Value;
 
 use super::answer::ANSWER_SCHEMA;
 use super::event::{AgentEvent, Outcome};
+use super::host_tools::{Call, HostTools};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
@@ -118,6 +122,7 @@ struct Progress {
 
 /// Run `question` to an end after the thread's `prior` turns, which go in as plain text with no
 /// tool calls or results. `mcp` is a started child; `cancel` is the token it was started with.
+/// The run offers the child's tools and nothing of its own: see `drive_with`.
 #[allow(clippy::too_many_arguments)]
 pub async fn drive(
     wire: &dyn Wire,
@@ -132,11 +137,31 @@ pub async fn drive(
     cancel: &CancelToken,
     sink: &mut impl FnMut(AgentEvent),
 ) -> RunResult {
+    drive_with(wire, base_url, model, key, mcp, None, system, question, prior, caps, cancel, sink).await
+}
+
+/// `drive`, offering `host`'s tools after the child's. A call to one runs in this process; the run's
+/// cancel token and wall clock end it mid-call, because the call is a future inside `turns`.
+#[allow(clippy::too_many_arguments)]
+pub async fn drive_with(
+    wire: &dyn Wire,
+    base_url: &str,
+    model: &str,
+    key: &SecretKey,
+    mcp: &mut McpChild,
+    mut host: Option<&mut HostTools>,
+    system: &str,
+    question: &str,
+    prior: &[PriorTurn],
+    caps: &Caps,
+    cancel: &CancelToken,
+    sink: &mut impl FnMut(AgentEvent),
+) -> RunResult {
     let mut progress = Progress::default();
     let mut watch = cancel.clone();
     let (outcome, answer_raw) = tokio::select! {
         biased;
-        r = turns(wire, base_url, model, key, mcp, system, question, prior, caps, sink, &mut progress) => r,
+        r = turns(wire, base_url, model, key, mcp, host.as_deref_mut(), system, question, prior, caps, sink, &mut progress) => r,
         _ = watch.cancelled() => (Outcome::Cancelled, None),
         _ = tokio::time::sleep(caps.wall) => (Outcome::TimedOut, None),
     };
@@ -150,6 +175,7 @@ async fn turns(
     model: &str,
     key: &SecretKey,
     mcp: &mut McpChild,
+    mut host: Option<&mut HostTools>,
     system: &str,
     question: &str,
     prior: &[PriorTurn],
@@ -162,6 +188,9 @@ async fn turns(
         Ok(listed) => listed.into_iter().map(|t| ToolDef { name: t.name, description: t.description, schema: t.input_schema }).collect(),
         Err(code) => return (from_mcp(code), None),
     };
+    if let Some(host) = &host {
+        tools.extend(host.defs());
+    }
     let schema = serde_json::from_str(ANSWER_SCHEMA).expect("ANSWER_SCHEMA is JSON");
     tools.push(ToolDef { name: SUBMIT_ANSWER.into(), description: SUBMIT_ANSWER_DESCRIPTION.into(), schema });
 
@@ -218,7 +247,7 @@ async fn turns(
         if reply.refused {
             return (failed("refused"), None);
         }
-        if reply.calls.iter().any(|c| c.name != SUBMIT_ANSWER && !offers(&c.name)) {
+        if reply.calls.iter().any(|c| c.name != SUBMIT_ANSWER && !offers(&c.name) && !host.as_ref().is_some_and(|h| h.offers(&c.name))) {
             return (failed("unexpected_tool"), None);
         }
         if let Some(answer) = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER) {
@@ -244,7 +273,7 @@ async fn turns(
                 results.push(ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error: true });
                 continue;
             }
-            match run_tool(mcp, call, sink).await {
+            match run_tool(mcp, host.as_deref_mut(), call, sink).await {
                 Ok(r) => results.push(r),
                 Err(code) => return (from_mcp(code), None),
             }
@@ -253,11 +282,25 @@ async fn turns(
     }
 }
 
-/// One call on the child. `Err` is a dead child; a refusal by the tool is a result the model reads.
-async fn run_tool(mcp: &mut McpChild, call: &ToolCall, sink: &mut impl FnMut(AgentEvent)) -> Result<ToolResult, String> {
+/// One call: on the host's own tools when it offers the name, else on the child. `Err` is a dead child; a refusal
+/// by the tool is a result the model reads. The event goes out once the call is checked, before it runs.
+async fn run_tool(mcp: &mut McpChild, host: Option<&mut HostTools>, call: &ToolCall, sink: &mut impl FnMut(AgentEvent)) -> Result<ToolResult, String> {
     let result = |text: String, is_error: bool| ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error };
     if !call.args.is_object() {
         return Ok(result(BAD_ARGUMENTS.into(), true));
+    }
+    if let Some(host) = host.filter(|h| h.offers(&call.name)) {
+        let reply = match host.begin(&call.name, &call.args) {
+            Call::Refused(reply) => {
+                sink(AgentEvent::ToolCalled { tool: call.name.clone() });
+                reply
+            }
+            Call::Search(query) => {
+                sink(AgentEvent::ToolCalled { tool: call.name.clone() });
+                host.search(query).await
+            }
+        };
+        return Ok(result(reply.text, reply.is_error));
     }
     sink(AgentEvent::ToolCalled { tool: call.name.clone() });
     let reply = mcp.call(&call.name, call.args.clone()).await?;

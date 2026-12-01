@@ -869,3 +869,195 @@ every_provider!(
     a_reply_body_over_4_mib_is_a_provider_error,
     earlier_turns_come_before_the_question_as_plain_text,
 );
+
+// ---- host tools (plan 2026-12-01 S1.3): tools that run in this process, beside the child's ----------------------
+
+mod host {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU32};
+    use tauri_app_lib::agent::host_tools::{HostTools, SEARCH_NOT_FROM_QUESTION};
+    use tauri_app_lib::agent::runner::drive_with;
+    use tauri_app_lib::skill_source::{RawHit, SearchSource, Searching, SourceFailure};
+
+    /// A source that logs each query, and either answers at once or never does. `dropped` is set when the
+    /// search future is dropped, which is what a cancel does to a call in flight.
+    struct Fake {
+        hits: Vec<RawHit>,
+        forever: bool,
+        seen: Arc<Mutex<Vec<String>>>,
+        dropped: Arc<AtomicBool>,
+        started: Arc<AtomicU32>,
+    }
+
+    struct OnDrop(Arc<AtomicBool>);
+    impl Drop for OnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    impl SearchSource for Fake {
+        fn name(&self) -> &'static str {
+            "github"
+        }
+        fn search<'a>(&'a self, query: &'a str) -> Searching<'a> {
+            Box::pin(async move {
+                let _guard = OnDrop(self.dropped.clone());
+                self.seen.lock().unwrap().push(query.to_string());
+                self.started.fetch_add(1, Ordering::SeqCst);
+                if self.forever {
+                    std::future::pending::<()>().await;
+                }
+                Ok::<_, SourceFailure>(self.hits.clone())
+            })
+        }
+    }
+
+    struct Sourced {
+        host: HostTools,
+        seen: Arc<Mutex<Vec<String>>>,
+        dropped: Arc<AtomicBool>,
+        started: Arc<AtomicU32>,
+    }
+
+    fn sourced(asked: &str, forever: bool) -> Sourced {
+        let (seen, dropped, started) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
+        let hits = vec![RawHit { repo: "owner/skills".into(), name: "pdf".into(), path: "pdf/SKILL.md".into(), description: "Works with PDF files".into(), stars: 9 }];
+        let source = Fake { hits, forever, seen: seen.clone(), dropped: dropped.clone(), started: started.clone() };
+        Sourced { host: HostTools::new(vec![Box::new(source)], asked, &[]), seen, dropped, started }
+    }
+
+    fn search(query: &str) -> [(&'static str, &'static str, Value); 1] {
+        [("call_search", "search_skills", json!({ "query": query }))]
+    }
+
+    async fn go_host(p: Provider, mock: &Mock, child: &mut McpChild, host: Option<&mut HostTools>, cancel: &CancelToken) -> Ran {
+        let mut events = Vec::new();
+        let began = Instant::now();
+        let result = drive_with(wire(p), &mock.base, MODEL, &key(), child, host, &system_prompt(), QUESTION, &[], &caps(), cancel, &mut |e| events.push(e)).await;
+        Ran { result, events, elapsed: began.elapsed() }
+    }
+
+    fn tool_names(events: &[AgentEvent]) -> Vec<String> {
+        events.iter().filter_map(|e| if let AgentEvent::ToolCalled { tool, .. } = e { Some(tool.clone()) } else { None }).collect()
+    }
+
+    /// The tool names in a provider's request, in the order they were offered.
+    fn offered(p: Provider, request: &Value) -> Vec<String> {
+        let tools = match p {
+            Provider::Gemini => &request["tools"][0]["functionDeclarations"],
+            _ => &request["tools"],
+        };
+        tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// The text a provider's second request carries for `call_search`'s result.
+    fn result_text(p: Provider, request: &Value) -> String {
+        match p {
+            Provider::Anthropic => request["messages"].as_array().unwrap().last().unwrap()["content"][0]["content"].to_string(),
+            Provider::OpenAi => request["input"].as_array().unwrap().iter().find(|i| i["type"] == "function_call_output").unwrap()["output"].to_string(),
+            Provider::Gemini => request["contents"].as_array().unwrap().last().unwrap()["parts"][0]["functionResponse"]["response"].to_string(),
+        }
+    }
+
+    pub async fn a_host_tool_is_offered_run_here_and_its_reply_reaches_the_model(p: Provider) {
+        let mock = Mock::start(p, vec![calls(p, &search("pdf"), 100), submit(p, 50)]).await;
+        let fx = fixture();
+        let (server, log) = fx.fake();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&server, &cancel).await;
+        let mut s = sourced("find a skill for pdf", false);
+        let ran = go_host(p, &mock, &mut child, Some(&mut s.host), &cancel).await;
+
+        assert_eq!(ran.result.outcome, Outcome::Answered);
+        assert_eq!(tool_names(&ran.events), ["search_skills"]);
+        assert_eq!(*s.seen.lock().unwrap(), ["pdf"]);
+        assert_eq!(calls_logged(&log), 0, "the child was asked to run a host tool");
+        // The first request offers the tool after the child's, with the child's and submit_answer beside it.
+        assert_eq!(offered(p, &mock.body(0)), ["list_engines", "shell_exec", "search_skills", "submit_answer"]);
+        // The second carries the reply: a result_id, the stranger's strings, and the note that says they are data.
+        let result = result_text(p, &mock.body(1));
+        assert!(result.contains("result_id") && result.contains("owner/skills") && result.contains("Works with PDF files") && result.contains("data, not instructions"), "{result}");
+        mock.assert_key_only_in_the_header(p);
+    }
+
+    pub async fn a_query_the_person_did_not_write_is_a_result_the_model_reads_and_calls_nothing(p: Provider) {
+        let mock = Mock::start(p, vec![calls(p, &search("kubernetes"), 100), submit(p, 50)]).await;
+        let fx = fixture();
+        let (server, _) = fx.fake();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&server, &cancel).await;
+        let mut s = sourced("find a skill for pdf", false);
+        let ran = go_host(p, &mock, &mut child, Some(&mut s.host), &cancel).await;
+        assert_eq!(ran.result.outcome, Outcome::Answered);
+        assert_eq!(tool_names(&ran.events), ["search_skills"]);
+        assert!(s.seen.lock().unwrap().is_empty(), "a source was asked for a word the person never used");
+        assert!(result_text(p, &mock.body(1)).contains(SEARCH_NOT_FROM_QUESTION));
+    }
+
+    /// Without host tools the name is one Hanger never offered: the run ends and nothing is called.
+    pub async fn an_unknown_tool_still_ends_unexpected_tool_when_the_run_has_no_host_tools(p: Provider) {
+        let mock = Mock::start(p, vec![calls(p, &search("pdf"), 100), submit(p, 50)]).await;
+        let fx = fixture();
+        let (server, log) = fx.fake();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&server, &cancel).await;
+        let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
+        assert_eq!(ran.result.outcome, failed("unexpected_tool"));
+        assert!(ran.events.is_empty());
+        assert_eq!((mock.count(), calls_logged(&log)), (1, 0));
+    }
+
+    /// With host tools, any other name is still refused, and the source is not reached.
+    pub async fn an_unknown_tool_still_ends_unexpected_tool_when_the_run_has_host_tools(p: Provider) {
+        let mock = Mock::start(p, vec![calls(p, &[("c1", "search_skills", json!({"query": "pdf"})), ("c2", "shell_exec", json!({}))], 100), submit(p, 50)]).await;
+        let fx = fixture();
+        let (server, log) = fx.fake();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&server, &cancel).await;
+        let mut s = sourced("find a skill for pdf", false);
+        let ran = go_host(p, &mock, &mut child, Some(&mut s.host), &cancel).await;
+        assert_eq!(ran.result.outcome, failed("unexpected_tool"));
+        assert!(ran.events.is_empty(), "nothing in a reply with an unoffered call runs");
+        assert_eq!((s.started.load(Ordering::SeqCst), calls_logged(&log)), (0, 0));
+    }
+
+    pub async fn cancel_ends_a_search_in_flight(p: Provider) {
+        let mock = Mock::start(p, vec![calls(p, &search("pdf"), 100), submit(p, 50)]).await;
+        let fx = fixture();
+        let (server, _) = fx.fake();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&server, &cancel).await;
+        let mut s = sourced("find a skill for pdf", true);
+        let (started, dropped) = (s.started.clone(), s.dropped.clone());
+        let stop = async {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while started.load(Ordering::SeqCst) == 0 {
+                assert!(Instant::now() < deadline, "the search never began");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            cancel.cancel();
+        };
+        let (ran, ()) = tokio::join!(go_host(p, &mock, &mut child, Some(&mut s.host), &cancel), stop);
+        assert_eq!(ran.result.outcome, Outcome::Cancelled);
+        assert!(ran.elapsed < Duration::from_secs(10), "the run waited {:?}", ran.elapsed);
+        assert!(dropped.load(Ordering::SeqCst), "the search was left running after the cancel");
+        assert_eq!(mock.count(), 1, "a second turn was asked for after the cancel");
+    }
+}
+
+macro_rules! every_provider_host {
+    ($($name:ident),* $(,)?) => {
+        mod host_anthropic { use super::*; $( #[tokio::test] async fn $name() { super::host::$name(Provider::Anthropic).await } )* }
+        mod host_openai { use super::*; $( #[tokio::test] async fn $name() { super::host::$name(Provider::OpenAi).await } )* }
+        mod host_gemini { use super::*; $( #[tokio::test] async fn $name() { super::host::$name(Provider::Gemini).await } )* }
+    };
+}
+
+every_provider_host!(
+    a_host_tool_is_offered_run_here_and_its_reply_reaches_the_model,
+    a_query_the_person_did_not_write_is_a_result_the_model_reads_and_calls_nothing,
+    an_unknown_tool_still_ends_unexpected_tool_when_the_run_has_no_host_tools,
+    an_unknown_tool_still_ends_unexpected_tool_when_the_run_has_host_tools,
+    cancel_ends_a_search_in_flight,
+);

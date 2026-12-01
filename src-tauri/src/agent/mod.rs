@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod event;
+pub mod host_tools;
 pub mod key;
 pub mod keystore;
 pub mod mcp_client;
