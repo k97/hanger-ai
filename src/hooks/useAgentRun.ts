@@ -21,6 +21,12 @@ export function reduceRun(state: RunState, action: Action): RunState {
       return { phase: "idle" };
     case "started":
       return state.phase === "starting" ? { phase: "running", runId: action.run_id, toolCalls: [], filedProposalIds: [], answer: null } : state;
+    case "turn_started":
+    case "text_delta":
+    case "tool_finished":
+    case "turn_ended":
+      // Parsed at the boundary; the next commit reduces them.
+      return state;
     case "tool_called":
       return state.phase === "running" ? { ...state, toolCalls: [...state.toolCalls, action.tool] } : state;
     case "proposal_filed":
