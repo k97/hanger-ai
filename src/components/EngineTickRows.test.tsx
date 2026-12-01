@@ -131,6 +131,20 @@ describe("EngineTickRows, when the entry itself is refused", () => {
   });
 });
 
+describe("EngineTickRows, a disabled tick reads as disabled", () => {
+  // happy-dom has no paint, so this is a class-contract guard standing in for a screenshot (dev-app frames 03, 04, 06).
+  it("dims the box and shows the not-allowed cursor, on the box and its label; an enabled one has neither", () => {
+    renderRows();
+    const off = screen.getByRole("checkbox", { name: "Gemini CLI" });
+    expect(off.className).toMatch(/disabled:opacity-40/);
+    expect(off.className).toMatch(/disabled:cursor-not-allowed/);
+    expect(off.closest("label")?.className).toMatch(/cursor-not-allowed/);
+    const on = screen.getByRole("checkbox", { name: "Codex" });
+    expect(on.closest("label")?.className).toMatch(/cursor-pointer/);
+    expect(on.closest("label")?.className).not.toMatch(/cursor-not-allowed/);
+  });
+});
+
 describe("SaveIn", () => {
   it("is a pair of choices, Global and This repository, and reports the one picked", () => {
     const onChange = vi.fn();
