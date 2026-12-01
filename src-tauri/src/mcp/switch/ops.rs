@@ -1644,17 +1644,55 @@ pub struct NewServerCheck {
     pub engines: Vec<EngineVerdict>,
 }
 
-/// Judge `server` for each first-cut engine at the scope `project` names. Stub: answers nothing until the
-/// commit that implements it.
+/// A finding as the reply may carry it. `key` is the flag, the query parameter or the argument a secret
+/// was found under, which is text the person sent, so it is replaced by the kind of place it was: a
+/// positional `arg`, the URL's `userinfo` or `url-username`, a runner's own name (the unpinned-package
+/// finding's, from a fixed set), and `launch` for any flag or query key.
+fn safe_finding(mut finding: ConfigFinding) -> ConfigFinding {
+    if !matches!(finding.key.as_str(), "arg" | "userinfo" | "url-username" | "npx" | "uvx" | "bunx" | "pnpm") {
+        finding.key = "launch".to_string();
+    }
+    finding
+}
+
+/// Judge `server` for each first-cut engine at the scope `project` names (`None`: the machine): each field
+/// of the entry the judge refuses, what Hanger would raise in Needs review, and for each engine whether the
+/// writer would take it or what stops it. The engines' answers are `plan_add` and `plan_add_io`, the same
+/// two functions `write_new` calls, so they cannot differ from the write. It reads config files and
+/// trust lists, looks up the engine's command and runs `git ls-files`; it writes nothing and runs no
+/// engine, so what only a write can find (`WouldNotComeBack`, `CliFailed`, `NotVerified`, `ChangedSinceRead`,
+/// `WriteFailed`) is not in a verdict. `copy_from` (a registration key) makes the copy's literals count, as
+/// `add_copying` does; a source that is not there is its own refusal. Nothing the person sent is in the
+/// answer: field names are fixed spellings and indexes, and a finding's key is a kind of place.
 pub async fn check_for_add(
-    _rows: &[EntryRow],
-    _places: &SwitchPlaces,
-    _cli: &ClaudeCli,
-    _project: Option<&KnownProject>,
-    _server: &NewServer,
-    _copy_from: Option<&str>,
+    rows: &[EntryRow],
+    places: &SwitchPlaces,
+    cli: &ClaudeCli,
+    project: Option<&KnownProject>,
+    server: &NewServer,
+    copy_from: Option<&str>,
 ) -> Result<NewServerCheck, SwitchFailure> {
-    Ok(NewServerCheck { fields: Vec::new(), findings: Vec::new(), engines: Vec::new() })
+    let literals = match copy_from {
+        Some(key) => copy_source(places, key)?.1,
+        None => Literals::default(),
+    };
+    let fields = entry::check_fields(server)
+        .into_iter()
+        .map(|problem| FieldProblem { field: problem.field, code: problem.error.into() })
+        .collect();
+    let findings = check_entry(server).into_iter().map(safe_finding).collect();
+    let mut engines = Vec::with_capacity(ADD_ENGINES.len());
+    for engine_id in ADD_ENGINES {
+        let take = match plan_add(rows, engine_id, project, server, &literals) {
+            Err(code) => Take::Limit { code },
+            Ok(planned) => match plan_add_io(places, cli, engine_id, project, &planned, server).await {
+                Ok(_) => Take::Ok,
+                Err(code) => Take::Limit { code },
+            },
+        };
+        engines.push(EngineVerdict { engine_id: engine_id.to_string(), take });
+    }
+    Ok(NewServerCheck { fields, findings, engines })
 }
 
 /// The first-cut engines, in the order the add form lists them.

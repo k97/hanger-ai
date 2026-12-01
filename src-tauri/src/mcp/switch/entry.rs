@@ -72,7 +72,7 @@ pub enum EntryError {
     LaunchMismatch,
     /// An env `key` or a header `name` that is empty or not spelt as a variable or a header name is.
     KeyRefused,
-    /// A field over its cap, or an entry over its total (`within_caps`).
+    /// A field over its cap, or an entry over its total (`cap_problems`).
     InputTooLarge,
 }
 
@@ -127,30 +127,56 @@ const MAX_ENV: usize = 64;
 const MAX_HEADERS: usize = 32;
 const MAX_TOTAL: usize = 64 * 1024;
 
-/// Every string field of the entry against its cap, and the whole against `MAX_TOTAL`. Run first: no
-/// regex, no URL parse and no allocation proportional to the input comes before it.
-fn within_caps(server: &NewServer) -> Result<(), EntryError> {
+/// Every string field of the entry against its cap, and the whole against `MAX_TOTAL`, each on the field
+/// that is over. Run first: no regex, no URL parse and no allocation proportional to the input comes
+/// before it, and when any field is over, nothing else is read.
+fn cap_problems(server: &NewServer) -> Vec<FieldError> {
+    let mut out = Vec::new();
+    let mut over = |field: String| out.push(FieldError { field, error: EntryError::InputTooLarge });
     let mut total = server.name.len();
-    let mut over = server.name.len() > MAX_NAME || server.env.len() > MAX_ENV || server.headers.len() > MAX_HEADERS;
+    if server.name.len() > MAX_NAME {
+        over("name".into());
+    }
+    if server.env.len() > MAX_ENV {
+        over("env".into());
+    }
+    if server.headers.len() > MAX_HEADERS {
+        over("headers".into());
+    }
+    let launch_over;
     match &server.launch {
         Launch::Command { command, args } => {
-            over |= command.len() > MAX_COMMAND || args.len() > MAX_ARGS || args.iter().any(|a| a.len() > MAX_ARG);
+            launch_over = command.len() > MAX_COMMAND || args.len() > MAX_ARGS || args.iter().any(|a| a.len() > MAX_ARG);
             total += command.len() + args.iter().map(String::len).sum::<usize>();
         }
         Launch::Url { url, .. } => {
-            over |= url.len() > MAX_URL;
+            launch_over = url.len() > MAX_URL;
             total += url.len();
         }
     }
-    let refs = server.env.iter().flat_map(|e| [&e.key, &e.var]).chain(server.headers.iter().flat_map(|h| [&h.name, &h.var]));
-    for text in refs {
-        over |= text.len() > MAX_REF_NAME;
-        total += text.len();
+    for (i, e) in server.env.iter().enumerate() {
+        total += e.key.len() + e.var.len();
+        if e.key.len() > MAX_REF_NAME {
+            over(format!("env.{i}.key"));
+        }
+        if e.var.len() > MAX_REF_NAME {
+            over(format!("env.{i}.var"));
+        }
     }
-    if over || total > MAX_TOTAL {
-        return Err(EntryError::InputTooLarge);
+    for (i, h) in server.headers.iter().enumerate() {
+        total += h.name.len() + h.var.len();
+        if h.name.len() > MAX_REF_NAME {
+            over(format!("header.{i}.name"));
+        }
+        if h.var.len() > MAX_REF_NAME {
+            over(format!("header.{i}.var"));
+        }
     }
-    Ok(())
+    // The whole is over with no one field over: it is the launch that is long, being the part that grows.
+    if launch_over || total > MAX_TOTAL {
+        over("launch".into());
+    }
+    out
 }
 
 /// A variable name Hanger will write or copy: a valid spelling that is not shaped like a credential.
@@ -199,50 +225,56 @@ pub struct FieldError {
     pub error: EntryError,
 }
 
-/// Every field of the entry `check` refuses, at most one refusal per field, in `check`'s order. Stub: finds
-/// none until the commit that moves `check`'s body here.
-pub fn check_fields(_server: &NewServer) -> Vec<FieldError> {
-    Vec::new()
+fn note(out: &mut Vec<FieldError>, field: String, result: Result<(), EntryError>) {
+    if let Err(error) = result {
+        if !out.iter().any(|p| p.field == field) {
+            out.push(FieldError { field, error });
+        }
+    }
 }
 
-/// Sizes, names, keys, variable spellings, the URL's scheme and the Bearer rule. Writes nothing. Every
-/// string that can reach a config file is read here, whoever typed it: `render`, `write_new` and
-/// `dry_add` all call it.
-pub fn check(server: &NewServer) -> Result<(), EntryError> {
-    within_caps(server)?;
-    if add_name_refused(&server.name) {
-        return Err(EntryError::NameRefused);
+/// Every field of the entry `check` refuses, at most one refusal per field, in `check`'s order: sizes
+/// first (and nothing else is read when a field is over its cap), then the name, each env entry's key and
+/// variable, each header's name and variable, the Bearer rule, the kind of launch against its env and
+/// headers, and the URL's scheme. Writes nothing.
+pub fn check_fields(server: &NewServer) -> Vec<FieldError> {
+    let caps = cap_problems(server);
+    if !caps.is_empty() {
+        return caps;
     }
-    for e in &server.env {
-        key_name(&e.key)?;
-        var_name(&e.var)?;
+    let mut out = Vec::new();
+    note(&mut out, "name".into(), if add_name_refused(&server.name) { Err(EntryError::NameRefused) } else { Ok(()) });
+    for (i, e) in server.env.iter().enumerate() {
+        note(&mut out, format!("env.{i}.key"), key_name(&e.key));
+        note(&mut out, format!("env.{i}.var"), var_name(&e.var));
     }
-    for h in &server.headers {
-        header_name(&h.name)?;
-        var_name(&h.var)?;
+    for (i, h) in server.headers.iter().enumerate() {
+        note(&mut out, format!("header.{i}.name"), header_name(&h.name));
+        note(&mut out, format!("header.{i}.var"), var_name(&h.var));
     }
-    let bad_bearer = server.headers.iter().any(|h| {
-        h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization")
-    });
-    if bad_bearer {
-        return Err(EntryError::BearerNotAuthorization);
+    for (i, h) in server.headers.iter().enumerate() {
+        let bad_bearer = h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization");
+        note(&mut out, format!("header.{i}.name"), if bad_bearer { Err(EntryError::BearerNotAuthorization) } else { Ok(()) });
     }
     let mismatch = match server.launch {
         Launch::Url { .. } => !server.env.is_empty(),
         Launch::Command { .. } => !server.headers.is_empty(),
     };
-    if mismatch {
-        return Err(EntryError::LaunchMismatch);
-    }
+    note(&mut out, "launch".into(), if mismatch { Err(EntryError::LaunchMismatch) } else { Ok(()) });
     // `http` and `https` only, whatever sent the URL: the parser refuses the rest first, and this is the
     // backstop for a URL that arrives another way. A URL that does not parse is a mismatch as well.
     if let Launch::Url { url, .. } = &server.launch {
-        match reqwest::Url::parse(url) {
-            Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
-            _ => return Err(EntryError::LaunchMismatch),
-        }
+        let scheme_ok = reqwest::Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"));
+        note(&mut out, "launch".into(), if scheme_ok { Ok(()) } else { Err(EntryError::LaunchMismatch) });
     }
-    Ok(())
+    out
+}
+
+/// Sizes, names, keys, variable spellings, the URL's scheme and the Bearer rule: the first refusal
+/// `check_fields` finds. Writes nothing. Every string that can reach a config file is read here, whoever
+/// typed it: `render`, `write_new` and `dry_add` all call it.
+pub fn check(server: &NewServer) -> Result<(), EntryError> {
+    check_fields(server).into_iter().next().map_or(Ok(()), |problem| Err(problem.error))
 }
 
 /// The entry as the engine spells it. A JSON object for every host; Codex's
