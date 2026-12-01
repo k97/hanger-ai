@@ -41,7 +41,7 @@ const alertClass = "text-small text-state-danger leading-caption";
 const isAuthorization = (name: string) => name.trim().toLowerCase() === "authorization";
 
 /** The launch as one line, an argument with a space quoted, so what is shown is what runs. */
-function runsLine(launch: Extract<Launch, { kind: "command" }>): string {
+export function runsLine(launch: Extract<Launch, { kind: "command" }>): string {
   const word = (s: string) => (/\s/.test(s) ? `"${s.replace(/(["\\])/g, "\\$1")}"` : s);
   return [launch.command, ...launch.args].map(word).join(" ");
 }

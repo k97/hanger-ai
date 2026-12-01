@@ -14,6 +14,7 @@ const FILES = [
   "components/ReadBackCard.tsx",
   "components/EngineTickRows.tsx",
   "components/AddServerScreen.tsx",
+  "components/ResultRows.tsx",
   "hooks/useAddServer.ts",
   "hooks/useNewServerCheck.ts",
   "utils/pasteServer.ts",

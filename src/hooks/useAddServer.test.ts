@@ -31,7 +31,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const api = (add: AddApi["add"]): AddApi => ({ add });
+const api = (add: AddApi["add"]): AddApi => ({ add, undo: vi.fn() });
 
 describe("useAddServer", () => {
   beforeEach(() => invoke.mockReset());

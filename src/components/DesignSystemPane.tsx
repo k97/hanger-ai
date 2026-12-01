@@ -31,6 +31,7 @@ import AddServerPane from "./AddServerPane";
 import AddServerScreen, { type AddScreenApi } from "./AddServerScreen";
 import EngineTickRows, { SaveIn } from "./EngineTickRows";
 import PasteBox from "./PasteBox";
+import ResultRows from "./ResultRows";
 import ReadBackCard from "./ReadBackCard";
 import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
 import { PASTE_EXAMPLES } from "../utils/addScreenCopy";
@@ -475,6 +476,7 @@ const SAMPLE_ADD_SCREEN_API: AddScreenApi = {
     ],
   }),
   add: () => Promise.reject("write_failed"),
+  undo: () => Promise.reject("not_undoable"),
 };
 
 /** "Add to" and "Save in", drawn as the screen draws them from a repository: one engine ticked, two with their reason. */
@@ -501,6 +503,31 @@ function EngineRowsSpecimen() {
         onToggle={(id, on) => setTicked((s) => new Set(on ? [...s, id] : [...s].filter((x) => x !== id)))}
       />
     </div>
+  );
+}
+
+/** The result rows after a partial add: two engines written, one refused, with Undo and Try again live over local state. */
+function ResultRowsSpecimen() {
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const reply = (id: string) => ({ context: {} as never, receipt_id: `r-${id}`, undoable: true as const });
+  return (
+    <ResultRows
+      server={SAMPLE_NEW_SERVER}
+      engines={SAMPLE_ADD_SCREEN_ENGINES}
+      outcomes={[
+        { status: "added", engineId: "sample-a", engineName: "Sample engine", reply: reply("a") },
+        { status: "added", engineId: "sample-b", engineName: "Second sample", reply: reply("b") },
+        { status: "refused", engineId: "sample-c", engineName: "Third sample", code: "unparseable" },
+      ]}
+      adding={false}
+      removed={removed}
+      undoing={new Set()}
+      undoRefused={{}}
+      inRepository={false}
+      onUndo={(id) => setRemoved((s) => new Set(s).add(id))}
+      onRetry={() => {}}
+      onDone={() => {}}
+    />
   );
 }
 
@@ -1305,6 +1332,12 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="EngineTickRows" file="EngineTickRows.tsx" note="Save in and Add to: a tick for each engine, ticked where Hanger can add, and each engine's reason on its row before Add; the lines are the add table's, the same a result row shows">
             <div className="max-w-[352px]">
               <EngineRowsSpecimen />
+            </div>
+          </Specimen>
+
+          <Specimen name="ResultRows" file="ResultRows.tsx" note="what each engine answered after Add: Added with its Undo, Not added with the add table's reason and Try again, and Removed once an Undo has been taken">
+            <div className="max-w-[352px]">
+              <ResultRowsSpecimen />
             </div>
           </Specimen>
 

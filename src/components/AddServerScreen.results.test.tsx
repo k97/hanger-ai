@@ -67,7 +67,6 @@ describe("state 8, every engine written", () => {
       ["claude-code", "added"],
       ["codex", "added"],
     ]);
-    expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
     // The notice rescans once for the group; the screen adds none of its own.
     expect(onChanged).not.toHaveBeenCalled();
   });

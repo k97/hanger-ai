@@ -31,6 +31,7 @@ let checkImpl: AddScreenApi["check"];
 const api = (): AddScreenApi & { check: ReturnType<typeof vi.fn>; add: ReturnType<typeof vi.fn> } => ({
   check: vi.fn((server: NewServer, project?: string, copyFrom?: string) => checkImpl(server, project, copyFrom)),
   add: vi.fn(async (id: string) => reply(id)),
+  undo: vi.fn(async (id: string) => reply(id)),
 });
 const answer = (): NewServerCheck => ({
   fields,
@@ -265,7 +266,6 @@ describe("Add", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ctx" } });
     await vi.waitFor(() => expect(a.check).toHaveBeenCalledTimes(2), { timeout: 3_000 });
     await vi.waitFor(() => expect(addButton().disabled).toBe(false), { timeout: 3_000 });
-    fireEvent.click(addButton());
     fireEvent.click(addButton());
     await vi.waitFor(() => expect(a.add).toHaveBeenCalledTimes(2));
     expect(a.add.mock.calls.map((c) => c[0])).toEqual(["claude-code", "codex"]);

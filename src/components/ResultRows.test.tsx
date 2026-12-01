@@ -21,7 +21,8 @@ const ENGINES: AddEngine[] = [
   { id: "gemini-cli", name: "Gemini CLI", engineKey: "gemini_cli" },
   { id: "antigravity-cli", name: "Antigravity CLI", engineKey: "antigravity" },
 ];
-const reply = (r: string | null, undoable = true): SwitchReply => ({ context: {} as SwitchReply["context"], receipt_id: r, undoable });
+// The wire type ties a missing receipt to `undoable: false`; the tests also need the two apart.
+const reply = (r: string | null, undoable = true) => ({ context: {} as SwitchReply["context"], receipt_id: r, undoable }) as SwitchReply;
 const added = (e: AddEngine): AddOutcome => ({ status: "added", engineId: e.id, engineName: e.name, reply: reply(`r-${e.id}`) });
 const refused = (e: AddEngine, code: string): AddOutcome => ({ status: "refused", engineId: e.id, engineName: e.name, code });
 

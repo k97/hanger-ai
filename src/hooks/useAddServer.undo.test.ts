@@ -16,7 +16,8 @@ const ENGINES = [
   { id: "claude-code", name: "Claude Code" },
   { id: "codex", name: "Codex" },
 ];
-const reply = (receipt: string | null, undoable = true): SwitchReply => ({ context: {} as SwitchReply["context"], receipt_id: receipt, undoable });
+// The wire type ties a missing receipt to `undoable: false`; the tests also need the two apart.
+const reply = (receipt: string | null, undoable = true) => ({ context: {} as SwitchReply["context"], receipt_id: receipt, undoable }) as SwitchReply;
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -25,9 +26,9 @@ function deferred<T>() {
 }
 
 function setup(over: Partial<AddApi> = {}) {
-  const undo = vi.fn().mockResolvedValue(reply("undo-receipt"));
   const add = vi.fn(async (id: string) => reply(`r-${id}`));
-  const api = { add, undo, ...over } as AddApi;
+  const undo = (over.undo as ReturnType<typeof vi.fn> | undefined) ?? vi.fn().mockResolvedValue(reply("undo-receipt"));
+  const api = { add, ...over, undo } as AddApi;
   return { ...renderHook(() => useAddServer(api)), undo, add };
 }
 

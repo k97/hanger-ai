@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import EngineTickRows, { SaveIn, tickedIds } from "./EngineTickRows";
 import PasteBox from "./PasteBox";
+import ResultRows from "./ResultRows";
 import ReadBackCard from "./ReadBackCard";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import type { RegistryApi } from "./RegistrySearch";
 import { captionClass } from "./typeRoles";
 import type { EntryGroup } from "../hooks/useMcpSwitch";
-import { useAddServer, type AddApi } from "../hooks/useAddServer";
+import { useAddServer, type AddApi, type AddRequest } from "../hooks/useAddServer";
 import { useNewServerCheck, type CheckApi } from "../hooks/useNewServerCheck";
 import {
   CHECKING,
@@ -19,7 +20,7 @@ import {
 } from "../utils/addScreenCopy";
 import { parsePaste, type PasteResult } from "../utils/pasteServer";
 import { addRefusalLine } from "../utils/switchCopy";
-import type { AddEngine, NewServer } from "../types/newServer";
+import type { AddEngine, AddOutcome, NewServer } from "../types/newServer";
 
 /**
  * The Add server screen (docs/plans/2026-12-01-add-server-redesign.md, section 7): a paste box, a card that reads
@@ -37,8 +38,13 @@ export interface AddServerScreenProps {
   enginesUnreadable?: boolean;
   /** Set when opened from a repository's view: "Save in" appears and starts on the repository. */
   repository?: { path: string };
-  /** Called with what was written when the add is done. Nothing calls it yet: the result rows come with the next piece. */
+  /**
+   * Called once when the add is done and the pane should close: every engine written, or Done pressed with some
+   * still added. The group is what the notice and its one Undo take over; the caller closes the pane.
+   */
   onAdded: (group: EntryGroup) => void;
+  /** A file changed (a partial add, or one engine taken back): the lists should be read again. */
+  onChanged?: () => void;
   onCancel: () => void;
   api?: AddScreenApi;
   registryApi?: RegistryApi;
@@ -47,7 +53,7 @@ export interface AddServerScreenProps {
 /** How long typing waits before the text is read. A paste, a chip and Enter read at once. */
 const READ_PAUSE_MS = 400;
 
-export default function AddServerScreen({ engines, enginesUnreadable, repository, onCancel, api, registryApi }: AddServerScreenProps) {
+export default function AddServerScreen({ engines, enginesUnreadable, repository, onAdded, onChanged, onCancel, api, registryApi }: AddServerScreenProps) {
   const [text, setText] = useState("");
   const [read, setRead] = useState<PasteResult | null>(null);
   // The card's entry as the person has edited it; it starts over only when the text read is new.
@@ -110,9 +116,32 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   const canAdd = verdict.status === "ready" && fieldsClear && pickedEngines.length > 0 && !adder.adding && judged !== null;
   const reading = read?.ok ? read.reading : null;
 
+  const groupOf = (outcomes: AddOutcome[], request: AddRequest, gone: ReadonlySet<string>): EntryGroup => ({
+    kind: "added",
+    source: reading?.shape ?? "command",
+    serverName: request.server.name,
+    project: request.project,
+    // An engine taken back is no longer part of the add.
+    outcomes: outcomes.filter((o) => !gone.has(o.engineId)),
+  });
+
+  /** Every engine written closes the pane; otherwise the rows stay, and a rescan reads what was written. */
+  function settle(outcomes: AddOutcome[] | null, request: AddRequest) {
+    if (outcomes === null) return;
+    if (outcomes.every((o) => o.status === "added")) onAdded(groupOf(outcomes, request, adder.removed));
+    else if (outcomes.some((o) => o.status === "added")) onChanged?.();
+  }
+
   function submit() {
     if (!canAdd || judged === null) return;
-    void adder.add({ engines: pickedEngines.map((e) => ({ id: e.id, name: e.name })), server: judged, project });
+    const request = { engines: pickedEngines.map((e) => ({ id: e.id, name: e.name })), server: judged, project };
+    void adder.add(request).then((outcomes) => settle(outcomes, request));
+  }
+
+  function done() {
+    const stillAdded = adder.outcomes.some((o) => o.status === "added" && !adder.removed.has(o.engineId));
+    if (stillAdded && adder.request) onAdded(groupOf(adder.outcomes, adder.request, adder.removed));
+    else onCancel();
   }
 
   /** The one line under the rows: what is being asked, what it takes, or why Add is off. */
@@ -133,6 +162,24 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
     }
   }
   const line = caption();
+
+  if (adder.request !== null) {
+    return (
+      <ResultRows
+        server={adder.request.server}
+        engines={engines.filter((e) => adder.request!.engines.some((r) => r.id === e.id))}
+        outcomes={adder.outcomes}
+        adding={adder.adding || adder.undoing.size > 0}
+        removed={adder.removed}
+        undoing={adder.undoing}
+        undoRefused={adder.undoRefused}
+        inRepository={adder.request.project !== undefined}
+        onUndo={(id) => void adder.undo(id).then((changed) => changed && onChanged?.())}
+        onRetry={(id) => void adder.retry(id).then((outcomes) => settle(outcomes, adder.request!))}
+        onDone={done}
+      />
+    );
+  }
 
   return (
     <form

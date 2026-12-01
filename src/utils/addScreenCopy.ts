@@ -122,3 +122,18 @@ export const SAVE_IN_GLOBAL = "Save in Global";
 export function addsToLine(engines: string[]): string {
   return `Adds to ${joinNames(engines)}.`;
 }
+
+// The result rows (7.3, states 7 and 8).
+export const RESULT_LABEL = "Result";
+export const ADDED = "Added";
+export const NOT_ADDED = "Not added";
+export const REMOVED = "Removed";
+export const ADDING = "Adding…";
+
+/** What was written and what was left alone, from the engines' names; `null` when no row is either. */
+export function resultLine(added: string[], untouched: string[]): string | null {
+  if (added.length > 0 && untouched.length > 0) return `Added to ${joinNames(added)}. Nothing was changed in ${joinNames(untouched)}.`;
+  if (added.length > 0) return `Added to ${joinNames(added)}.`;
+  if (untouched.length > 0) return `Nothing was changed in ${joinNames(untouched)}.`;
+  return null;
+}

@@ -8,7 +8,8 @@ import { codeOf } from "../utils/switchCopy";
  * What the Add server screen's Add button does (docs/plans/2026-12-01-add-server-redesign.md, section 5): one
  * `add_mcp_server` call per ticked engine, in the order given and one at a time, so each row can land as its write
  * does and a slow engine does not hold the others. A refusal never stops the rest and nothing already written is
- * rolled back: each engine has its own receipt. Try again re-sends only an engine that was refused.
+ * rolled back: each engine has its own receipt. Try again re-sends only an engine that was refused. Undo takes one
+ * engine's write back with the receipt it left: it is not a toggle, and nothing offers to put the server back.
  */
 
 /** The engines to write, and what to write, as the screen read them. */
@@ -24,6 +25,7 @@ export interface AddRequest {
 /** The commands the hook calls. The default is IPC; a specimen passes stubs. */
 export interface AddApi {
   add: (engineId: string, server: NewServer, project?: string, copyFrom?: string) => Promise<SwitchReply>;
+  undo: (engineId: string, receiptId: string, project?: string) => Promise<SwitchReply>;
 }
 
 const liveApi: AddApi = {
@@ -34,6 +36,8 @@ const liveApi: AddApi = {
       ...(project !== undefined && { project }),
       ...(copyFrom !== undefined && { copyFrom }),
     }),
+  undo: (engineId, receiptId, project) =>
+    invoke<SwitchReply>("undo_mcp_switch", { engineId, receiptId, ...(project !== undefined && { project }) }),
 };
 
 async function write(api: AddApi, engine: { id: string; name: string }, req: AddRequest): Promise<AddOutcome> {
@@ -54,6 +58,18 @@ export function useAddServer(api: AddApi = liveApi) {
   const busy = useRef(false);
   const requestRef = useRef<AddRequest | null>(null);
   const outcomesRef = useRef<AddOutcome[]>([]);
+  // Engines taken back, engines being taken back now, and why an Undo was refused: by engine id.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [undoing, setUndoing] = useState<ReadonlySet<string>>(new Set());
+  const [undoRefused, setUndoRefused] = useState<Record<string, string>>({});
+  const removedRef = useRef(new Set<string>());
+  const undoingRef = useRef(new Set<string>());
+
+  const forgetUndos = () => {
+    removedRef.current = new Set();
+    setRemoved(removedRef.current);
+    setUndoRefused({});
+  };
 
   const publish = (next: AddOutcome[]) => {
     outcomesRef.current = next;
@@ -68,6 +84,7 @@ export function useAddServer(api: AddApi = liveApi) {
       setAdding(true);
       requestRef.current = req;
       setRequest(req);
+      forgetUndos();
       publish([]);
       try {
         const done: AddOutcome[] = [];
@@ -106,11 +123,37 @@ export function useAddServer(api: AddApi = liveApi) {
     [api],
   );
 
+  /** Takes one added engine back. `true` when it was; `false` when nothing changed, with the reason in `undoRefused` if the engine refused. */
+  const undo = useCallback(
+    async (engineId: string): Promise<boolean> => {
+      const o = outcomesRef.current.find((x) => x.engineId === engineId);
+      if (o?.status !== "added" || o.reply.receipt_id === null || !o.reply.undoable) return false;
+      if (removedRef.current.has(engineId) || undoingRef.current.has(engineId)) return false;
+      undoingRef.current = new Set(undoingRef.current).add(engineId);
+      setUndoing(undoingRef.current);
+      setUndoRefused(({ [engineId]: _, ...rest }) => rest);
+      try {
+        await api.undo(engineId, o.reply.receipt_id, requestRef.current?.project);
+        removedRef.current = new Set(removedRef.current).add(engineId);
+        setRemoved(removedRef.current);
+        return true;
+      } catch (e) {
+        setUndoRefused((m) => ({ ...m, [engineId]: codeOf(e) }));
+        return false;
+      } finally {
+        undoingRef.current = new Set([...undoingRef.current].filter((id) => id !== engineId));
+        setUndoing(undoingRef.current);
+      }
+    },
+    [api],
+  );
+
   const reset = useCallback(() => {
     requestRef.current = null;
     setRequest(null);
+    forgetUndos();
     publish([]);
   }, []);
 
-  return { outcomes, adding, request, add, retry, reset };
+  return { outcomes, adding, request, removed, undoing, undoRefused, add, retry, undo, reset };
 }
