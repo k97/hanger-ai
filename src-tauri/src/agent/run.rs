@@ -21,7 +21,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -294,6 +294,28 @@ impl Prepared {
     pub fn run_id(&self) -> &str {
         &self.run_id
     }
+
+    /// Runs the loop to its end and sends: `Started`, then each tool call and filed proposal as it happens (and,
+    /// when the provider streams, its turns, preview text and tool results), then the validated `Answered` when
+    /// the run gave one, then one `Finished`. The record is rewritten before `Finished` goes out. The question goes
+    /// to the provider and nowhere else; the key goes into one request header. The MCP child is gone when `drive`
+    /// returns. A run streams when its provider's `Wire::streams` says so, which is false for every provider today.
+    pub async fn run(self, sink: impl FnMut(AgentEvent)) -> RunRecord {
+        let stream = wire(self.provider).streams();
+        self.run_flushing(sink, stream, TEXT_FLUSH).await
+    }
+}
+
+/// How often accumulated preview text is sent on (T2b.9).
+pub const TEXT_FLUSH: Duration = Duration::from_millis(50);
+
+/// Notes the first text of each turn: `(turn, ms since the run began)`, the latest turn's, for `Finished::ttft_ms`.
+fn note_first_text(ev: &AgentEvent, began: Instant, first: &mut Option<(u32, u64)>) {
+    if let AgentEvent::TextDelta { turn, .. } = ev {
+        if first.is_none_or(|(t, _)| t != *turn) {
+            *first = Some((*turn, began.elapsed().as_millis() as u64));
+        }
+    }
 }
 
 fn private_dir(path: &Path) -> std::io::Result<()> {
@@ -423,19 +445,18 @@ fn emit_filed(filed: &Path, sent: &mut Vec<String>, record: &mut RunRecord, sink
 }
 
 impl Prepared {
-    /// Runs the loop to its end and sends: `Started`, then each tool call and
-    /// filed proposal as it happens, then the validated `Answered` when the run
-    /// gave one, then one `Finished`. The record is rewritten before `Finished`
-    /// goes out. The question goes to the provider and nowhere else; the key goes
-    /// into one request header. The MCP child is gone when `drive` returns.
-    pub async fn run(self, mut sink: impl FnMut(AgentEvent)) -> RunRecord {
+    /// `run` with the two things a test must set: whether the run streams, and how often accumulated preview
+    /// text is flushed (`TEXT_FLUSH` in production).
+    pub async fn run_flushing(self, mut sink: impl FnMut(AgentEvent), stream: bool, _flush: Duration) -> RunRecord {
+        let began = Instant::now();
+        let mut first_text: Option<(u32, u64)> = None;
         let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, asked, prior, places, cancel, timeout, scope, _slot } =
             self;
         sink(AgentEvent::Started { run_id: run_id.clone() });
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut sent = Vec::new();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        let caps = Caps { wall: timeout, ..Caps::default() };
+        let caps = Caps { wall: timeout, stream, ..Caps::default() };
         // A child that would not start ends the run with its own code (`mcp_start`, `mcp_timeout`, ...).
         let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
             Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None },
@@ -446,13 +467,17 @@ impl Prepared {
                 loop {
                     tokio::select! {
                         r = &mut working => break r,
-                        Some(ev) = rx.recv() => forward(&mut record, &mut sink, ev),
+                        Some(ev) = rx.recv() => {
+                            note_first_text(&ev, began, &mut first_text);
+                            forward(&mut record, &mut sink, ev)
+                        }
                         _ = tick.tick() => emit_filed(&filed, &mut sent, &mut record, &mut sink),
                     }
                 }
             }
         };
         while let Ok(ev) = rx.try_recv() {
+            note_first_text(&ev, began, &mut first_text);
             forward(&mut record, &mut sink, ev);
         }
         emit_filed(&filed, &mut sent, &mut record, &mut sink);
@@ -487,7 +512,8 @@ impl Prepared {
         if let Some(answer) = answer {
             sink(AgentEvent::Answered { answer });
         }
-        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens, ttft_ms: None, worked_ms: 0 }); // shortcut: measured by `run` in T2b.7, not yet
+        let ttft_ms = first_text.filter(|(turn, _)| *turn == result.turns).map(|(_, ms)| ms);
+        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens, ttft_ms, worked_ms: began.elapsed().as_millis() as u64 });
         record
     }
 }

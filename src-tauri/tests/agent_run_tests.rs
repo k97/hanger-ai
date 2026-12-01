@@ -33,6 +33,9 @@ use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+mod common;
+use common::{gemini_call, gemini_finish, gemini_text, write_sse, Frame};
+
 const KEY: &str = "sk-ant-test-0000";
 const MODEL: &str = "claude-haiku-test";
 const PROPOSAL: &str = "0b1c2d3e-0000-4000-8000-0000000000a1";
@@ -44,6 +47,8 @@ enum Step {
     Json(u16, Value),
     /// Read the request, then never answer.
     Hold,
+    /// Answer 200 `text/event-stream` and write these frames, each after its delay (`common::write_sse`).
+    Sse(Vec<Frame>),
 }
 
 struct Seen {
@@ -123,6 +128,10 @@ async fn serve(mut stream: TcpStream, p: Provider, list: &Step, script: &[Step],
         (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
         (Step::Hold, true) => std::future::pending().await,
         (Step::Json(status, v), true) => (*status, v.to_string()),
+        (Step::Sse(frames), true) => {
+            write_sse(&mut stream, frames).await;
+            return;
+        }
     };
     let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
     let _ = stream.write_all(reply.as_bytes()).await;
@@ -1058,6 +1067,170 @@ async fn a_call_with_its_own_text_block_is_the_answer_whatever_the_prose_said() 
     let b = bench(Opts { script: vec![said_and_submitted("Prose after a blank block.", blank, 10)], ..Opts::default() }).await;
     let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
     assert_eq!(answered_blocks(&events), [Block::Text { text: "Prose after a blank block.".into() }, Block::Engine { engine_id: "codex".into() }]);
+}
+
+// ---- a streamed run: the preview and the answer (Gemini; frames written by hand, so they prove nothing about it) ----
+
+fn gemini_bench(script: Vec<Step>) -> Opts<'static> {
+    Opts { provider: Provider::Gemini, models: models_for(Provider::Gemini), script, ..Opts::default() }
+}
+
+/// `go`, streaming, with preview text flushed every `flush` (a long one means it goes out at the next non-text event).
+async fn go_streaming(b: &Bench, question: &str, flush: Duration) -> (RunRecord, Vec<AgentEvent>) {
+    let prepared = prepare(&b.cfg, &Runs::default(), Subject::Machine, question, None).await.unwrap();
+    let seen: Events = Events::default();
+    let sink = seen.clone();
+    let record = prepared.run_flushing(move |e| sink.lock().unwrap().push(e), true, flush).await;
+    let events = seen.lock().unwrap().clone();
+    (record, events)
+}
+
+const SLOW_FLUSH: Duration = Duration::from_secs(30);
+
+/// The preview text of a run: its deltas, joined. How many there are depends on the coalescer, and the text does not.
+fn preview_of(events: &[AgentEvent]) -> String {
+    events.iter().filter_map(|e| if let AgentEvent::TextDelta { text, .. } = e { Some(text.as_str()) } else { None }).collect()
+}
+
+/// The kinds of `events` in order, a run of deltas as one.
+fn order_of(events: &[AgentEvent]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for e in events {
+        let kind = match e {
+            AgentEvent::Started { .. } => "started",
+            AgentEvent::TurnStarted { .. } => "turn_started",
+            AgentEvent::TextDelta { .. } => "text_delta",
+            AgentEvent::ToolCalled { .. } => "tool_called",
+            AgentEvent::ToolFinished { .. } => "tool_finished",
+            AgentEvent::TurnEnded { .. } => "turn_ended",
+            AgentEvent::ProposalFiled { .. } => "proposal_filed",
+            AgentEvent::Answered { .. } => "answered",
+            AgentEvent::Finished { .. } => "finished",
+        };
+        if kind != "text_delta" || out.last() != Some(&"text_delta") {
+            out.push(kind);
+        }
+    }
+    out
+}
+
+fn answer_text(events: &[AgentEvent]) -> String {
+    match &answered_blocks(events)[0] {
+        Block::Text { text } => text.clone(),
+        other => panic!("the answer does not lead with text: {other:?}"),
+    }
+}
+
+fn call(text_block: Option<&str>) -> Frame {
+    let mut blocks = vec![];
+    if let Some(t) = text_block {
+        blocks.push(json!({"kind": "text", "text": t}));
+    }
+    blocks.push(json!({"kind": "engine", "engine_id": "codex"}));
+    gemini_call("call_submit", "submit_answer", json!({"blocks": blocks}), 90)
+}
+
+/// Contract F: the prose in events, then a call whose text block says the same. The slot shows the validated text,
+/// which equals the preview here, so nothing changes on screen (the equal case of ruling 8).
+#[tokio::test]
+async fn an_f_shaped_stream_previews_its_prose_then_the_validated_answer_carries_the_same_text() {
+    let frames = vec![gemini_text("Codex is ", 5), gemini_text("set up.", 6), call(Some("Codex is set up.")), gemini_finish(9)];
+    let b = bench(gemini_bench(vec![Step::Sse(frames)])).await;
+    let (record, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert_eq!(order_of(&events), ["started", "turn_started", "text_delta", "turn_ended", "answered", "finished"]);
+    assert_eq!(preview_of(&events), "Codex is set up.");
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "Codex is set up.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    assert_eq!(preview_of(&events).trim_end(), answer_text(&events).trim_end());
+}
+
+/// The model rephrased inside the call: the call's text is the answer, whatever streamed. Only `answered` carries it.
+#[tokio::test]
+async fn a_call_whose_text_differs_from_the_prose_is_the_answer_and_the_preview_stays_a_preview() {
+    let frames = vec![gemini_text("Codex looks set up.", 5), call(Some("Codex is set up.")), gemini_finish(9)];
+    let b = bench(gemini_bench(vec![Step::Sse(frames)])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(preview_of(&events), "Codex looks set up.");
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "Codex is set up.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    assert_ne!(preview_of(&events), answer_text(&events));
+}
+
+/// The call has no text block but the reply had prose (ruling 13): the prose leads the answer, so the leading text equals
+/// the preview and the chips come under it.
+#[tokio::test]
+async fn a_text_less_call_after_streamed_prose_keeps_that_prose_as_the_leading_text() {
+    let b = bench(gemini_bench(vec![Step::Sse(vec![gemini_text("Codex is set up.", 5), call(None), gemini_finish(9)])])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(answered_blocks(&events), [Block::Text { text: "Codex is set up.".into() }, Block::Engine { engine_id: "codex".into() }]);
+    assert_eq!(preview_of(&events), answer_text(&events));
+}
+
+/// A model that does not narrate (ruling 9): no preview, and the answer arrives whole.
+#[tokio::test]
+async fn a_stream_with_no_prose_sends_no_text_delta_and_the_answer_comes_whole() {
+    let b = bench(gemini_bench(vec![Step::Sse(vec![call(Some("Codex is set up.")), gemini_finish(9)])])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(order_of(&events), ["started", "turn_started", "turn_ended", "answered", "finished"]);
+    assert_eq!(answer_text(&events), "Codex is set up.");
+    let Some(AgentEvent::Finished { ttft_ms, .. }) = events.last() else { panic!("no finished") };
+    assert_eq!(*ttft_ms, None, "nothing streamed, so there is no first-text time");
+}
+
+/// The preview keeps newlines (`plain()` alone would drop them and every paragraph break would jump when the answer landed)
+/// and loses a bidi override and a zero-width space before the event leaves Rust.
+#[tokio::test]
+async fn the_preview_keeps_newlines_and_arrives_without_bidi_or_zero_width_characters() {
+    let frames = vec![gemini_text("line one\n", 5), gemini_text("\nline two ", 6), gemini_text("Co\u{202e}dex\u{200b}!", 7), gemini_text("\u{200b}\u{202e}", 8), gemini_finish(9)];
+    let b = bench(gemini_bench(vec![Step::Sse(frames), Step::Sse(vec![call(Some("x")), gemini_finish(9)])])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(preview_of(&events), "line one\n\nline two Codex!");
+    assert!(!serde_json::to_string(&events).unwrap().contains("202e"), "a bidi override reached an event");
+}
+
+/// A preview stops growing at `TEXT_CAP` cleaned characters, with no `cut()`; `validate_in` then cuts the call's text back
+/// to a break and says it was shortened, so the two differ, as section 4 says.
+#[tokio::test]
+async fn a_preview_past_the_text_cap_stops_growing_and_differs_from_the_validated_cut() {
+    let chunk = "abcdef ".repeat(715); // 5,005 characters
+    let long = chunk.repeat(4);
+    let frames = vec![gemini_text(&chunk, 1), gemini_text(&chunk, 2), gemini_text(&chunk, 3), gemini_text(&chunk, 4), call(Some(&long)), gemini_finish(9)];
+    let b = bench(gemini_bench(vec![Step::Sse(frames)])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(preview_of(&events).chars().count(), TEXT_CAP, "the preview is cut at the cap, the same count validate_in uses");
+    let AgentEvent::Answered { answer } = events.iter().find(|e| matches!(e, AgentEvent::Answered { .. })).unwrap() else { unreachable!() };
+    assert!(answer.shortened);
+    let text = answer_text(&events);
+    assert!(text.chars().count() < TEXT_CAP && text.ends_with("abcdef"), "{}", text.chars().count());
+    assert_ne!(preview_of(&events).trim_end(), text.trim_end());
+}
+
+/// `finished` says how long the person waited for the first text of the last turn and how long the run worked. Both are
+/// measured from `started`, and the sleeps in the script only set a lower bound, so a slow machine cannot fail this.
+#[tokio::test]
+async fn finished_carries_the_first_text_time_of_the_last_turn_and_the_time_worked() {
+    let first = Step::Sse(vec![Frame::after(Duration::from_millis(60), gemini_text("Looking.", 5).bytes), gemini_call("call_list", "list_engines", json!({}), 8), gemini_finish(8)]);
+    let last = Step::Sse(vec![Frame::after(Duration::from_millis(120), gemini_text("Done.", 5).bytes), call(Some("Done.")), gemini_finish(9)]);
+    let b = bench(gemini_bench(vec![first, last])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    let Some(AgentEvent::Finished { ttft_ms: Some(ttft), worked_ms, turns: Some(2), .. }) = events.last() else { panic!("{:?}", events.last()) };
+    // The last turn's first text, not the first turn's: it came at least 60 ms into turn 1 and 120 ms into turn 2.
+    assert!(*ttft >= 180, "ttft {ttft}");
+    assert!(worked_ms >= ttft, "worked {worked_ms} ms, first text at {ttft}");
+    // A run that does not stream has no first-text time.
+    let b = bench(Opts { script: vec![submit(good_answer(), 50)], ..Opts::default() }).await;
+    let (_, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { ttft_ms: None, .. })), "{:?}", events.last());
+}
+
+/// "To the first `text_delta` of the last turn": an earlier turn's narration is not the last turn's first text.
+#[tokio::test]
+async fn the_first_text_time_is_none_when_only_an_earlier_turn_streamed() {
+    let first = Step::Sse(vec![gemini_text("Looking.", 5), gemini_call("call_list", "list_engines", json!({}), 8), gemini_finish(8)]);
+    let last = Step::Sse(vec![call(Some("Done.")), gemini_finish(9)]);
+    let b = bench(gemini_bench(vec![first, last])).await;
+    let (_, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(preview_of(&events), "Looking.");
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { ttft_ms: None, turns: Some(2), .. })), "{:?}", events.last());
 }
 
 #[tokio::test]
