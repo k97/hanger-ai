@@ -70,6 +70,11 @@ pub enum EntryError {
     InputReference,
     /// The entry's shape is not one Hanger can copy (env on a URL server, headers on a command server, a value it cannot read whole).
     LaunchMismatch,
+    /// An env `key` or a header `name` that is empty or not spelt as a variable or a header name is.
+    /// Nothing returns it until `check` reads those fields.
+    KeyRefused,
+    /// A field over its cap (`check`'s caps). Nothing returns it until `check` reads the caps.
+    InputTooLarge,
 }
 
 /// A name that must not become an argument. One that starts with `-` would

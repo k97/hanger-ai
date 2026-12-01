@@ -120,6 +120,8 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
     "This server asks for a value when VS Code starts it, and none of the engines Hanger writes to can. Hanger won't copy it. Put the value in a shell variable and refer to that instead.",
   var_refused: () => "A variable name uses letters, digits and underscores, and doesn't start with a digit.",
   bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
+  key_refused: () => "A variable or header name in these settings isn't one Hanger will write. Nothing was written.",
+  input_too_large: () => "Something in these settings is too long. Nothing was written.",
 };
 
 /**

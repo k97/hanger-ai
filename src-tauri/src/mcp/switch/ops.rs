@@ -343,6 +343,10 @@ pub enum SwitchFailure {
     VarRefused,
     /// A `Bearer` header on anything but `Authorization`.
     BearerNotAuthorization,
+    /// An env key or a header name that is empty or not spelt as one.
+    KeyRefused,
+    /// A field of the entry is over its cap.
+    InputTooLarge,
 }
 
 impl SwitchFailure {
@@ -377,6 +381,8 @@ impl SwitchFailure {
             SwitchFailure::InputReference => "input_reference",
             SwitchFailure::VarRefused => "var_refused",
             SwitchFailure::BearerNotAuthorization => "bearer_not_authorization",
+            SwitchFailure::KeyRefused => "key_refused",
+            SwitchFailure::InputTooLarge => "input_too_large",
         }
     }
 }
@@ -439,6 +445,8 @@ impl From<EntryError> for SwitchFailure {
             EntryError::UnsupportedHost => SwitchFailure::NoEntryWrite,
             EntryError::LaunchMismatch => SwitchFailure::LaunchMismatch,
             EntryError::InputReference => SwitchFailure::InputReference,
+            EntryError::KeyRefused => SwitchFailure::KeyRefused,
+            EntryError::InputTooLarge => SwitchFailure::InputTooLarge,
         }
     }
 }
