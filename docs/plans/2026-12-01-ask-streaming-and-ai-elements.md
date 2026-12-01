@@ -57,25 +57,39 @@ standing "decide, don't wait" order). Each is built into the sections it names.
    the call. Sections 1, 4, 8 (P2a, P2b). Rulings 7 to 11 below supersede its "idle until a
    prompt variant is proven": K1 and K2 found one.
 
-7. **Ruling: the Gemini facts the probes proved are PROVEN, for one model, one day and small
-   samples.** Probes K0, K1 and K2 (`gemini-flash-lite-latest`, 2026-12-01;
-   `docs/TODO.md` T49, commits `b2c87b68`, `10de35db`, `6d516fb4`; code and recordings on
-   branch `k97/k0-probe`: `src-tauri/tests/agent_live_gemini_stream.rs` and
-   `src-tauri/tests/fixtures/gemini-stream-{A,B,C}.sse`) showed: (a)
-   `streamGenerateContent?alt=sse` works with the key in the `x-goog-api-key` header
-   (HTTP 200, `text/event-stream`); (b) a `functionCall`'s `args` arrive whole in one SSE
-   event, so partial-JSON streaming of `submit_answer` is impossible on Gemini, and option 2
-   is struck for Gemini; (c) text streams as several events (7, 64 and 48 characters in one
-   turn); (d) `includeThoughts` was accepted and produced no thought parts, so there is no
-   reasoning stream on this model; (e) for the final answer turn: with the production prompt
-   the call comes alone with a text block inside it; with a soft prose instruction and the
-   text kind allowed there was no prose (0 of 1); with the references-only schema and the
-   strong instruction prose appeared in 1 of 3 runs; with "write your whole answer in plain
-   text, then call `submit_answer` with the references and the same text in a text block"
-   prose came before the call in 3 of 3 runs, and the call carried references plus the text.
-   Why: these are the first observed streams. Cost if wrong: one model, one day and three
-   runs is a sample, not a rate, so another model or a worse day can differ; the gate
-   (ruling 10) keeps that from reaching production on any provider without a recording.
+7. **Ruling: the Gemini facts are OBSERVED in keyed runs, on one model, one day, small
+   samples. They are not proven.** (The first draft of this ruling said "proven"; the second
+   plan gate called that too strong, and it was.) Probes K0, K1 and K2
+   (`gemini-flash-lite-latest`, 2026-12-01; `docs/TODO.md` T49, commits `b2c87b68`,
+   `10de35db`, `6d516fb4`; code and recordings on branch `k97/k0-probe`:
+   `src-tauri/tests/agent_live_gemini_stream.rs` and `src-tauri/tests/fixtures/`
+   `gemini-stream-{A,B,C}.sse`, `k1-{D,E,F,G}.sse`, `k2-{F,H}.sse`) showed, with the evidence
+   each rests on: (a) `streamGenerateContent?alt=sse` with the key in `x-goog-api-key`
+   returned HTTP 200 `text/event-stream` (T49; an existence result for one request); (b) a
+   `functionCall`'s `args` arrived whole in one SSE event. K0's call was `list_engines` with
+   empty args, which cannot arrive split and proves nothing by itself; the stronger evidence is
+   the `submit_answer` calls in K1 variants D to G and K2's F and H, each with `args` of 94 to
+   178 bytes holding `blocks`, each in ONE event (read from `k1-D`, `k1-E`, `k1-F`, `k1-G`,
+   `k2-F`, `k2-H`: one `functionCall` each, in event 1 or, after prose, event 4). So
+   partial-JSON streaming of `submit_answer` looks impossible on Gemini, and option 2 is struck
+   for Gemini, on 6 recordings of one conversation; (c) text arrived as several events (7, 64
+   and 48 characters in `k1-F` and `k2-F`; "I am" then " going to list the AI engines on this
+   Mac." in B and C); (d) `includeThoughts` was accepted and produced no thought parts, on one
+   run (variant C) of one model, so no reasoning stream was seen on it, and this says nothing
+   of a model that does think; (e) final answer turn: with the production prompt the call
+   came alone with a text block inside it (D); with a soft prose instruction and the text kind
+   allowed there was no prose (E, 0 of 1); with the references-only schema and the strong
+   instruction prose came in 1 of 3 runs (H) and the call carried no text block in any; with
+   "write your whole answer in plain text, then call `submit_answer` with the references and
+   the same text in a text block" (F) prose came before the call in 3 of 3 runs and the call
+   carried references plus the text. **F's 3 of 3 came from one fixed conversation**: the same
+   question, a replayed turn 1 from recording A (a call with no prose), and a stand-in
+   two-engine result with invented paths. It is not a rate, not a multi-tool run, and not
+   the 13 real tools. Only the first run of each K2 variant is recorded, so four of the six
+   K2 runs exist only as T49's counts. `preview_matched` was never measured: the probe
+   printed block kinds and lengths, not text. Why: these are the first observed streams.
+   Cost if wrong: another model or a worse day can differ; the gate (ruling 10) and the
+   runner-level exit (ruling 12) keep that from reaching production on any provider.
    Sections 3, 4.
 8. **Ruling: the contract becomes F.** The model writes its whole answer as plain text first
    (this streams, as a preview), then calls `submit_answer` with the references **and the
@@ -92,16 +106,9 @@ standing "decide, don't wait" order). Each is built into the sections it names.
    writes its answer twice, so one run's output tokens for the answer roughly double (bounded
    by `TEXT_CAP`, 16,000 characters each; the K2 answers were 116 to 128 characters); and if
    the two texts differ often, the swap shows. A keyed run counts how often (section 8,
-   T2b.F). This reverses the first draft's rejection of "write it twice", on evidence. The P2a
-   plumbing (`with_leading_text`, `RunResult.answer_text`, and the `answer_text` handling in
-   `turns` and `run.rs`) is **deleted in the phase that lands F** (P2b, task T2b.F2). Why:
-   under F the call carries its own text block, so the plumbing is a no-op when F works and,
-   when a model sends prose beside a text-less call, it promotes narration to the answer
-   (the `--dev` review of P2a, finding 1, showed it is reachable by a real provider: `{"blocks":
-   []}` plus prose becomes an answer, and a references-only answer gains a "Let me submit"
-   line). Cost if wrong: a model that narrates without a text block then shows chips and no
-   sentence, which is today's behaviour for a text-less call; the plumbing could come back in
-   one commit.
+   T2b.F). This reverses the first draft's rejection of "write it twice", on evidence. What
+   happens to the P2a plumbing (`with_leading_text`, `RunResult.answer_text`) is ruling 13:
+   it is promoted, not deleted. (Ruling 8 first said "delete"; ruling 13 reverses it.)
 9. **Ruling: a model that does not narrate still works.** If no prose arrives before the
    call, there is no preview and the answer appears whole when the validated `Answered`
    arrives, as today. The preview is an enhancement and never a requirement; no code path
@@ -114,11 +121,63 @@ standing "decide, don't wait" order). Each is built into the sections it names.
     Why: a wrong assembled history is a 400 on turn 2 and an unproven prompt can change what
     a model writes. Cost if wrong: those two providers show no streaming until keys arrive.
 11. **Ruling: the phases are re-cut, Gemini first.** P2a is merged and its plumbing is
-    deleted by P2b; P2b becomes the SSE reader, the event protocol and Gemini's streaming of
+    promoted by P2b (ruling 13); P2b becomes the SSE reader, the event protocol and Gemini's streaming of
     F, behind the gate, with the F prompt as its own task whose exit criterion is a keyed
     re-run (a mock cannot prove it); the Anthropic and OpenAI adapters move to P3, written
     against mocks and enabled only by keyed runs. Why: Gemini is the only provider with
     evidence. Cost if wrong: Anthropic users wait longer for streaming. Section 1, 8.
+    Ruling 15 splits P2b.
+12. **Ruling: T2b.F's exit criterion runs the runner, not the probe.** The K0 to K2 probe
+    builds its own request: stand-in tools (`list_engines` and `submit_answer`), a hand-built
+    history, an invented engine result, and it prints block kinds and lengths, never text.
+    Re-running it re-measures K2 and cannot show F through the product path. The exit
+    criterion is `src-tauri/tests/agent_live_gemini.rs` (the existing runner-level live test:
+    `#[ignore]`, key from the environment of one command, counts and codes only), extended so
+    that, with the F sentence and `Caps.stream` set true by the test (the gate is still off),
+    it drives the real runner end to end (13 real tools, the real MCP child, the assembler,
+    the coalescer, the turn-2 replay) three times and prints, as counts and flags only, per
+    run: the number of preview text events seen before the call and their total characters;
+    the validated `Answered`'s text-block length; whether P and V were equal after the shared
+    `clean_text` and `trim_end` (ruling 8's comparison); whether the run was nudged; the turns;
+    the tokens; the outcome code. **Pass bar: prose preview before the call in 3 of 3 runs, and
+    an `Answered` whose text is non-empty in 3 of 3.** P-equals-V is printed and counted but is
+    not a bar: nothing has measured it yet, so a threshold would be a guess. The coordinator
+    runs it from its own shell: `GEMINI_KEY=... cargo test --test agent_live_gemini --
+    --ignored --nocapture`. It still proves one model on one day, with three runs; the second
+    gate review asked for at least five. Three is the ruling, and the cost of that is a
+    thinner sample. Why: a criterion the probe can meet is not evidence about the product.
+    Cost if wrong: a pass on three runs may not hold on a worse day, and the F sentence is
+    reverted if a later run fails (ruling 8).
+13. **Ruling: when the call has no text block but the reply had prose, the prose leads the
+    answer. The P2a plumbing is kept and promoted, not deleted.** `with_leading_text` and
+    `RunResult.answer_text` stay; the prose of the reply that carried the call becomes the
+    answer's leading text block, validated through `clean_text` and the caps by
+    `answer::validate_in`. Why: the second gate review's blocking question 2 showed that
+    deleting it makes a person watch a full answer stream and then see it replaced by chips
+    alone, which is the common failure shape of the neighbouring variants (K2 H, K1 G: no text
+    block). That is a visible defect traded for a hidden one. Cost if wrong: the first
+    review's finding 1 stands. A final reply that says "I will submit the answer now" beside a
+    text-less call shows that line as the answer, and `{"blocks": []}` plus prose becomes an
+    answer where `main` before P2a ended `unreadable_answer`. The person sees what they
+    already watched stream, so nothing is promoted that was not already on screen. Narration of
+    an earlier, tool-using turn is still never carried (T2a.4 stands), and a prose-only reply
+    with no call still gets the nudge (ruling 1). The UI: when the validated answer arrives,
+    the preview is replaced by the validated blocks in place, in the same slot and render;
+    the leading text is unchanged where equal and the chips appear under it. T2b.F2 changes
+    from "delete" to "promote": it removes the claim that the plumbing is dead code (it is the
+    defined fallback), rewrites the module docs and `docs/ipc.md` entry 57 to say so, and gives
+    the tests that pinned it a contract's names (section 8).
+14. **Ruling: ruling 7's wording is "observed", and the evidence is cited as above.** Why: the
+    second review found "proven" too strong for (b) and (e). Cost if wrong: none; it is a
+    word and a list of what each claim rests on.
+15. **Ruling: T2b.F2 runs first in P2b, and P2b splits at the `streams()` flip.** F2 touches
+    only code that is live on `main` today for all three providers, needs no streaming
+    code, and the review found its file list short (`agent_run_tests.rs`, section 8).
+    P2b-1 is the SSE reader, the Gemini assembler, the events, the coalescer and the webview,
+    with the gate OFF: it ships dark and every test uses mocks. P2b-2 flips the gate for
+    Gemini, adds the F sentence, and ends with the runner-level keyed run (ruling 12). Why: a
+    phase with an open human-gated item does not merge without Karthik's written acceptance
+    (`verification.md`), and P2b-1 has none. Cost if wrong: one more merge and one more report.
 
 Karthik's order (2026-12-01): "I also need streaming and loading & other AI elements in
 the response, at the moment, its loads like a traditional UI". This overrides the scope
@@ -145,9 +204,9 @@ streams as a preview; the validated text block in the call is the answer and rep
 preview. `submit_answer` is still the only way a run ends, a reply without it is nudged as
 today, and a model that writes no prose gets no preview and shows the answer whole
 (ruling 9). Gemini goes first because it is the only provider with evidence: the key in a
-header works, a call's arguments arrive whole (so partial-JSON streaming is out for Gemini),
-text streams in several events, and F produced prose before the call in 3 of 3 runs (one
-model, one day, small samples). Anthropic and OpenAI document token-level text events but
+header works, a call's arguments arrived whole in every recording (so partial-JSON streaming
+looks out for Gemini), text streams in several events, and F produced prose before the call in
+3 of 3 runs on one fixed conversation (one model, one day, small samples: observed, not proven). Anthropic and OpenAI document token-level text events but
 have had no keyed run of F or of streaming, so they stay UNPROVEN and behind the `streams()`
 gate. A reveal animation over a finished answer (option 3) is not streaming and is kept
 only as an honest fallback for a reply that arrives whole.
@@ -156,22 +215,23 @@ only as an honest fallback for a reply that arrives whole.
 
 | Phase | What | Size |
 |---|---|---|
-| P1 | UI only, on today's events: Working shimmer, collapsible "Worked for Ns" steps group, Copy and Try again actions | S, about 1 day |
-| P2a | Plumbing on the whole-reply path (merged): `clean_text`, and the dormant `with_leading_text` and `answer_text`, which P2b deletes | built, about 1.5 days spent |
+| P1 | UI only, on today's events: Working shimmer, collapsible "Worked for Ns" steps group, Copy and Try again actions | built (`AskSteps.tsx`, `AskActions.tsx` exist), about 1 day spent |
+| P2a | Plumbing on the whole-reply path (merged): `clean_text`, and `with_leading_text` and `answer_text`, which P2b-1 promotes to the defined fallback (ruling 13) | built, about 1.5 days spent |
 | K0 to K2 | Keyed Gemini probes (merged to `docs/TODO.md` T49, code on `k97/k0-probe`): found contract F | built, about 1 day spent |
-| P2b | SSE reader, event protocol, preview normaliser, Gemini streaming of F behind the `streams()` gate, the F prompt sentence with its keyed re-run, preview UI (caret, tool states, scroll pill), the recorded Gemini fixture, deletion of the P2a plumbing | L, about 4.5 days |
+| P2b-1 | T2b.F2 first (promote the plumbing), then the SSE reader, event protocol, preview normaliser, Gemini assembler, coalescer, the preview UI (caret, tool states, scroll pill) and the mocks, with `streams()` OFF: ships dark | L, about 3.5 days |
+| P2b-2 | Flip `streams()` for Gemini, the F sentence, the redacted recorded fixture, the runner-level keyed run (ruling 12) as the exit | S to M, about 1.5 days including the keyed run |
 | P3 | Anthropic and OpenAI SSE adapters and prompt, written against mocks, enabled only by keyed runs (keys needed from Karthik) | M, about 3 days of code; the keyed runs wait for keys |
 | P4 | Safe markdown and code blocks, reusing `skillDocument.toBlocks` and `MarkdownDoc.Blocks` | S, about 1.5 days |
 | P5 | Clickable reference chips and deterministic follow-up chips | M, about 2 days |
 
 Sizes are estimates of focused work with review loops, not measurements. Remaining work is
-about 12 days (P1 1, P2b 4.5, P3 3, P4 1.5, P5 2); with the 2.5 days already spent on P2a and
-the probes, about 14.5 days overall, the same as before. P2b is smaller than the last
-draft's (Gemini's adapter is simpler than Anthropic's and the Gemini probe is done) and grew
-by the F task and the plumbing deletion; P3 shrank because it no longer includes Gemini. A
-provider streams in production only when its recorded fixture is committed (section 8,
-"Recorded fixtures"). Until then it keeps today's whole-reply path and today's prompt, and
-only the mock provider streams in the dev app.
+about 11.5 days (P2b 5, P3 3, P4 1.5, P5 2); with the 3.5 days already spent (P1 1, P2a 1.5, the
+probes 1), about 15 days overall, half a day more than the last draft: P2b grew by the runner-level
+live test, the nudge-through-the-runner test, the recording redaction task and the F2
+promotion's tests. A provider streams in production only when its recorded fixture is
+committed (section 8, "Recorded fixtures"). Until then it keeps today's whole-reply path and
+today's prompt, and only the mock provider streams, in a debug build (the mock hook is
+`#[cfg(debug_assertions)]`).
 
 **Decisions I defaulted for Karthik** (full table with costs in section 9): contract F; reasoning summaries stay off (LATER); a stopped, failed or timed-out run
 removes its preview (Karthik should rule on this one, section 9); links in answers are not clickable; Hanger's own
@@ -230,12 +290,13 @@ Hanger's wires speak Anthropic Messages, OpenAI Responses and Gemini `generateCo
 |---|---|---|---|---|
 | Anthropic `stream: true` | `content_block_delta` with `text_delta`, token by token | `input_json_delta` with `partial_json`, but "by default, the API buffers each key and value in `input` until it is complete", so one long string value lands whole. `eager_input_streaming: true` on a tool removes the buffer and "you might receive partial or invalid JSON" | `thinking_delta` only with `thinking.display: "summarized"`. On Claude 5 models `display` defaults to `"omitted"`: an empty `thinking` field and one `signature_delta`. "omitted" gives "faster time-to-first-text-token" | `message_stop`. `message_delta.usage` is cumulative. `ping` events are interleaved. An `event: error` (for example `overloaded_error`) can arrive inside an HTTP 200 stream |
 | OpenAI Responses `stream: true` | `response.output_text.delta` | `response.function_call_arguments.delta`, incremental, then `.done` with the whole string | `response.reasoning_summary_text.delta` only when `reasoning.summary` is requested, and only on models that support it | `response.completed` carries `response: Response`, the same object the non-streaming call returns. `response.failed`, `response.incomplete`, `error` also exist |
-| Gemini `models.streamGenerateContent` (observed, ruling 7) | The reference documents `POST /v1beta/models/{model}:streamGenerateContent`. **Observed** in K0 to K2: `?alt=sse` with the key in the `x-goog-api-key` header returns HTTP 200 `text/event-stream`; each SSE event is a `GenerateContentResponse`; text arrives as several events (7, 64 and 48 characters in one turn; "I am" then " going to list the AI engines on this Mac." in recordings B and C) | **Observed**: a `functionCall`'s `args` arrive whole in one event, never split. Partial-JSON streaming of `submit_answer` is impossible on Gemini | `includeThoughts` was accepted and produced **no thought parts** on this model | **Observed in recordings B and C**: `usageMetadata` is on every event and cumulative (`candidatesTokenCount` 2, 12, 22; `totalTokenCount` 414, 424, 434; `promptTokenCount` constant), so the last event's figure is the total. The `functionCall` event has no `finishReason`; a later, separate event carries `finishReason: "STOP"` and an empty text part `{"text": ""}`, which the assembler must drop. `thoughtSignature` sits on the same part as the `functionCall`; text parts carried none. The call has an `id` |
+| Gemini `models.streamGenerateContent` (observed, ruling 7) | The reference documents `POST /v1beta/models/{model}:streamGenerateContent`. **Observed** in K0 to K2: `?alt=sse` with the key in the `x-goog-api-key` header returns HTTP 200 `text/event-stream`; each SSE event is a `GenerateContentResponse`; text arrives as several events (7, 64 and 48 characters in one turn; "I am" then " going to list the AI engines on this Mac." in recordings B and C) | **Observed**: a `functionCall`'s `args` arrived whole in one event in all 9 recorded calls we hold: the empty `list_engines` calls (A, B, C, which prove little) and six `submit_answer` calls of 94 to 178 bytes (`k1-D` to `k1-G`, `k2-F`, `k2-H`), which are the evidence that counts. Partial-JSON streaming of `submit_answer` looks impossible on Gemini | `includeThoughts` was accepted and produced **no thought parts** on this model | **Observed in recordings B and C**: `usageMetadata` is on every event and cumulative (`candidatesTokenCount` 2, 12, 22; `totalTokenCount` 414, 424, 434; `promptTokenCount` constant), so the last event's figure is the total. The `functionCall` event has no `finishReason`; a later, separate event carries `finishReason: "STOP"` and an empty text part `{"text": ""}`, which the assembler must drop. `thoughtSignature` sits on the same part as the `functionCall`; text parts carried none. The call has an `id` |
 
 Everything observed above is from one model (`gemini-flash-lite-latest`), one day, a handful
 of runs. Still UNPROVEN for Gemini: other models; whether the final-answer turn's events
-look like the tool turn's (branch `k97/k0-probe` holds recordings A, B and C only, which
-are the tool-calling turn); how a signature
+look like the tool turn's beyond the one recording of each variant (`k1-D` to `k1-G`, `k2-F`
+and `k2-H` on `k97/k0-probe` hold the answer turn's events for one run each; A, B and C hold
+the tool-calling turn); how a signature
 behaves when a text part is signed; the `CONTINUATION` finish reason; and a whole run through
 Hanger's runner with streaming on, replayed to a second request that the provider accepts.
 
@@ -323,7 +384,8 @@ preview, the answer appears whole. A reply that ends before its terminal event
 
 - The preview is not the answer. Only an `Answered` event is. It is built by calling
   `answer::validate_in` on the call's arguments as the model wrote them, the shape
-  `submit_answer` gives today (ruling 8; there is no leading-text plumbing). The 16,000-character cut, the control and format character
+  `submit_answer` gives today, with the prose of the reply that carried the call prepended only
+  when the call holds no text block (ruling 13). The 16,000-character cut, the control and format character
   strip, the id mapping, the `filed` check for proposals and `shortened` are all that
   function's, untouched.
 - Proposal ids are still accepted only if the run filed them (`emit_filed`, `sent`).
@@ -350,9 +412,12 @@ preview, the answer appears whole. A reply that ends before its terminal event
   3. Over `TEXT_CAP`: V is cut back to a paragraph, line or word break and `shortened` is
      set, so the preview's last words disappear and the shortened line appears. Accepted: it
      needs about 4,000 words and the system prompt asks for brief answers.
-  4. The call holds no text block (the model narrated and then sent references only): V has
-     no text, the preview is dropped, and the answer is the chips, as for a text-less call
-     today. This replaces the P2a plumbing that would have promoted the narration.
+  4. The call holds no text block but the same reply had prose (the K2 H and K1 G shape):
+     ruling 13. The preview prose becomes the answer's leading text block through
+     `with_leading_text`, validated by `validate_in` with `clean_text` and the caps, so P and
+     V's text are equal and the person never watches prose turn into chips alone. The chips
+     appear under it. The cost, stated in ruling 13, is that narration beside a text-less
+     call is shown as the answer.
   5. An earlier nudged reply's preview: dropped when a later reply's own text starts
      arriving, or replaced by `answered` if it sends none.
   6. No prose at all (ruling 9): no preview; the answer appears whole.
@@ -546,7 +611,7 @@ and `KEYS` pin what may ride. Proposed:
 |---|---|---|---|
 | (i) Loading shimmer | ADOPT NOW | No (P1). P2b refines it per turn | One shimmering "Working" line where the answer will appear, with the elapsed time. Reuses `AGENT_RUNNING`. Not "Thinking": the model may not be thinking visibly and Hanger cannot show it |
 | (ii) Steps group, "Worked for Ns" | ADOPT NOW | No (P1). Narration and tool states need P2b | A `Collapsible` holding the tool lines and, from P2b, narration text. Open while working; collapses when the answer text starts unless the person toggled it |
-| (iii) Streaming answer, caret | ADOPT | Yes: P2b (Anthropic), P3 (others) | The preview in the answer slot; a blinking caret on the last block while streaming; static under reduced motion |
+| (iii) Streaming answer, caret | ADOPT | Yes: P2b (Gemini), P3 (Anthropic and OpenAI, key-gated) | The preview in the answer slot; a blinking caret on the last block while streaming; static under reduced motion |
 | (iv) Tool cards | ADOPT status only | `tool_finished` needs P2b | The existing one-line `Tool` plus a state icon (running, done, refused). Input and output panes are SKIP: nothing to show, and results stay in Rust |
 | (v) Sources | ADOPT, LATER | No: the blocks exist | Reference chips (asset, engine) become clickable and select the item in the app (P5). Inline citation and web sources SKIP |
 | (vi) Message actions | ADOPT NOW | No | Copy answer; Try again on the last answer. Thumbs SKIP: no sink for the result |
@@ -661,9 +726,10 @@ subset, or have Rust send the figure.
 ### P2a: the answer contract, still whole-reply
 
 **Status: merged as plumbing (commits `756fb9cd`, `33ad74cc`, `c6179f2e`, `c862e698` on
-`main`). Rulings 7 to 11 supersede the rest of this section: the contract that works is F, not
-the references-only call this section designs, and P2b deletes `with_leading_text` and
-`answer_text`. What stays from P2a is `clean_text` and the nudge tests. Superseded text
+`main`). Rulings 7 to 15 supersede the rest of this section: the contract that works is F, not
+the references-only call this section designs, and P2b promotes `with_leading_text` and
+`answer_text` to the defined fallback (ruling 13). What stays from P2a is `clean_text`, the
+plumbing and the nudge tests. Superseded text
 follows, kept as the record of what was tried (ruling 6).**
 
 **Status before F: built as dormant plumbing; the prose-first contract is UNPROVEN against real
@@ -724,48 +790,63 @@ is safe to release alone.
 
 ### P2b: SSE reader, protocol and Gemini streaming of F
 
-Rulings 7 to 11 bind this phase. Gemini goes first because it is the only provider with
-evidence. Everything here is behind `Wire::streams()`: Gemini's flips to true in the commit
-that adds its recording. The preview works from whichever shape the model emits (ruling 9):
-prose when the reply has any, otherwise nothing until the validated `Answered` arrives.
+Rulings 7 to 15 bind this phase. Gemini goes first because it is the only provider with
+evidence. The phase is cut in two at the `Wire::streams()` flip (ruling 15):
+
+- **P2b-1 (ships dark, gate OFF):** T2b.F2 first, then T2b.1 to T2b.13, T2b.N and T2b.R. Every
+  test uses mocks or a committed recording, no human-gated item is open, and production keeps
+  the whole-reply path and today's prompt. The preview UI is built and exercised only by the
+  debug-build mock.
+- **P2b-2 (the flip):** T2b.L, T2b.F, and the commit that sets Gemini's `streams()` to true
+  alongside its recording. Its exit is the runner-level keyed run of ruling 12, which the
+  coordinator runs. It does not merge with that run open.
+
+The preview works from whichever shape the model emits (ruling 9): prose when the reply has
+any, otherwise nothing until the validated `Answered` arrives.
 
 Files: new `src-tauri/src/agent/sse.rs`; `agent/wire/mod.rs` (the `stream` flag, the
 assembler and `streams()`); `agent/wire/gemini.rs`; `agent/runner.rs` (`Caps.stream`,
-`Caps.idle`, `turns`, `system_prompt` taking the flag; and the deletion of `answer_text`);
-`agent/answer.rs` (the deletion of `with_leading_text`; `clean_text` stays);
-`agent/event.rs`; `agent/run.rs` (coalescer, preview filter, `worked_ms`, `ttft_ms`, and the
-deletion of the `with_leading_text` call); `agent/thread.rs` (`TurnFile`, `ThreadTurn`);
-`mcp_server/strings.rs` (the F sentence, from the probe); new `tests/common/mod.rs`,
-`tests/agent_stream_fixture_tests.rs`, `tests/fixtures/stream/`;
-`tests/agent_live_gemini_stream.rs` (brought from `k97/k0-probe`, extended to run the real
-runner); `src/types/agent.ts`; `src/hooks/useAgentRun.ts`; `AskBarView.tsx`;
-`conversation.tsx`; `src/styles/index.css` (caret); `docs/ipc.md` entries 57 and 68;
-`docs/telemetry.md`; `src/askTelemetry.ts`; `.claude/DESIGN.md`.
+`Caps.idle`, `turns`, `system_prompt` taking the flag; `answer_text` stays, ruling 13);
+`agent/answer.rs` (`clean_text` and `with_leading_text` stay); `agent/event.rs`;
+`agent/run.rs` (coalescer, preview filter, `worked_ms`, `ttft_ms`); `agent/thread.rs`
+(`TurnFile`, `ThreadTurn`); `mcp_server/strings.rs` (the F sentence, from the probe); new
+`tests/common/mod.rs`, `tests/agent_stream_fixture_tests.rs`, `tests/fixtures/stream/`;
+`tests/agent_live_gemini.rs` (extended, T2b.L); `tests/agent_run_tests.rs`,
+`tests/agent_runner_tests.rs` and `tests/agent_dev_mock_tests.rs` (T2b.F2);
+`tests/agent_live_gemini_stream.rs` (brought from `k97/k0-probe` if its recorder is reused);
+`src/types/agent.ts`; `src/hooks/useAgentRun.ts`; `AskBarView.tsx`; `conversation.tsx`;
+`src/styles/index.css` (caret); `docs/ipc.md` entries 57 and 68; `docs/telemetry.md`;
+`src/askTelemetry.ts`; `.claude/DESIGN.md`. If the preview gets its own component it joins
+the sink guard's `FILES` in the same commit.
 
 | Task | Red-first test |
 |---|---|
+| T2b.F2 Promote the P2a plumbing, first (ruling 13) | Keep `answer::with_leading_text`, `RunResult.answer_text` and `Progress.answer_text`. Remove the claim that they are dormant or dead: rewrite the `runner.rs` module doc and `docs/ipc.md` entry 57 ("no real model is known to produce yet") to state the contract: when the reply that carried the call had prose and the call holds no non-blank text block, the prose leads the answer; an earlier reply's text is never carried. Rename the tests that pinned it so they describe that contract, and add what the `--dev` review found missing: an end-to-end test (in `agent_run_tests.rs`) of prose with `\u{202e}` and an over-cap tail beside a text-less call, through `run` and `validate_in`; and the three reviewed cases (`{"blocks": []}` plus prose, references-only plus prose, a blank text block plus prose) pinned as `[prose]`, `[prose, engine]` and `[prose]`, with the reason in the test names. Files that mention the plumbing and must be checked: `agent_run_tests.rs` (the import at line 23 and the tests near lines 970 to 974), `agent_runner_tests.rs` (lines 728 and 740), `agent_dev_mock_tests.rs` (lines 186 to 202) and `agent_live_gemini.rs` (lines 87 to 90). It runs first because it needs no streaming code and the plumbing is live on `main` for all three providers today |
 | T2b.1 SSE frame reader | Unit tests: `\r\n`, comments, split multi-byte character, multi-line `data:`, a stream over `MAX_BODY_BYTES` |
 | T2b.2 Gemini assembler | Against the recorded fixture (section 8, "Recorded fixtures"): the assembled body equals the golden file and `wire.parse` gives the expected `Reply`. Cases from the recordings: text events then a `functionCall` event then a final event with `finishReason: "STOP"` and an empty text part (the empty part is dropped; the finish is read); `usageMetadata` read from the last event (a figure that sums events would fail); the `thoughtSignature` and `id` stay on the call part. A signature is never moved |
 | T2b.3 Runner streaming path | `agent_runner_tests.rs` with a `Step::Sse` (frames and delays) added to the copy there, Gemini-shaped frames: text deltas reach the sink in order and before `Answered` |
 | T2b.4 Idle limit | The mock sends two frames then goes silent; the run ends `unreachable` after `idle`; no second request is made after a delta. A mock that goes silent before any frame gets the one silent retry, then `unreachable`. The test sets `idle` to a few milliseconds and asserts on request counts and the outcome, never on elapsed time |
 | T2b.5 Error mid-stream | A Gemini error object in an event after a delta ends the run `failed`; its detail is clamped and redacted; `mock.count() == 1` |
 | T2b.6 Cancel mid-stream | Section 5's test |
-| T2b.7 Preview and answer | For F-shaped frames (prose events, then a `submit_answer` call whose text block is the same text), P equals V by the ruling 8 comparison and the slot shows V; for a call whose text block differs, V replaces P; for no prose, no `text_delta` and the answer appears whole. Newlines survive (fails if the preview used `plain()` alone). A delta with a bidi override and a zero-width space arrives without them. A preview past `TEXT_CAP` stops growing and differs from V as section 4 says |
+| T2b.7 Preview and answer | For F-shaped frames (prose events, then a `submit_answer` call whose text block is the same text), P equals V by the ruling 8 comparison and the slot shows V; for a call whose text block differs, V replaces P; for a call with no text block after prose (ruling 13), V's leading block is the prose, equal to P, and the chips appear under it; for no prose, no `text_delta` and the answer appears whole. The comparison runs in the webview with `trimEnd`, and V is the text blocks joined by a blank line; a call of `[text, engine, text]` is not equal to one prose even when the words match, which the test names. The comparison only decides `preview_matched` and the reducer test: the UI always shows V. Newlines survive (fails if the preview used `plain()` alone). A delta with a bidi override and a zero-width space arrives without them. A preview past `TEXT_CAP` stops growing and differs from V as section 4 says |
 | T2b.8 `unexpected_tool` | A streamed tool block with an unoffered name emits no tool event and ends `unexpected_tool` |
 | T2b.9 Coalescer | The flush interval is a parameter of `run()`, set to a few milliseconds in the test. 200 one-character deltas fed in one burst yield fewer than 200 `text_delta` events whose concatenation equals the input; order against `tool_called` holds. The test counts events and checks order and does not read a clock (`tokio`'s `test-util` is not enabled in `Cargo.toml`, and no test pauses time today); a timing assertion would be the "red only under load" finding of `verification.md` |
 | T2b.10 Leak test | `ai_key_leak_tests.rs`: a streamed error frame carrying the sentinel key appears nowhere. Planted violation: disable the redaction in `shown`, watch this test fail, restore it by inverse edit, then count the green |
 | T2b.11 Webview reducer | `useAgentRun.test.ts`: deltas append once per frame; `answered` replaces the preview in the same state update, never appends; equal text changes nothing; a later turn's first `text_delta` replaces an earlier turn's preview; `finished { cancelled }` removes it; `turn_ended { calls > 0 }` moves that turn's text into the steps group. A final reply with prose and a `submit_answer` ends `turn_ended { calls: 0 }`, keeps its text as the preview and puts nothing in the steps group (without this case the answer would show twice, once as narration and once as `answered`) |
 | T2b.12 View | `AskBarView.test.tsx`: caret class while streaming and absent after; `aria-busy` set; pill shown while live; tool line state icon follows `tool_finished` |
 | T2b.13 `worked_ms` on `turn.json` | `agent_thread_tests.rs` round trip, and an old file without it still parses |
-| T2b.F The F prompt sentence | One string change in `mcp_server/strings.rs`, taken verbatim from `PLAIN_THEN_BOTH` in the probe, appended when `Caps.stream` is true. Red-first tests (mocks): `system_prompt(false)` is byte-identical to today's and `system_prompt(true)` ends with the sentence; the mock's F mode (prose events, then a call with a text block) produces a preview that equals the answer. **A mock cannot prove the prompt, so the exit criterion is a keyed re-run**: `agent_live_gemini.rs` (the whole non-streaming run still `Answered` with the sentence absent) and `agent_live_gemini_stream.rs` K2 variant F (at least 3 runs: prose before the call in 3 of 3, the call carrying the text block and references in 3 of 3, and `preview_matched` counted). A run that fails any of these reverts the sentence and reopens ruling 8 |
-| T2b.F2 Delete the P2a plumbing | Remove `answer::with_leading_text`, `RunResult.answer_text`, `Progress.answer_text` and the `run.rs` call, with the module-doc sentences that describe them (the `runner.rs` header and `docs/ipc.md` entry 57). Red-first: the `--dev` review's three cases (`{"blocks": []}` plus prose; references-only plus prose; a blank text block plus prose) now give `unreadable_answer`, `[engine]` and `unreadable_answer` as on `main` before P2a, and the P2a tests that pinned the lend (T2a.3, T2a.4) are removed with their reason reported separately (`verification.md`: an edit forced by another change is reported and committed apart). The grep on this tree finds `answer_text` in `agent_dev_mock_tests.rs` (lines 186 to 202, including a `with_leading_text` call), `agent_runner_tests.rs` (two assertions) and `agent_live_gemini.rs` (lines 87 to 90, two `println!`s that nothing asserts); all three change in the same commit |
+| T2b.N The nudge through the runner with streaming | A mock script of prose events, no call, then a nudged reply, then the call, run through the runner with `Caps.stream` true: the first preview is replaced by the nudged reply's text or by `answered`, the run is `Answered`, `turns == 2`, and a cancel between the prose and the call leaves no `answered` and drops the coalescer's pending text before `finished`. The mock gets a `nudge` keyword (P2a left one in it). Under F the model has already written the answer once, so a nudge means a third copy; the test only checks the shape |
+| T2b.R Redact the recordings before they reach `main` | The probe recordings keep real `thoughtSignature` strings and redact only the model version and response id. A script (or the recorder) replaces ids, call ids and signatures with numbered placeholders, the same ones in the frames and the golden; the test fails on a key or a key-shaped run; both gitleaks commands pass. Red-first: plant a 40-character mixed-case string in a fixture and watch the check fail |
+| T2b.L The runner-level keyed run (P2b-2) | Extend `agent_live_gemini.rs` as ruling 12 says: three runs through the real runner with `Caps.stream` true and the F sentence, printing counts and flags only. Red-first is not possible for a keyed run; the evidence is the printed output, pasted verbatim with its command and exit code. The tests that can fail without a key are the mock ones above |
+| T2b.F The F prompt sentence (P2b-2) | One string change in `mcp_server/strings.rs`, taken verbatim from `PLAIN_THEN_BOTH` in the probe, appended when `Caps.stream` is true. Red-first tests (mocks): `system_prompt(false)` is byte-identical to today's and `system_prompt(true)` ends with the sentence; the mock's F mode (prose events, then a call with a text block) produces a preview that equals the answer. **A mock cannot prove the prompt, so the exit criterion is T2b.L's pass bar (ruling 12): prose preview before the call in 3 of 3 runs and an `Answered` whose text is non-empty in 3 of 3.** It still proves one model on one day. A run that fails the bar reverts the sentence and reopens ruling 8. The non-streaming control (`agent_live_gemini.rs` with `Caps.stream` false and the sentence absent, still `Answered`) is there to show the F2 change did not break today's path, not to prove F |
 
 Mock changes (`scripts/dev-mock-provider.mjs`, `HANGER_AI_MOCK_PROVIDER`): honour streaming
 for Gemini with `:streamGenerateContent?alt=sse` and the event shapes recorded in A, B and C
 (text events, the call event, the final event with the empty text part), with a per-frame
 delay; keywords on the question: `stream` (default), `midstream` (an error after N events),
 `stall` (stop sending), `cut` (close with no `finishReason` event), `think` (a long gap
-before the first event), `narrate` (text, a tool call, then F's final prose and call), and
+before the first event), `narrate` (text, a tool call, then F's final prose and call), `nudge` (prose and no call, then
+the call), and
 `silent` (the call alone, no prose, ruling 9). The mock still answers the model list and
 whole-body requests, so P1 screenshots keep working. In the Rust tests there is no
 `tests/common/` today, and the mock harness is three private `enum Step` copies
@@ -781,7 +862,7 @@ out of scope.
 Gates: four. Screenshots: first frame (shimmer), mid-stream with caret, long answer with
 the pill and live dot, narration folded into the group, tool states, stopped run (preview
 removed, outcome line shown), error mid-stream, a silent run (no preview, answer whole).
-Keyed run: Gemini, the exit criterion above. Gemini is UNPROVEN on any other model.
+Keyed run: Gemini, T2b.L, in P2b-2. Gemini is UNPROVEN on any other model.
 Risks, in order: the assembled history replayed on turn 2 (a wrong part order or a moved
 signature is a 400; the recording's replay check covers it); the model not following F on a
 worse day; the idle limit against real latency; frame rate against React re-render cost
@@ -865,17 +946,18 @@ that passes says nothing about the provider"). So, per provider:
    cancel and coalescing, which a happy-path recording does not. They are additional to
    the recordings, not instead of them.
 
-Keys: Gemini's recording is possible now (P2b, and a key exists). The K0 recordings A, B
-and C on `k97/k0-probe` are single requests of the tool-calling turn, recorded by the probe
-and not through the runner, so they are evidence of the frame shapes and not yet the replay
-check above; they also keep the real `thoughtSignature` strings and redact only the model
-version and response id, so the redaction rule above (signatures to placeholders, the key-shape
-and gitleaks checks) is applied before any of them is committed on `main`. Anthropic and OpenAI
-recordings need keys from Karthik. Until then their recorder tests exist, are `#[ignore]`,
-and have not been run; their assemblers are UNPROVEN against the provider; `streams()` is
-false for them.
-Hand-written fixtures for those two live under `fixtures/stream/synthetic/` and are named
-so; a phase report does not count them as recordings.
+Keys: Gemini's recording is possible now (P2b-2, and a key exists). The probe recordings on
+`k97/k0-probe` (`gemini-stream-{A,B,C}.sse`, `k1-{D,E,F,G}.sse`, `k2-{F,H}.sse`) are single
+requests recorded by the probe and not through the runner. The K1 and K2 ones were sent with
+a hand-built history and stand-in tools. So they are evidence of the frame shapes and not the
+replay check above. They also keep the real `thoughtSignature` strings and redact only the
+model version and response id, so the redaction rule above (signatures to placeholders, the
+key-shape and gitleaks checks) is a task (T2b.R), run before any of them is committed on
+`main`. Anthropic and OpenAI recordings need keys from Karthik. Until then their recorder tests
+exist, are `#[ignore]`, and have not been run; their assemblers are UNPROVEN against the
+provider; `streams()` is false for them. Hand-written fixtures for those two live under
+`fixtures/stream/synthetic/` and are named so; a phase report does not count them as
+recordings.
 
 ### P4: markdown and code
 
@@ -948,12 +1030,13 @@ only.
 
 ## 9. Decisions defaulted for Karthik
 
-Each is reversible. None blocks the plan.
+Each is reversible. Decision 3 is Karthik's to rule; the default stands until he does and it
+blocks no phase.
 
 | # | Decision | Default | Cost if wrong |
 |---|---|---|---|
 | 1 | Answer contract | F (rulings 8 and 9): prose first, then a call with references and the same text in a text block; the validated block is the answer and replaces the preview; no prose means no preview; the nudge stays | The model writes the answer twice (output tokens for the answer roughly double, bounded by `TEXT_CAP`). If he wants references between sentences streamed, option 2 is impossible on Gemini (arguments arrive whole) and conditional on the others. A model that ends in prose pays one extra turn |
-| 1a | The P2a plumbing | Delete it where F lands (T2b.F2) | A model that narrates beside a text-less call shows chips and no sentence, as today; the lend could return in one commit |
+| 1a | The P2a plumbing | Keep it, promoted to the defined fallback (ruling 13, T2b.F2): the final reply's prose leads the answer when the call has no text block | Narration beside a text-less call is shown as the answer, and `{"blocks": []}` plus prose becomes an answer instead of `unreadable_answer` (the `--dev` review's finding 1). The person has already watched that prose stream |
 | 2 | Reasoning text | Off (P6 if asked) | No visible "thinking" text. The shimmer and elapsed time cover the wait. On Anthropic the default also gives a faster first token |
 | 3 | Preview on stop, failure or timeout | Removed. **Karthik should rule on this one.** "As today" is misleading: today nothing was shown, so nothing vanished; with streaming the person reads text that disappears on Stop or on a late failure | A stop at 90% loses text the person was reading. Keeping it needs a "Stopped" label, no persistence and no replay (or `validate_in` on the preview and persistence, which replays it to the model in later turns) |
 | 4 | Links in answers | Text plus URL, not clickable | A person copies instead of clicking. Clickable is one prop; the model could still hide data in a URL, so the host must stay visible |
@@ -972,9 +1055,10 @@ Each is reversible. None blocks the plan.
 ## 10. What I could not verify
 
 - Gemini beyond the probes (section 8): one model, one day, a handful of runs, and the tool
-  turn's recordings only. I did not see the K1 and K2 answer-turn recordings (the branch holds
-  A, B and C), so what I say about the answer turn is the probes' own account in `docs/TODO.md`
-  T49. The reference's curl examples show `?key=`, which Hanger does not send.
+  turn's recordings and one run each of the answer-turn variants (`k1-D` to `k1-G`, `k2-F`,
+  `k2-H`; the other K2 runs exist only as T49's counts). An earlier draft of this plan said
+  the branch held only A, B and C; that was wrong, my file-name search missed the `k1-` and
+  `k2-` names. The reference's curl examples show `?key=`, which Hanger does not send.
 - Anthropic and OpenAI assemblers against the real provider: no keys, no recordings.
 - The exact frames a real `response.completed` carries in `output` (I read the schema
   line `response: Response`, not a recorded example).
