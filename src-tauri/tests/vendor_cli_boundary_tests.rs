@@ -65,7 +65,9 @@ fn the_guard_reads_real_files() {
 //
 // This guards NAMES, not the property that the Agent starts no vendor program. A re-export outside this folder
 // (`pub use crate::vendor_cli::gh_skill as gh;` in `skill_source`), `include!` or `#[path]` into another folder
-// would get past it, and an allowance is by file name and word. It is a tripwire for the obvious route.
+// would get past it, and an allowance is by file name and word. It is a tripwire for the obvious route. The S2b --dev review
+// replayed exactly that (G2: a `pub use ... gh_skill as ghx;` in `skill_source/mod.rs`, imported by `agent/host_tools.rs`, left it green)
+// and it is accepted here in writing: the guard matches names, not the property that the Agent reaches no install or write path.
 
 /// Every `.rs` under `dir`, at any depth: `agent/wire/` is a subfolder.
 fn rs_under(dir: &Path) -> Vec<PathBuf> {
@@ -85,7 +87,9 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-const AGENT_EXTRA: &[&str] = &["Command::new", "run_capture", "mcp::switch::vendor"];
+/// Plus, from the S2b --dev review (G1, G2): the names S2.4's installer and record writer will have, and the staged-file reader the
+/// Agent has no business with, so S2.4 starts armed. None is in `src/agent/` today.
+const AGENT_EXTRA: &[&str] = &["Command::new", "run_capture", "mcp::switch::vendor", "skill_source::install", "records::write", "view::read_text"];
 
 /// The only two uses under `src/agent/`: the one spawn of Hanger's own MCP child, and the login shell that is asked
 /// whether a provider key exists. Neither starts a vendor program.

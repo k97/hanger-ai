@@ -291,8 +291,11 @@ async fn read_install_file_cuts_a_text_file_at_200_lines_and_skill_md_at_its_cap
 // ---- the Agent cannot reach it -----------------------------------------------------------------------
 
 /// `read_install_file` is the webview's command, and the staged bytes are the person's to read: nothing the Agent runs may name it.
+/// This matches NAMES, as `vendor_cli_boundary_tests` does, and is accepted as a tripwire in writing (S2b --dev review, G1): an alias of
+/// the reader outside these files gets past it. The bare `read_text` is listed so a brace import is named, and the names S2.4's installer
+/// and record writer will have are listed so it starts armed.
 fn names_it(text: &str) -> bool {
-    ["read_install_file", "install_file(", "view::read_text"].iter().any(|w| text.contains(w))
+    ["read_install_file", "install_file(", "view::read_text", "read_text", "skill_source::install", "records::write"].iter().any(|w| text.contains(w))
 }
 
 fn rs_under(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
