@@ -183,10 +183,11 @@ async fn a_changed_or_linked_staged_file_makes_the_card_unavailable_and_the_read
     // A link where a file was: never followed.
     let (w, id) = filed(folder()).await;
     let staged = w.places.data_dir.join("staging").join(w.staged().pop().unwrap());
-    let secret = w.home.join("secret.txt");
-    fs::write(&secret, "hostsecret\n").unwrap();
+    // The link points at a copy with the very same bytes, so its size and hash are the proposal's: only refusing a link refuses it.
+    let copy = w.home.join("copy-of-skill.md");
+    fs::copy(staged.join("SKILL.md"), &copy).unwrap();
     fs::remove_file(staged.join("SKILL.md")).unwrap();
-    symlink(&secret, staged.join("SKILL.md")).unwrap();
+    symlink(&copy, staged.join("SKILL.md")).unwrap();
     assert_eq!(read(&w, &id, "SKILL.md", true), Err("staging_changed".to_string()));
     let Change::Unavailable { code } = card(&w).change else { panic!() };
     assert_eq!(code, "staging_changed");
