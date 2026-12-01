@@ -4,7 +4,8 @@
  *
  * A reading is a proposal. The Rust judge (`check_new_server`) has the last word, and this reader holds no
  * secret rule for values: every literal env or header value, the default of `${NAME:-default}` and the
- * value of a docker or podman `-e NAME=value` (in a command line, a CLI line or a JSON entry's args) is
+ * value of an `-e NAME=value` or `--env NAME=value` anywhere in a docker, podman, nerdctl or finch launch (in a
+ * command line, a CLI line or a JSON entry's args) is
  * dropped whether or not it looks secret, so none of them leaves this module. What it keeps is the name of
  * a variable, a header or a field. A secret passed some other way in an argument or a URL is not this
  * reader's to find: it reaches the judge, which refuses a credential-shaped one. It never throws on a
