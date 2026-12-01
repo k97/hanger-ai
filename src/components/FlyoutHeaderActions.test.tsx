@@ -112,7 +112,9 @@ describe("the inspector header holds the skill switch's space while its state lo
     expect(space.classList.contains("invisible")).toBe(true);
     expect(space.querySelector("button")).toBeNull();
     const spaceTrack = space.querySelector("[data-testid=layer-switch]")!.className;
-    const spaceWord = space.textContent;
+    const spaceWord = space.querySelector("[data-word]")!.getAttribute("data-word");
+    // Held without a text node: nothing reads "On" before the answer says so.
+    expect(space.textContent).toBe("");
 
     answer({ key: "skill:figma", read_only: null });
     const real = await screen.findByTestId("skill-header-switch");

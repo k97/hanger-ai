@@ -14,7 +14,7 @@ import type { AssetAnnotationView } from "../utils/listRowCopy";
 import McpServerDetail, { type RegistrationSwitch } from "./McpServerDetail";
 import LayerSwitch from "./LayerSwitch";
 import AllEnginesSwitch from "./AllEnginesSwitch";
-import HeaderSwitch from "./HeaderSwitch";
+import HeaderSwitch, { HeaderSwitchSpace } from "./HeaderSwitch";
 import KeptSkillDetail from "./KeptSkillDetail";
 import Tooltip from "./Tooltip";
 import EngineLabel from "./EngineLabel";
@@ -991,6 +991,9 @@ export default function Flyout({
                 pending={headerPending}
                 onToggle={switchEveryEngine}
               />
+            )}
+            {skillPath !== null && skillAnswer?.path !== skillPath && (
+              <HeaderSwitchSpace stateWord={skillStateLabel(true)} />
             )}
             {skillInfo && skillInfo.read_only === null && (
               <HeaderSwitch
