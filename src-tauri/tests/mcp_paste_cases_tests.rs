@@ -45,8 +45,9 @@ fn the_judge_answers_each_server_the_parser_is_expected_to_make() {
         // the row has no `notes`, so a row that gained one by accident fails here.
         let notes = want.get("notes").and_then(Value::as_array).cloned().unwrap_or_else(|| vec![Value::Null; ENGINES.len()]);
         assert_eq!(notes.len(), ENGINES.len(), "row {id}: notes");
-        for (engine, want) in ENGINES.iter().zip(&notes) {
-            let got = ops::verdict_note(engine, &server).map(|note| serde_json::to_value(note).unwrap());
+        for ((engine, want), take) in ENGINES.iter().zip(&notes).zip(engines) {
+            // `check_for_add` notes only a row it would take, which is what `engines` says here.
+            let got = (take == "ok").then(|| ops::verdict_note(engine, &server)).flatten().map(|note| serde_json::to_value(note).unwrap());
             assert_eq!(got.unwrap_or(Value::Null), *want, "row {id}: {engine} note");
         }
         seen += 1;
