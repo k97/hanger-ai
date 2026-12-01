@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 const prefs: Record<string, string> = {};
 const channels = vi.hoisted(() => [] as { onmessage: (raw: unknown) => void }[]);
-const KEYED = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false };
+const KEYED = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", auto: false, busy: false };
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
     onmessage: (raw: unknown) => void = () => {};
