@@ -962,6 +962,55 @@ work's "Delivered" origin class (repo + pinned commit, read from
 uniformly but can only ever fire for subagents, rules and MCP servers — never
 for skills, the largest kind.
 
+## `gh` ran with Hanger's whole environment (2026-12-01, fixed the same day)
+
+Found while writing the outbound key test for the Agent's skill search (plan
+`docs/plans/2026-12-01-agent-skill-search-and-install.md`, 5.2 and 5.6). The plan said `gh` "runs with `PATH`,
+`GH_PROMPT_DISABLED` and `NO_COLOR` only". It did not: `vendor_cli::run` passed those three through
+`engine_status::run::run_capture`, whose `Command` adds them with `.envs(...)` and clears nothing, so a child got the
+app's environment with those three on top. A throwaway test ran `/usr/bin/env` through it with
+`ANTHROPIC_API_KEY=planted-not-real` set for the test process, and the child's names included it. So when Hanger was
+started from a shell that exported a provider key, every `gh` and `claude` plugin command could read it. Neither sends
+its environment anywhere, and a Finder launch carries no such variable, so this was exposure to a local child, not a
+request that left the machine. The Agent's own first outbound test could not fail on it (its sentinel lived in a
+`MemoryStore`), which is why the dev review called it decoration.
+
+**Fixed** (Karthik's ruling, the same day). `engine_status::run::run_capture_scrubbed` runs a child with only what
+`engine_status::run::vendor_env_allows` names, the one list, plus whatever the caller passes: `PATH`, `HOME`, `USER`,
+`LOGNAME`, `SHELL`, `TMPDIR`, `TERM`, `LANG`, `TZ`, the proxy variables in either case, `SSL_CERT_FILE`,
+`SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`, and by prefix `GH_`, `GITHUB_` (the person's own `gh`
+credentials and config), `LC_` and `XDG_`. It is an allowlist, so a provider key, `AWS_*`, an `*_TOKEN` or any name not
+listed is dropped without being named. `vendor_cli::run` (every `gh` and `claude plugin` command) and the five spawns in
+`mcp/switch/vendor.rs` (`claude mcp add-json` and `remove`) use it; the unscrubbed helpers are now named
+`run_capture_inheriting` and `run_capture_both_inheriting`, so a caller picks that on purpose. Because Claude Code can
+authenticate with `ANTHROPIC_API_KEY`, those `claude` commands now run without it: a person who signs in that way,
+with the key only in the environment Hanger was started from, may see plugin and server commands refuse until they use
+`claude`'s own login. That is unproven either way (no real `claude` was run). `tests/vendor_env_tests.rs` puts a
+sentinel value under 14 names (the provider keys, `AWS_*`, `HF_TOKEN`, a `SECRET` name, a name no rule mentions),
+has a fake `gh` record its variable names and whether the sentinel is present (a word, never the value), and asserts
+absent, with the kept names and the three Hanger sets present; a second test pins the list by class, and a third fails
+if a vendor file spawns with an inheriting helper.
+
+**Follow-up, not changed.** These spawn children with the whole environment and were left as they were, because each
+may need an engine's own key and has to be judged on its own:
+- the engine CLI probes for `claude`, `codex` and `gemini` (`engine_status/status.rs`: `--version` and the status
+  commands, through `run_capture_inheriting` and `run_capture_both_inheriting`), and the `mcp list` checks;
+- the streaming `claude` run (`engine_status/stream.rs`);
+- the MCP server probe (`mcp/probe.rs`, which starts a server by its own launch and sets `PATH` only);
+- the editor opener (`editors.rs`, `open -a` through the opener plugin) and `diagnostics.rs`;
+- the login-shell calls that ask for `PATH` or whether a key exists (`engine_status/resolve.rs`, `agent/key.rs`),
+  which need the shell's environment by design;
+- `mcp/switch/project.rs`, which runs `/usr/bin/env` to unset git variables.
+The Agent's own MCP child is not on this list: it starts with a cleared environment (`agent/mcp_client.rs`).
+
+**What the allowlist costs.** It drops `SSH_AUTH_SOCK` and every `GIT_*` variable. A `gh` or `git` operation that reaches a remote over SSH, or reads a `GIT_*` setting (`GIT_SSH_COMMAND`, `GIT_CONFIG_*`), will fail under it, and the failure can read as "not signed in", because Hanger maps a `gh` that refuses to that state. The skill search and `gh skill list` use HTTPS and the person's own `gh` credentials, so they are not affected, and nothing has been seen to fail. Any later install path (S2) that runs `gh` or `git` must be checked against this list before it ships, and gets `SSH_AUTH_SOCK` or a `GIT_*` name added by name, with a test, if it needs one.
+
+## A key typed with separators passes the search's key check as short words (2026-12-01, known limit)
+
+`host_tools::check_query` refuses a query word shaped like a key, or 20 or more characters with a digit. It checks the query word by word, and a query word is a run between spaces. A secret the person pasted into their question can still reach the query when it is cut into pieces of fewer than 20 characters with spaces, or when its own separators make each word short enough: the re-check showed `xoxb-1234-abcd`, `AKIA_...` and `a.b.c` shapes passing as separate short words, since the word rule also accepts a word's parts split on `.`, `_` and `-`. No code was changed; the ruling is to record it.
+
+It is bounded. It needs the person to paste their own secret into their own question, and then the model to search with its pieces. A run makes at most 4 calls of 80 characters. GitHub receives the words as the person's own account, and the Ask bar's step line shows each query as it goes out, so the person sees it leave. The mitigation that remains is the one the plan names for scenario 17: the person's own words can carry something private, and Hanger does not claim to stop that.
+
 ## Eleven commits of `k97/p2b1-backend` do not compile the test tree (2026-12-01)
 
 `f0b02108` (T2b.3) added `ttft_ms` and `worked_ms` to `AgentEvent::Finished`. The struct literal

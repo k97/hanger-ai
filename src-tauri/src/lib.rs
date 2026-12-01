@@ -17,6 +17,7 @@ pub mod scanner;
 pub mod search;
 pub mod store_read;
 pub mod skill_budget;
+pub mod skill_source;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
@@ -894,6 +895,12 @@ async fn agent_config(app: &AppHandle) -> Result<agent::run::RunConfig, String> 
     })
 }
 
+/// Where an agent run may search for skills: GitHub, through the person's own `gh`.
+fn skill_sources(path_env: &str) -> Vec<Box<dyn skill_source::SearchSource>> {
+    let gh = vendor_cli::Cli { program: engine_status::resolve::resolve_in("gh", path_env), path_env: path_env.to_string() };
+    vec![Box::new(skill_source::sources::Github::new(gh))]
+}
+
 /// Starts one run, in `thread_id`'s thread when one is given, and returns its id; its events arrive on `on_event`. `Err` is a code.
 #[tauri::command]
 async fn start_agent_run(
@@ -904,7 +911,9 @@ async fn start_agent_run(
     thread_id: Option<String>,
     on_event: tauri::ipc::Channel<agent::event::AgentEvent>,
 ) -> Result<String, String> {
-    let prepared = agent::run::prepare(&agent_config(&app).await?, runs.inner(), subject, &question, thread_id.as_deref()).await?;
+    let cfg = agent_config(&app).await?;
+    let sources = skill_sources(&cfg.path_env);
+    let prepared = agent::run::prepare_with(&cfg, runs.inner(), subject, &question, thread_id.as_deref(), sources).await?;
     let run_id = prepared.run_id().to_string();
     tauri::async_runtime::spawn(async move {
         prepared.run(move |event| drop(on_event.send(event))).await;

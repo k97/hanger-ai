@@ -30,8 +30,13 @@
 //     of docs/plans/2026-12-01-ask-streaming-and-ai-elements.md section 4
 //   - "nudge": the reply after the tool result is prose and no call, so Hanger nudges, and the one
 //     after the nudge is the "contract" reply
+//   - "skills" mode: the question asks to find one ("Find a skill for terraform", "search for skills about pdf"; a
+//     question that only mentions skills does not). Turn one calls `search_skills` with the word after
+//     for/about/to, or the question's last word, which is always a word the person typed, since Hanger refuses any
+//     other. Once the result is in, the answer says how many results it held, or why the search was not available
+//     (the `reason` code in the result). It never calls a propose tool: installing is a later phase.
 //   The default keeps the old shape (one text block inside `submit_answer`) so that stays covered.
-// It never produces any other tool name. In particular it files no write
+// Apart from `search_skills` in skills mode it never produces any other tool name. In particular it files no write
 // proposal: every propose_* tool takes ids only Hanger's own tools can give it
 // (an engine id and a server key, a saved preset), so a mock run shows no proposal frame.
 
@@ -157,6 +162,30 @@ const providers = {
   },
 };
 
+// ---- skills mode ----------------------------------------------------------------------------
+
+/** Each provider's text of one user message. */
+const textOf = (provider, m) =>
+  provider === "gemini" ? (m.parts ?? []).map((x) => x.text ?? "").join("") : typeof m.content === "string" ? m.content : (m.content ?? []).map((x) => x.text ?? "").join("");
+
+/** "find ... skill(s)", in the question alone (the subject line before the blank line is not the person's). */
+const asksForSkills = (question) => /\b(find|search for|look for)\b[^.?!\n]*\bskills?\b/i.test(question);
+
+/** The word to search for: after for/about/to, else the question's last word, with the joiners trimmed off its ends. */
+function skillWords(question) {
+  const m = question.match(/\bskills?\s+(?:for|about|to)\s+([A-Za-z0-9+#._-]+)/i) ?? question.match(/([A-Za-z0-9+#._-]+)[^A-Za-z0-9+#._-]*$/);
+  return (m?.[1] ?? "skills").replace(/^[._-]+|[._-]+$/g, "");
+}
+
+/** What the answer says of the search result that is now in the history. */
+function skillAnswer(history) {
+  const flat = JSON.stringify(history);
+  const found = (flat.match(/result_id/g) ?? []).length;
+  const why = flat.match(/reason\\+":\\+"([a-z_]+)/)?.[1];
+  const text = found === 0 && why ? `This is a mock answer. Searching for skills wasn't available (${why}).` : `This is a mock answer. The search found ${found} skills.`;
+  return { blocks: [{ kind: "text", text }] };
+}
+
 // ---- routing --------------------------------------------------------------------------------
 
 /** Which provider a request is for, and whether it is the model list. `/v1/models` is both
@@ -197,6 +226,8 @@ function reply(provider, body) {
   if (ask.includes("refuse")) return p.refusal();
   const answered = JSON.stringify(history).includes(p.result);
   const earlier = Math.max(0, turns.length - 1);
+  const question = textOf(provider, turns.at(-1) ?? {}).split("\n\n").at(-1);
+  if (asksForSkills(question)) return answered ? p.calls("submit_answer", skillAnswer(history)) : p.calls("search_skills", { query: skillWords(question) });
   if (ask.includes("contract") || ask.includes("nudge")) {
     const prose = `This is a mock answer. Earlier turns seen: ${earlier}.`;
     const final = () => p.callsWithText(prose, "submit_answer", { blocks: [{ kind: "engine", engine_id: "codex" }] });

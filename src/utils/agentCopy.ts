@@ -6,7 +6,7 @@
  * order and not yet signed; the older lines are that file's "P8 (track B)"
  * and the labels in docs/plans/2026-11-28-phaseB-surface-layout.md. Nothing here
  * is invented: a line the table lacks is a concern to report, not a string to add.
- * Names and providers are the backend's, never the model's text.
+ * Names and providers are the backend's. A search's words (`stepLine`) are the person's own, checked in Rust.
  */
 import { PROVIDER_NAMES } from "./aiKeysCopy";
 import type { AiProvider } from "./aiKeysClient";
@@ -128,8 +128,11 @@ export const TOOL_TITLES: Record<string, string> = {
   propose_server_remove: "Ask to remove a server from an engine",
   propose_registry_add: "Ask to add a server from the MCP Registry",
   get_proposal: "Where a proposal stands",
+  search_skills: "Search for skills",
 };
 export const toolTitle = (tool: string) => TOOL_TITLES[tool] ?? "Reading Hanger";
+/** A step's line: its title, and the words a search went out with when it has them ("Search for skills · terraform"). */
+export const stepLine = (tool: string, detail?: string | null) => (detail ? `${toolTitle(tool)} · ${detail}` : toolTitle(tool));
 
 // Signed by Karthik, 2026-11-28 (docs/plans/2026-11-28-phaseB-surface-layout.md).
 export const MY_MACHINE = "My machine";

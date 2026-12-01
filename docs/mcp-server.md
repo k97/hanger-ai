@@ -137,3 +137,10 @@ to install or update skills and plugins. The table is `AGENT_TOOLS` in
 files. A run may have two proposals waiting at once; a third is refused with
 `waiting_full` while the user's own engines keep the other slots of the five.
 Agent mode writes nothing but proposal files and the run's own `filed` list.
+
+The run has one tool this server does not: `search_skills`, which searches GitHub for
+skills through the person's own `gh`. It runs in Hanger's own process, from the runner
+(`src-tauri/src/agent/host_tools.rs`, one table of tools and the verbs they may file, which
+for it is none), and this server stays offline and never reaches a vendor CLI: its guard,
+`vendor_cli_boundary_tests.rs`, now covers `src/agent/` as well. The search is read only.
+Its words must be words the person used, and `docs/telemetry.md` says what it sends.

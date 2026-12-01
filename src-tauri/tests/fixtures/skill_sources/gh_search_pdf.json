@@ -1,0 +1,23 @@
+[
+  {
+    "description": "Comprehensive PDF manipulation toolkit for extracting text and tables, creating new PDFs, ",
+    "path": "pdf/SKILL.md",
+    "repo": "SpaceZephyr/myskill",
+    "skillName": "pdf",
+    "stars": 341
+  },
+  {
+    "description": "Use this skill whenever the user wants to do anything with PDF files. This includes readin",
+    "path": "pdf/SKILL.md",
+    "repo": "TFboy1/academic-paper-writer",
+    "skillName": "pdf",
+    "stars": 253
+  },
+  {
+    "description": "当用户想要对PDF文件进行任何操作时使用此技能。这包括读取或从PDF中提取文本/表格、将多个PDF合并为一个、拆分PDF、旋转页面、添加水印、创建新PDF、填写PDF表单、加密/解",
+    "path": "pdf/SKILL.md",
+    "repo": "linxuan-sys/opencode-skills-chinese",
+    "skillName": "pdf",
+    "stars": 207
+  }
+]

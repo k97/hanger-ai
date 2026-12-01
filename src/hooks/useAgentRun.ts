@@ -24,8 +24,8 @@ export interface Narration {
 export type RunState =
   | { phase: "idle" }
   | { phase: "starting" }
-  | { phase: "running"; runId: string; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null; preview?: Preview; narration?: Narration[] }
-  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null; narration?: Narration[] };
+  | { phase: "running"; runId: string; toolCalls: string[]; toolDetails?: (string | null)[]; filedProposalIds: string[]; answer: Answer | null; preview?: Preview; narration?: Narration[] }
+  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; toolCalls: string[]; toolDetails?: (string | null)[]; filedProposalIds: string[]; answer: Answer | null; narration?: Narration[] };
 
 type Action = AgentEvent | { kind: "starting" } | { kind: "not_started" };
 
@@ -54,8 +54,12 @@ export function reduceRun(state: RunState, action: Action): RunState {
       const { preview, ...rest } = state;
       return preview.text.trim() === "" ? rest : { ...rest, narration: [...(state.narration ?? []), { at: preview.at, text: preview.text }] };
     }
-    case "tool_called":
-      return state.phase === "running" ? { ...state, toolCalls: [...state.toolCalls, action.tool] } : state;
+    case "tool_called": {
+      if (state.phase !== "running") return state;
+      const next = { ...state, toolCalls: [...state.toolCalls, action.tool] };
+      // The words are kept beside the tools only once a call has some, so a run that never searched has no extra list.
+      return action.detail === undefined && !state.toolDetails ? next : { ...next, toolDetails: [...(state.toolDetails ?? state.toolCalls.map(() => null)), action.detail ?? null] };
+    }
     case "proposal_filed":
       return state.phase === "running" ? { ...state, filedProposalIds: [...state.filedProposalIds, action.proposal_id] } : state;
     case "answered": {
@@ -73,6 +77,7 @@ export function reduceRun(state: RunState, action: Action): RunState {
         tokens: action.tokens,
         // Kept so the conversation still shows what the run read, and the panel what it filed: a cancelled run leaves it waiting.
         toolCalls: state.phase === "running" ? state.toolCalls : [],
+        ...(state.phase === "running" && state.toolDetails ? { toolDetails: state.toolDetails } : {}),
         filedProposalIds: state.phase === "running" ? state.filedProposalIds : [],
         answer: state.phase === "running" ? state.answer : null,
         // The preview does not outlive the run: a stopped or failed one shows only what was validated.

@@ -126,7 +126,7 @@ async fn gemini_answers_one_question_through_the_runner() {
     println!("LIVE control: Caps.stream = {}, F sentence in the prompt = false", caps.stream);
     let (result, events) = ask(&live, &caps, &system_prompt(false), relay.as_deref()).await;
 
-    let tools: Vec<&str> = events.iter().filter_map(|e| if let AgentEvent::ToolCalled { tool } = e { Some(tool.as_str()) } else { None }).collect();
+    let tools: Vec<&str> = events.iter().filter_map(|e| if let AgentEvent::ToolCalled { tool, .. } = e { Some(tool.as_str()) } else { None }).collect();
     println!("LIVE run: outcome = {:?}", result.outcome);
     println!("LIVE run: turns = {}, tokens = {:?}", result.turns, result.tokens);
     println!("LIVE run: tool calls (names) = {tools:?}");
