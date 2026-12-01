@@ -468,7 +468,19 @@ async fn an_unoffered_name_is_refused_with_the_argument_line() {
 /// cleans a provider's reply (`wire::redact_key_shapes`).
 #[tokio::test]
 async fn a_key_the_person_pasted_into_a_question_is_not_a_query() {
-    let keys = ["sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV", "AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p", "Qx7Lm2Vb9Tz4Kd8Ws1Hn6Rc3Yf5Ja0P", "sk-test-SENTINEL-anthropic-0123456789abcdef0123456789abcdef"];
+    let keys = [
+        "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV",
+        "AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p",
+        "Qx7Lm2Vb9Tz4Kd8Ws1Hn6Rc3Yf5Ja0P",
+        "sk-test-SENTINEL-anthropic-0123456789abcdef0123456789abcdef",
+        // The shapes the dev review found sent: an AWS access key id, a 40 character lower case hex secret, a Slack
+        // token, a base64 string with `+`, and a GitHub token. Any word of 20 or more characters with a digit is refused.
+        "AKIAIOSFODNN7EXAMPLE",
+        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+        "xoxb-1234567890-abcdefghijklmnop",
+        "dGhpcy1pcy1hLXNlY3JldA+Zm9vYmFyMTIz",
+        "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+    ];
     for key in keys {
         let (mut host, seen) = host_for(&format!("my key is {key} so find a pdf skill"), &[]);
         assert_eq!(refused(q(&mut host, key)), strings::SEARCH_SKILLS_TEXT.3, "{key}");
@@ -478,8 +490,9 @@ async fn a_key_the_person_pasted_into_a_question_is_not_a_query() {
         assert_eq!(accepted(q(&mut host, "pdf skill")), "pdf skill");
     }
     // Ordinary long words and model ids are not keys.
-    let (mut host, _) = host_for("find a gemini-3.5-flash-lite or internationalization skill", &[]);
-    accepted(q(&mut host, "gemini-3.5-flash-lite internationalization"));
+    // Long words without a digit, and short words with one, are not keys.
+    let (mut host, _) = host_for("find a gemini-3-flash or internationalization or kubernetes-operators skill", &[]);
+    accepted(q(&mut host, "gemini-3-flash internationalization kubernetes-operators"));
 }
 
 // ---- the name rule is the plan's: lowercase letters, digits and hyphens (dev review, finding 2) ----------------------

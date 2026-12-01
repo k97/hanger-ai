@@ -12,7 +12,8 @@
 //!   `+ # . _ -`, lower-cased, with `. _ -` trimmed from its ends; the person's text also gives each
 //!   piece's parts split on `. _ -`, so `node.js` offers `node` and `js` and `pdf-tools` offers `pdf`.
 //!   `c++` and `c#` stay whole. The same function reads both sides. A word shaped like a key (the predicate that
-//!   cleans a provider's reply) is refused even when the person typed it: they may have pasted one.
+//!   cleans a provider's reply), or one of 20 or more characters with a digit in it, is refused even when the person
+//!   typed it: they may have pasted one. A guess, not a proof: a key without a digit gets through.
 //! - **The caps**: 4 calls a run (refusals count), 8 results, 6,000 characters a reply, 40 table entries.
 //! - **Each result** is a fixed shape, with a `result_id` Hanger minted. The name, repository and path
 //!   must have the shapes of 4.2 and 4.3; a description loses control and format characters, line
@@ -52,6 +53,8 @@ pub const TABLE_CAP: usize = 40;
 pub const QUERY_MIN: usize = 2;
 pub const QUERY_MAX: usize = 80;
 pub const DESCRIPTION_CAP: usize = 120;
+/// A query word this long that holds a digit is refused as a probable key.
+const KEYISH_LEN: usize = 20;
 
 /// What a search found, kept for the run and never written down. A later tool takes a `result_id`
 /// and looks the rest up here, so the model never names a repository or a path.
@@ -247,7 +250,9 @@ fn check_query(args: &Value, words: &BTreeSet<String>) -> Result<Query, Rejected
         return Err(Rejected::Shape);
     }
     // The person may have pasted a key into a question; their words are theirs, and a key still must not leave.
-    if redact_key_shapes(&query) != query {
+    // Two nets: the shapes the provider-reply redactor knows, and any long word with a digit (an access key id, a hex
+    // secret, a Slack or GitHub token, base64). The words people search with are short and mostly letters.
+    if redact_key_shapes(&query) != query || query.split(' ').any(|w| w.chars().count() >= KEYISH_LEN && w.chars().any(|c| c.is_ascii_digit())) {
         return Err(Rejected::Shape);
     }
     let from_question = query.to_lowercase().split(' ').map(trimmed).all(|w| w.chars().any(char::is_alphanumeric) && words.contains(w));
