@@ -65,6 +65,8 @@ pub struct ThreadTurn {
     pub outcome: Outcome,
     /// `null` for a turn saved before the figure existed.
     pub worked_ms: Option<u64>,
+    /// When the run ended, from its `record.json`; `null` when the record never got an end. Not a new stored field.
+    pub ended_ms: Option<i64>,
 }
 
 /// The question as one trimmed line of at most 60 characters.
@@ -174,7 +176,7 @@ pub fn turns(runs: &Path, thread_id: &str) -> Result<Vec<ThreadTurn>, String> {
         .into_iter()
         .filter_map(|(dir, r)| {
             let t = read_turn(&dir)?;
-            Some(ThreadTurn { run_id: r.run_id, question: t.question, tool_calls: t.tool_calls, answer: t.answer, outcome: t.outcome, worked_ms: t.worked_ms })
+            Some(ThreadTurn { run_id: r.run_id, question: t.question, tool_calls: t.tool_calls, answer: t.answer, outcome: t.outcome, worked_ms: t.worked_ms, ended_ms: r.ended_ms })
         })
         .collect())
 }

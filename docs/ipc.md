@@ -1317,6 +1317,7 @@ The turns of one thread, for display, oldest first by `started_ms`. It reads `tu
 - `answer`: `{ blocks, shortened? } | null` (the validated answer of entry 57's `AgentEvent` schema, `shortened` included when it was `true`; `null` when the run gave none)
 - `outcome`: the `outcome` of entry 57's `AgentEvent` schema (`answered`, `tokens_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code, detail? }`, the `detail` of a provider's failed reply kept as the run ended)
 - `worked_ms`: `number | null` (how long the run worked, the figure its `finished` event carried; `null` for a turn saved before the figure existed, and always present as a key, never undefined)
+- `ended_ms`: `number | null` (when the run ended, in milliseconds since the epoch, read from the run's `record.json`, so no `turn.json` gained a field; `null` when that record never got an end, and always present as a key. The Ask card prints it as the time under the last answer; a turn with `null` prints none)
 
 ---
 
