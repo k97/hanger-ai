@@ -1706,3 +1706,16 @@ tables for S2.2 or S2.4, or is a nit from the S2c review; none is S2.6 or S2.7 w
 
 **Done when:** each is fixed with its own red test or recorded as accepted in writing.
 
+
+## T53 — Skill update: what S2b left queued
+
+Found 2026-12-02 building S2b (`docs/plans/2026-12-01-agent-skill-search-and-install.md`, "What S2b built"). Each was read against the tree that day.
+
+- R7 says a `failed` swap journal is reported in the next Recent changes read. `recover::at_start` returns `swaps_failed` and nothing reads it: a swap left `failed` (a stranger took the store path; a journal that does not parse, counted again at every start) shows the person nothing. Needs a row or a banner and its own ruling; DisclosureBanner is the only banner (`known-debt.md`).
+- An Update's Undo has no Redo. The new folder is whole in a swap folder; the way back is another Update. If Karthik wants a Redo, it is the same swap with the two folders exchanged.
+- Backups are never swept (D14): each Update keeps its old folder, each Undo of one its new folder.
+- The band's own Undo of an Update says "Took the update to {name} back." with no path (its reply carries none); Recent changes says where.
+- A swap whose store folder was removed by hand before its Undo is marked undone with nothing moved ("already gone"); the old folder stays in its swap folder and the line does not say so.
+- `read_dir` order decides which of two stale swap folders `recover::swaps` reads first; each is decided on its own, so the order does not matter, but a test of two killed swaps at once does not exist.
+
+**Done when:** each is fixed with its own red test or recorded as accepted in writing.
