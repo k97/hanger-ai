@@ -187,44 +187,58 @@ pub enum LaunchRefusal {
 static ENV_REFERENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*(?::-)?\}$").expect("static pattern"));
 
-/// Flags of `docker run` and its kin that take the next word as their value, so it is not the image.
-const CONTAINER_VALUE_FLAGS: [&str; 26] = [
-    "-e", "--env", "-v", "--volume", "-p", "--publish", "--name", "--network", "--net", "-w", "--workdir", "-u",
-    "--user", "--entrypoint", "--mount", "--platform", "-l", "--label", "--add-host", "--env-file", "--memory",
-    "-m", "--cpus", "--restart", "--pull", "--hostname",
-];
+/// How a word of a container launch carries an environment pair, when it does.
+enum EnvFlag<'a> {
+    /// `-e`, `--env`, `-ie`: the next word is the pair.
+    Next,
+    /// `--env=A=v`, `-eA=v`, `-e=A=v`, `-ieA=v`: the pair is in the word.
+    Inline(&'a str),
+    No,
+}
 
-/// Whether a `docker` or `podman` launch passes an environment variable a literal value (`-e NAME=value`,
-/// `--env NAME=value`, `--env=NAME=value`, `-eNAME=value`). A literal env value never crosses, whatever its
-/// shape, so only a name (`-e NAME`), an empty value or a reference to a shell variable is allowed. Only the
-/// flags before the image are read: after it they belong to the container's own command.
-/// shortcut: the subcommand is the first word that is not a flag, so a global flag with a value before it
-/// (`docker -H host run ...`) reads `host` as the subcommand and the flags after it are still scanned;
-/// upgrade if a real launch is missed.
+/// A single-dash word is an env flag when it is zero or more of `i t d q P` and then `e`. The pair is what
+/// follows the `e` (a leading `=` dropped), or the next word when nothing does. A joined pair needs an `=`, so
+/// an unknown word such as `-env` is not read as the variable `nv`. `docker_env_cases.json` holds the layouts,
+/// and the TypeScript reader (`dockerEnv` in `pasteServer.ts`) follows the same rule.
+fn env_flag(word: &str) -> EnvFlag<'_> {
+    if word == "--env" {
+        return EnvFlag::Next;
+    }
+    if let Some(pair) = word.strip_prefix("--env=") {
+        return EnvFlag::Inline(pair);
+    }
+    let Some(body) = word.strip_prefix('-').filter(|b| !b.starts_with('-')) else { return EnvFlag::No };
+    let rest = body.trim_start_matches(['i', 't', 'd', 'q', 'P']);
+    match rest.strip_prefix('e') {
+        Some("") => EnvFlag::Next,
+        Some(pair) if pair.contains('=') => EnvFlag::Inline(pair.strip_prefix('=').unwrap_or(pair)),
+        _ => EnvFlag::No,
+    }
+}
+
+/// Whether a `docker`, `podman`, `nerdctl` or `finch` launch passes an environment variable a literal value:
+/// an env flag (`env_flag`) anywhere in it whose pair is `NAME=value` with a value that is not empty and not
+/// a reference to a shell variable. A literal env value never crosses, whatever its shape, so only a name
+/// (`-e NAME`), an empty value or a reference is allowed.
+/// The rule does not look for the subcommand or the image, which would need a table of the flags that take a
+/// value and would be wrong for each one missing from it. So a flag after the image is read too, and
+/// `docker run img sh -e A=v` is refused: the rare false refusal the rule accepts.
 pub fn container_env_literal(command: &str, args: &[String]) -> bool {
     let base = command.rsplit(['/', '\\']).next().unwrap_or(command).to_ascii_lowercase();
-    if !matches!(base.strip_suffix(".exe").unwrap_or(&base), "docker" | "podman") {
+    if !matches!(base.strip_suffix(".exe").unwrap_or(&base), "docker" | "podman" | "nerdctl" | "finch") {
         return false;
     }
-    let literal = |spec: &str| spec.split_once('=').is_some_and(|(_, v)| !v.is_empty() && !ENV_REFERENCE.is_match(v));
-    let Some(sub) = args.iter().position(|a| !a.starts_with('-')) else { return false };
-    let mut i = sub + 1;
-    while i < args.len() {
-        let a = args[i].as_str();
-        if !a.starts_with('-') {
-            return false;
-        }
-        if a == "-e" || a == "--env" {
-            if args.get(i + 1).is_some_and(|spec| literal(spec)) {
-                return true;
-            }
-            i += 2;
-            continue;
-        }
-        if a.strip_prefix("--env=").is_some_and(literal) || (!a.starts_with("--") && a.len() > 2 && a.starts_with("-e") && literal(&a[2..])) {
+    let literal = |pair: &str| pair.split_once('=').is_some_and(|(_, v)| !v.is_empty() && !ENV_REFERENCE.is_match(v));
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let found = match env_flag(word) {
+            EnvFlag::Next => words.next().is_some_and(literal),
+            EnvFlag::Inline(pair) => literal(pair),
+            EnvFlag::No => false,
+        };
+        if found {
             return true;
         }
-        i += if CONTAINER_VALUE_FLAGS.contains(&a) { 2 } else { 1 };
     }
     false
 }
