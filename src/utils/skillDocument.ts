@@ -209,15 +209,19 @@ function push(spans: Span[], span: Span) {
   spans.push(span);
 }
 
-function linkSpan(text: string, destination: string): Span {
+function linkSpan(text: string, destination: string, answer: boolean): Span {
   // Only http(s) travels as a link. Any other scheme — javascript:, file:,
   // data: — keeps its label and loses its destination. An image is shown the
   // same way, as its alt text: the panel does not fetch pictures.
-  return /^https?:\/\//i.test(destination) ? { text, href: destination } : { text };
+  if (/^https?:\/\//i.test(destination)) return { text: answer && text === "" ? destination : text, href: destination };
+  // An answer loses nothing: a destination that is not a link is drawn after its label as the text it is, and an empty
+  // label is replaced by it, so Copy answer never copies what the screen does not show.
+  if (!answer) return { text };
+  return { text: text === "" ? destination : `${text} (${destination})` };
 }
 
 /** Splits a line into text, inline code, bold, emphasis, strikethrough, links and breaks. */
-function toSpans(line: string): Span[] {
+function toSpans(line: string, answer = false): Span[] {
   const spans: Span[] = [];
   let rest = line;
 
@@ -236,16 +240,16 @@ function toSpans(line: string): Span[] {
       // A code span may pad itself with one space each side to hold a backtick.
       push(spans, { text: g.code.replace(/^ (.+) $/, "$1"), code: true });
     } else if (g.alt !== undefined) {
-      push(spans, linkSpan(g.alt, g.src));
+      push(spans, linkSpan(g.alt, g.src, answer));
     } else if (g.label !== undefined) {
-      push(spans, linkSpan(g.label, g.url));
+      push(spans, linkSpan(g.label, g.url, answer));
     } else if (g.strong !== undefined || g.ustrong !== undefined) {
       // Emphasis nests: the inside is read again so `**a \`b\` c**` keeps its code.
-      for (const inner of toSpans(g.strong ?? g.ustrong)) push(spans, { ...inner, strong: true });
+      for (const inner of toSpans(g.strong ?? g.ustrong, answer)) push(spans, { ...inner, strong: true });
     } else if (g.em !== undefined || g.uem !== undefined) {
-      for (const inner of toSpans(g.em ?? g.uem)) push(spans, { ...inner, em: true });
+      for (const inner of toSpans(g.em ?? g.uem, answer)) push(spans, { ...inner, em: true });
     } else if (g.strike !== undefined) {
-      for (const inner of toSpans(g.strike)) push(spans, { ...inner, strike: true });
+      for (const inner of toSpans(g.strike, answer)) push(spans, { ...inner, strike: true });
     } else {
       push(spans, hardBreak());
     }
@@ -257,16 +261,16 @@ function toSpans(line: string): Span[] {
 }
 
 /** The inline marks of the first `budget` characters, then the rest as typed. */
-function capped(text: string, budget: number): Span[] {
+function capped(text: string, budget: number, answer: boolean): Span[] {
   const at = Math.max(budget, 0);
-  const spans = toSpans(text.slice(0, at));
+  const spans = toSpans(text.slice(0, at), answer);
   push(spans, { text: text.slice(at) });
   return spans;
 }
 
 /** A heading or a table cell: one line, with the cap an answer's paragraph has and no other change. */
 function oneLine(text: string, o: ReadOpts): Span[] {
-  return o.answer ? capped(text, ANSWER_INLINE_CAP) : toSpans(text);
+  return o.answer ? capped(text, ANSWER_INLINE_CAP, true) : toSpans(text);
 }
 
 /** Joins a paragraph's lines with a space, or a hard break where a line asked for one. */
@@ -285,7 +289,7 @@ function linesToSpans(lines: string[], o: ReadOpts): Span[] {
       text = body.slice(0, -1).trimEnd();
     }
     if (index > 0) push(spans, pendingBreak ? hardBreak() : { text: " " });
-    for (const span of capped(text, budget)) push(spans, span);
+    for (const span of capped(text, budget, o.answer)) push(spans, span);
     budget -= text.length;
     pendingBreak = hard || o.soft;
   });

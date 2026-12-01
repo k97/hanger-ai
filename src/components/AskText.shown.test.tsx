@@ -68,6 +68,7 @@ const CORPUS = [
   "![x](https://evil/p.png)",
   "![](https://evil.example/empty-alt.png)",
   "![y](data:image/png;base64,AAAA)",
+  "**[a](javascript:BOLD)** *![](data:EM)* ~~[s](file:///STRIKE)~~ `[c](javascript:CODE)`",
   "[d](data:text/html;base64,PHNjcmlwdD4=)",
   "[https://github.com/good](https://evil.example/phish)",
   '[a](https://example.com "a title")',

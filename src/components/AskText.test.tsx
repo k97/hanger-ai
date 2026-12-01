@@ -443,3 +443,31 @@ describe("a fence's info string is drawn as a label above it", () => {
     expect(container.querySelector("[data-fence-language]")).toBeNull();
   });
 });
+
+describe("a destination that is not a link is drawn, not dropped", () => {
+  it("draws a javascript: link as its label and its address, as plain text", () => {
+    const { container } = draw("[a](" + "javascript:" + "steal(1)) after");
+    expect(container.querySelector("a, button, [href]")).toBeNull();
+    expect(container.textContent).toBe("a (javascript:steal(1)) after");
+  });
+
+  it("draws an image with an empty alt text as its address", () => {
+    expect(draw("![](https://evil.example/p.png)").container.textContent).toBe("https://evil.example/p.png (https://evil.example/p.png)");
+    cleanup();
+    expect(draw("![](data:image/png;base64,AAAA)").container.textContent).toBe("data:image/png;base64,AAAA");
+  });
+
+  it("draws a data: image as its alt text and its address", () => {
+    expect(draw("![y](data:image/png;base64,AAAA)").container.textContent).toBe("y (data:image/png;base64,AAAA)");
+  });
+
+  it("still gives the skill reader a label and no address", () => {
+    expect(toBlocks("[a](" + "javascript:" + "x)")).toEqual([{ kind: "paragraph", spans: [{ text: "a" }] }]);
+    expect(toBlocks("![](https://e.example/p.png)")).toEqual([{ kind: "paragraph", spans: [] }]);
+    // A heading and a table cell take the same path.
+    const js = "javascript:" + "x";
+    expect(toBlocks(`# [h](${js})`)).toEqual([{ kind: "heading", level: 1, spans: [{ text: "h" }] }]);
+    const table = toBlocks(`| a |\n| --- |\n| [c](${js}) |`)[0];
+    expect(table.kind === "table" && table.rows[0][0]).toEqual([{ text: "c" }]);
+  });
+});
