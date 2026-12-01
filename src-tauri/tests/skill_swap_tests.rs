@@ -368,3 +368,16 @@ fn the_real_skills_folder_is_not_touched() {
     undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).unwrap();
     assert_eq!(before, real.as_ref().and_then(|p| fs::metadata(p).ok()).and_then(|m| m.modified().ok()));
 }
+
+#[test]
+fn an_undo_says_whether_it_took_back_an_update_or_an_install() {
+    // The notice under Recent changes cannot say "took X out of the global store" of an Update's Undo: the old folder is back in it.
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let (_, b) = updated(&fx, &a.record_id);
+    let of_update = undo_install(&fx.places.skills, &fx.data, &[], &b.record_id).unwrap();
+    assert!(of_update.update, "an Update's Undo says so");
+    let of_install = undo_install(&fx.places.skills, &fx.data, &[], &a.record_id).unwrap();
+    assert!(!of_install.update, "an install's does not");
+    assert!(serde_json::to_value(&of_update).unwrap()["update"] == true && serde_json::to_value(&of_install).unwrap()["update"] == false);
+}
