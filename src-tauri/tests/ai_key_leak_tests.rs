@@ -842,3 +842,169 @@ async fn a_sentinel_key_in_a_whole_run_is_in_the_auth_header_and_nowhere_else() 
     }
     assert_eq!(runs_seen, 12);
 }
+
+// ---- search_skills: the key, outbound (plan 2026-12-01 5.6, S1.6) -----------------------------------------------
+//
+// A search is the one thing a run sends to a third party. Its request is a `gh` process: an argv, and an
+// environment. A fake `gh` records both (the environment as variable NAMES only, so the developer's own values are
+// never written down) and prints the recorded `gh skill search pdf`. The first block asserts the run's sentinel key
+// is in none of what a search sends or leaves; the second pastes the key into the question, the case where the word
+// rule alone would let it out, and asserts the search is refused before `gh` is asked.
+
+mod search {
+    use super::*;
+    use tauri_app_lib::skill_source::sources::Github;
+    use tauri_app_lib::vendor_cli::Cli;
+
+    struct Searched {
+        texts: Vec<(String, String)>,
+        gh_argv: String,
+        gh_env_names: String,
+        events: Vec<AgentEvent>,
+        outcome: Option<Outcome>,
+        requests: usize,
+        with_the_key: usize,
+        /// The body of the provider request that followed the search, which carries its result.
+        after: String,
+    }
+
+    /// The tool-call events of a run: the ones a search could put its words on.
+    fn tool_calls(events: &[AgentEvent]) -> Vec<AgentEvent> {
+        events.iter().filter(|e| matches!(e, AgentEvent::ToolCalled { .. })).cloned().collect()
+    }
+
+    fn fake_gh(path: &Path, log: &Path) {
+        let recording = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/skill_sources/gh_search_pdf.json");
+        let body = format!(
+            "#!/bin/sh\necho \"$*\" >> '{log}/gh-argv'\nenv | cut -d= -f1 | sort >> '{log}/gh-env-names'\ncase \"$1 $2\" in\n\"skill --help\") exit 0;;\n\"auth status\") exit 0;;\n\"skill search\") cat '{rec}';;\nesac\n",
+            log = log.display(),
+            rec = recording.display(),
+        );
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// One run whose model searches for `query` after `question`, then answers.
+    async fn run(p: Provider, sentinel: &str, question: &str, query: &str) -> Searched {
+        let tmp = tempfile::Builder::new().prefix("hanger-leak-search-").tempdir().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let (home, log) = (base.join("home"), base.join("log"));
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&log).unwrap();
+        let places = server_places_at(&home, Path::new("/"));
+        let prefs = PreferencesStore::new(&places.db_path).unwrap();
+        prefs.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
+        prefs.set_preference("agent_provider", p.id()).unwrap();
+        let keys = Arc::new(MemoryStore::default());
+        keys.set(p, sentinel).unwrap();
+        let server = base.join("hanger-mcp");
+        fake_server(&server, &log);
+        let gh = base.join("gh");
+        fake_gh(&gh, &log);
+        let shell = base.join("shell");
+        fs::write(&shell, "#!/bin/sh\ntrue\n").unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let search = calls(p, &[("call_search", "search_skills", json!({ "query": query }))]);
+        let answer = calls(p, &[("call_submit", "submit_answer", json!({"blocks": [{"kind": "text", "text": "Here is what I found."}]}))]);
+        let mock = Mock::start(p, sentinel, Step::Json(200, listing(p)), vec![search, answer]).await;
+        let cfg = RunConfig {
+            places: places.clone(),
+            app_exe: server,
+            shell,
+            path_env: "/usr/bin:/bin".into(),
+            timeout: Duration::from_secs(60),
+            providers: Providers::all_at(&mock.base, keys),
+        };
+        let sources: Vec<Box<dyn tauri_app_lib::skill_source::SearchSource>> = vec![Box::new(Github::new(Cli { program: Some(gh), path_env: "/usr/bin:/bin".into() }))];
+        let prepared = tauri_app_lib::agent::run::prepare_with(&cfg, &Runs::default(), Subject::Machine, question, Some(THREAD), sources).await.unwrap();
+        let events: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
+        let sink = events.clone();
+        let record = tokio::time::timeout(Duration::from_secs(30), tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await })).await.expect("the run did not end").unwrap();
+
+        let events = events.lock().unwrap().clone();
+        let mut texts: Vec<(String, String)> = vec![("record (debug)".into(), format!("{record:?}"))];
+        for e in &events {
+            texts.push(("event (json)".into(), serde_json::to_string(e).unwrap()));
+            texts.push(("event (debug)".into(), format!("{e:?}")));
+        }
+        walk_files(&data_dir_for(&home), &mut texts);
+        walk_files(&log, &mut texts);
+        let (name, _) = auth_header(p, sentinel);
+        let seen = mock.seen.lock().unwrap();
+        let mut with_the_key = 0;
+        for (i, s) in seen.iter().enumerate() {
+            texts.push((format!("request {i} target"), s.target.clone()));
+            texts.push((format!("request {i} body"), s.body.clone()));
+            for (k, v) in s.headers.iter().filter(|(k, _)| k != name) {
+                texts.push((format!("request {i} header {k}"), v.clone()));
+            }
+            if s.headers.iter().any(|(k, v)| k == name && v.contains(sentinel)) {
+                with_the_key += 1;
+            }
+        }
+        let after = seen.iter().filter(|s| !is_listing(&s.target)).nth(1).map(|s| s.body.clone()).unwrap_or_default();
+        Searched {
+            gh_argv: fs::read_to_string(log.join("gh-argv")).unwrap_or_default(),
+            gh_env_names: fs::read_to_string(log.join("gh-env-names")).unwrap_or_default(),
+            texts,
+            events,
+            outcome: record.outcome.clone(),
+            requests: seen.len(),
+            with_the_key,
+            after,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sentinel_key_is_in_nothing_a_search_sends_or_leaves() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        capture_logs();
+        for p in Provider::ALL {
+            let sentinel = format!("sk-test-SENTINEL-{}-{}", p.id(), uuid::Uuid::new_v4().simple());
+            LOG.lock().unwrap().clear();
+            let ev = run(p, &sentinel, "Find a skill for pdf", "pdf").await;
+            let label = p.id();
+            // The search happened, so its absence below means something: gh was asked the person's word, with the argv plan 4.2 gives.
+            assert_eq!(ev.outcome, Some(Outcome::Answered), "{label}");
+            assert!(ev.gh_argv.contains("skill search --json skillName,repo,description,stars,path --limit 8 pdf\n"), "{label}: {}", ev.gh_argv);
+            assert_eq!(tool_calls(&ev.events), [AgentEvent::ToolCalled { tool: "search_skills".into(), detail: Some("pdf".into()) }], "{label}");
+            assert!(ev.after.contains("result_id") && ev.after.contains("SpaceZephyr/myskill"), "{label}: the result did not reach the model");
+            // gh's environment was recorded (names only) and holds what Hanger sets for it.
+            for name in ["PATH", "GH_PROMPT_DISABLED", "NO_COLOR"] {
+                assert!(ev.gh_env_names.lines().any(|l| l == name), "{label}: gh's environment lacks {name}");
+            }
+            // The key travelled, in the auth header of every provider request, and is in nothing else.
+            assert!(ev.requests >= 2 && ev.with_the_key == ev.requests, "{label}");
+            let found: Vec<&str> = ev.texts.iter().filter(|(_, t)| t.contains(&sentinel)).map(|(n, _)| n.as_str()).collect();
+            assert!(found.is_empty(), "{label}: the sentinel reached {found:?}");
+            let logged = LOG.lock().unwrap().clone();
+            assert!(leaks(&sentinel, &logged).is_empty(), "{label}: the sentinel reached a log line: {logged:?}");
+        }
+    }
+
+    /// The person pasted their key into the question, so the word rule alone would let the model search for it.
+    /// `gh` is never asked, no event carries it, and the model is told the arguments did not fit.
+    #[tokio::test]
+    async fn a_key_pasted_into_the_question_is_refused_before_gh_is_asked() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        capture_logs();
+        for p in Provider::ALL {
+            let sentinel = format!("sk-test-SENTINEL-{}-{}", p.id(), uuid::Uuid::new_v4().simple());
+            let ev = run(p, &sentinel, &format!("My key is {sentinel}. Find a skill for pdf"), &sentinel).await;
+            let label = p.id();
+            assert_eq!(ev.outcome, Some(Outcome::Answered), "{label}");
+            // Refused: the call is an event with no words, gh was not asked to search, and the model read why.
+            assert_eq!(tool_calls(&ev.events), [AgentEvent::ToolCalled { tool: "search_skills".into(), detail: None }], "{label}");
+            assert!(!ev.gh_argv.contains("skill search"), "{label}: gh was asked to search: {}", ev.gh_argv);
+            assert!(ev.after.contains("Those arguments don't fit search_skills"), "{label}: the model was not told");
+            // Nothing outbound or shown holds it: gh's argv and environment names, and every event.
+            for (what, text) in [("gh argv", &ev.gh_argv), ("gh env", &ev.gh_env_names)] {
+                assert!(!text.contains(&sentinel), "{label}: the key reached {what}");
+            }
+            for (name, text) in ev.texts.iter().filter(|(n, _)| n.starts_with("event")) {
+                assert!(!text.contains(&sentinel), "{label}: the key reached {name}");
+            }
+        }
+    }
+}

@@ -961,3 +961,29 @@ work's "Delivered" origin class (repo + pinned commit, read from
 `known_marketplaces.json` and `installed_plugins.json`) is implemented
 uniformly but can only ever fire for subagents, rules and MCP servers — never
 for skills, the largest kind.
+
+## `gh` runs with Hanger's whole environment (2026-12-01)
+
+Found while writing the outbound key test for the Agent's skill search (plan
+`docs/plans/2026-12-01-agent-skill-search-and-install.md`, 5.2 and 5.6). That plan's Secrets row says
+`gh` "runs with `PATH`, `GH_PROMPT_DISABLED` and `NO_COLOR` only (`vendor_cli::run`)". It does not.
+`vendor_cli::run` passes those three through `engine_status::run::run_capture`, whose `Command` adds them with
+`.envs(...)` and clears nothing, so a child gets the app's environment and those three on top.
+
+Evidence: a throwaway test ran `/usr/bin/env` through `run_capture` with `ANTHROPIC_API_KEY=planted-not-real` set for
+the test process, and the child's variable names included `ANTHROPIC_API_KEY` (`HAS_PLANTED=true`; the file was not
+kept). So when Hanger is started from a shell that exports a provider key, every `gh` it runs, `gh skill search`
+now included, can read that key from its environment. `gh` does not send its environment anywhere, and a Finder
+launch does not carry such a variable, so this is exposure to a local child process, not a request that leaves the
+machine. It is not new: `get_gh_skills`, `update_gh_skill` and the Claude plugin commands run the same way. The Agent's
+search is the first place the Agent and a provider key sit in one run with such a child.
+
+Not fixed in S1, and why. Scrubbing the provider key variables in `vendor_cli::run` would also scrub them for
+`claude`, which can authenticate with `ANTHROPIC_API_KEY`, so plugin commands would change behaviour; clearing the
+environment for `gh` alone needs `HOME` and whatever its Keychain access reads, and has not been tried against a real
+login. Either is a ruling, and a `Cli` that says which policy it takes would change a struct that tests build by hand.
+What S1 does instead: the search's argv carries only the checked query, a key-shaped word is refused even when the
+person typed it (`a_key_pasted_into_the_question_is_refused_before_gh_is_asked`), and the outbound key test records
+`gh`'s environment as names only, so it asserts what Hanger sets and never writes a value down. The test does not
+set a key in the test process's environment, so it does not fail on this; saying so here keeps the green from
+reading as more than it shows.

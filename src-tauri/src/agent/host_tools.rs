@@ -11,7 +11,8 @@
 //!   Not the subject line, which carries local names. A "word" is a run of letters, digits and
 //!   `+ # . _ -`, lower-cased, with `. _ -` trimmed from its ends; the person's text also gives each
 //!   piece's parts split on `. _ -`, so `node.js` offers `node` and `js` and `pdf-tools` offers `pdf`.
-//!   `c++` and `c#` stay whole. The same function reads both sides.
+//!   `c++` and `c#` stay whole. The same function reads both sides. A word shaped like a key (the predicate that
+//!   cleans a provider's reply) is refused even when the person typed it: they may have pasted one.
 //! - **The caps**: 4 calls a run (refusals count), 8 results, 6,000 characters a reply, 40 table entries.
 //! - **Each result** is a fixed shape, with a `result_id` Hanger minted. The name, repository and path
 //!   must have the shapes of 4.2 and 4.3; a description loses control and format characters, line
@@ -28,7 +29,7 @@ use serde_json::{json, Value};
 
 use super::answer::clean_text;
 use super::runner::PriorTurn;
-use super::wire::ToolDef;
+use super::wire::{redact_key_shapes, ToolDef};
 use crate::mcp_server::strings;
 use crate::skill_source::{RawHit, SearchSource, SourceFailure};
 
@@ -238,6 +239,10 @@ fn check_query(args: &Value, words: &BTreeSet<String>) -> Result<Query, Rejected
     let query = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let long_enough = (QUERY_MIN..=QUERY_MAX).contains(&query.chars().count());
     if !long_enough || query.starts_with('-') || !query.chars().all(|c| c == ' ' || is_word_char(c)) {
+        return Err(Rejected::Shape);
+    }
+    // The person may have pasted a key into a question; their words are theirs, and a key still must not leave.
+    if redact_key_shapes(&query) != query {
         return Err(Rejected::Shape);
     }
     let from_question = query.to_lowercase().split(' ').map(trimmed).all(|w| w.chars().any(char::is_alphanumeric) && words.contains(w));

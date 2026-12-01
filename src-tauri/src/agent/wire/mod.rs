@@ -304,7 +304,7 @@ fn shown(text: &str, key: &SecretKey) -> String {
 /// Replaces each run of letters, digits, `_` and `-` that looks like a credential: a known prefix
 /// (`AIza`, `sk-`) at 20 characters or more, or 24 or more with an upper-case letter, a lower-case
 /// one and a digit. A model id is lower-case, so `gemini-3.5-flash-lite` stays.
-fn redact_key_shapes(text: &str) -> String {
+pub(crate) fn redact_key_shapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut run = String::new();
     let mut flush = |run: &mut String, out: &mut String| {
