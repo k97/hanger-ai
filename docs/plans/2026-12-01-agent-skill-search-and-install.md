@@ -47,9 +47,9 @@ the Q10 guard bars from `vendor_cli`.
    control that ships as its own reported commit (section 2).
 2. **Skills the Agent installs get no Update button unless S2 writes gh's tracking
    metadata into `SKILL.md`.** The plan includes that write, as a defaulted decision
-   (section 9, D4).
+   (section 10, D4).
 3. **skills.sh has no endpoint Hanger may officially use.** `/api/search` works without a
-   key, but it is undocumented and `robots.txt` disallows `/api/`. Section 9, D3 gives him
+   key, but it is undocumented and `robots.txt` disallows `/api/`. Section 10, D3 gives him
    three options. The default keeps skills.sh in, isolated behind one module, failing
    closed.
 4. **The search words leave the machine.** The model writes them from the person's
@@ -66,13 +66,13 @@ the Q10 guard bars from `vendor_cli`.
 | S4 | Live probes: a real `gh` login, real services, a keyed injection run, screenshots | 1 to 2 |
 
 Total 15 to 20 days. S3 must not merge before S2 has passed its `--dev` gate, so the row is
-never removed before the capability exists (answer 7). Sections 8 and 9 have the tasks and
+never removed before the capability exists (answer 7). Sections 8 and 10 have the tasks and
 the defaults.
 
 **What stays UNPROVEN until S4.** No model has been shown to call these tools well: only
 Gemini has had keyed runs (`docs/TODO.md` T49), and Anthropic and OpenAI have had none.
 The installer has never run against real GitHub. `gh skill update` has never been shown to
-accept a skill Hanger installed. Section 10 lists the rest.
+accept a skill Hanger installed. Section 11 lists the rest.
 
 ---
 
@@ -96,8 +96,8 @@ its own, before the code that needs it (`verification.md`, Scope):
 
 | Control | What it says now | Change |
 |---|---|---|
-| `src-tauri/tests/agent_mode_tests.rs` → `Q10` | A fixed array of 8 verbs; `agent_tools_hold_only_what_q10_allows` fails on any tool whose verb is outside it | Add `install_skill`. Add a second walk over the new host-tool table (section 4.1) so the verb is checked there too |
-| `src-tauri/tests/vendor_cli_boundary_tests.rs` | No file under `src/mcp_server/` may contain `vendor_cli`, `gh_skill`, `install_gh_skill` or the other nine names in its `FORBIDDEN` list | Keep every entry. No new code in `mcp_server/` needs one of those words. Add a sibling test over `src/agent/`: it may name `gh_skill::search` and `gh_skill::status` and nothing else from that module |
+| `src-tauri/tests/agent_mode_tests.rs` → `Q10` | A fixed array of 8 verbs; `agent_tools_hold_only_what_q10_allows` fails on any tool whose verb is outside it | Add `install_skill` (S2.2, its own commit). Add a second walk over the new host-tool table (section 4.1); it lands with that table (S1.3), so the verb is checked there too |
+| `src-tauri/tests/vendor_cli_boundary_tests.rs` | No file under `src/mcp_server/` may contain `vendor_cli`, `gh_skill`, `install_gh_skill` or the other eight names in its `FORBIDDEN` list (11 in all) | Keep every entry. No new code in `mcp_server/` needs one of those words. Add a sibling test over `src/agent/`: it may name `gh_skill::search` and `gh_skill::status` and nothing else from that module |
 | `src-tauri/src/mcp_server/agent.rs` → doc comment on `AGENT_TOOLS` and `docs/mcp-server.md` ("It may not ask to restore an old copy or to install or update skills and plugins") | States Q10 as of 2026-11-28 | Reword to say a skill install, as a proposal, and nothing else of the three |
 
 **What this plan does not do.** It does not move gh search into a module with another name
@@ -290,8 +290,8 @@ model ──▶ runner (app process) ──┬─▶ child: `<app> mcp --agent <
   is a host tool to `HostTools::call` instead of `McpChild::call`. The runner already runs
   a reply's calls one at a time, so no two tools run at once.
 - **One table, as for the child.** `agent/host_tools.rs` has `HOST_TOOLS: &[(&str, &[&str])]`,
-  each name with the `Ask` verbs it may file: `("search_skills", &[])` and
-  `("propose_install_skill", &["install_skill"])`. The Q10 test walks both tables.
+  each name with the `Ask` verbs it may file: `("search_skills", &[])` (S1) and
+  `("propose_install_skill", &["install_skill"])` (S2). The Q10 test walks both tables.
 - **The user-facing server is untouched.** `TOOLS` keeps its 13 entries and
   `mcp_server_protocol_tests.rs` keeps `TOOLS: [&str; 13]`. Nothing here adds a tool to the
   server the user's own engines launch. If a later change did, `list_tools` and
@@ -464,12 +464,27 @@ every card is:
      written; the keep has the same rule.
    - Write a `CommandReceipt` (`ReverseProgram::SkillSwitch`, reverse `skill:<name>`,
      `what` "skill · install · <name>") through `mcp::switch::apply::record_command` into
-     `command_receipts_dir(&p.data_dir)`. Write it before the move, as the keep does: a
-     receipt for a write that never happened is harmless, a write with no receipt is not.
-     The `Applied { receipt_id }` status carries its id.
+     `command_receipts_dir(&p.data_dir)`. Write it before the move, as the keep does,
+     so a write with no receipt cannot happen. If the move then fails, delete the receipt
+     file just written (a small helper beside `record_command`), as `Agent::file_held`
+     deletes a proposal it could not record: Recent changes lists every command receipt, so
+     a stale one would show an Undo button with nothing behind it. The `Applied {
+     receipt_id }` status carries the id.
 3. The webview asks for the rescan: `useMcpSwitch.decideProposal` shows the notice and
    calls `onChanged` after any approval, an install included. The scan then finds the new
    folder.
+
+**Backup.** Answer 5 asks for the same backup as every other write. An install overwrites
+nothing: `rename_no_replace` moves a new folder into an empty slot and refuses a taken one,
+so there is no earlier copy to keep. The receipt and the Undo into the keep are the safety.
+
+**The card's network calls.** `invalidate_previews()` runs after every decision, Undo and
+in-app switch, so each waiting install card would fetch `SKILL.md` again on the next
+`list_mcp_proposals` poll. The first 40 lines are cached in memory by blob SHA (a blob's
+content cannot change), so a rebuilt card makes no request. The fetch has a 10-second
+deadline. At approval, `shown_holds` builds a fresh preview and fails closed when it cannot:
+a failed fresh fetch is mapped to `unreachable`, not `changed_since_read`, because the
+person did nothing wrong and the card did not change.
 
 **Undo.** `take_back` gets an arm for `Ask::InstallSkill`: `skill_ops::set_enabled_for(
 places, projects, "skill:<name>", false)`. The skill moves into Hanger's keep. This is the
@@ -515,7 +530,7 @@ read tool replies that hold local names.
 | Logging | None. Errors are fixed codes. Nothing prints. | all new modules |
 | Write path | Hanger's own write path: staging, `rename_no_replace`, a receipt before the move, one Undo that keeps the skill | `skill_source::install`, `take_back` |
 | Markup | The card draws every file name and the `SKILL.md` text as React text children. `ProposalBand.tsx` and the new card component join the markup-sink guard's `FILES` | `no-markup-sinks-in-ask.test.ts` |
-| Tool results never reach the webview | `tool_finished` carries `ok` and `ms`. The card is the one place third-party text reaches the screen, and it is what the person is approving | `event.rs` |
+| Tool results never reach the webview | No `AgentEvent` variant carries a tool result: the five are `Started`, `ToolCalled { tool }`, `ProposalFiled`, `Answered` and `Finished` (`event.rs`). The card is the one place third-party text reaches the screen, and it is what the person is approving | `event.rs`, `docs/ipc.md` AgentEvent Schema |
 | Telemetry | Section 5.9 | `askTelemetry.ts` |
 
 ### 5.3 What this does not stop, said plainly
@@ -594,8 +609,12 @@ Hanger installed.
 - **The step line shows the words.** `tool_called` carries the tool name only today. S1
   adds one optional `detail` to it: for `search_skills`, the exact query Hanger sent, after
   the pattern check. That is the one new place Hanger-sent text reaches an event, and it
-  passes `clean_text` and an 80-character cap. Entry 57's sentence "model text still
-  reaches an event only as a validated answer" is amended in the same commit. Default: on.
+  passes `clean_text` and an 80-character cap. Three statements say model text reaches an
+  event only as a validated answer, and all three are amended in the same commit: the
+  `ProviderDetail` doc comment in `event.rs` ("model text still reaches an event only as a
+  validated answer"), the doc on the `Answered` variant ("The one event that carries model
+  text"), and `docs/ipc.md`'s AgentEvent Schema under entry 57. The query is Hanger's own
+  checked text, not model prose, and the amended wording says so. Default: on.
 - **PostHog (`src/askTelemetry.ts`).** Fixed values only. One new event, in the webview, at
   the decision: `skill_install_decided` with `source` (`github`, `skills_sh`, `both`),
   `decision` (`approved`, `declined`), `outcome` (`applied`, `failed`) and `failure` (the
@@ -767,6 +786,19 @@ change is its own commit, reported, unless no order keeps both passing
 (`verification.md`, Checkpoints). Run per-kind counts at the start of S1 and at the end of
 S2 (section 9).
 
+**The README `tests` region.** A commit that adds a test file regenerates it in that same
+commit (`readme.md`; `readme-sync.test.ts` fails otherwise, and a missed one was a `--dev`
+blocker). S1 and S2 each add test files, so each such commit runs
+`~/.bun/bin/bun run src/__tests__/readmeCounts.ts` before the gate. S3 regenerates the
+`ipc` region, because it removes commands.
+
+**Order against the Ask streaming plan.** Both plans edit `agent/runner.rs` (`turns`),
+`agent/event.rs`, `docs/ipc.md` entry 57, `AskSteps.tsx`, `agentCopy.ts` and
+`askTelemetry.ts`. Default: whichever has merged to `main` first wins, and the other
+rebases onto it in its own worktree, resolves there and reruns the gates (`shared-checkout.md`).
+`ToolCalled.detail` (S1.4) and a streaming `text_delta` are separate variants and fields,
+so the conflict is textual, not semantic. The coordinator decides which starts first.
+
 **Concurrency hazard to state when dispatching** (`shared-checkout.md`): two subagents on
 disjoint files commit with explicit paths; a peer in `src/App.tsx` means staging by hunk.
 `App.tsx`, `lib.rs` and `approve.rs` are shared files.
@@ -777,12 +809,12 @@ Ships: the Agent can search and answer. No proposal, no install.
 
 | Task | Files | Red test first |
 |---|---|---|
-| S1.1 Q10 and boundary guards, as their own commit | `tests/agent_mode_tests.rs`, `tests/vendor_cli_boundary_tests.rs` (new `src/agent/` sibling test), doc comment in `mcp_server/agent.rs`, `docs/mcp-server.md` | Add `install_skill` to `Q10` and a `HOST_TOOLS` walk; the walk fails until S1.3 adds the table. Planted violation: a line in a temp copy of `agent/host_tools.rs` naming `gh_skill::install` must fail the new sibling guard |
+| S1.1 The `src/agent/` boundary guard, as its own commit | `tests/vendor_cli_boundary_tests.rs` (a sibling test over `src/agent/`) | Planted violation: a line in a temp copy of an `agent/` file naming `gh_skill::install` must fail the new guard; it may name `gh_skill::search` and `gh_skill::status`. The guard reads real files (an assertion that it saw `runner.rs`). The Q10 verb is not widened here: no S1 tool files an install |
 | S1.2 `skill_source::search` for skills.sh, and `gh_skill::search` with `path` | new `src-tauri/src/skill_source/{mod,search}.rs`; `vendor_cli/gh_skill.rs`; `lib.rs` module list | `skills_sh_parses_the_recorded_reply`, `skills_sh_refuses_a_redirect`, `skills_sh_reads_no_more_than_256_kib`, `skills_sh_unknown_shape_is_unavailable_not_empty`, `gh_search_returns_path` (extend the existing fixture) |
-| S1.3 Host tools: table, `search_skills`, caps, cleaning, result table | new `src-tauri/src/agent/host_tools.rs`; `agent/runner.rs` (`tools`, `offers`, `run_tool`); `agent/run.rs` (build `HostTools` in `Prepared`) | `an_unknown_tool_still_ends_unexpected_tool`; `search_skills_returns_at_most_8_fixed_shape_results`; `a_description_loses_newlines_urls_and_format_characters` (the 5.4 strings #1 to #3 as cases); `a_name_with_a_lookalike_letter_is_dropped`; `the_fifth_search_in_a_run_is_slow_down`; `a_query_outside_the_pattern_calls_nothing` (a stub that fails the test if reached); `a_result_id_is_not_found_in_another_run`; `the_reply_is_cut_at_6000_characters` |
-| S1.4 The step line shows the words | `agent/event.rs` (`ToolCalled { tool, detail }`), `src/types/agent.ts`, `src/components/AskSteps.tsx`, `src/utils/agentCopy.ts` (`TOOL_TITLES`), `docs/ipc.md` entry 57 and AgentEvent Schema | `tool_called_carries_a_cleaned_query_for_search_skills_only`; a planted bidi character in a query must not reach the event |
-| S1.5 Mocks and fixtures | `scripts/dev-mock-provider.mjs` (a `skills` mode: `search_skills` then `propose_install_skill`); new `scripts/dev-mock-skill-sources.mjs` (a local stand-in for skills.sh and GitHub); a debug-only `HANGER_AI_MOCK_SKILL_SOURCES` base override, compiled out of release, with the same single-appearance pin `agent_run_tests.rs` has for the provider mock; committed fixtures under `src-tauri/tests/fixtures/skill_sources/` | The pin test fails if the name appears outside a `cfg(debug_assertions)` item. Fixtures are recorded once from the real services (section 10), with every description cut to 90 characters and every unrelated field dropped; a test asserts no fixture holds a key-shaped string |
-| S1.6 Key-leak and docs | `tests/ai_key_leak_tests.rs`; `docs/telemetry.md` (outbound requests); `docs/ipc.md` entry 57; `docs/mcp-server.md` | The sentinel-key case from 5.6 |
+| S1.3 Host tools: the `HOST_TOOLS` table with one row, `search_skills`, caps, cleaning, result table | new `src-tauri/src/agent/host_tools.rs`; `agent/runner.rs` (`tools`, `offers`, `run_tool`); `agent/run.rs` (build `HostTools` in `Prepared`); `tests/agent_mode_tests.rs` (a walk over `HOST_TOOLS` lands in this commit, with the table it walks) | `host_tools_hold_no_verb_outside_q10` (fails to compile until the table exists, so it lands with it); `an_unknown_tool_still_ends_unexpected_tool`; `search_skills_returns_at_most_8_fixed_shape_results`; `a_description_loses_newlines_urls_and_format_characters` (the 5.4 strings #1 to #3 as cases); `a_name_with_a_lookalike_letter_is_dropped`; `the_fifth_search_in_a_run_is_slow_down`; `a_query_outside_the_pattern_calls_nothing` (a stub that fails the test if reached); `a_result_id_is_not_found_in_another_run`; `the_reply_is_cut_at_6000_characters` |
+| S1.4 The step line shows the words | `agent/event.rs` (`ToolCalled { tool, detail }` and the two doc comments that say model text reaches an event only as a validated answer), `src/types/agent.ts`, `src/components/AskSteps.tsx`, `src/utils/agentCopy.ts` (`TOOL_TITLES`), `docs/ipc.md` entry 57 and AgentEvent Schema | `tool_called_carries_a_cleaned_query_for_search_skills_only`; a planted bidi character in a query must not reach the event |
+| S1.5 Mocks and fixtures | `scripts/dev-mock-provider.mjs` (a `skills` mode that calls `search_skills` and answers; its propose step is S2.2); new `scripts/dev-mock-skill-sources.mjs` (a local stand-in for skills.sh and GitHub); a debug-only `HANGER_AI_MOCK_SKILL_SOURCES` base override, compiled out of release, with the same single-appearance pin `agent_run_tests.rs` has for the provider mock; committed fixtures under `src-tauri/tests/fixtures/skill_sources/` | The pin test fails if the name appears outside a `cfg(debug_assertions)` item. Fixtures are recorded once from the real services (S4, section 8), with every description cut to 90 characters and every unrelated field dropped; a test asserts no fixture holds a key-shaped string |
+| S1.6 Key-leak and docs | `tests/ai_key_leak_tests.rs`; `docs/telemetry.md` (outbound requests); `docs/ipc.md` entry 57; `docs/mcp-server.md` | The sentinel-key case from 5.6, for `search_skills` (the `propose_install_skill` case is S2.2) |
 
 **S1 definition of done.** The mocked Agent answers "find a skill for terraform" from fixtures; every cleaning and cap test above is red-then-green; the guards read real files.
 
@@ -793,9 +825,9 @@ Ships: the install proposal, end to end, behind the same release as S3.
 | Task | Files | Red test first |
 |---|---|---|
 | S2.1 `skill_source::pin` | new `skill_source/pin.rs` | One test per refusal in section 4.3 against a stub GitHub: `symlink_entry_is_refused`, `submodule_entry_is_refused`, `dotdot_component_is_refused`, `dot_git_component_is_refused`, `case_collision_is_refused`, `truncated_tree_is_too_large`, `a_101st_file_is_too_large`, `a_2_mib_file_is_too_large`, `a_renamed_repo_is_repo_moved`, `an_archived_repo_is_refused`, `skills_sh_with_two_matching_folders_is_ambiguous`; and `the_commit_comes_from_commits_head_not_from_the_result` (a stub whose search reply carries a different sha) |
-| S2.2 The `Ask` verb and the filing | `mcp_server/proposals.rs` (`Ask::InstallSkill`, `propose_install`), `mcp_server/agent.rs` (`Agent::file_pinned`), `agent/host_tools.rs` (`propose_install_skill`) | `an_install_proposal_holds_no_model_text`; `a_third_proposal_is_waiting_full`; `propose_undo_of_an_applied_install_files_an_undo`; the Q10 walk now sees the verb |
-| S2.3 The card | `mcp_server/approve.rs` (`PreviewTarget::SkillInstall`, `Change::InstallSkill`, preview build on its own thread as `fetch_entry` does), `src/types/mcpProposals.ts`, `src/utils/proposalCopy.ts` (`CHANGE_LINES` forces the variant), `src/components/ProposalBand.tsx` or a new `SkillInstallCard.tsx`, `DesignSystemPane` specimen, `no-markup-sinks-in-ask.test.ts` `FILES` | `the_card_lists_every_file_with_flags`; `skill_md_text_passes_clean_text`; `a_frontmatter_name_that_differs_is_flagged`; a vitest that renders hostile file names and `<img src=x onerror=…>` in `SKILL.md` and finds only text nodes; the markup-sink guard with a planted `innerHTML` in the new component, which must fail |
-| S2.4 The installer | new `skill_source/install.rs`; `mcp_server/approve.rs` `switch` and `shown_holds` arms; `fit_to_leave` drops `files` | `a_blob_that_hashes_differently_is_source_changed_and_writes_nothing`; `a_404_is_source_gone`; `a_taken_name_is_already_there_before_any_fetch`; `a_symlink_planted_in_staging_is_never_followed`; `nothing_is_left_in_staging_after_a_failure`; `cross_volume_is_refused`; `the_receipt_is_written_before_the_move`; `the_store_folder_is_never_overwritten` (`rename_no_replace`) |
+| S2.2 The Q10 verb, the `Ask` and the filing | `tests/agent_mode_tests.rs` (`install_skill` added to `Q10`, its own commit, before the code below), doc comment in `mcp_server/agent.rs`, `docs/mcp-server.md`, a note under Q10 in `docs/plans/2026-11-28-harness-design.md` ("Amended 2026-12-01, round 61 answer 5"; the binding record later sessions read as a spec); `mcp_server/proposals.rs` (`Ask::InstallSkill`, `propose_install`), `mcp_server/agent.rs` (`Agent::file_pinned`), `agent/host_tools.rs` (the second `HOST_TOOLS` row, `propose_install_skill`); the mock's propose step; the leak case for it | `an_install_proposal_holds_no_model_text`; `a_third_proposal_is_waiting_full`; `propose_undo_of_an_applied_install_files_an_undo`; the Q10 walk now sees the verb |
+| S2.3 The card | `mcp_server/approve.rs` (`PreviewTarget::SkillInstall`, `Change::InstallSkill`, preview build on its own thread as `fetch_entry` does), `src/types/mcpProposals.ts`, `src/utils/proposalCopy.ts` (`CHANGE_LINES` forces the variant; `fileOf`, `switchLine`, `engineOf` and `receiptEngineOf` use two-way ternaries that a new kind would fall into silently, so each becomes an exhaustive switch or gets a test for the new kind), `src/utils/switchTargets.ts` (`proposalPlace` falls through to the skill lookup for any target that is not `server` or `profile`; it gets an explicit `skill_install` branch returning `null`, so `App.tsx`'s `reviewProposals` puts the card under the pill with `proposalBandAt` `notice`), `src/components/ProposalBand.tsx` or a new `SkillInstallCard.tsx`, `DesignSystemPane` specimen, `no-markup-sinks-in-ask.test.ts` `FILES` | `an_install_card_is_placed_under_the_pill_and_never_on_another_skill` (a skill of the same name is in the inventory; the card must not land on it); `each_proposal_copy_helper_names_the_install_kind`; `the_card_lists_every_file_with_flags`; `skill_md_lines_are_cached_by_blob_sha_across_polls` (a second `pending` builds no second fetch even after `invalidate_previews`); `a_slow_skill_md_fetch_ends_at_its_deadline`; `skill_md_text_passes_clean_text`; `a_frontmatter_name_that_differs_is_flagged`; a vitest that renders hostile file names and `<img src=x onerror=…>` in `SKILL.md` and finds only text nodes; the markup-sink guard with a planted `innerHTML` in the new component, which must fail |
+| S2.4 The installer | new `skill_source/install.rs`; `mcp_server/approve.rs` `switch` and `shown_holds` arms; `fit_to_leave` drops `files` | `a_blob_that_hashes_differently_is_source_changed_and_writes_nothing`; `a_404_is_source_gone`; `a_taken_name_is_already_there_before_any_fetch`; `a_symlink_planted_in_staging_is_never_followed`; `nothing_is_left_in_staging_after_a_failure`; `cross_volume_is_refused`; `the_receipt_is_written_before_the_move_and_removed_if_the_move_fails`; `a_failed_fresh_fetch_at_approval_is_unreachable_not_changed_since_read`; `the_store_folder_is_never_overwritten` (`rename_no_replace`) |
 | S2.5 Undo and Recent changes | `mcp_server/approve.rs` `take_back`, `engine_of` (returns `None` for the new verb) | `undo_of_an_install_keeps_the_skill` re-pointed at this receipt (the forced edit, reported); `a_recent_changes_row_for_the_install_is_undoable` (the existing `a_vendor_row_is_undoable_exactly_when_vendor_cli_would_take_it_back` pattern) |
 | S2.6 gh tracking metadata | `skill_source/install.rs` | `the_injected_frontmatter_has_the_five_keys_gh_writes` (a fixture recorded from a real `gh skill install` into a throwaway directory); `an_existing_metadata_map_is_left_alone`; `a_skill_with_no_frontmatter_gets_none_and_installs_anyway` |
 | S2.7 Notice and copy | `proposalCopy.ts` (`approvedLine`, `proposalUndoneLine`, failure lines), `hooks/useMcpSwitch.ts` (`decideProposal`'s notice and rescan already serve any approval; `receiptEngineOf` is read, since it files a non-server under the skills id) | `proposalCopy` cases for every code; `tsc` on the mapped type |
@@ -816,7 +848,8 @@ Merges only after S2's `--dev` gate passes. Same release as S1 and S2 (answer 7)
 | S3.1 Remove the finder, the preview, the three commands | the lists in section 6.1 | `no_command_in_lib_rs_names_search_preview_or_install_gh_skill` (a text guard that fails while they exist); the TypeScript suites fail on the deleted imports until each caller is cleaned; `design-system-coverage` fails on a stale specimen |
 | S3.2 Keep Update and Switch on working | `useGhSkills.ts`, `App.tsx` | the 5 `GhSkillUpdate` cases and the `useGhSkills` listing and update cases stay green and are read, not assumed |
 | S3.3 The chip | `askSuggestions.ts`, `agentCopy.ts` | `askSuggestions.test.ts` case for the Skills screen; `source: "suggestion"` still matches |
-| S3.4 Docs | `ipc.md` 39 to 41 marked removed; README regenerated; `DESIGN.md`; `TODO.md` | `readme-sync.test.ts`; the `ipc.md entr` grep for stale citations |
+| S3.4 Docs | `ipc.md` 39 to 41 marked removed; README `ipc` region regenerated; `DESIGN.md`; `TODO.md` | `readme-sync.test.ts`; the `ipc.md entr` grep for stale citations |
+| S3.5 Evidence | A screenshot from the running dev window of the Skills list with the row gone, on a machine with skills and on one with none, and of an update on an installed skill (`verifying-ui.md`; Karthik closes it) | none; a described outcome is not evidence |
 
 **Risks across the phases.**
 
