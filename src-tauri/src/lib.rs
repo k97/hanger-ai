@@ -913,7 +913,7 @@ async fn start_agent_run(
 ) -> Result<String, String> {
     let cfg = agent_config(&app).await?;
     let sources = skill_sources(&cfg.path_env);
-    let prepared = agent::run::prepare_with_installer(&cfg, runs.inner(), subject, &question, thread_id.as_deref(), sources, Some(skill_source::fetch::Fetcher::github())).await?;
+    let prepared = agent::run::prepare_with_installer(&cfg, runs.inner(), subject, &question, thread_id.as_deref(), sources, agent::run::production_fetcher()).await?;
     let run_id = prepared.run_id().to_string();
     tauri::async_runtime::spawn(async move {
         prepared.run(move |event| drop(on_event.send(event))).await;
