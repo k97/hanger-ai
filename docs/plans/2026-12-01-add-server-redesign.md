@@ -171,7 +171,7 @@ decidable (neither starts a server on `mcp list` or `mcp get`), so it stays a co
 not by measurement. What the run did find is that both of the two replace a variable reference in an
 argument themselves: Claude Code `${NAME}` (a bare `$NAME` reaches the server literally), Gemini both. That
 is not a code-execution path, so it is no refusal; it is a note on that engine's row ("{engine} replaces
-this with the value of a variable when it starts the server", `EngineVerdict.note`, `VerdictNote`,
+a variable in the command or an argument with its value when it starts the server", `EngineVerdict.note`, `VerdictNote`,
 `registry::substitutes_in_launch`), because the `Runs` row would otherwise show text the server never
 receives. Codex and Antigravity say nothing: unmeasured. The note is no add code (`ADD_CODES` is refusals,
 and `wroteNothing`, the telemetry's code set and the result rows' "Not added" all read `ADD_LINES`), so it has
@@ -754,7 +754,7 @@ field marks. Labels needing Karthik's sign-off: "Result", "Done", "Try again", "
 A4 strings (humanizer pass done 2026-12-02; Karthik's sign-off owed): "{engine} lists this server as
 disabled in a folder it doesn't trust." (an added Gemini row at Global); "Hanger won't add an SSE server to
 {engine}. It writes URL servers there over streamable HTTP only." (`url_transport_unsupported`, both tables);
-"{engine} replaces this with the value of a variable when it starts the server." (`NOTE_LINES`).
+"{engine} replaces a variable in the command or an argument with its value when it starts the server." (`NOTE_LINES`; first drafted as "replaces this with the value of a variable", which had no antecedent under a tick row, A4 review F5).
 
 ### 7.7 Guards and other things touched
 

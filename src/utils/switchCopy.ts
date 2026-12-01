@@ -132,7 +132,7 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
  * engine it is given and quotes nothing the person sent.
  */
 export const NOTE_LINES: Record<VerdictNote, (n: Names) => string> = {
-  variable_substituted: (n) => `${n.engine} replaces this with the value of a variable when it starts the server.`,
+  variable_substituted: (n) => `${n.engine} replaces a variable in the command or an argument with its value when it starts the server.`,
 };
 
 /**
