@@ -202,3 +202,32 @@ pub(crate) fn prepare_receipts(dir: &Path) -> Result<(), VendorFailure> {
     }
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|_| VendorFailure::NotRun)
 }
+
+#[cfg(test)]
+mod redo_lock_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// S2d review F5. `redo` takes the same lock as every vendor write (`gh skill update` holds it around its subprocess), so a Redo
+    /// cannot run while one is in flight. `WRITES` is `pub(crate)`, so only a test in this crate can hold it. The receipt names a
+    /// record that does not exist: past the lock, `redo` answers `not_undoable` at once, so what the test sees is the wait.
+    #[tokio::test]
+    async fn redo_waits_for_the_vendor_write_lock() {
+        let receipt = CommandReceipt {
+            id: "cmd:00000000-0000-4000-8000-0000000000e1".into(),
+            at_ms: 0,
+            what: "gh skill · install · pdf-tools".into(),
+            program: ReverseProgram::SkillInstall,
+            reverse_args: vec!["install:00000000-0000-4000-8000-0000000000e2".into()],
+            reverse_stdin_stash: None,
+        };
+        let dir = std::env::temp_dir().join(format!("hanger-redo-lock-{}", uuid::Uuid::new_v4()));
+        let places = SkillPlaces::under(dir.join("home"), &dir);
+        let held = WRITES.lock().await;
+        let waiting = tokio::time::timeout(Duration::from_millis(300), redo(&receipt, &places, &dir)).await;
+        assert!(waiting.is_err(), "a Redo does not run while another vendor write holds the lock");
+        drop(held);
+        let done = tokio::time::timeout(Duration::from_secs(5), redo(&receipt, &places, &dir)).await.expect("it runs once the lock is free");
+        assert_eq!(done, Err(UndoError::NotUndoable), "and finds no such install");
+    }
+}

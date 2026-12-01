@@ -781,6 +781,61 @@ async fn an_undo_that_found_nothing_to_move_and_could_not_write_the_record_is_st
     assert_eq!(failed.unwrap_err(), UndoError::WriteFailed);
 }
 
+/// S2d review F5. Two Redos, or two Undos, of one install started together: exactly one wins, the other finds nothing to do, and the
+/// backup is never lost. (The move itself is also serialised by the skill switch's own lock; the vendor write lock is pinned by
+/// `redo_waits_for_the_vendor_write_lock` in `vendor_cli`.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_redos_of_one_install_at_once_have_one_winner_and_lose_nothing() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    let fp = fingerprint(&store_dir(&w)).unwrap();
+    undo(&receipt, &ctx(&w)).await.unwrap();
+    let (a, b) = tokio::join!(
+        tokio::spawn({ let (r, p, d) = (receipt.clone(), w.places.skills.clone(), w.places.data_dir.clone()); async move { redo(&r, &p, &d).await } }),
+        tokio::spawn({ let (r, p, d) = (receipt.clone(), w.places.skills.clone(), w.places.data_dir.clone()); async move { redo(&r, &p, &d).await } }),
+    );
+    let results = [a.unwrap(), b.unwrap()];
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "exactly one Redo wins: {results:?}");
+    assert!(results.iter().any(|r| *r == Err(UndoError::NotUndoable)), "the other finds nothing set aside: {results:?}");
+    assert_eq!(fingerprint(&store_dir(&w)).unwrap(), fp, "the skill is back, whole");
+    assert!(keep::list(&backups(&w)).is_empty());
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_undos_of_one_install_at_once_have_one_winner_and_the_backup_keeps_its_bytes() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    let before = files_under(&store_dir(&w));
+    let (a, b) = tokio::join!(
+        tokio::spawn({ let (r, c) = (receipt.clone(), ctx(&w)); async move { undo(&r, &c).await } }),
+        tokio::spawn({ let (r, c) = (receipt.clone(), ctx(&w)); async move { undo(&r, &c).await } }),
+    );
+    let results = [a.unwrap(), b.unwrap()];
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "exactly one Undo wins: {results:?}");
+    let entry = the_entry(&w);
+    assert_eq!(entry.stage, Stage::Kept);
+    assert_eq!(files_under(&backups(&w).join(&entry.id).join("pdf-tools")), before, "the backup holds every file, byte for byte");
+    assert_eq!(records::load(&records_dir(&w), &done.record_id).unwrap().moved_aside.as_deref(), Some(entry.id.as_str()), "and the record names it");
+}
+
+/// S2d review M3 (stayed green): `redo_install_with` and `is_redoable` each filter on `undone`, but a live record has no
+/// `moved_aside`, so nothing pinned the filters. A live record that names a kept entry is a state two records or a hand edit can
+/// make; Redo must not treat it as set aside, and its row must not offer Redo.
+#[tokio::test]
+async fn a_live_record_that_names_a_kept_entry_is_neither_redone_nor_redoable() {
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let mut record = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(record.undone && record.moved_aside.is_some());
+    record.undone = false;
+    records::write(&records_dir(&w), &record).unwrap();
+    assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::NotUndoable);
+    assert!(gone(&store_dir(&w)), "nothing was moved back");
+    assert_eq!(the_entry(&w).stage, Stage::Kept, "and the entry is as it was");
+    assert!(!tauri_app_lib::skill_source::undo::is_redoable(&w.places.data_dir, &done.record_id));
+}
+
 // ---- the real machine is not touched -----------------------------------------------------------------------------------------
 
 #[tokio::test]
