@@ -70,13 +70,14 @@ fn filed_updates(fx: &Fx) -> Vec<Proposal> {
 async fn an_unchanged_commit_files_nothing_and_says_up_to_date() {
     let fx = Fx::new();
     fx.install_v1();
+    let staged_before = fs::read_dir(fx.data.join("staging")).map(|d| d.count()).unwrap_or(0);
     let stub = Stub::start(serve(COMMIT_1, tree_1(), 1234, v1_files())).await;
     let said = propose(&fx.places, &stub.fetcher(), NAME, now()).await;
     assert!(matches!(said, Ok(Outcome::UpToDate)), "{said:?}");
     assert!(filed_updates(&fx).is_empty(), "nothing was filed");
     let seen = targets(&stub);
     assert!(seen.iter().all(|t| !t.contains("/git/trees/") && !t.contains("/raw/")), "no folder or file was asked for: {seen:?}");
-    assert_eq!(fs::read_dir(fx.data.join("staging")).map(|d| d.count()).unwrap_or(0), 0, "nothing was staged");
+    assert_eq!(fs::read_dir(fx.data.join("staging")).map(|d| d.count()).unwrap_or(0), staged_before, "nothing was staged");
 }
 
 #[tokio::test]

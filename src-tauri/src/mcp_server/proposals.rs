@@ -187,6 +187,10 @@ pub fn engine_of_client(name: &str) -> Option<&'static str> {
 /// `--agent`, never from the client's own text.
 pub const AGENT_ASKER: &str = "hanger-agent";
 
+/// The asker recorded on a proposal the person filed with their own button (an Update). It is Hanger's own constant, set by the
+/// command and never taken from a client: an engine's id or the Agent's cannot be this.
+pub const PERSON_ASKER: &str = "hanger-person";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Filed {
     pub id: String,
@@ -427,6 +431,19 @@ pub fn propose_install(p: &ServerPlaces, ask: Ask, asked_by: Option<&'static str
         _ => return Err(Refusal::BadArgument),
     }
     file(p, ask, asked_by, as_of_ms, now_ms)
+}
+
+/// Files an Update the person asked for, pinned and staged by `skill_source::update`. It holds only what Hanger resolved: the ask must
+/// name a current install record of this skill (`update_of`), in the repository, repository id and folder that record has. Only the
+/// person's command calls it; the Agent's filing path (`propose_install`) refuses `update_of`.
+pub fn propose_update(p: &ServerPlaces, ask: Ask, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    let Ask::InstallSkill { name, repo, repo_id, folder, update_of: Some(of), .. } = &ask else { return Err(Refusal::BadArgument) };
+    let record = records::update_target(&records::records_dir(&p.data_dir), &p.skills.store, name).map_err(|_| Refusal::NotFound)?;
+    if &record.id != of || !record.repo.eq_ignore_ascii_case(repo) || record.repo_id != *repo_id || &record.folder != folder {
+        return Err(Refusal::BadArgument);
+    }
+    file(p, ask, Some(PERSON_ASKER), as_of_ms, now_ms)
 }
 
 pub fn propose_undo(p: &ServerPlaces, proposal_id: &str, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {

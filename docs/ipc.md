@@ -1349,16 +1349,19 @@ The verdict is the answer of `plan_add` and `plan_add_io`, the two functions `ad
 
 ## 70. get_skill_sources
 
-The skills Hanger installed itself, and where each came from. It reads `<app data dir>/skill-installs/*.json`, Hanger's own install records (`skill_source::records`), and answers one row per skill: its newest record that is not undone. A file that does not parse, is a link, is over 1 MiB or names no folder is left out, so one damaged record hides no other. The webview draws no `gh skill update` for a skill listed here: gh's Update follows the `github-*` keys a skill's own `SKILL.md` carries, which its author chooses, and Hanger's record is what says where a skill came from (plan R2, R9). Nothing in a skill's files is read to answer this. Until an installer exists (S2.4) no record is written, so the answer is `[]`.
+The skills Hanger installed itself, and where each came from. It reads `<app data dir>/skill-installs/*.json`, Hanger's own install records (`skill_source::records`), and answers one row per skill: its newest record that is not undone and not replaced. An Update's record names the install it replaces (`update_of`), so while the Update stands the install before it is not current; Undo of the Update marks only the Update undone, and the install is current again. A file that does not parse, is a link, is over 1 MiB or names no folder is left out, so one damaged record hides no other. The webview draws no `gh skill update` for a skill listed here: gh's Update follows the `github-*` keys a skill's own `SKILL.md` carries, which its author chooses, and Hanger's record is what says where a skill came from (plan R2, R9). Nothing in a skill's files is read to answer this.
+
+`changed_locally` is read each time and never stored: `tree::fingerprint` of the folder in the global store against the record's (a byte, a mode bit, a file added or removed; Finder's `.DS_Store` does not count). It is `false` when no folder is there to read, so nothing is claimed about a skill switched off.
 
 - **Command Name:** `get_skill_sources`
 - **Arguments:** none.
-- **Response:** `SkillSource[]`, ordered by name. It has no `Err`: a missing or unreadable folder is `[]`, and the webview treats a failed call as "not known" and offers no gh Update (`useSkillSources`).
+- **Response:** `SkillSourceRow[]`, ordered by name. It has no `Err`: a missing or unreadable folder is `[]`, and the webview treats a failed call as "not known" and offers no gh Update (`useSkillSources`).
 
-### SkillSource Schema
+### SkillSourceRow Schema
 - `name`: `string` (the store folder's name)
 - `repo`: `string` (`owner/name`, as Hanger resolved it)
 - `commit`: `string` (40 hex, the commit Hanger staged)
+- `changed_locally`: `boolean`
 
 ---
 
@@ -1405,5 +1408,32 @@ A Redo's refusals leave the backup and the place as they were. `changed_since_ke
 ```json
 {
   "receiptId": "cmd:00000000-0000-4000-8000-0000000000c2"
+}
+```
+
+---
+
+## 73. propose_skill_update
+
+The person's Update of a skill Hanger installed (`skill_source::update::propose`). It starts from the install record and from nothing a skill's own files say: the repository, its id, the folder and the installed commit are the record's. It asks GitHub for the repository (its id must be the record's: a name deleted and made again is `repo_moved`) and its current `HEAD`. The same commit, or a newer one whose folder has the tree sha the record holds, is `up_to_date` and files nothing; neither a folder's tree nor a file is asked for in the first case, and no file in the second. Otherwise it pins, fetches and stages as the Agent's `propose_install_skill` does (`skill_source::pin` and `fetch::stage`: the same caps, the same checks, the same staging) and files an install with `update_of` set, recorded as asked by the person (`PERSON_ASKER`, shown "You"), which waits in the band like any other (entries 25 and 26). Nothing is written to the store: the swap happens only if the person approves (entry 26).
+
+It is the person's command and never the Agent's: no row of `HOST_TOOLS` files an update, `propose_install` refuses an ask with `update_of`, and `skill_update_propose_tests::the_agent_cannot_reach_propose_skill_update_or_read_install_file` fails if the Agent's code or the MCP child's names this command or the file reader. Every refusal that the disk can decide is given before any request is made.
+
+- **Command Name:** `propose_skill_update`
+- **Arguments:**
+  - `name`: `string` (the store folder's name, as `get_skill_sources` lists it)
+- **Response:** `Outcome` or `string` (a code)
+
+### Outcome Schema
+- `{ "state": "up_to_date" }`: nothing was filed.
+- `{ "state": "filed", "proposal_id": string }`: a proposal is waiting.
+
+### Failure Codes
+`no_record` (Hanger holds no current install record of this name, or the name could not be a folder); `not_in_store` (the skill is switched off and sits in Hanger's keep: switch it on first); `queue_full` (five proposals already wait); `already_waiting` (an Update of this install already waits); and, from GitHub, the codes the Agent's install uses: `repo_moved`, `root_skill`, `write_failed`, `source_gone`, `source_changed`, `too_large`, `unsupported_entry`, `binary_executable`, `moved_or_lfs`, `rate_limited`, `unreachable`, `archived` and `not_public`. A refusal leaves nothing staged.
+
+### Request Example
+```json
+{
+  "name": "pdf-tools"
 }
 ```

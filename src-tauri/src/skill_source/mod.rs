@@ -14,6 +14,7 @@ pub mod recover;
 pub mod records;
 pub mod sources;
 pub mod undo;
+pub mod update;
 pub mod view;
 
 use std::future::Future;

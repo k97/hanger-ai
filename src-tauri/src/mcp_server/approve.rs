@@ -30,7 +30,7 @@ use crate::mcp::switch::entry::NewServer;
 use crate::mcp::switch::ops::{self as switch_ops, context_for, look, only_the_flag_differs, uses_claude_cli, written_for, ClaudeCli, DryAdd, SwitchFailure};
 use crate::mcp::switch::vendor::{claude_stashed, is_refused};
 use crate::mcp_server::places::ServerPlaces;
-use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, AGENT_ASKER, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
+use crate::mcp_server::proposals::{load, save, sweep, waiting, Ask, AGENT_ASKER, PERSON_ASKER, Proposal, ReadTool, Status, EXPIRES_AFTER_MS};
 use crate::agent::answer::clean_text;
 use crate::mcp_server::tools::{self, public_key, public_name};
 use crate::preferences::sanitise_path;
@@ -43,6 +43,8 @@ pub use crate::skill_source::view::{FileKind, FileText, InstallFile};
 /// How the card names Hanger's own agent as the asker (`proposals::AGENT_ASKER`). The
 /// web side keeps the same words for a read that carries no asker (`proposalCopy.ts`).
 const AGENT_ASKER_NAME: &str = "Hanger's Agent";
+/// What a proposal the person filed themselves says it was asked by (new string, awaiting Karthik's sign-off).
+const PERSON_ASKER_NAME: &str = "You";
 
 /// Which way an add or remove moves an entry. A copy is an add.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -205,7 +207,11 @@ fn preview(p: &ServerPlaces, w: Proposal, now_ms: i64) -> Preview {
     };
     Preview {
         expires_at_ms: w.at_ms + EXPIRES_AFTER_MS,
-        asked_by: w.asked_by.as_deref().map(|id| if id == AGENT_ASKER { AGENT_ASKER_NAME.to_string() } else { engine_display_name(id) }),
+        asked_by: w.asked_by.as_deref().map(|id| match id {
+            AGENT_ASKER => AGENT_ASKER_NAME.to_string(),
+            PERSON_ASKER => PERSON_ASKER_NAME.to_string(),
+            _ => engine_display_name(id),
+        }),
         id: w.id,
         at_ms: w.at_ms,
         undo,

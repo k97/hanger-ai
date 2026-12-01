@@ -933,11 +933,19 @@ async fn list_agent_threads(app: AppHandle) -> Vec<agent::thread::ThreadSummary>
     agent::thread::list(&server_places(&app).agent_runs)
 }
 
-/// The skills Hanger installed itself, each with where it came from (`skill_source::records::sources`):
-/// the webview draws no gh Update for one of these, because gh would follow keys the skill carries.
+/// The skills Hanger installed itself, each with where it came from and whether its folder still has the bytes the install wrote
+/// (`skill_source::records::source_rows`): the webview draws no gh Update for one of these, because gh would follow keys the skill
+/// carries, and offers Hanger's own Update instead.
 #[tauri::command]
-async fn get_skill_sources(app: AppHandle) -> Vec<skill_source::records::SkillSource> {
-    skill_source::records::sources(&skill_source::records::records_dir(&app_data_dir(&app)))
+async fn get_skill_sources(app: AppHandle) -> Vec<skill_source::records::SourceRow> {
+    skill_source::records::source_rows(&skill_source::records::records_dir(&app_data_dir(&app)), &skill_places(&app).store)
+}
+
+/// The person's Update of a skill Hanger installed (`skill_source::update::propose`): files an install with `update_of` set, or says
+/// it is up to date. The person's command only: the Agent has no tool for it (`skill_update_propose_tests`). `Err` is a code.
+#[tauri::command]
+async fn propose_skill_update(app: AppHandle, name: String) -> Result<skill_source::update::Outcome, String> {
+    skill_source::update::propose(&server_places(&app), &skill_source::fetch::Fetcher::github(), &name, now_ms()).await
 }
 
 /// One file of a waiting install, for its card: the first 200 lines, or every line when `full`
@@ -3029,6 +3037,7 @@ pub fn run() {
             list_agent_threads,
             get_agent_thread,
             get_skill_sources,
+            propose_skill_update,
             read_install_file,
             set_ai_key,
             clear_ai_key,

@@ -60,6 +60,14 @@ fn target(repo: &str, skill_path: &str) -> Result<(String, String), SourceError>
     Ok((folder.to_string(), name.to_string()))
 }
 
+/// What an Update already has: the install's repository id, commit and folder tree. A repository with another id is not the one
+/// installed from (the name was deleted and made again), and a commit or a folder tree the same as these is nothing to update.
+pub struct Known<'a> {
+    pub repo_id: u64,
+    pub commit: &'a str,
+    pub tree_sha: &'a str,
+}
+
 /// `repo` and `skill_path` are a search result's, shaped by `host_tools`, which makes the one call; they are checked again here.
 /// `precheck` runs after those checks and before the first request: the caller's own caps (a full queue) refuse here,
 /// so a refused proposal costs none of the 60 unauthenticated API calls an hour. `deadline` covers all three calls.
@@ -72,10 +80,26 @@ pub async fn pin(
 ) -> Result<Pinned, SourceError> {
     let (folder, name) = target(repo, skill_path)?;
     precheck()?;
-    tokio::time::timeout(deadline, resolve(fetcher, repo, folder, name)).await.map_err(|_| SourceError::Unreachable)?
+    let resolved = tokio::time::timeout(deadline, resolve(fetcher, repo, folder, name, None)).await.map_err(|_| SourceError::Unreachable)??;
+    resolved.ok_or(SourceError::Unreachable)
 }
 
-async fn resolve(fetcher: &Fetcher, repo: &str, folder: String, name: String) -> Result<Pinned, SourceError> {
+/// As `pin`, for an Update: `None` when the repository's `HEAD` is the installed commit, or its folder's tree is the installed one.
+/// Both are decided before any file is fetched, and the first before the folder's tree is asked for.
+pub async fn pin_update(
+    fetcher: &Fetcher,
+    repo: &str,
+    skill_path: &str,
+    known: &Known<'_>,
+    precheck: impl FnOnce() -> Result<(), SourceError>,
+    deadline: Duration,
+) -> Result<Option<Pinned>, SourceError> {
+    let (folder, name) = target(repo, skill_path)?;
+    precheck()?;
+    tokio::time::timeout(deadline, resolve(fetcher, repo, folder, name, Some(known))).await.map_err(|_| SourceError::Unreachable)?
+}
+
+async fn resolve(fetcher: &Fetcher, repo: &str, folder: String, name: String, known: Option<&Known<'_>>) -> Result<Option<Pinned>, SourceError> {
     let about = fetcher.api_json(&format!("repos/{repo}")).await?;
     // A rename or transfer answers 3xx (RepoMoved above); a repository that answers under another name is the same.
     if !about["full_name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(repo)) {
@@ -88,9 +112,15 @@ async fn resolve(fetcher: &Fetcher, repo: &str, folder: String, name: String) ->
         return Err(SourceError::NotPublic);
     }
     let repo_id = about["id"].as_u64().ok_or(SourceError::Unreachable)?;
+    if known.is_some_and(|k| k.repo_id != repo_id) {
+        return Err(SourceError::RepoMoved);
+    }
 
     let head = fetcher.api_json(&format!("repos/{repo}/commits/HEAD")).await?;
     let commit = head["sha"].as_str().filter(|s| is_sha(s)).ok_or(SourceError::Unreachable)?.to_string();
+    if known.is_some_and(|k| k.commit == commit) {
+        return Ok(None);
+    }
 
     // The folder's own tree, not the repository's: `awesome-copilot`'s whole tree is 1.4 MB, one folder of it about 1 KB.
     let tree = fetcher.api_json(&format!("repos/{repo}/git/trees/{commit}:{folder}?recursive=1")).await?;
@@ -98,9 +128,12 @@ async fn resolve(fetcher: &Fetcher, repo: &str, folder: String, name: String) ->
         return Err(SourceError::TooLarge);
     }
     let tree_sha = tree["sha"].as_str().filter(|s| is_sha(s)).ok_or(SourceError::Unreachable)?.to_string();
+    if known.is_some_and(|k| k.tree_sha == tree_sha) {
+        return Ok(None);
+    }
     let entries = tree["tree"].as_array().ok_or(SourceError::Unreachable)?;
     let files = check(entries)?;
-    Ok(Pinned { repo: repo.to_string(), repo_id, commit, folder, tree_sha, name, files })
+    Ok(Some(Pinned { repo: repo.to_string(), repo_id, commit, folder, tree_sha, name, files }))
 }
 
 /// Whether `pinned` is what `pin` would have built. `stage` is public and `Pinned`'s fields are too, so `stage` asks again
