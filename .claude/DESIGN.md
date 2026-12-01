@@ -3046,8 +3046,16 @@ thread exists it shows a `h-10` header (the history menu with its chevron, "Abou
 scrolled, then the `Conversation`, `h-80`.
 The list holds, per turn: the question as a `Message from="user"`; one `Tool` line per tool the
 run called (`toolTitle`, Hanger's titles, never the raw id); the answer as a `Message
-from="assistant"` (`data-testid="ask-answer"`) whose text blocks are `whitespace-pre-wrap` text
-nodes, never parsed, and whose asset, engine and proposal blocks are `Reference`s (`AgentReference.tsx`:
+from="assistant"` (`data-testid="ask-answer"`) whose text blocks are, for a validated answer, `AskText`
+(`AskText.tsx`: `toBlocks` once per text, drawn by `MarkdownDoc`'s `Blocks` with `plainLinks` and a corner
+button on each fence; paragraphs, lists, a table, a quote, a rule and fenced code, all React elements built from
+data, a link drawn as its text and its address in `text-ink-3` with no `a`, no button and no handler, an image as
+its alt text and address, anything the parser does not read left as the typed characters, and the control and
+invisible format characters `answer.rs` `clean_text` removes removed again) and, for the reply still arriving,
+`whitespace-pre-wrap` text nodes with the caret, never parsed (streaming is dark, so that path is not drawn in
+the shipped app); a fence's **Copy code** (`Square2StackIcon` at `14 / 1.2`, its optical factor corrected on the
+caller's side as the file card does) copies that fence's text only and turns into a check named "Copied" for two
+seconds through `useCopy`, which `AskActions` shares; the Design system page draws it (`ask-text-specimen`); and whose asset, engine and proposal blocks are `Reference`s (`AgentReference.tsx`:
 a name from the host's resolvers, a proposal drawn as its ask line only while it still waits,
 "Not available now" otherwise); the shortened line when the answer was cut; and the outcome line
 for an earlier turn that did not answer. Proposals the run filed draw the `ProposalBand` inside
