@@ -232,6 +232,33 @@ describe("ReadBackCard, the judge's refusals", () => {
   });
 });
 
+describe("ReadBackCard, nowhere to type a value", () => {
+  // Hanger never takes a secret: a variable, a header and a URL server have names to edit and no value to enter.
+  // This rule was the old form's own test and went with it; it is not about that screen.
+  const fieldsOf = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("input, textarea, [contenteditable], [role='textbox'], [role='searchbox'], [role='combobox']"));
+  const nameOf = (el: Element) =>
+    [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.getAttribute("name"), el.getAttribute("title"), ...Array.from((el as HTMLInputElement).labels ?? []).map((l) => l.textContent)]
+      .filter(Boolean)
+      .join(" ");
+
+  it("has no field labelled for a value, on a command with variables, or a URL with headers", () => {
+    const withEnv = renderCard(GITHUB_JSON);
+    const withHeaders = renderCard(`{"url":"https://x.example/mcp","headers":{"Authorization":"Bearer \${TOKEN}","X-Key":"\${K}"}}`);
+    for (const { view } of [withEnv, withHeaders]) {
+      const fields = fieldsOf(view.container);
+      expect(fields.length).toBeGreaterThan(0);
+      for (const f of fields) expect(nameOf(f), nameOf(f)).not.toMatch(/value/i);
+    }
+  });
+
+  it("the page's textboxes, by role and name, hold none for a value either", () => {
+    renderCard(GITHUB_JSON);
+    for (const box of screen.getAllByRole("textbox")) expect(box.getAttribute("aria-label") ?? "").not.toMatch(/value/i);
+    expect(screen.queryByRole("textbox", { name: /value/i })).toBeNull();
+  });
+});
+
 describe("ReadBackCard, the name", () => {
   it("edits the name, and asks for one when there is none", () => {
     const { onChange } = renderCard("npx -y @upstash/context7-mcp");
