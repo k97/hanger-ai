@@ -422,7 +422,7 @@ pub async fn prepare_with(
 }
 
 fn forward(record: &mut RunRecord, sink: &mut impl FnMut(AgentEvent), ev: AgentEvent) {
-    if let AgentEvent::ToolCalled { tool } = &ev {
+    if let AgentEvent::ToolCalled { tool, .. } = &ev {
         record.tools_called.push(tool.clone());
     }
     sink(ev);

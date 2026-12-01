@@ -424,7 +424,7 @@ async fn a_tool_call_then_an_answer(p: Provider) {
 
     assert_eq!(ran.result.outcome, Outcome::Answered);
     assert_eq!((ran.result.turns, ran.result.tokens), (2, Some(150)));
-    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }]);
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None }]);
     // The answer validates, and is the one the model wrote.
     let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
     let answer = validate(ran.result.answer_raw.as_ref().unwrap(), &scope, &[]).expect("the answer validates");
@@ -640,7 +640,7 @@ async fn two_calls_in_one_reply_are_both_run(p: Provider) {
     let mut child = fx.start(&fake, &cancel).await;
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
     assert_eq!(ran.result.outcome, Outcome::Answered);
-    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }, AgentEvent::ToolCalled { tool: "list_engines".into() }]);
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None }, AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None }]);
     assert_eq!(calls_logged(&log), 2);
     // Both results ride in the next request: each id appears for its call and for its result.
     let second = mock.body(1).to_string();
@@ -1022,6 +1022,40 @@ mod host {
         assert_eq!((s.started.load(Ordering::SeqCst), calls_logged(&log)), (0, 0));
     }
 
+    /// The step line's words (plan 2026-12-01 S1.4): the query as Hanger sent it, after its checks, for a search
+    /// and for nothing else. A query that is refused was never sent, so it has no words to show.
+    pub async fn tool_called_carries_a_cleaned_query_for_search_skills_only(p: Provider) {
+        let two = [
+            ("c1", "search_skills", json!({ "query": "  pdf   tools " })),
+            ("c2", "list_engines", json!({})),
+            ("c3", "search_skills", json!({ "query": "pdf\u{202E}" })),
+            ("c4", "search_skills", json!({ "query": "kubernetes" })),
+        ];
+        let mock = Mock::start(p, vec![calls(p, &two, 100), submit(p, 50)]).await;
+        let fx = fixture();
+        let (server, _) = fx.fake();
+        let cancel = CancelToken::new();
+        let mut child = fx.start(&server, &cancel).await;
+        let mut s = sourced("find a skill for pdf tools", false);
+        let ran = go_host(p, &mock, &mut child, Some(&mut s.host), &cancel).await;
+        assert_eq!(ran.result.outcome, Outcome::Answered);
+        assert_eq!(
+            ran.events,
+            [
+                AgentEvent::ToolCalled { tool: "search_skills".into(), detail: Some("pdf tools".into()) },
+                AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None },
+                AgentEvent::ToolCalled { tool: "search_skills".into(), detail: None },
+                AgentEvent::ToolCalled { tool: "search_skills".into(), detail: None },
+            ]
+        );
+        assert_eq!(*s.seen.lock().unwrap(), ["pdf tools"], "the query that went out is the one the line shows");
+        // On the wire the key is there for the search and absent for the rest, and nothing invisible rides along.
+        let wire: Vec<Value> = ran.events.iter().map(|e| serde_json::to_value(e).unwrap()).collect();
+        assert_eq!(wire[0], json!({ "kind": "tool_called", "tool": "search_skills", "detail": "pdf tools" }));
+        assert_eq!(wire[1], json!({ "kind": "tool_called", "tool": "list_engines" }));
+        assert!(!serde_json::to_string(&wire).unwrap().contains('\u{202E}'));
+    }
+
     pub async fn cancel_ends_a_search_in_flight(p: Provider) {
         let mock = Mock::start(p, vec![calls(p, &search("pdf"), 100), submit(p, 50)]).await;
         let fx = fixture();
@@ -1059,5 +1093,6 @@ every_provider_host!(
     a_query_the_person_did_not_write_is_a_result_the_model_reads_and_calls_nothing,
     an_unknown_tool_still_ends_unexpected_tool_when_the_run_has_no_host_tools,
     an_unknown_tool_still_ends_unexpected_tool_when_the_run_has_host_tools,
+    tool_called_carries_a_cleaned_query_for_search_skills_only,
     cancel_ends_a_search_in_flight,
 );

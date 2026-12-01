@@ -1,5 +1,6 @@
-//! The run's answer: the one place model text reaches an event, and only after
-//! this module has checked it. Blocks carry ids, never names; Hanger resolves
+//! The run's answer: the one place model prose reaches an event, and only after
+//! this module has checked it. (A search's words in `ToolCalled` are the other model text an
+//! event carries; `host_tools` checks them against the person's own questions.) Blocks carry ids, never names; Hanger resolves
 //! the names. Text is shown, never parsed into an action.
 
 use serde::{Deserialize, Serialize};

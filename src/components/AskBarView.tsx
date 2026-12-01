@@ -370,6 +370,7 @@ export function AskBarView(props: AskBarViewProps) {
             <ConversationContent className={cn("gap-3 px-4 pb-2 pt-3", full && COLUMN_CLASS)}>
               {turns.map((t, i) => {
                 const calls = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolCalls : [];
+                const details = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolDetails : undefined;
                 const answer = t.run.phase === "running" || t.run.phase === "finished" ? t.run.answer : null;
                 const earlier = t.run.phase === "finished" && i < turns.length - 1 && t.run.outcome.kind !== "answered";
                 const turnLive = t.run.phase === "starting" || t.run.phase === "running";
@@ -381,7 +382,7 @@ export function AskBarView(props: AskBarViewProps) {
                         <p className="whitespace-pre-wrap break-words">{t.question}</p>
                       </MessageContent>
                     </Message>
-                    <AskSteps calls={calls} live={turnLive} answered={answer !== null} workedMs={t.workedMs} />
+                    <AskSteps calls={calls} details={details} live={turnLive} answered={answer !== null} workedMs={t.workedMs} />
                     {answer && <AnswerBlocks answer={answer} host={props} />}
                     {answer?.shortened && <p className={captionClass}>{copy.ASK_SHORTENED_LINE}</p>}
                     {actionable && <AskActions answer={answer} onRetry={props.onRetry} onCopied={props.onCopied} />}

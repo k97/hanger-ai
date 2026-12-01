@@ -23,8 +23,8 @@ pub enum Outcome {
 
 /// What a provider's failed reply said, made safe to show: `wire::provider_detail` removes the
 /// run's key and anything shaped like one, and cuts each text to 200 characters. It is the only
-/// provider text an outcome carries, and only on `failed`; model text still reaches an event
-/// only as a validated answer.
+/// provider text an outcome carries, and only on `failed`. Model text reaches an event in two
+/// places: a validated answer, and a search's words in `ToolCalled`'s `detail`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProviderDetail {
     pub http_status: u16,
@@ -39,9 +39,18 @@ pub struct ProviderDetail {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentEvent {
     Started { run_id: String },
-    ToolCalled { tool: String },
+    /// `detail` is the words of a `search_skills` call, as Hanger sent them. They are model text, but Hanger checked
+    /// them first: every word is one the person used in their own questions, and the characters are a fixed class
+    /// (`agent::host_tools`). A call that was refused sent nothing, so it has none; neither has a call to the
+    /// child's tools.
+    ToolCalled {
+        tool: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
     ProposalFiled { proposal_id: String },
-    /// The one event that carries model text, and only after `answer::validate`.
+    /// The model's answer, and only after `answer::validate`. The one event with model prose in it: see
+    /// `ToolCalled` for the only other model text, which is the person's own words.
     Answered { answer: Answer },
     /// `tokens` is what the provider said the run used, `None` if it never said.
     Finished { outcome: Outcome, turns: Option<u32>, tokens: Option<u64> },

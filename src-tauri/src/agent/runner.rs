@@ -292,17 +292,18 @@ async fn run_tool(mcp: &mut McpChild, host: Option<&mut HostTools>, call: &ToolC
     if let Some(host) = host.filter(|h| h.offers(&call.name)) {
         let reply = match host.begin(&call.name, &call.args) {
             Call::Refused(reply) => {
-                sink(AgentEvent::ToolCalled { tool: call.name.clone() });
+                sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
                 reply
             }
+            // The words go out with the request, so the person reads them as they leave, not before.
             Call::Search(query) => {
-                sink(AgentEvent::ToolCalled { tool: call.name.clone() });
+                sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: Some(query.as_str().to_string()) });
                 host.search(query).await
             }
         };
         return Ok(result(reply.text, reply.is_error));
     }
-    sink(AgentEvent::ToolCalled { tool: call.name.clone() });
+    sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
     let reply = mcp.call(&call.name, call.args.clone()).await?;
     Ok(result(reply.text, reply.is_error))
 }

@@ -53,8 +53,9 @@ export interface ProviderDetail {
 
 export type AgentEvent =
   | { kind: "started"; run_id: string }
-  /** Hanger's own tool name, never the model's text. */
-  | { kind: "tool_called"; tool: string }
+  /** Hanger's own tool name. `detail` is a search's words as Hanger sent them: model text, but only the person's own
+   *  words, checked in Rust (docs/ipc.md entry 57). Draw it as text. */
+  | { kind: "tool_called"; tool: string; detail?: string }
   | { kind: "proposal_filed"; proposal_id: string }
   | { kind: "answered"; answer: Answer }
   | { kind: "finished"; outcome: Outcome; turns: number | null; tokens: number | null };
@@ -182,7 +183,9 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
     case "started":
       return isStr(v.run_id) ? { kind: "started", run_id: v.run_id } : null;
     case "tool_called":
-      return isStr(v.tool) ? { kind: "tool_called", tool: v.tool } : null;
+      if (!isStr(v.tool)) return null;
+      // Rust sends at most 80 characters; a longer or non-text detail is not one it built, so only the call is kept.
+      return isStr(v.detail) && v.detail.length <= 200 ? { kind: "tool_called", tool: v.tool, detail: v.detail } : { kind: "tool_called", tool: v.tool };
     case "proposal_filed":
       return isStr(v.proposal_id) ? { kind: "proposal_filed", proposal_id: v.proposal_id } : null;
     case "answered": {

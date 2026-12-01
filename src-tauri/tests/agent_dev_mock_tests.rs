@@ -145,7 +145,7 @@ async fn a_question_reaches_an_answer_on_every_provider() {
         let ran = ask(&script, provider, "Which engines are on this Mac?").await;
         assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
         // One tool call, `list_engines`, then `submit_answer` on the second request.
-        assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }], "{provider:?}");
+        assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None }], "{provider:?}");
         assert_eq!(ran.result.turns, 2, "{provider:?}");
         let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
         let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");

@@ -3030,7 +3030,7 @@ and nothing to open. When the answer begins it closes itself, and a run that is 
 "Worked for 1m 5s" (`workedLine`, the time from the `started` event to the `finished` event, measured in
 `useAgentRun` as `Turn.workedMs`), or, for a chat opened from disk, which keeps its steps and not its time,
 "2 steps" (`stepsLine`, from the stored list's own length). A click on the header wins over the automatic state from
-then on; the chevron turns from down to right as it closes. A finished turn with no tool step draws no group. The
+then on; the chevron turns from down to right as it closes. A finished turn with no tool step draws no group. A search's step reads its title and the words it went out with, "Search for skills · terraform" (`stepLine`; the words are `toolDetails`, by position beside `toolCalls`, drawn as text, and a chat opened from disk has titles only). The
 header cannot say which step is running: the stream reports a call when it starts, not when it ends. The status line
 still announces "Working" once, as a `sr-only` line, so a screen reader hears it without a second visible line.
 Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two mini buttons: **Copy answer**, which

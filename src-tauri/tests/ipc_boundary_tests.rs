@@ -663,7 +663,7 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
     }
     let events = [
         AgentEvent::Started { run_id: "r".into() },
-        AgentEvent::ToolCalled { tool: "reach".into() },
+        AgentEvent::ToolCalled { tool: "reach".into(), detail: None },
         AgentEvent::ProposalFiled { proposal_id: "p".into() },
         AgentEvent::Finished { outcome: Outcome::Failed { code: "api_error".into(), detail: None }, turns: Some(1), tokens: Some(1200) },
         AgentEvent::Answered { answer: tauri_app_lib::agent::answer::Answer { blocks: vec![], shortened: false } },
