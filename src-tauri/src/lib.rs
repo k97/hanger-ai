@@ -1531,6 +1531,16 @@ async fn undo_vendor_change(app: AppHandle, receipt_id: String) -> Result<vendor
     vendor_cli::undo(&receipt, &ctx).await.map_err(|f| f.code().to_string())
 }
 
+/// Put back an install that its Undo moved aside, by the same receipt id its Recent changes row holds. `Err` is an
+/// `UndoError` code: `not_undoable`, `already_there`, `changed_since_read`, `changed_since_kept`, `other_volume`, `write_failed`
+/// or `not_recorded` (the skill is back and its record could not be marked).
+#[tauri::command(async)]
+async fn redo_vendor_change(app: AppHandle, receipt_id: String) -> Result<skill_source::undo::Redone, String> {
+    let receipt = mcp::switch::apply::load_command(&command_receipts(&app), &receipt_id)
+        .ok_or_else(|| skill_source::undo::UndoError::NotUndoable.code().to_string())?;
+    vendor_cli::redo(&receipt, &skill_places(&app), &app_data_dir(&app)).await.map_err(|e| e.code().to_string())
+}
+
 /// Where proposals, switches and the skill keep live, found as
 /// [`switch_places`] finds them, with the same fallback.
 fn server_places(app: &AppHandle) -> mcp_server::places::ServerPlaces {
@@ -3085,6 +3095,7 @@ pub fn run() {
             add_plugin_marketplace,
             remove_plugin_marketplace,
             undo_vendor_change,
+            redo_vendor_change,
             list_mcp_proposals,
             decide_mcp_proposal,
             undo_mcp_proposal,

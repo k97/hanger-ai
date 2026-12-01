@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::engine_status::run::run_capture_scrubbed;
 use crate::mcp::switch::apply::{record_command, CommandReceipt, ReverseProgram};
-use crate::skill_source::undo::{reverse_record_id, undo_install, UndoError, Undone};
+use crate::skill_source::undo::{redo_install, reverse_record_id, undo_install, Redone, UndoError, Undone};
 use crate::skill_switch::ops::{is_store_name, set_enabled_for, SkillPlaces, SkillSwitchFailure};
 
 /// The program to run and the `PATH` it sees.
@@ -176,6 +176,17 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
             }
         }
     }
+}
+
+/// Put an install's folder back where its Undo moved it from. The receipt is the install's own (`ReverseProgram::SkillInstall` and one
+/// `install:<uuid>` key), which is how an Undo finds the record, so a Redo takes the same receipt id the row holds. Under the same lock
+/// as every other write, so it cannot overlap an Undo of the same skill.
+pub async fn redo(receipt: &CommandReceipt, places: &SkillPlaces, data_dir: &Path) -> Result<Redone, UndoError> {
+    let (ReverseProgram::SkillInstall, Some(id)) = (receipt.program, reverse_record_id(&receipt.reverse_args)) else {
+        return Err(UndoError::NotUndoable);
+    };
+    let _write = WRITES.lock().await;
+    redo_install(places, data_dir, id)
 }
 
 /// Create `dir` (0700) before a write, so a receipt can follow it. A relative
