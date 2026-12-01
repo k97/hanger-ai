@@ -104,3 +104,15 @@ fn the_real_skills_folder_is_not_touched() {
     let after = real.as_ref().and_then(|p| fs::metadata(p).ok()).and_then(|m| m.modified().ok());
     assert_eq!(before, after);
 }
+
+#[test]
+fn a_row_carries_the_store_folder_it_is_read_from() {
+    // The webview matches the selected folder to its record by this path, so a project's folder of the same name never does.
+    let fx = Fx::new();
+    fx.install_v1();
+    let rows = records::source_rows(&fx.records(), &fx.places.skills.store);
+    assert_eq!(rows[0].path, fx.store_dir().to_string_lossy());
+    let json = serde_json::to_value(&rows[0]).unwrap();
+    assert_eq!(json["path"].as_str(), fx.store_dir().to_str());
+    assert!(json["name"] == NAME && json["changed_locally"] == false, "the row stays flat: {json}");
+}
