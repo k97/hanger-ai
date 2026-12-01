@@ -13,6 +13,12 @@
 //! answer written twice, are printed and not asserted. GEMINI_PROMPT_VARIANT=once swaps the F sentence for an alternate that
 //! asks for the answer text once; it exists to be tried when the doubled flag comes back true, and it never ships.
 //!
+//! GEMINI_RUNS=<n> sets how many streamed runs to make (default 3, at most 50). The pass bar is defined for the default batch
+//! of 3 and is asserted only there; for any other n the totals are printed and the line says the bar is not applied.
+//!
+//! A failed streamed run also prints `ended`, which internal path ended it (`runner::Ended`), and the provider's status word
+//! when it is one of a fixed vocabulary (a finish reason or an RPC status), else `other`. No provider text is printed.
+//!
 //! Optional: GEMINI_LIST=1 prints the listed model ids and stops before the run; GEMINI_MODEL=<listed id> picks the model; GEMINI_TAP=1 relays the run through
 //! loopback to the same endpoint and prints each exchange's HTTP status and error text.
 //!
@@ -31,7 +37,7 @@ use tauri_app_lib::agent::event::{AgentEvent, Outcome};
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider};
 use tauri_app_lib::agent::mcp_client::McpChild;
 use tauri_app_lib::agent::models::{default_model, list_models};
-use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, RunResult};
+use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, Ended, RunResult};
 use tauri_app_lib::agent::wire::wire;
 use tauri_app_lib::engine_status::stream::CancelToken;
 use tauri_app_lib::mcp_server::agent::{scope_path, Scope};
@@ -41,8 +47,10 @@ use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
 const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000049";
 const QUESTION: &str = "Which engines does Hanger know about?";
-/// How many streamed runs the exit criterion makes (plan ruling 12).
+/// How many streamed runs the exit criterion makes (plan ruling 12), and the batch the pass bar is defined for.
 const STREAMED_RUNS: usize = 3;
+/// The most `GEMINI_RUNS` may ask for, so a typo does not spend the quota.
+const MOST_RUNS: usize = 50;
 /// The alternate F sentence behind `GEMINI_PROMPT_VARIANT=once`: the same contract, with the answer asked for once before the
 /// call. Test-only. The production sentence is `STREAM_ANSWER_SENTENCE`, the verbatim `PLAIN_THEN_BOTH` of the probes.
 const ONCE_SENTENCE: &str = "Before you call submit_answer, write your whole answer in plain text exactly once, without repeating it, then call submit_answer with the references you used and put the same text in a text block.";
@@ -145,6 +153,29 @@ async fn gemini_answers_one_question_through_the_runner() {
     }
 }
 
+/// `GEMINI_RUNS`: a positive whole number up to `MOST_RUNS`, else the default batch.
+fn runs_from(var: Option<&str>) -> usize {
+    match var.and_then(|v| v.trim().parse::<usize>().ok()) {
+        Some(n) if n >= 1 => n.min(MOST_RUNS),
+        _ => STREAMED_RUNS,
+    }
+}
+
+/// Gemini's finish reasons and the RPC status names an error object carries. A status is printed only if it is one of these.
+const KNOWN_STATUSES: [&str; 30] = [
+    "STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "LANGUAGE", "OTHER", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "IMAGE_SAFETY", "UNEXPECTED_TOOL_CALL",
+    "TOO_MANY_TOOL_CALLS", "FINISH_REASON_UNSPECIFIED", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS", "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED", "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED",
+];
+
+/// A provider's status word as it may be printed here: itself when it is in `KNOWN_STATUSES`, else `other`; `none` when absent.
+fn named_status(status: Option<&str>) -> &'static str {
+    match status {
+        None => "none",
+        Some(s) => KNOWN_STATUSES.iter().find(|k| **k == s).copied().unwrap_or("other"),
+    }
+}
+
 /// The three flags a streamed run prints for its preview `P` (the final turn's text events joined) and its validated answer
 /// `V` (the text blocks joined by a blank line). Booleans only: the test never prints either text.
 struct Flags {
@@ -167,6 +198,10 @@ fn flags(preview: &str, answer: &str) -> Flags {
 struct Summary {
     flags: Flags,
     answered_with_text: bool,
+    /// The class that ended the run, for the tally; `None` for a run no reply ended.
+    ended: Option<Ended>,
+    /// The provider answered 429: this run says nothing about the prompt.
+    rate_limited: bool,
 }
 
 fn report(n: usize, result: &RunResult, events: &[AgentEvent], scope: &Scope) -> Summary {
@@ -185,6 +220,21 @@ fn report(n: usize, result: &RunResult, events: &[AgentEvent], scope: &Scope) ->
         Outcome::Failed { code, detail } => format!("failed:{code} (http {})", detail.as_ref().map_or(0, |d| d.http_status)),
         other => format!("{other:?}"),
     };
+    // Why a run failed, by the runner's own fixed classes. `unreadable_answer` is `run`'s: a call that does not validate.
+    let unreadable_answer = result.outcome == Outcome::Answered && answer.is_none();
+    let status_word = match &result.outcome {
+        Outcome::Failed { detail: Some(d), .. } => named_status(d.status.as_deref()),
+        _ => "none",
+    };
+    println!(
+        "LIVE streamed run {n}: ended = {:?}; error_frame = {}; no_finish_reason = {}; assembler_refused_frame = {}; reply_rejected = {}; unreadable_answer = {unreadable_answer}; no_answer = {}; provider_status = {status_word}",
+        result.ended,
+        result.ended == Some(Ended::StreamErrorFrame),
+        result.ended == Some(Ended::StreamNoFinish),
+        result.ended == Some(Ended::StreamFrameRefused),
+        result.ended == Some(Ended::ReplyRejected),
+        result.ended == Some(Ended::NoAnswer),
+    );
     println!("LIVE streamed run {n}: outcome = {code}; turns = {}; tokens = {:?}; tool calls = {tools}", result.turns, result.tokens);
     println!("LIVE streamed run {n}: final turn: {} text events, {} chars before the call; text events in the run = {all_text_events}", deltas.len(), preview.chars().count());
     println!("LIVE streamed run {n}: validated answer: {} text blocks, {} chars of text; nudged = {}", texts.len(), joined.chars().count(), replies_without_calls.saturating_sub(1));
@@ -192,7 +242,7 @@ fn report(n: usize, result: &RunResult, events: &[AgentEvent], scope: &Scope) ->
         "LIVE streamed run {n}: preview_equals_answer = {}, preview_is_answer_repeated = {}, prose_before_call = {}",
         flags.preview_equals_answer, flags.preview_is_answer_repeated, flags.prose_before_call
     );
-    Summary { answered_with_text: result.outcome == Outcome::Answered && !joined.trim().is_empty(), flags }
+    Summary { answered_with_text: result.outcome == Outcome::Answered && !joined.trim().is_empty(), flags, ended: result.ended, rate_limited: matches!(&result.outcome, Outcome::Failed { code, .. } if code == "rate_limited") }
 }
 
 /// The exit criterion of the F prompt (plan ruling 12, T2b.L). `Caps.stream` is set here and the production gate is not
@@ -209,25 +259,39 @@ async fn gemini_streams_contract_f_through_the_runner_three_times() {
     if std::env::var("GEMINI_TAP").is_ok() {
         println!("LIVE streamed: GEMINI_TAP is ignored here; the relay answers whole bodies and would end the stream");
     }
+    let total = runs_from(std::env::var("GEMINI_RUNS").ok().as_deref());
+    println!("LIVE streamed: runs = {total} (GEMINI_RUNS; the pass bar is defined for {STREAMED_RUNS})");
     let mut runs = Vec::new();
-    for n in 1..=STREAMED_RUNS {
+    for n in 1..=total {
         let (result, events) = ask(&live, &caps, &system, None).await;
         runs.push(report(n, &result, &events, &live.scope));
     }
     let count = |f: fn(&Summary) -> bool| runs.iter().filter(|r| f(r)).count();
     let (prose, answered) = (count(|r| r.flags.prose_before_call), count(|r| r.answered_with_text));
-    println!("LIVE streamed totals: prose_before_call {prose} of {STREAMED_RUNS}; answered with text {answered} of {STREAMED_RUNS}");
-    println!("LIVE streamed totals: preview_equals_answer {} of {STREAMED_RUNS}; preview_is_answer_repeated {} of {STREAMED_RUNS} (printed, not a bar)", count(|r| r.flags.preview_equals_answer), count(|r| r.flags.preview_is_answer_repeated));
-    let pass = prose == STREAMED_RUNS && answered == STREAMED_RUNS;
-    println!("LIVE streamed pass bar (prose preview {STREAMED_RUNS} of {STREAMED_RUNS}, non-empty Answered {STREAMED_RUNS} of {STREAMED_RUNS}): {}", if pass { "PASS" } else { "FAIL" });
-    assert!(pass, "the pass bar of ruling 12 did not hold: prose {prose}, answered {answered}, of {STREAMED_RUNS}");
+    println!("LIVE streamed totals: prose_before_call {prose} of {total}; answered with text {answered} of {total}");
+    println!("LIVE streamed totals: preview_equals_answer {} of {total}; preview_is_answer_repeated {} of {total} (printed, not a bar)", count(|r| r.flags.preview_equals_answer), count(|r| r.flags.preview_is_answer_repeated));
+    // How the runs that did not answer ended, by class; a rate-limited run is not a sample of the prompt at all.
+    let mut classes = std::collections::BTreeMap::new();
+    for r in &runs {
+        if let Some(e) = r.ended {
+            *classes.entry(format!("{e:?}")).or_insert(0usize) += 1;
+        }
+    }
+    println!("LIVE streamed totals: runs ended by a reply, by class = {classes:?}; rate_limited runs = {} (a batch with any is not a valid sample)", count(|r| r.rate_limited));
+    let pass = prose == total && answered == total;
+    if total == STREAMED_RUNS {
+        println!("LIVE streamed pass bar (prose preview {STREAMED_RUNS} of {STREAMED_RUNS}, non-empty Answered {STREAMED_RUNS} of {STREAMED_RUNS}): {}", if pass { "PASS" } else { "FAIL" });
+        assert!(pass, "the pass bar of ruling 12 did not hold: prose {prose}, answered {answered}, of {total}");
+    } else {
+        println!("LIVE streamed pass bar: not applied, it is defined for {STREAMED_RUNS} runs; all {total} would be {}", if pass { "PASS" } else { "FAIL" });
+    }
 }
 
 // ---- the flags a streamed run prints, and the tests that need no key ------------------------------------------------------
 
 #[cfg(test)]
 mod flag_tests {
-    use super::flags;
+    use super::{flags, named_status, runs_from};
 
     const S: &str = "Codex and Claude Code are set up on this Mac.";
 
@@ -256,6 +320,28 @@ mod flag_tests {
         assert!(!flags(&format!("{S}\n\n{S}\n\nOne more line."), S).preview_is_answer_repeated, "three parts");
         assert!(!flags("aaa", "aa").preview_is_answer_repeated, "the two copies may not overlap");
         assert!(!flags(S, S).preview_is_answer_repeated);
+    }
+
+    #[test]
+    fn the_run_count_defaults_to_three_and_ignores_what_is_not_a_positive_number() {
+        assert_eq!(runs_from(None), 3);
+        assert_eq!(runs_from(Some("10")), 10);
+        assert_eq!(runs_from(Some(" 7 ")), 7);
+        for bad in ["", "0", "-2", "many", "2.5"] {
+            assert_eq!(runs_from(Some(bad)), 3, "{bad:?}");
+        }
+        assert_eq!(runs_from(Some("100000")), 50, "a typo does not spend the quota");
+    }
+
+    /// The test prints a provider's status word only when it is one of a fixed set, so a printed line holds no provider text.
+    #[test]
+    fn a_status_is_named_only_from_the_fixed_vocabulary() {
+        for known in ["MALFORMED_FUNCTION_CALL", "MAX_TOKENS", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "INTERNAL"] {
+            assert_eq!(named_status(Some(known)), known);
+        }
+        assert_eq!(named_status(Some("Please retry in 31s, key AIzaSyA1b2C3d4E5f6G7h8I9j0K1l")), "other");
+        assert_eq!(named_status(Some("unavailable")), "other", "the match is exact");
+        assert_eq!(named_status(None), "none");
     }
 
     #[test]
