@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import { block, read, ROOT } from "../__tests__/rustTables";
-import { ADD_LINES, addLine, addRefusalLine, failureLine, type AddCode } from "./switchCopy";
+import { ADD_LINES, NOTE_LINES, addLine, addRefusalLine, failureLine, type AddCode } from "./switchCopy";
 
 const names = (inRepository: boolean) => ({ engine: "Engine X", server: "srv", inRepository });
 
@@ -13,6 +13,25 @@ function rustAddCodes(): string[] {
   const body = block(read("src-tauri/src/mcp/switch/ops.rs"), "pub const ADD_CODES", "];", "addLines.test");
   return [...body.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
 }
+
+/** `mcp::switch::ops::NOTE_CODES`: the warnings an engine's row can carry beside "Add". Not refusals, so not `ADD_CODES`. */
+function rustNoteCodes(): string[] {
+  const body = block(read("src-tauri/src/mcp/switch/ops.rs"), "pub const NOTE_CODES", "];", "addLines.test");
+  return [...body.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+}
+
+describe("NOTE_LINES", () => {
+  it("has exactly one string for each code the backend says a row can be noted with, and none of them is an add code", () => {
+    const codes = rustNoteCodes();
+    expect(codes).toEqual(["variable_substituted"]);
+    expect(Object.keys(NOTE_LINES).sort()).toEqual([...codes].sort());
+    for (const code of codes) expect(Object.keys(ADD_LINES), code).not.toContain(code);
+  });
+
+  it("names the engine it is given and no other, and quotes no variable", () => {
+    expect(NOTE_LINES.variable_substituted(names(false))).toBe("Engine X replaces this with the value of a variable when it starts the server.");
+  });
+});
 
 describe("ADD_LINES", () => {
   it("has exactly one string for each code the backend says an add can refuse with", () => {

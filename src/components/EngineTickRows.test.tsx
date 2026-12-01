@@ -155,3 +155,29 @@ describe("SaveIn", () => {
     expect(onChange).toHaveBeenCalledWith("global");
   });
 });
+
+describe("a note on a row the engine can take (A4 disagreement 3)", () => {
+  const noted = (note: "variable_substituted" | null, takes: Record<string, string | null> = {}): NewServerCheck => ({
+    ...check(takes),
+    engines: check(takes).engines.map((v) => (v.engine_id === "claude-code" ? { ...v, note } : v)),
+  });
+  const LINE = "Claude Code replaces this with the value of a variable when it starts the server.";
+
+  it("shows the line under the row, and leaves the tick as it was", () => {
+    renderRows({ check: noted("variable_substituted"), ticked: new Set(["claude-code"]), inRepository: false });
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: /Claude Code/ }) as HTMLInputElement).checked).toBe(true);
+    expect([...tickedIds(ENGINES, noted("variable_substituted"), {})]).toEqual(ENGINES.map((e) => e.id));
+  });
+
+  it("says nothing without a note, on a row that is limited, or when the entry itself was refused", () => {
+    renderRows({ check: noted(null) });
+    expect(screen.queryByText(/replaces this/)).toBeNull();
+    cleanup();
+    renderRows({ check: noted("variable_substituted", { "claude-code": "cli_not_found" }) });
+    expect(screen.queryByText(/replaces this/)).toBeNull();
+    cleanup();
+    renderRows({ check: noted("variable_substituted"), blockedBy: "why" });
+    expect(screen.queryByText(/replaces this/)).toBeNull();
+  });
+});
