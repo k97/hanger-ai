@@ -193,7 +193,15 @@ impl Scenario {
 fn run_point(make: fn() -> Scenario, point: &str) {
     let s = make();
     s.kill_at(point);
-    s.recover();
+    let first = s.recover();
+    // No point of an Update or its Undo leads to `failed`: that is for a state Hanger's own steps cannot make. A loop that only
+    // asked for "done or failed" would stay green with a recovery arm off (the S2b review, 2c), so it is asserted outright.
+    assert_eq!(first.swaps_failed, 0, "{point}: recovery marked a swap failed");
+    for dir in swap_dirs(&s.fx) {
+        if let Some(journal) = read_journal(&dir) {
+            assert_eq!(journal.step, Step::Done, "{point}: a journal that is not done");
+        }
+    }
     let which = s.invariants(point);
     assert_eq!(which, expected(point), "{point}");
     s.records_agree(which, point);
