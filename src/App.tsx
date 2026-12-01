@@ -117,6 +117,7 @@ import { APPROVE, DECLINE, REVIEW } from "./utils/proposalCopy";
 import type { Preview } from "./types/mcpProposals";
 import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { useGhSkills } from "./hooks/useGhSkills";
+import { useUpdatableGhSkill } from "./hooks/useUpdatableGhSkill";
 import { useInspectorSkillUpdate } from "./hooks/useInspectorSkillUpdate";
 import GhSkillUpdate from "./components/GhSkillUpdate";
 import HangerSkillUpdate from "./components/HangerSkillUpdate";
@@ -1439,7 +1440,8 @@ export default function App() {
 
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
   // The gh skill the inspector may update: never one Hanger installed itself, whose install record, not its own keys, says where it came from.
-  const skillUpdate = useInspectorSkillUpdate(selectedAsset, ghSkills.skills, lastScanAt);
+  const ghSkillOfSelected = useUpdatableGhSkill(selectedAsset?.path, ghSkills.skills, lastScanAt);
+  const skillUpdate = useInspectorSkillUpdate(selectedAsset, ghSkillOfSelected, lastScanAt);
   // A skill Hanger installed gets its own Update, which files a proposal for the band from the install record and nothing the skill says.
   // A kept server in the inspector (T4 of
   // docs/plans/2026-11-25-ia-engines-into-global.md), by its `stash:` key. It

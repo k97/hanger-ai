@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { useInspectorSkillUpdate } from "./useInspectorSkillUpdate";
+import { useUpdatableGhSkill } from "./useUpdatableGhSkill";
+import type { GhSkill } from "../types/vendorCli";
 import AssetActions from "../components/AssetActions";
 import HangerSkillUpdate from "../components/HangerSkillUpdate";
 import { LOCAL_SKILL } from "../__tests__/ghSkillFixtures";
@@ -19,6 +21,12 @@ beforeEach(() => invoke.mockReset());
 const PATH = LOCAL_SKILL.path;
 const ROW = { name: "h1-sample", repo: "owner1/skills", commit: "a".repeat(40), changed_locally: false, path: PATH };
 const asset = { category: "Skills", path: PATH };
+
+/** What App does: gh's decision first (`useUpdatableGhSkill`), then the inspector's choice. */
+function useBoth(asset: { category?: string; path?: string }, skills: GhSkill[]) {
+  const gh = useUpdatableGhSkill(asset.path, skills, null);
+  return useInspectorSkillUpdate(asset, gh, null);
+}
 
 function Header({ ghMenu }: { ghMenu: typeof LOCAL_SKILL | null }) {
   return (
@@ -46,7 +54,7 @@ const menuItems = async () => {
 describe("useInspectorSkillUpdate", () => {
   it("a skill with a Hanger record shows Hanger's Update control and not gh's Update in the menu", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_skill_sources" ? [ROW] : undefined));
-    const { result } = renderHook(() => useInspectorSkillUpdate(asset, [LOCAL_SKILL], null));
+    const { result } = renderHook(() => useBoth(asset, [LOCAL_SKILL]));
     await waitFor(() => expect(result.current.hanger.source?.name).toBe("h1-sample"));
     // gh would offer its Update for this very listing (it has a source and no pin), were it not for the record.
     expect(result.current.ghMenu).toBeNull();
@@ -60,7 +68,7 @@ describe("useInspectorSkillUpdate", () => {
 
   it("a skill gh installed keeps gh's Update in the menu and shows no Hanger control", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_skill_sources" ? [] : undefined));
-    const { result } = renderHook(() => useInspectorSkillUpdate(asset, [LOCAL_SKILL], null));
+    const { result } = renderHook(() => useBoth(asset, [LOCAL_SKILL]));
     await waitFor(() => expect(result.current.ghMenu?.name).toBe("h1-sample"));
     expect(result.current.hanger.source).toBeNull();
     render(<Header ghMenu={result.current.ghMenu} />);
@@ -71,7 +79,7 @@ describe("useInspectorSkillUpdate", () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_skill_sources" ? [ROW] : undefined));
     const renders: { ghMenu: unknown; ghLine: unknown; source: unknown }[] = [];
     const { result } = renderHook(() => {
-      const got = useInspectorSkillUpdate(asset, [LOCAL_SKILL], null);
+      const got = useBoth(asset, [LOCAL_SKILL]);
       renders.push({ ghMenu: got.ghMenu, ghLine: got.ghLine, source: got.hanger.source });
       return got;
     });
@@ -83,7 +91,7 @@ describe("useInspectorSkillUpdate", () => {
 
   it("only a skill is offered either", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_skill_sources" ? [ROW] : undefined));
-    const { result } = renderHook(() => useInspectorSkillUpdate({ category: "Rules", path: PATH }, [LOCAL_SKILL], null));
+    const { result } = renderHook(() => useBoth({ category: "Rules", path: PATH }, [LOCAL_SKILL]));
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     expect(result.current.hanger.source).toBeNull();
     expect(result.current.ghMenu).toBeNull();

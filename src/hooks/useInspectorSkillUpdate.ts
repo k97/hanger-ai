@@ -1,5 +1,4 @@
 import { useHangerSkillUpdate, type HangerSkillUpdateApi } from "./useHangerSkillUpdate";
-import { useUpdatableGhSkill } from "./useUpdatableGhSkill";
 import { ghUpdateOffered } from "../utils/updatableGhSkill";
 import type { GhSkill } from "../types/vendorCli";
 
@@ -15,17 +14,16 @@ export interface InspectorSkillUpdate {
 /**
  * Which Update the inspector draws for the selected asset. A skill with a Hanger install record gets Hanger's own control and none of
  * gh's, because gh's Update follows keys the skill's own files carry (`updatableGhSkill`, plan R2 and R9); a skill gh installed keeps gh's
- * Update in the ⋮; anything that is not a skill gets neither. Both read the install records (`get_skill_sources`) and are nothing until
- * they have answered.
+ * Update in the ⋮; anything that is not a skill gets neither. `gh` is `useUpdatableGhSkill`'s answer, which App calls itself (a guard
+ * reads that call). Both read the install records (`get_skill_sources`) and are nothing until they have answered.
  */
 export function useInspectorSkillUpdate(
   asset: { category?: string; path?: string } | null | undefined,
-  ghSkills: readonly GhSkill[],
+  gh: GhSkill | null,
   scannedAt: Date | number | null
 ): InspectorSkillUpdate {
   const isSkill = asset?.category === "Skills";
   const hanger = useHangerSkillUpdate(asset?.path, scannedAt);
-  const gh = useUpdatableGhSkill(asset?.path, ghSkills, scannedAt);
   return {
     hanger: isSkill ? hanger : { ...hanger, source: null },
     ghMenu: isSkill && gh && ghUpdateOffered(gh) ? gh : null,
