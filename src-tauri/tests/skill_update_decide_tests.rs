@@ -125,3 +125,23 @@ async fn an_update_of_an_install_that_was_taken_back_meanwhile_fails_and_writes_
     assert!(failed == "not_undoable" || failed == "not_in_store", "{failed}");
     assert!(!fx.store_dir().exists(), "nothing was put in the place the Undo emptied");
 }
+
+#[tokio::test]
+async fn the_apps_undo_of_an_update_whose_folder_is_gone_says_already_gone_and_marks_it_undone() {
+    // Above the swap layer (S2b re-check, findings 1 and 3): the band's Undo goes through `undo_approved` and `take_back`. The record is
+    // marked undone, the old folder is not touched, and the code is `already_gone`, which the band words as "was already gone".
+    let _one = ONE_AT_A_TIME.lock().await;
+    let fx = Fx::new();
+    let (old, id, _) = filed(&fx);
+    approve::pending(&fx.places, now());
+    approve::decide(&fx.places, &no_cli(), &[], &id, true, &now).await.expect("approved");
+    fs::remove_dir_all(fx.store_dir()).unwrap();
+    let update_record = records::sources(&fx.records())[0].commit.clone();
+    assert_eq!(update_record, COMMIT_2);
+    let said = approve::undo_approved(&fx.places, &no_cli(), &[], &id, now()).await.unwrap_err();
+    assert_eq!(said, "already_gone");
+    let current = records::current_records(&fx.records());
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0].id, old, "the Update is undone: the install it replaced is current, and the name is not freed until that is taken back too");
+    assert!(!fx.store_dir().exists());
+}

@@ -81,3 +81,20 @@ async fn a_backup_that_is_gone_is_backup_gone_through_the_receipt_program() {
     let all = rows(&fx);
     assert!(row_of(&all, &b.record_id).undoable, "the record is still live, so the row still offers it");
 }
+
+#[tokio::test]
+async fn the_receipt_program_says_already_gone_for_an_update_whose_folder_was_removed() {
+    // The Recent changes row's Undo (`vendor_cli::undo`): Ok, with the facts the line is written from.
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let b = update(&fx.places.skills, &fx.data, &a.record_id, &fx.stage_v2().request(), now()).unwrap();
+    fs::remove_dir_all(fx.store_dir()).unwrap();
+    let receipt = load_command(&command_receipts_dir(&fx.data), b.receipt_id.as_deref().unwrap()).unwrap();
+    let reply = undo(&receipt, &ctx(&fx)).await.expect("not a refusal");
+    let found = reply.install.expect("the facts");
+    assert!(found.already_gone && found.update, "{found:?}");
+    assert!(found.backup.is_some_and(|p| p.ends_with(NAME)), "it says where the old version is");
+    let all = rows(&fx);
+    assert!(!row_of(&all, &b.record_id).undoable, "the Update's row has nothing left to take back");
+    assert!(row_of(&all, &a.record_id).undoable, "the install is current again, and its own Undo clears the name");
+}
