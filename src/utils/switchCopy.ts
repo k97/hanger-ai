@@ -23,7 +23,8 @@ import type { ProfileError, ProfileLoad, Skipped } from "../types/profiles";
 import { countNoun, joinNames } from "./prose";
 import { pluginFailureLine, splitPluginId } from "./pluginCopy";
 
-type Names = { engine: string; server: string; file?: string };
+/** `inRepository`: the add is to a repository's own file, so a line that differs by scope takes the repository form. */
+type Names = { engine: string; server: string; file?: string; inRepository?: boolean };
 
 /**
  * The path, or the engine's config when none is known: "Codex's config", not
@@ -123,6 +124,20 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
   key_refused: () => "A variable or header name in these settings isn't one Hanger will write. Nothing was written.",
   input_too_large: () => "Something in these settings is too long. Nothing was written.",
 };
+
+/**
+ * The codes an add or its Undo can refuse with: `SwitchFailure` less the two no add returns
+ * (`mcp::switch::ops::ADD_CODES`, which `addLines.test.ts` holds this table to).
+ */
+export type AddCode = Exclude<SwitchFailure, "wrong_engine" | "source_has_values">;
+
+/** Stub: no line until the commit that writes them. */
+export const ADD_LINES = {} as Record<AddCode, (n: Names) => string>;
+
+/** The line for an add refusal, from the one table: the row before Add and the result row both ask here. Stub. */
+export function addLine(_code: AddCode, _n: Names): string {
+  return "";
+}
 
 /**
  * Whether a rejection is one of the backend's failure codes. An own-key check,
