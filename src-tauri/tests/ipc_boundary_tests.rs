@@ -658,12 +658,13 @@ fn agent_setup_and_events_never_carry_a_key_or_helper() {
         let reply = AgentSetup {
             providers: Provider::ALL.map(|provider| ProviderSetup { provider, state, model: Some("a-model".into()) }).to_vec(),
             selected: Some(Provider::Anthropic),
+            auto: false,
             busy: false,
         };
         let wire = serde_json::to_value(&reply).unwrap();
         let mut fields: Vec<&str> = wire.as_object().unwrap().keys().map(String::as_str).collect();
         fields.sort();
-        assert_eq!(fields, ["busy", "providers", "selected"]);
+        assert_eq!(fields, ["auto", "busy", "providers", "selected"]);
         for p in wire["providers"].as_array().unwrap() {
             let mut fields: Vec<&str> = p.as_object().unwrap().keys().map(String::as_str).collect();
             fields.sort();

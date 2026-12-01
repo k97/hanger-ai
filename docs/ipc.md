@@ -1261,18 +1261,18 @@ Stores the model the person picked for one provider, as the `agent_model_<provid
 
 ## 65. set_agent_provider
 
-Remembers which provider the Ask bar runs, as the `agent_provider` preference. Only a provider that has a key, in the Keychain or the login shell (asked once, like `get_ai_key_status`).
+Remembers which provider the Ask bar runs, as the `agent_provider` preference. Only a provider that has a key, in the Keychain or the login shell (asked once, like `get_ai_key_status`). `"auto"` is the other value: it stores the word `auto`, which names no provider, so the run goes back to the first of `anthropic`, `openai`, `gemini` that has a key. It needs no key and changes no stored model.
 
 - **Command Name:** `set_agent_provider`
 - **Arguments:**
-  - `provider`: `"anthropic" | "openai" | "gemini"`
+  - `provider`: `"anthropic" | "openai" | "gemini" | "auto"`
 - **Response:** `null`. `Err` is `unknown_provider`, `no_key` or `settings_unreadable`.
 
 ---
 
 ## 66. get_agent_setup
 
-What the Ask bar needs before it asks a question; it replaced `get_agent_readiness` (entry 56, removed). It asks the Keychain and the login shell as `get_ai_key_status` does, and reads the stored preferences; it asks no provider. `selected` is the provider a run would use: the `agent_provider` preference if that provider has a key, else the first of `anthropic`, `openai`, `gemini` that has one, else `null`. `busy` is whether a run is live (one at a time).
+What the Ask bar needs before it asks a question; it replaced `get_agent_readiness` (entry 56, removed). It asks the Keychain and the login shell as `get_ai_key_status` does, and reads the stored preferences; it asks no provider. `selected` is the provider a run would use: the `agent_provider` preference if that provider has a key, else the first of `anthropic`, `openai`, `gemini` that has one, else `null`. `auto` is true when `selected` was not picked (nothing stored, `auto` stored, or the stored provider has lost its key), and with nothing keyed. `busy` is whether a run is live (one at a time).
 
 - **Command Name:** `get_agent_setup`
 - **Arguments:** none.
@@ -1281,6 +1281,7 @@ What the Ask bar needs before it asks a question; it replaced `get_agent_readine
 ### AgentSetup Schema
 - `providers`: `{ provider: "anthropic" | "openai" | "gemini", state: "keychain" | "shell" | "none", model: string | null }[]`, in that order. `state` is where the key comes from, never the key. `model` is the stored choice, not checked against the provider's list; `null` until one is picked.
 - `selected`: `"anthropic" | "openai" | "gemini" | null`
+- `auto`: `boolean`
 - `busy`: `boolean`
 
 ---
