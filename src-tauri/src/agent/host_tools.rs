@@ -272,14 +272,14 @@ struct Clean {
 
 /// `name`: the skill folder's name, `^[a-z0-9][a-z0-9-]{0,39}$` (plan 4.2) with at most 4 hyphen-separated parts,
 /// so a lookalike letter never gets through and neither does a name that is a sentence.
-fn name_ok(name: &str) -> bool {
+pub(crate) fn name_ok(name: &str) -> bool {
     let first_ok = name.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     first_ok && name.len() <= 40 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && name.split('-').count() <= 4
 }
 
 /// `owner/name`: GitHub's own length limits (the name's is tighter), no dot in the owner, so a domain
 /// such as `mintlify.com/mintlify` is dropped before it spends a request on a 404.
-fn repo_ok(repo: &str) -> bool {
+pub(crate) fn repo_ok(repo: &str) -> bool {
     let Some((owner, name)) = repo.split_once('/') else { return false };
     let part_ok = |p: &str| {
         !p.is_empty() && !p.starts_with('-') && !p.chars().all(|c| c == '.') && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
@@ -288,12 +288,12 @@ fn repo_ok(repo: &str) -> bool {
 }
 
 /// A path component an install could write: ASCII, no `.`, `..` or `.git*`, at most 100 characters.
-fn component_ok(c: &str) -> bool {
+pub(crate) fn component_ok(c: &str) -> bool {
     !c.is_empty() && c.len() <= 100 && c != "." && c != ".." && !c.starts_with(".git") && c.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '+' | '-'))
 }
 
 /// The `SKILL.md` path: at most 6 folders deep, each component sound, the last one `SKILL.md`.
-fn path_ok(path: &str) -> bool {
+pub(crate) fn path_ok(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     parts.len() <= 7 && parts.last() == Some(&"SKILL.md") && parts.iter().all(|c| component_ok(c))
 }
