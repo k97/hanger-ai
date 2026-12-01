@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Align, Block, ListItem, Span } from "../utils/skillDocument";
 import { CheckIcon } from "./icons";
@@ -12,7 +12,15 @@ import { captionClass, sectionHeadClass } from "./typeRoles";
  * The parser has already refused any link scheme other than http(s).
  */
 
-function Spans({ spans }: { spans: Span[] }) {
+/** How a document is drawn where its text is not to be trusted with a control: an Ask answer. */
+export interface BlocksOptions {
+  /** A link is its text plus its address, as plain text: no `a`, no button, no handler. */
+  plainLinks?: boolean;
+  /** What sits at the corner of a fenced block, given the fence's text. */
+  code?: (text: string) => ReactNode;
+}
+
+function Spans({ spans, options }: { spans: Span[]; options?: BlocksOptions }) {
   return (
     <>
       {spans.map((span, i) => {
@@ -28,7 +36,14 @@ function Spans({ spans }: { spans: Span[] }) {
         if (span.strong) node = <strong className="font-medium text-ink-1">{node}</strong>;
         if (span.em) node = <em className="italic">{node}</em>;
         if (span.strike) node = <s className="line-through">{node}</s>;
-        if (span.href) {
+        if (span.href && options?.plainLinks) {
+          // The host stays visible: the person reads where the text points before copying it anywhere.
+          node = (
+            <>
+              {node} <span className="text-ink-3 break-all">({span.href})</span>
+            </>
+          );
+        } else if (span.href) {
           const href = span.href;
           node = (
             <button
@@ -66,19 +81,19 @@ function TaskBox({ checked }: { checked: boolean }) {
   );
 }
 
-function Item({ item }: { item: ListItem }) {
+function Item({ item, options }: { item: ListItem; options?: BlocksOptions }) {
   return (
     <li className={item.checked === undefined ? "mb-[5px]" : "mb-[5px] list-none"}>
       {item.checked !== undefined && <TaskBox checked={item.checked} />}
-      <Spans spans={item.spans} />
-      {item.children && <Blocks blocks={item.children} nested />}
+      <Spans spans={item.spans} options={options} />
+      {item.children && <Blocks blocks={item.children} nested options={options} />}
     </li>
   );
 }
 
 /** The block list without the document's own padding and ink, for prose
  *  that sits inside another surface — a tool's description in its row. */
-export function Blocks({ blocks, nested = false }: { blocks: Block[]; nested?: boolean }) {
+export function Blocks({ blocks, nested = false, options }: { blocks: Block[]; nested?: boolean; options?: BlocksOptions }) {
   return (
     <>
       {blocks.map((block, i) => {
@@ -89,23 +104,23 @@ export function Blocks({ blocks, nested = false }: { blocks: Block[]; nested?: b
           const top = i === 0 ? "" : block.level <= 2 ? "mt-4" : "mt-3.5";
           return block.level <= 2 ? (
             <h3 key={i} className={`text-lg-app font-medium text-ink-1 mb-1.5 ${top}`}>
-              <Spans spans={block.spans} />
+              <Spans spans={block.spans} options={options} />
             </h3>
           ) : (
             <h4 key={i} className={`${sectionHeadClass} mb-1 ${top}`}>
-              <Spans spans={block.spans} />
+              <Spans spans={block.spans} options={options} />
             </h4>
           );
         }
         if (block.kind === "paragraph") {
           return (
             <p key={i} className="mb-2.5">
-              <Spans spans={block.spans} />
+              <Spans spans={block.spans} options={options} />
             </p>
           );
         }
         if (block.kind === "list") {
-          const items = block.items.map((item, j) => <Item key={j} item={item} />);
+          const items = block.items.map((item, j) => <Item key={j} item={item} options={options} />);
           const spacing = nested ? "mt-[5px]" : "mb-2.5";
           return block.ordered ? (
             <ol key={i} className={`list-decimal ml-[18px] ${spacing}`}>
@@ -128,7 +143,7 @@ export function Blocks({ blocks, nested = false }: { blocks: Block[]; nested?: b
                         key={c}
                         className={`px-2.5 first:pl-0 py-1.5 border-b border-line-2 font-medium text-ink-1 align-top ${alignClass(block.align[c])}`}
                       >
-                        <Spans spans={cell} />
+                        <Spans spans={cell} options={options} />
                       </th>
                     ))}
                   </tr>
@@ -141,7 +156,7 @@ export function Blocks({ blocks, nested = false }: { blocks: Block[]; nested?: b
                           key={c}
                           className={`px-2.5 first:pl-0 py-1.5 border-b border-line align-top ${alignClass(block.align[c])}`}
                         >
-                          <Spans spans={cell} />
+                          <Spans spans={cell} options={options} />
                         </td>
                       ))}
                     </tr>
@@ -154,20 +169,26 @@ export function Blocks({ blocks, nested = false }: { blocks: Block[]; nested?: b
         if (block.kind === "quote") {
           return (
             <blockquote key={i} className="my-2.5 pl-3 border-l-2 border-line-2 text-ink-2 [&>:last-child]:mb-0">
-              <Blocks blocks={block.blocks} nested />
+              <Blocks blocks={block.blocks} nested options={options} />
             </blockquote>
           );
         }
         if (block.kind === "rule") {
           return <hr key={i} className="my-3.5 border-0 border-t border-line" />;
         }
-        return (
+        const pre = (
           <pre
-            key={i}
-            className="my-2 px-3 py-2.5 bg-plane rounded-inner overflow-x-auto overflow-y-hidden font-mono text-small text-ink-1 leading-code whitespace-pre"
+            className={`${options?.code ? "pl-3 pr-10" : "my-2 px-3"} py-2.5 bg-plane rounded-inner overflow-x-auto overflow-y-hidden font-mono text-small text-ink-1 leading-code whitespace-pre`}
           >
             <code>{block.text}</code>
           </pre>
+        );
+        if (!options?.code) return <Fragment key={i}>{pre}</Fragment>;
+        return (
+          <div key={i} className="relative my-2">
+            {pre}
+            <div className="absolute right-1 top-1">{options.code(block.text)}</div>
+          </div>
         );
       })}
     </>

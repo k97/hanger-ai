@@ -61,6 +61,8 @@ export function workedLine(ms: number): string {
 export const stepsLine = (n: number) => `${n} ${n === 1 ? "step" : "steps"}`;
 export const ASK_COPY_ANSWER = "Copy answer";
 export const ASK_COPIED = "Copied";
+/** The label and tip of the button on a fenced block in an answer; it copies that block's text only. */
+export const ASK_COPY_CODE = "Copy code";
 /** The "turns only" form is new: the draft's bare "Answered." dropped a count the stream did give. The
  *  token figure is what the provider reported (naming round, A4: Hanger knows no prices, so no dollars). */
 export const answeredLine = (turns: number | null, tokens: number | null) => {

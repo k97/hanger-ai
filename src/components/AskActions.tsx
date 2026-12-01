@@ -12,7 +12,7 @@ import { answerTimeLabel, answerTimeTitle } from "../utils/agentLines";
 const COPIED_MS = 2000;
 
 /** An icon-only button: the label is its name, and the same words are its tip. */
-function ActionButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+export function ActionButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
@@ -25,21 +25,12 @@ function ActionButton({ label, onClick, children }: { label: string; onClick: ()
   );
 }
 
-/**
- * The row under the last answer: two icon buttons, copy its text or ask the same question again, and at the right
- * edge when the answer was produced (`at`, ms since the epoch; no time, no element). Copy puts the answer's text blocks
- * on the clipboard, joined by a blank line, exactly as the model wrote them; a reference (an asset, an engine or a
- * proposal) is not text and is left out. The icon turns into a check, and the button's name and a live region say
- * "Copied", only once the clipboard accepted the write. The answer is model text and is only ever handed on as a
- * string, never parsed.
- */
-export function AskActions({ answer, at, onRetry, onCopied }: { answer: Answer; at?: number; onRetry: () => void; onCopied?: () => void }) {
+/** The clipboard write and the "Copied" window after it: `copied` turns true only once the clipboard took the text. */
+export function useCopy(onCopied?: () => void) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const text = answer.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n\n");
-  const copyAnswer = () => {
+  const copyText = (text: string) => {
     navigator.clipboard?.writeText(text).then(
       () => {
         setCopied(true);
@@ -50,11 +41,25 @@ export function AskActions({ answer, at, onRetry, onCopied }: { answer: Answer; 
       () => {},
     );
   };
+  return { copied, copyText };
+}
+
+/**
+ * The row under the last answer: two icon buttons, copy its text or ask the same question again, and at the right
+ * edge when the answer was produced (`at`, ms since the epoch; no time, no element). Copy puts the answer's text blocks
+ * on the clipboard, joined by a blank line, exactly as the model wrote them; a reference (an asset, an engine or a
+ * proposal) is not text and is left out. The icon turns into a check, and the button's name and a live region say
+ * "Copied", only once the clipboard accepted the write. The answer is model text and is only ever handed on as a
+ * string, never parsed.
+ */
+export function AskActions({ answer, at, onRetry, onCopied }: { answer: Answer; at?: number; onRetry: () => void; onCopied?: () => void }) {
+  const { copied, copyText } = useCopy(onCopied);
+  const text = answer.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n\n");
 
   return (
     <div data-testid="ask-actions" className="flex items-center gap-1.5">
       {text !== "" && (
-        <ActionButton label={copied ? copy.ASK_COPIED : copy.ASK_COPY_ANSWER} onClick={copyAnswer}>
+        <ActionButton label={copied ? copy.ASK_COPIED : copy.ASK_COPY_ANSWER} onClick={() => copyText(text)}>
           {copied ? <CheckIcon size={14} aria-hidden="true" /> : <Square2StackIcon size={14} aria-hidden="true" />}
         </ActionButton>
       )}

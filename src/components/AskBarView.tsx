@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Reference, type AskHost } from "./AgentReference";
 import { AskActions } from "./AskActions";
+import { AskText } from "./AskText";
 import { AskSteps } from "./AskSteps";
 import { ArrowUpIcon, ChatBubbleOvalLeftIcon, ChevronDownIcon, ClockIcon, CollapseIcon, ExpandIcon, PencilSquareIcon, StopIcon } from "./icons";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
@@ -209,13 +210,16 @@ function AnswerBlocks({ answer, host, caret = false }: { answer: Answer; host: P
     <Message from="assistant">
       <MessageContent data-testid="ask-answer">
         {answer.blocks.map((b, i) =>
-          b.kind === "text" ? (
+          b.kind !== "text" ? (
+            <Reference key={i} block={b} host={host} />
+          ) : caret ? (
+            // The reply still arriving stays plain text: markdown is for the validated answer (plan 2026-12-01, P4).
             <p key={i} className="whitespace-pre-wrap break-words">
               {b.text}
-              {caret && i === answer.blocks.length - 1 && <Caret />}
+              {i === answer.blocks.length - 1 && <Caret />}
             </p>
           ) : (
-            <Reference key={i} block={b} host={host} />
+            <AskText key={i} text={b.text} />
           ),
         )}
       </MessageContent>
