@@ -1553,6 +1553,20 @@ person would have seen an engine chip and no sentence. P2a stays out of main
 until the contract tolerates a model that does not narrate (the plan's
 decisions, section 9). Anthropic and OpenAI have no keyed run of either contract.
 
+**Update 2026-12-01 (streaming K0 probe, one keyed Gemini run of three variants,
+`gemini-flash-lite-latest`, `agent_live_gemini_stream.rs` on `k97/k0-probe`):**
+`streamGenerateContent?alt=sse` works with the key in the `x-goog-api-key`
+header (HTTP 200, `text/event-stream`). A `functionCall` part's `args` arrive
+whole in one SSE event, never split, so partial-JSON streaming of
+`submit_answer` is not possible on Gemini. With the system sentence "Before you
+call any function, write one short sentence saying what you are about to do",
+the same turn carries prose before the call (two text events, 46 characters, then
+the call); without it the turn is the call alone, as in the P2a runs.
+`includeThoughts` was accepted and produced no thought parts. This probed a
+tool-using turn (`list_engines`), not the final answer turn, so whether the model
+writes its answer as prose before `submit_answer` is still unproven (K1).
+Anthropic and OpenAI have no keyed streaming run.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
