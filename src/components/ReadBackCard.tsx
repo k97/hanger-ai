@@ -40,10 +40,45 @@ const inputBorder = (bad: boolean) => (bad ? "border-state-danger" : "border-lin
 const alertClass = "text-small text-state-danger leading-caption";
 const isAuthorization = (name: string) => name.trim().toLowerCase() === "authorization";
 
-/** The launch as one line, an argument with a space quoted, so what is shown is what runs. */
+// What draws as nothing, or moves what is around it: controls, format characters (bidi overrides and isolates,
+// zero-width characters, the byte-order mark), line and paragraph separators, and the notation's own brackets so a
+// pasted `‹U+202E›` cannot pass for the real thing.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u2039\u203a]/gu;
+const MARK = /(‹U\+[0-9A-F]{4,6}›)/;
+
+/** `text` with each character that cannot be seen written as its code point, `‹U+202E›`. */
+export function showCodePoints(text: string): string {
+  return text.replace(HIDDEN, (c) => `‹U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}›`);
+}
+
+/** The launch as one line, an argument with a space quoted and an empty one as `""`, so what is shown is what runs. */
 export function runsLine(launch: Extract<Launch, { kind: "command" }>): string {
-  const word = (s: string) => (/\s/.test(s) ? `"${s.replace(/(["\\])/g, "\\$1")}"` : s);
+  const word = (s: string) => {
+    const v = showCodePoints(s);
+    return v === "" || /\s/.test(v) ? `"${v.replace(/(["\\])/g, "\\$1")}"` : v;
+  };
   return [launch.command, ...launch.args].map(word).join(" ");
+}
+
+/** The launch line as text, with each code point's notation in a warning ink so it stands apart from the line. Never a link. */
+export function LaunchText({ launch }: { launch: Launch }) {
+  const line = launch.kind === "url" ? showCodePoints(launch.url) : runsLine(launch);
+  return (
+    <>
+      {line
+        .split(MARK)
+        .filter((part) => part !== "")
+        .map((part, i) =>
+          MARK.test(part) ? (
+            <span key={i} className="text-state-warning">
+              {part}
+            </span>
+          ) : (
+            part
+          ),
+        )}
+    </>
+  );
 }
 
 export default function ReadBackCard({ reading, server, onChange, fields, findings, nameRef }: ReadBackCardProps) {
@@ -105,7 +140,7 @@ export default function ReadBackCard({ reading, server, onChange, fields, findin
       <div className="flex flex-col gap-1.5">
         <span className={rowLabelClass}>{launch.kind === "url" ? "Connects to" : "Runs"}</span>
         <code className="font-mono text-small leading-code text-ink-1 break-all">
-          {launch.kind === "url" ? launch.url : runsLine(launch)}
+          <LaunchText launch={launch} />
         </code>
         {launchProblem && <p className={alertClass}>{fieldLine("launch", launchProblem)}</p>}
       </div>

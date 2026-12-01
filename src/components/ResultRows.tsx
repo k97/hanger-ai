@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import EngineLabel from "./EngineLabel";
-import { runsLine } from "./ReadBackCard";
+import { LaunchText } from "./ReadBackCard";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
 import { ADDED, ADDING, NOT_ADDED, NOT_CONFIRMED, REMOVED, RESULT_LABEL, resultLine, wroteNothing } from "../utils/addScreenCopy";
@@ -47,7 +47,7 @@ export default function ResultRows({ server, engines, outcomes, adding, removed,
       <div className="flex flex-col gap-1">
         <p className={sectionHeadClass}>{server.name}</p>
         <code className="font-mono text-small leading-code text-ink-2 break-all">
-          {server.launch.kind === "url" ? server.launch.url : runsLine(server.launch)}
+          <LaunchText launch={server.launch} />
         </code>
       </div>
       <h3 id={labelId} className={rowLabelClass}>

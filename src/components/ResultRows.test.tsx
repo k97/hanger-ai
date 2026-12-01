@@ -181,6 +181,15 @@ describe("ResultRows, after Undo", () => {
   });
 });
 
+describe("ResultRows, the launch it names", () => {
+  it("draws a character that cannot be seen as its code point here too", () => {
+    const server: NewServer = { ...SERVER, launch: { kind: "command", command: "npx", args: ["-y", "\u202egpj.exe", ""] } };
+    renderRows({ server });
+    expect(document.querySelector("code")?.textContent).toBe('npx -y ‹U+202E›gpj.exe ""');
+    expect(document.body.textContent).not.toContain("\u202e");
+  });
+});
+
 describe("ResultRows, reading it", () => {
   it("takes focus when it appears, and announces its caption politely", () => {
     renderRows();
