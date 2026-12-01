@@ -257,7 +257,11 @@ describe("AskBarView, expanded", () => {
     draw({ turns: [done("turn-1", hostile, answer(hostile))] });
     const log = screen.getByRole("log");
     expect(log.querySelector("b, a, img")).toBeNull();
-    expect(within(log).getAllByText(hostile)).toHaveLength(2);
+    // The question is plain text. The answer is read as markdown (P4): its link is text and an address, its tags are text.
+    expect(within(log).getByText(hostile)).toBeTruthy();
+    const answerText = screen.getByTestId("ask-answer").textContent;
+    expect(answerText).toBe("<b>x</b> and a link (https://example.com) <img src=x onerror=boom>");
+    expect(within(screen.getByTestId("ask-answer")).queryByRole("button")).toBeNull();
   });
 
   it("names a reference through the host's resolvers, and draws a missing one as not available", () => {
@@ -741,13 +745,15 @@ describe("AskBarView, the answer's actions", () => {
     expect(screen.getByRole("button", { name: copy.ASK_TRY_AGAIN })).toBeTruthy();
   });
 
-  it("draws model text as text: markup in an answer makes no element, and Copy puts the raw string on the clipboard", async () => {
+  it("draws model text as elements made from data: markup in an answer makes none, and Copy puts the raw string on the clipboard", async () => {
     withClipboard();
     const hostile = `<img src=x onerror="steal(1)"><script>steal(2)</script> **not bold** [a](javascript:steal(3))`;
     draw({ turns: [worked(done("turn-1", "q", answer(hostile), { kind: "answered" }, ["reach"]), 4000)] });
     const log = screen.getByRole("log");
-    expect(log.querySelector("img, script, a, strong, b")).toBeNull();
-    expect(within(screen.getByTestId("ask-answer")).getByText(hostile)).toBeTruthy();
+    // `**not bold**` is markdown now (P4) and makes a strong; a tag, a script and a javascript: link still make nothing.
+    expect(log.querySelector("img, script, a, b")).toBeNull();
+    expect(within(screen.getByTestId("ask-answer")).getByText("not bold").tagName).toBe("STRONG");
+    expect(screen.getByTestId("ask-answer").textContent).toContain(`<img src=x onerror="steal(1)"><script>steal(2)</script>`);
     fireEvent.click(screen.getByRole("button", { name: copy.ASK_COPY_ANSWER }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(hostile));
   });

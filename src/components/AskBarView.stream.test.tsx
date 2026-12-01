@@ -114,21 +114,31 @@ describe("AskBarView, the preview", () => {
     expect(caret()).toBeNull();
   });
 
-  it("keeps the same paragraph element when the validated answer carries the same text, so nothing is redrawn", () => {
+  it("keeps the same answer box when the validated answer carries the same text, so the slot is not redrawn", () => {
     const view = draw(streaming(PROSE));
-    const before = firstP();
+    const before = answerBox();
     redraw(view, settled([{ kind: "text", text: PROSE }, { kind: "engine", engine_id: "claude-code" }]));
-    expect(firstP()).toBe(before);
+    // The box persists; the text inside it is now read as markdown (P4, validated answers only), so it is a new element.
+    expect(answerBox()).toBe(before);
     expect(firstP().textContent).toBe(PROSE);
     // The chip arrives under the text.
     expect(within(answerBox()).getByText("Claude Code")).toBeTruthy();
   });
 
-  it("shows the validated text in the same element when the model rephrased it in the call", () => {
+  it("reads markdown in the validated answer only: the reply still arriving stays plain text", () => {
+    const LIST = "- one\n- two";
+    const view = draw(streaming(LIST));
+    expect(answerBox().querySelector("ul")).toBeNull();
+    expect(firstP().textContent).toBe(LIST);
+    redraw(view, settled([{ kind: "text", text: LIST }]));
+    expect(answerBox().querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("shows the validated text in the same box when the model rephrased it in the call", () => {
     const view = draw(streaming("Roughly two."));
-    const before = firstP();
+    const before = answerBox();
     redraw(view, settled([{ kind: "text", text: "Exactly two engines." }]));
-    expect(firstP()).toBe(before);
+    expect(answerBox()).toBe(before);
     expect(answerBox().textContent).toBe("Exactly two engines.");
     expect(answerBox().textContent).not.toContain("Roughly");
   });
