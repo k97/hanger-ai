@@ -1,0 +1,44 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": {
+              "name": "submit_answer",
+              "args": {
+                "blocks": [
+                  {
+                    "kind": "engine",
+                    "engine_id": "claude-code"
+                  },
+                  {
+                    "engine_id": "codex",
+                    "kind": "engine"
+                  }
+                ]
+              },
+              "id": "CALL_ID_1"
+            },
+            "thoughtSignature": "SIGNATURE_1"
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 479,
+    "candidatesTokenCount": 45,
+    "totalTokenCount": 524,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 479
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}

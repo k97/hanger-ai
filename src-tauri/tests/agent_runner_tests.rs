@@ -36,6 +36,9 @@ use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+mod common;
+use common::{gemini_call, gemini_error, gemini_finish, gemini_text, write_sse, Frame};
+
 const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
 const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000005";
 const PATH_ENV: &str = "/usr/bin:/bin";
@@ -62,6 +65,10 @@ enum Step {
     Unsized(Value),
     /// Answer with this status and body, and a `Retry-After` of this value.
     After(u16, Value, &'static str),
+    /// Answer 200 `text/event-stream` and write these frames, each after its delay (`common::write_sse`).
+    Sse(Vec<Frame>),
+    /// Send this status and the head of a JSON body, promise more, and never send it.
+    Stall(u16),
 }
 
 struct Seen {
@@ -69,6 +76,8 @@ struct Seen {
     headers: Vec<(String, String)>,
     body: String,
     authed: bool,
+    /// The client closed the connection before an `Sse` step had written all its frames.
+    hung_up: bool,
 }
 
 struct Mock {
@@ -117,6 +126,19 @@ impl Mock {
         serde_json::from_str(&self.seen.lock().unwrap()[i].body).unwrap()
     }
 
+    fn target(&self, i: usize) -> String {
+        self.seen.lock().unwrap()[i].target.clone()
+    }
+
+    /// Waits until request `i`'s connection was closed by the client, as a cancel does.
+    async fn until_hung_up(&self, i: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.seen.lock().unwrap()[i].hung_up {
+            assert!(Instant::now() < deadline, "the client never closed request {i}'s connection");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     async fn until(&self, n: usize) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.count() < n {
@@ -146,7 +168,11 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
     let Some((target, headers, body)) = read_request(&mut stream).await else { return };
     let (name, want) = auth_header(p);
     let authed = headers.iter().any(|(k, v)| k == name && *v == want);
-    log.lock().unwrap().push(Seen { target, headers, body, authed });
+    let at = {
+        let mut seen = log.lock().unwrap();
+        seen.push(Seen { target, headers, body, authed, hung_up: false });
+        seen.len() - 1
+    };
     let step = &script[count.fetch_add(1, Ordering::SeqCst).min(script.len() - 1)];
     let (mut location, mut length) = (String::new(), true);
     let (status, text) = match (step, authed) {
@@ -164,6 +190,17 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
         (Step::Unsized(v), true) => {
             length = false;
             (200, v.to_string())
+        }
+        (Step::Stall(status), true) => {
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n{{\"candidates\":");
+            let _ = stream.write_all(head.as_bytes()).await;
+            std::future::pending::<()>().await;
+            return;
+        }
+        (Step::Sse(frames), true) => {
+            let gone = write_sse(&mut stream, frames).await;
+            log.lock().unwrap()[at].hung_up = gone;
+            return;
         }
     };
     let length = if length { format!("Content-Length: {}\r\n", text.len()) } else { String::new() };
@@ -714,7 +751,7 @@ async fn a_nudge_can_still_get_an_answer(p: Provider) {
     assert_eq!(ran.result.answer_raw, Some(answer_args()));
 }
 
-async fn the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer(p: Provider) {
+async fn the_prose_of_the_reply_that_carried_the_call_comes_back_beside_the_arguments(p: Provider) {
     let said = "Codex is set up on this Mac.";
     let mock = Mock::start(p, vec![said_and_called(p, said, &[("call_submit", "submit_answer", references_only())], 10)]).await;
     let fx = fixture();
@@ -723,20 +760,21 @@ async fn the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer(p
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
     assert_eq!(ran.result.outcome, Outcome::Answered);
     assert_eq!(ran.result.turns, 1);
-    // The arguments stay as the model wrote them; the reply's own text rides beside them.
+    // The arguments stay as the model wrote them; the reply's own text rides beside them, and `run` puts
+    // it in front when the call holds no text block (ruling 13).
     assert_eq!(ran.result.answer_raw, Some(references_only()));
     assert_eq!(ran.result.answer_text.as_deref(), Some(said));
     mock.assert_key_only_in_the_header(p);
 }
 
-async fn narration_before_a_nudge_is_not_the_answers_text(p: Provider) {
+async fn an_earlier_replys_prose_is_never_carried_as_the_answers_leading_text(p: Provider) {
     let mock = Mock::start(p, vec![text(p, "Let me check the servers.", 10), calls(p, &[("call_submit", "submit_answer", references_only())], 10)]).await;
     let fx = fixture();
     let cancel = CancelToken::new();
     let mut child = fx.start(&fx.exe, &cancel).await;
     let ran = go(p, &mock, &mut child, &caps(), &cancel).await;
     assert_eq!((ran.result.outcome.clone(), ran.result.turns), (Outcome::Answered, 2));
-    // The nudged reply sent no text of its own, so there is none to lead the answer.
+    // The nudged reply sent no text of its own, so there is none to lead the answer: the earlier reply's prose is never carried.
     assert_eq!(ran.result.answer_text.as_deref().unwrap_or("").trim(), "", "{:?}", ran.result.answer_text);
     assert_eq!(ran.result.answer_raw, Some(references_only()));
     assert_eq!(mock.count(), 2);
@@ -832,6 +870,268 @@ async fn earlier_turns_come_before_the_question_as_plain_text(p: Provider) {
     mock.assert_key_only_in_the_header(p);
 }
 
+// ---- streaming (Gemini is the one provider with a stream assembler) --------------------------------------------
+// The frames are written by hand in the shape `tests/fixtures/` recorded: they prove nothing about the provider.
+
+/// `run_script` against the `sh` stand-in child instead of the built binary: the streaming tests are about frames, and a
+/// real child per test is the load that makes `McpChild::start` fail with `mcp_closed` on a busy machine.
+async fn run_fake(p: Provider, script: Vec<Step>, caps: &Caps) -> (Mock, Ran) {
+    let mock = Mock::start(p, script).await;
+    let fx = fixture();
+    let (fake, _log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(p, &mock, &mut child, caps, &cancel).await;
+    (mock, ran)
+}
+
+fn streaming() -> Caps {
+    Caps { stream: true, ..caps() }
+}
+
+/// `submit_answer` as contract F shapes it: the prose in events, then a call whose text block repeats it.
+fn f_reply(prose: &[&str], text_block: &str) -> Step {
+    let args = json!({"blocks": [{"kind": "text", "text": text_block}, {"kind": "engine", "engine_id": "codex"}]});
+    let mut frames: Vec<Frame> = prose.iter().map(|t| gemini_text(t, 50)).collect();
+    frames.extend([gemini_call("call_submit", "submit_answer", args, 90), gemini_finish(90)]);
+    Step::Sse(frames)
+}
+
+fn stream_target() -> String {
+    format!("/v1beta/models/{MODEL}:streamGenerateContent?alt=sse")
+}
+
+/// The events with each `tool_finished`'s milliseconds zeroed, which is the one figure a test cannot know.
+fn without_times(events: &[AgentEvent]) -> Vec<AgentEvent> {
+    events.iter().cloned().map(|e| if let AgentEvent::ToolFinished { tool, ok, .. } = e { AgentEvent::ToolFinished { tool, ok, ms: 0 } } else { e }).collect()
+}
+
+fn delta(turn: u32, text: &str) -> AgentEvent {
+    AgentEvent::TextDelta { turn, text: text.into() }
+}
+
+#[tokio::test]
+async fn a_streamed_final_reply_sends_its_prose_in_order_and_ends_on_the_call() {
+    let (mock, ran) = run_fake(Provider::Gemini, vec![f_reply(&["Codex is ", "set up."], "Codex is set up.")], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, delta(1, "Codex is "), delta(1, "set up."), AgentEvent::TurnEnded { turn: 1, calls: 0 }]);
+    assert_eq!((ran.result.turns, ran.result.tokens), (1, Some(90)), "usage is the last frame's cumulative figure");
+    // The arguments as the model wrote them, and the reply's own text beside them.
+    assert_eq!(ran.result.answer_raw, Some(json!({"blocks": [{"kind": "text", "text": "Codex is set up."}, {"kind": "engine", "engine_id": "codex"}]})));
+    assert_eq!(ran.result.answer_text.as_deref(), Some("Codex is set up."));
+    assert_eq!((mock.count(), mock.target(0)), (1, stream_target()));
+    mock.assert_key_only_in_the_header(Provider::Gemini);
+}
+
+#[tokio::test]
+async fn a_streamed_tool_turn_narrates_runs_the_tool_and_replays_the_signed_turn() {
+    let first = Step::Sse(vec![gemini_text("Let me look.", 10), gemini_call("call_list", "list_engines", json!({}), 20), gemini_finish(20)]);
+    let (mock, ran) = run_script(Provider::Gemini, vec![first, f_reply(&["Done."], "Done.")], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(
+        without_times(&ran.events),
+        [
+            AgentEvent::TurnStarted { turn: 1 },
+            delta(1, "Let me look."),
+            AgentEvent::TurnEnded { turn: 1, calls: 1 },
+            AgentEvent::ToolCalled { tool: "list_engines".into() },
+            AgentEvent::ToolFinished { tool: "list_engines".into(), ok: true, ms: 0 },
+            AgentEvent::TurnStarted { turn: 2 },
+            delta(2, "Done."),
+            AgentEvent::TurnEnded { turn: 2, calls: 0 },
+        ]
+    );
+    assert_eq!(ran.result.turns, 2);
+    // Turn 2 carries the assembled model turn whole, the signature on the part it came on, and the result under the call's id.
+    let contents = mock.body(1)["contents"].clone();
+    assert_eq!(
+        contents[1],
+        json!({"role": "model", "parts": [{"text": "Let me look."}, {"functionCall": {"name": "list_engines", "args": {}, "id": "call_list"}, "thoughtSignature": "SIGNATURE_1"}]})
+    );
+    assert_eq!(contents[2]["parts"][0]["functionResponse"]["id"], "call_list");
+    assert_eq!((mock.target(0), mock.target(1)), (stream_target(), stream_target()));
+    mock.assert_key_only_in_the_header(Provider::Gemini);
+}
+
+#[tokio::test]
+async fn a_provider_with_no_stream_assembler_runs_the_plain_path_even_when_streaming_is_on() {
+    let (mock, ran) = run_fake(Provider::Anthropic, vec![list_engines(Provider::Anthropic, 100), submit(Provider::Anthropic, 50)], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }], "no stream events, no tool_finished");
+    assert_eq!(mock.target(0), "/v1/messages");
+}
+
+/// A 2xx that is not `text/event-stream` (a gateway that ignored the request) is read whole and parsed as today.
+#[tokio::test]
+async fn a_reply_that_is_not_an_event_stream_is_read_whole_though_a_stream_was_asked_for() {
+    let (mock, ran) = run_fake(Provider::Gemini, vec![submit(Provider::Gemini, 50)], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, AgentEvent::TurnEnded { turn: 1, calls: 0 }]);
+    assert_eq!(mock.target(0), stream_target());
+    assert_eq!(ran.result.answer_raw, Some(answer_args()));
+}
+
+/// The client that streams has no total timeout, and it still never follows a redirect with the key on it.
+#[tokio::test]
+async fn a_redirect_is_not_followed_on_the_stream_path_either() {
+    let elsewhere = Mock::start(Provider::Gemini, vec![text(Provider::Gemini, "never asked", 1)]).await;
+    let mock = Mock::start(Provider::Gemini, vec![Step::Redirect(format!("{}{}", elsewhere.base, stream_target()))]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(Provider::Gemini, &mock, &mut child, &streaming(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed_with("provider_error", 302, None, None));
+    assert_eq!((mock.count(), elsewhere.count()), (1, 0), "the redirect was followed, key and all");
+}
+
+/// A stream that goes quiet: `idle` long enough that a slow test machine still delivers the frames before it, and a
+/// 5 s wall clock so a missing limit ends the run `timed_out` and fails the assertion instead of hanging.
+fn quiet_after_idle() -> Caps {
+    Caps { idle: Duration::from_millis(400), wall: Duration::from_secs(5), ..streaming() }
+}
+
+const AN_HOUR: Duration = Duration::from_secs(3600);
+
+/// Frames, a delta, then silence: the run gives up on it as `unreachable`, never asks again (a delta has reached the
+/// sink, and the person has read it), and closes the connection.
+#[tokio::test]
+async fn a_stream_that_goes_silent_after_a_delta_ends_unreachable_and_is_not_asked_again() {
+    let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(vec![gemini_text("I am", 5), Frame::stall(AN_HOUR)])], &quiet_after_idle()).await;
+    assert_eq!(ran.result.outcome, failed("unreachable"));
+    assert_eq!(mock.count(), 1, "a request was repeated after a delta");
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, delta(1, "I am")]);
+    assert_eq!(ran.result.turns, 1);
+    mock.until_hung_up(0).await;
+}
+
+/// Silent before any frame: the one silent retry, which is not a turn and shows nothing, then the answer, or `unreachable`.
+#[tokio::test]
+async fn a_stream_silent_from_the_start_is_retried_once_and_the_retry_is_not_a_turn() {
+    let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(vec![Frame::stall(AN_HOUR)]), f_reply(&["Back."], "Back.")], &quiet_after_idle()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!((mock.count(), ran.result.turns), (2, 1));
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, delta(1, "Back."), AgentEvent::TurnEnded { turn: 1, calls: 0 }], "one turn_started, nothing from the dead attempt");
+    mock.until_hung_up(0).await;
+
+    let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(vec![Frame::stall(AN_HOUR)])], &quiet_after_idle()).await;
+    assert_eq!(ran.result.outcome, failed("unreachable"));
+    assert_eq!((mock.count(), ran.events), (2, vec![AgentEvent::TurnStarted { turn: 1 }]), "one retry, never a second");
+}
+
+/// "A frame has reached the sink" means text did: a call event alone has shown the person nothing, so the retry is still silent.
+#[tokio::test]
+async fn frames_that_showed_nothing_do_not_count_as_reaching_the_sink() {
+    let quiet_call = Step::Sse(vec![gemini_call("call_x", "list_engines", json!({}), 5), Frame::stall(AN_HOUR)]);
+    let (mock, ran) = run_fake(Provider::Gemini, vec![quiet_call, f_reply(&["Back."], "Back.")], &quiet_after_idle()).await;
+    assert_eq!((ran.result.outcome, mock.count()), (Outcome::Answered, 2));
+}
+
+/// An error object in a frame after a delta ends the run as a failure with no second request, even for a status that is
+/// retried before a reply has begun. Its words are the one provider text that gets out, cleaned like any failed reply's:
+/// the run's key and anything key-shaped removed, 200 characters, and the HTTP status is the stream's own 200.
+#[tokio::test]
+async fn an_error_frame_after_a_delta_ends_failed_with_a_clamped_redacted_detail_and_no_retry() {
+    let echoed = concat!("AIza", "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q");
+    let message = format!("Overloaded. Key {SENTINEL} and {echoed} are wrong. {}", "x".repeat(300));
+    let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(vec![gemini_text("Partial", 5), gemini_error(&message)])], &streaming()).await;
+    let Outcome::Failed { code, detail: Some(detail) } = &ran.result.outcome else { panic!("no detail: {:?}", ran.result.outcome) };
+    assert_eq!((code.as_str(), detail.http_status, detail.status.as_deref()), ("provider_error", 200, Some("UNAVAILABLE")));
+    let said = detail.message.as_deref().unwrap();
+    assert!(said.starts_with("Overloaded. Key <redacted> and <redacted> are wrong."), "{said}");
+    assert_eq!(said.chars().count(), 200);
+    let wire = format!("{:?}", ran.events) + &serde_json::to_string(&ran.result.outcome).unwrap();
+    assert!(!wire.contains(SENTINEL) && !wire.contains(echoed), "a key reached an event or the outcome");
+    assert_eq!((mock.count(), ran.events), (1, vec![AgentEvent::TurnStarted { turn: 1 }, delta(1, "Partial")]), "a failure after a delta is not retried");
+    mock.assert_key_only_in_the_header(Provider::Gemini);
+}
+
+/// A stream that ends with no finish event is a provider error and no answer, with nothing of the provider's in it.
+#[tokio::test]
+async fn a_stream_cut_before_its_finish_event_is_a_provider_error_never_an_answer() {
+    let cut = Step::Sse(vec![gemini_text("Half an ans", 5)]);
+    let (mock, ran) = run_fake(Provider::Gemini, vec![cut], &streaming()).await;
+    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!((mock.count(), ran.result.answer_raw), (1, None));
+    // The call arrived but its closing event did not.
+    let no_finish = Step::Sse(vec![gemini_call("call_submit", "submit_answer", answer_args(), 9)]);
+    let (_, ran) = run_fake(Provider::Gemini, vec![no_finish], &streaming()).await;
+    assert_eq!((ran.result.outcome, ran.result.answer_raw), (failed("provider_error"), None));
+}
+
+/// Dropping the turn future drops the response, which closes the connection: the mock sees the client go while it is still
+/// holding the stream open, and the run ends `cancelled` with no answer. Short idle and wall clocks mean a cancel that did
+/// nothing ends the run another way and fails the outcome assertion within seconds.
+#[tokio::test]
+async fn a_cancel_mid_stream_ends_the_run_and_closes_the_connection() {
+    let mock = Mock::start(Provider::Gemini, vec![Step::Sse(vec![gemini_text("one ", 5), gemini_text("two", 5), Frame::stall(AN_HOUR)])]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let stop = async {
+        mock.until(1).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        cancel.cancel();
+    };
+    let short = Caps { idle: Duration::from_secs(3), wall: Duration::from_secs(4), ..streaming() };
+    let (ran, ()) = tokio::join!(go(Provider::Gemini, &mock, &mut child, &short, &cancel), stop);
+    assert_eq!(ran.result.outcome, Outcome::Cancelled);
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    // What got out before the cancel is a prefix of what was sent, in order, and nothing says the reply ended.
+    let sent = [AgentEvent::TurnStarted { turn: 1 }, delta(1, "one "), delta(1, "two")];
+    assert!(ran.events.len() <= sent.len() && ran.events == sent[..ran.events.len()], "{:?}", ran.events);
+    mock.until_hung_up(0).await;
+}
+
+/// A streamed tool block whose name Hanger did not offer: the reply is assembled whole and checked before anything in it
+/// runs, so no `tool_called` goes out and the child never sees a call, even for the offered one beside it.
+#[tokio::test]
+async fn a_streamed_tool_block_that_was_not_offered_emits_no_tool_event_and_ends_unexpected_tool() {
+    let reply = Step::Sse(vec![gemini_text("Let me.", 5), gemini_call("call_a", "list_engines", json!({}), 9), gemini_call("call_b", "shell_exec", json!({"cmd": "id"}), 12), gemini_finish(12)]);
+    let mock = Mock::start(Provider::Gemini, vec![reply]).await;
+    let fx = fixture();
+    let (fake, log) = fx.fake();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fake, &cancel).await;
+    let ran = go(Provider::Gemini, &mock, &mut child, &streaming(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed("unexpected_tool"));
+    assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
+    assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::ToolCalled { .. } | AgentEvent::ToolFinished { .. })), "a tool was reported: {:?}", ran.events);
+    assert_eq!(calls_logged(&log), 0, "the child was called");
+    assert_eq!(mock.count(), 1);
+}
+
+/// The stream client has no total timeout, so a body that is not an event stream (a 2xx a gateway answered whole, or any
+/// error reply) is bounded by `Caps::request` where the plain client had it built in. A mock that sends the head of a
+/// body and stalls must end the run `timed_out` inside that bound, not at the wall clock. The wall is 5 s here and the
+/// request bound 300 ms, so a missing bound ends the run `timed_out` too, but only at 5 s; the test asserts the
+/// request count and that the run took under 3 s, which a stalled read cannot do.
+#[tokio::test]
+async fn a_body_that_stalls_after_its_headers_is_cut_at_the_request_bound_on_the_stream_path() {
+    for status in [200, 503, 401] {
+        let short = Caps { request: Duration::from_millis(300), wall: Duration::from_secs(5), ..streaming() };
+        let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Stall(status)], &short).await;
+        assert_eq!(ran.result.outcome, Outcome::TimedOut, "{status}");
+        assert!(ran.elapsed < Duration::from_secs(3), "{status}: the run waited {:?}", ran.elapsed);
+        assert_eq!(mock.count(), 1, "{status}: a stalled body is not retried");
+    }
+}
+
+/// The 4 MiB cap on what a reply may hold applies to a stream too, counted on the bytes that arrive. The stream here is a
+/// complete, valid F reply behind 5 MiB of comment lines, so a run with no cap on the reader would end `Answered`; with it
+/// the run fails `provider_error` at the first request, shows nothing as an answer, and asks nobody twice.
+#[tokio::test]
+async fn a_stream_of_more_than_the_body_cap_is_a_provider_error_not_an_answer() {
+    let padding = |n: usize| Frame::now(format!(": {}\n\n", "x".repeat(n)).into_bytes());
+    let mut frames: Vec<Frame> = (0..5).map(|_| padding(1024 * 1024)).collect();
+    let Step::Sse(reply) = f_reply(&["Codex is set up."], "Codex is set up.") else { unreachable!() };
+    frames.extend(reply);
+    let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(frames)], &streaming()).await;
+    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!((ran.result.answer_raw, ran.result.answer_text), (None, None));
+    assert_eq!(mock.count(), 1, "an over-long stream is not retried");
+    assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::TextDelta { .. } | AgentEvent::TurnEnded { .. })), "{:?}", ran.events);
+}
+
 macro_rules! every_provider {
     ($($name:ident),* $(,)?) => {
         mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }
@@ -860,8 +1160,8 @@ every_provider!(
     calls_past_the_eighth_in_one_reply_are_answered_not_run,
     text_twice_is_no_answer,
     a_nudge_can_still_get_an_answer,
-    the_text_of_the_reply_that_calls_submit_answer_is_kept_for_the_answer,
-    narration_before_a_nudge_is_not_the_answers_text,
+    the_prose_of_the_reply_that_carried_the_call_comes_back_beside_the_arguments,
+    an_earlier_replys_prose_is_never_carried_as_the_answers_leading_text,
     the_turn_cap,
     the_token_cap,
     no_listener_is_unreachable,

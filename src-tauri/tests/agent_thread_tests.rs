@@ -64,7 +64,7 @@ fn put(runs: &Path, r: &Run) -> PathBuf {
     let dir = runs.join(&id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("record.json"), serde_json::to_vec(&record(&id, r)).unwrap()).unwrap();
-    let turn = TurnFile { question: r.question.into(), tool_calls: vec!["list_engines".into()], answer: r.answer.clone().map(|blocks| Answer { blocks, shortened: false }), outcome: Outcome::Answered };
+    let turn = TurnFile { question: r.question.into(), tool_calls: vec!["list_engines".into()], answer: r.answer.clone().map(|blocks| Answer { blocks, shortened: false }), outcome: Outcome::Answered, worked_ms: None };
     fs::write(dir.join("turn.json"), serde_json::to_vec(&turn).unwrap()).unwrap();
     dir
 }
@@ -110,7 +110,7 @@ fn turn_json_is_written_0600() {
     let (_tmp, dir) = runs();
     let run = dir.join("r");
     fs::create_dir_all(&run).unwrap();
-    let turn = TurnFile { question: "q".into(), tool_calls: vec![], answer: None, outcome: Outcome::Cancelled };
+    let turn = TurnFile { question: "q".into(), tool_calls: vec![], answer: None, outcome: Outcome::Cancelled, worked_ms: None };
     write_turn(&run, &turn).unwrap();
     assert_eq!(fs::metadata(run.join("turn.json")).unwrap().permissions().mode() & 0o777, 0o600);
     let back: TurnFile = serde_json::from_slice(&fs::read(run.join("turn.json")).unwrap()).unwrap();
@@ -297,4 +297,34 @@ fn a_thread_reopens_in_start_order_and_skips_what_it_cannot_read() {
     assert_eq!(got[0].outcome, Outcome::Answered);
     assert_eq!(got[0].answer, Some(Answer { blocks: text("a1"), shortened: false }));
     assert!(!got[0].run_id.is_empty());
+}
+
+// ---- how long a run worked --------------------------------------------------------------
+
+/// `worked_ms` is what the "Worked for 12s" line of a reopened turn reads: without it the turn has no timing.
+#[test]
+fn a_turn_keeps_how_long_the_run_worked_and_reopens_with_it() {
+    let (_tmp, dir) = runs();
+    let run = put(&dir, &Run::new(T1, 100, "q", "a"));
+    let turn = TurnFile { question: "q".into(), tool_calls: vec![], answer: Some(Answer { blocks: text("a"), shortened: false }), outcome: Outcome::Answered, worked_ms: Some(12_345) };
+    write_turn(&run, &turn).unwrap();
+    let back: TurnFile = serde_json::from_slice(&fs::read(run.join("turn.json")).unwrap()).unwrap();
+    assert_eq!(back, turn);
+    let got = turns(&dir, T1).unwrap();
+    assert_eq!(got[0].worked_ms, Some(12_345));
+    assert_eq!(serde_json::to_value(&got[0]).unwrap()["worked_ms"], serde_json::json!(12_345));
+}
+
+/// A `turn.json` written before the field existed still reads; its turn says `null`, never a made-up figure.
+#[test]
+fn a_turn_file_from_before_worked_ms_still_reads_and_reopens_with_null() {
+    let old = r#"{"question":"q","tool_calls":["list_engines"],"answer":null,"outcome":{"kind":"cancelled"}}"#;
+    let parsed: TurnFile = serde_json::from_str(old).unwrap();
+    assert_eq!(parsed.worked_ms, None);
+    let (_tmp, dir) = runs();
+    let run = put(&dir, &Run::new(T1, 100, "q", "a"));
+    fs::write(run.join("turn.json"), old).unwrap();
+    let got = turns(&dir, T1).unwrap();
+    assert_eq!(got[0].worked_ms, None);
+    assert_eq!(serde_json::to_value(&got[0]).unwrap()["worked_ms"], serde_json::Value::Null);
 }

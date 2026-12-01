@@ -104,22 +104,132 @@ fn declined(reason: &str) -> bool {
     )
 }
 
+/// The request for `action` (`generateContent`, or `streamGenerateContent?alt=sse`): one body for both, the key in
+/// `x-goog-api-key` and nowhere else.
+fn build(base_url: &str, key: &SecretKey, model: &str, system: &str, history: &[Value], tools: &[ToolDef], action: &str) -> Result<Request, WireFailure> {
+    // `generationConfig.maxOutputTokens`: "The maximum number of tokens to include in a response
+    // candidate" (aistudio.google.com/api-reference/generate-content, read 2026-11-30). A reply
+    // cut by it has `finishReason: "MAX_TOKENS"`, which `parse` fails as a provider error.
+    let url = endpoint(base_url, &format!("/v1beta/models/{}:{action}", model_segment(model)?))?;
+    let mut body = json!({"systemInstruction": {"parts": [{"text": system}]}, "contents": history, "generationConfig": {"maxOutputTokens": GEMINI_MAX_OUTPUT_TOKENS}});
+    if !tools.is_empty() {
+        let decls: Vec<Value> = tools.iter().map(declaration).collect();
+        body["tools"] = json!([{"functionDeclarations": decls}]);
+    }
+    Ok(post(url, auth(key)?, &body))
+}
+
+/// Gemini's `streamGenerateContent?alt=sse` frames, assembled into the one `generateContent` body that
+/// `parse` reads. Built from the recordings in `tests/fixtures/` (observed on `gemini-flash-lite-latest`,
+/// 2026-12-01), not from the reference:
+/// - each frame is a `GenerateContentResponse`; text arrives as several frames, a `functionCall` part whole in
+///   one frame, with its `id` and `thoughtSignature` on the same part;
+/// - the last frame carries `finishReason` and an empty text part, which is dropped; a call's own frame has none;
+/// - `usageMetadata` is on every frame and cumulative, so the last one is the total.
+///
+/// Adjacent plain text parts (no signature, not a thought) merge into one; a signed part and every other kind
+/// of part is kept as it came and never moved, because the replay must return a signature on the part that
+/// carried it. A stream that ends with no `finishReason` is refused: `parse` would read the missing one as `STOP`.
+#[derive(Default)]
+struct GeminiAssembler {
+    parts: Vec<Value>,
+    candidate: bool,
+    finish_reason: Option<Value>,
+    finish_message: Option<Value>,
+    usage: Option<Value>,
+    prompt_feedback: Option<Value>,
+}
+
+fn is_plain_text(part: &Value) -> bool {
+    part.get("text").is_some_and(Value::is_string) && part.get("thoughtSignature").is_none() && part.get("thought").is_none() && part.get("functionCall").is_none()
+}
+
+impl Assembler for GeminiAssembler {
+    fn push(&mut self, frame: &Frame) -> Result<String, Rejected> {
+        let v: Value = serde_json::from_str(&frame.data).map_err(|_| Rejected { body: None })?;
+        if v.get("error").is_some() {
+            return Err(Rejected { body: Some(frame.data.clone().into_bytes()) });
+        }
+        if let Some(u) = v.get("usageMetadata") {
+            self.usage = Some(u.clone());
+        }
+        if let Some(f) = v.get("promptFeedback") {
+            self.prompt_feedback = Some(f.clone());
+        }
+        let Some(candidate) = v.get("candidates").and_then(Value::as_array).and_then(|c| c.first()) else { return Ok(String::new()) };
+        self.candidate = true;
+        if let Some(r) = candidate.get("finishReason") {
+            self.finish_reason = Some(r.clone());
+        }
+        if let Some(m) = candidate.get("finishMessage") {
+            self.finish_message = Some(m.clone());
+        }
+        let mut said = String::new();
+        for part in candidate.pointer("/content/parts").and_then(Value::as_array).into_iter().flatten() {
+            let text = part.get("text").and_then(Value::as_str);
+            let thought = part.get("thought").and_then(Value::as_bool) == Some(true);
+            if part.get("functionCall").is_none() && text == Some("") && part.get("thoughtSignature").is_none() && !thought {
+                continue; // the empty part that rides on the closing frame
+            }
+            match text {
+                Some(t) if is_plain_text(part) => {
+                    said.push_str(t);
+                    match self.parts.last_mut().filter(|last| is_plain_text(last)) {
+                        Some(last) => last["text"] = json!(format!("{}{t}", last["text"].as_str().unwrap_or(""))),
+                        None => self.parts.push(part.clone()),
+                    }
+                }
+                Some(t) if !thought && part.get("functionCall").is_none() => {
+                    said.push_str(t);
+                    self.parts.push(part.clone());
+                }
+                _ => self.parts.push(part.clone()),
+            }
+        }
+        Ok(said)
+    }
+
+    fn finish(self: Box<Self>) -> Result<Vec<u8>, Rejected> {
+        let blocked = !self.candidate && self.prompt_feedback.as_ref().and_then(|f| f.get("blockReason")).is_some();
+        if self.finish_reason.is_none() && !blocked {
+            return Err(Rejected { body: None });
+        }
+        let mut body = json!({});
+        if self.candidate {
+            let mut candidate = json!({"content": {"role": "model", "parts": self.parts}, "index": 0});
+            if let Some(r) = self.finish_reason {
+                candidate["finishReason"] = r;
+            }
+            if let Some(m) = self.finish_message {
+                candidate["finishMessage"] = m;
+            }
+            body["candidates"] = json!([candidate]);
+        }
+        if let Some(u) = self.usage {
+            body["usageMetadata"] = u;
+        }
+        if let Some(f) = self.prompt_feedback {
+            body["promptFeedback"] = f;
+        }
+        Ok(body.to_string().into_bytes())
+    }
+}
+
 impl Wire for Gemini {
     fn origin(&self) -> &'static str {
         "https://generativelanguage.googleapis.com"
     }
 
+    fn assembler(&self) -> Option<Box<dyn Assembler>> {
+        Some(Box::new(GeminiAssembler::default()))
+    }
+
+    fn stream_request(&self, base_url: &str, key: &SecretKey, model: &str, system: &str, history: &[Value], tools: &[ToolDef]) -> Result<Request, WireFailure> {
+        build(base_url, key, model, system, history, tools, "streamGenerateContent?alt=sse")
+    }
+
     fn request(&self, base_url: &str, key: &SecretKey, model: &str, system: &str, history: &[Value], tools: &[ToolDef]) -> Result<Request, WireFailure> {
-        // `generationConfig.maxOutputTokens`: "The maximum number of tokens to include in a response
-        // candidate" (aistudio.google.com/api-reference/generate-content, read 2026-11-30). A reply
-        // cut by it has `finishReason: "MAX_TOKENS"`, which `parse` fails as a provider error.
-        let url = endpoint(base_url, &format!("/v1beta/models/{}:generateContent", model_segment(model)?))?;
-        let mut body = json!({"systemInstruction": {"parts": [{"text": system}]}, "contents": history, "generationConfig": {"maxOutputTokens": GEMINI_MAX_OUTPUT_TOKENS}});
-        if !tools.is_empty() {
-            let decls: Vec<Value> = tools.iter().map(declaration).collect();
-            body["tools"] = json!([{"functionDeclarations": decls}]);
-        }
-        Ok(post(url, auth(key)?, &body))
+        build(base_url, key, model, system, history, tools, "generateContent")
     }
 
     fn parse(&self, status: u16, body: &[u8]) -> Result<Reply, WireFailure> {

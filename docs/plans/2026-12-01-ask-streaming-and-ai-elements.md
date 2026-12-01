@@ -520,6 +520,38 @@ Choices and why:
   built from the type"): `text_delta.turn >= 1`, `ok` is a boolean, and
   `finished.ttft_ms` is a number or null, never undefined. Fixtures in tests are built
   from the Rust producer's real frames, recorded from the mock, not from the type.
+- **P2b-1 backend decisions (2026-12-01, the backend worker; the webview mirror reads these).**
+  Where this section was ambiguous the narrowest reading was taken. They are also in `docs/ipc.md`
+  entry 57 ("The events of a streamed run") and entry 68.
+  1. The four new events (`turn_started`, `text_delta`, `tool_finished`, `turn_ended`) are sent
+     **only when the run streams**. A run that does not stream sends exactly today's events, which
+     existing tests assert. Nothing streams yet, so nothing sends them until a later phase.
+  2. Shapes, exactly: `turn_started {turn: u32}`, `text_delta {turn: u32, text: string}`,
+     `tool_finished {tool: string, ok: bool, ms: u64}`, `turn_ended {turn: u32, calls: u32}`;
+     `finished {outcome, turns, tokens, ttft_ms: u64 | null, worked_ms: u64}`. `ttft_ms` is always
+     present (null, never missing); `worked_ms` is always a number. `turn` counts from 1.
+  3. `turn_ended.calls` is the Hanger calls that will run (at most 8), never `submit_answer`, and 0
+     for a reply that carries `submit_answer`. `turn_ended` is not sent for a reply that ends the run
+     (`refused`, `unexpected_tool`, unreadable). `tool_finished` is sent only where `tool_called` was.
+  4. The 16,000-character count is per turn, on cleaned characters. Coalescing: 50 ms tick, flush
+     before any other event and when the next turn starts, frames of at most 4 KB; text still waiting
+     when a run ends without an answer is **dropped**, not flushed.
+  5. `ttft_ms` is to the first `text_delta` of the run's LAST turn (null if that turn showed no text).
+     `worked_ms` is also on `turn.json` and on `ThreadTurn` (`number | null`; null for an old file).
+  6. A stream that goes quiet gets one silent retry only if no text was shown; any other stream failure
+     (error frame, cut stream) is not retried. An in-stream error's `detail.http_status` is the stream's own 2xx.
+  7. **The tree disagrees with this section in four places.** (a) `Wire::request` keeps its signature:
+     the stream request is `Wire::stream_request`, with `assembler()` and `streams()` as default methods.
+     (b) `Prepared::run` keeps its signature: `run_flushing(sink, stream, flush)` carries the two knobs and `run`
+     delegates with `Wire::streams()`. `system_prompt` keeps none (the F sentence is P2b-2). (c) `Caps.stream`
+     is **not** true on the loopback mock origin in this phase: `scripts/dev-mock-provider.mjs` does not route
+     `:streamGenerateContent`, so the dev app on the mock would break. A run streams only when the provider has
+     a stream assembler (Gemini) and `Wire::streams()` is true (no provider). Exercising the preview UI in the
+     dev app needs the mock script to serve SSE and a debug-only hook to set the flag; neither is built here.
+     (d) T2b.9 (coalescer) landed after T2b.7, since T2b.7 first needed `run_flushing`.
+  8. FINDING against ruling 8's premise: in both committed F recordings (`k1-F`, `k2-F`) the prose
+     events join to the sentence **twice** while the call's text block holds it once, so P and V
+     differ there (pinned in `agent_stream_fixture_tests.rs`). One fixed conversation of a stand-in; not a rate.
 - **docs/ipc.md.** Edit entry 57 (the `AgentEvent Schema` paragraph, the first-byte
   sentence, the mock paragraph) and entry 68 (`ThreadTurn` gains `worked_ms`). No new
   command and no new entry number: the last entry is 68. `docs/ipc.md` and
