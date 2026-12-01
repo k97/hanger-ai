@@ -318,7 +318,7 @@ pub enum SwitchFailure {
     EnvRenameUnsupported,
     /// A URL entry the engine's row does not confirm.
     UrlUnconfirmed,
-    /// Codex reads no `sse` transport.
+    /// Hanger writes no `sse` URL to Codex (the engine's own CLI stores one as streamable HTTP).
     UrlTransportUnsupported,
     /// A literal secret in the launch arguments or URL, or in a copied
     /// value. Nothing was written.
@@ -604,7 +604,7 @@ fn engine_trusts(places: &SwitchPlaces, engine_id: &str, project: &KnownProject)
     match engine_id {
         "codex" => {
             let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
-            codex_trusts(config.as_deref(), real, project.spelled())
+            codex_trusts(config.as_deref(), real)
         }
         "gemini" => {
             let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();
@@ -1633,6 +1633,32 @@ pub enum Take {
 pub struct EngineVerdict {
     pub engine_id: String,
     pub take: Take,
+    /// A warning for a row that is `Ok`, never a refusal: `None` on a limited row.
+    pub note: Option<VerdictNote>,
+}
+
+/// What an engine will do with an entry it takes, that the person may not expect. Not a `SwitchFailure`:
+/// nothing is refused, so it is no add code and is not in `ADD_CODES` (`NOTE_CODES` is its own list, which
+/// the Vitest holds `NOTE_LINES` to).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerdictNote {
+    /// The command or an argument holds `${NAME}` or `$NAME`, and this engine replaces it with the value
+    /// of a variable when it starts the server (`registry::substitutes_in_launch`).
+    VariableSubstituted,
+}
+
+/// The codes of `VerdictNote`, in order. `NOTE_LINES` in switchCopy.ts has one string for each and none
+/// for any other.
+pub const NOTE_CODES: [&str; 1] = ["variable_substituted"];
+
+/// The note for `engine_id` and an entry that engine would take. Pure: it reads the entry and the
+/// engine's measured behaviour only.
+pub fn verdict_note(engine_id: &str, server: &NewServer) -> Option<VerdictNote> {
+    let refs = entry::launch_refs(server);
+    let replaced = (refs.braced && crate::mcp::registry::substitutes_in_launch(engine_id, false))
+        || (refs.bare && crate::mcp::registry::substitutes_in_launch(engine_id, true));
+    replaced.then_some(VerdictNote::VariableSubstituted)
 }
 
 /// The judge's answer for a parsed entry. Codes, field names and engine ids only: nothing the person sent
@@ -1692,7 +1718,8 @@ pub async fn check_for_add(
                 Err(code) => Take::Limit { code },
             },
         };
-        engines.push(EngineVerdict { engine_id: engine_id.to_string(), take });
+        let note = if take == Take::Ok { verdict_note(engine_id, server) } else { None };
+        engines.push(EngineVerdict { engine_id: engine_id.to_string(), take, note });
     }
     Ok(NewServerCheck { fields, findings, engines })
 }

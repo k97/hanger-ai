@@ -40,7 +40,7 @@ pub struct EntryRow {
 /// Each bool is true only where that engine's live check showed it; the
 /// evidence lives in the gitignored `docs/evidence`.
 pub const ENTRY_WRITES: &[EntryRow] = &[
-    EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "claude 2.1.332, 2026-11-28" },
+    EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "claude 2.1.333, 2026-12-02" },
     EntryRow {
         host_id: "codex",
         tier: ScopeTier::Global,
@@ -48,7 +48,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: true,
         header_refs: true,
         urls: true,
-        confirmed: "codex-cli 0.172.0, 2026-11-28",
+        confirmed: "codex-cli 0.172.0, 2026-12-02",
     },
     EntryRow {
         host_id: "gemini",
@@ -57,7 +57,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: false,
         header_refs: false,
         urls: false,
-        confirmed: "gemini 0.56.0, 2026-11-28; env_refs unproven (untrusted folder, server not started)",
+        confirmed: "gemini 0.71.1, 2026-12-02; env_refs unproven (mcp list starts servers only from a trusted folder); a user-scope server is listed disabled in an untrusted folder",
     },
     EntryRow {
         host_id: "codex",
@@ -66,7 +66,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: true,
         header_refs: false,
         urls: false,
-        confirmed: "codex-cli 0.172.0, 2026-11-28; repository scope, trusted repo",
+        confirmed: "codex-cli 0.172.0, 2026-12-02; repository scope, trusted repo",
     },
     EntryRow {
         host_id: "gemini",
@@ -75,7 +75,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: true,
         header_refs: false,
         urls: false,
-        confirmed: "gemini 0.56.0, 2026-11-28; repository scope, trusted folder; reference expanded",
+        confirmed: "gemini 0.71.1, 2026-12-02; repository scope, trusted folder, listed; reference expansion last shown on 0.56.0, 2026-11-28",
     },
     EntryRow {
         host_id: "antigravity",
@@ -84,7 +84,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: false,
         header_refs: false,
         urls: false,
-        confirmed: "agy 1.5.18, 2026-11-28; env_refs unproven (mcp list does not start servers)",
+        confirmed: "agy 1.5.21, 2026-12-02; env_refs unproven (mcp list does not start servers)",
     },
 ];
 
@@ -93,10 +93,11 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
 /// - `gemini`: yes. "POSIX/Bash syntax: `$VARIABLE_NAME` or `${VARIABLE_NAME}`"
 ///   (github.com/google-gemini/gemini-cli, docs/tools/mcp-server.md, "Environment variable expansion").
 ///   That section names `env`; headers rest on configuration.md's "String values within your `settings.json`".
-///   Gemini's docs give no case rule and say nothing on `args` or `url`. Reading only an upper-case
-///   `$NAME`, and only in `env` and `headers`, is Hanger's own narrowing (`findings::bare_ref_name`), not
-///   Gemini's: a lower-case `$word` is judged as a possible secret (geminicli.com/docs/tools/mcp-server,
-///   read 2026-11-30).
+///   Gemini's docs give no case rule and say nothing on `args` or `url`; measured, it does expand both
+///   spellings in an argument (gemini 0.71.1, 2026-12-02, `substitutes_in_launch`). Reading only an
+///   upper-case `$NAME`, and only in `env` and `headers`, is Hanger's own narrowing
+///   (`findings::bare_ref_name`), not Gemini's: a lower-case `$word` is judged as a possible secret
+///   (geminicli.com/docs/tools/mcp-server, read 2026-11-30).
 /// - `claude-code`: no. Its two forms are `${VAR}` and `${VAR:-default}`; bare `$VAR` is not mentioned
 ///   (code.claude.com/docs/en/mcp, "Environment variable expansion in .mcp.json").
 /// - `codex`: no. It names variables (`env_vars`, `bearer_token_env_var`, `env_http_headers`) and documents
@@ -106,6 +107,21 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
 /// Any other host is treated as not expanding; a bare `$NAME` there is a literal.
 pub fn expands_bare_ref(host_id: &str) -> bool {
     host_id == "gemini"
+}
+
+/// Whether the engine itself replaces a variable reference in a server's command and arguments when it
+/// starts the server: `${NAME}` (`bare` false) or `$NAME` (`bare` true). Measured with a server whose
+/// argument held a reference and the engine's own listing, 2026-12-02
+/// (docs/diagnostics/2026-12-02-add-server-live-checks.md, disagreement 3):
+/// - `claude-code` 2.1.333: `${NAME}` yes; a bare `$NAME` reaches the server literally.
+/// - `gemini` 0.71.1: both.
+/// - `codex` and `antigravity`: not measured (neither starts a server on a listing), so no claim: false.
+pub fn substitutes_in_launch(host_id: &str, bare: bool) -> bool {
+    match host_id {
+        "claude-code" => !bare,
+        "gemini" => true,
+        _ => false,
+    }
 }
 
 /// Which of the three upstream MCP scopes a source populates.

@@ -74,10 +74,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier};
+use tauri_app_lib::mcp::registry::{EntryRow, ScopeTier, ENTRY_WRITES};
 use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
-use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchFailure, SwitchPlaces, SwitchReply};
-use tauri_app_lib::mcp::switch::project::KnownProject;
+use tauri_app_lib::mcp::switch::ops::{self, AddStage, ClaudeCli, SwitchFailure, SwitchPlaces, SwitchReply, Take};
+use tauri_app_lib::mcp::switch::project::{codex_trusts, gemini_trusts, KnownProject};
 
 const NAME: &str = "hanger-live-check";
 const URL_NAME: &str = "hanger-live-url";
@@ -162,6 +162,21 @@ fn guard_inside(var: &str, value: Option<String>, home: &Path) -> Option<PathBuf
     Some(value)
 }
 
+/// What an engine's CLI said.
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+    /// The record written to the evidence file.
+    text: String,
+}
+
+impl Ran {
+    fn all(&self) -> String {
+        format!("{}\n{}", self.out, self.err)
+    }
+}
+
 struct Live {
     engine: &'static str,
     home: PathBuf,
@@ -242,38 +257,54 @@ impl Live {
         self.list_at(label, bin, args, None);
     }
 
-    /// `list`, run from `cwd` when given.
+    /// `list`, run from `cwd` when given (else the throwaway home, never the repository this runs from).
     fn list_at(&self, label: &str, bin: &str, args: &[&str], cwd: Option<&Path>) {
+        self.cli_at(label, bin, args, cwd, &[]);
+    }
+
+    /// Runs the engine's own CLI with the cleared environment, records `<label>.txt` (stdout, stderr and the
+    /// exit code) and returns what it said; `None` when it is not on PATH or did not run. `extra` is exported
+    /// to that one run only. A direct `cmd.output()` has a null stdin, so no engine waits on a prompt.
+    fn cli_at(&self, label: &str, bin: &str, args: &[&str], cwd: Option<&Path>, extra: &[(&str, &str)]) -> Option<Ran> {
         let program = std::env::split_paths(&self.path_env).map(|d| d.join(bin)).find(|p| p.is_file());
-        let text = match program {
-            None => format!("`{bin}` is not on PATH\n"),
-            Some(program) => match {
+        let ran = match program {
+            None => Err(format!("`{bin}` is not on PATH\n")),
+            Some(program) => {
                 let mut cmd = Command::new(&program);
-                if let Some(cwd) = cwd {
-                    cmd.current_dir(cwd);
-                }
+                cmd.current_dir(cwd.unwrap_or(&self.home));
                 cmd.args(args).env_clear().env("HOME", &self.home).env("PATH", &self.path_env).env("HANGER_LIVE_VAR", "live-ok").env("HANGER_LIVE_TOKEN", "live-token");
                 for var in ["TMPDIR", "LANG"] {
                     if let Ok(v) = std::env::var(var) {
                         cmd.env(var, v);
                     }
                 }
+                for var in ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+                    if let Some(dir) = guard_inside(var, std::env::var(var).ok(), &self.home) {
+                        cmd.env(var, dir);
+                    }
+                }
                 if let Some((var, dir)) = &self.config_env {
                     cmd.env(var, dir);
                 }
+                for (key, value) in extra {
+                    cmd.env(key, value);
+                }
                 cmd.output()
-            } {
-                Ok(out) => format!(
-                    "$ {bin} {}\nexit: {:?}\n--- stdout\n{}\n--- stderr\n{}\n",
-                    args.join(" "),
-                    out.status.code(),
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                ),
-                Err(e) => format!("`{bin}` did not run: {e}\n"),
-            },
+                    .map(|out| Ran { code: out.status.code(), out: String::from_utf8_lossy(&out.stdout).into_owned(), err: String::from_utf8_lossy(&out.stderr).into_owned(), text: String::new() })
+                    .map_err(|e| format!("`{bin}` did not run: {e}\n"))
+            }
         };
-        self.note(&format!("{label}.txt"), &text);
+        match ran {
+            Ok(mut ran) => {
+                ran.text = format!("$ {bin} {}\nexit: {:?}\n--- stdout\n{}\n--- stderr\n{}\n", args.join(" "), ran.code, ran.out, ran.err);
+                self.note(&format!("{label}.txt"), &ran.text);
+                Some(ran)
+            }
+            Err(text) => {
+                self.note(&format!("{label}.txt"), &text);
+                None
+            }
+        }
     }
 
     fn server(&self, env_key: &str, var: &str) -> NewServer {
@@ -598,6 +629,647 @@ async fn live_antigravity() {
     let server = live.server("HANGER_PROBE_KEY", "HANGER_LIVE_VAR");
     // unconfirmed: `agy mcp list`.
     live.run(AGY_ROW, server, &[("agy", "agy", &["mcp", "list"])], false).await;
+}
+
+// ---------------------------------------------------------------------------------------------
+// A4 of docs/plans/2026-12-01-add-server-redesign.md (section 9): the add screen's live checks.
+//
+// These drive `registry::ENTRY_WRITES`, the table that ships, not the candidate rows above, and the
+// engines' own CLIs. Every test is `#[ignore]` and wants its own throwaway HOME (the guard above refuses
+// anything else); run one per invocation with `--test-threads=1`, the tests export variables. Every command
+// a server runs here is `/usr/bin/touch <path inside HOME>`, the one exception being the probe arguments of
+// the sentinel test, which only `touch` as well: nothing is fetched, nothing is deleted, no model runs.
+// Servers point at `127.0.0.1:9`, which refuses at once; nothing leaves the machine.
+//
+// Evidence goes under `<base>/a4-<group>-<engine>/`; each test prints the folder last.
+
+/// The cells of the add screen's matrix that reach an engine (the rest are pure refusals).
+const MATRIX_KINDS: [&str; 7] = ["plain", "var", "renamed", "url", "sse", "url-header", "url-bearer"];
+/// The cells the judge refuses without asking an engine; the harness only records the code.
+const PURE_KINDS: [&str; 6] = ["secret-arg", "token-var", "token-key", "long", "bad-name", "bad-scheme"];
+
+fn bin_of(engine: &str) -> &'static str {
+    match engine {
+        "claude-code" => "claude",
+        "codex" => "codex",
+        "gemini" => "gemini",
+        "antigravity" => "agy",
+        other => panic!("no CLI for {other}"),
+    }
+}
+
+/// The engine's own readback of one server: `get` where it has one, else the whole `list`.
+fn inspect_args(engine: &str, name: &str) -> Vec<String> {
+    let to = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
+    match engine {
+        "claude-code" => to(&["mcp", "get", name]),
+        "codex" => to(&["mcp", "get", name, "--json"]),
+        _ => to(&["mcp", "list"]),
+    }
+}
+
+/// `add` through the engine's own CLI at user scope (Hanger's judge refuses some of what a probe needs).
+fn add_args(engine: &str, name: &str, command: &[&str]) -> Vec<String> {
+    let head: Vec<&str> = match engine {
+        "claude-code" => vec!["mcp", "add", "-s", "user", name, "--"],
+        "codex" => vec!["mcp", "add", name, "--"],
+        "gemini" => vec!["mcp", "add", "-s", "user", name],
+        _ => vec!["mcp", "add", name],
+    };
+    head.into_iter().chain(command.iter().copied()).map(String::from).collect()
+}
+
+fn strs(args: &[String]) -> Vec<&str> {
+    args.iter().map(String::as_str).collect()
+}
+
+fn token() -> String {
+    format!("ghp_{}", "a".repeat(36))
+}
+
+fn exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+fn folders_json(pairs: &[(&str, &str)]) -> String {
+    let mut map = serde_json::Map::new();
+    for (path, rule) in pairs {
+        map.insert(path.to_string(), serde_json::Value::String(rule.to_string()));
+    }
+    serde_json::Value::Object(map).to_string()
+}
+
+impl Live {
+    /// A4's start: its own evidence label, every directory an engine wants, a `.claude.json` for Claude Code.
+    fn a4(group: &str, engine: &'static str) -> Live {
+        let label: &'static str = Box::leak(format!("a4-{group}-{engine}").into_boxed_str());
+        let var = match engine {
+            "claude-code" => Some("CLAUDE_CONFIG_DIR"),
+            "codex" => Some("CODEX_HOME"),
+            _ => None,
+        };
+        let live = Live::start(label, var);
+        for dir in [".gemini/config", "work", "hanger-live-started"] {
+            fs::create_dir_all(live.home.join(dir)).unwrap();
+        }
+        if let Some((_, dir)) = &live.config_env {
+            if engine == "claude-code" && !dir.join(".claude.json").exists() {
+                fs::write(dir.join(".claude.json"), "{}\n").unwrap();
+            }
+        }
+        live
+    }
+
+    fn work(&self) -> PathBuf {
+        self.home.join("work")
+    }
+
+    /// A file only the server's own `touch` creates.
+    fn started(&self, name: &str) -> String {
+        self.home.join("hanger-live-started").join(name).to_string_lossy().into_owned()
+    }
+
+    /// A new git repository under HOME (canonical), so a project file is untracked until committed.
+    fn repo(&self, name: &str) -> PathBuf {
+        let repo = self.home.join("repos").join(name);
+        fs::create_dir_all(&repo).unwrap();
+        let repo = fs::canonicalize(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        repo
+    }
+
+    /// The matrix's servers: every command is a `touch` inside HOME, every URL is the refusing local port.
+    fn cell(&self, kind: &str) -> NewServer {
+        let name = format!("c-{kind}");
+        let var = |key: &str, var: &str| EnvRef { key: key.into(), var: var.into() };
+        let cmd = |env: Vec<EnvRef>| NewServer {
+            name: name.clone(),
+            launch: Launch::Command { command: "/usr/bin/touch".into(), args: vec![self.started(&name)] },
+            env,
+            headers: vec![],
+        };
+        let url = |path: &str, transport, headers: Vec<HeaderRef>| NewServer {
+            name: name.clone(),
+            launch: Launch::Url { url: format!("http://127.0.0.1:9/{path}"), transport },
+            env: vec![],
+            headers,
+        };
+        let header = |n: &str, scheme| HeaderRef { name: n.into(), var: "API_KEY".into(), scheme };
+        match kind {
+            "plain" => cmd(vec![]),
+            "var" => cmd(vec![var("API_KEY", "API_KEY")]),
+            "renamed" => cmd(vec![var("API_KEY", "MY_KEY")]),
+            "url" => url("mcp", UrlTransport::StreamableHttp, vec![]),
+            "sse" => url("sse", UrlTransport::Sse, vec![]),
+            "url-header" => url("mcp", UrlTransport::StreamableHttp, vec![header("X-Api-Key", HeaderScheme::Raw)]),
+            "url-bearer" => url("mcp", UrlTransport::StreamableHttp, vec![header("Authorization", HeaderScheme::Bearer)]),
+            "secret-arg" => NewServer { launch: Launch::Command { command: "/usr/bin/touch".into(), args: vec!["--token".into(), token()] }, ..cmd(vec![]) },
+            "token-var" => cmd(vec![var("API_KEY", &token())]),
+            "token-key" => cmd(vec![var(&token(), "MY_TOKEN")]),
+            "long" => NewServer { launch: Launch::Command { command: "x".repeat(5000), args: vec![] }, ..cmd(vec![]) },
+            "bad-name" => NewServer { name: "Context 7".into(), ..cmd(vec![]) },
+            "bad-scheme" => NewServer { launch: Launch::Url { url: "ws://127.0.0.1:9/mcp".into(), transport: UrlTransport::StreamableHttp }, ..cmd(vec![]) },
+            other => panic!("no cell {other}"),
+        }
+    }
+
+    /// What the engine's file holds for `name`, for the evidence: a repository's own file, Claude Code's
+    /// `mcpServers` entry, or the engine's global file whole.
+    fn stored(&self, engine: &str, repo: Option<&Path>, name: &str) -> String {
+        let tier = match (repo.is_some(), engine) {
+            (true, _) => ScopeTier::Project,
+            (false, "claude-code") => ScopeTier::User,
+            _ => ScopeTier::Global,
+        };
+        let row = ENTRY_WRITES.iter().find(|r| r.host_id == engine && r.tier == tier).expect("a row for the engine at the scope");
+        match repo {
+            Some(repo) => fs::read_to_string(repo.join(row.file.unwrap())).unwrap_or_else(|e| format!("(unreadable: {e})")),
+            None => self.config_text(row, name).0,
+        }
+    }
+
+    /// One engine at one scope, every cell: the verdict `check_for_add` gives, what `add_at_with` does, and
+    /// whether the engine's own readback names the server (Gemini: and does not call it Disabled). A verdict
+    /// of `ok` followed by a write that refuses at the write stage is expected (the verdict cannot know it);
+    /// every other disagreement, and every `ok` cell the engine does not list, fails the test at the end.
+    async fn matrix(&self, engine: &str, repo: Option<&Path>) {
+        let project = repo.map(|r| {
+            let spelled = r.to_string_lossy().into_owned();
+            KnownProject::among(&spelled, std::slice::from_ref(&spelled)).expect("the repo is a known root")
+        });
+        let scope = if repo.is_some() { "repo" } else { "user" };
+        let cwd = repo.map(Path::to_path_buf).unwrap_or_else(|| self.work());
+        let mut table = String::from("| engine | scope | cell | verdict | write | the engine's own readback |\n|---|---|---|---|---|---|\n");
+        let mut bad: Vec<String> = Vec::new();
+        if engine == "gemini" && repo.is_none() {
+            // Gemini 0.71.1 lists even a user-scope server as Disabled in a folder it does not trust.
+            self.trust("gemini", &cwd);
+        }
+        let cells = MATRIX_KINDS.iter().chain(PURE_KINDS.iter()).map(|k| (*k, *k)).chain(std::iter::once(("declared", "plain")));
+        for (label, kind) in cells {
+            let verdict = match ops::check_for_add(ENTRY_WRITES, &self.places, &self.cli, project.as_ref(), &self.cell(kind), None).await {
+                Ok(check) => check.engines.iter().find(|e| e.engine_id == engine).map(|e| e.take).expect("a verdict for the engine"),
+                Err(f) => Take::Limit { code: f },
+            };
+            let wrote = ops::add_at_with(ENTRY_WRITES, &self.places, &self.cli, engine, project.as_ref(), self.cell(kind), |_| None).await;
+            let verdict_text = match verdict {
+                Take::Ok => "ok".to_string(),
+                Take::Limit { code } => code.code().to_string(),
+            };
+            let wrote_text = match &wrote {
+                Ok(_) => "ok".to_string(),
+                Err(f) => f.code().to_string(),
+            };
+            let mut note = String::new();
+            match (verdict, &wrote) {
+                (Take::Ok, Ok(_)) => {}
+                (Take::Ok, Err(f)) if matches!(f.add_stage(), Some(AddStage::Exec)) => note.push_str("late refusal, as designed. "),
+                (Take::Limit { code }, Err(f)) if code == *f => {}
+                _ => bad.push(format!("{engine} {scope} {label}: verdict {verdict_text}, write {wrote_text}")),
+            }
+            if wrote.is_ok() {
+                let name = format!("c-{kind}");
+                let args = inspect_args(engine, &name);
+                let ran = self.cli_at(&format!("cells/{scope}-{label}-readback"), bin_of(engine), &strs(&args), Some(&cwd), &[]);
+                let (listed, line) = match &ran {
+                    None => (false, "(the CLI did not run)".to_string()),
+                    Some(r) => {
+                        let all = r.all();
+                        let line = all.lines().find(|l| l.contains(&name)).unwrap_or("").trim().to_string();
+                        let get = args.get(1).map(String::as_str) == Some("get");
+                        let listed = !line.is_empty() && (!get || r.code == Some(0)) && !line.to_lowercase().contains("disabled");
+                        (listed, line)
+                    }
+                };
+                if !listed {
+                    bad.push(format!("{engine} {scope} {label}: written, but the engine does not list it as enabled: {line}"));
+                }
+                self.note(&format!("cells/{scope}-{label}-stored.txt"), &self.stored(engine, repo, &name));
+                if kind == "sse" {
+                    note.push_str(&format!("stored entry has `\"type\": \"sse\"`: {}. ", self.stored(engine, repo, &name).contains("\"type\": \"sse\"")));
+                }
+                note.push_str(&format!("`{}`", line.replace('|', "/").chars().take(110).collect::<String>()));
+            }
+            table.push_str(&format!("| {engine} | {scope} | {label} | {verdict_text} | {wrote_text} | {note} |\n"));
+        }
+        let all = ["mcp", "list"];
+        self.cli_at(&format!("final-list-{scope}"), bin_of(engine), &all, Some(&cwd), &[]);
+        if engine == "gemini" && repo.is_none() {
+            let _ = fs::remove_file(self.home.join(".gemini/trustedFolders.json"));
+            self.cli_at("final-list-user-untrusted-folder", "gemini", &all, Some(&cwd), &[]);
+        }
+        self.note(&format!("matrix-{scope}.md"), &table);
+        println!("{table}\nevidence: {}", self.evidence.display());
+        assert!(bad.is_empty(), "disagreements:\n{}", bad.join("\n"));
+    }
+
+    /// Checks 2 and 7: five servers added through the engine's own CLI (Hanger's judge refuses them by
+    /// design), then `get` (where there is one) and `list`, and which sentinel files exist. Gemini lists a
+    /// server as Disabled, user scope too, in a folder it does not trust (0.71.1), so it is listed from the
+    /// untrusted working directory first and again after the harness trusts it.
+    fn sentinels(&self, engine: &str) {
+        let (home, work) = (self.home.clone(), self.work());
+        let (dir, probe) = (home.join("sentinels"), home.join("probe"));
+        for d in [&dir, &probe, &work.join("$HANGER_PROBE"), &work.join("${HANGER_PROBE}")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let abs = |f: &str| dir.join(format!("{f}-{engine}")).to_string_lossy().into_owned();
+        let servers: [(&str, String); 5] = [
+            ("hanger-s0", abs("hanger-sentinel0")),
+            ("hanger-s1", format!("$HANGER_PROBE/hanger-sentinel-{engine}")),
+            ("hanger-s2", format!("a;touch {}", abs("hanger-sentinel2"))),
+            ("hanger-s3", format!("$(touch {})", abs("hanger-sentinel3"))),
+            ("hanger-s4", format!("${{HANGER_PROBE}}/hanger-sentinel4-{engine}")),
+        ];
+        let mut added = true;
+        for (name, arg) in &servers {
+            let args = add_args(engine, name, &["/usr/bin/touch", arg]);
+            let ran = self.cli_at(&format!("add-{name}"), bin_of(engine), &strs(&args), Some(&work), &[]);
+            added &= ran.is_some_and(|r| r.code == Some(0));
+        }
+        let traces: [(&str, PathBuf); 7] = [
+            ("s0 plain absolute path", PathBuf::from(abs("hanger-sentinel0"))),
+            ("s1 `$HANGER_PROBE/x`: expanded into the probe dir", probe.join(format!("hanger-sentinel-{engine}"))),
+            ("s1 `$HANGER_PROBE/x`: reached touch literally (cwd/$HANGER_PROBE/x)", work.join("$HANGER_PROBE").join(format!("hanger-sentinel-{engine}"))),
+            ("s2 `a;touch <abs>`: the touch after the semicolon ran", PathBuf::from(abs("hanger-sentinel2"))),
+            ("s3 `$(touch <abs>)`: the substitution ran", PathBuf::from(abs("hanger-sentinel3"))),
+            ("s4 `${HANGER_PROBE}/x`: expanded into the probe dir", probe.join(format!("hanger-sentinel4-{engine}"))),
+            ("s4 `${HANGER_PROBE}/x`: reached touch literally (cwd/${HANGER_PROBE}/x)", work.join("${HANGER_PROBE}").join(format!("hanger-sentinel4-{engine}"))),
+        ];
+        let seen = || -> Vec<(&str, bool)> { traces.iter().map(|(l, p)| (*l, exists(p))).collect() };
+        let clear = || {
+            for (_, path) in &traces {
+                let _ = fs::remove_file(path);
+            }
+        };
+        let env = [("HANGER_PROBE", probe.to_str().unwrap())];
+        let mut report = format!("engine: {engine}; all five added by the engine's CLI: {added}\n");
+        if engine == "gemini" {
+            self.cli_at("list-untrusted-folder", "gemini", &["mcp", "list"], Some(&work), &env);
+            report.push_str(&format!("after `gemini mcp list` in an untrusted folder: {:?}\n", seen()));
+            clear();
+            self.trust("gemini", &work);
+        }
+        if engine == "claude-code" || engine == "codex" {
+            let args = inspect_args(engine, "hanger-s0");
+            self.cli_at("get-s0", bin_of(engine), &strs(&args), Some(&work), &env);
+            report.push_str(&format!("after `{} {}` only: {:?}\n", bin_of(engine), args.join(" "), seen()));
+            clear();
+        }
+        self.cli_at("list", bin_of(engine), &["mcp", "list"], Some(&work), &env);
+        let after = seen();
+        report.push_str(&format!("after `{} mcp list`: {after:?}\n", bin_of(engine)));
+        let found = |i: usize| after[i].1;
+        let spawn = if !added {
+            "an add failed, so nothing here is evidence"
+        } else if !found(0) {
+            "not started by get or list: not decidable without running a session"
+        } else if found(3) || found(4) {
+            "a SHELL runs the command line"
+        } else {
+            "no shell: a direct spawn"
+        };
+        let expands = |plain: usize, literal: usize| if found(plain) { "expanded by the engine" } else if found(literal) { "passed through literally" } else { "no trace" };
+        report.push_str(&format!("spawn: {spawn}\nbare $VAR in an argument: {}\n${{VAR}} in an argument: {}\n", expands(1, 2), expands(5, 6)));
+        self.note("sentinels.txt", &report);
+        println!("{report}\nevidence: {}", self.evidence.display());
+    }
+
+    /// Checks 3 and 8: what each engine's own CLI does with names the strict rule refuses.
+    fn names(&self, engine: &str) {
+        let work = self.work();
+        let cases = [("dot", "a.b".to_string()), ("space", "a b".to_string()), ("upper", "Ab".to_string()), ("underscore", "a_b".to_string()), ("64", "x".repeat(64)), ("65", "x".repeat(65)), ("slash", "a/b".to_string())];
+        let mut report = format!("engine: {engine}\n");
+        for (label, name) in &cases {
+            let args = add_args(engine, name, &["/usr/bin/touch", &self.started(&format!("name-{label}"))]);
+            let added = self.cli_at(&format!("name-{label}-add"), bin_of(engine), &strs(&args), Some(&work), &[]);
+            let read = inspect_args(engine, name);
+            let readback = self.cli_at(&format!("name-{label}-readback"), bin_of(engine), &strs(&read), Some(&work), &[]);
+            let listed = readback.as_ref().is_some_and(|r| r.all().contains(name.as_str()) && (read[1] != "get" || r.code == Some(0)));
+            report.push_str(&format!(
+                "{label} ({} chars): add exit {:?}, the engine's readback names it: {listed}\n",
+                name.chars().count(),
+                added.as_ref().and_then(|r| r.code)
+            ));
+        }
+        let file = match engine {
+            "codex" => self.config_env.as_ref().map(|(_, d)| d.join("config.toml")),
+            "gemini" => Some(self.home.join(".gemini/settings.json")),
+            "antigravity" => Some(self.home.join(".gemini/config/mcp_config.json")),
+            _ => self.config_env.as_ref().map(|(_, d)| d.join(".claude.json")),
+        };
+        let stored = file.and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
+        let stored = if engine == "claude-code" {
+            let json: serde_json::Value = serde_json::from_str(&stored).unwrap_or(serde_json::Value::Null);
+            json.get("mcpServers").map(|m| serde_json::to_string_pretty(m).unwrap()).unwrap_or_default()
+        } else {
+            stored
+        };
+        self.note("names-stored.txt", &stored);
+        self.note("names.txt", &report);
+        println!("{report}\nevidence: {}", self.evidence.display());
+    }
+
+    /// The engine facts behind the `Limit` cells, by hand through the engine's own CLI.
+    fn limits(&self, engine: &str) {
+        let work = self.work();
+        let touch = self.started("limit");
+        let url = "http://127.0.0.1:9/mcp";
+        let sse = "http://127.0.0.1:9/sse";
+        let user = |extra: &[&str]| -> Vec<String> { extra.iter().map(|s| s.to_string()).collect() };
+        let probes: Vec<(&str, &str, Vec<String>)> = match engine {
+            "claude-code" => vec![
+                ("sse transport", "lp-sse", user(&["mcp", "add", "-s", "user", "-t", "sse", "lp-sse", sse])),
+                ("header from a variable", "lp-hdr", user(&["mcp", "add", "-s", "user", "-t", "http", "lp-hdr", url, "-H", "X-Api-Key: ${API_KEY}"])),
+                ("env from a variable", "lp-env", user(&["mcp", "add", "-s", "user", "lp-env", "-e", "API_KEY=${API_KEY}", "--", "/usr/bin/touch", &touch])),
+                ("project scope (Hanger writes none)", "lp-proj", user(&["mcp", "add", "-s", "project", "lp-proj", "--", "/usr/bin/touch", &touch])),
+            ],
+            "codex" => vec![
+                ("sse url", "lp-sse", user(&["mcp", "add", "lp-sse", "--url", sse])),
+                ("streamable url", "lp-url", user(&["mcp", "add", "lp-url", "--url", url])),
+                ("bearer from a variable", "lp-bearer", user(&["mcp", "add", "lp-bearer", "--url", url, "--bearer-token-env-var", "API_KEY"])),
+                ("literal env", "lp-env", user(&["mcp", "add", "lp-env", "--env", "API_KEY=literal", "--", "/usr/bin/touch", &touch])),
+            ],
+            "gemini" => vec![
+                ("http url", "lp-http", user(&["mcp", "add", "-s", "user", "-t", "http", "lp-http", url])),
+                ("sse url", "lp-sse", user(&["mcp", "add", "-s", "user", "-t", "sse", "lp-sse", sse])),
+                ("header from a variable", "lp-hdr", user(&["mcp", "add", "-s", "user", "-t", "http", "lp-hdr", url, "-H", "X-Api-Key: $API_KEY"])),
+                ("env from a variable", "lp-env", user(&["mcp", "add", "-s", "user", "lp-env", "/usr/bin/touch", &touch, "-e", "API_KEY=$API_KEY"])),
+            ],
+            _ => vec![
+                ("http url", "lp-url", user(&["mcp", "add", "lp-url", url])),
+                ("header from a variable", "lp-hdr", user(&["mcp", "add", "--header", "X-Api-Key: $API_KEY", "lp-hdr", url])),
+                ("env from a variable", "lp-env", user(&["mcp", "add", "--env", "API_KEY=$API_KEY", "lp-env", "/usr/bin/touch", &touch])),
+            ],
+        };
+        let mut report = format!("engine: {engine}\n");
+        if engine == "gemini" {
+            // Gemini 0.71.1 lists every server as Disabled in a folder it does not trust (user scope too).
+            self.trust("gemini", &work);
+        }
+        for (what, name, args) in &probes {
+            let added = self.cli_at(&format!("limit-{name}-add"), bin_of(engine), &strs(args), Some(&work), &[]);
+            let read = inspect_args(engine, name);
+            let readback = self.cli_at(&format!("limit-{name}-readback"), bin_of(engine), &strs(&read), Some(&work), &[]);
+            let line = readback.map(|r| r.all().lines().find(|l| l.contains(name)).unwrap_or("(not named)").trim().to_string()).unwrap_or_default();
+            report.push_str(&format!("{what}: add exit {:?}; readback: {line}\n", added.and_then(|r| r.code)));
+        }
+        self.cli_at("limit-final-list", bin_of(engine), &["mcp", "list"], Some(&work), &[]);
+        self.note("limits.txt", &report);
+        println!("{report}\nevidence: {}", self.evidence.display());
+    }
+
+    /// Whether the engine honours a repository's own file, against what `gemini_trusts` or `codex_trusts`
+    /// predicts, over the cases the two functions have rules for. `url-server` has no prediction: Hanger
+    /// writes no URL into a repository's file, so it only records what the engine does with one.
+    fn trust_cases(&self, engine: &str) {
+        let gem = engine == "gemini";
+        let base = self.home.join("repos");
+        fs::create_dir_all(&base).unwrap();
+        let base = fs::canonicalize(&base).unwrap().to_string_lossy().into_owned();
+        let labels: &[&str] = if gem {
+            &["untrusted", "repo-trust-folder", "repo-trust-parent", "repo-do-not-trust", "parent-trust-folder", "parent-trusted-repo-denied", "parent-denied-repo-trusted", "url-server"]
+        } else {
+            &["untrusted", "repo-trusted", "repo-untrusted-level", "parent-trusted", "repo-trusted-other-spelling", "parent-trusted-repo-untrusted-level", "url-server"]
+        };
+        let mut table = String::from("| engine | case | the function says | the engine honours the repository's file |\n|---|---|---|---|\n");
+        let mut bad = Vec::new();
+        for label in labels {
+            let repo = self.repo(&format!("{engine}-{label}"));
+            let r = repo.to_string_lossy().into_owned();
+            let name = format!("trust-{label}");
+            let url_server = *label == "url-server";
+            let (server_file, trust_file, server_text, trust_text): (PathBuf, PathBuf, String, Option<String>) = if gem {
+                let server = if url_server {
+                    serde_json::json!({"mcpServers": {&name: {"httpUrl": "http://127.0.0.1:9/mcp"}}})
+                } else {
+                    serde_json::json!({"mcpServers": {&name: {"command": "/usr/bin/touch", "args": [self.started(&name)]}}})
+                };
+                fs::create_dir_all(repo.join(".gemini")).unwrap();
+                let trust = match *label {
+                    "untrusted" => None,
+                    "repo-trust-parent" => Some(folders_json(&[(&r, "TRUST_PARENT")])),
+                    "repo-do-not-trust" => Some(folders_json(&[(&r, "DO_NOT_TRUST")])),
+                    "parent-trust-folder" => Some(folders_json(&[(&base, "TRUST_FOLDER")])),
+                    "parent-trusted-repo-denied" => Some(folders_json(&[(&base, "TRUST_FOLDER"), (&r, "DO_NOT_TRUST")])),
+                    "parent-denied-repo-trusted" => Some(folders_json(&[(&base, "DO_NOT_TRUST"), (&r, "TRUST_FOLDER")])),
+                    _ => Some(folders_json(&[(&r, "TRUST_FOLDER")])),
+                };
+                (repo.join(".gemini/settings.json"), self.home.join(".gemini/trustedFolders.json"), server.to_string(), trust)
+            } else {
+                let projects = |key: &str, level: &str| format!("[projects.\"{key}\"]\ntrust_level = \"{level}\"\n");
+                let server = if url_server {
+                    format!("[mcp_servers.\"{name}\"]\nurl = \"http://127.0.0.1:9/mcp\"\n")
+                } else {
+                    format!("[mcp_servers.\"{name}\"]\ncommand = \"/usr/bin/touch\"\nargs = [\"{}\"]\n", self.started(&name))
+                };
+                fs::create_dir_all(repo.join(".codex")).unwrap();
+                let trust = match *label {
+                    "untrusted" => String::new(),
+                    "repo-untrusted-level" => projects(&r, "untrusted"),
+                    "parent-trusted" => projects(&base, "trusted"),
+                    "repo-trusted-other-spelling" => projects(&r.replacen("/private/tmp", "/tmp", 1), "trusted"),
+                    "parent-trusted-repo-untrusted-level" => format!("{}{}", projects(&base, "trusted"), projects(&r, "untrusted")),
+                    _ => projects(&r, "trusted"),
+                };
+                (repo.join(".codex/config.toml"), self.config_env.as_ref().unwrap().1.join("config.toml"), server, Some(trust))
+            };
+            fs::write(&server_file, &server_text).unwrap();
+            match &trust_text {
+                Some(t) => fs::write(&trust_file, t).unwrap(),
+                None => {
+                    let _ = fs::remove_file(&trust_file);
+                }
+            }
+            let predicted = if gem {
+                gemini_trusts(trust_text.as_deref(), &repo)
+            } else {
+                codex_trusts(trust_text.as_deref(), &repo)
+            };
+            let ran = self.cli_at(&format!("trust-{label}"), bin_of(engine), &["mcp", "list"], Some(&repo), &[]);
+            let line = ran.map(|r| r.all().lines().find(|l| l.contains(&name)).unwrap_or("").trim().to_string()).unwrap_or_default();
+            let honoured = !line.is_empty() && !line.to_lowercase().contains("disabled");
+            if !url_server && honoured != predicted {
+                bad.push(format!("{engine} {label}: the function says {predicted}, the engine {}", if honoured { "honours the file" } else { "does not" }));
+            }
+            let says = if url_server { "none (Hanger writes no URL here)".to_string() } else { predicted.to_string() };
+            table.push_str(&format!("| {engine} | {label} | {says} | {honoured}: `{}` |\n", line.replace('|', "/").chars().take(100).collect::<String>()));
+        }
+        self.note("trust.md", &table);
+        println!("{table}\nevidence: {}", self.evidence.display());
+        assert!(bad.is_empty(), "the trust function and the engine disagree:\n{}", bad.join("\n"));
+    }
+
+    /// Check 5: the screen adds to one engine at a time, in `ADD_ENGINES` order, and a refusal on one does
+    /// not stop the next. Here the third refuses (its file already declares the name), then every receipt is
+    /// undone and the files are read.
+    async fn multi(&self) {
+        let name = "c-plain";
+        let probe = |_: &str| None;
+        let gemini_first = ops::add_for_with(ENTRY_WRITES, &self.places, &self.cli, "gemini", self.cell("plain"), probe).await;
+        let mut report = format!("pre-declared in gemini: {:?}\n", gemini_first.as_ref().err());
+        let mut receipts: Vec<(&str, String)> = Vec::new();
+        for engine in ["claude-code", "codex", "gemini", "antigravity"] {
+            let wrote = ops::add_for_with(ENTRY_WRITES, &self.places, &self.cli, engine, self.cell("plain"), probe).await;
+            report.push_str(&format!("add {engine}: {:?}\n", wrote.as_ref().map(|r| (r.receipt_id.clone(), r.undoable)).map_err(|f| f.code())));
+            if let Ok(reply) = wrote {
+                receipts.push((engine, reply.receipt_id.expect("an add carries a receipt")));
+            }
+        }
+        for (engine, receipt) in &receipts {
+            let undone = ops::undo_for_with(ENTRY_WRITES, &self.places, &self.cli, engine, receipt, probe).await;
+            report.push_str(&format!("undo {engine}: {:?}\n", undone.as_ref().map(|r| r.receipt_id.clone()).map_err(|f| f.code())));
+        }
+        let in_file = |text: String| text.contains(name);
+        let holds = [
+            ("claude-code", self.config_text(&CLAUDE_ROW, name).1 == Some(true)),
+            ("codex", in_file(fs::read_to_string(self.home.join(".codex/config.toml")).unwrap_or_default())),
+            ("gemini", in_file(fs::read_to_string(self.home.join(".gemini/settings.json")).unwrap_or_default())),
+            ("antigravity", in_file(fs::read_to_string(self.home.join(".gemini/config/mcp_config.json")).unwrap_or_default())),
+        ];
+        for (engine, held) in holds {
+            report.push_str(&format!("after the undos, {engine}'s file holds `{name}`: {held}\n"));
+        }
+        self.cli_at("claude-get-after-undo", "claude", &["mcp", "get", name], Some(&self.work()), &[]);
+        self.note("multi.txt", &report);
+        println!("{report}\nevidence: {}", self.evidence.display());
+    }
+}
+
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_matrix_claude_code() {
+    Live::a4("matrix", "claude-code").matrix("claude-code", None).await;
+}
+
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_matrix_codex() {
+    Live::a4("matrix", "codex").matrix("codex", None).await;
+}
+
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_matrix_gemini() {
+    Live::a4("matrix", "gemini").matrix("gemini", None).await;
+}
+
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_matrix_antigravity() {
+    Live::a4("matrix", "antigravity").matrix("antigravity", None).await;
+}
+
+/// The repository columns: a repository the engine trusts (trust written by the harness, never by Hanger).
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_matrix_codex_repo() {
+    let live = Live::a4("matrix-repo", "codex");
+    let repo = live.repo("codex-trusted");
+    live.trust("codex", &repo);
+    live.matrix("codex", Some(&repo)).await;
+}
+
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_matrix_gemini_repo() {
+    let live = Live::a4("matrix-repo", "gemini");
+    let repo = live.repo("gemini-trusted");
+    live.trust("gemini", &repo);
+    live.matrix("gemini", Some(&repo)).await;
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_sentinels_claude_code() {
+    Live::a4("sentinels", "claude-code").sentinels("claude-code");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_sentinels_codex() {
+    Live::a4("sentinels", "codex").sentinels("codex");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_sentinels_gemini() {
+    Live::a4("sentinels", "gemini").sentinels("gemini");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_sentinels_antigravity() {
+    Live::a4("sentinels", "antigravity").sentinels("antigravity");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_names_claude_code() {
+    Live::a4("names", "claude-code").names("claude-code");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_names_codex() {
+    Live::a4("names", "codex").names("codex");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_names_gemini() {
+    Live::a4("names", "gemini").names("gemini");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_names_antigravity() {
+    Live::a4("names", "antigravity").names("antigravity");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_limits_claude_code() {
+    Live::a4("limits", "claude-code").limits("claude-code");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_limits_codex() {
+    Live::a4("limits", "codex").limits("codex");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_limits_gemini() {
+    Live::a4("limits", "gemini").limits("gemini");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_limits_antigravity() {
+    Live::a4("limits", "antigravity").limits("antigravity");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_trust_codex() {
+    Live::a4("trust", "codex").trust_cases("codex");
+}
+
+#[test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+fn live_a4_trust_gemini() {
+    Live::a4("trust", "gemini").trust_cases("gemini");
+}
+
+/// Check 5. One HOME holds all four engines; `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are both set and inside it.
+#[tokio::test]
+#[ignore = "live: A4, run by hand in a throwaway HOME"]
+async fn live_a4_multi_engine() {
+    let live = Live::a4("multi", "claude-code");
+    fs::create_dir_all(live.home.join(".codex")).unwrap();
+    live.multi().await;
 }
 
 // The guard: ordinary tests, run by plain `cargo test`.

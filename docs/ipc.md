@@ -1342,6 +1342,7 @@ Judges a parsed server entry before it is written, for each first-cut engine at 
 ### EngineVerdict Schema
 - `engine_id`: `string`
 - `take`: `{ kind: "ok" }` or `{ kind: "limit", code }`, where `code` is the `SwitchFailure` the write would answer. It names only what a write can find without running anything: a refusal of the entry or the engine's row, a repository the engine does not trust, a tracked file, a missing engine command, a name already declared, a config that does not parse. What only a write finds (`would_not_come_back`, `cli_failed`, `not_verified`, `changed_since_read`, `write_failed`) is never in a verdict. `ok` means Hanger would write it, not that the engine reads it.
+- `note`: `null`, or `"variable_substituted"` on a row whose `take` is `ok`: the entry's command or an argument holds `${NAME}` or `$NAME` and this engine replaces it with a variable's value when it starts the server (Claude Code for `${NAME}`, Gemini for both; Codex and Antigravity are never noted, they are unmeasured). A warning, not a refusal: it is no `SwitchFailure` and no add code. Always sent, `null` on a limited row; a fixed code, nothing the person sent.
 
 The verdict is the answer of `plan_add` and `plan_add_io`, the two functions `add_mcp_server` calls, so it cannot differ from the write; `mcp_add_gate_tests.rs` asserts that for every cell of its table.
 

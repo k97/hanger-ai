@@ -79,9 +79,14 @@ export interface FieldProblem {
 /** What one engine does with the entry at the scope, as the writer would answer it before running anything. */
 export type Take = { kind: "ok" } | { kind: "limit"; code: SwitchFailure };
 
+/** A warning on a row the engine can take (`mcp::switch::ops::NOTE_CODES`); a refusal is a `Take`, never this. */
+export type VerdictNote = "variable_substituted";
+
 export interface EngineVerdict {
   engine_id: string;
   take: Take;
+  /** Always sent by `check_new_server`: `null` on a limited row and where no note applies. */
+  note: VerdictNote | null;
 }
 
 /**

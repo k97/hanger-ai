@@ -30,7 +30,7 @@ const COPIED: NewServer = {
   env: [],
   headers: [],
 };
-const OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" } })) };
+const OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" }, note: null })) };
 const REPLY = { context: {}, receipt_id: "r", undoable: true } as unknown as SwitchReply;
 
 let literalKeys: string[];

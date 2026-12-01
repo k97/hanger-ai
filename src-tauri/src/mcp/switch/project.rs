@@ -18,28 +18,22 @@ use crate::engine_status::run::run_capture_inheriting;
 #[derive(Debug, Clone)]
 pub struct KnownProject {
     real: PathBuf,
-    spelled: String,
 }
 
 impl KnownProject {
     /// `Some` only when `candidate` is byte-equal to one of `roots` and the
     /// path resolves. Claude Code keys its per-project lists by the real
-    /// path, so that, not the spelling, is what is kept; the spelling stays
-    /// for Codex, which may have recorded trust under either.
+    /// path, so that, not the spelling, is what is kept; Codex resolves the
+    /// folder physically too (`codex_trusts`).
     pub fn among(candidate: &str, roots: &[String]) -> Option<KnownProject> {
         if !roots.iter().any(|root| root == candidate) {
             return None;
         }
-        fs::canonicalize(candidate).ok().map(|real| KnownProject { real, spelled: candidate.to_string() })
+        fs::canonicalize(candidate).ok().map(|real| KnownProject { real })
     }
 
     pub fn real_path(&self) -> &Path {
         &self.real
-    }
-
-    /// The root as Hanger holds it, which may not be its real path.
-    pub fn spelled(&self) -> &str {
-        &self.spelled
     }
 }
 
@@ -125,19 +119,22 @@ fn resolves_to_itself(file: &Path) -> bool {
     }
 }
 
-/// Whether Codex's own config marks this repo trusted, under its real path or
-/// the root's own spelling.
+/// Whether Codex's own config marks this repo trusted, under its real path.
 ///
 /// shortcut: reads `[projects."<path>"] trust_level = "trusted"` as
 /// codex-cli 0.172.0 wrote it on 2026-11-28 in a throwaway HOME; a trusted
-/// parent folder or another spelling of the path reads as untrusted. Widen
-/// when a live check shows Codex honouring one.
-pub fn codex_trusts(config: Option<&str>, real: &Path, spelled: &str) -> bool {
+/// parent folder reads as untrusted. Another spelling of the path (`/tmp/x`
+/// for `/private/tmp/x`) is not honoured either: Codex resolves the folder
+/// physically (`live_a4_trust_codex`, 2026-12-02). Widen when a live check
+/// shows Codex honouring a parent.
+pub fn codex_trusts(config: Option<&str>, real: &Path) -> bool {
     let Some(table) = config.and_then(|text| text.parse::<toml::Table>().ok()) else { return false };
     let Some(projects) = table.get("projects").and_then(|p| p.as_table()) else { return false };
-    [real.to_str(), Some(spelled)].into_iter().flatten().any(|key| {
-        projects.get(key).and_then(|p| p.get("trust_level")).and_then(|t| t.as_str()) == Some("trusted")
-    })
+    real.to_str()
+        .and_then(|key| projects.get(key))
+        .and_then(|p| p.get("trust_level"))
+        .and_then(|t| t.as_str())
+        == Some("trusted")
 }
 
 /// Whether Gemini CLI's `trustedFolders.json` trusts `real`: the longest entry
@@ -145,7 +142,8 @@ pub fn codex_trusts(config: Option<&str>, real: &Path, spelled: &str) -> bool {
 /// folder and below, `TRUST_PARENT` its parent and below, `DO_NOT_TRUST` its
 /// folder and below.
 ///
-/// shortcut: measured only by `gemini mcp list` on gemini 0.56.0, 2026-11-28
+/// shortcut: measured only by `gemini mcp list`, on gemini 0.56.0 (2026-11-28) and
+/// again on 0.71.1 (2026-12-02, `live_a4_trust_gemini`: all seven cases agree)
 /// (no file reads untrusted, every server Disabled); that a trusted folder's
 /// settings are honoured is confirmed by the live check. A missing or
 /// unreadable file, an unknown value or a relative path reads as untrusted.

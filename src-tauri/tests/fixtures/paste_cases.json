@@ -2716,6 +2716,129 @@
     "times": 10485760
    },
    "note": "10 MB"
+  },
+  {
+   "id": "sub1",
+   "input": "npx -y @x/y --root ${HOME}",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y",
+       "--root",
+       "${HOME}"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "notes": [
+     "variable_substituted",
+     null,
+     "variable_substituted",
+     null
+    ]
+   },
+   "note": "a braced reference in an argument: Claude Code and Gemini replace it themselves (A4 disagreement 3)"
+  },
+  {
+   "id": "sub2",
+   "input": "npx -y @x/y --root $HOME",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y",
+       "--root",
+       "$HOME"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "notes": [
+     null,
+     null,
+     "variable_substituted",
+     null
+    ]
+   },
+   "note": "a bare reference: only Gemini replaces it; Claude Code passes it literally"
+  },
+  {
+   "id": "sub3",
+   "input": "npx -y @x/y --price a$5",
+   "expect": {
+    "shape": "command",
+    "nameFrom": "package",
+    "server": {
+     "name": "y",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "@x/y",
+       "--price",
+       "a$5"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "notes": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "note": "a dollar sign that starts no name is a literal"
   }
  ]
 }

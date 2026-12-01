@@ -404,6 +404,33 @@ fn reference(v: &str, bare_ok: bool) -> Option<&str> {
     }
 }
 
+/// The variable references a command server's command and arguments hold: `${NAME}` (also
+/// `${NAME:-default}`) and a bare `$NAME`. A `$` that starts no name (`a$5`, `$(id)`, `$$`) and a
+/// `${input:...}` are not references. A URL server has none: the measured case is an argument.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LaunchRefs {
+    pub braced: bool,
+    pub bare: bool,
+}
+
+pub fn launch_refs(server: &NewServer) -> LaunchRefs {
+    let Launch::Command { command, args } = &server.launch else { return LaunchRefs::default() };
+    let mut found = LaunchRefs::default();
+    for text in std::iter::once(command).chain(args) {
+        for (at, _) in text.match_indices('$') {
+            let rest = &text[at + 1..];
+            if let Some(inner) = rest.strip_prefix('{') {
+                let name = inner.split('}').next().filter(|_| inner.contains('}')).unwrap_or("");
+                found.braced |= var_is_valid(name.split_once(":-").map_or(name, |(n, _)| n));
+            } else {
+                let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
+                found.bare |= var_is_valid(&rest[..end]);
+            }
+        }
+    }
+    found
+}
+
 /// Whether `v` holds a `${input:...}` reference, which only VS Code resolves. `${input:-x}` and the
 /// other shell operators (`+` `=` `?`) are a variable named `input` with a default, not a reference.
 fn has_input_reference(v: &str) -> bool {
