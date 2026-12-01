@@ -11,6 +11,7 @@ import { joinNames } from "../utils/prose";
 import {
   addFailureLine,
   addRefusalLine,
+  entryPartlyUndoneLine,
   codeOf,
   entryLine,
   failureLine,
@@ -712,6 +713,7 @@ export function useMcpSwitch({
       if (!holdAll(keys)) return null;
       show({ ...current, pending: true });
       let changed = false;
+      const removedFrom: string[] = [];
       try {
         for (const r of [...last.receipts].reverse()) {
           try {
@@ -721,12 +723,14 @@ export function useMcpSwitch({
               ...(last.project !== undefined && { project: last.project }),
             });
             changed = true;
+            removedFrom.push(r.engineName);
             // A repository's context must not replace the machine's in App's list; the rescan rereads it.
             if (last.project === undefined) onContextRef.current?.(reply.context);
           } catch (err) {
+            const refusal = addRefusalLine(codeOf(err), { engine: r.engineName, server: last.serverName, inRepository: last.project !== undefined });
             show({
               kind: "failed",
-              line: addRefusalLine(codeOf(err), { engine: r.engineName, server: last.serverName, inRepository: last.project !== undefined }),
+              line: removedFrom.length === 0 ? refusal : `${refusal} ${entryPartlyUndoneLine(last.serverName, removedFrom)}`,
             });
             return null;
           }
