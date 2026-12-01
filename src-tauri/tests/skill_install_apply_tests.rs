@@ -205,6 +205,26 @@ async fn a_taken_name_is_already_there_before_any_write() {
     assert_eq!(proposals::load(&w.places.proposals, &id, now()).unwrap().status, Status::Failed { code: "already_there".into() });
 }
 
+/// Review finding 1d: a skill the person switched off lives in Hanger's keep, not in the store, so the store path is free but
+/// switching it back on would collide with an install of the same name. The keep is checked when the install is filed and again
+/// when it is approved; only the second is the installer's, and nothing approved a name that was in the keep.
+#[tokio::test]
+async fn a_name_in_the_keep_is_already_there_at_approval_and_nothing_is_written() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (w, id) = filed().await;
+    // After filing: the person's own skill of that name is switched off into the keep.
+    fs::create_dir_all(skill_dir(&w)).unwrap();
+    fs::write(skill_dir(&w).join("SKILL.md"), "mine\n").unwrap();
+    tauri_app_lib::skill_switch::ops::set_enabled_for(&w.places.skills, &[], "skill:pdf-tools", false).expect("switched off, into the keep");
+    assert!(!skill_dir(&w).exists(), "the store path is free: only the keep holds the name");
+    shown(&w);
+    assert_eq!(approve_it(&w, &id).await.unwrap_err(), "already_there");
+    assert!(!skill_dir(&w).exists(), "nothing was installed over the switched-off skill's place");
+    assert!(records::list(&records::records_dir(&w.places.data_dir)).is_empty() && receipts(&w).is_empty());
+    assert_eq!(proposals::load(&w.places.proposals, &id, now()).unwrap().status, Status::Failed { code: "already_there".into() });
+    assert_eq!(tauri_app_lib::skill_switch::ops::kept_for(&w.places.skills).count, 1, "and the keep still holds it");
+}
+
 #[tokio::test]
 async fn a_changed_byte_in_the_staged_folder_is_staging_changed_and_writes_nothing() {
     let _one = ONE_AT_A_TIME.lock().await;
