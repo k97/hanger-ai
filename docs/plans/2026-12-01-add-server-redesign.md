@@ -164,6 +164,18 @@ the line above." **Is `shell_syntax` a control?** It is a courtesy and a consent
 boundary: Hanger passes arguments as an argv array, and whether an engine spawns the command through
 a shell is unknown (A4 item 7). If any engine does, `$(` and a backtick inside double quotes become a
 risk the quoting rule leaves open; the A4 result decides whether to refuse them even inside quotes.
+**A4 result (2026-12-02, `docs/diagnostics/2026-12-02-add-server-live-checks.md`).** Claude Code 2.1.333
+and Gemini CLI 0.71.1 start a command directly: `a;touch <file>` and `$(touch <file>)` as an argument
+created nothing in either, so `shell_syntax` stays a courtesy for them. Codex and Antigravity are not
+decidable (neither starts a server on `mcp list` or `mcp get`), so it stays a courtesy there by default,
+not by measurement. What the run did find is that both of the two replace a variable reference in an
+argument themselves: Claude Code `${NAME}` (a bare `$NAME` reaches the server literally), Gemini both. That
+is not a code-execution path, so it is no refusal; it is a note on that engine's row ("{engine} replaces
+this with the value of a variable when it starts the server", `EngineVerdict.note`, `VerdictNote`,
+`registry::substitutes_in_launch`), because the `Runs` row would otherwise show text the server never
+receives. Codex and Antigravity say nothing: unmeasured. The note is no add code (`ADD_CODES` is refusals,
+and `wroteNothing`, the telemetry's code set and the result rows' "Not added" all read `ADD_LINES`), so it has
+its own pair, `NOTE_CODES` and `NOTE_LINES`.
 **What the judge refuses and what only the reader refuses** (A1 review, findings 5 and 6, ruling 5):
 Rust refuses `${input:id}` in the command, an argument or the URL (`input_reference`) and an empty
 command (`launch_mismatch`) on the field `launch`, so an entry edited in the card after the read meets
@@ -607,6 +619,10 @@ home. No product code runs `claude mcp list`, `codex mcp list` or `gemini mcp li
 - Each row says "Added" (written, read back by Hanger). The pill line is the existing `entryLine`:
   "{server} is added to {engines}."; never "connected", "running" or "ready" (`ui-copy.md`: copy must
   be literally true).
+- **A4: Gemini at user scope.** Gemini CLI 0.71.1 lists every server as Disabled from a folder it does not
+  trust, user-level servers included, so an "Added" Gemini row at Global also says: "Gemini CLI lists this
+  server as disabled in a folder it doesn't trust." (`addedNote`). No refusal: Hanger cannot know the folder
+  the person starts Gemini in. A repository add needed the trust already, so it carries no such line.
 - Codex and Gemini at repository scope: the row is only reachable because `engine_trusts` held, so
   the row names the state Hanger read: "Hanger read {engine}'s settings as trusting this repository."
   That is true of the code (`engine_trusts` reads `config.toml` or `trustedFolders.json`, and
@@ -734,6 +750,11 @@ tells; the skill has to run before they land, `ui-copy.md`): every line in secti
 "trusts this repository" row; "Use" for the registry button; "Copying {server}"; the
 "Hanger doesn't carry {field}" line; the SSE-inferred and curly-quote warnings; the empty-variable
 field marks. Labels needing Karthik's sign-off: "Result", "Done", "Try again", "Use".
+
+A4 strings (humanizer pass done 2026-12-02; Karthik's sign-off owed): "{engine} lists this server as
+disabled in a folder it doesn't trust." (an added Gemini row at Global); "Hanger won't add an SSE server to
+{engine}. It writes URL servers there over streamable HTTP only." (`url_transport_unsupported`, both tables);
+"{engine} replaces this with the value of a variable when it starts the server." (`NOTE_LINES`).
 
 ### 7.7 Guards and other things touched
 
