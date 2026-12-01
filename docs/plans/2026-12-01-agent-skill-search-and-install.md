@@ -1468,6 +1468,15 @@ and reverted by inverse edit (`verification.md`, `verifying-ui.md`: never `check
 
 ### S2b: Update as a proposal, the swap and its recovery (6 to 7 days)
 
+**Known limits carried in from S2d** (`docs/reviews/2026-12-02-dev-k97-s2d.md`, "Ship"; the findings fixed on `k97/s2d` are in its log). They are the next phase's to read before it touches Undo, Redo or `recover`:
+
+- **F2.** The recovery arm for a Redo killed before its record write cannot tell it from a person who removed the backups entry and put the same bytes back; it marks the record installed in both. No byte is moved or deleted. Recorded in `recover.rs` and `ipc.md` entry 72.
+- **F4.** A Redo of a folder the person edited before the Undo, killed before its record write, stays undone and orphaned (the record holds the install's fingerprint). The fix is to store the moved folder's fingerprint on the record at Undo (T52).
+- **F1, the second case.** `switch_on_with` returns `NotVerified` after it has moved the folder back and re-linked; `From<SkillSwitchFailure>` maps it to `not_undoable`, so a Redo's line says "Nothing was changed" for a folder that is back. The entry then stays `Restoring`, shows no Redo, and the start-up pass re-runs the same switch. Rare (it needs an edit between two steps of one switch). Not fixed.
+- **The row after `not_recorded`.** An Undo that moved the folder and could not save the record leaves the row's Undo enabled until the next start completes the record. By reading `undo_install_with`, a second press finds nothing at the place, marks the record undone with no entry named, and loses the way to Redo. Not fixed.
+- **F7, what stays on the button.** `already_there`, a link's place taken, `write_failed` and `other_volume` keep the Redo button, since the code does not say they are final.
+- **F9.** Of two undone records of one name with the entry gone, the arm revives whichever `read_dir` returns first, not the newest. Same bytes, same claim.
+
 Ships after S2 and may share its release. Until it lands, a Hanger-installed skill shows no
 Update button at all, and gh's Update is not drawn for it either (R2, S2.0): the inspector
 says nothing, which is true and not an absence claim. The exclusion is no longer here: it
