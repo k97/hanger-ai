@@ -39,7 +39,7 @@ fn logged(dir: &Path) -> Vec<String> {
 async fn gh_search_returns_path() {
     let tmp = tempfile::tempdir().unwrap();
     let gh = fake(tmp.path(), 0, 0, Some(&fixture("gh_search_git.json")));
-    let got = search(&gh, "git").await.unwrap();
+    let got = search_limited(&gh, "git", 8).await.unwrap();
     assert_eq!(got.count, 8);
     assert_eq!(got.hits[3].name, "git-pr");
     assert_eq!(got.hits[3].path, "git/skills/git-pr/SKILL.md");
@@ -132,4 +132,17 @@ fn the_recordings_hold_five_fields_and_no_secret_shape() {
             assert!(row["description"].as_str().unwrap().chars().count() <= 90, "{name}");
         }
     }
+}
+
+/// The Skills screen's search (`search`, entry 39) asks for the four fields it always did: a `gh` whose
+/// `skill search --json` lacks `path` would refuse the new list and break that screen, not only the Agent's.
+#[tokio::test]
+async fn the_shared_search_does_not_ask_for_path_and_the_limited_one_does() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gh = fake(tmp.path(), 0, 0, Some(&fixture("gh_search_pdf.json")));
+    search(&gh, "pdf").await.unwrap();
+    search_limited(&gh, "pdf", 8).await.unwrap();
+    let searches: Vec<String> = logged(tmp.path()).into_iter().filter(|l| l.starts_with("skill search")).collect();
+    assert_eq!(searches[0], "skill search --json skillName,repo,description,stars pdf");
+    assert_eq!(searches[1], "skill search --json skillName,repo,description,stars,path --limit 8 pdf");
 }

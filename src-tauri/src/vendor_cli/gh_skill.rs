@@ -159,7 +159,9 @@ async fn run_search(gh: &Cli, query: &str, limit: Option<u32>, timeout: Duration
         return Err(VendorFailure::RefusedValue);
     }
     let limit = limit.map(|n| n.to_string());
-    let mut args = vec!["skill", "search", "--json", "skillName,repo,description,stars,path"];
+    // `path` is asked for only by a caller that limits its results (the Agent's), so the Skills screen's search keeps the
+    // four fields it always sent and a `gh` without `path` cannot break it.
+    let mut args = vec!["skill", "search", "--json", if limit.is_some() { "skillName,repo,description,stars,path" } else { "skillName,repo,description,stars" }];
     if let Some(n) = limit.as_deref() {
         args.extend(["--limit", n]);
     }
