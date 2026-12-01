@@ -300,8 +300,13 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
         }
         // Filing refuses an Undo of an Undo.
         Ask::Undo { .. } => unknown(SwitchFailure::NotUndoable.code()),
+        // The card is built from the staged folder in the next commit; until then Hanger says it cannot describe it.
+        Ask::InstallSkill { .. } => unknown(INSTALL_UNAVAILABLE),
     }
 }
+
+/// An install cannot be approved yet: the installer is S2.4. The proposal fails with this code and nothing is written.
+const INSTALL_UNAVAILABLE: &str = "install_unavailable";
 
 /// The name, the file and the change of an add that `dry` worked out. A file
 /// host shows the lines its file gains; Claude Code, whose command takes the
@@ -819,6 +824,8 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
         }
         Ask::ApplyProfile { .. } => Err(NOT_UNDOABLE.into()),
         Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
+        // Explicit, not by the catch-all: no install is written until S2.4 adds the installer.
+        Ask::InstallSkill { .. } => Err(INSTALL_UNAVAILABLE.into()),
     }
 }
 
@@ -896,7 +903,7 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
             // A load taken back only in part is not taken back: the proposal stays applied.
             undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
         }
-        Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
+        Ask::Undo { .. } | Ask::Read { .. } | Ask::InstallSkill { .. } => Err(NOT_UNDOABLE.into()),
     }
 }
 

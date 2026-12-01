@@ -179,6 +179,7 @@ pub fn refusal(r: Refusal) -> &'static str {
         | Refusal::RefsUnconfirmed
         | Refusal::UrlUnconfirmed => ADD_NOT_POSSIBLE,
         Refusal::InputReference => "That server's entry asks the person for a value when VS Code starts it, and none of the engines Hanger writes to can do that, so Hanger won't copy it. The person can add the server in Hanger and use a shell variable instead.",
+        Refusal::AlreadyThere => "The global store or Hanger's keep already has a skill by that name, so Hanger won't install over it. Tell the person.",
         Refusal::WaitingFull => AGENT_WAITING_FULL,
         Refusal::SlowDown => "More than 30 calls in 10 seconds. Wait a few seconds, then try again.",
     }
