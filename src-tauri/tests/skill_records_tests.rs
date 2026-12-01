@@ -145,6 +145,12 @@ fn what_the_webview_receives_is_exactly_name_repo_and_commit() {
 }
 
 // ---- a preset github-* key is never read to choose a source (R2, scenario 14) ------------------
+//
+// What carries this property is not this test. `sources` takes the records folder and nothing else, so no reader of a skill's own
+// file fits its signature, and `nothing_under_skill_source_names_a_gh_tracking_key` fails a file that names one of gh's keys.
+// The test below fails only for a reader that takes a path to the skill's folder, which this layout invents (the real store is
+// `~/.agents/skills`); the dev review planted exactly that and it went red, but a reader that took another path would stay
+// green. It is a check on one shape of mistake, not a second control.
 
 #[test]
 fn a_preset_github_key_is_never_read_to_choose_a_source() {
