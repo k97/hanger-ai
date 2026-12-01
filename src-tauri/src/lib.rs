@@ -871,13 +871,30 @@ fn dev_focus_override() -> bool {
     false
 }
 
+/// `HANGER_DEV_NO_KEYCHAIN=1` makes a debug build skip the Keychain for provider
+/// keys (`dev_icon::skip_keychain`). Its own item for the reason
+/// `mock_provider` is: the release build holds no trace of the name.
+#[cfg(debug_assertions)]
+fn dev_no_keychain_override() -> bool {
+    std::env::var("HANGER_DEV_NO_KEYCHAIN").as_deref() == Ok("1")
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_no_keychain_override() -> bool {
+    false
+}
+
 /// Where the provider keys are kept: the Keychain, or in a mock run memory that
-/// every command shares, so a mock run never reaches the Keychain.
+/// every command shares, so a mock run never reaches the Keychain. A debug build
+/// with the skip override holds nothing instead (`keystore::NoKeychain`).
 fn key_store() -> std::sync::Arc<dyn agent::keystore::KeyStore> {
     static STORE: std::sync::OnceLock<std::sync::Arc<dyn agent::keystore::KeyStore>> = std::sync::OnceLock::new();
     STORE
         .get_or_init(|| match mock_provider() {
             Some(_) => std::sync::Arc::new(agent::keystore::MemoryStore::default()),
+            None if dev_icon::skip_keychain(cfg!(debug_assertions), dev_no_keychain_override()) => {
+                std::sync::Arc::new(agent::keystore::NoKeychain)
+            }
             None => std::sync::Arc::new(agent::keystore::KeychainStore),
         })
         .clone()
