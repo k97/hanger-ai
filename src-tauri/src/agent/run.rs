@@ -487,7 +487,7 @@ impl Prepared {
         if let Some(answer) = answer {
             sink(AgentEvent::Answered { answer });
         }
-        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens });
+        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens, ttft_ms: None, worked_ms: 0 }); // shortcut: measured by `run` in T2b.7, not yet
         record
     }
 }

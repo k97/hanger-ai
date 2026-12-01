@@ -36,6 +36,9 @@ use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+mod common;
+use common::{gemini_call, gemini_finish, gemini_text, write_sse, Frame};
+
 const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
 const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000005";
 const PATH_ENV: &str = "/usr/bin:/bin";
@@ -62,6 +65,8 @@ enum Step {
     Unsized(Value),
     /// Answer with this status and body, and a `Retry-After` of this value.
     After(u16, Value, &'static str),
+    /// Answer 200 `text/event-stream` and write these frames, each after its delay (`common::write_sse`).
+    Sse(Vec<Frame>),
 }
 
 struct Seen {
@@ -69,6 +74,8 @@ struct Seen {
     headers: Vec<(String, String)>,
     body: String,
     authed: bool,
+    /// The client closed the connection before an `Sse` step had written all its frames.
+    hung_up: bool,
 }
 
 struct Mock {
@@ -117,6 +124,19 @@ impl Mock {
         serde_json::from_str(&self.seen.lock().unwrap()[i].body).unwrap()
     }
 
+    fn target(&self, i: usize) -> String {
+        self.seen.lock().unwrap()[i].target.clone()
+    }
+
+    /// Waits until request `i`'s connection was closed by the client, as a cancel does.
+    async fn until_hung_up(&self, i: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.seen.lock().unwrap()[i].hung_up {
+            assert!(Instant::now() < deadline, "the client never closed request {i}'s connection");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     async fn until(&self, n: usize) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.count() < n {
@@ -146,7 +166,11 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
     let Some((target, headers, body)) = read_request(&mut stream).await else { return };
     let (name, want) = auth_header(p);
     let authed = headers.iter().any(|(k, v)| k == name && *v == want);
-    log.lock().unwrap().push(Seen { target, headers, body, authed });
+    let at = {
+        let mut seen = log.lock().unwrap();
+        seen.push(Seen { target, headers, body, authed, hung_up: false });
+        seen.len() - 1
+    };
     let step = &script[count.fetch_add(1, Ordering::SeqCst).min(script.len() - 1)];
     let (mut location, mut length) = (String::new(), true);
     let (status, text) = match (step, authed) {
@@ -164,6 +188,11 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
         (Step::Unsized(v), true) => {
             length = false;
             (200, v.to_string())
+        }
+        (Step::Sse(frames), true) => {
+            let gone = write_sse(&mut stream, frames).await;
+            log.lock().unwrap()[at].hung_up = gone;
+            return;
         }
     };
     let length = if length { format!("Content-Length: {}\r\n", text.len()) } else { String::new() };
@@ -831,6 +860,108 @@ async fn earlier_turns_come_before_the_question_as_plain_text(p: Provider) {
         assert!(!sent.contains(call), "{call} came along: {sent}");
     }
     mock.assert_key_only_in_the_header(p);
+}
+
+// ---- streaming (Gemini is the one provider with a stream assembler) --------------------------------------------
+// The frames are written by hand in the shape `tests/fixtures/` recorded: they prove nothing about the provider.
+
+fn streaming() -> Caps {
+    Caps { stream: true, ..caps() }
+}
+
+/// `submit_answer` as contract F shapes it: the prose in events, then a call whose text block repeats it.
+fn f_reply(prose: &[&str], text_block: &str) -> Step {
+    let args = json!({"blocks": [{"kind": "text", "text": text_block}, {"kind": "engine", "engine_id": "codex"}]});
+    let mut frames: Vec<Frame> = prose.iter().map(|t| gemini_text(t, 50)).collect();
+    frames.extend([gemini_call("call_submit", "submit_answer", args, 90), gemini_finish(90)]);
+    Step::Sse(frames)
+}
+
+fn stream_target() -> String {
+    format!("/v1beta/models/{MODEL}:streamGenerateContent?alt=sse")
+}
+
+/// The events with each `tool_finished`'s milliseconds zeroed, which is the one figure a test cannot know.
+fn without_times(events: &[AgentEvent]) -> Vec<AgentEvent> {
+    events.iter().cloned().map(|e| if let AgentEvent::ToolFinished { tool, ok, .. } = e { AgentEvent::ToolFinished { tool, ok, ms: 0 } } else { e }).collect()
+}
+
+fn delta(turn: u32, text: &str) -> AgentEvent {
+    AgentEvent::TextDelta { turn, text: text.into() }
+}
+
+#[tokio::test]
+async fn a_streamed_final_reply_sends_its_prose_in_order_and_ends_on_the_call() {
+    let (mock, ran) = run_script(Provider::Gemini, vec![f_reply(&["Codex is ", "set up."], "Codex is set up.")], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, delta(1, "Codex is "), delta(1, "set up."), AgentEvent::TurnEnded { turn: 1, calls: 0 }]);
+    assert_eq!((ran.result.turns, ran.result.tokens), (1, Some(90)), "usage is the last frame's cumulative figure");
+    // The arguments as the model wrote them, and the reply's own text beside them.
+    assert_eq!(ran.result.answer_raw, Some(json!({"blocks": [{"kind": "text", "text": "Codex is set up."}, {"kind": "engine", "engine_id": "codex"}]})));
+    assert_eq!(ran.result.answer_text.as_deref(), Some("Codex is set up."));
+    assert_eq!((mock.count(), mock.target(0)), (1, stream_target()));
+    mock.assert_key_only_in_the_header(Provider::Gemini);
+}
+
+#[tokio::test]
+async fn a_streamed_tool_turn_narrates_runs_the_tool_and_replays_the_signed_turn() {
+    let first = Step::Sse(vec![gemini_text("Let me look.", 10), gemini_call("call_list", "list_engines", json!({}), 20), gemini_finish(20)]);
+    let (mock, ran) = run_script(Provider::Gemini, vec![first, f_reply(&["Done."], "Done.")], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(
+        without_times(&ran.events),
+        [
+            AgentEvent::TurnStarted { turn: 1 },
+            delta(1, "Let me look."),
+            AgentEvent::TurnEnded { turn: 1, calls: 1 },
+            AgentEvent::ToolCalled { tool: "list_engines".into() },
+            AgentEvent::ToolFinished { tool: "list_engines".into(), ok: true, ms: 0 },
+            AgentEvent::TurnStarted { turn: 2 },
+            delta(2, "Done."),
+            AgentEvent::TurnEnded { turn: 2, calls: 0 },
+        ]
+    );
+    assert_eq!(ran.result.turns, 2);
+    // Turn 2 carries the assembled model turn whole, the signature on the part it came on, and the result under the call's id.
+    let contents = mock.body(1)["contents"].clone();
+    assert_eq!(
+        contents[1],
+        json!({"role": "model", "parts": [{"text": "Let me look."}, {"functionCall": {"name": "list_engines", "args": {}, "id": "call_list"}, "thoughtSignature": "SIGNATURE_1"}]})
+    );
+    assert_eq!(contents[2]["parts"][0]["functionResponse"]["id"], "call_list");
+    assert_eq!((mock.target(0), mock.target(1)), (stream_target(), stream_target()));
+    mock.assert_key_only_in_the_header(Provider::Gemini);
+}
+
+#[tokio::test]
+async fn a_provider_with_no_stream_assembler_runs_the_plain_path_even_when_streaming_is_on() {
+    let (mock, ran) = run_script(Provider::Anthropic, vec![list_engines(Provider::Anthropic, 100), submit(Provider::Anthropic, 50)], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }], "no stream events, no tool_finished");
+    assert_eq!(mock.target(0), "/v1/messages");
+}
+
+/// A 2xx that is not `text/event-stream` (a gateway that ignored the request) is read whole and parsed as today.
+#[tokio::test]
+async fn a_reply_that_is_not_an_event_stream_is_read_whole_though_a_stream_was_asked_for() {
+    let (mock, ran) = run_script(Provider::Gemini, vec![submit(Provider::Gemini, 50)], &streaming()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, AgentEvent::TurnEnded { turn: 1, calls: 0 }]);
+    assert_eq!(mock.target(0), stream_target());
+    assert_eq!(ran.result.answer_raw, Some(answer_args()));
+}
+
+/// The client that streams has no total timeout, and it still never follows a redirect with the key on it.
+#[tokio::test]
+async fn a_redirect_is_not_followed_on_the_stream_path_either() {
+    let elsewhere = Mock::start(Provider::Gemini, vec![text(Provider::Gemini, "never asked", 1)]).await;
+    let mock = Mock::start(Provider::Gemini, vec![Step::Redirect(format!("{}{}", elsewhere.base, stream_target()))]).await;
+    let fx = fixture();
+    let cancel = CancelToken::new();
+    let mut child = fx.start(&fx.exe, &cancel).await;
+    let ran = go(Provider::Gemini, &mock, &mut child, &streaming(), &cancel).await;
+    assert_eq!(ran.result.outcome, failed_with("provider_error", 302, None, None));
+    assert_eq!((mock.count(), elsewhere.count()), (1, 0), "the redirect was followed, key and all");
 }
 
 macro_rules! every_provider {

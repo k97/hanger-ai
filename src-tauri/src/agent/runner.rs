@@ -25,17 +25,18 @@
 //! retry, then ends `failed: unreachable`. A retry is not a turn: `Progress::turns` counts the replies asked for.
 //! Nothing here prints or logs.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use reqwest::header::RETRY_AFTER;
+use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use serde_json::Value;
 
-use super::answer::ANSWER_SCHEMA;
+use super::answer::{clean_text, ANSWER_SCHEMA, TEXT_CAP};
 use super::event::{AgentEvent, Outcome};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
-use super::wire::{http_client, provider_detail, read_body, BodyError, ToolCall, ToolDef, ToolResult, Wire};
+use super::sse::SseReader;
+use super::wire::{http_client, provider_detail, read_body, stream_client, BodyError, Rejected, ToolCall, ToolDef, ToolResult, Wire};
 use crate::engine_status::stream::CancelToken;
 use crate::mcp_server::agent::offers;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
@@ -73,11 +74,16 @@ pub struct Caps {
     pub retry_wait: Duration,
     /// The longest a `Retry-After` is honoured.
     pub retry_after_max: Duration,
+    /// Ask the provider for a stream and send the preview events. Only a provider with a stream assembler
+    /// streams; for the others this changes nothing. Off by default: `Wire::streams` decides it for a real run.
+    pub stream: bool,
+    /// The longest a stream may go without a byte before the run gives up on it.
+    pub idle: Duration,
 }
 
 impl Default for Caps {
     fn default() -> Self {
-        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, first_byte: Duration::from_secs(30), retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10) }
+        Caps { turns: TURN_CAP, tokens: TOKEN_CAP, request: Duration::from_secs(120), wall: RUN_TIMEOUT, first_byte: Duration::from_secs(30), retry_wait: Duration::from_secs(2), retry_after_max: Duration::from_secs(10), stream: false, idle: Duration::from_secs(30) }
     }
 }
 
@@ -160,7 +166,9 @@ async fn turns(
     sink: &mut impl FnMut(AgentEvent),
     progress: &mut Progress,
 ) -> (Outcome, Option<Value>) {
-    let Ok(client) = http_client(caps.request) else { return (failed("unreachable"), None) };
+    // A provider with no stream assembler (Anthropic and OpenAI for now) never streams, whatever `caps.stream` says.
+    let streaming = caps.stream && wire.assembler().is_some();
+    let Ok(client) = (if streaming { stream_client() } else { http_client(caps.request) }) else { return (failed("unreachable"), None) };
     let mut tools: Vec<ToolDef> = match mcp.list_tools().await {
         Ok(listed) => listed.into_iter().map(|t| ToolDef { name: t.name, description: t.description, schema: t.input_schema }).collect(),
         Err(code) => return (from_mcp(code), None),
@@ -180,9 +188,14 @@ async fn turns(
             return (Outcome::TurnsReached, None);
         }
         progress.turns += 1;
+        let turn = progress.turns;
+        if streaming {
+            sink(AgentEvent::TurnStarted { turn });
+        }
         let mut retried = false;
         let (status, body) = loop {
-            let request = match wire.request(base_url, key, model, system, &history, &tools) {
+            let built = if streaming { wire.stream_request(base_url, key, model, system, &history, &tools) } else { wire.request(base_url, key, model, system, &history, &tools) };
+            let request = match built {
                 Ok(r) => r,
                 Err(f) => return (failed(f.code()), None),
             };
@@ -200,6 +213,13 @@ async fn turns(
             };
             let status = res.status().as_u16();
             let retry_after = res.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_string);
+            // A 2xx that is not an event stream (a gateway that ignored the request) is read whole, as today.
+            if streaming && (200..300).contains(&status) && is_event_stream(&res) {
+                match read_stream(res, wire, turn, key, sink).await {
+                    Streamed::Body(body) => break (status, body),
+                    Streamed::Failed(outcome) => return (outcome, None),
+                }
+            }
             let body = match read_body(res).await {
                 Ok(body) => body,
                 Err(BodyError::TooLong) => return (failed("provider_error"), None),
@@ -224,7 +244,13 @@ async fn turns(
         if reply.calls.iter().any(|c| c.name != SUBMIT_ANSWER && !offers(&c.name)) {
             return (failed("unexpected_tool"), None);
         }
-        if let Some(answer) = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER) {
+        let submitted = reply.calls.iter().find(|c| c.name == SUBMIT_ANSWER);
+        if streaming {
+            // `submit_answer` ends the run before any other call in its reply runs.
+            let runs = if submitted.is_some() { 0 } else { reply.calls.len().min(MAX_CALLS_PER_REPLY) };
+            sink(AgentEvent::TurnEnded { turn, calls: runs as u32 });
+        }
+        if let Some(answer) = submitted {
             progress.answer_text = Some(reply.text);
             return (Outcome::Answered, Some(answer.args.clone()));
         }
@@ -247,7 +273,7 @@ async fn turns(
                 results.push(ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error: true });
                 continue;
             }
-            match run_tool(mcp, call, sink).await {
+            match run_tool(mcp, call, streaming, sink).await {
                 Ok(r) => results.push(r),
                 Err(code) => return (from_mcp(code), None),
             }
@@ -257,14 +283,75 @@ async fn turns(
 }
 
 /// One call on the child. `Err` is a dead child; a refusal by the tool is a result the model reads.
-async fn run_tool(mcp: &mut McpChild, call: &ToolCall, sink: &mut impl FnMut(AgentEvent)) -> Result<ToolResult, String> {
+/// When the run streams, a call that was reported as called is reported as finished too, with no result text.
+async fn run_tool(mcp: &mut McpChild, call: &ToolCall, streaming: bool, sink: &mut impl FnMut(AgentEvent)) -> Result<ToolResult, String> {
     let result = |text: String, is_error: bool| ToolResult { id: call.id.clone(), name: call.name.clone(), text, is_error };
     if !call.args.is_object() {
         return Ok(result(BAD_ARGUMENTS.into(), true));
     }
     sink(AgentEvent::ToolCalled { tool: call.name.clone() });
+    let began = Instant::now();
     let reply = mcp.call(&call.name, call.args.clone()).await?;
+    if streaming {
+        sink(AgentEvent::ToolFinished { tool: call.name.clone(), ok: !reply.is_error, ms: began.elapsed().as_millis() as u64 });
+    }
     Ok(result(reply.text, reply.is_error))
+}
+
+enum Streamed {
+    /// The body the non-streaming call would have returned, for `Wire::parse`.
+    Body(Vec<u8>),
+    Failed(Outcome),
+}
+
+fn is_event_stream(res: &reqwest::Response) -> bool {
+    res.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/event-stream"))
+}
+
+/// The cleaned text of one frame as a `TextDelta`, cut at what is left of this turn's `TEXT_CAP` characters.
+/// No `cut()`: that looks back for a break and cannot run on text still arriving.
+fn preview(said: &str, turn: u32, room: &mut usize, sink: &mut impl FnMut(AgentEvent)) {
+    let text: String = clean_text(said).chars().take(*room).collect();
+    if !text.is_empty() {
+        *room -= text.chars().count();
+        sink(AgentEvent::TextDelta { turn, text });
+    }
+}
+
+/// A stream the assembler refused, as the run's failure.
+fn rejected(_why: Rejected) -> Outcome {
+    failed("provider_error")
+}
+
+/// The frames of a streamed reply through the provider's assembler, each text it carries sent as a preview,
+/// until the stream ends. The body is `MAX_BODY_BYTES` at most, as a whole reply is.
+async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, turn: u32, _key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
+    let Some(mut assembler) = wire.assembler() else { return Streamed::Failed(failed("provider_error")) };
+    let (mut reader, mut room) = (SseReader::default(), TEXT_CAP);
+    loop {
+        let chunk = match res.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(e) => return Streamed::Failed(transport(&e)),
+        };
+        let Ok(frames) = reader.feed(&chunk) else { return Streamed::Failed(failed("provider_error")) };
+        for frame in frames {
+            match assembler.push(&frame) {
+                Ok(said) => preview(&said, turn, &mut room, sink),
+                Err(why) => return Streamed::Failed(rejected(why)),
+            }
+        }
+    }
+    if let Some(frame) = reader.finish() {
+        match assembler.push(&frame) {
+            Ok(said) => preview(&said, turn, &mut room, sink),
+            Err(why) => return Streamed::Failed(rejected(why)),
+        }
+    }
+    match assembler.finish() {
+        Ok(body) => Streamed::Body(body),
+        Err(why) => Streamed::Failed(rejected(why)),
+    }
 }
 
 /// Statuses that mean "try again shortly": rate limited, server error, overloaded.

@@ -263,6 +263,13 @@ pub fn http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error>
     reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build()
 }
 
+/// The client for a stream: `http_client` without its total timeout, which would cut a long answer mid-stream
+/// (the run's wall clock and the idle limit bound a stream instead), and with redirects still off, so the key
+/// never follows one.
+pub fn stream_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()
+}
+
 /// The mock provider's origin, if `raw` is one: `http` on `127.0.0.1` or `localhost`
 /// with a port, and no path, query or credentials. Anything else is `None`, so a
 /// debug override can never point a key at a host that is not this machine.
