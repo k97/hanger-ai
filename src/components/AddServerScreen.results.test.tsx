@@ -37,8 +37,8 @@ function setup(over: { repository?: { path: string } } = {}) {
   const onAdded = vi.fn();
   const onCancel = vi.fn();
   const onChanged = vi.fn();
-  render(<AddServerScreen engines={ENGINES} api={api} onAdded={onAdded} onCancel={onCancel} onChanged={onChanged} {...over} />);
-  return { api, onAdded, onCancel, onChanged };
+  const view = render(<AddServerScreen engines={ENGINES} api={api} onAdded={onAdded} onCancel={onCancel} onChanged={onChanged} {...over} />);
+  return { api, onAdded, onCancel, onChanged, unmount: view.unmount };
 }
 beforeEach(() => {
   invoke.mockReset();
@@ -160,5 +160,62 @@ describe("state 7, one refused", () => {
     fireEvent.click(within(row("Codex")).getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
     expect(onAdded.mock.calls[0][0].outcomes.map((o: { engineId: string }) => o.engineId)).toEqual(["codex"]);
+  });
+});
+
+describe("the pane is closed while the add is still going", () => {
+  /** An add the test settles by hand, one engine at a time. */
+  function gated() {
+    const gates = new Map<string, { resolve: () => void; reject: (code: string) => void }>();
+    const s = setup();
+    s.api.add.mockImplementation(
+      (id: string) => new Promise<SwitchReply>((resolve, reject) => gates.set(id, { resolve: () => resolve(reply(id)), reject })),
+    );
+    return { ...s, gates };
+  }
+
+  it("both written: the add still finishes, and the group is announced once", async () => {
+    const { api, onAdded, gates, unmount } = gated();
+    await pasteAndAdd("npx -y @upstash/context7-mcp");
+    await vi.waitFor(() => expect(gates.has("claude-code")).toBe(true));
+    unmount();
+    gates.get("claude-code")!.resolve();
+    await vi.waitFor(() => expect(gates.has("codex")).toBe(true));
+    gates.get("codex")!.resolve();
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(api.add).toHaveBeenCalledTimes(2);
+    expect(onAdded.mock.calls[0][0].outcomes.map((o: { status: string }) => o.status)).toEqual(["added", "added"]);
+  });
+
+  it("the second refused: what was written is announced, so its Undo exists, and nothing is lost", async () => {
+    const { onAdded, onChanged, gates, unmount } = gated();
+    await pasteAndAdd("npx -y @upstash/context7-mcp");
+    await vi.waitFor(() => expect(gates.has("claude-code")).toBe(true));
+    unmount();
+    gates.get("claude-code")!.resolve();
+    await vi.waitFor(() => expect(gates.has("codex")).toBe(true));
+    gates.get("codex")!.reject("write_failed");
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    const group = onAdded.mock.calls[0][0];
+    expect(group).toMatchObject({ kind: "added", serverName: "context7" });
+    expect(group.outcomes.map((o: { engineId: string; status: string }) => [o.engineId, o.status])).toEqual([
+      ["claude-code", "added"],
+      ["codex", "refused"],
+    ]);
+    // The announcement rescans once for the group; the screen adds no rescan of its own.
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("nothing written: nothing is announced", async () => {
+    const { onAdded, onChanged, gates, unmount } = gated();
+    await pasteAndAdd("npx -y @upstash/context7-mcp");
+    await vi.waitFor(() => expect(gates.has("claude-code")).toBe(true));
+    unmount();
+    gates.get("claude-code")!.reject("write_failed");
+    await vi.waitFor(() => expect(gates.has("codex")).toBe(true));
+    gates.get("codex")!.reject("write_failed");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(onAdded).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });

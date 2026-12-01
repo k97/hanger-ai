@@ -43,6 +43,8 @@ let machineOk = false;
 const targetReads: unknown[] = [];
 const checkReads: { project?: string; copyFrom?: string; server: { name: string } }[] = [];
 const addCalls: { engineId: string; project?: string }[] = [];
+// When set, every add_mcp_server waits for it: the test settles the add by hand.
+let addGate: Promise<void> | null = null;
 
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
@@ -98,6 +100,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (cmd === "add_mcp_server") {
       addCalls.push({ engineId: args.engineId, project: args.project });
+      if (addGate) await addGate;
       return { context: context(args.engineId, NAMES[args.engineId]), receipt_id: `r-${args.engineId}`, undoable: true };
     }
     if (cmd === "get_engine_context") return context(args.engineId, NAMES[args.engineId] ?? args.engineId);
@@ -136,6 +139,7 @@ beforeEach(() => {
   targetReads.length = 0;
   checkReads.length = 0;
   addCalls.length = 0;
+  addGate = null;
   eventListeners = {};
   mockPreferences = {
     onboarding_complete: "true",
@@ -264,5 +268,25 @@ describe("the Add server action", () => {
     const line = entryLine("added", { server: "context7", engine: `${NAMES["claude-code"]}, ${NAMES.codex}, ${NAMES.gemini} and ${NAMES.antigravity}` });
     expect(await screen.findByText(line)).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId("inspector-cap-title")?.textContent).not.toBe("Add server"));
+  });
+
+  it("an add that finishes after the pane was opened again announces itself and leaves the new pane alone", async () => {
+    machineOk = true;
+    let open!: () => void;
+    addGate = new Promise<void>((resolve) => (open = resolve));
+    const pane = await openAdd();
+    paste(pane);
+    await waitFor(() => expect(within(pane).getByText(/^Adds to /)).toBeTruthy());
+    fireEvent.click(within(pane).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(addCalls.length).toBe(1));
+    // The person starts another add while the first is still being written.
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    await waitFor(() => expect((screen.getByLabelText("Paste a command, URL or JSON") as HTMLTextAreaElement).value).toBe(""));
+    await act(async () => open());
+    const line = entryLine("added", { server: "context7", engine: `${NAMES["claude-code"]}, ${NAMES.codex}, ${NAMES.gemini} and ${NAMES.antigravity}` });
+    expect(await screen.findByText(line)).toBeTruthy();
+    // The pane the person opened since is still there, empty, with its cap.
+    expect(screen.getByTestId("inspector-cap-title").textContent).toBe("Add server");
+    expect(screen.getByLabelText("Paste a command, URL or JSON")).toBeTruthy();
   });
 });
