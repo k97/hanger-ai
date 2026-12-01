@@ -4,12 +4,28 @@ import { liveAiKeysApi, type AiProvider } from "../utils/aiKeysClient";
 import { captureAsk } from "../askTelemetry";
 import { SETTINGS_UNREADABLE, THREAD_UNREADABLE, startErrorCode, type AgentEvent, type AgentSetup, type Answer, type Outcome, type StartErrorCode, type Subject, type ThreadTurn } from "../types/agent";
 
-/** One run, reduced from its events. `toolCalls` are Hanger's own tool names. */
+/** The text of a reply while it arrives (P2b-1, docs/plans/2026-12-01-ask-streaming-and-ai-elements.md): not the answer, and
+ *  never kept. `at` is how many tool calls the run had made when it began, which is where the steps group places it
+ *  should the reply turn out to be narration. */
+export interface Preview {
+  turn: number;
+  text: string;
+  at: number;
+}
+/** A reply's text that came with tool calls, shown in the steps group among them. Never persisted. */
+export interface Narration {
+  at: number;
+  text: string;
+}
+
+/** One run, reduced from its events. `toolCalls` are Hanger's own tool names. `preview` and `narration` are absent
+ *  until a reply streams text, and in a run read back from disk (which holds only the validated answer); neither
+ *  is ever a name or a count the person is shown, so a missing one is the same as an empty one. */
 export type RunState =
   | { phase: "idle" }
   | { phase: "starting" }
-  | { phase: "running"; runId: string; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null }
-  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null };
+  | { phase: "running"; runId: string; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null; preview?: Preview; narration?: Narration[] }
+  | { phase: "finished"; outcome: Outcome; turns: number | null; tokens: number | null; toolCalls: string[]; filedProposalIds: string[]; answer: Answer | null; narration?: Narration[] };
 
 type Action = AgentEvent | { kind: "starting" } | { kind: "not_started" };
 
@@ -21,12 +37,33 @@ export function reduceRun(state: RunState, action: Action): RunState {
       return { phase: "idle" };
     case "started":
       return state.phase === "starting" ? { phase: "running", runId: action.run_id, toolCalls: [], filedProposalIds: [], answer: null } : state;
+    case "turn_started":
+    case "tool_finished":
+      // Read at the boundary and drawn by nothing yet: a state icon on the tool line is the view's to add.
+      return state;
+    case "text_delta": {
+      // After the answer there is nothing to preview, and an older turn's text never writes over a newer one's.
+      if (state.phase !== "running" || state.answer !== null || (state.preview && action.turn < state.preview.turn)) return state;
+      const next: Preview = state.preview?.turn === action.turn ? { ...state.preview, text: state.preview.text + action.text } : { turn: action.turn, text: action.text, at: state.toolCalls.length };
+      return { ...state, preview: next };
+    }
+    case "turn_ended": {
+      // Tools ran, so that reply's text was narration: it leaves the answer's slot for the steps group. With none it stays,
+      // because it may be the answer (or a reply to be replaced if the model never called `submit_answer`).
+      if (state.phase !== "running" || action.calls === 0 || state.preview?.turn !== action.turn) return state;
+      const { preview, ...rest } = state;
+      return preview.text.trim() === "" ? rest : { ...rest, narration: [...(state.narration ?? []), { at: preview.at, text: preview.text }] };
+    }
     case "tool_called":
       return state.phase === "running" ? { ...state, toolCalls: [...state.toolCalls, action.tool] } : state;
     case "proposal_filed":
       return state.phase === "running" ? { ...state, filedProposalIds: [...state.filedProposalIds, action.proposal_id] } : state;
-    case "answered":
-      return state.phase === "running" ? { ...state, answer: action.answer } : state;
+    case "answered": {
+      // The validated blocks replace the preview in the same update: one state, never the two side by side.
+      if (state.phase !== "running") return state;
+      const { preview: _gone, ...rest } = state;
+      return { ...rest, answer: action.answer };
+    }
     case "finished":
       if (state.phase !== "starting" && state.phase !== "running") return state;
       return {
@@ -38,6 +75,8 @@ export function reduceRun(state: RunState, action: Action): RunState {
         toolCalls: state.phase === "running" ? state.toolCalls : [],
         filedProposalIds: state.phase === "running" ? state.filedProposalIds : [],
         answer: state.phase === "running" ? state.answer : null,
+        // The preview does not outlive the run: a stopped or failed one shows only what was validated.
+        ...(state.phase === "running" && state.narration ? { narration: state.narration } : {}),
       };
   }
 }
@@ -70,7 +109,11 @@ function reduceThread(turns: Turn[], action: ThreadAction): Turn[] {
         if (t.key !== action.key) return t;
         const run = reduceRun(t.run, action.action);
         if (action.action.kind === "started" && run !== t.run) return { ...t, run, startedAt: action.at };
-        if (action.action.kind === "finished" && run !== t.run && t.startedAt !== undefined) return { ...t, run, workedMs: action.at - t.startedAt };
+        if (action.action.kind === "finished" && run !== t.run) {
+          // The backend's own figure when it sends one; otherwise the span between the two events' arrivals.
+          const worked = action.action.worked_ms ?? (t.startedAt !== undefined ? action.at - t.startedAt : undefined);
+          return worked === undefined ? { ...t, run } : { ...t, run, workedMs: worked };
+        }
         return { ...t, run };
       });
     case "drop":
@@ -80,12 +123,14 @@ function reduceThread(turns: Turn[], action: ThreadAction): Turn[] {
   }
 }
 
-/** A turn read back from `get_agent_thread`: a run that is over, with the figures a live one reports left unknown. */
+/** A turn read back from `get_agent_thread`: a run that is over, with the figures a live one reports left unknown
+ *  (its time is the one the backend kept, when it kept one). */
 function persisted(t: ThreadTurn, key: string): Turn {
   return {
     key,
     question: t.question,
     provider: null,
+    ...(t.workedMs !== undefined ? { workedMs: t.workedMs } : {}),
     run: { phase: "finished", outcome: t.outcome, turns: null, tokens: null, toolCalls: t.toolCalls, filedProposalIds: [], answer: t.answer },
   };
 }
@@ -201,9 +246,27 @@ export function useAgentRun() {
     const model = setupRef.current?.providers.find((p) => p.provider === provider)?.model ?? undefined;
     let shortened = false;
     let finished = false;
+    // Preview text is applied once a frame: deltas collect here, and the first one asks for the frame. Any other event
+    // applies what is waiting first, so text never lands after the event that followed it.
+    let waiting: { turn: number; text: string } | null = null;
+    let frame: number | null = null;
+    const flush = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      const batch = waiting;
+      waiting = null;
+      if (batch && mine === liveGen.current) dispatch({ type: "event", key, action: { kind: "text_delta", ...batch }, at: Date.now() });
+    };
     try {
       await startAgentRun(subject, question, threadRef.current, (event) => {
         if (mine !== liveGen.current) return;
+        if (event.kind === "text_delta") {
+          if (waiting && waiting.turn !== event.turn) flush();
+          waiting = waiting ? { turn: event.turn, text: waiting.text + event.text } : { turn: event.turn, text: event.text };
+          frame ??= requestAnimationFrame(flush);
+          return;
+        }
+        flush();
         if (event.kind === "answered") shortened = event.answer.shortened;
         if (event.kind === "finished") {
           finished = true;

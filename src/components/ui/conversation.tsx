@@ -44,7 +44,7 @@
  *   shortened the list slid the pinned question to the foot.
  * - A scroll-to-bottom pill (ConversationScrollButton, upstream's idea in
  *   Hanger's tokens and icons) shows while more than 20px of content sit below the
- *   view. It is sticky inside the scroll node, so there is one element and
+ *   view, with a small static dot while the run is live. It is sticky inside the scroll node, so there is one element and
  *   `role="log"` stays on the node that scrolls. It jumps; nothing animates.
  */
 import type { ComponentProps, ReactNode } from "react";
@@ -72,11 +72,14 @@ export type ConversationProps = Omit<ComponentProps<"div">, "ref"> & {
   follow?: boolean;
   /** With `follow={false}`: the `data-anchor-key` of the message to put at the top when this changes. */
   anchorKey?: string;
-  /** With `follow={false}`: whether the scroll-to-bottom pill may show. The Ask bar hides it while an answer streams. */
+  /** With `follow={false}`: whether the scroll-to-bottom pill may show. */
   scrollButton?: boolean;
+  /** With `follow={false}`: content is still arriving, so the pill carries a small mark saying so. The pill is the only sign
+   *  of text growing below the fold. */
+  live?: boolean;
 };
 
-export const Conversation = ({ className, onScroll, follow = true, anchorKey, scrollButton = true, children, ...props }: ConversationProps) => {
+export const Conversation = ({ className, onScroll, follow = true, anchorKey, scrollButton = true, live = false, children, ...props }: ConversationProps) => {
   const node = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -124,7 +127,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, sc
           <div ref={spacer} data-conversation-spacer aria-hidden="true" className="shrink-0" />
           {below && scrollButton && (
             <div className="sticky bottom-4 h-0 shrink-0">
-              <ConversationScrollButton onClick={() => node.current && (node.current.scrollTop = node.current.scrollHeight)} />
+              <ConversationScrollButton live={live} onClick={() => node.current && (node.current.scrollTop = node.current.scrollHeight)} />
             </div>
           )}
         </>
@@ -134,7 +137,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, sc
 };
 
 /** The pill that takes the reader to the foot. Drawn by Conversation while content sits below the view. */
-const ConversationScrollButton = ({ onClick }: { onClick: () => void }) => (
+const ConversationScrollButton = ({ onClick, live }: { onClick: () => void; live: boolean }) => (
   <button
     type="button"
     aria-label={ASK_SCROLL_BOTTOM_LABEL}
@@ -142,6 +145,8 @@ const ConversationScrollButton = ({ onClick }: { onClick: () => void }) => (
     className="absolute bottom-0 left-1/2 flex h-8 w-12 -translate-x-1/2 cursor-pointer items-center justify-center rounded-pill border border-line bg-page text-ink-2 shadow-overlay transition-colors duration-hover hover:text-ink-1 animate-rise"
   >
     <ArrowDownIcon size={14} aria-hidden="true" />
+    {/* Static: the mark says "more is coming", and a blinking one would compete with the caret. */}
+    {live && <span data-live-dot aria-hidden="true" className="ml-1.5 size-1.5 rounded-pill bg-ink-2" />}
   </button>
 );
 
