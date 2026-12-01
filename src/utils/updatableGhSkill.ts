@@ -24,5 +24,9 @@ export function updatableGhSkill(
   const found = skills.find((s) => s.path === path);
   if (!found) return null;
   const hangers = new Set(sources.map((s) => s.name));
-  return hangers.has(folderName(found.path)) || hangers.has(found.name) ? null : found;
+  const hangerOwned = (s: GhSkill) => hangers.has(folderName(s.path)) || hangers.has(s.name);
+  // Also the other way round: `gh skill update <name>` answers to every skill listed under that name, so a gh skill that
+  // shares its listed name with a Hanger folder is excluded too.
+  const sharesName = skills.some((s) => s !== found && hangerOwned(s) && s.name === found.name);
+  return hangerOwned(found) || sharesName ? null : found;
 }
