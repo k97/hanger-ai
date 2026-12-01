@@ -93,6 +93,13 @@ describe("ReadBackCard, a URL", () => {
   });
 });
 
+describe("ReadBackCard, a header that is not Authorization", () => {
+  it("has no Bearer switch", () => {
+    renderCard(`{"url":"https://x.example/mcp","headers":{"X-Api-Key":"\${K}"}}`);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+});
+
 describe("ReadBackCard, variables", () => {
   it("keeps the name of a pasted variable, says the value was dropped, and never shows the value", () => {
     renderCard(GITHUB_JSON.replace("<your-token>", "canary-9f3a"));
