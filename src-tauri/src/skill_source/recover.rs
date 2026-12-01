@@ -11,6 +11,23 @@
 //!   name. Hanger cannot say this folder is what the record wrote, so it leaves both alone (no receipt, no Undo).
 //! - A staging folder, or a half-made `-copy`, older than a day is removed. A link in the area is removed as a link.
 //!
+//! And the swaps an Update made (`swap`, plan R7), read first, from each swap folder's `journal.json`. They are decided from the
+//! disk and never from the journal's `step`, because a kill can fall between a rename and the journal write that records it:
+//! the journal is behind the folders, never ahead of them. With `S` what is at the store path, `B` what is in the swap folder and
+//! `I` where the incoming folder is, each read as a folder and its `tree::fingerprint`:
+//!
+//! | `S` | `B` | `I` | decision |
+//! |---|---|---|---|
+//! | the old folder | nothing | any | nothing moved: the journal is marked done |
+//! | nothing | the old folder | any | killed between the renames: rolled back, the old folder renamed home |
+//! | the new folder | the old folder | nothing | both renames happened: rolled forward, the record and receipt written from the journal |
+//! | nothing | nothing | the new folder | never reached by Hanger's own steps; the new folder is put in place, never none |
+//! | anything else | | | left exactly as it is, the journal marked `failed`: Hanger does not guess |
+//!
+//! A journal that does not parse, or names a path Hanger could not have made, is left alone and counted. A stray `journal.json.tmp`
+//! is never read and is removed, and a swap folder killed before its journal existed (empty) is removed. A swap folder has no
+//! `receipt.json`, so the skill switch's entries below never see it. Nothing here deletes a folder with anything in it.
+//!
 //! And the backups (`<data dir>/backups/skills`), where an Undo moves a skill aside with the skill switch's own steps, so an entry
 //! says how far it got (`keep::Stage`):
 //!
@@ -34,14 +51,15 @@
 //! (the fingerprint covers every path, mode and content hash), so the claim is true of the bytes; nothing is deleted or moved.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::install::{receipt_id_of, write_receipt};
 use super::records::{self, InstallRecord};
-use super::undo::backups_places;
+use super::swap::{self, Journal, Step, Then};
+use super::undo::{backups_places, backups_root};
 use crate::mcp::switch::apply::{command_receipts_dir, load_command};
 use crate::skill_switch::keep::{self, SkillReceipt, Stage};
-use crate::skill_switch::ops::{forget, switch_on, SkillPlaces};
+use crate::skill_switch::ops::{forget, is_store_name, switch_on, SkillPlaces};
 use crate::skill_switch::tree::fingerprint;
 
 /// How old a staging folder must be before the sweep takes it: a proposal waits ten minutes, so a day is a run long dead.
@@ -62,15 +80,137 @@ pub struct Recovered {
     pub rolled_back: usize,
     /// Backups entries of an Undo or Redo that was carried through to its end.
     pub finished: usize,
+    /// Swaps (an Update, or the Undo of one) that both folders had made, finished from their journal.
+    pub swaps_completed: usize,
+    /// Swaps put back to where they began: nothing had moved, or the old folder was renamed home.
+    pub swaps_rolled_back: usize,
+    /// Swaps left as they were and marked failed, and journals that could not be read.
+    pub swaps_failed: usize,
 }
 
 pub fn at_start(places: &SkillPlaces, data_dir: &Path, now_ms: i64) -> Recovered {
     let mut did = Recovered::default();
+    // First: a swap's folder is not a skill-switch entry, and an Update's record is what `installs` would otherwise find without a receipt.
+    swaps(places, data_dir, now_ms, &mut did);
     installs(places, data_dir, now_ms, &mut did);
     backups(places, data_dir, &mut did);
     redone_unrecorded(places, data_dir, &mut did);
     did.swept = sweep_staging(data_dir, now_ms);
     did
+}
+
+/// What is at a path, as the table reads it.
+#[derive(Debug, PartialEq, Eq)]
+enum Here {
+    Nothing,
+    /// A real folder (never a link) and its fingerprint.
+    Folder(String),
+    /// Anything else: a file, a link, a folder that cannot be read.
+    Other,
+}
+
+fn here(path: &Path) -> Here {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Here::Nothing,
+        Ok(meta) if meta.is_dir() => fingerprint(path).map_or(Here::Other, Here::Folder),
+        _ => Here::Other,
+    }
+}
+
+/// The paths a journal may name, or `None`: Hanger's own journal names only paths Hanger's own steps could have made, so one that
+/// names any other is not read as an instruction. The store path is the store's, the backup is in the swap folder, and the incoming
+/// folder is a staged copy or an earlier swap's backup.
+fn journal_paths(places: &SkillPlaces, data_dir: &Path, dir: &Path, journal: &Journal) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let ours = dir.file_name().and_then(|n| n.to_str()) == Some(journal.id.as_str()) && keep::is_id(&journal.id) && dir.parent() == Some(backups_root(data_dir).as_path());
+    if !ours || !is_store_name(&journal.name) || journal.name.starts_with('-') {
+        return None;
+    }
+    let (store, backup, incoming) = (PathBuf::from(&journal.store), PathBuf::from(&journal.backup), PathBuf::from(&journal.incoming));
+    if store != places.store.join(&journal.name) || backup != dir.join(&journal.name) || incoming.file_name().and_then(|n| n.to_str()) != Some(journal.name.as_str()) {
+        return None;
+    }
+    let incoming_ok = match &journal.then {
+        Then::Update { record } => {
+            let copy = incoming.parent();
+            record.id == journal.id
+                && record.name == journal.name
+                && record.update_of.is_some()
+                && copy.and_then(|c| c.parent()) == Some(data_dir.join("staging").as_path())
+                && copy.and_then(|c| c.file_name()).and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("-copy"))
+        }
+        Then::UndoUpdate { undone } => keep::is_id(undone) && incoming.parent() == Some(backups_root(data_dir).join(undone).as_path()),
+    };
+    incoming_ok.then_some((store, backup, incoming))
+}
+
+fn swaps(places: &SkillPlaces, data_dir: &Path, now_ms: i64, did: &mut Recovered) {
+    let Ok(entries) = fs::read_dir(backups_root(data_dir)) else { return };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        // A link is never entered, and a file is no swap folder.
+        if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        // A temp journal is never read: it is a write the kill stopped.
+        let temp = dir.join("journal.json.tmp");
+        if fs::symlink_metadata(&temp).is_ok_and(|m| m.is_file()) {
+            let _ = fs::remove_file(&temp);
+        }
+        if fs::symlink_metadata(dir.join("journal.json")).is_err() {
+            // Killed before the journal reached the disk: nothing moved, and the folder holds nothing. `remove_dir` refuses any other.
+            let _ = fs::remove_dir(&dir);
+            continue;
+        }
+        let Some(mut journal) = swap::read_journal(&dir) else {
+            did.swaps_failed += 1;
+            continue;
+        };
+        if matches!(journal.step, Step::Done | Step::Failed) {
+            continue;
+        }
+        let Some((store, backup, incoming)) = journal_paths(places, data_dir, &dir, &journal) else {
+            did.swaps_failed += 1;
+            continue;
+        };
+        let fail = |journal: &mut Journal, did: &mut Recovered| {
+            let _ = swap::close(&dir, journal, Step::Failed);
+            did.swaps_failed += 1;
+        };
+        let finish = |journal: &Journal| match &journal.then {
+            Then::Update { record } => swap::finish_update(data_dir, record, now_ms).is_ok(),
+            Then::UndoUpdate { undone } => swap::finish_undo(data_dir, undone).is_ok(),
+        };
+        let (old, new) = (journal.old_fp.clone(), journal.new_fp.clone());
+        match (here(&store), here(&backup), here(&incoming)) {
+            (Here::Folder(s), Here::Nothing, _) if s == old => {
+                let _ = swap::close(&dir, &mut journal, Step::Done);
+                did.swaps_rolled_back += 1;
+            }
+            (Here::Nothing, Here::Folder(b), _) if b == old => {
+                if swap::rename_synced(&backup, &store).is_ok() {
+                    let _ = swap::close(&dir, &mut journal, Step::Done);
+                    did.swaps_rolled_back += 1;
+                } else {
+                    fail(&mut journal, did);
+                }
+            }
+            (Here::Folder(s), Here::Folder(b), Here::Nothing) if s == new && b == old => {
+                if finish(&journal) {
+                    let _ = swap::close(&dir, &mut journal, Step::Done);
+                    did.swaps_completed += 1;
+                }
+            }
+            (Here::Nothing, Here::Nothing, Here::Folder(i)) if i == new => {
+                if swap::rename_synced(&incoming, &store).is_ok() && finish(&journal) {
+                    let _ = swap::close(&dir, &mut journal, Step::Done);
+                    did.swaps_completed += 1;
+                } else {
+                    fail(&mut journal, did);
+                }
+            }
+            _ => fail(&mut journal, did),
+        }
+    }
 }
 
 fn installs(places: &SkillPlaces, data_dir: &Path, now_ms: i64, did: &mut Recovered) {

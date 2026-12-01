@@ -415,3 +415,66 @@ fn a_journal_that_names_paths_it_could_not_have_made_moves_nothing() {
     assert_eq!(tree_of(&elsewhere), before);
     assert!(!s.fx.home.join("elsewhere/other").exists() && !s.fx.store_dir().exists(), "nothing was renamed");
 }
+
+#[test]
+fn if_nothing_is_left_at_the_store_path_or_in_the_backup_the_staged_folder_is_put_in_never_none() {
+    // Not a state Hanger's own steps make: the person removed the folder set aside, with the store path empty. The new folder is
+    // still whole in its staged copy, and the store is never left without the skill.
+    let s = update_scenario();
+    s.kill_at("after_old_aside");
+    let dir = swap_dirs(&s.fx).into_iter().find(|d| d.join("journal.json").exists()).unwrap();
+    fs::remove_dir_all(dir.join(NAME)).unwrap();
+    let r = s.recover();
+    assert_eq!(r.swaps_completed, 1);
+    assert_eq!(tree_of(&s.fx.store_dir()), s.new);
+    s.records_agree(Which::New, "nothing and nothing");
+    // And if the staged folder was changed too, it is not installed on a guess.
+    let s = update_scenario();
+    s.kill_at("after_old_aside");
+    let dir = swap_dirs(&s.fx).into_iter().find(|d| d.join("journal.json").exists()).unwrap();
+    fs::remove_dir_all(dir.join(NAME)).unwrap();
+    let copy = fs::read_dir(s.fx.data.join("staging")).unwrap().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with("-copy")).unwrap();
+    fs::write(copy.join(NAME).join("SKILL.md"), b"changed").unwrap();
+    let r = s.recover();
+    assert_eq!((r.swaps_failed, r.swaps_completed), (1, 0));
+    assert!(!s.fx.store_dir().exists(), "nothing was put in on a guess");
+}
+
+#[test]
+fn a_journal_with_any_one_path_it_could_not_have_made_moves_nothing() {
+    // Each of the three paths on its own, so a check on one cannot be carried by a check on another. The state is the one a rollback
+    // would act on: the store path empty and the old folder in its backup.
+    for field in ["store", "backup", "incoming"] {
+        let s = update_scenario();
+        s.kill_at("after_old_aside");
+        let dir = swap_dirs(&s.fx).into_iter().find(|d| d.join("journal.json").exists()).unwrap();
+        let mut journal = read_journal(&dir).unwrap();
+        let elsewhere = s.fx.home.join("elsewhere").join("target").join(NAME);
+        // The place exists, so a rename aimed at it would succeed: only the check can refuse it.
+        fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+        let aimed = elsewhere.to_string_lossy().into_owned();
+        match field {
+            "store" => journal.store = aimed,
+            "backup" => journal.backup = aimed,
+            _ => journal.incoming = aimed,
+        }
+        fs::write(dir.join("journal.json"), serde_json::to_vec(&journal).unwrap()).unwrap();
+        let r = s.recover();
+        assert_eq!(r.swaps_failed, 1, "{field}");
+        assert!(!elsewhere.exists(), "{field}: nothing was moved to the path the journal named");
+        assert!(dir.join(NAME).is_dir() && !s.fx.store_dir().exists(), "{field}: the old folder stays where Hanger put it");
+    }
+}
+
+#[test]
+fn a_folder_edited_while_hanger_was_down_is_left_alone_and_marked_failed() {
+    // Nothing had moved, but what is at the store path is no longer the folder the journal fingerprinted: Hanger does not call it
+    // the old skill.
+    let s = update_scenario();
+    s.kill_at("after_planned");
+    fs::write(s.fx.store_dir().join("SKILL.md"), b"edited while Hanger was not running").unwrap();
+    let edited = tree_of(&s.fx.store_dir());
+    let r = s.recover();
+    assert_eq!((r.swaps_failed, r.swaps_rolled_back), (1, 0));
+    assert_eq!(tree_of(&s.fx.store_dir()), edited, "their edit is untouched");
+}
