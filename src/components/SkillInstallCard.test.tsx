@@ -129,7 +129,7 @@ describe("SkillInstallCard", () => {
       }),
       reader({ "SKILL.md": text(["x"]) })
     );
-    expect(screen.getByText("This skill ships its own github-* settings. Hanger ignores them.")).toBeTruthy();
+    expect(screen.getByText("A line match found github-* settings in this skill. Hanger ignores them.")).toBeTruthy();
     expect(screen.getByText(`Its SKILL.md names it "other-name", not "pdf-tools".`)).toBeTruthy();
     expect(screen.getByText(`"demo" is also the name of a skill you already have.`)).toBeTruthy();
     expect(screen.getByText("This folder holds 2 other skills.")).toBeTruthy();
