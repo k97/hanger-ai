@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useCallback, type RefObject } from "react";
 import BrandIcon from "./BrandIcon";
 import { ChevronDownIcon, CpuChipIcon } from "./icons";
 import OverflowMenu from "./OverflowMenu";
@@ -16,6 +16,12 @@ export type ModelLists = Partial<Record<AiProvider, ModelList>>;
 
 /** The chip's look, the suggestion chips' family: borderless, one row height, ink-2. */
 const chipClass = "h-7 max-w-[14rem] shrink-0 gap-1.5 px-1.5 inline-flex items-center rounded-control font-sans text-small text-ink-2";
+
+/** The title band is 36px (`h-9`). The menu opens upward from the field and lists every model a key can see; Base UI caps it
+ *  to the room above the field, which runs to the window's top edge, so it is told to stop a gap short of the band. */
+const BAND = 36;
+const GAP = 8;
+const COLLISION_PADDING = { top: BAND + GAP, right: 5, bottom: 5, left: 5 };
 
 /** A provider's mark. The brand sprite has Claude and Gemini; it has none for OpenAI, so that one is a neutral chip icon. */
 function ProviderMark({ provider }: { provider: AiProvider }) {
@@ -62,6 +68,10 @@ export default function ModelPicker({
   onOpenSettings: () => void;
 }) {
   const { selected, auto } = setup;
+  // A long list opens at its top; the checked row is brought to the middle once the popup has been sized (the next frame).
+  const reveal = useCallback((row: HTMLElement | null) => {
+    if (row) requestAnimationFrame(() => row.scrollIntoView({ block: "center" }));
+  }, []);
   const keyed = setup.providers.filter((p) => p.state !== "none");
   const stored = (provider: AiProvider) => setup.providers.find((p) => p.provider === provider)?.model ?? null;
   const headed = keyed.length > 1;
@@ -90,6 +100,7 @@ export default function ModelPicker({
       ariaLabel={AGENT_PICKER_LABEL}
       align="left"
       side="top"
+      collisionPadding={COLLISION_PADDING}
       finalFocus={fieldRef}
       onOpenChange={(open) => open && onOpen()}
       className="w-72 rounded-plane p-1"
@@ -140,7 +151,7 @@ export default function ModelPicker({
                   {loading && <Skeleton />}
                   {line && <p className={cn(captionClass, "px-1.5 py-1")}>{line}</p>}
                   {ids.map((id) => (
-                    <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+                    <DropdownMenuRadioItem key={id} value={id} closeOnClick ref={id === current ? reveal : undefined}>
                       <span className="min-w-0 truncate">{id}</span>
                     </DropdownMenuRadioItem>
                   ))}

@@ -373,7 +373,7 @@ describe("AskBarView, the model menu's height", () => {
     positioned.props.length = 0;
     draw();
     open();
-    const padding = positioned.props.at(-1)?.collisionPadding as { top?: number } | number | undefined;
+    const padding = positioned.props[positioned.props.length - 1]?.collisionPadding as { top?: number } | number | undefined;
     const top = typeof padding === "number" ? padding : (padding?.top ?? 0);
     expect(top).toBeGreaterThanOrEqual(BAND);
   });
@@ -382,7 +382,7 @@ describe("AskBarView, the model menu's height", () => {
     positioned.props.length = 0;
     draw();
     open();
-    expect(positioned.props.at(-1)?.side).toBe("top");
+    expect(positioned.props[positioned.props.length - 1]?.side).toBe("top");
   });
 
   it("scrolls the checked row into view when the menu opens", async () => {
@@ -392,10 +392,11 @@ describe("AskBarView, the model menu's height", () => {
     try {
       draw();
       open();
-      await waitFor(() => expect(scroll).toHaveBeenCalled());
-      const row = scroll.mock.contexts[0] as HTMLElement;
-      expect(row.getAttribute("aria-checked")).toBe("true");
-      expect(row.textContent).toBe("model-b");
+      // A frame left over from an earlier test's menu may land here too; it names a row that is gone.
+      const drawn = () => (scroll.mock.contexts as HTMLElement[]).filter((row) => row.isConnected);
+      await waitFor(() => expect(drawn()).toHaveLength(1));
+      expect(drawn()[0].getAttribute("aria-checked")).toBe("true");
+      expect(drawn()[0].textContent).toBe("model-b");
     } finally {
       if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
       else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
