@@ -964,6 +964,48 @@ async fn a_redirect_is_not_followed_on_the_stream_path_either() {
     assert_eq!((mock.count(), elsewhere.count()), (1, 0), "the redirect was followed, key and all");
 }
 
+/// A stream that goes quiet: `idle` long enough that a slow test machine still delivers the frames before it, and a
+/// 5 s wall clock so a missing limit ends the run `timed_out` and fails the assertion instead of hanging.
+fn quiet_after_idle() -> Caps {
+    Caps { idle: Duration::from_millis(400), wall: Duration::from_secs(5), ..streaming() }
+}
+
+const AN_HOUR: Duration = Duration::from_secs(3600);
+
+/// Frames, a delta, then silence: the run gives up on it as `unreachable`, never asks again (a delta has reached the
+/// sink, and the person has read it), and closes the connection.
+#[tokio::test]
+async fn a_stream_that_goes_silent_after_a_delta_ends_unreachable_and_is_not_asked_again() {
+    let (mock, ran) = run_script(Provider::Gemini, vec![Step::Sse(vec![gemini_text("I am", 5), Frame::stall(AN_HOUR)])], &quiet_after_idle()).await;
+    assert_eq!(ran.result.outcome, failed("unreachable"));
+    assert_eq!(mock.count(), 1, "a request was repeated after a delta");
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, delta(1, "I am")]);
+    assert_eq!(ran.result.turns, 1);
+    mock.until_hung_up(0).await;
+}
+
+/// Silent before any frame: the one silent retry, which is not a turn and shows nothing, then the answer, or `unreachable`.
+#[tokio::test]
+async fn a_stream_silent_from_the_start_is_retried_once_and_the_retry_is_not_a_turn() {
+    let (mock, ran) = run_script(Provider::Gemini, vec![Step::Sse(vec![Frame::stall(AN_HOUR)]), f_reply(&["Back."], "Back.")], &quiet_after_idle()).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!((mock.count(), ran.result.turns), (2, 1));
+    assert_eq!(ran.events, [AgentEvent::TurnStarted { turn: 1 }, delta(1, "Back."), AgentEvent::TurnEnded { turn: 1, calls: 0 }], "one turn_started, nothing from the dead attempt");
+    mock.until_hung_up(0).await;
+
+    let (mock, ran) = run_script(Provider::Gemini, vec![Step::Sse(vec![Frame::stall(AN_HOUR)])], &quiet_after_idle()).await;
+    assert_eq!(ran.result.outcome, failed("unreachable"));
+    assert_eq!((mock.count(), ran.events), (2, vec![AgentEvent::TurnStarted { turn: 1 }]), "one retry, never a second");
+}
+
+/// "A frame has reached the sink" means text did: a call event alone has shown the person nothing, so the retry is still silent.
+#[tokio::test]
+async fn frames_that_showed_nothing_do_not_count_as_reaching_the_sink() {
+    let quiet_call = Step::Sse(vec![gemini_call("call_x", "list_engines", json!({}), 5), Frame::stall(AN_HOUR)]);
+    let (mock, ran) = run_script(Provider::Gemini, vec![quiet_call, f_reply(&["Back."], "Back.")], &quiet_after_idle()).await;
+    assert_eq!((ran.result.outcome, mock.count()), (Outcome::Answered, 2));
+}
+
 macro_rules! every_provider {
     ($($name:ident),* $(,)?) => {
         mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }

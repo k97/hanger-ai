@@ -77,7 +77,7 @@ pub struct Caps {
     /// Ask the provider for a stream and send the preview events. Only a provider with a stream assembler
     /// streams; for the others this changes nothing. Off by default: `Wire::streams` decides it for a real run.
     pub stream: bool,
-    /// The longest a stream may go without a byte before the run gives up on it.
+    /// The longest a stream may go without a byte before the run gives up on it (`unreachable`, after one silent retry if nothing was shown).
     pub idle: Duration,
 }
 
@@ -215,8 +215,15 @@ async fn turns(
             let retry_after = res.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_string);
             // A 2xx that is not an event stream (a gateway that ignored the request) is read whole, as today.
             if streaming && (200..300).contains(&status) && is_event_stream(&res) {
-                match read_stream(res, wire, turn, key, sink).await {
+                match read_stream(res, wire, caps, turn, key, sink).await {
                     Streamed::Body(body) => break (status, body),
+                    // Quiet before anything reached the sink: ask once more, like a reply that never started.
+                    Streamed::Idle { shown: false } if !retried => {
+                        retried = true;
+                        tokio::time::sleep(wait_before_retry(caps, None)).await;
+                        continue;
+                    }
+                    Streamed::Idle { .. } => return (failed("unreachable"), None),
                     Streamed::Failed(outcome) => return (outcome, None),
                 }
             }
@@ -301,6 +308,8 @@ async fn run_tool(mcp: &mut McpChild, call: &ToolCall, streaming: bool, sink: &m
 enum Streamed {
     /// The body the non-streaming call would have returned, for `Wire::parse`.
     Body(Vec<u8>),
+    /// No byte for `Caps::idle`. `shown`: a preview text of this request has reached the sink.
+    Idle { shown: bool },
     Failed(Outcome),
 }
 
@@ -310,10 +319,11 @@ fn is_event_stream(res: &reqwest::Response) -> bool {
 
 /// The cleaned text of one frame as a `TextDelta`, cut at what is left of this turn's `TEXT_CAP` characters.
 /// No `cut()`: that looks back for a break and cannot run on text still arriving.
-fn preview(said: &str, turn: u32, room: &mut usize, sink: &mut impl FnMut(AgentEvent)) {
+fn preview(said: &str, turn: u32, room: &mut usize, shown: &mut bool, sink: &mut impl FnMut(AgentEvent)) {
     let text: String = clean_text(said).chars().take(*room).collect();
     if !text.is_empty() {
         *room -= text.chars().count();
+        *shown = true;
         sink(AgentEvent::TextDelta { turn, text });
     }
 }
@@ -325,26 +335,28 @@ fn rejected(_why: Rejected) -> Outcome {
 
 /// The frames of a streamed reply through the provider's assembler, each text it carries sent as a preview,
 /// until the stream ends. The body is `MAX_BODY_BYTES` at most, as a whole reply is.
-async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, turn: u32, _key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
+async fn read_stream(mut res: reqwest::Response, wire: &dyn Wire, caps: &Caps, turn: u32, _key: &SecretKey, sink: &mut impl FnMut(AgentEvent)) -> Streamed {
     let Some(mut assembler) = wire.assembler() else { return Streamed::Failed(failed("provider_error")) };
-    let (mut reader, mut room) = (SseReader::default(), TEXT_CAP);
+    let (mut reader, mut room, mut shown) = (SseReader::default(), TEXT_CAP, false);
     loop {
-        let chunk = match res.chunk().await {
-            Ok(Some(chunk)) => chunk,
-            Ok(None) => break,
-            Err(e) => return Streamed::Failed(transport(&e)),
+        // The idle limit: each wait for bytes is bounded, and a byte resets it. Dropping `res` closes the connection.
+        let chunk = match tokio::time::timeout(caps.idle, res.chunk()).await {
+            Err(_) => return Streamed::Idle { shown },
+            Ok(Ok(Some(chunk))) => chunk,
+            Ok(Ok(None)) => break,
+            Ok(Err(e)) => return Streamed::Failed(transport(&e)),
         };
         let Ok(frames) = reader.feed(&chunk) else { return Streamed::Failed(failed("provider_error")) };
         for frame in frames {
             match assembler.push(&frame) {
-                Ok(said) => preview(&said, turn, &mut room, sink),
+                Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
                 Err(why) => return Streamed::Failed(rejected(why)),
             }
         }
     }
     if let Some(frame) = reader.finish() {
         match assembler.push(&frame) {
-            Ok(said) => preview(&said, turn, &mut room, sink),
+            Ok(said) => preview(&said, turn, &mut room, &mut shown, sink),
             Err(why) => return Streamed::Failed(rejected(why)),
         }
     }
