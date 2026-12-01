@@ -69,6 +69,15 @@ that tells the truth from the `tauri dev` app:
   for one run: `HANGER_DEV_FOCUS=1 bun run tauri dev` (read in debug builds
   only). Check by `osascript -e 'tell application "System Events" to get name
   of first process whose frontmost is true'` before and after the relaunch.
+- **`HANGER_DEV_NO_KEYCHAIN=1 bun run tauri dev` stops the Keychain prompt.**
+  A dev build is ad-hoc signed under a new identity each rebuild, so macOS asks
+  "tauri-app wants to access the Keychain" whenever the Ask chat looks up a
+  provider key. With the variable set (read in debug builds only, beside
+  `HANGER_DEV_FOCUS`) `key_store()` in `lib.rs` hands out `NoKeychain`: a get
+  reads as no item and the login-shell lookup runs as the fallback, while a
+  set or delete from Settings answers `keychain_unavailable`. A frame taken
+  under it shows the key source as Shell, never Keychain, so it is not a
+  capture of the release app's Keychain state.
 - **A third session may be driving the app.** Relaunches, a moved pointer and
   swallowed clicks mid-sequence all happened on 2026-08-28. Verify every step
   by the store and the frame, not by the click having been sent; capture

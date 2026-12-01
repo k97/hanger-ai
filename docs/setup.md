@@ -47,6 +47,14 @@ Before starting, ensure your development environment has the following tools ins
    front from whatever you are typing in. Set `HANGER_DEV_FOCUS=1` to get the
    old behaviour.
 
+   Every rebuild is signed under a new identity, so macOS asks "tauri-app wants
+   to access the Keychain" each time the Ask chat looks up a provider key. If
+   your key lives in your shell environment, skip the Keychain for the run:
+   `HANGER_DEV_NO_KEYCHAIN=1 bun run tauri dev`. Lookups then read as "no
+   Keychain item" and fall through to the login shell; saving or clearing a
+   key in Settings is refused with `keychain_unavailable` rather than appearing
+   to work. Debug builds only; a release build never reads the variable.
+
 ---
 
 ## Environment Variables
