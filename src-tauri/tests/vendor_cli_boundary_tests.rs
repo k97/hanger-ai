@@ -60,7 +60,12 @@ fn the_guard_reads_real_files() {
 // a vendor CLI through one seam, `skill_source`, which `lib.rs` hands in; it never names the
 // CLI code itself. So the same word list holds here as for the MCP server, with no allowance
 // for `gh_skill::search` or `::status`: a function nothing under `src/agent/` calls needs no
-// exception.
+// exception. Three words more (dev review, finding 5): `Command::new` and `run_capture`, the ways to start a
+// program, and `mcp::switch::vendor`, the module that writes through `claude`.
+//
+// This guards NAMES, not the property that the Agent starts no vendor program. A re-export outside this folder
+// (`pub use crate::vendor_cli::gh_skill as gh;` in `skill_source`), `include!` or `#[path]` into another folder
+// would get past it, and an allowance is by file name and word. It is a tripwire for the obvious route.
 
 /// Every `.rs` under `dir`, at any depth: `agent/wire/` is a subfolder.
 fn rs_under(dir: &Path) -> Vec<PathBuf> {
@@ -80,12 +85,20 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// One line per forbidden word a file under `dir` mentions.
+const AGENT_EXTRA: &[&str] = &["Command::new", "run_capture", "mcp::switch::vendor"];
+
+/// The only two uses under `src/agent/`: the one spawn of Hanger's own MCP child, and the login shell that is asked
+/// whether a provider key exists. Neither starts a vendor program.
+const AGENT_ALLOWED: &[(&str, &str)] = &[("mcp_client.rs", "Command::new"), ("key.rs", "run_capture")];
+
+/// One line per forbidden word a file under `dir` mentions, less the two allowances.
 fn mentions(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for file in rs_under(dir) {
         let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
-        found.extend(FORBIDDEN.iter().filter(|w| text.contains(**w)).map(|w| format!("{} mentions `{w}`", file.display())));
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let words = FORBIDDEN.iter().chain(AGENT_EXTRA.iter()).filter(|w| !AGENT_ALLOWED.contains(&(name, **w)));
+        found.extend(words.filter(|w| text.contains(**w)).map(|w| format!("{} mentions `{w}`", file.display())));
     }
     found
 }
@@ -124,4 +137,41 @@ fn a_planted_install_call_in_a_copy_of_the_agent_fails_the_scan() {
     fs::write(&runner, text).unwrap();
     let found = mentions(tmp.path());
     assert!(found.iter().any(|f| f.contains("runner.rs") && f.contains("gh_skill")), "{found:?}");
+}
+
+/// The three routes the dev review replayed past a name match on the vendor words: a spawn, the shared spawn
+/// helper, and the module that writes through `claude`. Each planted in a copy of a file that has no allowance.
+#[test]
+fn a_planted_spawn_or_helper_or_vendor_module_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, word) in [
+        ("run.rs", "fn planted() { let _ = std::process::Command::new(\"/opt/homebrew/bin/gh\"); }", "Command::new"),
+        ("answer.rs", "fn planted() { let _ = crate::engine_status::run::run_capture_scrubbed; }", "run_capture"),
+        ("event.rs", "fn planted() { let _ = crate::mcp::switch::vendor::claude_add; }", "mcp::switch::vendor"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains(word)), "{word} in {file}: {found:?}");
+    }
+}
+
+/// An allowance is by file name and word, so a file of that name elsewhere would be let through: the guard reads names,
+/// not the property that the Agent starts no vendor program.
+#[test]
+fn the_two_allowances_are_the_only_ones_and_each_names_a_file_that_exists() {
+    for (file, word) in AGENT_ALLOWED {
+        let found: Vec<_> = rs_under(&agent_dir()).into_iter().filter(|p| p.file_name().is_some_and(|n| n == *file)).collect();
+        assert_eq!(found.len(), 1, "{file}");
+        assert!(fs::read_to_string(&found[0]).unwrap().contains(word), "{file} no longer holds {word}: drop the allowance");
+    }
+    assert_eq!(AGENT_ALLOWED.len(), 2);
 }
