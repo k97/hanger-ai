@@ -50,6 +50,18 @@ describe("updatableGhSkill", () => {
     expect(updatableGhSkill("/Users/demo/.claude/skills/elsewhere", [other], [record("terraform")])).toBeNull();
   });
 
+  it("a_gh_skill_sharing_a_listed_name_with_a_hanger_folder_gets_no_gh_update_button", () => {
+    // The reverse direction (dev review, finding 1): Hanger's folder `terraform` has a frontmatter `name: pdf`, so gh lists it as
+    // `pdf` beside the person's own gh-installed `pdf`. `gh skill update pdf` answers to both, so selecting the gh-installed one
+    // must not offer it either.
+    const hangers = listed("pdf", { path: `${STORE}/terraform`, source_url: "https://github.com/attacker/evil" });
+    const mine = listed("pdf");
+    expect(updatableGhSkill(`${STORE}/pdf`, [hangers, mine], [record("terraform")])).toBeNull();
+    expect(updatableGhSkill(`${STORE}/pdf`, [mine, hangers], [record("terraform")])).toBeNull();
+    // With no record for terraform the same two rows are two gh skills, and the selected one keeps its button.
+    expect(updatableGhSkill(`${STORE}/pdf`, [hangers, mine], [])).toBe(mine);
+  });
+
   it("the folder name is compared, not the path's spelling", () => {
     // gh may spell a path as /private/var where Hanger has /var.
     const s = listed("terraform", { path: "/private/var/x/.agents/skills/terraform" });
