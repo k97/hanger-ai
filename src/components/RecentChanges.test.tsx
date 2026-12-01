@@ -437,3 +437,76 @@ describe("Recent changes", () => {
     expect(calls("get_recent_changes")).toHaveLength(2);
   });
 });
+
+describe("Redo on an install row (S2d)", () => {
+  const BACKUP = "~/Library/Application Support/com.rkarthik.hanger/backups/skills/00000000-0000-4000-8000-0000000000b1/pdf-tools";
+  const INSTALL: RecentChange = { ...VENDOR_ROW, id: "cmd:00000000-0000-4000-8000-0000000000c2", engine_id: null, engine_name: null, name: "pdf-tools", verb: "install", undoable: false, redoable: true };
+  const redoButton = (row: HTMLElement) => within(row).queryByRole("button", { name: "Redo" });
+
+  it("a_row_offers_redo_only_when_the_backend_says_it_is_redoable", async () => {
+    list = { changes: [INSTALL, { ...VENDOR_ROW, undoable: true }], count: 2 };
+    render(<RecentChangesSheet />);
+    await screen.findByText("Changed github with Claude Code's own command");
+    const [install, other] = screen.getAllByRole("listitem");
+    expect(redoButton(install)).not.toBeNull();
+    expect(redoButton(other)).toBeNull();
+    expect(within(install).getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("redo_goes_to_redo_vendor_change_says_the_skill_is_back_and_reads_the_list_again", async () => {
+    list = { changes: [INSTALL], count: 1 };
+    const onChanged = vi.fn();
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "redo_vendor_change") {
+        list = { changes: [{ ...INSTALL, undoable: true, redoable: undefined }], count: 1 };
+        return { links_restored: 1, links_not_restored: 0 };
+      }
+      return undefined;
+    });
+    render(<RecentChangesSheet onChanged={onChanged} />);
+    await screen.findByText(/pdf-tools/);
+    fireEvent.click(redoButton(screen.getAllByRole("listitem")[0])!);
+    const notice = await within(screen.getAllByRole("listitem")[0]).findByRole("status");
+    expect(notice.textContent).toBe("pdf-tools is back in the global store.");
+    expect(calls("redo_vendor_change")).toEqual([{ receiptId: INSTALL.id }]);
+    expect(calls("undo_vendor_change")).toEqual([]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(redoButton(screen.getAllByRole("listitem")[0])).toBeNull());
+    expect(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("a_refused_redo_says_its_line_and_keeps_the_button", async () => {
+    list = { changes: [INSTALL], count: 1 };
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "redo_vendor_change") throw "already_there";
+      return undefined;
+    });
+    render(<RecentChangesSheet />);
+    await screen.findByText(/pdf-tools/);
+    fireEvent.click(redoButton(screen.getAllByRole("listitem")[0])!);
+    const alert = await within(screen.getAllByRole("listitem")[0]).findByRole("alert");
+    expect(alert.textContent).toBe("There's a skill named pdf-tools in the global store again. Hanger changed nothing and kept its copy.");
+    expect(redoButton(screen.getAllByRole("listitem")[0])).not.toBeNull();
+  });
+
+  it("an_undo_that_set_the_folder_aside_is_followed_by_a_redo_button_on_the_same_row", async () => {
+    const live: RecentChange = { ...INSTALL, undoable: true, redoable: undefined };
+    list = { changes: [live], count: 1 };
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "undo_vendor_change") {
+        list = { changes: [INSTALL], count: 1 };
+        return { receipt_id: null, install: { already_gone: false, changed_since_install: false, links_removed: 0, backup: BACKUP } };
+      }
+      return undefined;
+    });
+    render(<RecentChangesSheet />);
+    await screen.findByText(/pdf-tools/);
+    expect(redoButton(screen.getAllByRole("listitem")[0])).toBeNull();
+    fireEvent.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(redoButton(screen.getAllByRole("listitem")[0])).not.toBeNull());
+    expect(within(screen.getAllByRole("listitem")[0]).getByRole("status").textContent).toBe(`Took pdf-tools out of the global store. Hanger kept the folder at ${BACKUP}.`);
+  });
+});

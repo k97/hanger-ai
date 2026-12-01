@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { approvedLine, askLine, changeCopy, decideFailureLine, installUndoLine, proposalUndoneLine } from "./proposalCopy";
+import { readFileSync } from "node:fs";
+import { approvedLine, askLine, changeCopy, decideFailureLine, installRedoFailureLine, installRedoneLine, installUndoLine, proposalUndoneLine } from "./proposalCopy";
 import type { Change, Preview } from "../types/mcpProposals";
 
 const install = (over: Partial<Preview> = {}, change?: Change): Preview => ({
@@ -69,5 +70,68 @@ describe("installUndoLine: what Recent changes says after an install's Undo", ()
 
   it("has no line for an Undo that reports nothing about an install", () => {
     expect(installUndoLine("pdf", undefined)).toBeNull();
+  });
+});
+
+// S2.6: a line for every code the install's decision can fail with, and a line each for the Redo that follows an Undo.
+describe("an install's decision failures", () => {
+  const NAME = "pdf-tools";
+  const LINES: [string, string][] = [
+    ["name_refused", "pdf-tools can't be a folder name in the global store, so Hanger wrote nothing."],
+    ["already_there", "A skill called pdf-tools is already in the global store, or Hanger is keeping one that's switched off."],
+    ["staging_changed", "The files for pdf-tools changed on this Mac after Hanger fetched them, so it wrote nothing."],
+    ["cross_volume", "The global store is on another disk from Hanger's data folder, so Hanger can't move pdf-tools into it. Nothing was installed."],
+    ["write_failed", "Hanger couldn't write pdf-tools to the global store. Nothing was installed."],
+    ["changed_since_read", "The card for pdf-tools changed after you opened it, so Hanger installed nothing."],
+    ["not_undoable", "Hanger can't install pdf-tools from this change. Nothing was installed."],
+  ];
+
+  it.each(LINES)("install_failure_%s_has_its_own_line", (code, line) => {
+    expect(decideFailureLine(code, install())).toBe(line);
+  });
+
+  it("every_code_the_installer_can_fail_with_has_a_line_of_its_own", () => {
+    // `InstallError::code()` is the producer: a code added there with no line here would read as the generic one.
+    const source = readFileSync("src-tauri/src/skill_source/install.rs", "utf8");
+    const body = source.slice(source.indexOf("pub fn code(self)"));
+    const codes = [...body.slice(0, body.indexOf("\n    }\n}")).matchAll(/=> "([a-z_]+)"/g)].map((m) => m[1]);
+    expect(codes.length).toBeGreaterThanOrEqual(5);
+    const generic = decideFailureLine("no_such_code", install());
+    for (const code of codes) expect(decideFailureLine(code, install()), code).not.toBe(generic);
+  });
+
+  it("an_undo_of_an_install_keeps_the_skill_switch_lines_for_its_codes", () => {
+    const undo = install({ undo: true });
+    expect(decideFailureLine("changed_since_read", undo)).toBe("A link to pdf-tools changed while Hanger was working. Nothing was moved. Try again.");
+    expect(decideFailureLine("write_failed", undo)).toBe("Hanger couldn't move pdf-tools. The list shows where things stand now.");
+  });
+
+  it("a_code_nobody_knows_quotes_nothing", () => {
+    expect(decideFailureLine("no_such_code", install())).not.toContain(NAME);
+  });
+});
+
+describe("Redo of an install", () => {
+  it("says the skill is back, and how many links could not be", () => {
+    expect(installRedoneLine("pdf-tools", { links_restored: 2, links_not_restored: 0 })).toBe("pdf-tools is back in the global store.");
+    expect(installRedoneLine("pdf-tools", { links_restored: 1, links_not_restored: 1 })).toBe("pdf-tools is back in the global store. Hanger couldn't put back 1 link to it.");
+    expect(installRedoneLine("pdf-tools", { links_restored: 0, links_not_restored: 3 })).toBe("pdf-tools is back in the global store. Hanger couldn't put back 3 links to it.");
+  });
+
+  const FAILURES: [string, string][] = [
+    ["not_undoable", "Hanger can't put pdf-tools back now. Nothing was changed."],
+    ["already_there", "There's a skill named pdf-tools in the global store again. Hanger changed nothing and kept its copy."],
+    ["changed_since_read", "A link to pdf-tools changed while Hanger was working. Nothing was moved. Try again."],
+    ["changed_since_kept", "pdf-tools changed while Hanger kept it, so Hanger left it where it is."],
+    ["other_volume", "The global store is on another disk from Hanger's keep, so Hanger can't move this skill without copying it."],
+    ["write_failed", "Hanger couldn't move pdf-tools. The list shows where things stand now."],
+    ["not_recorded", "pdf-tools is back in the global store, but Hanger couldn't save its record."],
+  ];
+  it.each(FAILURES)("redo_failure_%s_has_its_own_line", (code, line) => {
+    expect(installRedoFailureLine(code, "pdf-tools")).toBe(line);
+  });
+
+  it("a_code_nobody_knows_says_nothing_was_changed_and_quotes_nothing", () => {
+    expect(installRedoFailureLine("no_such_code", "pdf-tools")).toBe("Hanger couldn't make that change. Nothing was changed.");
   });
 });
