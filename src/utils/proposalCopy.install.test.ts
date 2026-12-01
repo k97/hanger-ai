@@ -21,7 +21,8 @@ describe("proposalCopy names the install kind", () => {
     expect(askLine(p)).toBe("Hanger's Agent asks to install pdf-tools from owner1/skills");
     expect(changeCopy(p)).toEqual({ line: "Hanger will add pdf-tools from owner1/skills to the global store. These are all of its files:", code: [] });
     expect(approvedLine(p)).toBe("Installed pdf-tools in the global store.");
-    expect(proposalUndoneLine(p)).toBe("Took pdf-tools out of the global store. Hanger kept the folder, so you can put it back.");
+    // Nothing here says the folder was kept: no Undo exists until S2.5, which adds that sentence with the move-aside it describes.
+    expect(proposalUndoneLine(p)).toBe("Took pdf-tools out of the global store.");
     // An Undo's card names the install it takes back, and is not read as a switch of some engine.
     expect(askLine(install({ undo: true }))).toBe("Hanger's Agent asks to take pdf-tools back out of the global store");
   });

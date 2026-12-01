@@ -417,3 +417,24 @@ async fn a_path_component_that_starts_with_a_dash_is_refused() {
         assert!(w.proposal_files().is_empty() && w.staged().is_empty(), "{path}");
     }
 }
+
+// ---- what the model is told is true of this commit (S2b --dev review, findings 2 and 8) ------------------------
+
+/// Nothing can take an install back until S2.5, and the tool's own words are what the model repeats to the person.
+#[test]
+fn the_tools_description_promises_no_undo_that_does_not_exist_yet() {
+    let description = strings::PROPOSE_INSTALL_SKILL_TEXT.2;
+    for promise in ["propose_undo", "take it back", "undo", "Undo"] {
+        assert!(!description.contains(promise), "the description says {promise:?}: {description}");
+    }
+    assert!(description.contains("Nothing is installed until the person using this Mac approves it"), "{description}");
+}
+
+/// The refusal lines name every thing that earns the code: `too_large` also answers a path of seven parts, and `already_there`
+/// also answers a name an install record holds.
+#[test]
+fn the_too_large_and_already_there_lines_name_what_also_earns_them() {
+    assert!(strings::install_refusal("too_large").contains("6 parts"), "{}", strings::install_refusal("too_large"));
+    assert!(strings::install_refusal("already_there").contains("record of an earlier install"), "{}", strings::install_refusal("already_there"));
+    assert!(strings::refusal_text(Refusal::AlreadyThere).contains("record of an earlier install"));
+}
