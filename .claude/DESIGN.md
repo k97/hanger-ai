@@ -3061,7 +3061,7 @@ carries the corners; the layer takes the sheet's `rounded-plane` with `overflow-
 border, so the glass header is clipped by the curve and the sheet's outline shows around it). `App.tsx` takes the inspector's column with it: `AskBar` reports
 `onFullChange`, the shell sets `askFull`, the `<aside>` is `hidden` (not unmounted, so the
 selection and its state are as they were), the panes' wrapper is `invisible`, and `<main>` trails
-the sheet's corner. The icon rail and the window chrome stay. The same thread, the same field element
+the sheet's corner. The icon rail and the window chrome stay, and the rail still works: a click on one of its buttons collapses the surface to the pill, on the screen the person is already on as much as on a new one (`AskBar`'s capture-phase click on `[data-testid="icon-rail"] button`; a change of `navKey` does the same), and a screen that draws no bar draws none. A run in flight and the draft are untouched. Whether the rail takes a real pointer in full screen is a real-click claim. The same thread, the same field element
 and the same two-row composer are used: nothing is forked. The top row is History (clock and
 chevron) at the left, **New chat** and **Collapse** at the right, with no subject line. While the left
 sidebar is open the History control is not drawn there: the sidebar's body is the chat list instead
