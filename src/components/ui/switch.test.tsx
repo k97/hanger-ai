@@ -75,21 +75,25 @@ describe("Switch: behaviour", () => {
    pins the class strings that carry that design, and that no off-token style
    slipped in. Position, tint and the focus ring go to the screenshot steps. */
 describe("Switch: class contract (no layout is measured here)", () => {
-  it("the track is a pill that tints on and the thumb moves on data-checked", () => {
+  it("the track is a 36x20 pill with a pointer cursor and the thumb ignores the pointer", () => {
     render(<Switch checked aria-label="x" onCheckedChange={() => {}} />);
     const track = screen.getByRole("switch");
-    for (const c of ["w-9", "h-5", "border-line-2", "rounded-pill", "data-checked:gel-fill", "data-unchecked:gel-track", "cursor-pointer"]) {
+    for (const c of ["w-9", "h-5", "rounded-pill", "cursor-pointer"]) {
       expect(track.className, c).toContain(c);
     }
-    // The flat fill and the flat off ground are gone: on is the gel, off the recessed track.
-    for (const c of ["bg-fill", "bg-plane-2"]) expect(track.className, c).not.toContain(c);
+    // The flat fill, the flat off ground and (2026-12-02) the gel are gone from the track: it is glass now.
+    for (const c of ["bg-fill", "bg-plane-2", "gel-fill", "gel-track", "border-line-2"]) expect(track.className, c).not.toContain(c);
     const thumb = track.querySelector("[data-slot='switch-thumb']")!;
-    for (const c of ["size-3.5", "ml-0.5", "pointer-events-none", "rounded-pill", "data-checked:translate-x-4", "data-checked:bg-on-fill", "data-unchecked:bg-ink-3"]) {
+    for (const c of ["ml-0.5", "pointer-events-none", "rounded-pill"]) {
       expect(thumb.className, c).toContain(c);
+    }
+    // The 14px thumb's size and travel are the track's variables now, not classes on the thumb.
+    for (const c of ["size-3.5", "data-checked:translate-x-4", "data-checked:bg-on-fill", "data-unchecked:bg-ink-3"]) {
+      expect(thumb.className, c).not.toContain(c);
     }
   });
 
-  it("the gel is one shared composition: GelMeter and the switch draw through the same two utilities", () => {
+  it("the gel stays GelMeter's: its two utilities are unchanged and the switch no longer draws through them", () => {
     const css = fs.readFileSync(path.join(__dirname, "../../styles/index.css"), "utf8");
     expect(css).toMatch(/@utility gel-fill \{\s*background-image: var\(--gel-gloss\), var\(--gel-aqua\);/);
     expect(css).toMatch(/@utility gel-track \{\s*background: var\(--bar-track\);/);
