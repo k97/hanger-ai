@@ -70,6 +70,14 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   // The engines the person ticked or cleared by hand: `true` or `false`, kept across later verdicts.
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [focusName, setFocusName] = useState(false);
+  // The pane can be closed while an add is still being written; the add finishes, and what it wrote is announced.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const readTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastRead = useRef("");
   const nameRef = useRef<HTMLInputElement>(null);
@@ -137,6 +145,11 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   /** Every engine written closes the pane; otherwise the rows stay, and a rescan reads what was written. */
   function settle(outcomes: AddOutcome[] | null, request: AddRequest) {
     if (outcomes === null) return;
+    // Closed mid-add: no rows to show and no Undo on them, so the notice and its one Undo are all there is.
+    if (!mounted.current) {
+      if (outcomes.some((o) => o.status === "added")) onAdded(groupOf(outcomes, request, new Set()));
+      return;
+    }
     if (outcomes.every((o) => o.status === "added")) onAdded(groupOf(outcomes, request, adder.removed));
     else if (outcomes.some((o) => o.status === "added")) onChanged?.();
   }

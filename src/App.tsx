@@ -1230,7 +1230,12 @@ export default function App() {
   // column's place until a row is picked, the screen changes or it is
   // cancelled. The first-cut engines, in the order the form lists them
   // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
-  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
+  // `id` says which opening of the pane this is: an add finishing after the pane was closed and opened again must not
+  // close the new one, so a late `onAdded` compares the id it was given with the one that is open now.
+  const [addPane, setAddPane] = useState<{ id: number; copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
+  const addPaneSeq = useRef(0);
+  const openAddPaneId = useRef<number | null>(null);
+  openAddPaneId.current = addPane?.id ?? null;
   // The form's "Add to" list is `get_mcp_add_targets`, not the contexts: those
   // exist only for an engine that already declares a server, so a fresh
   // machine could not add its first. Read when the column opens and once per
@@ -1752,13 +1757,13 @@ export default function App() {
 
   /** Opens the inspector on the add form (a copy when `copyFrom` is given). */
   const openAddPane = (copyFrom?: { key: string; name: string }) => {
-    setAddPane({ copyFrom });
+    setAddPane({ id: ++addPaneSeq.current, copyFrom });
     revealInspector();
   };
 
   /** From a repository's view: the same form, with "Save in". */
   const openAddPaneIn = (path: string) => {
-    setAddPane({ repository: { path } });
+    setAddPane({ id: ++addPaneSeq.current, repository: { path } });
     revealInspector();
   };
 
@@ -2931,6 +2936,7 @@ export default function App() {
             {addPane ? (
               <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 <AddServerPane
+                  key={addPane.id}
                   engines={addEngines}
                   enginesUnreadable={addTargetsFailed}
                   repository={addPane.repository}
@@ -2941,7 +2947,8 @@ export default function App() {
                     if (group.project === undefined) {
                       for (const o of group.outcomes) if (o.status === "added") recordContext(o.reply.context);
                     }
-                    setAddPane(null);
+                    // Only the pane this add came from: a newer one is the person's, with its own draft.
+                    if (openAddPaneId.current === addPane.id) setAddPane(null);
                   }}
                   onChanged={onSwitchChanged}
                   onCancel={() => setAddPane(null)}

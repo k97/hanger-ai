@@ -1830,6 +1830,14 @@ on `ResultRows`: **Result**, a row per engine with "Added" (and Undo),
 pane reads the entry (`get_mcp_server_entry`), the box becomes "Copying {server}",
 the card starts from the entry, the judge and each write carry its key, the
 button says Copy, and an unreadable source is worded for the server being copied.
+**Closing the pane mid-add.** The pane closes when a row or another screen is
+picked, and an add already sent is not stopped: it finishes in the background. When
+it finishes with the screen gone, any engine written is announced through
+`announceEntries` (the notice, its one Undo, the event, one rescan) and nothing
+is shown on rows; an add that wrote nothing announces nothing. App opens each pane
+with an id (`addPane.id`, also the pane's `key`, so opening Add server again
+starts a fresh draft) and a late `onAdded` closes the column only while that id is
+still the open one, so it never closes a pane the person opened since.
 Not yet seen in the running app: the 384px fit, the sheet corner, the refused
 rows' ink. The Design system page shows `PasteBox`, `ReadBackCard`,
 `EngineTickRows`, `ResultRows`, `AddServerScreen` and `AddServerPane`.
