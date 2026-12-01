@@ -12,7 +12,7 @@ beforeEach(() => {
   invoke.mockReset();
 });
 
-describe("useSkillSources (docs/ipc.md entry 69)", () => {
+describe("useSkillSources (docs/ipc.md entry 70)", () => {
   it("is null until get_skill_sources answers, then the answer", async () => {
     invoke.mockResolvedValue([TERRAFORM]);
     const { result } = renderHook(() => useSkillSources(null));
