@@ -58,6 +58,7 @@ describe("the words of a search never reach PostHog", () => {
       { provider: "gemini", state: "none", model: null },
     ],
     selected: "anthropic",
+    auto: false,
     busy: false,
   };
   const MACHINE: Subject = { kind: "machine" };

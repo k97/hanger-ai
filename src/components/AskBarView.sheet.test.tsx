@@ -14,6 +14,7 @@ afterEach(cleanup);
 const ONE: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }],
   selected: "anthropic",
+  auto: false,
   busy: false,
 };
 

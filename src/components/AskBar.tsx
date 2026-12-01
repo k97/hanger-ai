@@ -246,8 +246,20 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
     setPickFailed(false);
     const { setup } = run;
     try {
-      if (provider !== setup?.selected) await run.pickProvider(provider);
+      // While Auto is chosen the vendor is written even when it is the one Auto resolved to: that write is the pick.
+      if (setup?.auto || provider !== setup?.selected) await run.pickProvider(provider);
       if (model !== setup?.providers.find((p) => p.provider === provider)?.model) await run.pickModel(provider, model);
+    } catch {
+      setPickFailed(true);
+    }
+  };
+
+  // Picking Auto again while Auto is chosen writes nothing.
+  const pickAuto = async () => {
+    if (run.setup?.auto) return;
+    setPickFailed(false);
+    try {
+      await run.pickProvider("auto");
     } catch {
       setPickFailed(true);
     }
@@ -288,6 +300,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       onOpenThread={openThread}
       historyInSidebar={historyInSidebar}
       onPick={(provider, model) => void pick(provider, model)}
+      onAuto={() => void pickAuto()}
       onModels={loadModels}
       models={models}
       onRetry={() => lastTurn && send(lastTurn.question, true)}

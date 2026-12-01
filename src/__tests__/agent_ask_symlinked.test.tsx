@@ -48,7 +48,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       return new Promise(() => {});
     }
     if (cmd === "get_agent_setup")
-      return { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false };
+      return { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", auto: false, busy: false };
     if (cmd === "search_assets")
       return { hits: [{ kind, id: RAW(), path: RAW(), name: "pdf-forms", server: null, place: "global", snippet: "pdf-forms", rank: 0 }], total: 1 };
     return null;

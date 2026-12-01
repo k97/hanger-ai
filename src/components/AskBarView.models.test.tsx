@@ -146,7 +146,7 @@ describe("AskBarView, the model menu", () => {
     draw({ setup: ONE });
     const menu = open("Run with Anthropic");
     expect(within(menu).queryByText("Anthropic")).toBeNull();
-    expect(within(menu).getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a", "model-a2"]);
+    expect(within(menu).getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["AutoUses model-a", "model-a", "model-a2"]);
   });
 
   it("picks another vendor's model with both names, and closes", () => {

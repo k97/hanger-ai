@@ -18,13 +18,14 @@ const NONE = [
   { provider: "openai", state: "none", model: null },
   { provider: "gemini", state: "none", model: null },
 ] as const;
-const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", busy: false };
+const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", auto: false, busy: false };
 const TWO: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "shell", model: "model-b" }, NONE[2]],
   selected: "openai",
+  auto: false,
   busy: false,
 };
-const NONE_SETUP: AgentSetup = { providers: [NONE[0], NONE[1], NONE[2]], selected: null, busy: false };
+const NONE_SETUP: AgentSetup = { providers: [NONE[0], NONE[1], NONE[2]], selected: null, auto: true, busy: false };
 const answered: Turn = {
   key: "turn-1",
   question: "q",
@@ -328,7 +329,7 @@ describe("AskBarView, borders and surfaces", () => {
 // stored). happy-dom cannot show the mark, the truncation of a long model id or the chip's height; those need a screenshot.
 describe("AskBarView, the provider chip", () => {
   const cls = (el: Element) => el.className.toString().split(/\s+/);
-  const GEMINI_ONLY: AgentSetup = { providers: [NONE[0], NONE[1], { provider: "gemini", state: "keychain", model: null }], selected: "gemini", busy: false };
+  const GEMINI_ONLY: AgentSetup = { providers: [NONE[0], NONE[1], { provider: "gemini", state: "keychain", model: null }], selected: "gemini", auto: false, busy: false };
 
   it("is the model menu's button for one key too: the mark, then the model's name, a chevron", () => {
     draw();

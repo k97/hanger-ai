@@ -159,7 +159,7 @@ describe("parseAgentSetup", () => {
   });
   it("keeps the shape get_agent_setup builds (docs/ipc.md entry 66), with no key in it", () => {
     expect(parseAgentSetup(setup)).toEqual(setup);
-    expect(parseAgentSetup({ ...setup, selected: null, busy: true })).toMatchObject({ selected: null, busy: true });
+    expect(parseAgentSetup({ ...setup, selected: null, auto: true, busy: true })).toMatchObject({ selected: null, auto: true, busy: true });
   });
   it("refuses a provider list that is short, out of order or has a state the backend never sends", () => {
     expect(parseAgentSetup({ ...setup, providers: setup.providers.slice(0, 2) })).toBeNull();

@@ -27,8 +27,8 @@ const NONE = [
   { provider: "openai", state: "none", model: null },
   { provider: "gemini", state: "none", model: null },
 ] as const;
-const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", busy: false };
-const NO_KEY: AgentSetup = { providers: [...NONE], selected: null, busy: false };
+const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", auto: false, busy: false };
+const NO_KEY: AgentSetup = { providers: [...NONE], selected: null, auto: true, busy: false };
 const MACHINE: Subject = { kind: "machine" };
 const ENGINE: Subject = { kind: "engine", engine_id: "codex" };
 const CONTEXT: AskContext = { screen: "global", selection: { kind: "none" } };
@@ -732,7 +732,7 @@ describe("AskBar, the model picker", () => {
     fireEvent.click(chip("Run with OpenAI"));
     await flush();
     expect(calls("list_ai_models").map(([, a]) => (a as { provider: string }).provider).sort()).toEqual(["anthropic", "openai"]);
-    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["Auto", "model-a", "model-a2", "model-b", "model-b2"]);
+    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["AutoUses model-a", "model-a", "model-a2", "model-b", "model-b2"]);
   });
 
   it("keeps the lists: a second open asks nothing more", async () => {

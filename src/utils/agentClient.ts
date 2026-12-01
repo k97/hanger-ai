@@ -9,7 +9,7 @@ export async function getAgentSetup(): Promise<AgentSetup | null> {
 }
 
 /** `set_agent_provider` (entry 65): rejects with `unknown_provider`, `no_key` or `settings_unreadable`. */
-export function setAgentProvider(provider: AiProvider): Promise<null> {
+export function setAgentProvider(provider: AiProvider | "auto"): Promise<null> {
   return invoke<null>("set_agent_provider", { provider });
 }
 
