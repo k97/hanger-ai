@@ -688,6 +688,8 @@ async fn redo_takes_only_an_install_receipt_with_one_install_key() {
         CommandReceipt { reverse_args: vec!["install:../x".into()], ..good.clone() },
         CommandReceipt { reverse_args: vec![good.reverse_args[0].clone(), "extra".into()], ..good.clone() },
         CommandReceipt { program: ReverseProgram::SkillSwitch, reverse_args: vec!["skill:pdf-tools".into()], ..good.clone() },
+        // The right key under another program: the program decides what a receipt is, not the shape of its key.
+        CommandReceipt { program: ReverseProgram::SkillSwitch, ..good.clone() },
     ] {
         assert_eq!(redo(&bad, &w.places.skills, &w.places.data_dir).await.unwrap_err(), UndoError::NotUndoable, "{bad:?}");
     }
@@ -725,6 +727,11 @@ async fn a_recent_changes_row_is_redoable_exactly_between_an_undo_and_its_redo()
     let aside = row(&w);
     assert!(!aside.undoable && aside.redoable, "moved aside: Redo, no Undo");
     assert_eq!(serde_json::to_value(&aside).unwrap()["redoable"], true);
+    // A Redo that was killed part-way leaves its entry Restoring: the start-up pass finishes it, so the row offers nothing yet.
+    let entry = the_entry(&w);
+    keep::update(&backups(&w), &keep::SkillReceipt { stage: Stage::Restoring, ..entry.clone() }).unwrap();
+    assert!(!row(&w).redoable, "only a kept entry is there to put back");
+    keep::update(&backups(&w), &entry).unwrap();
     redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap();
     let back = row(&w);
     assert!(back.undoable && !back.redoable, "put back: Undo again, no Redo");
