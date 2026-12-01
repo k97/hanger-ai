@@ -857,6 +857,14 @@ async fn a_row_is_not_redoable_when_its_kept_folder_was_edited_or_is_gone() {
     fs::remove_dir_all(backups(&w).join(&entry.id).join("pdf-tools")).unwrap();
     assert_eq!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap_err(), UndoError::NotUndoable);
     assert!(!row(&w).redoable);
+    // A receipt with no fingerprint recorded cannot be compared, so only the folder's presence is read (as `switch_on` reads it).
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    keep::update(&backups(&w), &keep::SkillReceipt { fingerprint: None, ..entry.clone() }).unwrap();
+    assert!(row(&w).redoable, "present, nothing to compare");
+    fs::remove_dir_all(backups(&w).join(&entry.id).join("pdf-tools")).unwrap();
+    assert!(!row(&w).redoable, "gone");
     // And a refusal that can be cleared keeps the button: something is at the place.
     let (w, _id, done) = installed().await;
     undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
