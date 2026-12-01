@@ -895,3 +895,18 @@ fn a_docker_env_flag_with_a_literal_value_is_refused() {
     // `-e` means something else to other commands: node's is a script.
     assert_eq!(refuse_launch("node", &["-e".to_string(), "x=1".to_string()], None), Ok(()));
 }
+
+/// The name rule is an ASCII class, and `ghp_` and 24 lowercase letters is inside it, so a name can be a
+/// credential. It is judged as one on the field `name` (review finding 2, 2026-12-01).
+#[test]
+fn a_name_shaped_like_a_credential_is_refused_though_the_rule_allows_it() {
+    let github_pat = format!("github_pat_{}", "a".repeat(24));
+    let glpat = format!("glpat-{}", "a".repeat(12));
+    for name in [ghp(), sk().to_lowercase(), github_pat, glpat] {
+        assert!(!add_name_refused(&name), "the rule itself accepts {name:?}: this is the gap");
+        assert_eq!(check(&with_name(gh("K", "V"), &name)), Err(EntryError::SecretInEntry), "{name:?}");
+        assert_eq!(fields(&with_name(gh("K", "V"), &name)), [pair("name", EntryError::SecretInEntry)], "{name:?}");
+    }
+    // An ordinary name that merely contains the letters is fine.
+    assert_eq!(check(&with_name(gh("K", "V"), "ghp-notes")), Ok(()));
+}

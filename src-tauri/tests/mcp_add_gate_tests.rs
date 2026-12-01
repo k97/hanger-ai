@@ -695,3 +695,23 @@ async fn a_docker_env_literal_is_refused_and_never_echoed() {
     let wire = serde_json::to_string(&check).unwrap().to_lowercase();
     assert!(!wire.contains("zzvaluecanary") && !wire.contains("zznamecanary"), "{wire}");
 }
+
+/// Review finding 2: the canary's name position held a name the rule refuses, so a name that is valid and
+/// credential-shaped was never tried. It is refused on its field, in every engine's verdict, and not echoed.
+#[tokio::test]
+async fn a_valid_name_shaped_like_a_credential_is_refused_and_not_echoed() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let name = format!("ghp_{}", "q".repeat(36));
+    assert!(tauri_app_lib::mcp::switch::entry::add_name_refused(&name) == false, "this name must be one the rule accepts");
+    let new = NewServer { name: name.clone(), ..server(Srv::Plain) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, None).await.unwrap();
+    let fields: Vec<(&str, &str)> = check.fields.iter().map(|p| (p.field.as_str(), p.code.code())).collect();
+    assert_eq!(fields, [("name", "secret_in_entry")]);
+    assert!(check.engines.iter().all(|v| v.take == Take::Limit { code: SwitchFailure::SecretInEntry }), "{:?}", check.engines);
+    assert!(!serde_json::to_string(&check).unwrap().contains("qqqqqqqq"));
+    // And the write refuses it too.
+    let wrote = ops::add_for(&b.places, &cli, "codex", new, |_| None).await;
+    assert_eq!(wrote.err(), Some(SwitchFailure::SecretInEntry));
+}

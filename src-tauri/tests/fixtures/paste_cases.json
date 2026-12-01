@@ -1902,6 +1902,36 @@
    "note": "no suggestion: Name stays empty and required"
   },
   {
+   "id": "46c",
+   "input": "{\"mcpServers\": {\"<GHP24>\": {\"command\": \"x\"}}}",
+   "expect": {
+    "shape": "json",
+    "nameFrom": "pasted",
+    "server": {
+     "name": "<GHP24>",
+     "launch": {
+      "kind": "command",
+      "command": "x",
+      "args": []
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "secret_in_entry",
+    "engines": [
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry",
+     "secret_in_entry"
+    ]
+   },
+   "note": "a name the rule accepts (lowercase and an underscore) that has the shape of a credential: reads, and the judge refuses it on the field name"
+  },
+  {
    "id": "47a",
    "input": "{\"mcpServers\": {\"a\\u202eb\": {\"command\": \"x\"}}}",
    "expect": {
