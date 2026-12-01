@@ -12,7 +12,7 @@ import * as copy from "../utils/agentCopy";
  * "Working" line, open, with a line for each tool step so far; once the answer starts it closes itself, and when the
  * run is over it reads "Worked for 12s" (the measured time) or, for a chat opened from disk, "2 steps". A click
  * on the header wins over all of that from then on. The steps are Hanger's own tool titles and, for a search, the
- * person's own words as Hanger sent them (`details`, by position; checked in Rust, drawn as text), and the header
+ * words the person used, as Hanger sent them (`details`, by position; checked in Rust, drawn as text), and the header
  * cannot say which step is running: the stream reports a call when it starts, not when it is done.
  */
 export function AskSteps({ calls, details, live, answered, workedMs }: { calls: readonly string[]; details?: readonly (string | null)[]; live: boolean; answered: boolean; workedMs?: number }) {

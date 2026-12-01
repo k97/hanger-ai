@@ -122,7 +122,8 @@ struct Progress {
 
 /// Run `question` to an end after the thread's `prior` turns, which go in as plain text with no
 /// tool calls or results. `mcp` is a started child; `cancel` is the token it was started with.
-/// The run offers the child's tools and nothing of its own: see `drive_with`.
+/// The run offers the child's tools and nothing of its own: see `drive_with`. Kept with no production caller on purpose: the
+/// app calls `drive_with`, and five test files that call this need no edit.
 #[allow(clippy::too_many_arguments)]
 pub async fn drive(
     wire: &dyn Wire,

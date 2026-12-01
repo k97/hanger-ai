@@ -328,7 +328,8 @@ fn save_record(dir: &Path, record: &RunRecord) -> std::io::Result<()> {
 /// `settings_unreadable`, `busy`, a scope code, `no_key`, a model-list code
 /// (`authentication_failed`, `rate_limited`, `provider_error`, `unreachable`),
 /// `no_model`, `bad_thread` (a `thread_id` that is not a uuid) or `not_saved`. The provider is the stored pick if it has a key,
-/// else the first that has one (`models::choose_provider`).
+/// else the first that has one (`models::choose_provider`). Offers no skill search; kept with no production caller on
+/// purpose, since the app calls `prepare_with` and the tests that call this need no edit.
 pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &str, thread_id: Option<&str>) -> Result<Prepared, String> {
     prepare_with(cfg, runs, subject, question, thread_id, Vec::new()).await
 }

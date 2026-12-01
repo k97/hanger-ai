@@ -4,7 +4,7 @@
 //!
 //! What a search returns is untrusted text from the internet. Nothing a source says reaches the model
 //! as anything but a clamped, cleaned, fixed-shape string inside a JSON value, and nothing a model
-//! wrote reaches a source except a query made of the person's own words:
+//! wrote reaches a source except a query made of words the person used:
 //!
 //! - **The query** is accepted only if every word in it is a word in the person's questions for this
 //!   run: the question as asked and the questions (never the answers) of the thread's earlier turns.

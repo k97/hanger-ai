@@ -50,7 +50,7 @@ pub enum AgentEvent {
     },
     ProposalFiled { proposal_id: String },
     /// The model's answer, and only after `answer::validate`. The one event with model prose in it: see
-    /// `ToolCalled` for the only other model text, which is the person's own words.
+    /// `ToolCalled` for the only other model text, which is made of words the person used.
     Answered { answer: Answer },
     /// `tokens` is what the provider said the run used, `None` if it never said.
     Finished { outcome: Outcome, turns: Option<u32>, tokens: Option<u64> },
