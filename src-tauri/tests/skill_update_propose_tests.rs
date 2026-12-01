@@ -250,3 +250,11 @@ fn no_host_tool_names_an_update_in_its_table() {
         assert!(!name.contains("update") && verbs.iter().all(|v| !v.contains("update")), "{name} {verbs:?}");
     }
 }
+
+#[test]
+fn the_update_guard_names_the_swap_that_overwrites_the_store() {
+    // S2b --dev review, finding 1: `skill_source::swap` was in no list.
+    for planted in ["use crate::skill_source::swap;", "let _ = s::swap::update;", "use crate::skill_source::{update as u};", "let _ = swap::undo_update;"] {
+        assert!(names_one(planted), "{planted}");
+    }
+}

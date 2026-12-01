@@ -323,6 +323,61 @@ fn a_brace_import_of_the_installer_modules_in_a_copy_of_the_agent_fails_the_scan
     assert!(mentions(&agent_dir()).is_empty());
 }
 
+/// S2b `--dev` review, finding 1: `skill_source::swap` is the function that overwrites the store folder, and it was in no list, so a
+/// plain `use crate::skill_source::swap;` planted under `src/agent/` compiled and every guard stayed green; nor did the brace list
+/// know `update` or `swap`. Each form planted in a copy of a file that names none of them today, and each must be found. Still NAMES: an
+/// alias of the whole module (`use crate::skill_source as s;`) gets past `skill_source::`-prefixed words, so the module's own entry points
+/// (`swap::`, `update_with`, `undo_update`) are in the list too. The header above stands: a tripwire on names.
+#[test]
+fn a_planted_swap_or_update_module_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, word) in [
+        ("answer.rs", "use crate::skill_source::swap;", "skill_source::swap"),
+        ("run.rs", "fn planted() { let _ = crate::skill_source::swap::update; }", "skill_source::swap"),
+        ("event.rs", "fn planted() { let _ = s::swap::update; }", "swap::"),
+        ("run.rs", "fn planted() { let _ = update_with; }", "update_with"),
+        ("event.rs", "fn planted() { let _ = undo_update; }", "undo_update"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains(word)), "{word} in {file}: {found:?}");
+    }
+}
+
+/// The review's second plant, and its swap twin: a brace import names none of the strings above, so `update` and `swap` are read as
+/// the installer's modules too (`update` is the person's Update, `swap` the store overwrite).
+#[test]
+fn a_brace_import_of_update_or_swap_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, module) in [
+        ("answer.rs", "use crate::skill_source::{update as u_alias};", "update"),
+        ("run.rs", "use crate::skill_source::{pin, swap};", "swap"),
+        ("event.rs", "use crate::skill_source::{\n    fetch,\n    swap as w,\n};", "swap"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains("brace") && f.contains(module)), "{module} in {file}: {found:?}");
+    }
+    assert!(mentions(&agent_dir()).is_empty(), "what the Agent imports today is not flagged");
+}
+
 // ---- the Find on GitHub commands (round 61 answer 4, plan 2026-12-01 S3.1) ----
 //
 // The Skills list no longer searches, previews or installs through `gh`: the Agent does the finding and the

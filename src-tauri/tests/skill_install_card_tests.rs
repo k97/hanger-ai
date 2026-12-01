@@ -354,3 +354,12 @@ fn the_reader_guard_names_a_brace_import_and_the_installers_names() {
     }
     assert!(!names_it("use crate::skill_source::fetch::{self, Fetcher, SourceError};"), "and an import it has no reason to refuse is not named");
 }
+
+/// S2b `--dev` review, finding 1: the reader guard's names stop at the installer; the swap that overwrites the store folder, and the
+/// person's Update that reaches it, are as much the Agent's no-go. Each planted spelling must be named, and the real files still are not.
+#[test]
+fn the_reader_guard_names_the_swap_and_the_update() {
+    for text in ["use crate::skill_source::swap;", "let _ = s::swap::update;", "use crate::skill_source::{update as u};", "let _ = crate::skill_source::update::propose;"] {
+        assert!(names_it(text), "{text}");
+    }
+}
