@@ -61,13 +61,17 @@ impl From<SkillSwitchFailure> for UndoError {
 }
 
 /// What an Undo found and did: the facts the notice is written from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Undone {
     /// Nothing was at the skill's place: the record is marked undone and nothing moved.
     pub already_gone: bool,
     /// The folder's fingerprint when it was moved differs from the install's: the person changed it.
     pub changed_since_install: bool,
     pub links_removed: usize,
+    /// Where the folder went, as the person would find it: under Hanger's data folder, the home written `~`. A path, never a
+    /// content. `None` when nothing was moved. This is what lets the notice say where a skill the person had changed is
+    /// (review of S2c, finding 2): Undo never refuses, so it moves a replaced or edited folder as it finds it.
+    pub backup: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -113,7 +117,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             record.undone = true;
             marked(&record)?;
-            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0 });
+            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: None });
         }
         Err(_) => return Err(UndoError::WriteFailed),
         Ok(_) => {}
@@ -122,11 +126,21 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
     let switched = switch_off_with(&backups, projects, &record.name, seams)?;
     let moved = keep::load(&backups.keep, &switched.id).and_then(|entry| entry.fingerprint);
     let changed_since_install = moved.as_deref() != Some(record.fingerprint.as_str());
+    let backup = shown_path(&places.home, &backups.keep.join(&switched.id).join(&record.name));
     record.undone = true;
     record.moved_aside = Some(switched.id);
     // A failure here leaves the skill aside and the record saying installed; the start-up pass completes it.
     marked(&record)?;
-    Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links })
+    Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links, backup: Some(backup) })
+}
+
+/// A path as the person reads it: the home as `~`. Spelled from the places' own home, not the environment, so it is the same
+/// wherever Hanger runs; a path outside the home is shown whole.
+fn shown_path(home: &Path, path: &Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
 }
 
 pub fn redo_install(places: &SkillPlaces, data_dir: &Path, record_id: &str) -> Result<Redone, UndoError> {
