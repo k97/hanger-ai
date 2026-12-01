@@ -183,6 +183,21 @@ const UPDATE_FAILURE_LINES: Record<string, (name: string) => string> = {
   not_recorded: (n) => `${n} was updated, but Hanger couldn't save its record. Hanger will finish that the next time it starts.`,
 };
 
+/** The band's Undo of an Update: its own words for the codes the approval words as "can't update", and the one only an Undo answers
+ *  (`already_gone`: the store folder was removed by hand, the record is marked undone and nothing was taken back). */
+function updateUndoFailureLine(code: string, p: Preview): string {
+  switch (code) {
+    case "already_gone":
+      return `${p.name} was already gone, so there was nothing to take back.`;
+    case "not_undoable":
+      return `Hanger can't take the update to ${p.name} back now. Nothing was changed.`;
+    case "backup_gone":
+      return installUndoBackupGoneLine(p.name);
+    default:
+      return decideFailureLine(code, p);
+  }
+}
+
 /** An Update's Undo found the folder it set aside gone: nothing moved, and the new files stay. */
 export const installUndoBackupGoneLine = (name: string) => `Hanger can't find the folder it set aside, so it left ${name} as it is.`;
 
@@ -280,6 +295,7 @@ export function decideFailureLine(code: string, p: Preview): string {
 /** The line for a refused Undo. A preset's Undo that stopped partway may
  *  have put some switches back, so its line says that, then the code's. */
 export function undoFailureLine(code: string, p: Preview): string {
+  if (isUpdate(p)) return updateUndoFailureLine(code, p);
   if (p.target.kind !== "profile") return decideFailureLine(code, p);
   if (Object.prototype.hasOwnProperty.call(DECIDE_LINES, code) || NOTHING_LANDED.includes(code)) {
     return Object.prototype.hasOwnProperty.call(DECIDE_LINES, code)
@@ -323,6 +339,12 @@ export const INSTALL_CARD_WARNING =
  *  is moved aside too: the line says so and says where it went. `null` when the reply says nothing about an install. */
 export function installUndoLine(name: string, found: InstallUndoFound | undefined): string | null {
   if (!found) return null;
+  // An Update's folder that was already gone: the record is marked undone and nothing was taken back, and the old version is still where
+  // the swap left it.
+  if (found.update && found.already_gone) {
+    const gone = `${name} was already gone, so there was nothing to take back.`;
+    return found.backup === null ? gone : `${gone} The old version is at ${found.backup}.`;
+  }
   if (found.already_gone || found.backup === null) return `${name} was already gone.`;
   if (found.update) {
     return found.changed_since_install
