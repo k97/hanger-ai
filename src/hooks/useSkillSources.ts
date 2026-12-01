@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { SkillSource } from "../types/skillSources";
 
 /**
- * The skills Hanger installed itself (`get_skill_sources`, docs/ipc.md entry 69), read again
+ * The skills Hanger installed itself (`get_skill_sources`, docs/ipc.md entry 70), read again
  * whenever a scan lands. `null` until the answer arrives and when it fails: a caller that draws
  * something only for a skill Hanger did not install (gh's one-click Update) draws nothing while
  * `null`, so a slow or failed read never shows the button on a skill it might exclude.
