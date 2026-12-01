@@ -53,7 +53,7 @@ pub async fn run_capture_inheriting(
     envs: &[(&str, &str)],
     timeout: Duration,
 ) -> Option<Captured> {
-    let both = capture(program, args, stdin, envs, timeout, false).await?;
+    let both = capture(program, args, stdin, envs, timeout, false, false).await?;
     Some(Captured { ok: both.ok, stdout: both.stdout })
 }
 
@@ -75,7 +75,35 @@ pub async fn run_capture_both_inheriting(
     envs: &[(&str, &str)],
     timeout: Duration,
 ) -> Option<CapturedBoth> {
-    capture(program, args, stdin, envs, timeout, true).await
+    capture(program, args, stdin, envs, timeout, true, false).await
+}
+
+/// `run_capture_inheriting` for a vendor CLI (`gh`, `claude`): the child gets only what `vendor_env_allows`
+/// names from this process's environment, plus `envs`. `envs` are added after, so a caller can still pass one
+/// on purpose. A spawn of `gh` goes through `vendor_cli::run`, which calls this, so a new one is scrubbed by default.
+pub async fn run_capture_scrubbed(
+    program: &Path,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    envs: &[(&str, &str)],
+    timeout: Duration,
+) -> Option<Captured> {
+    let both = capture(program, args, stdin, envs, timeout, false, true).await?;
+    Some(Captured { ok: both.ok, stdout: both.stdout })
+}
+
+/// The one list of what a vendor CLI child inherits, by name (an allowlist: a provider key, `AWS_*`, an
+/// `*_TOKEN` or any variable this does not name is not passed on, and nothing needs listing to be dropped).
+/// Exactly: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`, `LANG`, `TZ`, the proxy variables in
+/// either case, the certificate variables Go and node read (`SSL_CERT_FILE`, `SSL_CERT_DIR`,
+/// `NODE_EXTRA_CA_CERTS`) and `CLAUDE_CONFIG_DIR`. By prefix: `GH_` and `GITHUB_` (the person's own `gh`
+/// credentials and config), `LC_` (locale) and `XDG_` (where `gh` finds its config).
+pub fn vendor_env_allows(name: &str) -> bool {
+    const EXACT: [&str; 22] = [
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM", "LANG", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy", "SSL_CERT_FILE",
+        "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR", "__CF_USER_TEXT_ENCODING",
+    ];
+    EXACT.contains(&name) || ["GH_", "GITHUB_", "LC_", "XDG_"].iter().any(|p| name.len() > p.len() && name.starts_with(p))
 }
 
 async fn capture(
@@ -85,12 +113,21 @@ async fn capture(
     envs: &[(&str, &str)],
     timeout: Duration,
     keep_stderr: bool,
+    scrub: bool,
 ) -> Option<CapturedBoth> {
     if !program.is_absolute() {
         return None;
     }
 
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if scrub {
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().map_or(true, |n| !vendor_env_allows(n)) {
+                command.env_remove(&name);
+            }
+        }
+    }
+    let mut child = command
         .args(args)
         .envs(envs.iter().copied())
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })

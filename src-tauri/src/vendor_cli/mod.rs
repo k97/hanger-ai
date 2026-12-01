@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::engine_status::run::run_capture_inheriting;
+use crate::engine_status::run::run_capture_scrubbed;
 use crate::mcp::switch::apply::{record_command, CommandReceipt, ReverseProgram};
 use crate::skill_switch::ops::{is_store_name, set_enabled_for, SkillPlaces, SkillSwitchFailure};
 
@@ -73,7 +73,7 @@ pub(crate) static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new
 pub(crate) async fn run(cli: &Cli, args: &[&str], timeout: Duration) -> Result<String, VendorFailure> {
     let program = cli.program.as_deref().ok_or(VendorFailure::NotInstalled)?;
     let envs = [("PATH", cli.path_env.as_str()), ("GH_PROMPT_DISABLED", "1"), ("NO_COLOR", "1")];
-    match run_capture_inheriting(program, args, None, &envs, timeout).await {
+    match run_capture_scrubbed(program, args, None, &envs, timeout).await {
         None => Err(VendorFailure::NotRun),
         Some(done) if !done.ok => Err(VendorFailure::CliRefused),
         Some(done) => Ok(done.stdout),

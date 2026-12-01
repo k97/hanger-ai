@@ -237,7 +237,7 @@ use jsonc_parser::cst::{CstObject, CstObjectProp, CstRootNode};
 use jsonc_parser::ParseOptions;
 use serde::Serialize;
 
-use crate::engine_status::run::run_capture_inheriting;
+use crate::engine_status::run::run_capture_scrubbed;
 use crate::mcp::dialect::{self, strip_jsonc};
 use crate::mcp::registry::{Dialect, ScopeTier};
 use crate::mcp::switch::apply::{self, CommandReceipt, ReverseProgram};
@@ -382,7 +382,7 @@ pub async fn claude_off_within(
 
     let args = ["mcp", "remove", name, "--scope", SCOPE];
     // What the command reports is not used. The file is read instead.
-    let _ = run_capture_inheriting(cli, &args, None, &[("PATH", path_env), NOT_A_SESSION], timeout).await;
+    let _ = run_capture_scrubbed(cli, &args, None, &[("PATH", path_env), NOT_A_SESSION], timeout).await;
 
     match read_entry(config, name) {
         Read::Absent => Ok(kept.listed()),
@@ -432,7 +432,7 @@ pub async fn claude_on_within(
 
     let args = add_json(&kept.name);
     let entry = kept.entry.text.as_bytes();
-    let _ = run_capture_inheriting(cli, &args, Some(entry), &[("PATH", path_env), NOT_A_SESSION], timeout).await;
+    let _ = run_capture_scrubbed(cli, &args, Some(entry), &[("PATH", path_env), NOT_A_SESSION], timeout).await;
 
     match read_entry(config, &kept.name) {
         Read::Found(now) if now.value == kept.entry.value => {
@@ -490,7 +490,7 @@ pub async fn claude_add(
     );
     write_receipt(receipts, &receipt)?;
 
-    let _ = run_capture_inheriting(cli, &add_json(name), Some(entry.text.as_bytes()), &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
+    let _ = run_capture_scrubbed(cli, &add_json(name), Some(entry.text.as_bytes()), &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
 
     match read_entry(config, name) {
         Read::Found(now) if now.value == entry.value => Ok(receipt),
@@ -546,7 +546,7 @@ pub async fn claude_remove(
         return Err(error);
     }
 
-    let _ = run_capture_inheriting(cli, &["mcp", "remove", name, "--scope", SCOPE], None, &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
+    let _ = run_capture_scrubbed(cli, &["mcp", "remove", name, "--scope", SCOPE], None, &[("PATH", path_env), NOT_A_SESSION], CLI_TIMEOUT).await;
 
     match read_entry(config, name) {
         Read::Absent => Ok(receipt),
@@ -833,7 +833,7 @@ async fn comes_back(
     };
 
     let envs = [("PATH", path_env), ("CLAUDE_CONFIG_DIR", config_dir), NOT_A_SESSION];
-    let ran = run_capture_inheriting(cli, &add_json(name), Some(entry.text.as_bytes()), &envs, timeout).await;
+    let ran = run_capture_scrubbed(cli, &add_json(name), Some(entry.text.as_bytes()), &envs, timeout).await;
 
     match read_entry(&scratch.0.join(".claude.json"), name) {
         Read::Found(back) if back.value == entry.value => Ok(()),

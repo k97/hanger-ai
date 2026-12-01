@@ -962,28 +962,43 @@ work's "Delivered" origin class (repo + pinned commit, read from
 uniformly but can only ever fire for subagents, rules and MCP servers — never
 for skills, the largest kind.
 
-## `gh` runs with Hanger's whole environment (2026-12-01)
+## `gh` ran with Hanger's whole environment (2026-12-01, fixed the same day)
 
 Found while writing the outbound key test for the Agent's skill search (plan
-`docs/plans/2026-12-01-agent-skill-search-and-install.md`, 5.2 and 5.6). That plan's Secrets row says
-`gh` "runs with `PATH`, `GH_PROMPT_DISABLED` and `NO_COLOR` only (`vendor_cli::run`)". It does not.
-`vendor_cli::run` passes those three through `engine_status::run::run_capture`, whose `Command` adds them with
-`.envs(...)` and clears nothing, so a child gets the app's environment and those three on top.
+`docs/plans/2026-12-01-agent-skill-search-and-install.md`, 5.2 and 5.6). The plan said `gh` "runs with `PATH`,
+`GH_PROMPT_DISABLED` and `NO_COLOR` only". It did not: `vendor_cli::run` passed those three through
+`engine_status::run::run_capture`, whose `Command` adds them with `.envs(...)` and clears nothing, so a child got the
+app's environment with those three on top. A throwaway test ran `/usr/bin/env` through it with
+`ANTHROPIC_API_KEY=planted-not-real` set for the test process, and the child's names included it. So when Hanger was
+started from a shell that exported a provider key, every `gh` and `claude` plugin command could read it. Neither sends
+its environment anywhere, and a Finder launch carries no such variable, so this was exposure to a local child, not a
+request that left the machine. The Agent's own first outbound test could not fail on it (its sentinel lived in a
+`MemoryStore`), which is why the dev review called it decoration.
 
-Evidence: a throwaway test ran `/usr/bin/env` through `run_capture` with `ANTHROPIC_API_KEY=planted-not-real` set for
-the test process, and the child's variable names included `ANTHROPIC_API_KEY` (`HAS_PLANTED=true`; the file was not
-kept). So when Hanger is started from a shell that exports a provider key, every `gh` it runs, `gh skill search`
-now included, can read that key from its environment. `gh` does not send its environment anywhere, and a Finder
-launch does not carry such a variable, so this is exposure to a local child process, not a request that leaves the
-machine. It is not new: `get_gh_skills`, `update_gh_skill` and the Claude plugin commands run the same way. The Agent's
-search is the first place the Agent and a provider key sit in one run with such a child.
+**Fixed** (Karthik's ruling, the same day). `engine_status::run::run_capture_scrubbed` runs a child with only what
+`engine_status::run::vendor_env_allows` names, the one list, plus whatever the caller passes: `PATH`, `HOME`, `USER`,
+`LOGNAME`, `SHELL`, `TMPDIR`, `TERM`, `LANG`, `TZ`, the proxy variables in either case, `SSL_CERT_FILE`,
+`SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`, and by prefix `GH_`, `GITHUB_` (the person's own `gh`
+credentials and config), `LC_` and `XDG_`. It is an allowlist, so a provider key, `AWS_*`, an `*_TOKEN` or any name not
+listed is dropped without being named. `vendor_cli::run` (every `gh` and `claude plugin` command) and the five spawns in
+`mcp/switch/vendor.rs` (`claude mcp add-json` and `remove`) use it; the unscrubbed helpers are now named
+`run_capture_inheriting` and `run_capture_both_inheriting`, so a caller picks that on purpose. Because Claude Code can
+authenticate with `ANTHROPIC_API_KEY`, those `claude` commands now run without it: a person who signs in that way,
+with the key only in the environment Hanger was started from, may see plugin and server commands refuse until they use
+`claude`'s own login. That is unproven either way (no real `claude` was run). `tests/vendor_env_tests.rs` puts a
+sentinel value under 14 names (the provider keys, `AWS_*`, `HF_TOKEN`, a `SECRET` name, a name no rule mentions),
+has a fake `gh` record its variable names and whether the sentinel is present (a word, never the value), and asserts
+absent, with the kept names and the three Hanger sets present; a second test pins the list by class, and a third fails
+if a vendor file spawns with an inheriting helper.
 
-Not fixed in S1, and why. Scrubbing the provider key variables in `vendor_cli::run` would also scrub them for
-`claude`, which can authenticate with `ANTHROPIC_API_KEY`, so plugin commands would change behaviour; clearing the
-environment for `gh` alone needs `HOME` and whatever its Keychain access reads, and has not been tried against a real
-login. Either is a ruling, and a `Cli` that says which policy it takes would change a struct that tests build by hand.
-What S1 does instead: the search's argv carries only the checked query, a key-shaped word is refused even when the
-person typed it (`a_key_pasted_into_the_question_is_refused_before_gh_is_asked`), and the outbound key test records
-`gh`'s environment as names only, so it asserts what Hanger sets and never writes a value down. The test does not
-set a key in the test process's environment, so it does not fail on this; saying so here keeps the green from
-reading as more than it shows.
+**Follow-up, not changed.** These spawn children with the whole environment and were left as they were, because each
+may need an engine's own key and has to be judged on its own:
+- the engine CLI probes for `claude`, `codex` and `gemini` (`engine_status/status.rs`: `--version` and the status
+  commands, through `run_capture_inheriting` and `run_capture_both_inheriting`), and the `mcp list` checks;
+- the streaming `claude` run (`engine_status/stream.rs`);
+- the MCP server probe (`mcp/probe.rs`, which starts a server by its own launch and sets `PATH` only);
+- the editor opener (`editors.rs`, `open -a` through the opener plugin) and `diagnostics.rs`;
+- the login-shell calls that ask for `PATH` or whether a key exists (`engine_status/resolve.rs`, `agent/key.rs`),
+  which need the shell's environment by design;
+- `mcp/switch/project.rs`, which runs `/usr/bin/env` to unset git variables.
+The Agent's own MCP child is not on this list: it starts with a cleared environment (`agent/mcp_client.rs`).
