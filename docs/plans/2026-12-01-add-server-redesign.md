@@ -937,7 +937,43 @@ listing, remove and Undo, with the repository-scope variants and the `_untrusted
 8. Names a server needs that the strict rule refuses (a dot, an upper-case letter, over 64): does any
    of the four engines require one? A refusal here is a cost the rule carries (ruling 2).
 
-### What stays unproven until A4
+### What A4 settled, and what it did not (2026-12-02, `docs/diagnostics/2026-12-02-add-server-live-checks.md`)
+
+Settled, by running the engines' own commands in throwaway homes (Claude Code 2.1.333, Codex 0.172.0,
+Gemini CLI 0.71.1, Antigravity 1.5.21):
+- **Check 1.** All 19 `Ok` cells are listed by their engine, and the verdict equals the write in all 84
+  cells. Gemini lists a user-scope server as Disabled from a folder it doesn't trust (a result-row line,
+  section 6). `codex_trusts` honoured a key Codex ignores and now matches only the real path.
+- **Check 2.** Claude Code's `mcp get <name>` starts that one server and `list` starts all; Gemini's `list` starts
+  all, from a trusted folder only; Codex's and Antigravity's listings start nothing. So **"Check in
+  {engine}" is possible only for Claude Code (`claude mcp get`) and for Gemini from a trusted folder
+  (`mcp list`)**; for Codex and Antigravity it would need a session (check 6). Not in this plan's scope.
+- **Check 3 and 8.** The name rule stands; its upper-case cost is in section 10.
+- **Check 4.** The SSE refusal is Hanger's own: Codex's CLI stored an `/sse` URL as streamable HTTP.
+- **Check 5.** Several engines in one add, the third failing, then Undo of each: passes.
+- **Check 7.** Claude Code and Gemini spawn directly (no shell), so `shell_syntax` stays a courtesy for them;
+  both replace a variable reference in an argument themselves (the note, 3.3).
+- **Several `Limit` cells are conservative, not wrong.** Gemini user `url`, `sse`, header and `env` references,
+  Antigravity URL, header and `env` references, and the Codex and Gemini repository URL were each taken and
+  listed by the engine, and Hanger still refuses them. Whether any header or `env` reference is expanded is
+  unproven for every engine (`touch` ignores its environment and every URL refuses at once), so they stay
+  `Limit`; opening them needs a server that reports its environment.
+
+Not settled:
+- **Check 6**, whether a running session sees a new server without a restart: not run (it needs a login and a
+  model run), so no "restart" line is justified either way.
+- **Codex and Antigravity: shell or direct spawn**, and whether they substitute variables: not run, since neither
+  starts a server on a listing. They are unnoted.
+- **Expansion of any `env` or header reference**, for any engine; **`CliFailed` and `WouldNotComeBack`** for
+  Claude Code under a wrapper (the real command succeeded every time); the latency of the verdict command;
+  Claude Code's Keychain; whether a 65-character name works at tool-call time (the `mcp__<server>__<tool>`
+  prefix); other versions of any engine.
+- Not among the eight checks and so not addressed: whether Tauri bounds an IPC payload's size, how pasted README
+  text behaves beyond the table rows, whether `-e NAME=value` in docker arguments is a hole in
+  `launch_is_secret`, whether a copy's literal env keys can be token-shaped, and whether the Rust and TypeScript
+  name suggestions agree beyond the vector file.
+
+### What stayed unproven until A4 (written before it ran)
 
 That each engine reads the entry written (the mocks speak the wire as the author remembered it: a
 write that succeeded is not proof, `verification.md`); `WouldNotComeBack` and `CliFailed` for Claude
@@ -962,7 +998,7 @@ suggestion agreeing beyond the vector file.
 | Checkbox ticks, against the Switch ruling | Swap the control; no logic moves. Needs his word. |
 | No silent fall back from repository to Global | One extra click when nothing fits the repository. |
 | Enter reads only when the line already reads cleanly | A person types a one-line JSON and presses Enter expecting a newline; Shift+Enter is the way. |
-| Names: one strict rule in Rust, adds only (`[a-z0-9][a-z0-9_-]{0,63}`), TypeScript only suggests | An existing server named `GitHub` cannot be copied under that name; a server that needs a dot or capital cannot be added. A4 items 3 and 8 say whether to relax. |
+| Names: one strict rule in Rust, adds only (`[a-z0-9][a-z0-9_-]{0,63}`), TypeScript only suggests | An existing server named `GitHub` cannot be copied under that name; a server that needs a dot or capital cannot be added. A4 items 3 and 8 say whether to relax. **A4 answered it (2026-12-02):** no engine requires a refused name, so the rule stands, at a cost the plan had not named: upper case. All four engines accept `Ab`, so a registry server named `Context7` or `io.github.x/y` is added as `context7` or its suggestion in every engine, a visible `name_rewritten` warning rather than a silent change. Claude Code refuses `.`, a space and `/`; Codex only the space; Gemini and Antigravity take all of them. No engine capped a name at 64 characters (65 was accepted by all four), so the cap is Hanger's own. |
 | `shell_syntax` is a courtesy until A4 item 7 says whether an engine uses a shell | If one does, a pasted `"$(...)"` inside double quotes runs when the engine starts; the `Runs` row is the only guard until then. |
 | A bare URL ending `/sse` reads as SSE | A streamable server at `/sse` is not added to Codex by Hanger (Codex's own CLI would take it); rare, and the warning names the reading. |
 | No engine-listing confirmation ships | The person must run the engine's own listing; the copy says "added", never "working". |
