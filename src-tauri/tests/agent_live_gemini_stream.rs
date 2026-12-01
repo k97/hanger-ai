@@ -25,6 +25,15 @@
 //! D, E and F send the production `ANSWER_SCHEMA`. Per variant it prints event shapes and block kinds
 //! (never text), and `GEMINI_RECORD` records `gemini-stream-<D|E|F|G>.sse` the same way.
 //!
+//! K2 repeats F and H (H = F's instruction with the references-only schema and "no text blocks") three
+//! times each, interleaved, 400 ms apart, and tallies per variant: runs with prose before the call, the
+//! prose lengths, runs whose call carried a text block, runs whose call carried references, and the times
+//! to the first text event and the last event. Run it alone with
+//!
+//!   cd src-tauri && GEMINI_KEY=... cargo test --test agent_live_gemini_stream k2 -- --ignored --nocapture
+//!
+//! `GEMINI_RECORD` records only each variant's first run (`gemini-stream-F.sse`, `gemini-stream-H.sse`).
+//!
 //! K0: three variants, one attempt each, stopping after the first model turn:
 //!   A  the production system prompt and a tool set of a stand-in `list_engines` plus `submit_answer`
 //!   B  A plus "Before you call any function, write one short sentence saying what you are about to do."
@@ -53,6 +62,8 @@ const MAX_EVENT_LINES: usize = 40;
 const PLAIN_THEN_REFS: &str = "Write your answer as a short plain-text reply first, then call submit_answer with only references (no text blocks).";
 /// K1 variant F: the whole answer as prose, then the call with references and the same text in a text block.
 const PLAIN_THEN_BOTH: &str = "Before you call submit_answer, write your whole answer in plain text, then call submit_answer with the references you used and put the same text in a text block.";
+/// K2 variant H: F's instruction with the references-only schema, so the text goes in prose and only references in the call.
+const PLAIN_THEN_REFS_ONLY: &str = "Before you call submit_answer, write your whole answer in plain text, then call submit_answer with only the references you used. The answer has no text blocks.";
 /// The P2a `ANSWER_SCHEMA` (references only, no `text` kind), copied from `src/agent/answer.rs` at
 /// commit c862e698^ (`git show c862e698^:src-tauri/src/agent/answer.rs`). Production still sends the
 /// schema with `text`; this copy exists only so variant G can ask the real API about the old shape.
@@ -215,7 +226,7 @@ fn redact_sse(raw: &str) -> String {
 /// or, for G, the references-only one.
 fn variant_tools(v: char) -> Vec<ToolDef> {
     let mut t = tools();
-    if v == 'G' {
+    if matches!(v, 'G' | 'H') {
         t[1].schema = serde_json::from_str(REFS_ONLY_SCHEMA).expect("REFS_ONLY_SCHEMA is JSON");
     }
     t
@@ -228,7 +239,7 @@ fn variant_history(v: char) -> Vec<Value> {
     let w = wire(Provider::Gemini);
     let mut history = Vec::new();
     w.push_user(&mut history, QUESTION);
-    if !matches!(v, 'D'..='G') {
+    if !matches!(v, 'D'..='H') {
         return history;
     }
     let turn = frames_of(REC_A)[0]["candidates"][0]["content"].clone();
@@ -254,6 +265,7 @@ fn variant_system(v: char) -> String {
         'A' | 'D' => return system_prompt(),
         'E' | 'G' => PLAIN_THEN_REFS,
         'F' => PLAIN_THEN_BOTH,
+        'H' => PLAIN_THEN_REFS_ONLY,
         _ => PROSE_FIRST,
     };
     format!("{}\n{extra}", system_prompt())
@@ -272,6 +284,34 @@ struct Run {
     status: u16,
     error_status: Option<String>,
     facts: Option<Facts>,
+    /// Milliseconds from the send to the first event holding non-thought text, and to the last event.
+    first_text_ms: Option<u128>,
+    last_ms: Option<u128>,
+}
+
+/// (the first event with non-thought text, the last event), in ms from the send.
+fn timings(frames: &[(u128, Value)]) -> (Option<u128>, Option<u128>) {
+    let first_text = frames.iter().find(|(_, f)| kinds(f).iter().any(|k| matches!(k, Kind::Text(n) if *n > 0))).map(|f| f.0);
+    (first_text, frames.last().map(|f| f.0))
+}
+
+/// K2's per-variant tally over its runs (a failed run counts against every figure).
+fn tally(v: char, runs: &[&Run]) -> String {
+    let n = runs.len();
+    let list = |items: Vec<Option<String>>| format!("[{}]", items.into_iter().map(|i| i.unwrap_or_else(|| "-".into())).collect::<Vec<_>>().join(","));
+    let facts: Vec<Option<&Facts>> = runs.iter().map(|r| r.facts.as_ref()).collect();
+    let blocks_with = |pred: &dyn Fn(&String) -> bool| facts.iter().filter(|f| f.and_then(|f| f.submit_blocks.as_ref()).is_some_and(|b| b.iter().any(pred))).count();
+    let prose: Vec<Option<usize>> = facts.iter().map(|f| f.and_then(|f| f.prose_before_call)).collect();
+    format!(
+        "{v}: runs={n} ({} answered); prose before call={}/{n} lengths={}; call has text block={}/{n}; call has references={}/{n}; first text event ms={}; last event ms={}",
+        facts.iter().flatten().count(),
+        prose.iter().flatten().count(),
+        list(prose.iter().map(|p| p.map(|n| n.to_string())).collect()),
+        blocks_with(&|k| k == "text"),
+        blocks_with(&|k| k != "text"),
+        list(runs.iter().map(|r| r.first_text_ms.map(|m| m.to_string())).collect()),
+        list(runs.iter().map(|r| r.last_ms.map(|m| m.to_string())).collect()),
+    )
 }
 
 fn tools() -> Vec<ToolDef> {
@@ -287,7 +327,7 @@ fn u(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_u64).map_or("-".into(), |n| n.to_string())
 }
 
-async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, say: &mut impl FnMut(String)) -> Run {
+async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, record: bool, say: &mut impl FnMut(String)) -> Run {
     let w = wire(Provider::Gemini);
     let req = w.request(w.origin(), key, model, &variant_system(v), &variant_history(v), &variant_tools(v)).expect("the production request builds");
     let url = req.url.replace(":generateContent", ":streamGenerateContent?alt=sse");
@@ -298,7 +338,7 @@ async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, say: &mut im
         Ok(r) => r,
         Err(e) => {
             say(format!("{v}: transport error: timeout={} connect={}", e.is_timeout(), e.is_connect()));
-            return Run { status: 0, error_status: None, facts: None };
+            return Run { status: 0, error_status: None, facts: None, first_text_ms: None, last_ms: None };
         }
     };
     let status = resp.status().as_u16();
@@ -308,7 +348,7 @@ async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, say: &mut im
         let text = resp.bytes().await.unwrap_or_default();
         let error_status = serde_json::from_slice::<Value>(&text).ok().and_then(|j| j.pointer("/error/status").and_then(Value::as_str).map(str::to_string));
         say(format!("{v}: error.status = {}", error_status.as_deref().unwrap_or("-")));
-        return Run { status, error_status, facts: None };
+        return Run { status, error_status, facts: None, first_text_ms: None, last_ms: None };
     }
 
     let (mut sse, mut raw, mut frames, mut unparsed) = (SseFrames::default(), Vec::new(), Vec::<(u128, Value)>::new(), 0usize);
@@ -346,10 +386,11 @@ async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, say: &mut im
         let carriers = frames.iter().filter(|(_, f)| f.get("usageMetadata").is_some()).count();
         say(format!("{v}: usageMetadata on {carriers} events; last: prompt={} candidates={} thoughts={} total={}", u(m, "promptTokenCount"), u(m, "candidatesTokenCount"), u(m, "thoughtsTokenCount"), u(m, "totalTokenCount")));
     }
+    let (first_text_ms, last_ms) = timings(&frames);
     let values: Vec<Value> = frames.into_iter().map(|(_, f)| f).collect();
     let facts = analyse(&values);
 
-    if let Ok(dir) = std::env::var("GEMINI_RECORD") {
+    if let Some(dir) = record.then(|| std::env::var("GEMINI_RECORD").ok()).flatten() {
         let text = String::from_utf8_lossy(&raw);
         if text.contains(secret) {
             say(format!("{v}: recording aborted, the body holds the key"));
@@ -359,7 +400,7 @@ async fn probe(v: char, model: &str, key: &SecretKey, secret: &str, say: &mut im
             say(format!("{v}: recorded {} bytes to gemini-stream-{v}.sse", text.len()));
         }
     }
-    Run { status, error_status: None, facts: Some(facts) }
+    Run { status, error_status: None, facts: Some(facts), first_text_ms, last_ms }
 }
 
 fn row(v: char, r: &Run) -> String {
@@ -381,7 +422,8 @@ fn row(v: char, r: &Run) -> String {
 }
 
 /// Runs `variants` once each against the real API and prints `rows`; checks the key is in no printed line.
-async fn run_live(title: &str, variants: &[char], row_of: fn(char, &Run) -> String) {
+/// Requests go out in `plan` order, 400 ms apart; only the first run of each variant is recorded.
+async fn run_live(title: &str, plan: &[char], row_of: fn(char, &Run) -> String, tallied: bool) {
     let Some(secret) = key_from(std::env::var("GEMINI_KEY").ok()) else {
         eprintln!("SKIPPED: GEMINI_KEY is not set, so no live request was made");
         return;
@@ -397,14 +439,30 @@ async fn run_live(title: &str, variants: &[char], row_of: fn(char, &Run) -> Stri
         lines.push(l);
     };
     say(format!("{title}: model = {model}"));
-    let mut rows = Vec::new();
-    for &v in variants {
-        let run = probe(v, &model, &key, &secret, &mut say).await;
-        rows.push(row_of(v, &run));
+    let mut runs: Vec<(char, Run)> = Vec::new();
+    for &v in plan {
+        if !runs.is_empty() {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+        let first = !runs.iter().any(|(seen, _)| *seen == v);
+        let run = probe(v, &model, &key, &secret, first, &mut say).await;
+        runs.push((v, run));
     }
     say("SUMMARY".into());
-    for r in rows {
-        say(r);
+    for (v, run) in &runs {
+        say(row_of(*v, run));
+    }
+    if tallied {
+        let mut order: Vec<char> = Vec::new();
+        for (v, _) in &runs {
+            if !order.contains(v) {
+                order.push(*v);
+            }
+        }
+        say("TALLY".into());
+        for v in order {
+            say(tally(v, &runs.iter().filter(|(x, _)| *x == v).map(|(_, r)| r).collect::<Vec<_>>()));
+        }
     }
     assert!(!lines.iter().any(|l| l.contains(&secret)), "the key appeared in printed output");
 }
@@ -413,7 +471,7 @@ async fn run_live(title: &str, variants: &[char], row_of: fn(char, &Run) -> Stri
 #[tokio::test]
 #[ignore = "calls the real Gemini API; needs GEMINI_KEY"]
 async fn gemini_streams_a_function_call() {
-    run_live("K0 probe, variants A (production prompt), B (prose-first), C (B + includeThoughts)", &['A', 'B', 'C'], row).await;
+    run_live("K0 probe, variants A (production prompt), B (prose-first), C (B + includeThoughts)", &['A', 'B', 'C'], row, false).await;
 }
 
 /// K1: the final answer turn, after `list_engines` has been answered. D (production prompt),
@@ -421,7 +479,15 @@ async fn gemini_streams_a_function_call() {
 #[tokio::test]
 #[ignore = "calls the real Gemini API; needs GEMINI_KEY"]
 async fn k1_final_answer_turn() {
-    run_live("K1 probe, final answer turn, variants D (production), E (prose then refs), F (prose then refs + text), G (E + references-only schema)", &['D', 'E', 'F', 'G'], row_k1).await;
+    run_live("K1 probe, final answer turn, variants D (production), E (prose then refs), F (prose then refs + text), G (E + references-only schema)", &['D', 'E', 'F', 'G'], row_k1, false).await;
+}
+
+/// K2: F and H (F's instruction with the references-only schema), three runs each, interleaved, 400 ms apart,
+/// each its own conversation replay. Prints a tally per variant.
+#[tokio::test]
+#[ignore = "calls the real Gemini API; needs GEMINI_KEY"]
+async fn k2_prose_then_references_repeated() {
+    run_live("K2 probe, F (prose then refs + text) against H (prose then refs only, references-only schema), three runs each", &['F', 'H', 'F', 'H', 'F', 'H'], row_k1, true).await;
 }
 
 // ---- unit tests over canned SSE text -----------------------------------------
@@ -584,10 +650,57 @@ fn the_k1_summary_line_names_prose_and_block_kinds() {
     let run = |prose, blocks: Option<Vec<&str>>| Run {
         status: 200,
         error_status: None,
+        first_text_ms: None,
+        last_ms: None,
         facts: Some(Facts { events: 2, calls: 1, max_events_per_call: 1, first_args_final: None, prose_before_call: prose, thought_parts: 0, text_chars: 0, submit_blocks: blocks.map(|b| b.into_iter().map(String::from).collect()) }),
     };
     assert_eq!(row_k1('E', &run(Some(30), Some(vec!["engine", "engine", "asset"]))), "E: prose before call: yes 30 chars; call blocks: kinds=[asset=1,engine=2]");
     assert_eq!(row_k1('D', &run(None, Some(vec!["text"]))), "D: prose before call: no; call blocks: kinds=[text=1]");
     assert_eq!(row_k1('D', &run(None, None)), "D: prose before call: no; call blocks: no submit_answer call");
-    assert_eq!(row_k1('F', &Run { status: 400, error_status: Some("INVALID_ARGUMENT".into()), facts: None }), "F: HTTP 400 INVALID_ARGUMENT; no stream");
+    assert_eq!(row_k1('F', &Run { status: 400, error_status: Some("INVALID_ARGUMENT".into()), facts: None, first_text_ms: None, last_ms: None }), "F: HTTP 400 INVALID_ARGUMENT; no stream");
+}
+
+// ---- K2: repeated F and H -------------------------------------------------------
+
+fn ran(prose: Option<usize>, blocks: Option<Vec<&str>>, first_text_ms: Option<u128>, last_ms: u128) -> Run {
+    Run {
+        status: 200,
+        error_status: None,
+        first_text_ms,
+        last_ms: Some(last_ms),
+        facts: Some(Facts { events: 3, calls: 1, max_events_per_call: 1, first_args_final: None, prose_before_call: prose, thought_parts: 0, text_chars: 0, submit_blocks: blocks.map(|b| b.into_iter().map(String::from).collect()) }),
+    }
+}
+
+#[test]
+fn timings_are_the_first_text_event_and_the_last_event() {
+    let ev = |t, parts: Value| (t, json!({"candidates": [{"content": {"parts": parts}}]}));
+    let frames = vec![
+        ev(300, json!([{"text": ""}])),
+        ev(410, json!([{"text": "thinking about it", "thought": true}])),
+        ev(520, json!([{"text": "Two engines."}])),
+        ev(900, json!([{"functionCall": {"name": "submit_answer", "args": {}}}])),
+    ];
+    assert_eq!(timings(&frames), (Some(520), Some(900)));
+    assert_eq!(timings(&frames[3..]), (None, Some(900)));
+    assert_eq!(timings(&[]), (None, None));
+}
+
+#[test]
+fn the_tally_counts_prose_text_blocks_references_and_failures() {
+    let a = ran(Some(119), Some(vec!["text", "engine"]), Some(450), 1200);
+    let b = ran(None, Some(vec!["engine", "engine"]), None, 800);
+    let failed = Run { status: 429, error_status: Some("RESOURCE_EXHAUSTED".into()), facts: None, first_text_ms: None, last_ms: None };
+    assert_eq!(
+        tally('F', &[&a, &b, &failed]),
+        "F: runs=3 (2 answered); prose before call=1/3 lengths=[119,-,-]; call has text block=1/3; call has references=2/3; first text event ms=[450,-,-]; last event ms=[1200,800,-]"
+    );
+}
+
+#[test]
+fn variant_h_is_f_with_the_references_only_schema() {
+    assert!(variant_system('H').ends_with(PLAIN_THEN_REFS_ONLY) && variant_system('H') != variant_system('F'));
+    assert_eq!(variant_tools('H')[1].schema.pointer("/properties/blocks/items/properties/kind/enum").unwrap(), &json!(["asset", "engine", "proposal"]));
+    assert_eq!(variant_tools('F')[1].schema.pointer("/properties/blocks/items/properties/kind/enum").unwrap().as_array().unwrap().len(), 4);
+    assert_eq!(variant_history('H').len(), 3);
 }
