@@ -29,6 +29,9 @@
 //! records: an undone record whose entry is gone, whose place in the store holds a folder with the record's own fingerprint, and
 //! no other install of that name that is live, is installed again. A Redo of a folder the person had edited is not found this
 //! way (the record holds the install's fingerprint, not the edit's), so that one stays undone: an Undo and a Redo it cannot see.
+//! The arm also cannot tell that Redo from the person removing the backups entry by hand and putting the same bytes back: both leave
+//! the entry gone and the folder as installed, so it marks the record installed in both. The folder is byte for byte the install
+//! (the fingerprint covers every path, mode and content hash), so the claim is true of the bytes; nothing is deleted or moved.
 
 use std::fs;
 use std::path::Path;
@@ -146,7 +149,8 @@ fn redone_unrecorded(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered)
     let mut revived: Vec<String> = Vec::new();
     for mut record in all.iter().filter(|r| r.undone).cloned() {
         let Some(entry) = record.moved_aside.clone().filter(|id| keep::is_id(id)) else { continue };
-        let entry_gone = fs::symlink_metadata(keep_root.join(&entry)).is_err();
+        // An entry with no receipt is not an entry: a kill inside `keep::remove_entry` leaves its folder empty.
+        let entry_gone = keep::load(&keep_root, &entry).is_none();
         let another_live = revived.contains(&record.name) || all.iter().any(|r| !r.undone && r.name == record.name);
         let folder = places.store.join(&record.name);
         let is_ours = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() == Some(record.fingerprint.as_str());
