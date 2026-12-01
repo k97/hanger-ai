@@ -1,7 +1,7 @@
 import type { SkillSwitchInfo } from "./skillSwitch";
 
 /**
- * The replies of the `gh skill` commands (docs/ipc.md entries 38-43), as
+ * The replies of the `gh skill` commands (docs/ipc.md entries 38, 42 and 43; 39 to 41 are retired), as
  * `src-tauri/src/vendor_cli/{mod,gh_skill}.rs` serialises them, narrowed to
  * what the producer emits: `get_gh_skills` only ever answers `ready` or
  * `not_signed_in` or one of the two gh-missing states, and every failure
@@ -38,26 +38,6 @@ export interface GhSkills {
   status: GhStatus;
   skills: GhSkill[];
   count: number;
-}
-
-export interface GhSearchHit {
-  name: string;
-  repo: string;
-  description: string;
-  stars: number;
-}
-
-export interface GhSearch {
-  hits: GhSearchHit[];
-  count: number;
-}
-
-export interface GhInstalled {
-  name: string;
-  path: string;
-  /** Set when Hanger cannot switch the skill, so the install has no Undo. */
-  read_only: SkillSwitchInfo["read_only"];
-  receipt_id: string | null;
 }
 
 export interface GhUpdated {

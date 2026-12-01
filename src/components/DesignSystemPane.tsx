@@ -54,8 +54,6 @@ import NotLoadedGroup from "./NotLoadedGroup";
 import KeptSkillsGroup from "./KeptSkillsGroup";
 import GroupTicks, { groupHead, type TickGroup } from "./GroupTicks";
 import KeptSkillDetail from "./KeptSkillDetail";
-import GhSkillFinder from "./GhSkillFinder";
-import GhSkillPreview from "./GhSkillPreview";
 import GhSkillUpdate from "./GhSkillUpdate";
 import { SearchPalettePanel } from "./SearchPalette";
 import { SwitchNoticePill } from "./SwitchNotice";
@@ -172,9 +170,6 @@ import {
   SAMPLE_PLUGINS_NOT_INSTALLED,
   SAMPLE_PRESETS,
   SAMPLE_PRESET_PLAN,
-  SAMPLE_GH_HIT,
-  SAMPLE_GH_PREVIEW,
-  SAMPLE_GH_SEARCH,
   SAMPLE_GH_SKILL,
   SAMPLE_TABS,
   SAMPLE_AI_KEYS_API,
@@ -1891,27 +1886,6 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                   <KeptSkillDetail skill={skill} />
                 </div>
               ))}
-            </div>
-          </Specimen>
-
-          <Specimen name="GhSkillFinder" file="GhSkillFinder.tsx" note="Find on GitHub, at the head of Global's Skills group: closed until asked, then a field and gh's results, which are not inventory. Search any word: the sample answers with two results, and Preview does nothing">
-            <div className="max-w-[534px] border border-line rounded-plane pb-1.5">
-              <GhSkillFinder
-                status="ready"
-                failure={null}
-                search={async () => SAMPLE_GH_SEARCH}
-                selectedKey={null}
-                onPreview={() => {}}
-              />
-            </div>
-          </Specimen>
-
-          <Specimen name="GhSkillPreview" file="GhSkillPreview.tsx" note="a skill from GitHub as the inspector's subject: its heading, the one-line warning, its own text as gh shows it, and Install, or Switch on when Hanger is keeping a switched-off copy. A sample text; the buttons do nothing">
-            <div className="max-w-[384px] border border-line rounded-plane flex">
-              <GhSkillPreview hit={SAMPLE_GH_HIT} preview={async () => SAMPLE_GH_PREVIEW} onInstall={() => {}} installing={false} />
-            </div>
-            <div className="max-w-[384px] border border-line rounded-plane flex">
-              <GhSkillPreview hit={SAMPLE_GH_HIT} preview={async () => SAMPLE_GH_PREVIEW} onInstall={() => {}} installing={false} kept={{ onSwitchOn: () => {} }} />
             </div>
           </Specimen>
 

@@ -19,7 +19,7 @@ import type { RunState, Turn } from "../hooks/useAgentRun";
 import { askAllSuggestions, askSuggestions, type AskContext } from "../utils/askSuggestions";
 import type { SearchHit } from "../components/SearchPalette";
 import type { KeptSkill, KeptSkills } from "../types/skillSwitch";
-import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
+import type { GhSkill } from "../types/vendorCli";
 import type { Plugins } from "../types/plugins";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
@@ -527,19 +527,7 @@ export const SAMPLE_PRESET_PLAN: ProfilePlan = {
   skipped_count: 2,
 };
 
-/** Find on GitHub's answer, the preview's text and an installed gh skill, for
- *  the specimens: plain samples, gh is never called from the page. */
-export const SAMPLE_GH_HIT: GhSearchHit = {
-  name: "sample-skill",
-  repo: "sample-owner/sample-repo",
-  description: "A sample description of what the skill does, long enough to wrap onto a second line in the list.",
-  stars: 42,
-};
-export const SAMPLE_GH_SEARCH: GhSearch = {
-  hits: [SAMPLE_GH_HIT, { ...SAMPLE_GH_HIT, name: "sample-other", repo: "sample-owner/other-repo", stars: 1 }],
-  count: 2,
-};
-export const SAMPLE_GH_PREVIEW = "---\nname: sample-skill\ndescription: A sample skill.\n---\n\n# Sample\n";
+/** An installed gh skill, for the GhSkillUpdate specimen: a plain sample, gh is never called from the page. */
 export const SAMPLE_GH_SKILL: GhSkill = {
   name: "sample-skill",
   path: "/sample/skills/sample-skill",

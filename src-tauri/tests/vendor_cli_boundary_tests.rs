@@ -317,3 +317,41 @@ fn a_brace_import_of_the_installer_modules_in_a_copy_of_the_agent_fails_the_scan
     // What the Agent does import (host_tools.rs: `skill_source::{pin, RawHit, ...}`) is not flagged.
     assert!(mentions(&agent_dir()).is_empty());
 }
+
+// ---- the Find on GitHub commands (round 61 answer 4, plan 2026-12-01 S3.1) ----
+//
+// The Skills list no longer searches, previews or installs through `gh`: the Agent does the finding and the
+// approval band does the installing. `get_gh_skills` and `update_gh_skill` stay, for skills already installed
+// from GitHub. This reads `lib.rs` as text, so it is a tripwire on the three names, not on what a renamed
+// command would do.
+
+const REMOVED_GH_COMMANDS: &[&str] = &["search_gh_skills", "preview_gh_skill", "install_gh_skill"];
+
+fn lib_rs() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+}
+
+fn removed_commands_named(text: &str) -> Vec<&'static str> {
+    REMOVED_GH_COMMANDS.iter().copied().filter(|name| text.contains(name)).collect()
+}
+
+#[test]
+fn no_command_in_lib_rs_names_search_preview_or_install_gh_skill() {
+    let found = removed_commands_named(&lib_rs());
+    assert!(found.is_empty(), "lib.rs still names the removed Find on GitHub commands: {found:?}");
+}
+
+#[test]
+fn the_removed_command_guard_reads_lib_rs_and_fails_on_a_planted_name() {
+    // It read the real file: the two commands that stay are in it.
+    let text = lib_rs();
+    assert!(text.contains("async fn get_gh_skills") && text.contains("async fn update_gh_skill"), "lib.rs lost an Update command or the guard reads the wrong file");
+    // And it fires on each name, as a definition and as a `generate_handler!` member, whatever else the file holds.
+    for name in REMOVED_GH_COMMANDS {
+        for planted in [format!("async fn get_gh_skills() {{}}\nasync fn {name}() {{}}\n"), format!("            get_gh_skills,\n            {name},\n")] {
+            assert_eq!(removed_commands_named(&planted), vec![*name], "{name}");
+        }
+    }
+    assert!(removed_commands_named("get_gh_skills, update_gh_skill").is_empty());
+}

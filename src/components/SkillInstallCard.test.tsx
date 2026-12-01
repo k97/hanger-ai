@@ -49,6 +49,12 @@ describe("SkillInstallCard", () => {
     expect(screen.getByText("1 file can run code.")).toBeTruthy();
   });
 
+  it("shows the warning that a skill from GitHub is not checked", () => {
+    // The caution the Find on GitHub preview carried; its test went with the preview (0b757573).
+    card(install([file("SKILL.md")]), reader({ "SKILL.md": text(["a"]) }));
+    expect(screen.getByText("Skills from GitHub aren't checked by GitHub or by Hanger. Read it before you install it.")).toBeTruthy();
+  });
+
   it("opens SKILL.md whole at once", async () => {
     const read = reader({ "SKILL.md": text(["---", "name: pdf-tools", "---", "Use it."]) });
     card(install([file("SKILL.md")]), read);

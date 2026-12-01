@@ -12,7 +12,7 @@
 
 import type { Change, InstallFlag, PendingProposals, Preview } from "../types/mcpProposals";
 import type { InstallRedone, InstallUndoFound } from "../types/vendorCli";
-import { ghFailureLine, ghInstalledLine } from "./ghSkillCopy";
+import { ghFailureLine } from "./ghSkillCopy";
 import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
 
@@ -272,7 +272,7 @@ const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
   if (p.target.kind === "read") return `${AGENT} can read ${readWhat(p)} for the rest of this run.`;
-  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : ghInstalledLine(p.name);
+  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : approvedInstallLine(p.name);
   if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);
@@ -286,6 +286,12 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
 /** The band's Undo of an install: Undo moves the folder into Hanger's backups and keeps it (plan R6). The band's reply does not carry
  *  where, so this line says only what is true of every install; Recent changes says where (`installUndoLine`). */
 const installUndoneLine = (name: string) => `Took ${name} out of the global store.`;
+/** The approved-install line: what the notice says once an install lands. */
+const approvedInstallLine = (name: string) => `Installed ${name} in the global store.`;
+
+/** The install card's one-line warning, under its facts. */
+export const INSTALL_CARD_WARNING =
+  "Skills from GitHub aren't checked by GitHub or by Hanger. Read it before you install it.";
 
 /** The notice under a Recent changes row after an install's Undo. Undo never refuses, so a skill the person had replaced or edited
  *  is moved aside too: the line says so and says where it went. `null` when the reply says nothing about an install. */

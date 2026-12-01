@@ -43,7 +43,7 @@ async fn gh_search_returns_path() {
     assert_eq!(got.count, 8);
     assert_eq!(got.hits[3].name, "git-pr");
     assert_eq!(got.hits[3].path, "git/skills/git-pr/SKILL.md");
-    // The path stays out of what the webview is sent: `search_gh_skills` serialises this type.
+    // The path stays out of the hit's serialised form (`#[serde(skip)]`), whoever serialises it.
     assert!(!serde_json::to_string(&got.hits[3]).unwrap().contains("SKILL.md"));
 }
 

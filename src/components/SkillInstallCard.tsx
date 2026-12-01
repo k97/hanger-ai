@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "./icons";
 import { miniBtnClass } from "./miniButton";
 import { captionClass, quietLineClass, rowMonoClass, rowValueClass } from "./typeRoles";
-import { GH_PREVIEW_WARNING } from "../utils/ghSkillCopy";
-import { bytesLabel, installFileFailureLine, installFlagLine, installReadingLine } from "../utils/proposalCopy";
+import { INSTALL_CARD_WARNING, bytesLabel, installFileFailureLine, installFlagLine, installReadingLine } from "../utils/proposalCopy";
 import { countNoun, joinNames } from "../utils/prose";
 import type { InstallFile, InstallFileText, Preview } from "../types/mcpProposals";
 
@@ -120,7 +119,7 @@ export default function SkillInstallCard({ preview, readFile }: { preview: Previ
         <Fact label="Files" value={String(change.file_count)} />
         <Fact label="Size" value={bytesLabel(change.total_bytes)} />
       </dl>
-      <p className={quietLineClass}>{GH_PREVIEW_WARNING}</p>
+      <p className={quietLineClass}>{INSTALL_CARD_WARNING}</p>
       {change.runs_code_count > 0 && (
         <p className={`${quietLineClass} text-state-warning`}>{`${countNoun(change.runs_code_count, "file", "files")} can run code.`}</p>
       )}

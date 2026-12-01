@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri_app_lib::skill_switch::ops::SkillPlaces;
-use tauri_app_lib::vendor_cli::gh_skill::{install, list, preview, update, search, search_with, status, status_with, valid_repo, GhStatus};
+use tauri_app_lib::vendor_cli::gh_skill::{list, update, search, search_with, status, status_with, valid_repo, GhStatus};
 use tauri_app_lib::mcp::switch::apply::{load_command, CommandReceipt, ReverseProgram};
-use tauri_app_lib::skill_switch::ops::kept_for;
 use tauri_app_lib::vendor_cli::{can_undo, undo, Cli, UndoContext, VendorFailure};
 
 fn fixture(name: &str) -> PathBuf {
@@ -130,23 +129,6 @@ async fn search_refuses_a_leading_dash_without_spawning() {
     assert!(!tmp.path().join("args.log").exists());
 }
 
-#[tokio::test]
-async fn preview_returns_stdout() {
-    let tmp = tempfile::tempdir().unwrap();
-    let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
-    assert_eq!(preview(&gh, "o/r", "pdf").await.unwrap().trim(), "previewed");
-}
-
-#[tokio::test]
-async fn preview_refuses_bad_values_without_spawning() {
-    for (repo, skill) in [("o/r;x", "pdf"), ("o/r", "-x")] {
-        let tmp = tempfile::tempdir().unwrap();
-        let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
-        assert_eq!(preview(&gh, repo, skill).await.unwrap_err(), VendorFailure::RefusedValue);
-        assert!(!tmp.path().join("args.log").exists(), "{repo} {skill}");
-    }
-}
-
 #[test]
 fn valid_repo_cases() {
     assert!(valid_repo("owner/repo"));
@@ -187,24 +169,17 @@ async fn a_status_check_that_times_out_is_not_run_not_a_wrong_state() {
     assert_eq!(got, Err(VendorFailure::NotRun));
 }
 
-/// A fake `gh` that writes: `skill install <repo> <name>` creates `<store>/<name>`
-/// from `installed-SKILL.md` (unless `writes` is false), `skill update` appends
-/// `update_edit` to its SKILL.md, and `skill list` prints `list_json`.
-fn fake_writer(dir: &Path, list_json: &str, writes: bool, update_edit: &str) -> (Cli, SkillPlaces) {
+/// A fake `gh` that writes: `skill update` appends `update_edit` to the skill's
+/// SKILL.md, and `skill list` prints `list_json`.
+fn fake_writer(dir: &Path, list_json: &str, update_edit: &str) -> (Cli, SkillPlaces) {
     let places = places(dir);
     std::fs::create_dir_all(&places.store).unwrap();
     let list_file = dir.join("list-out.json");
     std::fs::write(&list_file, list_json).unwrap();
-    let install_step = if writes {
-        format!("mkdir -p \"{s}/$4\"; cp \"{md}\" \"{s}/$4/SKILL.md\"", s = places.store.display(), md = fixture("installed-SKILL.md").display())
-    } else {
-        ":".to_string()
-    };
     let body = format!(
         "#!/bin/sh\necho \"$*\" >> \"{log}\"\ncase \"$1 $2\" in\n\
          \"skill --help\") exit 0;;\n\"auth status\") exit 0;;\n\
          \"skill list\") cat \"{list}\";;\n\
-         \"skill install\") {install_step};;\n\
          \"skill update\") printf '%s' '{edit}' >> \"{s}/$3/SKILL.md\";;\nesac\n",
         log = dir.join("args.log").display(),
         list = list_file.display(),
@@ -231,46 +206,9 @@ fn seed_pdf(places: &SkillPlaces) {
 }
 
 #[tokio::test]
-async fn install_runs_the_exact_argv() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap();
-    let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
-    assert!(log.lines().any(|l| l == "skill install owner/repo pdf --agent universal --scope user"), "{log}");
-}
-
-#[tokio::test]
-async fn install_lands_switchable() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let got = install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap();
-    assert_eq!(got.read_only, None);
-    assert_eq!(PathBuf::from(&got.path), places.store.join("pdf"));
-    assert_eq!(got.name, "pdf");
-}
-
-#[tokio::test]
-async fn install_refuses_a_taken_name_without_spawning() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    seed_pdf(&places);
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::AlreadyThere);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
-async fn install_refuses_gh_version_syntax_without_spawning() {
-    // `pdf@v1` would be checked as a free slot, then gh installs `pdf` itself.
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf@v1").await.unwrap_err(), VendorFailure::RefusedValue);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
 async fn list_gives_switch_info_for_a_folder_in_the_store() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://x/y"))).unwrap();
     let got = list(&gh, &places).await.unwrap();
@@ -278,25 +216,9 @@ async fn list_gives_switch_info_for_a_folder_in_the_store() {
 }
 
 #[tokio::test]
-async fn install_refuses_a_dash_skill_without_spawning() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "--all").await.unwrap_err(), VendorFailure::RefusedValue);
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "o/r;x", "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
-async fn install_that_writes_nothing_is_unparseable() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", false, "");
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::Unparseable);
-}
-
-#[tokio::test]
 async fn update_reports_changed_when_the_tree_moves() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "two");
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
     let got = update(&gh, &places, &tmp.path().join("cmds"), "pdf").await.unwrap();
@@ -310,7 +232,7 @@ async fn update_reports_changed_when_the_tree_moves() {
 #[tokio::test]
 async fn update_reports_unchanged_when_it_does_not() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
     assert!(!update(&gh, &places, &tmp.path().join("cmds"), "pdf").await.unwrap().changed);
@@ -319,7 +241,7 @@ async fn update_reports_unchanged_when_it_does_not() {
 #[tokio::test]
 async fn update_refuses_a_pinned_unlisted_or_sourceless_skill() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "x");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "x");
     seed_pdf(&places);
     for json in [user_row(&places, true, Some("https://github.com/o/r")), user_row(&places, false, None), "[]".to_string()] {
         std::fs::write(tmp.path().join("list-out.json"), json).unwrap();
@@ -339,7 +261,7 @@ fn row(path: &Path, pinned: bool) -> String {
 #[tokio::test]
 async fn update_reads_the_stores_own_row_not_another_engines() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "two");
     seed_pdf(&places);
     let other = tmp.path().join("home/.claude/skills/pdf");
     let store_row = places.store.join("pdf");
@@ -364,7 +286,7 @@ async fn update_refuses_a_name_two_store_folders_answer_to() {
     // Dev review finding 1: a folder `terraform` whose frontmatter says `name: pdf` is listed as `pdf` beside the real `pdf`.
     // `gh skill update pdf --dir <store>` would answer to both, so Hanger refuses with a code of its own and spawns nothing.
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "two");
     seed_pdf(&places);
     std::fs::create_dir_all(places.store.join("terraform")).unwrap();
     let rows = format!("[{},{}]", row(&places.store.join("pdf"), false), row(&places.store.join("terraform"), false));
@@ -381,7 +303,7 @@ async fn update_refuses_a_name_two_store_folders_answer_to() {
 #[tokio::test]
 async fn update_refuses_a_name_that_is_not_a_store_name_without_spawning() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     for name in ["../x", "a/b", ".hidden", ".."] {
         assert_eq!(update(&gh, &places, &tmp.path().join("cmds"), name).await.unwrap_err(), VendorFailure::RefusedValue, "{name}");
     }
@@ -408,32 +330,9 @@ fn receipt_of(program: ReverseProgram, reverse: &[&str]) -> CommandReceipt {
 }
 
 #[tokio::test]
-async fn install_records_a_skill_switch_receipt() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let got = install(&gh, &places, &cmds(tmp.path()), "owner/repo", "pdf").await.unwrap();
-    let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
-    assert_eq!(r.program, ReverseProgram::SkillSwitch);
-    assert_eq!(r.reverse_args, ["skill:pdf"]);
-    assert_eq!(r.what, "gh skill · install · pdf");
-}
-
-#[tokio::test]
-async fn undo_of_an_install_keeps_the_skill() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let got = install(&gh, &places, &cmds(tmp.path()), "owner/repo", "pdf").await.unwrap();
-    let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
-    let reply = undo(&r, &ctx(gh, &places, tmp.path())).await.unwrap();
-    assert!(reply.receipt_id.unwrap().starts_with("kept:"));
-    assert!(!places.store.join("pdf").exists());
-    assert_eq!(kept_for(&places).count, 1);
-}
-
-#[tokio::test]
 async fn a_changed_update_records_a_receipt_with_no_reverse() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "two");
     seed_pdf(&places);
     // gh records a branch ref as the version, and `install name@ref` pins, so no reverse is built.
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r.git"))).unwrap();
@@ -447,7 +346,7 @@ async fn a_changed_update_records_a_receipt_with_no_reverse() {
 #[tokio::test]
 async fn update_from_a_local_source_has_no_reverse() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "two");
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("/Users/k/skills/pdf"))).unwrap();
     let got = update(&gh, &places, &cmds(tmp.path()), "pdf").await.unwrap();
@@ -460,7 +359,7 @@ async fn update_from_a_local_source_has_no_reverse() {
 #[tokio::test]
 async fn an_unchanged_update_records_nothing() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
     assert_eq!(update(&gh, &places, &cmds(tmp.path()), "pdf").await.unwrap().receipt_id, None);
@@ -470,7 +369,7 @@ async fn an_unchanged_update_records_nothing() {
 #[tokio::test]
 async fn undo_of_a_skill_switch_refuses_a_bad_key() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     for bad in [&["skill:../x"][..], &["pdf"], &["skill:pdf", "skill:x"]] {
         let r = receipt_of(ReverseProgram::SkillSwitch, bad);
         assert_eq!(undo(&r, &ctx(gh.clone(), &places, tmp.path())).await.unwrap_err(), VendorFailure::RefusedValue);
@@ -480,7 +379,7 @@ async fn undo_of_a_skill_switch_refuses_a_bad_key() {
 #[tokio::test]
 async fn undo_with_no_reverse_is_not_undoable() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     for program in [ReverseProgram::Gh, ReverseProgram::SkillSwitch] {
         let r = receipt_of(program, &[]);
         assert_eq!(undo(&r, &ctx(gh.clone(), &places, tmp.path())).await.unwrap_err(), VendorFailure::NotUndoable);
@@ -492,8 +391,7 @@ async fn undo_with_no_reverse_is_not_undoable() {
 #[tokio::test]
 async fn a_relative_receipts_path_is_refused_before_anything_spawns() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
-    assert_eq!(install(&gh, &places, Path::new("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
+    let (gh, places) = fake_writer(tmp.path(), "[]", "two");
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
     assert_eq!(update(&gh, &places, Path::new("cmds"), "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
@@ -503,7 +401,7 @@ async fn a_relative_receipts_path_is_refused_before_anything_spawns() {
 #[tokio::test]
 async fn undo_of_a_claude_shape_hanger_does_not_write_is_refused_and_spawns_nothing() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     for args in [&["plugin", "install", "x@y"][..], &["plugin", "marketplace", "add", "evil/x"]] {
         let r = receipt_of(ReverseProgram::Claude, args);
         let mut c = ctx(gh.clone(), &places, tmp.path());
@@ -516,7 +414,7 @@ async fn undo_of_a_claude_shape_hanger_does_not_write_is_refused_and_spawns_noth
 #[tokio::test]
 async fn undo_of_any_gh_receipt_is_not_undoable_and_spawns_nothing() {
     let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+    let (gh, places) = fake_writer(tmp.path(), "[]", "");
     let store = places.store.to_str().unwrap().to_string();
     let cases: Vec<Vec<&str>> = vec![
         vec!["skill", "install", "o/r", "pdf@v1", "--agent", "universal", "--scope", "user", "--force"],
@@ -536,7 +434,7 @@ async fn can_undo_is_true_exactly_when_undo_does_not_refuse_the_receipt() {
         for args in [&[][..], &["skill:pdf"], &["not", "a", "skill"]] {
             // A fresh store each time, with the skill in it, so an accepted receipt can finish.
             let tmp = tempfile::tempdir().unwrap();
-            let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
+            let (gh, places) = fake_writer(tmp.path(), "[]", "");
             seed_pdf(&places);
             let r = receipt_of(program, args);
             let got = undo(&r, &ctx(gh, &places, tmp.path())).await;

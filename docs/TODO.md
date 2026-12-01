@@ -886,7 +886,10 @@ shipped in v0.7.0. The rest of `docs/plans/2026-11-24-context-control.md` →
 4. Profiles (named on/off sets) and the backup and restore UI over the
    receipts the switch already keeps.
 5. The rest of skills: update and install through `gh skill`, then Claude
-   plugins, marketplaces, hooks and cache.
+   plugins, marketplaces, hooks and cache. Install and find moved to the
+   Agent (`docs/plans/2026-12-01-agent-skill-search-and-install.md`); the
+   Skills list's Find on GitHub row is gone, and Update stays for skills
+   already installed from GitHub.
 6. The gateway: mid-session switching through `tools/list_changed`.
 
 **Blocked on:** the model-integration research (T20). Karthik, 2026-11-27:

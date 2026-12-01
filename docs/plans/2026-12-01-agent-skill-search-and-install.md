@@ -1503,6 +1503,14 @@ Merges only after S2's `--dev` gate passes. Same release as S1 and S2 (answer 7)
 | S3.4 Docs | `ipc.md` 39 to 41 marked removed; README `ipc` region regenerated; `DESIGN.md`; `TODO.md` | `readme-sync.test.ts`; the `ipc.md entr` grep for stale citations |
 | S3.5 Evidence | A screenshot from the running dev window of the Skills list with the row gone, on a machine with skills and on one with none, and of an update on an installed skill (`verifying-ui.md`; Karthik closes it) | none; a described outcome is not evidence |
 
+**Built, and what differs from the table** (S3, `k97/s3`, `--dev` review `docs/reviews/2026-12-02-dev-k97-s3.md`; the coordinator's rulings of 2026-12-02).
+
+- **The chip is in `wholeSetup` only.** `AskContext.screen` is `global`, `review` or `repo` and carries no Skills category, so the "Skills screen's suggestions" list S3.3 names does not exist in the tree; building one means widening the context through `askSubject` and `AskBar`, and nobody has asked for that. The chip, "Which skills could I add?" (placeholder, awaiting sign-off; the other candidate is "Find a skill I could add"), is the fifth question on Global with nothing selected and in every non-review "All suggestions" menu. **It sits at the cap**: `MAX_SUGGESTIONS` is five and `wholeSetup` had four, so it displaced none; a sixth chip would cut it from the bar (it would stay in the menu). With an asset, engine or repository selected the bar shows that context's chips and the question is only in the menu.
+- **Its effect is unproven until S4.** A click sends the text as a question; nothing promises a search. `search_skills` refuses a query word the person did not use (`SEARCH_NOT_FROM_QUESTION`), and the chip carries no topic word, so a search from it can only be for "skills" or "add", and the model may ask what kind first. S4's live probes (section 8, item 4) must try it.
+- **The plain `search` has no app caller.** Section 6.1 says `search` is called by the Agent's host tool; the Agent's source calls `search_limited`. The plain `search` and `search_with` stay for the tests that pin gh's refusals and timeout (`gh_skill_tests.rs`); removing them re-points four tests, which was not ruled.
+- **`WRITE_TIMEOUT` stays** (6.1 says it goes with `install`): `gh_skill::update` uses it.
+- **Intermediate commits are red for `readme-sync`** (bisect note): `b38567f6` and `0b757573` move the commands and test-file figures that `63db2430` regenerates.
+
 **Risks across the phases.**
 
 - S2 is the largest and touches five shared files. Commit its tasks in the order above, each

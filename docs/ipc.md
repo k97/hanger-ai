@@ -962,38 +962,21 @@ Returns the skills `gh skill list` reports at user scope, each with the switch H
 
 ---
 
-## 39. search_gh_skills
+## 39. search_gh_skills (retired)
 
-Runs `gh skill search`. Reads. Writes nothing.
-
-- **Command Name:** `search_gh_skills`
-- **Arguments:**
-  - `query`: `string`
-- **Response:** `GhSearch` (`hits`: `{ name, repo, description, stars }[]`, `count`) or `string` (a `VendorFailure` code; `refused_value` for a query that is not a safe argument)
+Removed with the Find on GitHub row, its only caller (round 61 answer 4, `docs/plans/2026-12-01-agent-skill-search-and-install.md` S3). The Agent searches through its own host tool, `search_skills`, in the app process; nothing in the webview does. The number is kept: `DESIGN.md` and `src/types/` cite entries by it.
 
 ---
 
-## 40. preview_gh_skill
+## 40. preview_gh_skill (retired)
 
-Returns the text of one skill in a repository, from `gh skill preview`. Reads. Writes nothing.
-
-- **Command Name:** `preview_gh_skill`
-- **Arguments:**
-  - `repo`: `string` (`owner/name`)
-  - `skill`: `string`
-- **Response:** `string` (the skill's text) or `string` (a `VendorFailure` code)
+Removed with the Find on GitHub preview. Nothing replaces it: the install card (entry 71) shows the staged files themselves. The number is kept for the same reason as entry 39.
 
 ---
 
-## 41. install_gh_skill
+## 41. install_gh_skill (retired)
 
-Installs one skill into the global store (`~/.agents/skills`) with `gh skill install`. Refuses a name already in the store or kept, before running anything. Also refuses a skill name containing `@`. Keeps a receipt whose reverse switches the skill off into Hanger's keep (it is not deleted), unless the skill is read-only.
-
-- **Command Name:** `install_gh_skill`
-- **Arguments:**
-  - `repo`: `string`
-  - `skill`: `string`
-- **Response:** `GhInstalled` (`name`, `path`, `read_only`, `receipt_id`) or `string` (a `VendorFailure` code such as `already_there`, `refused_value`, `not_installed`, `cli_refused`). `receipt_id` is `null` when the receipt could not be written.
+Removed with the Find on GitHub row. A skill is installed by approving the Agent's proposal (`decide_mcp_proposal`, entry 26), which fetches, checks and writes the files itself and does not run `gh skill install`. The number is kept for the same reason as entry 39. Receipts that the old command wrote (a `skill_switch` receipt with a `skill:<name>` reverse, `what` "gh skill · install · <name>") stay on disk, appear in Recent changes and are still undone by entry 43.
 
 ---
 
@@ -1010,7 +993,7 @@ Updates one store skill with `gh skill update`, limited to the store. Keeps a re
 
 ## 43. undo_vendor_change
 
-Takes back one vendor write by the `receipt_id` its reply carried. A gh install can be undone (its receipt is a skill switch); a gh update cannot. A Claude plugin or marketplace receipt can be undone when its reverse is one of the six forms Hanger writes (install, uninstall, enable, disable, marketplace add, marketplace remove); the Undo records the original write as its own reverse. A Claude MCP receipt cannot until P3. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
+Takes back one vendor write by the `receipt_id` its reply carried. A receipt left by the retired `install_gh_skill` can be undone (it is a skill switch: the skill goes into Hanger's keep); a gh update cannot. A Claude plugin or marketplace receipt can be undone when its reverse is one of the six forms Hanger writes (install, uninstall, enable, disable, marketplace add, marketplace remove); the Undo records the original write as its own reverse. A Claude MCP receipt cannot until P3. An id that names no receipt, or a receipt whose write has no reverse, is `not_undoable` and nothing is run.
 
 - **Command Name:** `undo_vendor_change`
 - **Arguments:**

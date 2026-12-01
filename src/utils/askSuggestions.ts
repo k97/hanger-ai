@@ -10,6 +10,7 @@ import {
   ASK_Q_BROKEN,
   ASK_Q_BROKEN_MACHINE,
   ASK_Q_COSTLIEST_SERVERS,
+  ASK_Q_FIND_SKILL,
   ASK_Q_FIX_FIRST,
   ASK_Q_SERVERS_OFF,
   ASK_Q_SERVERS_SHARED,
@@ -43,6 +44,7 @@ const wholeSetup = (): Suggestion[] => [
   { id: "costliest-servers", text: ASK_Q_COSTLIEST_SERVERS },
   { id: "servers-off", text: ASK_Q_SERVERS_OFF },
   { id: "servers-shared", text: ASK_Q_SERVERS_SHARED },
+  { id: "find-skill", text: ASK_Q_FIND_SKILL },
 ];
 const needsReview = (): Suggestion[] => [
   { id: "broken", text: ASK_Q_BROKEN },
