@@ -23,6 +23,17 @@ afterEach(() => {
 
 const draw = (text: string) => render(<AskText text={text} />);
 
+/** The text a person reads: paragraphs joined by a blank line, a br as a newline. */
+const drawnText = (root: HTMLElement) =>
+  [...root.querySelectorAll("p")]
+    .map((p) => {
+      const c = p.cloneNode(true) as HTMLElement;
+      c.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
+      return c.textContent;
+    })
+    .join("\n\n");
+
+
 describe("a validated answer's text is read as markdown and drawn as elements, never as markup", () => {
   // T4.1: every shape a hostile answer can take. None may make an element that fetches, runs or navigates.
   const HOSTILE = [
@@ -267,14 +278,6 @@ describe("raw HTML in an answer is text, and what is drawn is what Copy answer c
     "<!DOCTYPE html>",
     "<script>\nsteal(1)\n</script>",
   ];
-  const drawnText = (root: HTMLElement) =>
-    [...root.querySelectorAll("p")]
-      .map((p) => {
-        const c = p.cloneNode(true) as HTMLElement;
-        c.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
-        return c.textContent;
-      })
-      .join("\n\n");
 
   it.each(RAW)("draws %j as the same text Copy answer puts on the clipboard", async (raw) => {
     const writeText = vi.fn(() => Promise.resolve());
@@ -376,5 +379,39 @@ describe("a render error never leaves a blank card", () => {
     quiet.mockRestore();
     rerender(<AskText text="**b**" />);
     expect(container.querySelector("strong")!.textContent).toBe("b");
+  });
+});
+
+describe("a construct that is open in a finished answer is drawn as the text it is", () => {
+  // The text is complete here (nothing is streaming): the model wrote an opening mark and never closed it.
+  const OPEN = [
+    "```ts\nconst a = 1;\nconst b = 2;",
+    "```\nrm -rf /",
+    "Run this:\n\n```sh\nnpm i",
+    "a **bold",
+    "a *em",
+    "a ~~gone",
+    "a `code",
+    "[half](https://exa",
+    "[half](",
+    "![alt](",
+  ];
+
+  it.each(OPEN)("draws %j exactly as typed: no code block, no Copy code button, no mark dropped", (raw) => {
+    const { container } = draw(raw);
+    expect(drawnText(container)).toBe(raw);
+    expect(container.querySelector("pre, button, strong, em, s, code, a, img")).toBeNull();
+  });
+
+  it("still makes a code block of a fence that closes", () => {
+    const { container } = draw("```sh\nnpm i\n```");
+    expect(container.querySelector("pre code")!.textContent).toBe("npm i");
+    expect(screen.getByRole("button", { name: copy.ASK_COPY_CODE })).toBeTruthy();
+  });
+
+  it("keeps a closed fence a block and draws only the open one after it as text", () => {
+    const { container } = draw("```sh\nnpm i\n```\n\n```ts\nlet x");
+    expect(container.querySelectorAll("pre")).toHaveLength(1);
+    expect(drawnText(container)).toBe("```ts\nlet x");
   });
 });
