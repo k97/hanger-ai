@@ -23,7 +23,37 @@ export type PreviewTarget =
   /** A read Hanger's agent asks for (`approve.rs` `PreviewTarget::Read`).
    *  `engine_id` is set for `engine_context` only; `name` is the engine's or the asset's. */
   | { kind: "read"; tool: "engine_context"; engine_id: string }
-  | { kind: "read"; tool: "reach"; engine_id: null };
+  | { kind: "read"; tool: "reach"; engine_id: null }
+  /** One skill folder going into the global store (`approve.rs` `PreviewTarget::SkillInstall`). `repo` is `owner/name`,
+   *  `commit_short` the first 12 characters of the commit Hanger resolved, `engines` the display names of the engines
+   *  that read that folder in place, `replaces` whether it takes the place of an install of Hanger's own. */
+  | { kind: "skill_install"; name: string; repo: string; commit_short: string; engines: string[]; replaces: boolean };
+
+/** One file of an install, as its card lists it (`skill_source::view::InstallFile`): computed by Hanger from the
+ *  staged bytes and the tree's mode. A script is a shebang, an executable bit or a script extension. */
+export interface InstallFile {
+  path: string;
+  size: number;
+  executable: boolean;
+  kind: "text" | "script" | "binary";
+  runs_code: boolean;
+}
+
+/** What an install's card says besides its files (`approve.rs` `InstallFlag`). */
+export type InstallFlag =
+  | { type: "preset_keys"; keys: string[] }
+  | { type: "name_differs"; name: string }
+  | { type: "name_taken"; name: string }
+  | { type: "nested_skills"; count: number };
+
+/** `read_install_file`'s answer (docs/ipc.md entry 71): the backend's own counts. `truncated` is true when there is
+ *  more than `lines` shows: lines past the 200th, or a line that was cut. */
+export interface InstallFileText {
+  lines: string[];
+  shown_lines: number;
+  total_lines: number;
+  truncated: boolean;
+}
 
 /** What approving would do, as Hanger states it. */
 export type Change =
@@ -37,7 +67,18 @@ export type Change =
   /** Already as asked. */
   | { type: "nothing" }
   /** Hanger can't make the change now; `code` is the switch's. */
-  | { type: "unavailable"; code: string };
+  | { type: "unavailable"; code: string }
+  /** An install, built from the staged folder: every count is the backend's. The files' text is not here. */
+  | {
+      type: "install_skill";
+      files: InstallFile[];
+      file_count: number;
+      total_bytes: number;
+      runs_code_count: number;
+      binary_count: number;
+      flags: InstallFlag[];
+      query: string | null;
+    };
 
 /** One waiting proposal. */
 export interface Preview {
@@ -75,7 +116,21 @@ export type Ask =
   | { verb: "apply_profile"; profile: string; everything_else_off: boolean }
   | { verb: "add"; engine_id: string; from_key: string }
   | { verb: "remove"; engine_id: string; key: string }
-  | { verb: "add_from_registry"; engine_id: string; registry_name: string; version: string };
+  | { verb: "add_from_registry"; engine_id: string; registry_name: string; version: string }
+  /** An install of one skill folder. `files` is always empty here: the card has them. */
+  | {
+      verb: "install_skill";
+      repo: string;
+      repo_id: number;
+      commit: string;
+      folder: string;
+      tree_sha: string;
+      staging: string;
+      name: string;
+      files: [];
+      found_by: string | null;
+      update_of: string | null;
+    };
 
 /**
  * A proposal's state. `stopped_at` is a preset load's: the code of the switch

@@ -129,6 +129,7 @@ export const TOOL_TITLES: Record<string, string> = {
   propose_registry_add: "Ask to add a server from the MCP Registry",
   get_proposal: "Where a proposal stands",
   search_skills: "Search for skills",
+  propose_install_skill: "Ask to install a skill",
 };
 export const toolTitle = (tool: string) => TOOL_TITLES[tool] ?? "Reading Hanger";
 /** A step's line: its title, and the words a search went out with when it has them ("Search for skills · terraform"). */

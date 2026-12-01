@@ -10,7 +10,8 @@
  * A switch's own code reads as the switch's own line (`switchCopy`).
  */
 
-import type { Change, PendingProposals, Preview } from "../types/mcpProposals";
+import type { Change, InstallFlag, PendingProposals, Preview } from "../types/mcpProposals";
+import { ghInstalledLine } from "./ghSkillCopy";
 import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
 
@@ -34,7 +35,16 @@ function asker(p: Preview): string {
 }
 
 function engineOf(p: Preview): string {
-  return p.target.kind === "server" ? `for ${p.target.engine_name}` : "for every engine";
+  switch (p.target.kind) {
+    case "server":
+      return `for ${p.target.engine_name}`;
+    // A skill switch, a preset and a read are not for one engine; an install is asked for in its own words (`askLine`).
+    case "skill":
+    case "profile":
+    case "read":
+    case "skill_install":
+      return "for every engine";
+  }
 }
 
 // A preset's failure never names an engine or a server: the proposal's status
@@ -87,6 +97,9 @@ function readWhat(p: Preview): string {
  *  no `clientInfo` to quote, so it is the agent's own (naming draft, Task 3). */
 export function askLine(p: Preview): string {
   if (p.target.kind === "read") return `${AGENT} asks to read ${readWhat(p)}`;
+  if (p.target.kind === "skill_install") {
+    return p.undo ? `${asker(p)} asks to take ${p.name} back out of the global store` : `${asker(p)} asks to install ${p.name} from ${p.target.repo}`;
+  }
   if (p.target.kind === "profile") {
     return p.undo ? `${asker(p)} asks to take back the ${p.name} preset` : `${asker(p)} asks to load the ${p.name} preset`;
   }
@@ -121,16 +134,39 @@ export function pillLine(pending: PendingProposals): string {
 
 /** The switch's own line for a code, for this preview's item. */
 function switchLine(code: string, p: Preview): string {
-  if (p.target.kind === "profile") return profileFailureLine(code);
-  return p.target.kind === "server"
-    ? failureLine(code, { engine: p.target.engine_name, server: p.name, file: p.target.config_path })
-    : skillFailureLine(code, p.name);
+  switch (p.target.kind) {
+    case "profile":
+      return profileFailureLine(code);
+    case "server":
+      return failureLine(code, { engine: p.target.engine_name, server: p.name, file: p.target.config_path });
+    case "skill_install":
+      return installFailureLine(code, p.name);
+    case "skill":
+    case "read":
+      return skillFailureLine(code, p.name);
+  }
+}
+
+/** An install's own codes; any other is a skill switch's (`already_there`, `other_volume`, `write_failed`), which quotes
+ *  the skill's name only. */
+function installFailureLine(code: string, name: string): string {
+  if (code === "staging_changed") return `The files for ${name} changed on this Mac after Hanger fetched them, so it wrote nothing.`;
+  if (code === "install_unavailable") return `Hanger can't write ${name} yet, so nothing was installed.`;
+  return skillFailureLine(code, name);
 }
 
 /** The file a server change lands in. A skill's change is never `lines` or
  *  `withheld`; its name stands in. */
 function fileOf(p: Preview): string {
-  return p.target.kind === "server" ? p.target.config_path : p.name;
+  switch (p.target.kind) {
+    case "server":
+      return p.target.config_path;
+    case "skill":
+    case "profile":
+    case "read":
+    case "skill_install":
+      return p.name;
+  }
 }
 
 /** What the band says the change is: a line, then any lines shown verbatim. */
@@ -173,6 +209,11 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
     code: [],
   }),
   unavailable: (c, p) => ({ line: `Hanger can't make this change now. ${switchLine(c.code, p)}`, code: [] }),
+  // The files and flags are drawn by the card (`SkillInstallCard`); this is the line above it.
+  install_skill: (_, p) => ({
+    line: `Hanger will add ${p.name} from ${p.target.kind === "skill_install" ? p.target.repo : ""} to the global store. These are all of its files:`,
+    code: [],
+  }),
 };
 
 export function changeCopy(p: Preview): ChangeCopy {
@@ -216,6 +257,7 @@ const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
   if (p.target.kind === "read") return `${AGENT} can read ${readWhat(p)} for the rest of this run.`;
+  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : ghInstalledLine(p.name);
   if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);
@@ -226,8 +268,12 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
   return switchedLine(p.undo ? (on ? "undo_on" : "undo_off") : on ? "on" : "off", names);
 }
 
+/** An install's Undo moves the folder aside and deletes nothing (plan R6). */
+const installUndoneLine = (name: string) => `Took ${name} out of the global store. Hanger kept the folder, so you can put it back.`;
+
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
+  if (p.target.kind === "skill_install") return installUndoneLine(p.name);
   if (p.entry) return p.entry === "add" ? removedLine(p) : backInLine(p);
   const backOn = p.to !== "on";
   if (p.target.kind === "profile") return `Took back the ${p.name} preset.`;
@@ -236,4 +282,36 @@ export function proposalUndoneLine(p: Preview): string {
   if (p.target.kind === "read") return approvedLine(p);
   const names = { engine: p.target.engine_name, server: p.name, file: p.target.config_path };
   return switchedLine(backOn ? "undo_on" : "undo_off", names);
+}
+
+// ---- an install's card -------------------------------------------------------------------------------------
+
+/** A file's size as the card says it: bytes under a kilobyte, then one decimal. A display of the backend's figure. */
+export function bytesLabel(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const installReadingLine = () => "Reading this file…";
+
+/** Why `read_install_file` did not answer: its own codes, and one line for any other. */
+export function installFileFailureLine(code: string): string {
+  if (code === "staging_changed") return "This file changed on this Mac after Hanger fetched it, so Hanger won't show it.";
+  if (code === "not_found" || code === "not_waiting") return "Hanger can't read this file any more.";
+  return "Hanger couldn't read this file.";
+}
+
+/** One line under the install's facts: what its `SKILL.md` or its folder says that the person should know. */
+export function installFlagLine(flag: InstallFlag, folderName: string): string {
+  switch (flag.type) {
+    case "preset_keys":
+      return "This skill ships its own github-* settings. Hanger ignores them.";
+    case "name_differs":
+      return `Its SKILL.md names it "${flag.name}", not "${folderName}".`;
+    case "name_taken":
+      return `"${flag.name}" is also the name of a skill you already have.`;
+    case "nested_skills":
+      return `This folder holds ${countNoun(flag.count, "other skill", "other skills")}.`;
+  }
 }

@@ -185,7 +185,8 @@ export function proposalPlace(
       ? { kind: "tool", key: item.key, name: tool.name, path: tool.config_path, place: tool.scope?.Project?.root ?? "global" }
       : null;
   }
-  if (p.target.kind === "profile") return null;
+  // An install has no item in the inventory yet; a skill of the same name is another skill, and the card stays under the pill.
+  if (p.target.kind === "profile" || p.target.kind === "skill_install") return null;
   if (p.to === "on") {
     const kept = where.keptSkills.find((s) => s.name === p.name);
     return kept ? { kind: "kept", key: kept.key } : null;
