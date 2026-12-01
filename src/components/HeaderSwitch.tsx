@@ -21,6 +21,30 @@ import { captionClass } from "./typeRoles";
 const switchBtnClass =
   "shrink-0 grid place-items-center rounded-pill cursor-pointer disabled:cursor-default disabled:opacity-50";
 
+const switchRowClass = "ml-auto shrink-0 flex items-center gap-2";
+
+/**
+ * The room a header switch will take, held while its state loads, so the
+ * actions beside it do not slide when it lands (frame 09c, 2026-12-02: 58px).
+ * Built from the switch's own classes and the word it will most likely show,
+ * so the two are one width; invisible, so no state is drawn before it is known.
+ */
+export function HeaderSwitchSpace({ stateWord }: { stateWord: string }) {
+  return (
+    <span data-testid="header-switch-space" aria-hidden="true" className={`${switchRowClass} invisible`}>
+      <span className={switchBtnClass}>
+        <LayerSwitch on />
+      </span>
+      {/* The word is drawn from an attribute, so the placeholder holds the word's width
+          without putting an "On" in the text before the answer is known. */}
+      <span
+        data-word={stateWord}
+        className={`whitespace-nowrap ${captionClass} before:content-[attr(data-word)]`}
+      />
+    </span>
+  );
+}
+
 export default function HeaderSwitch({
   label,
   pressed,
@@ -39,7 +63,7 @@ export default function HeaderSwitch({
   testId: string;
 }) {
   return (
-    <span data-testid={testId} className="ml-auto shrink-0 flex items-center gap-2">
+    <span data-testid={testId} className={switchRowClass}>
       <Tooltip label={label} placement="bottom">
         <button
           type="button"

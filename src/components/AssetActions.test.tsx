@@ -247,6 +247,41 @@ describe("AssetActions: the split button, in the header group", () => {
     expect(bbedit.querySelector("svg")).toBeTruthy();
   });
 
+  // Base UI highlights an item only through its list; the row the button opens
+  // is the one the person expects under the pointer's first arrow key.
+  const highlighted = (list: HTMLElement) =>
+    within(list)
+      .getAllByRole("menuitem")
+      .filter((i) => i.hasAttribute("data-highlighted"))
+      .map((i) => i.textContent?.replace("⌘O", ""));
+
+  it("opens with the remembered editor's row highlighted, not the first row or Finder", async () => {
+    renderActions();
+    const list = await openList();
+    await within(list).findByText("Zed");
+    await waitFor(() => expect(highlighted(list)).toEqual(["Zed"]));
+    // Still there after Base UI's own frame-deferred work has run.
+    await new Promise((r) => setTimeout(r, 80));
+    expect(highlighted(list)).toEqual(["Zed"]);
+  });
+
+  it("opens the second time, the list already known, on the remembered editor too", async () => {
+    renderActions();
+    await within(await openList()).findByText("Zed");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Open in" })).toBeNull());
+    const list = await openList();
+    await within(list).findByText("Zed");
+    await waitFor(() => expect(highlighted(list)).toEqual(["Zed"]));
+  });
+
+  it("opens on the first editor when the remembered one is not in the list", async () => {
+    renderActions({ chosenEditor: "Nova" });
+    const list = await openList();
+    await within(list).findByText("Zed");
+    await waitFor(() => expect(highlighted(list)).toEqual(["Cursor"]));
+  });
+
   it("draws no split button for an asset with nothing to open (the ⋮ stays for Reveal)", () => {
     renderActions({ onOpenInEditor: undefined, onLink: undefined, onCopyPath: undefined });
     expect(screen.queryByRole("button", { name: "Choose an editor" })).toBeNull();
@@ -316,6 +351,23 @@ describe("AssetActions: the ⋮ menu, reworked", () => {
       fireEvent.click(within(await openMenu()).getByRole("menuitem", { name }));
       expect(handler).toHaveBeenCalledTimes(1);
     }
+  });
+
+  // A class-contract guard, not a measurement: happy-dom lays nothing out, so this cannot
+  // see an indent, only that every row is built the same way. Copy path's mark is drawn at
+  // 14 x 1.2 (`Square2StackIcon`'s optical factor), 2.8px wider than the others, and sat
+  // directly in the row, so its label started that much further right. Each mark now sits
+  // in one fixed box; the 5px read off frame 04 needs a frame from the running app.
+  it("every row opens with the same icon box, so no mark's own width moves a label", async () => {
+    renderActions({ onUpdate: vi.fn(), findings: ONE_FINDING });
+    const items = within(await openMenu()).getAllByRole("menuitem");
+    expect(items).toHaveLength(5);
+    const boxes = items.map((i) => i.firstElementChild as HTMLElement);
+    expect(new Set(boxes.map((b) => b.className)).size).toBe(1);
+    expect(boxes[0].classList.contains("w-3.5")).toBe(true);
+    expect(boxes[0].classList.contains("shrink-0")).toBe(true);
+    boxes.forEach((b) => expect(b.tagName).toBe("SPAN"));
+    expect(new Set(items.map((i) => i.className)).size).toBe(1);
   });
 
   it("an asset whose only action is Update still draws the ⋮", () => {

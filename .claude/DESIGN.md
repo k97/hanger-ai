@@ -1963,8 +1963,12 @@ and `AllEnginesSwitch` is a wrapper that hands it the server's words, drawing
 byte for byte what it drew before (pinned by `FlyoutSkillSwitch.test.tsx`
 against the markup captured before the extraction). A selected skill asks
 `get_skill_switch` for its path on selection and again after every switch or
-Undo (the notice changes with each); nothing is drawn for a path until its
-own answer lands. A skill in the global store, answered with `read_only:
+Undo (the notice changes with each); no switch or state is drawn for a path
+until its own answer lands, and until then the switch's room is held by
+`HeaderSwitchSpace` (`data-testid="header-switch-space"`: the switch's own row,
+track and "On" word, `invisible` and `aria-hidden`), so the actions beside it
+do not move when the switch arrives (the 58px jump of 2026-12-02; the space goes
+when the answer is no switch, and the actions then move right by its width). A skill in the global store, answered with `read_only:
 null`, ends its title row in `HeaderSwitch` (`data-testid="skill-header-switch"`)
 reading "On", pressed, named and tipped "Switch ‹skill› off for every engine"
 (`skillSwitchLabel`, the folder name from the backend's `skill:` key),
@@ -2816,7 +2820,10 @@ its brand mark when `resolveBrand` knows the display name (Cursor, Visual Studio
 Code, Zed, Windsurf) and the generic pencil when it does not, then Finder last
 with its own mark, which reveals; the remembered editor's row carries `⌘O`
 right-aligned in `captionClass`. Picking an editor opens with it and remembers
-it. The ⋮ holds the rest, in this order: `Update` (only when gh lists an update
+it. On open the highlighted row is the remembered editor's, else the first
+editor (`focusRow`: Base UI highlights the row that takes focus). The ⋮ holds
+the rest, each mark in one 14px `RowIcon` box so a mark drawn larger (Copy path's
+is 14 x 1.2) cannot push its label, in this order: `Update` (only when gh lists an update
 for the selected skill; held while a gh write runs), `Link to…`, `Needs review ·
 n`, a separator, `Copy path`, `Reveal in Finder`. The pencil popover and the ⋮'s
 "Open with" item are gone: the split button owns opening. A row whose callback
