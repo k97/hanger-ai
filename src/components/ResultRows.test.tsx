@@ -98,7 +98,7 @@ describe("ResultRows, state 7", () => {
 describe("ResultRows, a write that could not be read back", () => {
   const unconfirmed = (e: AddEngine) => refused(e, "not_verified");
 
-  it("is Not confirmed, has no "Nothing was changed" sentence, and keeps Try again", () => {
+  it("is Not confirmed, has no Nothing-was-changed sentence, and keeps Try again", () => {
     renderRows({ engines: ENGINES.slice(0, 1), outcomes: [unconfirmed(ENGINES[0])] });
     expect(within(row("Claude Code")).getByText("Not confirmed")).toBeTruthy();
     expect(within(row("Claude Code")).queryByText("Not added")).toBeNull();

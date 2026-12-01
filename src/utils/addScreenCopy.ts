@@ -129,6 +129,16 @@ export const ADDED = "Added";
 export const NOT_ADDED = "Not added";
 export const REMOVED = "Removed";
 export const ADDING = "Adding…";
+/** A write that ran and could not be read back: the server may or may not be there. */
+export const NOT_CONFIRMED = "Not confirmed";
+
+/**
+ * Whether a refusal wrote nothing: any code the add table knows but `not_verified`, which is found after the
+ * command ran. A code the table does not know is not claimed either way.
+ */
+export function wroteNothing(code: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ADD_LINES, code) && code !== "not_verified";
+}
 
 /** What was written and what was left alone, from the engines' names; `null` when no row is either. */
 export function resultLine(added: string[], untouched: string[]): string | null {

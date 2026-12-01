@@ -3,7 +3,7 @@ import EngineLabel from "./EngineLabel";
 import { runsLine } from "./ReadBackCard";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
-import { ADDED, ADDING, NOT_ADDED, REMOVED, RESULT_LABEL, resultLine } from "../utils/addScreenCopy";
+import { ADDED, ADDING, NOT_ADDED, NOT_CONFIRMED, REMOVED, RESULT_LABEL, resultLine, wroteNothing } from "../utils/addScreenCopy";
 import { addRefusalLine } from "../utils/switchCopy";
 import type { AddEngine, AddOutcome, NewServer } from "../types/newServer";
 
@@ -37,8 +37,10 @@ export default function ResultRows({ server, engines, outcomes, adding, removed,
   useEffect(() => region.current?.focus(), []);
 
   const answered = outcomes.filter((o) => !removed.has(o.engineId));
-  const names = (status: AddOutcome["status"]) => answered.filter((o) => o.status === status).map((o) => o.engineName);
-  const caption = adding ? null : resultLine(names("added"), names("refused"));
+  const added = answered.flatMap((o) => (o.status === "added" ? [o.engineName] : []));
+  // Only an engine known to have written nothing is named as unchanged; an unconfirmed one says so on its own row.
+  const untouched = answered.flatMap((o) => (o.status === "refused" && wroteNothing(o.code) ? [o.engineName] : []));
+  const caption = adding ? null : resultLine(added, untouched);
 
   return (
     <section ref={region} tabIndex={-1} aria-labelledby={labelId} className="flex flex-col gap-3 outline-none">
@@ -63,7 +65,7 @@ export default function ResultRows({ server, engines, outcomes, adding, removed,
                   <span className="text-base-app text-ink-1">{e.name}</span>
                 </EngineLabel>
                 <span className={`text-small leading-caption shrink-0 ${o?.status === "refused" ? "text-state-danger" : gone || !o ? "text-ink-3" : "text-state-success"}`}>
-                  {gone ? REMOVED : !o ? ADDING : o.status === "added" ? ADDED : NOT_ADDED}
+                  {gone ? REMOVED : !o ? ADDING : o.status === "added" ? ADDED : o.code === "not_verified" ? NOT_CONFIRMED : NOT_ADDED}
                 </span>
                 {o?.status === "added" && !gone && o.reply.receipt_id !== null && o.reply.undoable && (
                   <button type="button" className={miniBtnClass} disabled={adding || undoing.has(e.id)} onClick={() => onUndo(e.id)}>
