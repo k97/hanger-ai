@@ -191,6 +191,18 @@ fn var_name(v: &str) -> Result<(), EntryError> {
     Ok(())
 }
 
+/// A server name: the add rule, and then the credential shape the rule cannot see (`ghp_` and 24
+/// lowercase letters is inside it). A name goes into the config and onto `claude mcp add-json`'s command line.
+fn server_name(name: &str) -> Result<(), EntryError> {
+    if add_name_refused(name) {
+        return Err(EntryError::NameRefused);
+    }
+    if matches_value_pattern(name) {
+        return Err(EntryError::SecretInEntry);
+    }
+    Ok(())
+}
+
 /// An env key, the name the server sees: a variable spelling, and not shaped like a credential.
 /// A credential shape is judged first, so `ghp_` and 24 letters is `SecretInEntry`, not a bad spelling.
 fn key_name(key: &str) -> Result<(), EntryError> {
@@ -243,7 +255,7 @@ pub fn check_fields(server: &NewServer) -> Vec<FieldError> {
         return caps;
     }
     let mut out = Vec::new();
-    note(&mut out, "name".into(), if add_name_refused(&server.name) { Err(EntryError::NameRefused) } else { Ok(()) });
+    note(&mut out, "name".into(), server_name(&server.name));
     for (i, e) in server.env.iter().enumerate() {
         note(&mut out, format!("env.{i}.key"), key_name(&e.key));
         note(&mut out, format!("env.{i}.var"), var_name(&e.var));
