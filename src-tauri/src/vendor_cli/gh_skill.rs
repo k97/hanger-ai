@@ -1,5 +1,5 @@
-//! `gh skill`: status, list, search and preview, then install and update into
-//! the global store.
+//! `gh skill`: status, list and search, then update in the global store. Installing
+//! is `skill_source`'s, behind the approval band.
 //!
 //! Argv only, codes only, and no logging of arguments or output. `gh auth
 //! status` is read for its exit status and nothing it prints.
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{prepare_receipts, record, run, safe_arg, Cli, VendorFailure, WRITES};
 use crate::mcp::switch::apply::ReverseProgram;
-use crate::skill_switch::ops::{install_slot, is_store_name, switch_info_for, SkillPlaces, SkillReadOnly, SkillSwitchFailure, SkillSwitchInfo};
+use crate::skill_switch::ops::{is_store_name, switch_info_for, SkillPlaces, SkillSwitchInfo};
 use crate::skill_switch::tree::fingerprint;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -159,8 +159,8 @@ async fn run_search(gh: &Cli, query: &str, limit: Option<u32>, timeout: Duration
         return Err(VendorFailure::RefusedValue);
     }
     let limit = limit.map(|n| n.to_string());
-    // `path` is asked for only by a caller that limits its results (the Agent's), so the Skills screen's search keeps the
-    // four fields it always sent and a `gh` without `path` cannot break it.
+    // `path` is asked for only by a caller that limits its results (the Agent's); the plain `search` keeps the four
+    // fields it always sent, so a `gh` without `path` cannot break it.
     let mut args = vec!["skill", "search", "--json", if limit.is_some() { "skillName,repo,description,stars,path" } else { "skillName,repo,description,stars" }];
     if let Some(n) = limit.as_deref() {
         args.extend(["--limit", n]);
@@ -175,14 +175,6 @@ async fn run_search(gh: &Cli, query: &str, limit: Option<u32>, timeout: Duration
     Ok(GhSearch { count: hits.len(), hits })
 }
 
-/// The text `gh skill preview` prints, unparsed.
-pub async fn preview(gh: &Cli, repo: &str, skill: &str) -> Result<String, VendorFailure> {
-    if !valid_repo(repo) || !safe_arg(skill) {
-        return Err(VendorFailure::RefusedValue);
-    }
-    run(gh, &["skill", "preview", repo, skill], TIMEOUT).await
-}
-
 /// `owner/name`, each part of `[A-Za-z0-9_.-]`, at most 100 characters,
 /// neither starting with `-` nor made only of dots.
 pub fn valid_repo(s: &str) -> bool {
@@ -195,38 +187,6 @@ pub fn valid_repo(s: &str) -> bool {
             && !p.chars().all(|c| c == '.')
             && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     })
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct GhInstalled {
-    pub name: String,
-    pub path: String,
-    pub read_only: Option<SkillReadOnly>,
-    pub receipt_id: Option<String>,
-}
-
-/// Install `skill` from `repo` into the store (`--agent universal --scope
-/// user`). Refuses a name that is taken, or kept, before spawning anything.
-pub async fn install(gh: &Cli, places: &SkillPlaces, receipts: &Path, repo: &str, skill: &str) -> Result<GhInstalled, VendorFailure> {
-    // `@` is gh's own `name@version`: the slot checked below would not be the one gh writes.
-    if !valid_repo(repo) || !safe_arg(skill) || skill.contains('@') {
-        return Err(VendorFailure::RefusedValue);
-    }
-    prepare_receipts(receipts)?;
-    let _write = WRITES.lock().await;
-    let slot = install_slot(places, skill).map_err(|f| match f {
-        SkillSwitchFailure::AlreadyThere => VendorFailure::AlreadyThere,
-        _ => VendorFailure::RefusedValue,
-    })?;
-    run(gh, &["skill", "install", repo, skill, "--agent", "universal", "--scope", "user"], WRITE_TIMEOUT).await?;
-    if std::fs::symlink_metadata(&slot).is_err() {
-        return Err(VendorFailure::Unparseable);
-    }
-    let read_only = switch_info_for(places, &slot).and_then(|info| info.read_only);
-    // A read-only skill cannot be switched off, so its install has no Undo.
-    let reverse = if read_only.is_none() { vec![format!("skill:{skill}")] } else { Vec::new() };
-    let receipt_id = record(receipts, format!("gh skill · install · {skill}"), ReverseProgram::SkillSwitch, reverse);
-    Ok(GhInstalled { name: skill.to_string(), path: slot.to_string_lossy().into_owned(), read_only, receipt_id })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

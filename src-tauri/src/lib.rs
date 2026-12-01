@@ -1435,31 +1435,6 @@ async fn get_gh_skills(app: AppHandle) -> Result<vendor_cli::gh_skill::GhSkills,
     vendor_cli::gh_skill::list(&gh_cli().await, &skill_places(&app)).await.map_err(|f| f.code().to_string())
 }
 
-/// `gh skill search`. `Err` is a `VendorFailure` code.
-#[tauri::command(async)]
-async fn search_gh_skills(query: String) -> Result<vendor_cli::gh_skill::GhSearch, String> {
-    vendor_cli::gh_skill::search(&gh_cli().await, &query).await.map_err(|f| f.code().to_string())
-}
-
-/// `gh skill preview`: the skill's text. `Err` is a `VendorFailure` code.
-#[tauri::command(async)]
-async fn preview_gh_skill(repo: String, skill: String) -> Result<String, String> {
-    vendor_cli::gh_skill::preview(&gh_cli().await, &repo, &skill).await.map_err(|f| f.code().to_string())
-}
-
-/// `gh skill install` into the global store, keeping a receipt. `Err` is a
-/// `VendorFailure` code.
-#[tauri::command(async)]
-async fn install_gh_skill(
-    app: AppHandle,
-    repo: String,
-    skill: String,
-) -> Result<vendor_cli::gh_skill::GhInstalled, String> {
-    vendor_cli::gh_skill::install(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &repo, &skill)
-        .await
-        .map_err(|f| f.code().to_string())
-}
-
 /// `gh skill update` for one installed skill, keeping a receipt. `Err` is a
 /// `VendorFailure` code.
 #[tauri::command(async)]
@@ -3076,9 +3051,6 @@ pub fn run() {
             load_profile,
             undo_profile_load,
             get_gh_skills,
-            search_gh_skills,
-            preview_gh_skill,
-            install_gh_skill,
             update_gh_skill,
             get_claude_plugins,
             change_claude_plugin,
