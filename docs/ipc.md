@@ -1328,23 +1328,23 @@ The turns of one thread, for display, oldest first by `started_ms`. It reads `tu
 
 ## 69. check_new_server
 
-Judges a parsed server entry before it is written, for each first-cut engine at one scope. It takes the entry the person is adding (`NewServer`: the launch command and arguments or the URL, the name, variable and header names; never a literal env or header value, which the webview drops before this call). It answers codes and field names only. The entry crosses IPC as the person's own configuration: the judge refuses a token-shaped argument, a URL's user name or password, any query or fragment, and a token-shaped name, and the reply never carries any text it was sent. Reads engine config files and trust lists, resolves the engine command's path and runs `git ls-files`; writes nothing; starts no engine.
+Judges a parsed server entry before it is written, for each first-cut engine at one scope. It takes the entry the person is adding (`NewServer`: the launch command and arguments or the URL, the name, variable and header names; never a literal env or header value, nor the value of a docker or podman `-e NAME=value`, which the webview drops before this call). It answers codes and field names only. The entry crosses IPC as the person's own configuration: the judge refuses a token-shaped argument, a `NAME=value` after docker's or podman's `-e` or `--env` (whatever the value), a URL's user name or password, any query, fragment or `@` that `sanitise_url` would cut, and a token-shaped name, variable or header name, a server's name included; and the reply never carries any text it was sent. A secret that is not credential-shaped and sits in some other argument is not found by anything here. Reads engine config files and trust lists (a target file is read whole, whatever its size), resolves the engine command's path, which may start the person's login shell to learn `PATH` (once it answers; asked again if it does not, with a time limit), and runs `git ls-files`; writes nothing; starts no engine.
 
 - **Command Name:** `check_new_server`
 - **Arguments:**
   - `server`: `NewServer`
   - `project`: `string | null` (optional): as `add_mcp_server`'s. An unlinked path, or a store that cannot be read, is `not_found`.
-  - `copyFrom`: `string | null` (optional): as `add_mcp_server`'s, so a copy's literal values count in the verdict (`secret_in_entry`). A source that is not there is `not_found`.
-- **Response:** `NewServerCheck`. `Err` is a `SwitchFailure` code: `not_found` only.
+  - `copyFrom`: `string | null` (optional): as `add_mcp_server`'s, so a copy's literal values count in the verdict: a plain literal env value on a URL entry, or a literal header value on a command entry, is `launch_mismatch` for every engine (a limit in the verdict). A source that cannot be copied is not a verdict but an `Err`, with the code `add_mcp_server` answers for it.
+- **Response:** `NewServerCheck`. `Err` is a `SwitchFailure` code: `not_found` (an unlinked repository, a store that cannot be read, a source that is not there) or one of the copy source's own refusals: `read_only`, `unparseable`, `no_entry_write`, `var_refused`, `secret_in_entry` (a secret literal in the source, a credential-shaped key or a credential in its launch), `input_reference`, `url_has_credentials`, `url_has_query` or `launch_mismatch`.
 
 ### NewServerCheck Schema
 - `fields`: `FieldProblem[]` (each refusal of `entry::check`, on the field that caused it; empty when the entry is clean)
-- `findings`: `ConfigFinding[]` (what Needs review would raise; `key` is the kind of place the finding was, `arg`, `launch`, `userinfo`, `url-username` or a runner's name, never a flag or a query key)
+- `findings`: `ConfigFinding[]` (what Needs review would raise, none for an entry that is over a size cap; `key` is the kind of place the finding was, `arg`, `launch`, `userinfo`, `url-username` or a runner's name, never a flag or a query key)
 - `engines`: `EngineVerdict[]` (always four, in the order Claude Code, Codex, Gemini CLI, Antigravity CLI)
 
 ### FieldProblem Schema
 - `field`: `string` (`name`, `launch`, `env`, `headers`, `env.<i>.key`, `env.<i>.var`, `header.<i>.name`, `header.<i>.var`; a fixed spelling and an index, never text that was sent)
-- `code`: `SwitchFailure` (`name_refused`, `key_refused`, `var_refused`, `secret_in_entry`, `bearer_not_authorization`, `launch_mismatch`, `input_too_large`)
+- `code`: `SwitchFailure` (`name_refused`, `key_refused`, `var_refused`, `secret_in_entry`, `bearer_not_authorization`, `launch_mismatch`, `input_reference`, `input_too_large`)
 
 ### EngineVerdict Schema
 - `engine_id`: `string`
