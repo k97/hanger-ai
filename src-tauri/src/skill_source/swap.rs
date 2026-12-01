@@ -428,11 +428,9 @@ pub fn undo_update(places: &SkillPlaces, data_dir: &Path, record: &InstallRecord
     }
     let slot = places.store.join(&record.name);
     match fs::symlink_metadata(&slot) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            // Already gone: nothing to move aside. The Update is marked undone, and the old folder stays in its backup.
-            finish_undo(data_dir, &record.id).map_err(|_| UndoError::WriteFailed)?;
-            return Ok(Undone { already_gone: true, changed_since_install: false, links_removed: 0, backup: None, update: true });
-        }
+        // Nothing to move aside. An Undo that marked the Update undone and said it took it back would say what did not happen: it
+        // changes nothing, and the old folder stays in its swap folder.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(UndoError::NotUndoable),
         Err(_) => return Err(UndoError::WriteFailed),
         Ok(meta) if !meta.is_dir() => return Err(UndoError::NotUndoable),
         Ok(_) => {}
