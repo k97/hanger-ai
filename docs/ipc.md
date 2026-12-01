@@ -624,7 +624,7 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 - `undo`: `boolean` (the proposal takes back an earlier, approved one)
 - `name`: `string` (the server's or skill's name, control characters as spaces, cut at 128 characters; `""` where the key no longer names anything)
 - `to`: `"on" | "off" | null` (`null` for a change that is not on or off)
-- `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) `{ "kind": "skill" }`, or `{ "kind": "profile", "profile": string, "change_count": number, "skipped_count": number }` (a preset load; both counts are the backend's, and `to` is `null`. Its `lines` change reads `"<engine> · <server> · on|off"`, one per switch, and an Undo of a load reads `"<engine> · <server> · put back"`)
+- `target`: `{ "kind": "server", "engine_id": string, "engine_name": string, "config_path": string }` (the file the change lands in, the home shown as `~`) `{ "kind": "skill" }`, or `{ "kind": "profile", "profile": string, "change_count": number, "skipped_count": number }` (a preset load; both counts are the backend's, and `to` is `null`. Its `lines` change reads `"<engine> · <server> · on|off"`, one per switch, and an Undo of a load reads `"<engine> · <server> · put back"`), or `{ "kind": "skill_install", "name": string, "repo": string, "commit_short": string, "engines": string[], "replaces": boolean }` (an install of one skill folder into the global store: `repo` is `owner/name`, `commit_short` the first 12 characters of the commit Hanger resolved, `engines` the display names of the engines that read that folder in place, `replaces` whether it takes the place of an install of Hanger's own; `to` is `null`, and every string has passed `clean_text`)
 - `entry`: `"add" | "remove"`, absent unless the proposal is an add, a copy or a remove (a copy is an add); an Undo's card carries the verb of the ask it takes back
 - `change`: one of
 
@@ -636,6 +636,9 @@ A preview is built the first time a proposal is listed, then kept until a decisi
 | `move_skill` | | The skill's folder moves into or out of Hanger's keep. |
 | `nothing` | | Already as asked: approving changes nothing. |
 | `unavailable` | `code: string` | Hanger can't make this change now; `code` is the switch's failure code. |
+| `install_skill` | `files: InstallFile[]`, `file_count`, `total_bytes`, `runs_code_count`, `binary_count: number`, `flags: InstallFlag[]`, `query: string \| null` | An install, built from the proposal and the staged folder on disk, with no network. Every count is the backend's. `unavailable` with `staging_changed` replaces it when the staged folder is gone or a file in it, or a link, is not what the proposal hashed. |
+
+An `InstallFile` is `{ "path": string, "size": number, "executable": boolean, "kind": "text" | "script" | "binary", "runs_code": boolean }`, computed from the staged bytes (a shebang, the executable bit or a script extension is `script` and `runs_code`; a NUL byte or invalid UTF-8 is `binary`). An `InstallFlag` is one of `{ "type": "preset_keys", "keys": string[] }` (`SKILL.md` carries `github-*` keys, found by a line match; Hanger ignores them), `{ "type": "name_differs", "name": string }` (its `name:` is not the folder's), `{ "type": "name_taken", "name": string }` (its `name:` is an installed skill's) and `{ "type": "nested_skills", "count": number }`. The files' text is not here: `read_install_file` (entry 71) reads it.
 
 No line of a config file is shown unless every changed line holds only the flag and the server's name.
 
@@ -675,7 +678,7 @@ Approves or declines one waiting proposal. An approval runs, in the app, the sam
 - `id`: `string`
 - `at_ms`: `number`
 - `asked_by`: `string | null` (an engine id, or `hanger-agent` for agent mode; never the client's own text)
-- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id), `{ "verb": "add", "engine_id": string, "from_key": string }` (a copy of one server to an engine; `from_key` is shown with the home as `~`), `{ "verb": "remove", "engine_id": string, "key": string }` (`key` shown the same way), or `{ "verb": "add_from_registry", "engine_id": string, "registry_name": string, "version": string }` (an exact Registry version). These three have `to: null` in their preview; their receipts are `file:<id>` or, for Claude Code, `cmd:<id>`
+- `ask`: `{ "verb": "server", "engine_id": string, "key": string, "enabled": boolean }` (for display only: the key's path with the home shown as `~` and its name through `public_name`, so it is not a key `set_mcp_server_enabled` accepts), `{ "verb": "skill", "key": string, "enabled": boolean }` (`"skill:<name>"` or `"kept-skill:<uuid>"`), `{ "verb": "undo", "of": string }` (a proposal id), or `{ "verb": "apply_profile", "profile": string, "everything_else_off": boolean }` (a preset load; its receipt is a `profile-load:<uuid>` id), `{ "verb": "add", "engine_id": string, "from_key": string }` (a copy of one server to an engine; `from_key` is shown with the home as `~`), `{ "verb": "remove", "engine_id": string, "key": string }` (`key` shown the same way), or `{ "verb": "add_from_registry", "engine_id": string, "registry_name": string, "version": string }` (an exact Registry version). or `{ "verb": "install_skill", "repo": string, "repo_id": number, "commit": string, "folder": string, "tree_sha": string, "staging": string, "name": string, "files": [], "found_by": string | null, "update_of": string | null }` (an install of one skill folder: what Hanger resolved from GitHub and staged, never text a model wrote; `files` is always empty in the record that crosses IPC, because the card has them) These three have `to: null` in their preview; their receipts are `file:<id>` or, for Claude Code, `cmd:<id>`
 - `status`: `{ "state": "applied", "receipt_id": string | null, "stopped_at"?: string }` (`null`: it was already as asked, and nothing changed; `stopped_at` is a preset load's failed switch code, sent only when switches landed before it), `{ "state": "declined" }`, `{ "state": "undone", "receipt_id": string | null }`, or `{ "state": "failed", "code": string }`
 
 ### Failure Codes
@@ -688,6 +691,7 @@ The error is one of these strings and nothing else. It carries no path, no text 
 | `not_waiting` | This change was already approved or declined. |
 | `not_undoable` | This can't be undone now. (An Undo whose earlier proposal has no change left to take back, or the switch's own `not_undoable`: what its receipt records can no longer be taken back.) |
 | `not_saved` | The decision was made and could not be recorded on the proposal. |
+| `install_unavailable` | An approved install failed here: the installer is not built yet (S2.4), so nothing is written. |
 
 Any other code is the switch's: for a server `wrong_engine`, `read_only`, `unparseable`, `changed_since_read`, `write_failed`, `not_verified`, `would_not_come_back`, `cli_not_found`, `cli_failed`, `already_there`, `name_refused` or, for an approved Undo, `not_undoable` (the table under `set_mcp_server_enabled`); for a skill `read_only`, `name_refused`, `changed_since_read`, `already_there`, `link_place_taken`, `changed_since_kept`, `other_volume`, `write_failed`, `not_verified` or, for an approved Undo, `not_undoable` (the table under `set_skill_enabled`).
 
@@ -1377,3 +1381,22 @@ The skills Hanger installed itself, and where each came from. It reads `<app dat
 - `name`: `string` (the store folder's name)
 - `repo`: `string` (`owner/name`, as Hanger resolved it)
 - `commit`: `string` (40 hex, the commit Hanger staged)
+
+---
+
+## 71. read_install_file
+
+One file of a waiting install, for its card (`mcp_server::approve::install_file`). It reads the staged bytes on this disk, never the network, and answers only for a proposal that is waiting, is an install and lists that exact path, so no other file is reachable by it. Each file is read through a handle that never follows a link, after its size and git blob hash are checked against the proposal's: a staged file that is not what was hashed is `staging_changed`. Every line passes `clean_text` (no control or format character reaches the webview); a tab is four spaces. The webview's command: the Agent and the MCP server name nothing like it (`skill_install_card_tests.rs`).
+
+- **Command Name:** `read_install_file`
+- **Arguments:**
+  - `proposalId`: `string` (a `Preview.id` of an install)
+  - `path`: `string` (one of the card's `files[].path`)
+  - `full`: `boolean` (`false`: the first 200 lines, each cut at 2,000 characters with "… N more characters"; `true`: every line whole, up to the 256 KiB a file may hold)
+- **Response:** `FileText` or `string` (a code: `not_found`, `not_waiting`, `staging_changed`, `binary`)
+
+### FileText Schema
+- `lines`: `string[]`
+- `shown_lines`: `number` (the backend's count of `lines`)
+- `total_lines`: `number`
+- `truncated`: `boolean` (there is more than `lines` shows: lines past the 200th, or a line that was cut)

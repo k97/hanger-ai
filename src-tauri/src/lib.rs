@@ -940,6 +940,13 @@ async fn get_skill_sources(app: AppHandle) -> Vec<skill_source::records::SkillSo
     skill_source::records::sources(&skill_source::records::records_dir(&app_data_dir(&app)))
 }
 
+/// One file of a waiting install, for its card: the first 200 lines, or every line when `full`
+/// (`mcp_server::approve::install_file`). The webview's command, which nothing the Agent runs calls. `Err` is a code.
+#[tauri::command(async)]
+fn read_install_file(app: AppHandle, proposal_id: String, path: String, full: bool) -> Result<mcp_server::approve::FileText, String> {
+    mcp_server::approve::install_file(&server_places(&app), &proposal_id, &path, full, now_ms())
+}
+
 /// One thread's turns, oldest first. `Err` is `bad_thread` for an id that is not a uuid.
 #[tauri::command]
 async fn get_agent_thread(app: AppHandle, thread_id: String) -> Result<Vec<agent::thread::ThreadTurn>, String> {
@@ -3040,6 +3047,7 @@ pub fn run() {
             list_agent_threads,
             get_agent_thread,
             get_skill_sources,
+            read_install_file,
             set_ai_key,
             clear_ai_key,
             get_ai_key_status,
