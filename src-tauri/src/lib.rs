@@ -1435,31 +1435,6 @@ async fn get_gh_skills(app: AppHandle) -> Result<vendor_cli::gh_skill::GhSkills,
     vendor_cli::gh_skill::list(&gh_cli().await, &skill_places(&app)).await.map_err(|f| f.code().to_string())
 }
 
-/// `gh skill search`. `Err` is a `VendorFailure` code.
-#[tauri::command(async)]
-async fn search_gh_skills(query: String) -> Result<vendor_cli::gh_skill::GhSearch, String> {
-    vendor_cli::gh_skill::search(&gh_cli().await, &query).await.map_err(|f| f.code().to_string())
-}
-
-/// `gh skill preview`: the skill's text. `Err` is a `VendorFailure` code.
-#[tauri::command(async)]
-async fn preview_gh_skill(repo: String, skill: String) -> Result<String, String> {
-    vendor_cli::gh_skill::preview(&gh_cli().await, &repo, &skill).await.map_err(|f| f.code().to_string())
-}
-
-/// `gh skill install` into the global store, keeping a receipt. `Err` is a
-/// `VendorFailure` code.
-#[tauri::command(async)]
-async fn install_gh_skill(
-    app: AppHandle,
-    repo: String,
-    skill: String,
-) -> Result<vendor_cli::gh_skill::GhInstalled, String> {
-    vendor_cli::gh_skill::install(&gh_cli().await, &skill_places(&app), &command_receipts(&app), &repo, &skill)
-        .await
-        .map_err(|f| f.code().to_string())
-}
-
 /// `gh skill update` for one installed skill, keeping a receipt. `Err` is a
 /// `VendorFailure` code.
 #[tauri::command(async)]
@@ -1529,6 +1504,16 @@ async fn undo_vendor_change(app: AppHandle, receipt_id: String) -> Result<vendor
         receipts,
     };
     vendor_cli::undo(&receipt, &ctx).await.map_err(|f| f.code().to_string())
+}
+
+/// Put back an install that its Undo moved aside, by the same receipt id its Recent changes row holds. `Err` is an
+/// `UndoError` code: `not_undoable`, `already_there`, `changed_since_read`, `changed_since_kept`, `other_volume`, `write_failed`
+/// or `not_recorded` (the skill is back and its record could not be marked).
+#[tauri::command(async)]
+async fn redo_vendor_change(app: AppHandle, receipt_id: String) -> Result<skill_source::undo::Redone, String> {
+    let receipt = mcp::switch::apply::load_command(&command_receipts(&app), &receipt_id)
+        .ok_or_else(|| skill_source::undo::UndoError::NotUndoable.code().to_string())?;
+    vendor_cli::redo(&receipt, &skill_places(&app), &app_data_dir(&app)).await.map_err(|e| e.code().to_string())
 }
 
 /// Where proposals, switches and the skill keep live, found as
@@ -3076,15 +3061,13 @@ pub fn run() {
             load_profile,
             undo_profile_load,
             get_gh_skills,
-            search_gh_skills,
-            preview_gh_skill,
-            install_gh_skill,
             update_gh_skill,
             get_claude_plugins,
             change_claude_plugin,
             add_plugin_marketplace,
             remove_plugin_marketplace,
             undo_vendor_change,
+            redo_vendor_change,
             list_mcp_proposals,
             decide_mcp_proposal,
             undo_mcp_proposal,

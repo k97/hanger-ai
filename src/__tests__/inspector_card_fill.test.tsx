@@ -190,7 +190,7 @@ describe("source: no inspector component paints a bare opaque plane fill, except
   // Every file the inspector's body is built from. DiffChooser is left out on
   // purpose: it is a full-panel overlay, which has to stay opaque.
   const FILES = [
-    "AssetDetail", "McpServerDetail", "ReviewInspector", "LinkPanel", "Flyout", "GhSkillPreview",
+    "AssetDetail", "McpServerDetail", "ReviewInspector", "LinkPanel", "Flyout",
     "KeptSkillDetail", "ListCard", "ReachCard", "ProposalBand", "EngineReachTiles", "OriginValue",
   ];
   // Fills that are not cards: a control, a chip, a state-bearing tile, a code well.

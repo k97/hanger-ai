@@ -1,7 +1,7 @@
 import type { SkillSwitchInfo } from "./skillSwitch";
 
 /**
- * The replies of the `gh skill` commands (docs/ipc.md entries 38-43), as
+ * The replies of the `gh skill` commands (docs/ipc.md entries 38, 42 and 43; 39 to 41 are retired), as
  * `src-tauri/src/vendor_cli/{mod,gh_skill}.rs` serialises them, narrowed to
  * what the producer emits: `get_gh_skills` only ever answers `ready` or
  * `not_signed_in` or one of the two gh-missing states, and every failure
@@ -20,7 +20,9 @@ export type VendorFailureCode =
   | "already_there"
   | "not_undoable"
   | "not_user_scope"
-  | "marketplace_in_use";
+  | "marketplace_in_use"
+  | "ambiguous_name"
+  | "not_recorded";
 
 export interface GhSkill {
   name: string;
@@ -36,26 +38,6 @@ export interface GhSkills {
   status: GhStatus;
   skills: GhSkill[];
   count: number;
-}
-
-export interface GhSearchHit {
-  name: string;
-  repo: string;
-  description: string;
-  stars: number;
-}
-
-export interface GhSearch {
-  hits: GhSearchHit[];
-  count: number;
-}
-
-export interface GhInstalled {
-  name: string;
-  path: string;
-  /** Set when Hanger cannot switch the skill, so the install has no Undo. */
-  read_only: SkillSwitchInfo["read_only"];
-  receipt_id: string | null;
 }
 
 export interface GhUpdated {
@@ -75,6 +57,22 @@ export interface InstallUndoFound {
   /** Where the folder went, a path under Hanger's data folder; null when nothing moved. */
   backup: string | null;
 }
+
+/** What `redo_vendor_change` answers (`docs/ipc.md` entry 72): the skill is back; links the switch could not put back are counted. */
+export interface InstallRedone {
+  links_restored: number;
+  links_not_restored: number;
+}
+
+/** The codes `redo_vendor_change` rejects with: `UndoError::code()`. */
+export type InstallRedoFailureCode =
+  | "not_undoable"
+  | "already_there"
+  | "changed_since_read"
+  | "changed_since_kept"
+  | "other_volume"
+  | "write_failed"
+  | "not_recorded";
 
 export interface UndoReply {
   receipt_id: string | null;

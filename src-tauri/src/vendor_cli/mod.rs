@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::engine_status::run::run_capture_scrubbed;
 use crate::mcp::switch::apply::{record_command, CommandReceipt, ReverseProgram};
-use crate::skill_source::undo::{reverse_record_id, undo_install, UndoError, Undone};
+use crate::skill_source::undo::{redo_install, reverse_record_id, undo_install, Redone, UndoError, Undone};
 use crate::skill_switch::ops::{is_store_name, set_enabled_for, SkillPlaces, SkillSwitchFailure};
 
 /// The program to run and the `PATH` it sees.
@@ -40,6 +40,8 @@ pub enum VendorFailure {
     MarketplaceInUse,
     /// Two store folders answer to one listed name, so `gh skill update <name>` would not say which it changed.
     AmbiguousName,
+    /// An install's Undo moved the folder and could not save the record of it.
+    NotRecorded,
 }
 
 impl VendorFailure {
@@ -55,6 +57,7 @@ impl VendorFailure {
             VendorFailure::NotUserScope => "not_user_scope",
             VendorFailure::MarketplaceInUse => "marketplace_in_use",
             VendorFailure::AmbiguousName => "ambiguous_name",
+            VendorFailure::NotRecorded => "not_recorded",
         }
     }
 }
@@ -172,10 +175,22 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
             match undo_install(&ctx.places, data_dir, &ctx.projects, id) {
                 Ok(undone) => Ok(UndoReply { receipt_id: None, install: Some(undone) }),
                 Err(UndoError::AlreadyThere) => Err(VendorFailure::AlreadyThere),
+                Err(UndoError::NotRecorded) => Err(VendorFailure::NotRecorded),
                 Err(_) => Err(VendorFailure::NotUndoable),
             }
         }
     }
+}
+
+/// Put an install's folder back where its Undo moved it from. The receipt is the install's own (`ReverseProgram::SkillInstall` and one
+/// `install:<uuid>` key), which is how an Undo finds the record, so a Redo takes the same receipt id the row holds. Under the same lock
+/// as every other write, so it cannot overlap an Undo of the same skill.
+pub async fn redo(receipt: &CommandReceipt, places: &SkillPlaces, data_dir: &Path) -> Result<Redone, UndoError> {
+    let (ReverseProgram::SkillInstall, Some(id)) = (receipt.program, reverse_record_id(&receipt.reverse_args)) else {
+        return Err(UndoError::NotUndoable);
+    };
+    let _write = WRITES.lock().await;
+    redo_install(places, data_dir, id)
 }
 
 /// Create `dir` (0700) before a write, so a receipt can follow it. A relative
@@ -186,4 +201,33 @@ pub(crate) fn prepare_receipts(dir: &Path) -> Result<(), VendorFailure> {
         return Err(VendorFailure::RefusedValue);
     }
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|_| VendorFailure::NotRun)
+}
+
+#[cfg(test)]
+mod redo_lock_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// S2d review F5. `redo` takes the same lock as every vendor write (`gh skill update` holds it around its subprocess), so a Redo
+    /// cannot run while one is in flight. `WRITES` is `pub(crate)`, so only a test in this crate can hold it. The receipt names a
+    /// record that does not exist: past the lock, `redo` answers `not_undoable` at once, so what the test sees is the wait.
+    #[tokio::test]
+    async fn redo_waits_for_the_vendor_write_lock() {
+        let receipt = CommandReceipt {
+            id: "cmd:00000000-0000-4000-8000-0000000000e1".into(),
+            at_ms: 0,
+            what: "gh skill · install · pdf-tools".into(),
+            program: ReverseProgram::SkillInstall,
+            reverse_args: vec!["install:00000000-0000-4000-8000-0000000000e2".into()],
+            reverse_stdin_stash: None,
+        };
+        let dir = std::env::temp_dir().join(format!("hanger-redo-lock-{}", uuid::Uuid::new_v4()));
+        let places = SkillPlaces::under(dir.join("home"), &dir);
+        let held = WRITES.lock().await;
+        let waiting = tokio::time::timeout(Duration::from_millis(300), redo(&receipt, &places, &dir)).await;
+        assert!(waiting.is_err(), "a Redo does not run while another vendor write holds the lock");
+        drop(held);
+        let done = tokio::time::timeout(Duration::from_secs(5), redo(&receipt, &places, &dir)).await.expect("it runs once the lock is free");
+        assert_eq!(done, Err(UndoError::NotUndoable), "and finds no such install");
+    }
 }

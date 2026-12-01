@@ -92,6 +92,8 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
 ///
 /// S2c --dev review, finding 3: and the names the installer's Undo, its recovery and the approval have (`approve::` is the whole
 /// module: the Agent files proposals and never decides them). The header above stands: these are NAMES, a tripwire.
+///
+/// S2d: and the Redo surface, `redo_install` and the `redo_vendor_change` command (`vendor_cli::redo` is caught as `vendor_cli`).
 const AGENT_EXTRA: &[&str] = &[
     "Command::new",
     "run_capture",
@@ -102,6 +104,8 @@ const AGENT_EXTRA: &[&str] = &[
     "skill_source::undo",
     "skill_source::recover",
     "undo_install",
+    "redo_install",
+    "redo_vendor_change",
     "approve::decide",
     "approve::",
 ];
@@ -262,6 +266,31 @@ fn a_planted_undo_recovery_or_approval_name_in_a_copy_of_the_agent_fails_the_sca
     }
 }
 
+/// S2d: the Redo surface adds `vendor_cli::redo`, `redo_install` and the `redo_vendor_change` command. The Agent files proposals and
+/// never puts a skill back, so none may be named under `src/agent/`. A name tripwire, like the rest.
+#[test]
+fn a_planted_redo_name_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, word) in [
+        ("run.rs", "fn planted() { let _ = crate::vendor_cli::redo; }", "vendor_cli"),
+        ("answer.rs", "fn planted() { let _ = redo_install; }", "redo_install"),
+        ("event.rs", "fn planted() { let _ = \"redo_vendor_change\"; }", "redo_vendor_change"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains(word)), "{word} in {file}: {found:?}");
+    }
+}
+
 /// The review's plant G3: a brace import names none of the strings above (`skill_source::{install}` is not `skill_source::install`),
 /// and the installer's functions are then reached as `install::install(..)`. A brace-aware read of the one import form that matters
 /// catches it; an alias of the whole module (`use crate::skill_source as s;`) still gets past, which is accepted in writing here.
@@ -287,4 +316,42 @@ fn a_brace_import_of_the_installer_modules_in_a_copy_of_the_agent_fails_the_scan
     }
     // What the Agent does import (host_tools.rs: `skill_source::{pin, RawHit, ...}`) is not flagged.
     assert!(mentions(&agent_dir()).is_empty());
+}
+
+// ---- the Find on GitHub commands (round 61 answer 4, plan 2026-12-01 S3.1) ----
+//
+// The Skills list no longer searches, previews or installs through `gh`: the Agent does the finding and the
+// approval band does the installing. `get_gh_skills` and `update_gh_skill` stay, for skills already installed
+// from GitHub. This reads `lib.rs` as text, so it is a tripwire on the three names, not on what a renamed
+// command would do.
+
+const REMOVED_GH_COMMANDS: &[&str] = &["search_gh_skills", "preview_gh_skill", "install_gh_skill"];
+
+fn lib_rs() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+}
+
+fn removed_commands_named(text: &str) -> Vec<&'static str> {
+    REMOVED_GH_COMMANDS.iter().copied().filter(|name| text.contains(name)).collect()
+}
+
+#[test]
+fn no_command_in_lib_rs_names_search_preview_or_install_gh_skill() {
+    let found = removed_commands_named(&lib_rs());
+    assert!(found.is_empty(), "lib.rs still names the removed Find on GitHub commands: {found:?}");
+}
+
+#[test]
+fn the_removed_command_guard_reads_lib_rs_and_fails_on_a_planted_name() {
+    // It read the real file: the two commands that stay are in it.
+    let text = lib_rs();
+    assert!(text.contains("async fn get_gh_skills") && text.contains("async fn update_gh_skill"), "lib.rs lost an Update command or the guard reads the wrong file");
+    // And it fires on each name, as a definition and as a `generate_handler!` member, whatever else the file holds.
+    for name in REMOVED_GH_COMMANDS {
+        for planted in [format!("async fn get_gh_skills() {{}}\nasync fn {name}() {{}}\n"), format!("            get_gh_skills,\n            {name},\n")] {
+            assert_eq!(removed_commands_named(&planted), vec![*name], "{name}");
+        }
+    }
+    assert!(removed_commands_named("get_gh_skills, update_gh_skill").is_empty());
 }

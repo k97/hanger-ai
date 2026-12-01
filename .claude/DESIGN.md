@@ -1163,7 +1163,7 @@ would filter that line straight back out (`:40`).
 described in §9.
 
 **`RecentChanges`** (`RecentChanges.tsx`, props at `interface
-RecentChangesProps`) — `changes`, `onUndo`, `onRestore`. Every write Hanger
+RecentChangesProps`) — `changes`, `onUndo`, `onRedo`, `onRestore`. Every write Hanger
 made to an engine's configuration, with the servers and skills it keeps off,
 newest first (`get_recent_changes`, docs/ipc.md entry 29). Its sheet,
 `RecentChangesSheet`, reads and writes through `useRecentChanges` and is the
@@ -1186,7 +1186,15 @@ Restore, and Undo only when the backend sends `undoable: true` (`vendor_cli::can
 a skill-switch receipt with its reverse; Claude and `gh` receipts stay unavailable
 until 5c), which calls `undo_vendor_change`; its line is
 `vendorLine`, "Changed {name} with {engine}'s own command" ("a vendor's" with no
-engine), signed in the naming round's P4 addendum. Restore opens an inline warning on a `bg-plane` ground
+engine), signed in the naming round's P4 addendum. An install Hanger made (`verb` `install`, an
+`install:<record id>` reverse) is undone by moving its folder aside, and its row then says where
+(`installUndoLine`: the folder's path under Hanger's data folder, or that the person's own changes
+went with it). While the folder is still set aside the backend sends `redoable: true` and the same
+`miniSetClass` holds a **Redo** (`RowButton`, no reason, beside the unavailable Undo): it calls
+`redo_vendor_change` (docs/ipc.md entry 72), says "{name} is back in the global store." under the row
+(`installRedoneLine`) and reads the list again, which draws Undo for it once more; a refusal puts
+`installRedoFailureLine`'s line under the row and keeps the button. No other row has a Redo, and
+`onRedo` is optional: a host that leaves it out draws none. Restore opens an inline warning on a `bg-plane` ground
 (`restoreWarningLine`, "Restore this copy" filled, "Cancel" outlined) and
 writes only from its own button, never a dialog. That tinted box is a
 confirmation control, part of the row's Restore: it is not a notice, and
@@ -2780,28 +2788,33 @@ why, is recorded under Repeated variants are hoisted, not computed, §6,
 below).
 
 **`AssetActions`** (`AssetActions.tsx`) — the inspector header's actions
-(Karthik, round 61), drawn by `Flyout`'s title row through its `headerActions`
-slot at the row's right end, before the On/Off switch (one `ml-auto` group
-holds both, so the switch's own `ml-auto` has nothing left to split). An icon
-button named "Actions" (28px, `headerBtnClass`, the cap's 27px toolbar voice
-one step up) opens a `ui/popover` panel hung from its right edge: the split
-button `Open in {editor}` (a wide segment, then a chevron segment behind a
-`--line-2` hairline; `Open with…` until an editor is chosen), `Link to…`, then
-`Copy path`, each a 32px row. The chevron expands the detected editors
-inline (`detect_editors` runs when the panel opens), each with its brand mark
-when `resolveBrand` knows the display name (Cursor, Visual Studio Code, Zed,
-Windsurf) and the generic pencil when it does not, then Finder last with its
-own mark, which reveals; the remembered editor's row carries `⌘O`
-right-aligned in `captionClass`. Picking an editor opens with it and
-remembers it. No Reveal row: Finder in the list is the reveal. Beside the
-trigger sits the ⋮ the cap used to carry, its items as they were (`Link to…`,
-`Needs review · n`, `Copy path`, `Reveal in Finder`, `Open with …`, with the
-Option one-off picker); it duplicates the panel on purpose, for now. A row
-whose callback is absent is not drawn, and with no row at all the whole group
-is not drawn, so a kept server's header has no actions. `⌘O` opens in the
-default editor while this is mounted and focus is not in a text field.
-Unverified against a real frame: the panel's placement, the split button's
-look and the inline list's fit against T3 Code's side menu.
+(Karthik, round 61; reworked on his page feedback of 2026-12-02), drawn by
+`Flyout`'s title row through its `headerActions` slot at the row's right end,
+before the On/Off switch (one `ml-auto` group holds both, so the switch's own
+`ml-auto` has nothing left to split). Left to right: a compact split button, the
+⋮, then the switch. The split button is one `--line-2` pill outline, 28px tall,
+holding two halves: the remembered editor's mark (a 28px button, titled and
+named `Open in {editor}`, `Open with…` until an editor is chosen) and a chevron
+(20px, behind a `--line-2` hairline, named `Choose an editor`). The mark opens
+in the remembered editor, asking first on first use; an Option-click reaches
+the one-off picker instead. The chevron opens an `OverflowMenu` named "Open in"
+that lists the detected editors (`detect_editors` runs when it opens), each with
+its brand mark when `resolveBrand` knows the display name (Cursor, Visual Studio
+Code, Zed, Windsurf) and the generic pencil when it does not, then Finder last
+with its own mark, which reveals; the remembered editor's row carries `⌘O`
+right-aligned in `captionClass`. Picking an editor opens with it and remembers
+it. The ⋮ holds the rest, in this order: `Update` (only when gh lists an update
+for the selected skill; held while a gh write runs), `Link to…`, `Needs review ·
+n`, a separator, `Copy path`, `Reveal in Finder`. The pencil popover and the ⋮'s
+"Open with" item are gone: the split button owns opening. A row whose callback
+is absent is not drawn, and with nothing at all the group is not drawn, so a
+kept server's header has no actions. The reason gh will not update a skill (a
+pinned one, one with no source) stays as `GhSkillUpdate`'s caption line under
+the title; when gh will, `GhSkillUpdate` draws nothing and the ⋮ carries the
+action. `⌘O` opens in the default editor while this is mounted and focus is not
+in a text field. Unverified against a real frame: the split button's fit beside
+the title and the switch in the 384 column, the chevron's alignment inside the
+outline, and the list's placement.
 
 **`SwitchNotice`** (`SwitchNotice.tsx`) — `notice`, `onUndo`, `onDismiss`, `waiting?`:
 the line after an MCP server is switched off or on, fed by `useMcpSwitch`

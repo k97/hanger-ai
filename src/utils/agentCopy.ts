@@ -153,6 +153,8 @@ export const ASK_Q_UNPARSED = "Which files couldn't Hanger parse?";
 export const ASK_Q_COSTLIEST_SERVERS = "Which MCP servers cost the most tokens?";
 export const ASK_Q_SERVERS_OFF = "Which MCP servers are switched off?";
 export const ASK_Q_SERVERS_SHARED = "Which MCP servers are set up in more than one engine?";
+/** Where the Skills list's Find on GitHub row used to be: the way in to the Agent's skill search. Awaiting sign-off. */
+export const ASK_Q_FIND_SKILL = "Which skills could I add?";
 export const ASK_Q_ASSET_INTACT = "Is this still intact, or has it drifted?";
 export const ASK_Q_ASSET_REMOVE = "Which engines would lose this if I remove it?";
 export const ASK_Q_SERVER_ENGINES = "Which engines have this server switched on?";

@@ -122,10 +122,9 @@ const basePreferences = () => ({
   inspector_width: "280",
 });
 
-// The open action moved from the inspector cap to the header's actions panel
-// (round 61): open the panel, then press its primary.
+// The open action is the header's split button (2026-12-02; it was the pencil
+// popover's primary from round 61): press its main half.
 async function pressOpen(name: string) {
-  fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
   fireEvent.click(await screen.findByRole("button", { name }));
 }
 
@@ -236,10 +235,8 @@ describe("chooseOtherApp respects the route's remember default (App.tsx)", () =>
     render(<App />);
     await selectSkill();
 
-    fireEvent.keyDown(window, { key: "Alt", altKey: true });
-    // Option's one-off picker is on the header's ⋮ menu now, not the panel.
-    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Open with…" }));
+    // Option's one-off picker is an Option-click on the split button's main half.
+    fireEvent.click(await screen.findByRole("button", { name: "Open in Zed" }), { altKey: true });
     fireEvent.click(await screen.findByRole("button", { name: "Choose an app…" }));
 
     // The one-off open still happens, with the newly chosen app...
@@ -253,9 +250,8 @@ describe("chooseOtherApp respects the route's remember default (App.tsx)", () =>
       value: "Cursor",
     });
 
-    // Prove the default survived by using it: a plain open from the panel
+    // Prove the default survived by using it: a plain click on the split button
     // must still route to Zed.
-    fireEvent.keyUp(window, { key: "Alt", altKey: false });
     vi.mocked(openInEditor).mockClear();
     await pressOpen("Open in Zed");
     await waitFor(() => {

@@ -75,6 +75,9 @@ pub struct RecentChange {
     /// "install"); `None` for every other row.
     pub verb: Option<String>,
     pub undoable: bool,
+    /// An install whose Undo moved its folder aside and left it there: Redo puts it back. Sent only when true.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub redoable: bool,
     pub restorable: bool,
 }
 
@@ -144,6 +147,7 @@ fn from_receipt(entry: HistoryEntry) -> RecentChange {
         project,
         verb: None,
         undoable,
+        redoable: false,
         restorable,
     }
 }
@@ -156,11 +160,11 @@ fn from_command(receipt: apply::CommandReceipt, data_dir: &std::path::Path) -> R
     let engine = parts.next().and_then(host_by_id).map(|host| host.id);
     let verb = parts.next().map(String::from);
     let name = parts.next().map(String::from);
+    let install = undo::reverse_record_id(&receipt.reverse_args).filter(|_| receipt.program == apply::ReverseProgram::SkillInstall);
     RecentChange {
         // An install's receipt reads its record too: once undone, a retry could not succeed.
-        undoable: crate::vendor_cli::can_undo(&receipt)
-            && (receipt.program != apply::ReverseProgram::SkillInstall
-                || undo::reverse_record_id(&receipt.reverse_args).is_some_and(|id| undo::is_live(data_dir, id))),
+        undoable: crate::vendor_cli::can_undo(&receipt) && (receipt.program != apply::ReverseProgram::SkillInstall || install.is_some_and(|id| undo::is_live(data_dir, id))),
+        redoable: install.is_some_and(|id| undo::is_redoable(data_dir, id)),
         id: receipt.id,
         source: ChangeSource::VendorCli,
         at_ms: receipt.at_ms,
@@ -194,6 +198,7 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
             project: None,
             verb: None,
             undoable: true,
+            redoable: false,
             restorable: false,
         });
     }
@@ -212,6 +217,7 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
             project: None,
             verb: None,
             undoable: !skill.interrupted && !skill.back_in_store,
+            redoable: false,
             restorable: false,
         });
     }

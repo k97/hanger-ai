@@ -23,6 +23,7 @@ import {
   vendorFailureLine,
 } from "../utils/switchCopy";
 import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
+import { installRedoFailureLine, installUndoNotRecordedLine } from "../utils/proposalCopy";
 
 /**
  * A mini button that may be unavailable. Unavailable is `aria-disabled`, not
@@ -69,11 +70,14 @@ function RowButton({
 function Row({
   change,
   onUndo,
+  onRedo,
   onRestore,
 }: {
   change: RecentChange;
   /** Resolves to a notice for the row, when the Undo has one (an install's: where its folder went). */
   onUndo: (c: RecentChange) => Promise<string | void>;
+  /** Resolves to the row's notice (an install put back). Without it no row offers Redo. */
+  onRedo?: (c: RecentChange) => Promise<string | void>;
   onRestore: (c: RecentChange) => Promise<void>;
 }) {
   const [warning, setWarning] = useState(false);
@@ -99,17 +103,24 @@ function Row({
       setBusy(false);
     }
   };
+  const undoFailureLine = (code: string): string => {
+    if (change.source === "kept_skill") return skillFailureLine(code, names.server);
+    if (change.source !== "vendor_cli") return failureLine(code, names);
+    return code === "not_recorded" ? installUndoNotRecordedLine(names.server) : vendorFailureLine(code, change.engine_id === "claude-code");
+  };
   const undo = () =>
     run(
       async () => {
         setNotice((await onUndo(change)) ?? null);
       },
-      (code) =>
-        change.source === "kept_skill"
-          ? skillFailureLine(code, names.server)
-          : change.source === "vendor_cli"
-            ? vendorFailureLine(code, change.engine_id === "claude-code")
-            : failureLine(code, names)
+      undoFailureLine
+    );
+  const redo = () =>
+    run(
+      async () => {
+        setNotice((await onRedo?.(change)) ?? null);
+      },
+      (code) => installRedoFailureLine(code, names.server)
     );
   const restore = () => {
     setWarning(false);
@@ -145,6 +156,7 @@ function Row({
       </div>
       <div className={miniSetClass}>
         <RowButton label="Undo" reason={undoReason} busy={busy} onClick={() => void undo()} />
+        {change.redoable && onRedo && <RowButton label="Redo" reason={null} busy={busy} onClick={() => void redo()} />}
         {!offersNoRestore && (
           <RowButton
             label="Restore"
@@ -188,6 +200,8 @@ export interface RecentChangesProps {
   changes: RecentChangesList | null;
   /** Resolves to a notice for the row, when the Undo has one (an install's: where its folder went). */
   onUndo: (c: RecentChange) => Promise<string | void>;
+  /** An install's Redo; left out, no row offers it. */
+  onRedo?: (c: RecentChange) => Promise<string | void>;
   onRestore: (c: RecentChange) => Promise<void>;
 }
 
@@ -199,7 +213,7 @@ export interface RecentChangesProps {
  * The figure is the backend's `count`; Restore writes only from its inline
  * warning's own button.
  */
-export function RecentChanges({ changes, onUndo, onRestore }: RecentChangesProps) {
+export function RecentChanges({ changes, onUndo, onRedo, onRestore }: RecentChangesProps) {
   return (
     <div className="px-12 pt-5 pb-4 max-w-[872px] flex flex-col">
       <h3 className={`${sectionHeadClass} flex items-center gap-2 min-h-7 px-2.5 pb-1.5`}>
@@ -212,7 +226,7 @@ export function RecentChanges({ changes, onUndo, onRestore }: RecentChangesProps
         ) : (
           <ol>
             {changes.changes.map((c) => (
-              <Row key={c.id} change={c} onUndo={onUndo} onRestore={onRestore} />
+              <Row key={c.id} change={c} onUndo={onUndo} onRedo={onRedo} onRestore={onRestore} />
             ))}
           </ol>
         ))}
@@ -224,10 +238,10 @@ export function RecentChanges({ changes, onUndo, onRestore }: RecentChangesProps
 /** The sheet: the list read and written through `useRecentChanges`, and read
  *  again whenever `refreshKey` moves. */
 export default function RecentChangesSheet({ onChanged, refreshKey }: { onChanged?: () => void; refreshKey?: number }) {
-  const { changes, undo, restore } = useRecentChanges({ onChanged, refreshKey });
+  const { changes, undo, redo, restore } = useRecentChanges({ onChanged, refreshKey });
   return (
     <div className={`flex-1 min-h-0 overflow-y-auto ${ASK_CLEARANCE_CLASS}`}>
-      <RecentChanges changes={changes} onUndo={undo} onRestore={restore} />
+      <RecentChanges changes={changes} onUndo={undo} onRedo={redo} onRestore={restore} />
     </div>
   );
 }

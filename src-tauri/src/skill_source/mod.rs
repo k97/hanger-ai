@@ -41,7 +41,7 @@ pub enum SourceFailure {
 }
 
 impl SourceFailure {
-    /// The words a tool reply carries: the `GhStatus` codes the Skills screen's lines are keyed on, and `failed`.
+    /// The words a tool reply carries: the `GhStatus` codes `get_gh_skills` reports, and `failed`.
     pub fn reason(self) -> &'static str {
         match self {
             SourceFailure::NotInstalled => "not_installed",

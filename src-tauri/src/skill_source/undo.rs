@@ -19,6 +19,7 @@ use serde::Serialize;
 use super::records;
 use crate::skill_switch::keep;
 use crate::skill_switch::ops::{switch_off_with, switch_on_with, Seams, SkillPlaces, SkillSwitchFailure};
+use crate::skill_switch::tree::fingerprint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UndoError {
@@ -32,6 +33,10 @@ pub enum UndoError {
     ChangedSinceKept,
     OtherVolume,
     WriteFailed,
+    /// The move finished and the record could not be marked. Redo: the skill is back at its place; Undo: it is out of the store.
+    /// Not "nothing changed". The next start marks the record (`recover::redone_unrecorded` for a Redo, `recover::backups` for an
+    /// Undo), the Redo's when the folder is the one that was installed.
+    NotRecorded,
 }
 
 impl UndoError {
@@ -43,6 +48,7 @@ impl UndoError {
             UndoError::ChangedSinceKept => "changed_since_kept",
             UndoError::OtherVolume => "other_volume",
             UndoError::WriteFailed => "write_failed",
+            UndoError::NotRecorded => "not_recorded",
         }
     }
 }
@@ -103,6 +109,19 @@ pub fn is_live(data_dir: &Path, record_id: &str) -> bool {
     records::load(&records::records_dir(data_dir), record_id).is_some_and(|record| !record.undone)
 }
 
+/// Whether a Redo of this record could do anything: it is undone, and the backups entry it names is still there, kept, with its
+/// folder as it was put there. The Recent changes row offers Redo on this, so a button is never drawn for a Redo that is refused for
+/// good: a folder that is gone, or one changed in the backups (`changed_since_kept`). A refusal the person can clear
+/// (`already_there`, a link's place taken) leaves the button. Costs one fingerprint of the kept folder per row.
+pub fn is_redoable(data_dir: &Path, record_id: &str) -> bool {
+    let Some(record) = records::load(&records::records_dir(data_dir), record_id).filter(|r| r.undone) else { return false };
+    let Some(entry_id) = record.moved_aside.filter(|id| keep::is_id(id)) else { return false };
+    let root = backups_root(data_dir);
+    let Some(entry) = keep::load(&root, &entry_id).filter(|entry| entry.stage == keep::Stage::Kept) else { return false };
+    let kept = root.join(&entry_id).join(&entry.name);
+    entry.fingerprint.as_ref().map_or(fs::symlink_metadata(&kept).is_ok(), |expected| fingerprint(&kept).ok().as_ref() == Some(expected))
+}
+
 pub fn undo_install(places: &SkillPlaces, data_dir: &Path, projects: &[PathBuf], record_id: &str) -> Result<Undone, UndoError> {
     undo_install_with(places, data_dir, projects, record_id, Seams::default())
 }
@@ -130,7 +149,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
     record.undone = true;
     record.moved_aside = Some(switched.id);
     // A failure here leaves the skill aside and the record saying installed; the start-up pass completes it.
-    marked(&record)?;
+    records::write(&dir, &record).map_err(|_| UndoError::NotRecorded)?;
     Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links, backup: Some(backup) })
 }
 
@@ -155,8 +174,9 @@ pub fn redo_install_with(places: &SkillPlaces, data_dir: &Path, record_id: &str,
     let switched = switch_on_with(&backups_places(places, data_dir), &entry, seams)?;
     record.undone = false;
     record.moved_aside = None;
-    // A failure here leaves the skill back and the record saying undone; the start-up pass does not guess, so the error says so.
-    records::write(&dir, &record).map_err(|_| UndoError::WriteFailed)?;
+    // A failure here leaves the skill back and the record saying undone: the error says so (`NotRecorded`), and the start-up pass
+    // marks the record when the folder is the one installed.
+    records::write(&dir, &record).map_err(|_| UndoError::NotRecorded)?;
     let not_restored = switched.links_not_restored.len();
     Ok(Redone { links_restored: switched.links.saturating_sub(not_restored), links_not_restored: not_restored })
 }
