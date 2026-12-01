@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use tauri_app_lib::mcp::registry::ENTRY_WRITES;
 use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
-use tauri_app_lib::mcp::switch::ops::{self, AddStage, ClaudeCli, SwitchFailure, SwitchPlaces, ADD_CODES};
+use tauri_app_lib::mcp::switch::ops::{self, AddStage, ClaudeCli, SwitchFailure, SwitchPlaces, Take, ADD_CODES};
 use tauri_app_lib::mcp::switch::entry::Literals;
 use tauri_app_lib::mcp::switch::project::KnownProject;
 
@@ -492,4 +492,181 @@ fn the_writer_and_the_dry_run_call_the_shared_functions() {
         assert!(!text.contains("entry::check("), "the checks live in plan_add");
         assert!(!text.contains("literals_fit("), "the checks live in plan_add");
     }
+}
+
+// --- A1.3: the verdict is the write's answer ---------------------------------------------------------
+
+const ADD_ENGINE_IDS: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
+
+fn said(take: Take) -> String {
+    match take {
+        Take::Ok => "ok".to_string(),
+        Take::Limit { code } => code.code().to_string(),
+    }
+}
+
+/// Ask the judge, then write, in one throwaway machine. `None` is a pass.
+async fn run_verdict(engine: &str, scope: Scope, file: File, cli: Cli, srv: Srv, expected: &str) -> Option<String> {
+    let (b, project) = bench(engine, scope, file);
+    let cli = match cli {
+        Cli::None => ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() },
+        Cli::Fake => fake_claude(&b.root, &b.places.home.join(".claude.json")),
+    };
+    let label = format!("{engine} {scope:?} {file:?} {srv:?}");
+    let new = server(srv);
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, project.as_ref(), &new, None).await.expect("no copy source");
+    let ids: Vec<&str> = check.engines.iter().map(|v| v.engine_id.as_str()).collect();
+    if ids != ADD_ENGINE_IDS {
+        return Some(format!("{label}: the verdict covers {ids:?}"));
+    }
+    let verdict = check.engines.iter().find(|v| v.engine_id == engine).map(|v| said(v.take)).unwrap();
+    let written = match ops::add_at_with(ENTRY_WRITES, &b.places, &cli, engine, project.as_ref(), new, |_| None).await {
+        Ok(_) => "ok".to_string(),
+        Err(failure) => failure.code().to_string(),
+    };
+    if verdict != written || written != expected {
+        return Some(format!("{label}: verdict {verdict}, write {written}, expected {expected}"));
+    }
+    None
+}
+
+#[tokio::test]
+async fn the_verdict_equals_the_write_for_every_pinned_cell() {
+    let _turn = ENV.lock().await;
+    let mut wrong = Vec::new();
+    let mut cells = 0;
+    for (srv, row) in FRESH {
+        for ((engine, scope), expected) in ENGINES.iter().zip(row) {
+            cells += 1;
+            wrong.extend(run_verdict(engine, *scope, File::Fresh, Cli::None, srv, expected).await);
+        }
+    }
+    for (engine, scope, file, cli, srv, expected) in STATES {
+        cells += 1;
+        wrong.extend(run_verdict(engine, scope, file, cli, srv, expected).await);
+    }
+    assert_eq!(cells, FRESH.len() * ENGINES.len() + STATES.len());
+    assert!(wrong.is_empty(), "{} of {cells} cells differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn a_field_problem_comes_back_on_its_field() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let mut bad = server(Srv::Var);
+    bad.name = "Context 7".into();
+    bad.env[0].key = "".into();
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &bad, None).await.unwrap();
+    let got: Vec<(&str, &str)> = check.fields.iter().map(|p| (p.field.as_str(), p.code.code())).collect();
+    assert_eq!(got, [("name", "name_refused"), ("env.0.key", "key_refused")]);
+    // The same code, as each engine's limit.
+    assert!(check.engines.iter().all(|v| v.take == Take::Limit { code: SwitchFailure::NameRefused }), "{:?}", check.engines);
+}
+
+#[tokio::test]
+async fn a_copy_source_that_is_not_there_is_not_found() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let got = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &server(Srv::Plain), Some("/nowhere:nobody")).await;
+    assert_eq!(got.err(), Some(SwitchFailure::NotFound));
+}
+
+/// Where a canary can sit in an entry, and the entry that puts it there: the reply carries none of it.
+/// The token form takes the judge's refusal paths; the plain form is what a clean entry holds.
+fn canary_servers(c: &str) -> Vec<(&'static str, NewServer)> {
+    let cmd = |command: &str, args: Vec<String>| NewServer {
+        name: "canary-ok".into(),
+        launch: Launch::Command { command: command.into(), args },
+        env: vec![],
+        headers: vec![],
+    };
+    let url = |u: String| NewServer {
+        name: "canary-ok".into(),
+        launch: Launch::Url { url: u, transport: tauri_app_lib::mcp::switch::entry::UrlTransport::StreamableHttp },
+        env: vec![],
+        headers: vec![],
+    };
+    let mut env_key = cmd("npx", vec!["-y".into(), "x".into()]);
+    env_key.env = vec![EnvRef { key: c.to_string(), var: "MY_TOKEN".into() }];
+    let mut env_var = cmd("npx", vec!["-y".into(), "x".into()]);
+    env_var.env = vec![EnvRef { key: "K".into(), var: c.to_string() }];
+    let mut header_name = url("https://a.example/mcp".into());
+    header_name.headers = vec![HeaderRef { name: c.to_string(), var: "MY_TOKEN".into(), scheme: HeaderScheme::Raw }];
+    let mut header_var = url("https://a.example/mcp".into());
+    header_var.headers = vec![HeaderRef { name: "X-Key".into(), var: c.to_string(), scheme: HeaderScheme::Raw }];
+    vec![
+        ("name", NewServer { name: c.to_string(), ..cmd("npx", vec![]) }),
+        ("command", cmd(c, vec![])),
+        ("argument value", cmd("npx", vec!["--token".into(), c.to_string()])),
+        ("positional argument", cmd("npx", vec!["-y".into(), c.to_string()])),
+        ("flag name", cmd("npx", vec![format!("--token-{c}=value1")])),
+        ("flag value joined", cmd("npx", vec![format!("--api-key={c}")])),
+        ("url path", url(format!("https://a.example/{c}"))),
+        ("url host", url(format!("https://{c}.example/mcp"))),
+        ("url password", url(format!("https://user:{c}@a.example/mcp"))),
+        ("url user", url(format!("https://{c}@a.example/mcp"))),
+        ("url query value", url(format!("https://a.example/mcp?token={c}"))),
+        ("url query key", url(format!("https://a.example/mcp?token_{c}=v"))),
+        ("url fragment", url(format!("https://a.example/mcp#{c}"))),
+        ("env key", env_key),
+        ("env var", env_var),
+        ("header name", header_name),
+        ("header var", header_var),
+    ]
+}
+
+#[tokio::test]
+async fn nothing_the_person_sent_comes_back() {
+    let _turn = ENV.lock().await;
+    let (b, project) = bench("gemini", Scope::Repo, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    // A credential-shaped canary and a plain one: the reply holds neither, in any position.
+    let token_canary = format!("ghp_{}", "q".repeat(36));
+    let plain_canary = "zzcanaryzz".to_string();
+    let mut seen = 0;
+    for canary in [token_canary.as_str(), plain_canary.as_str()] {
+        for (position, new) in canary_servers(canary) {
+            for scope in [None, project.as_ref()] {
+                let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, scope, &new, None).await.expect("no copy source");
+                let wire = serde_json::to_string(&check).unwrap().to_lowercase();
+                let needle = canary.to_lowercase();
+                assert!(!wire.contains(&needle), "{position} ({canary}) came back: {wire}");
+                assert!(!wire.contains("qqqqqqqq") && !wire.contains("canaryzz"), "{position} came back in part: {wire}");
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 2 * 17 * 2);
+}
+
+/// A finding's key is one of a fixed few words, whatever the flag or query key was.
+#[tokio::test]
+async fn a_finding_names_what_kind_of_place_not_the_text() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = NewServer { launch: Launch::Command { command: "npx".into(), args: vec!["--token-mine=value1".into()] }, ..server(Srv::Plain) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, None).await.unwrap();
+    assert!(!check.findings.is_empty(), "the secret in an argument is a finding");
+    assert!(check.findings.iter().all(|f| ["arg", "launch", "userinfo", "url-username", "npx"].contains(&f.key.as_str())), "{:?}", check.findings);
+}
+
+/// Measured, not guarded: what one verdict costs on this machine (it waits on `search_path` and runs
+/// `git ls-files` for each repository engine). The bound is only there to catch a hang.
+#[tokio::test]
+async fn one_verdict_in_a_repository_costs_what_it_costs() {
+    let _turn = ENV.lock().await;
+    let (b, project) = bench("codex", Scope::Tracked, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = server(Srv::Plain);
+    let began = std::time::Instant::now();
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, project.as_ref(), &new, None).await.unwrap();
+    let first = began.elapsed();
+    let began = std::time::Instant::now();
+    ops::check_for_add(ENTRY_WRITES, &b.places, &cli, project.as_ref(), &new, None).await.unwrap();
+    eprintln!("check_for_add in a git repository: first {first:?}, second {:?}", began.elapsed());
+    assert_eq!(check.engines.len(), 4);
+    assert!(first < std::time::Duration::from_secs(20), "a verdict took {first:?}");
 }

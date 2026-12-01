@@ -1,7 +1,7 @@
 //! The neutral new-server entry: names only, never a value.
 
 use tauri_app_lib::mcp::switch::entry::{
-    add_name_refused, check, from_entry, literals_of, name_is_refused, normalise_name, render, EntryError, EnvRef, HeaderRef,
+    add_name_refused, check, check_fields, from_entry, literals_of, name_is_refused, normalise_name, render, EntryError, EnvRef, HeaderRef,
     HeaderScheme, Launch, NewServer, UrlTransport, NAME_RULE,
 };
 use serde_json::json;
@@ -772,4 +772,82 @@ fn a_copy_source_whose_literal_key_is_shaped_like_a_credential_is_refused() {
     assert_eq!(literals_of(&headers, Dialect::McpServers, "claude-code").err(), Some(EntryError::SecretInEntry));
     let toml = json!({"url": "https://a.example/mcp", "http_headers": {sk(): "harmless"}});
     assert_eq!(literals_of(&toml, Dialect::CodexToml, "codex").err(), Some(EntryError::SecretInEntry));
+}
+
+// --- A1.3: every refusal, on the field that caused it ---------------------------------------------
+
+fn fields(server: &NewServer) -> Vec<(String, EntryError)> {
+    check_fields(server).into_iter().map(|p| (p.field, p.error)).collect()
+}
+
+fn pair(field: &str, error: EntryError) -> (String, EntryError) {
+    (field.to_string(), error)
+}
+
+#[test]
+fn each_refusal_is_named_on_its_field_in_checks_order() {
+    let mut s = with_name(gh("", "1BAD"), "Context 7");
+    s.env.push(EnvRef { key: ghp(), var: "OK_VAR".into() });
+    s.env.push(EnvRef { key: "FINE".into(), var: "FINE".into() });
+    assert_eq!(
+        fields(&s),
+        [
+            pair("name", EntryError::NameRefused),
+            pair("env.0.key", EntryError::KeyRefused),
+            pair("env.0.var", EntryError::VarRefused),
+            pair("env.1.key", EntryError::SecretInEntry),
+        ]
+    );
+    // A URL server with an env entry, a bad header name and Bearer on another header.
+    let mut u = url_server(UrlTransport::StreamableHttp, vec![raw("X_Key", "V"), HeaderRef { name: "X-Api-Key".into(), var: "V".into(), scheme: HeaderScheme::Bearer }]);
+    u.env.push(EnvRef { key: "K".into(), var: "V".into() });
+    assert_eq!(
+        fields(&u),
+        [
+            pair("header.0.name", EntryError::KeyRefused),
+            pair("header.1.name", EntryError::BearerNotAuthorization),
+            pair("launch", EntryError::LaunchMismatch),
+        ]
+    );
+    // A URL with a scheme that is not http is a problem of the launch.
+    let ws = NewServer { launch: Launch::Url { url: "ws://h.example/mcp".into(), transport: UrlTransport::StreamableHttp }, env: vec![], ..gh("K", "V") };
+    assert_eq!(fields(&ws), [pair("launch", EntryError::LaunchMismatch)]);
+    assert_eq!(fields(&gh("K", "V")), []);
+}
+
+#[test]
+fn a_cap_is_named_on_its_field_and_nothing_else_is_read() {
+    let big = |n: usize| "x".repeat(n);
+    // Over its cap, a field is the only thing said: no regex ran on it, or on a name that is also bad.
+    let long = NewServer { launch: Launch::Command { command: big(10 * 1024 * 1024), args: vec![] }, ..with_name(gh("K", "V"), "Context 7") };
+    assert_eq!(fields(&long), [pair("launch", EntryError::InputTooLarge)]);
+    assert_eq!(fields(&with_name(gh("K", "V"), &big(65))), [pair("name", EntryError::InputTooLarge)]);
+    let mut var = gh("K", "V");
+    var.env = vec![EnvRef { key: "K".into(), var: big(129) }];
+    assert_eq!(fields(&var), [pair("env.0.var", EntryError::InputTooLarge)]);
+    let mut many = gh("K", "V");
+    many.env = (0..65).map(|i| EnvRef { key: format!("K{i}"), var: format!("V{i}") }).collect();
+    assert_eq!(fields(&many), [pair("env", EntryError::InputTooLarge)]);
+    let mut headers = url_server(UrlTransport::StreamableHttp, vec![]);
+    headers.headers = (0..33).map(|i| raw(&format!("X-H{i}"), &format!("V{i}"))).collect();
+    assert_eq!(fields(&headers), [pair("headers", EntryError::InputTooLarge)]);
+}
+
+/// `check` is the first of `check_fields`, so the two cannot answer differently.
+#[test]
+fn check_is_the_first_field_problem() {
+    let mut mixed = with_name(gh("", "1BAD"), "Context 7");
+    mixed.env.push(EnvRef { key: ghp(), var: "OK_VAR".into() });
+    let servers = [
+        gh("K", "V"),
+        mixed,
+        with_name(gh("K", "V"), "constructor"),
+        url_server(UrlTransport::Sse, vec![bearer()]),
+        url_server(UrlTransport::StreamableHttp, vec![raw("X_Key", "V")]),
+        NewServer { launch: Launch::Command { command: "x".repeat(5000), args: vec![] }, ..gh("K", "V") },
+    ];
+    for s in servers {
+        let first = check_fields(&s).into_iter().next();
+        assert_eq!(check(&s), first.map_or(Ok(()), |p| Err(p.error)), "{}", s.name);
+    }
 }
