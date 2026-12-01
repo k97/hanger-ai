@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liquid glass switch variants, round 2</title>
+<style>
+/* Hanger's real tokens (src/styles/tokens.css), light and dark. The five treatments are new.
+   Carried from the codebase: no box-shadow (the guard forbids shadow utilities), so every effect is a
+   background layer, a gradient, a border, or backdrop-filter. */
+.theme-light {
+  --page: #ffffff; --plane-2: #efefef; --line: rgba(0,0,0,.10); --line-2: rgba(0,0,0,.20);
+  --ink-1: #000; --ink-2: #4d4d4d; --ink-3: #636363; --on-fill: #fff;
+  --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.70) 0%, rgba(255,255,255,.22) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.06) 100%);
+  --gel-aqua: linear-gradient(180deg, #6fe3e0 0%, #00c3bf 55%, #00a19e 100%);
+  --bar-track: rgba(0,0,0,.05);
+  --glass-fill: rgba(255,255,255,.34); --glass-edge: rgba(255,255,255,.75); --glass-edge-lo: rgba(0,0,0,.10);
+  --aqua-glass: rgba(0,195,191,.62); --aqua-deep: rgba(0,150,147,.80);
+  --wall: radial-gradient(60% 90% at 12% 20%, #ffb199 0%, transparent 60%), radial-gradient(55% 90% at 88% 30%, #8ec5ff 0%, transparent 62%), radial-gradient(50% 80% at 50% 100%, #ffe29a 0%, transparent 60%), #e9e6f2;
+}
+.theme-dark {
+  --page: #141414; --plane-2: #232323; --line: rgba(255,255,255,.12); --line-2: rgba(255,255,255,.22);
+  --ink-1: #fff; --ink-2: #b0b0b0; --ink-3: #8c8c8c; --on-fill: #000;
+  --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.10) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.20) 100%);
+  --gel-aqua: linear-gradient(180deg, #3ee6e2 0%, #12b3af 55%, #0b8a87 100%);
+  --bar-track: rgba(255,255,255,.07);
+  --glass-fill: rgba(255,255,255,.12); --glass-edge: rgba(255,255,255,.42); --glass-edge-lo: rgba(255,255,255,.08);
+  --aqua-glass: rgba(18,179,175,.70); --aqua-deep: rgba(11,138,135,.85);
+  --wall: radial-gradient(60% 90% at 12% 20%, #7a3a55 0%, transparent 60%), radial-gradient(55% 90% at 88% 30%, #2d4f86 0%, transparent 62%), radial-gradient(50% 80% at 50% 100%, #6b5320 0%, transparent 60%), #1b1b22;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #cfcfd4; color: #222; padding: 28px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+p.lede { margin: 0 0 14px; max-width: 800px; color: #444; }
+.note { max-width: 800px; margin: 0 0 18px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.55); color: #333; font-size: 12px; }
+.bar { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
+.bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.variant { margin-bottom: 26px; }
+.variant > h2 { font-size: 15px; margin: 0 0 2px; }
+.variant > .blurb { margin: 0 0 10px; color: #444; max-width: 800px; }
+.panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.panel { background: var(--page); color: var(--ink-1); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.cap { font-size: 11px; color: var(--ink-3); }
+.wall { margin-top: 12px; border-radius: 12px; padding: 16px 18px; background: var(--wall); }
+.wall .cap { color: var(--ink-1); opacity: .65; }
+.ctx { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.hdr { display: flex; align-items: center; gap: 10px; }
+.hdr h3 { font-size: 17px; font-weight: 500; margin: 0; letter-spacing: -.3px; }
+.hdr .sp { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.hdr .state { font-size: 12px; color: var(--ink-3); }
+.eng { display: flex; align-items: center; gap: 10px; height: 30px; font-size: 13px; }
+.eng .dot { width: 10px; height: 10px; border-radius: 3px; background: var(--ink-3); }
+.eng .sp { margin-left: auto; }
+.zoomed .panels { zoom: 2.4; }
+
+/* ---------- scaffolding: layers + a thumb whose position is --p (0..1), driven by a spring ---------- */
+.sw { --w: 38px; --h: 22px; --t: 18px; --pad: 2px; --tw: var(--t); --p: 0;
+  position: relative; display: inline-block; width: var(--w); height: var(--h); flex: none; vertical-align: middle;
+  border-radius: 9999px; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
+.sw.sm { --w: 28px; --h: 17px; --t: 13px; --pad: 2px; }
+.sw .tr, .sw .on { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.sw .on { opacity: var(--p); }
+.sw .th { position: absolute; top: calc((var(--h) - var(--t)) / 2);
+  left: calc(var(--pad) + var(--p) * (var(--w) - 2 * var(--pad) - var(--tw)));
+  width: var(--tw); height: var(--t); border-radius: 9999px; pointer-events: none;
+  transition: width 180ms cubic-bezier(.2,.85,.25,1), background 140ms ease-out, backdrop-filter 140ms ease-out; }
+.sw.pressed { --tw: calc(var(--t) * 1.5); }
+.sw.dis { opacity: .5; pointer-events: none; }
+.sw:focus-visible { outline: 2px solid var(--ink-1); outline-offset: 3px; }
+.sw.hov .on { filter: brightness(1.1); }
+
+/* ---------- L1 Clear lens: quiet track, a thumb that turns to glass under the finger ---------- */
+.l1 .tr { background: var(--bar-track); border: 1px solid var(--line-2); }
+.l1 .on { background: var(--aqua-glass); border: 1px solid var(--aqua-deep); }
+.l1 .th { background: linear-gradient(180deg, rgba(255,255,255,.96), rgba(255,255,255,.80)); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(3px) saturate(1.6); backdrop-filter: blur(3px) saturate(1.6); }
+.l1 .th::after { content: ""; position: absolute; left: 12%; right: 12%; top: 6%; height: 42%; border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,0)); }
+.l1.pressed .th, .l1.hov-press .th { background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.22)); }
+
+/* ---------- L2 Frosted capsule: the whole control is glass; aqua glass when on ---------- */
+.l2 .tr { background: var(--glass-fill); border: 1px solid var(--line-2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.8); backdrop-filter: blur(10px) saturate(1.8); }
+.l2 .tr::before { content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 46%, rgba(0,0,0,.05) 100%); }
+.l2 .on { background: linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0) 50%), var(--aqua-glass);
+  border: 1px solid var(--aqua-deep); }
+.l2 .th { background: linear-gradient(180deg, #fff, rgba(255,255,255,.88)); border: 1px solid var(--glass-edge); }
+
+/* ---------- L3 Refractive lens: the thumb bends what is beneath it (Chrome only; Safari keeps the blur) ---------- */
+.l3 .tr { background: var(--bar-track); border: 1px solid var(--line-2); }
+.l3 .on { background: var(--aqua-glass); border: 1px solid var(--aqua-deep); }
+.l3 .th { background: rgba(255,255,255,.18); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(1px) saturate(1.7); backdrop-filter: blur(1px) saturate(1.7);
+  backdrop-filter: url(#lens) saturate(1.7); }
+.l3 .th::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(120% 90% at 30% 12%, rgba(255,255,255,.85) 0%, rgba(255,255,255,0) 46%), linear-gradient(180deg, rgba(255,255,255,0) 55%, rgba(255,255,255,.35) 100%); }
+
+/* ---------- L4 Gel + glass lens: today's aqua gel track (brand continuity), a liquid-glass thumb ---------- */
+.l4 .tr { background: var(--bar-track); border: 1px solid var(--line-2); }
+.l4 .on { background-image: var(--gel-gloss), var(--gel-aqua); border: 1px solid transparent; }
+.l4 .th { background: linear-gradient(180deg, rgba(255,255,255,.97), rgba(255,255,255,.78)); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(3px) saturate(1.6); backdrop-filter: blur(3px) saturate(1.6); }
+.l4 .th::after { content: ""; position: absolute; left: 14%; right: 14%; top: 7%; height: 40%; border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,0)); }
+.l4.pressed .th { background: linear-gradient(180deg, rgba(255,255,255,.62), rgba(255,255,255,.30)); }
+
+/* ---------- L5 Inner light: a glass track whose aqua glow follows the thumb ---------- */
+.l5 .tr { background: var(--glass-fill); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(8px) saturate(1.6); backdrop-filter: blur(8px) saturate(1.6); }
+.l5 .on { background: radial-gradient(70% 160% at calc(var(--p) * 100%) 50%, rgba(120,240,236,.95) 0%, var(--aqua-glass) 46%, var(--aqua-deep) 100%);
+  border: 1px solid var(--aqua-deep); }
+.l5 .on { opacity: calc(.25 + var(--p) * .75); }
+.l5 .th { background: linear-gradient(180deg, rgba(255,255,255,.96), rgba(255,255,255,.84)); border: 1px solid var(--glass-edge); }
+.l5 .th::after { content: ""; position: absolute; left: 16%; right: 16%; top: 8%; height: 36%; border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,0)); }
+
+/* reduced transparency: frostier, no blur (the codebase's own rule for this media feature) */
+@media (prefers-reduced-transparency: reduce) {
+  .sw .tr, .sw .th { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .l2 .tr, .l5 .tr { background: var(--plane-2); }
+}
+@media (prefers-reduced-motion: reduce) { .sw .th { transition: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- a lens: a displacement map whose red channel ramps left to right and green top to bottom, strongest at the rim -->
+  <filter id="lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feImage href="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='60'%3E%3Cdefs%3E%3ClinearGradient id='r' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23ff0000'/%3E%3Cstop offset='1' stop-color='%23000'/%3E%3C/linearGradient%3E%3ClinearGradient id='g' y1='0' y2='1' x1='0' x2='0'%3E%3Cstop offset='0' stop-color='%2300ff00'/%3E%3Cstop offset='1' stop-color='%23000'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='60' fill='%23808080'/%3E%3Crect width='100' height='60' fill='url(%23r)' style='mix-blend-mode:screen'/%3E%3Crect width='100' height='60' fill='url(%23g)' style='mix-blend-mode:screen'/%3E%3C/svg%3E" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="10" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<h1>Liquid glass switches · round 2</h1>
+<p class="lede">Five takes on the on/off switch with a macOS Liquid Glass feel, in Hanger's real tokens, light and dark, each on a plain page and over a wallpaper (glass only reads when something is behind it). The thumb is the star: it is glass, it stretches under your finger and turns clear, and the whole control is draggable. Drag a thumb, or click, tap, or press Space. The motion is a critically damped spring that carries your release velocity, and the press responds on pointer-down.</p>
+<p class="note"><b>What ships and what doesn't.</b> The app is a WKWebView, which supports <code>backdrop-filter</code> blur and saturation, gradients and borders. The refraction in L3 uses an SVG filter inside <code>backdrop-filter</code>, which only Chrome renders; in the app (WebKit) it would fall back to L1's blur. The codebase forbids box-shadow, so all depth here is gradients and borders. Reduced transparency and reduced motion are honoured.</p>
+<div class="bar">
+  <label><input type="checkbox" id="zoom"> Zoom 2.4× to look at the glass</label>
+</div>
+<div id="root"></div>
+<script>
+const VARIANTS = [
+  { k: "l1", name: "L1 · Clear lens", blurb: "A quiet recessed track; the thumb is a near-opaque white glass bead that turns clear and stretches while pressed, so you see the track through it. On is a translucent aqua. The closest to the system switch." },
+  { k: "l2", name: "L2 · Frosted capsule", blurb: "The whole control is frosted glass with a bright rim and a soft top highlight; on fills it with aqua glass. Needs something behind it to read: strongest over the sheet's glass." },
+  { k: "l3", name: "L3 · Refractive lens", blurb: "A clear thumb that bends the track beneath it as it slides (Chrome renders the refraction; WebKit falls back to a blur with the same highlight). The most 'liquid'; the least certain in the app." },
+  { k: "l4", name: "L4 · Gel + glass lens", blurb: "Keeps today's aqua gel track so the app's colour identity stays, and swaps only the thumb for a liquid-glass lens. The smallest change from what ships, and the safest." },
+  { k: "l5", name: "L5 · Inner light", blurb: "A glass track whose aqua glow sits under the thumb and follows it as it moves, so the light travels with the control. Off is clear glass; on is lit." },
+];
+const STATES = [
+  ["Off", { on: "false" }], ["On", { on: "true" }], ["Mixed", { on: "mixed" }],
+  ["Hover", { on: "true", cls: "hov" }], ["Pressed", { on: "true", cls: "pressed" }], ["Disabled", { on: "true", cls: "dis" }],
+];
+const P0 = { "false": 0, "true": 1, "mixed": 0.5 };
+function sw(k, on, extra = "", small = false) {
+  return `<span class="sw ${k} ${small ? "sm" : ""} ${extra}" data-on="${on}" style="--p:${P0[on]}" role="switch" tabindex="0" aria-checked="${on}"><i class="tr"></i><i class="on"></i><i class="th"></i></span>`;
+}
+function panel(theme, v) {
+  const big = STATES.map(([n, s]) => `<div class="cell">${sw(v.k, s.on, s.cls || "")}<span class="cap">${n}</span></div>`).join("");
+  const small = STATES.map(([n, s]) => `<div class="cell">${sw(v.k, s.on, s.cls || "", true)}<span class="cap">${n}</span></div>`).join("");
+  return `<div class="panel theme-${theme}">
+    <div class="cap" style="margin-bottom:8px">${theme === "light" ? "Light" : "Dark"} · plain page · Settings size</div>
+    <div class="row">${big}</div>
+    <div class="wall"><div class="cap" style="margin-bottom:8px">Over a wallpaper</div><div class="row">${big}</div></div>
+    <div class="cap" style="margin:12px 0 8px">Header size</div>
+    <div class="row">${small}</div>
+    <div class="ctx">
+      <div class="hdr"><h3>pdf-tools</h3><div class="sp">${sw(v.k, "true", "", true)}<span class="state">On</span></div></div>
+      <div style="height:8px"></div>
+      <div class="eng"><span class="dot"></span>Claude Code<span class="sp">${sw(v.k, "true", "", true)}</span></div>
+      <div class="eng"><span class="dot"></span>Codex<span class="sp">${sw(v.k, "false", "", true)}</span></div>
+      <div class="eng"><span class="dot"></span>Gemini<span class="sp">${sw(v.k, "mixed", "", true)}</span></div>
+    </div>
+  </div>`;
+}
+document.getElementById("root").innerHTML = VARIANTS.map(v => `
+  <section class="variant"><h2>${v.name}</h2><p class="blurb">${v.blurb}</p>
+  <div class="panels">${panel("light", v)}${panel("dark", v)}</div></section>`).join("");
+
+/* ---- behaviour: respond on pointer-down, track 1:1, hand release velocity to a critically damped spring ---- */
+const raf = new WeakMap();
+function springTo(el, target, v0 = 0) {
+  cancelAnimationFrame(raf.get(el));
+  const response = 0.3, k = Math.pow(2 * Math.PI / response, 2), c = 2 * Math.sqrt(k); // damping ratio 1
+  let x = parseFloat(el.style.getPropertyValue("--p")), v = v0, last = performance.now();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce) { el.style.setProperty("--p", target); return; }
+  (function step(now) {
+    const dt = Math.min(0.032, (now - last) / 1000); last = now;
+    const a = -k * (x - target) - c * v; v += a * dt; x += v * dt;
+    el.style.setProperty("--p", x.toFixed(4));
+    if (Math.abs(x - target) < 0.001 && Math.abs(v) < 0.01) { el.style.setProperty("--p", target); return; }
+    raf.set(el, requestAnimationFrame(step));
+  })(last);
+}
+function setOn(el, val) { el.dataset.on = val; el.setAttribute("aria-checked", val); }
+let drag = null;
+document.addEventListener("pointerdown", e => {
+  const el = e.target.closest(".sw"); if (!el || el.classList.contains("dis")) return;
+  el.setPointerCapture(e.pointerId); el.classList.add("pressed");
+  cancelAnimationFrame(raf.get(el));
+  const r = el.getBoundingClientRect();
+  drag = { el, x0: e.clientX, p0: parseFloat(el.style.getPropertyValue("--p")), w: r.width - 6, moved: false, hist: [[performance.now(), e.clientX]] };
+});
+document.addEventListener("pointermove", e => {
+  if (!drag || drag.el !== e.target.closest(".sw")) return;
+  const dx = e.clientX - drag.x0; if (Math.abs(dx) > 3) drag.moved = true;
+  if (drag.moved) drag.el.style.setProperty("--p", Math.max(-0.05, Math.min(1.05, drag.p0 + dx / drag.w)).toFixed(4));
+  drag.hist.push([performance.now(), e.clientX]); if (drag.hist.length > 5) drag.hist.shift();
+});
+document.addEventListener("pointerup", e => {
+  if (!drag) return; const { el, moved, hist, w } = drag; drag = null; el.classList.remove("pressed");
+  const p = parseFloat(el.style.getPropertyValue("--p"));
+  let target;
+  if (!moved) target = el.dataset.on === "true" ? 0 : 1;           // a tap toggles
+  else { const [t0, x0] = hist[0], [t1, x1] = hist[hist.length - 1]; const vel = t1 > t0 ? (x1 - x0) / (t1 - t0) * 1000 / w : 0; // p per second
+         target = (p + vel * 0.15) > 0.5 ? 1 : 0; }                 // project the throw, then snap
+  setOn(el, target ? "true" : "false"); springTo(el, target, 0);
+});
+document.addEventListener("pointercancel", () => { if (drag) { drag.el.classList.remove("pressed"); springTo(drag.el, drag.el.dataset.on === "true" ? 1 : 0); drag = null; } });
+document.addEventListener("keydown", e => {
+  const el = e.target.closest && e.target.closest(".sw");
+  if (el && (e.key === " " || e.key === "Enter")) { e.preventDefault(); const t = el.dataset.on === "true" ? 0 : 1; setOn(el, t ? "true" : "false"); springTo(el, t); }
+});
+document.getElementById("zoom").addEventListener("change", e => document.body.classList.toggle("zoomed", e.target.checked));
+</script>
+</body>
+</html>

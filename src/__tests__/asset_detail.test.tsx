@@ -173,6 +173,34 @@ describe("Asset detail — the inspector's document screen", () => {
     expect(screen.getByText("bun").tagName).toBe("CODE");
   });
 
+  it("copies the file's text from the card's header, beside View source, in the preview and in the source view", async () => {
+    render(<Harness asset={asset} inventory={inventory} />);
+    const copy = await screen.findByRole("button", { name: "Copy contents" });
+    // Beside the </> button, in the same trailing slot.
+    const slot = copy.closest("[data-testid='file-card-actions']");
+    expect(slot).not.toBeNull();
+    expect(screen.getByRole("button", { name: "View source" }).closest("[data-testid='file-card-actions']")).toBe(slot);
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(DOC));
+    writeText.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "View source" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy contents" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(DOC));
+  });
+
+  // Frame 07, 2026-12-02: the two marks measured 15.6px and 13px side by side. `Square2StackIcon` carries a 1.2 optical
+  // factor, so `size={13}` draws a 15.6 box; this slot sits beside a mark with no factor, so it names the box it wants.
+  // Attribute contract: happy-dom lays nothing out, so the drawn size itself needs a frame from the running app.
+  it("draws Copy contents and View source in one box, one stroke", async () => {
+    render(<Harness asset={asset} inventory={inventory} />);
+    const copy = (await screen.findByRole("button", { name: "Copy contents" })).querySelector("svg");
+    const code = screen.getByRole("button", { name: "View source" }).querySelector("svg");
+    expect(code?.getAttribute("width")).toBe("13");
+    expect(copy?.getAttribute("width")).toBe(code?.getAttribute("width"));
+    expect(copy?.getAttribute("height")).toBe(code?.getAttribute("height"));
+    expect(copy?.getAttribute("stroke-width")).toBe(code?.getAttribute("stroke-width"));
+  });
+
   it("shows the raw file when asked for Source", async () => {
     render(<Harness asset={asset} inventory={inventory} />);
     fireEvent.click(await screen.findByRole("button", { name: "View source" }));

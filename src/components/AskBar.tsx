@@ -42,6 +42,9 @@ export interface AskBarProps extends Omit<AskHost, "subjectName"> {
 const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-testid="proposal-band"]';
 // An open menu or the search palette answers Esc itself; the bar must not take it first.
 const OWNS_ESC = '[role="menu"], [cmdk-root]';
+// Full screen leaves the icon rail beside it. A click on a rail button resolves the surface even when it lands on the
+// screen the person is already on, where no change of `navKey` would.
+const RAIL = '[data-testid="icon-rail"] button';
 
 export default function AskBar({ hidden, navKey, focusRequest, context, subject, subjectName, onFullChange, historyInSidebar = false, onHistoryChange, ...host }: AskBarProps) {
   const run = useAgentRun();
@@ -124,11 +127,17 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       if (!openRef.current || expandedRef.current || !(t instanceof Element) || surfaceRef.current?.contains(t) || t.closest(KEEP_OPEN)) return;
       collapse();
     };
+    // A click, not a press: the rail's own handler still runs and a keyboard activation counts. Nothing is cancelled.
+    const onClick = (e: MouseEvent) => {
+      if (expandedRef.current && openRef.current && e.target instanceof Element && e.target.closest(RAIL)) collapse();
+    };
     window.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick, true);
     };
   }, [hidden]);
 
@@ -246,8 +255,20 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
     setPickFailed(false);
     const { setup } = run;
     try {
-      if (provider !== setup?.selected) await run.pickProvider(provider);
+      // While Auto is chosen the vendor is written even when it is the one Auto resolved to: that write is the pick.
+      if (setup?.auto || provider !== setup?.selected) await run.pickProvider(provider);
       if (model !== setup?.providers.find((p) => p.provider === provider)?.model) await run.pickModel(provider, model);
+    } catch {
+      setPickFailed(true);
+    }
+  };
+
+  // Picking Auto again while Auto is chosen writes nothing.
+  const pickAuto = async () => {
+    if (run.setup?.auto) return;
+    setPickFailed(false);
+    try {
+      await run.pickProvider("auto");
     } catch {
       setPickFailed(true);
     }
@@ -288,6 +309,7 @@ export default function AskBar({ hidden, navKey, focusRequest, context, subject,
       onOpenThread={openThread}
       historyInSidebar={historyInSidebar}
       onPick={(provider, model) => void pick(provider, model)}
+      onAuto={() => void pickAuto()}
       onModels={loadModels}
       models={models}
       onRetry={() => lastTurn && send(lastTurn.question, true)}

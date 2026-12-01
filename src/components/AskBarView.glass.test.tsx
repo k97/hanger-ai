@@ -17,6 +17,7 @@ afterEach(cleanup);
 const ONE: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }],
   selected: "anthropic",
+  auto: false,
   busy: false,
 };
 const answered: Turn = {
@@ -59,12 +60,16 @@ describe("AskBarView, the shared glass", () => {
     }
   });
 
-  it("puts full screen's glass on the composer group and its slim header, since the surface paints nothing there", () => {
+  // Karthik's page feedback, 2026-12-02: "remove the glass effect on expanded view". Full screen is a plain surface on the
+  // sheet's page ground; the floating card and the pill keep the material. Class contract only: happy-dom renders no blur.
+  it("draws no glass anywhere in full screen: the header and the composer group are plain page-ground surfaces", () => {
     draw({ turns: [answered], expanded: true });
-    expect(tokens(surface())).not.toContain("ask-glass");
-    expect(tokens(group())).toContain("ask-glass");
+    expect(surface().querySelectorAll(".ask-glass, .ask-glass-thick, .animate-materialize")).toHaveLength(0);
+    for (const el of [header(), group()]) {
+      expect(tokens(el)).toContain("bg-page");
+      expect(tokens(el)).toContain("border-line");
+    }
     expect(tokens(group())).not.toContain("bg-plane");
-    expect(tokens(header())).toContain("ask-glass");
   });
 
   it("does not stack glass on glass: the composer group inside the floating card is a plain plane step", () => {
@@ -74,10 +79,12 @@ describe("AskBarView, the shared glass", () => {
     expect(tokens(header())).not.toContain("ask-glass");
   });
 
-  it("keeps message text off the glass: inside the card only the slim header carries it", () => {
-    draw({ turns: [answered], expanded: true });
-    const glassy = Array.from(screen.getByTestId("ask-card").querySelectorAll(".ask-glass"));
-    expect(glassy).toEqual([header()]);
+  it("keeps message text off the glass: inside the card nothing carries it, floating or full screen", () => {
+    for (const over of [{ turns: [answered] }, { turns: [answered], expanded: true }]) {
+      draw(over);
+      expect(Array.from(screen.getByTestId("ask-card").querySelectorAll(".ask-glass"))).toEqual([]);
+      cleanup();
+    }
   });
 });
 

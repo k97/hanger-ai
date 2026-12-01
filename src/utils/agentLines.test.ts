@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { providerText, threadTimeLabel } from "./agentLines";
+import { answerTimeLabel, answerTimeTitle, providerText, threadTimeLabel } from "./agentLines";
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
 
@@ -30,5 +30,20 @@ describe("providerText", () => {
     expect(providerText({ http_status: 503 })).toBeNull();
     expect(providerText({ http_status: 503, status: " ", message: " " })).toBeNull();
     expect(providerText(undefined)).toBeNull();
+  });
+});
+
+describe("the time under an answer", () => {
+  const ms = (h: number, m: number) => new Date(2026, 11, 2, h, m, 7).getTime();
+  it("reads as a short local clock in lowercase, without a leading zero", () => {
+    expect(answerTimeLabel(ms(14, 14))).toBe("2:14 pm");
+    expect(answerTimeLabel(ms(9, 5))).toBe("9:05 am");
+    expect(answerTimeLabel(ms(0, 30))).toBe("12:30 am");
+    expect(answerTimeLabel(ms(12, 0))).toBe("12:00 pm");
+  });
+  it("carries the full local date and time for the tooltip", () => {
+    const t = answerTimeTitle(ms(14, 14));
+    expect(t).toContain("Wednesday, December 2, 2026");
+    expect(t).toMatch(/2:14:07/);
   });
 });

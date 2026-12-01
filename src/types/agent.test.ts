@@ -110,6 +110,12 @@ describe("parseThreadTurns", () => {
     ]);
     expect(parseThreadTurns([])).toEqual([]);
   });
+  it("reads ended_ms as the turn's end time: a whole number is kept, null and absent mean the run has none, anything else spoils the thread", () => {
+    expect(parseThreadTurns([{ ...turn, ended_ms: 1_800_000_000_000 }])?.[0].endedMs).toBe(1_800_000_000_000);
+    expect(parseThreadTurns([{ ...turn, ended_ms: null }])?.[0]).not.toHaveProperty("endedMs");
+    expect(parseThreadTurns([turn])?.[0]).not.toHaveProperty("endedMs");
+    for (const bad of ["1800000000000", 1.5, -1, Number.NaN, {}]) expect(parseThreadTurns([{ ...turn, ended_ms: bad }])).toBeNull();
+  });
   it("is null for a reply the backend never builds, and one bad turn spoils the whole thread", () => {
     for (const bad of [null, {}, "x", [null]]) expect(parseThreadTurns(bad)).toBeNull();
     for (const over of [
@@ -147,11 +153,19 @@ describe("parseAgentSetup", () => {
   const setup = {
     providers: [row("anthropic", "keychain", "claude-sonnet-4-5"), row("openai", "shell"), row("gemini", "none")],
     selected: "anthropic",
+    auto: false,
     busy: false,
   };
+  it("keeps whether the provider was picked: auto is a boolean the backend always sends", () => {
+    expect(parseAgentSetup({ ...setup, auto: true })).toMatchObject({ auto: true });
+    expect(parseAgentSetup(setup)).toMatchObject({ auto: false });
+    const { auto: _auto, ...without } = setup;
+    expect(parseAgentSetup(without)).toBeNull();
+    expect(parseAgentSetup({ ...setup, auto: "yes" })).toBeNull();
+  });
   it("keeps the shape get_agent_setup builds (docs/ipc.md entry 66), with no key in it", () => {
     expect(parseAgentSetup(setup)).toEqual(setup);
-    expect(parseAgentSetup({ ...setup, selected: null, busy: true })).toMatchObject({ selected: null, busy: true });
+    expect(parseAgentSetup({ ...setup, selected: null, auto: true, busy: true })).toMatchObject({ selected: null, auto: true, busy: true });
   });
   it("refuses a provider list that is short, out of order or has a state the backend never sends", () => {
     expect(parseAgentSetup({ ...setup, providers: setup.providers.slice(0, 2) })).toBeNull();

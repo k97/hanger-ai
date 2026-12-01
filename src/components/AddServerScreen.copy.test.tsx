@@ -22,7 +22,7 @@ const ENGINES: AddEngine[] = [
   { id: "codex", name: "Codex", engineKey: "codex" },
 ];
 const reply = (id: string): SwitchReply => ({ context: {} as SwitchReply["context"], receipt_id: `r-${id}`, undoable: true });
-const ALL_OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" } })) };
+const ALL_OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" }, note: null })) };
 const SERVER: NewServer = { name: "alpha", launch: { kind: "command", command: "npx", args: ["-y", "alpha"] }, env: [{ key: "A_KEY", var: "A_KEY" }], headers: [] };
 const ENTRY: EntryFill = { server: SERVER, literal_keys: ["LOG_LEVEL"] };
 
@@ -77,6 +77,17 @@ describe("12 Copy to…", () => {
     expect(line).toBeTruthy();
     expect(copySourceLine("unparseable")).toMatch(/server being copied/);
     expect(screen.getByRole("button", { name: "Copy" })).toHaveProperty("disabled", true);
+  });
+});
+
+describe("a Gemini row at Global, before the button is pressed (A4 review F1)", () => {
+  it("shows the untrusted-folder line under its tick, and the button stays on", async () => {
+    const engines: AddEngine[] = [...ENGINES, { id: "gemini", name: "Gemini CLI", engineKey: "gemini_cli" }];
+    const verdict: NewServerCheck = { ...ALL_OK, engines: engines.map((e) => ({ engine_id: e.id, take: { kind: "ok" }, note: null })) };
+    const { api } = setup({ engines }, async () => verdict);
+    expect(await screen.findByText("Gemini CLI lists this server as disabled in a folder it doesn't trust.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Copy" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(api.add).not.toHaveBeenCalled();
   });
 });
 

@@ -50,6 +50,7 @@ import ReachCard from "./ReachCard";
 import ReviewPillActions from "./ReviewPillActions";
 import OriginValue from "./OriginValue";
 import ScanStamp from "./ScanStamp";
+import OverlayThumb from "./OverlayThumb";
 import NotLoadedGroup from "./NotLoadedGroup";
 import KeptSkillsGroup from "./KeptSkillsGroup";
 import GroupTicks, { groupHead, type TickGroup } from "./GroupTicks";
@@ -69,7 +70,6 @@ import { AskBarView } from "./AskBarView";
 import { AskActions } from "./AskActions";
 import { AskSteps } from "./AskSteps";
 import type { AgentSetup } from "../types/agent";
-import type { AiProvider } from "../utils/aiKeysClient";
 import ModelPicker, { type ModelLists } from "./ModelPicker";
 import { Reference } from "./AgentReference";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "./ui/prompt-input";
@@ -177,6 +177,8 @@ import {
   SAMPLE_TABS,
   SAMPLE_AI_KEYS_API,
   SAMPLE_ASK_MODELS,
+  AGENT_AUTO,
+  AGENT_NO_KEY,
   AGENT_ONE_KEY,
   AGENT_TWO_KEYS,
 } from "../data/designSystemFixtures";
@@ -311,21 +313,23 @@ function AskBarSpecimen({ s }: { s: AskState }) {
   );
 }
 
-/** The model picker's chip in four states; each menu opens on a click and every pick does nothing. */
+/** The model picker's chip in six states; each menu opens on a click and every pick does nothing. */
 function ModelPickerSpecimen() {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
-  const draw = (label: string, setup: AgentSetup, models: ModelLists, selected: AiProvider) => (
+  const draw = (label: string, setup: AgentSetup, models: ModelLists) => (
     <div className="flex flex-col gap-2">
       <span className="font-flex text-micro text-ink-3">{label}</span>
-      <ModelPicker setup={setup} selected={selected} models={models} live={false} fieldRef={fieldRef} onOpen={() => {}} onPick={() => {}} />
+      <ModelPicker setup={setup} models={models} live={false} fieldRef={fieldRef} onOpen={() => {}} onPick={() => {}} onAuto={() => {}} onOpenSettings={() => {}} />
     </div>
   );
   return (
     <div className="flex flex-wrap gap-x-8 gap-y-4">
-      {draw("Two vendors", AGENT_TWO_KEYS, SAMPLE_ASK_MODELS, "openai")}
-      {draw("One vendor: no heading", AGENT_ONE_KEY, SAMPLE_ASK_MODELS, "anthropic")}
-      {draw("A list loading", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "loading" }, "openai")}
-      {draw("A list that failed", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "failed" }, "openai")}
+      {draw("Nothing picked: Auto", AGENT_AUTO, SAMPLE_ASK_MODELS)}
+      {draw("No key saved: Select model", AGENT_NO_KEY, {})}
+      {draw("Two vendors, a model picked", AGENT_TWO_KEYS, SAMPLE_ASK_MODELS)}
+      {draw("One vendor: no heading", AGENT_ONE_KEY, SAMPLE_ASK_MODELS)}
+      {draw("A list loading", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "loading" })}
+      {draw("A list that failed", AGENT_TWO_KEYS, { ...SAMPLE_ASK_MODELS, anthropic: "failed" })}
     </div>
   );
 }
@@ -470,9 +474,9 @@ const SAMPLE_ADD_SCREEN_API: AddScreenApi = {
     fields: [],
     findings: [],
     engines: [
-      { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" } },
-      { engine_id: "sample-b", take: { kind: "ok" } },
-      { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" } },
+      { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" }, note: null },
+      { engine_id: "sample-b", take: { kind: "ok" }, note: null },
+      { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" }, note: null },
     ],
   }),
   add: () => Promise.reject("write_failed"),
@@ -492,9 +496,9 @@ function EngineRowsSpecimen() {
           fields: [],
           findings: [],
           engines: [
-            { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" } },
-            { engine_id: "sample-b", take: { kind: "ok" } },
-            { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" } },
+            { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" }, note: null },
+            { engine_id: "sample-b", take: { kind: "ok" }, note: null },
+            { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" }, note: null },
           ],
         }}
         ticked={ticked}
@@ -547,6 +551,10 @@ function LayerSwitchSpecimen() {
       <button type="button" aria-pressed={on} onClick={() => setOn((v) => !v)} className={sampleSwitchRowClass}>
         Sample switch
         <LayerSwitch on={on} />
+      </button>
+      <button type="button" aria-pressed disabled className={`${sampleSwitchRowClass} disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent`}>
+        Sample switch, disabled
+        <LayerSwitch on disabled />
       </button>
     </div>
   );
@@ -1199,7 +1207,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="Switch"
             file="ui/switch.tsx"
-            note="Base UI's Switch in Hanger's tokens, for every on/off setting: a role=switch with aria-checked, named by its row's label, Space toggles it. On is the aqua gel under its gloss, as in GelMeter, with the thumb moved right; off is the meter's recessed --bar-track with a --line-2 edge. State is position and tint, never words. Off, on, and off with its label"
+            note="Base UI's Switch in Hanger's tokens, for every on/off setting. It is a role=switch with aria-checked, named by its row's label, and Space toggles it. The track is glass with an aqua glow under the thumb that moves with it. The thumb is a white bead that stretches and turns clear while pressed. State is position and glow, never words. Off, on, off with its label, and disabled, which goes grayscale and dims."
           >
             <div className="flex items-center gap-4">
               <Switch aria-label="Sample off" />
@@ -1208,6 +1216,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 Sample setting
               </label>
               <Switch id="ds-switch-labelled" />
+              <Switch aria-label="Sample disabled" disabled />
             </div>
           </Specimen>
 
@@ -1330,7 +1339,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="LayerSwitch" file="LayerSwitch.tsx" note="press it; the button is named for its subject and carries aria-pressed, the track only draws the state">
+          <Specimen name="LayerSwitch" file="LayerSwitch.tsx" note="press it; the button is named for its subject and carries aria-pressed, the track only draws the state. The second row cannot be toggled, so it goes grayscale">
             <LayerSwitchSpecimen />
           </Specimen>
 
@@ -1781,7 +1790,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AssetActions" file="AssetActions.tsx" note="the inspector header's actions: the trigger opens the split button Open in {editor}, Link to… and Copy path; the ⋮ beside it keeps the cap's old menu" unclipped>
+          <Specimen name="AssetActions" file="AssetActions.tsx" note="the inspector header's actions: the split button (the editor's mark opens in it; the chevron lists the editors and Finder), then the ⋮ with Update, Link to…, Needs review, Copy path and Reveal in Finder. Sample editor; Update does nothing" unclipped>
             <div className="flex items-center justify-end w-[384px] border border-line rounded-inner bg-page p-2">
               <AssetActions
                 chosenEditor="Sample editor"
@@ -1790,6 +1799,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 onLink={() => {}}
                 onCopyPath={() => {}}
                 onReveal={() => {}}
+                onUpdate={() => {}}
                 findings={SAMPLE_FINDINGS}
                 onReview={() => {}}
               />
@@ -1857,6 +1867,19 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
+          <Specimen name="OverlayThumb" file="OverlayThumb.tsx" note="the inspector body's scrollbar, drawn over the content instead of beside it: the native bar is hidden and this thumb rides in the scroller's 6px side padding, so nothing moves. It shows while the pointer is over the box or the box is scrolling, and only where the content overflows; it takes no pointer, so it cannot be dragged. Sample lines">
+            <div className="max-w-[384px] h-32 flex flex-col border border-line rounded-plane">
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay">
+                <OverlayThumb />
+                {Array.from({ length: 12 }, (_, i) => (
+                  <div key={i} className={`mx-[12px] py-1 ${captionClass}`}>
+                    Sample line {i + 1}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Specimen>
+
           <Specimen name="CollapsibleGroup" file="CollapsibleGroup.tsx" note="a folding group on Global's list, after T3's shelf head: the label, a 1px rule, the figure where there is one, and a chevron that points down while open; the whole head is the button. Sample rows">
             <div className="max-w-[534px]">
               <CollapsibleGroup id="sample-collapsible-group" label="Sample group" figure={2}>
@@ -1892,11 +1915,10 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="GhSkillUpdate" file="GhSkillUpdate.tsx" note="Update on a store skill's inspector, and in its place the line that says why gh won't: a pinned skill, then one gh has no source for. Sample skills; Update does nothing">
+          <Specimen name="GhSkillUpdate" file="GhSkillUpdate.tsx" note="The line under a store skill's name that says why gh won't update it: a pinned skill, then one gh has no source for. A skill gh will update draws nothing here; its Update is in the header ⋮ (AssetActions). Sample skills">
             <div className="max-w-[384px] flex flex-col gap-3">
-              <GhSkillUpdate skill={SAMPLE_GH_SKILL} onUpdate={() => {}} pending={false} />
-              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, pinned: true }} onUpdate={() => {}} pending={false} />
-              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, source_url: null }} onUpdate={() => {}} pending={false} />
+              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, pinned: true }} />
+              <GhSkillUpdate skill={{ ...SAMPLE_GH_SKILL, source_url: null }} />
             </div>
           </Specimen>
 
@@ -2026,9 +2048,9 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AskActions" file="AskActions.tsx" note="the row under the last answer: Copy answer, which puts the answer's text blocks on the clipboard and reads Copied for two seconds once the clipboard took it, and Try again, which asks the same question again. References are not text and are not copied. Sample answer; Try again does nothing here">
+          <Specimen name="AskActions" file="AskActions.tsx" note="the row under the last answer: two icon buttons, Copy answer, which puts the answer's text blocks on the clipboard and turns into a check named Copied for two seconds once the clipboard took it, and Try again, which asks the same question again; each says its name in a tip. At the right edge, when the answer was produced as a local time, quiet, with the full date and time in its title; a turn with no time draws none. References are not text and are not copied. Sample answer and a fixed sample time; Try again does nothing here">
             <div data-testid="ask-actions-specimen" className="max-w-[384px]">
-              <AskActions answer={{ blocks: [{ kind: "text", text: "Sample answer text." }], shortened: false }} onRetry={() => {}} />
+              <AskActions answer={{ blocks: [{ kind: "text", text: "Sample answer text." }], shortened: false }} at={new Date(2026, 11, 2, 14, 14).getTime()} onRetry={() => {}} />
             </div>
           </Specimen>
 

@@ -92,6 +92,8 @@ export interface ThreadTurn {
   outcome: Outcome;
   /** How long the run took (entry 68's `worked_ms`); absent for a turn stored before the backend kept it. */
   workedMs?: number;
+  /** When the run ended (entry 68's `ended_ms`, from the run's record); absent for a run that has none. */
+  endedMs?: number;
 }
 
 /** `get_agent_setup`'s `Err` when the store holding the preferences will not open. */
@@ -101,10 +103,12 @@ export const SETTINGS_UNREADABLE = "settings_unreadable";
 export const THREAD_UNREADABLE = "thread_unreadable";
 
 /** What `get_agent_setup` answers (docs/ipc.md entry 66): where each provider's key comes from
- *  (never the key), the model stored for it, the provider a run would use, and whether one is live. */
+ *  (never the key), the model stored for it, the provider a run would use, whether the person picked it
+ *  (`auto` is false once they have), and whether a run is live. */
 export interface AgentSetup {
   providers: { provider: AiProvider; state: KeyState; model: string | null }[];
   selected: AiProvider | null;
+  auto: boolean;
   busy: boolean;
 }
 
@@ -246,7 +250,7 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
 /** `null` for a reply the backend does not build: three providers in order, a stored model that is text or
  *  null, and a pick that is null or a provider holding a key. */
 export function parseAgentSetup(v: unknown): AgentSetup | null {
-  if (!isRec(v) || typeof v.busy !== "boolean" || !Array.isArray(v.providers) || v.providers.length !== AI_PROVIDERS.length) return null;
+  if (!isRec(v) || typeof v.busy !== "boolean" || typeof v.auto !== "boolean" || !Array.isArray(v.providers) || v.providers.length !== AI_PROVIDERS.length) return null;
   const providers: AgentSetup["providers"] = [];
   for (const [i, row] of v.providers.entries()) {
     const provider = AI_PROVIDERS[i];
@@ -254,9 +258,9 @@ export function parseAgentSetup(v: unknown): AgentSetup | null {
     if (row.model !== null && !isStr(row.model)) return null;
     providers.push({ provider, state: row.state, model: row.model });
   }
-  if (v.selected === null) return { providers, selected: null, busy: v.busy };
+  if (v.selected === null) return { providers, selected: null, auto: v.auto, busy: v.busy };
   const held = providers.find((p) => p.provider === v.selected);
-  return held && held.state !== "none" ? { providers, selected: held.provider, busy: v.busy } : null;
+  return held && held.state !== "none" ? { providers, selected: held.provider, auto: v.auto, busy: v.busy } : null;
 }
 
 /** `list_agent_threads`' reply: `[]` for anything but an array, and a row the backend never builds is dropped
@@ -277,7 +281,8 @@ function parseThreadTurn(v: unknown): ThreadTurn | null {
   if (!outcome || (v.answer !== null && !answer)) return null;
   // `Option<u64>`: null and absent both mean the file has no time; anything else that is not a whole number spoils the thread.
   if (v.worked_ms !== undefined && v.worked_ms !== null && !isWhole(v.worked_ms)) return null;
-  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome, ...(isWhole(v.worked_ms) ? { workedMs: v.worked_ms } : {}) };
+  if (v.ended_ms !== undefined && v.ended_ms !== null && !isWhole(v.ended_ms)) return null;
+  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome, ...(isWhole(v.worked_ms) ? { workedMs: v.worked_ms } : {}), ...(isWhole(v.ended_ms) ? { endedMs: v.ended_ms } : {}) };
 }
 
 /** `get_agent_thread`'s reply, whole or `null`: a turn dropped from the middle would show a conversation that

@@ -36,7 +36,7 @@ const api = (): AddScreenApi & { check: ReturnType<typeof vi.fn>; add: ReturnTyp
 const answer = (): NewServerCheck => ({
   fields,
   findings: [],
-  engines: ENGINES.map((e) => ({ engine_id: e.id, take: takes[e.id] ? { kind: "limit", code: takes[e.id] as never } : { kind: "ok" } })),
+  engines: ENGINES.map((e) => ({ engine_id: e.id, take: takes[e.id] ? { kind: "limit", code: takes[e.id] as never } : { kind: "ok" }, note: null })),
 });
 
 beforeEach(() => {

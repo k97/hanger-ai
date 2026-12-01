@@ -125,19 +125,23 @@ describe("the inspector's gh Update, through App", () => {
     vi.mocked(invoke).mockClear();
   });
 
-  it("a gh-listed skill with no Hanger record shows Update, and the click asks for that skill's update", async () => {
+  it("Update is in the header ⋮ and not below the title; its click asks for that skill's update", async () => {
     await openTheSkill();
-    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Update" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("update_gh_skill", { name: "update-skill" }));
   });
 
-  it("the same skill with a Hanger record shows no Update, once the records have answered", async () => {
+  it("the same skill with a Hanger record has no Update in the ⋮, once the records have answered", async () => {
     sources = [{ name: "update-skill", repo: "someone/update-skill", commit: "a".repeat(40) }];
     await openTheSkill();
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_skill_sources"));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_gh_skills"));
-    // Let both answers land and render before asserting an absence.
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    const menu = await screen.findByRole("menu", { name: "More actions" });
+    expect(menu.textContent).toContain("Copy path");
+    expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
   });
 });

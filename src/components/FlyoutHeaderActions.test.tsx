@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import Flyout from "./Flyout";
 import { Inventory } from "../App";
 import { useMcpSwitch } from "../hooks/useMcpSwitch";
@@ -72,5 +72,71 @@ describe("the inspector header's actions slot", () => {
     render(<Harness withActions={false} />);
     expect(await screen.findByTestId("skill-header-switch")).toBeTruthy();
     expect(screen.queryByTestId("probe-actions")).toBeNull();
+  });
+});
+
+/**
+ * The 58px jump, 2026-12-02 (frame 09c): `get_skill_switch` answers after the
+ * skill is selected, and the actions group sits at the row's right edge, so
+ * with no switch drawn yet the editor button, chevron and ⋮ sat the switch's
+ * width (26 + the gap + "On", 58 with the group's own gap) further right,
+ * then moved left when it landed. The switch's space is held until the answer.
+ *
+ * A class-contract test, not a measurement: happy-dom lays nothing out, so
+ * the pixels are NOT claimed here. What it pins is that the group is one
+ * node throughout, that the held space is last in it, hidden, and drawn from
+ * the real switch's own classes (so it is the same width in the browser),
+ * and that it goes when the answer says there is no switch to hold room for.
+ * The jump itself needs a frame from the running app.
+ */
+describe("the inspector header holds the skill switch's space while its state loads", () => {
+  function hold() {
+    let answer!: (info: unknown) => void;
+    invoke.mockImplementation((cmd: string) =>
+      cmd === "get_skill_switch" ? new Promise((r) => (answer = r)) : Promise.resolve(null)
+    );
+    return (info: unknown) => answer(info);
+  }
+
+  it("draws a hidden placeholder of the switch's own markup, then the switch in its place", async () => {
+    const answer = hold();
+    render(<Harness withActions />);
+    const group = screen.getByTestId("probe-actions").parentElement!;
+    const groupClass = group.className;
+
+    const space = screen.getByTestId("header-switch-space");
+    expect(screen.queryByTestId("skill-header-switch")).toBeNull();
+    expect(space.parentElement).toBe(group);
+    expect(group.lastElementChild).toBe(space);
+    expect(space.getAttribute("aria-hidden")).toBe("true");
+    expect(space.classList.contains("invisible")).toBe(true);
+    expect(space.querySelector("button")).toBeNull();
+    const spaceTrack = space.querySelector("[data-testid=layer-switch]")!.className;
+    const spaceWord = space.querySelector("[data-word]")!.getAttribute("data-word");
+    // Held without a text node: nothing reads "On" before the answer says so.
+    expect(space.textContent).toBe("");
+
+    answer({ key: "skill:figma", read_only: null });
+    const real = await screen.findByTestId("skill-header-switch");
+    expect(screen.queryByTestId("header-switch-space")).toBeNull();
+    expect(screen.getByTestId("probe-actions").parentElement).toBe(group);
+    expect(group.className).toBe(groupClass);
+    expect(group.lastElementChild).toBe(real);
+    // Same wrapper, track and word as the placeholder: one width, not two that agree by luck.
+    expect(real.className).toBe(space.className.replace(" invisible", ""));
+    expect(real.querySelector("[data-testid=layer-switch]")!.className).toBe(spaceTrack);
+    expect(real.textContent).toBe(spaceWord);
+  });
+
+  it("lets the space go when the skill has no switch: not in the store, or read-only", async () => {
+    for (const info of [null, { key: "skill:figma", read_only: "inside_another_folder" }]) {
+      const answer = hold();
+      render(<Harness withActions />);
+      expect(screen.getByTestId("header-switch-space")).toBeTruthy();
+      answer(info);
+      await waitFor(() => expect(screen.queryByTestId("header-switch-space")).toBeNull());
+      expect(screen.queryByTestId("skill-header-switch")).toBeNull();
+      cleanup();
+    }
   });
 });

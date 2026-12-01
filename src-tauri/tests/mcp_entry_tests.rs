@@ -937,3 +937,37 @@ fn an_input_reference_and_an_empty_command_are_refused_on_the_launch() {
     assert_eq!(fields(&cmd("npx", &["${input:-x}"])), []);
     assert_eq!(fields(&cmd("npx", &["-y", "x"])), []);
 }
+
+/// A4 disagreement 3: what counts as a variable reference in a command or an argument, which two of the
+/// engines (Claude Code for `${NAME}`, Gemini for both) replace themselves when they start the server.
+#[test]
+fn launch_refs_finds_a_braced_or_bare_reference_in_the_command_and_arguments_only() {
+    use tauri_app_lib::mcp::switch::entry::launch_refs;
+    let command = |command: &str, args: &[&str]| NewServer {
+        name: "x".into(),
+        launch: Launch::Command { command: command.into(), args: args.iter().map(|a| a.to_string()).collect() },
+        env: vec![],
+        headers: vec![],
+    };
+    let refs = |s: &NewServer| {
+        let found = launch_refs(s);
+        (found.braced, found.bare)
+    };
+    assert_eq!(refs(&command("npx", &["--root", "${HOME}"])), (true, false));
+    assert_eq!(refs(&command("npx", &["--root", "$HOME"])), (false, true));
+    assert_eq!(refs(&command("${HOME}/bin/tool", &[])), (true, false), "the command counts");
+    assert_eq!(refs(&command("npx", &["--root=$ROOT/${SUB}"])), (true, true), "inside a longer argument, both spellings");
+    assert_eq!(refs(&command("npx", &["${HOME:-/tmp}"])), (true, false), "a default is still a reference");
+    // Not references: a literal dollar, a command substitution, a number, a VS Code input, a name that is no name.
+    for literal in ["a$5", "$", "$$", "$(id)", "${}", "${1}", "${input:token}", "${a b}", "price: $ 5", "$-x"] {
+        assert_eq!(refs(&command("npx", &[literal])), (false, false), "{literal}");
+    }
+    // A URL server's address is not read: the finding is about a command's arguments (the measured case).
+    let url = NewServer {
+        name: "x".into(),
+        launch: Launch::Url { url: "https://h.example/$HOME/${X}".into(), transport: UrlTransport::StreamableHttp },
+        env: vec![],
+        headers: vec![],
+    };
+    assert_eq!(refs(&url), (false, false));
+}

@@ -330,6 +330,7 @@ fn get_agent_setup_has_each_provider_its_stored_model_the_choice_and_busy_and_no
                 {"provider": "gemini", "state": "shell", "model": null},
             ],
             "selected": "openai",
+            "auto": false,
             "busy": true,
         })
     );
@@ -338,6 +339,48 @@ fn get_agent_setup_has_each_provider_its_stored_model_the_choice_and_busy_and_no
     let none = serde_json::to_value(agent_setup(&p, &status(KeySource::None, KeySource::None, KeySource::None), false).unwrap()).unwrap();
     assert_eq!(none["selected"], Value::Null);
     assert_eq!(none["busy"], false);
+    assert_eq!(none["auto"], true, "nothing keyed is nothing picked");
+}
+
+#[test]
+fn auto_is_no_usable_stored_provider_and_the_pick_of_auto_clears_the_stored_one() {
+    let (_d, p) = prefs();
+    let st = status(KeySource::None, KeySource::Keychain, KeySource::Shell);
+    let auto_of = |p: &_| agent_setup(p, &st, false).unwrap();
+    // Nothing stored: Auto, resolving to the first keyed provider in the fixed order.
+    let fresh = auto_of(&p);
+    assert!(fresh.auto);
+    assert_eq!(fresh.selected, Some(Provider::OpenAi));
+    // A person's pick leaves Auto, even when it is the provider Auto would have chosen.
+    set_provider(&p, &st, "openai").unwrap();
+    let picked = auto_of(&p);
+    assert!(!picked.auto);
+    assert_eq!(picked.selected, Some(Provider::OpenAi));
+    set_provider(&p, &st, "gemini").unwrap();
+    assert!(!auto_of(&p).auto);
+    assert_eq!(auto_of(&p).selected, Some(Provider::Gemini));
+    // Picking Auto goes back: the first keyed provider again, and a run reads the same stored value.
+    assert_eq!(set_provider(&p, &st, "auto"), Ok(()));
+    let back = auto_of(&p);
+    assert!(back.auto);
+    assert_eq!(back.selected, Some(Provider::OpenAi));
+    assert_eq!(choose_provider(p.get_preference(PROVIDER_PREF).unwrap().as_deref(), &st), Some(Provider::OpenAi));
+    // A stored provider whose key is gone is not a pick: Auto again.
+    set_provider(&p, &st, "gemini").unwrap();
+    let gone = status(KeySource::None, KeySource::Keychain, KeySource::None);
+    let after = agent_setup(&p, &gone, false).unwrap();
+    assert!(after.auto);
+    assert_eq!(after.selected, Some(Provider::OpenAi));
+}
+
+#[test]
+fn picking_auto_needs_no_key_and_touches_no_model() {
+    let (_d, p) = prefs();
+    let none = status(KeySource::None, KeySource::None, KeySource::None);
+    p.set_preference("agent_model_openai", "gpt-5-mini").unwrap();
+    assert_eq!(set_provider(&p, &none, "auto"), Ok(()));
+    assert_eq!(p.get_preference("agent_model_openai").unwrap().as_deref(), Some("gpt-5-mini"));
+    assert_eq!(set_provider(&p, &none, "openai"), Err("no_key".to_string()), "a named provider still needs its key");
 }
 
 #[tokio::test]

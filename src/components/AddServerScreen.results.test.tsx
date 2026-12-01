@@ -21,7 +21,7 @@ const ENGINES: AddEngine[] = [
   { id: "codex", name: "Codex", engineKey: "codex" },
 ];
 const reply = (id: string): SwitchReply => ({ context: {} as SwitchReply["context"], receipt_id: `r-${id}`, undoable: true });
-const ALL_OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" } })) };
+const ALL_OK: NewServerCheck = { fields: [], findings: [], engines: ENGINES.map((e) => ({ engine_id: e.id, take: { kind: "ok" }, note: null })) };
 
 let refuse: Record<string, string[]>;
 function setup(over: { repository?: { path: string } } = {}) {

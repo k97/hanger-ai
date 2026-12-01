@@ -3,7 +3,7 @@ import EngineLabel from "./EngineLabel";
 import { LaunchText } from "./ReadBackCard";
 import { miniBtnClass, miniBtnFillClass } from "./miniButton";
 import { captionClass, rowLabelClass, sectionHeadClass } from "./typeRoles";
-import { ADDED, ADDING, NOT_ADDED, NOT_CONFIRMED, REMOVED, RESULT_LABEL, resultLine, wroteNothing } from "../utils/addScreenCopy";
+import { ADDED, ADDING, NOT_ADDED, NOT_CONFIRMED, REMOVED, RESULT_LABEL, addedNote, resultLine, wroteNothing } from "../utils/addScreenCopy";
 import { addRefusalLine } from "../utils/switchCopy";
 import type { AddEngine, AddOutcome, NewServer } from "../types/newServer";
 
@@ -58,6 +58,7 @@ export default function ResultRows({ server, engines, outcomes, adding, removed,
           const o = outcomes.find((x) => x.engineId === e.id);
           const gone = removed.has(e.id);
           const names = { engine: e.name, server: server.name, inRepository };
+          const note = o?.status === "added" && !gone ? addedNote(e.id, e.name, inRepository) : null;
           return (
             <div key={e.id} data-row className="flex flex-col gap-1 py-2 first:pt-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -79,6 +80,7 @@ export default function ResultRows({ server, engines, outcomes, adding, removed,
                 )}
               </div>
               {o?.status === "refused" && <p className={captionClass}>{addRefusalLine(o.code, names)}</p>}
+              {note !== null && <p className={captionClass}>{note}</p>}
               {o?.status === "added" && !gone && undoRefused[e.id] !== undefined && (
                 <p className={captionClass}>{addRefusalLine(undoRefused[e.id], names)}</p>
               )}

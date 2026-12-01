@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { miniBtnClass, miniBtnFillClass, miniBtnTonalClass, miniSetClass } from "./miniButton";
+import { miniBtnClass, miniBtnFillClass, miniBtnTonalClass, miniIconBtnClass, miniSetClass } from "./miniButton";
 
 /**
  * `toContain` proved presence, never exclusivity: `miniBtnFillClass` could
@@ -44,5 +44,13 @@ describe("the mini button tier", () => {
       expect(cls.startsWith(BASE + " "), name + " does not open with the shared base").toBe(true);
     }
     expect(new Set(Object.values(tiers)).size).toBe(3);
+  });
+});
+
+describe("the icon-only mini", () => {
+  it("is a 26px square on the tier's radius, quiet until hovered, and never a pill", () => {
+    expect(miniIconBtnClass).toBe(
+      "size-[26px] shrink-0 inline-flex items-center justify-center rounded-control text-ink-3 cursor-pointer transition-colors duration-hover ease-spring hover:bg-plane-2 hover:text-ink-1"
+    );
   });
 });

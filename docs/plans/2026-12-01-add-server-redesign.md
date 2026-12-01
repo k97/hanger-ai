@@ -164,6 +164,23 @@ the line above." **Is `shell_syntax` a control?** It is a courtesy and a consent
 boundary: Hanger passes arguments as an argv array, and whether an engine spawns the command through
 a shell is unknown (A4 item 7). If any engine does, `$(` and a backtick inside double quotes become a
 risk the quoting rule leaves open; the A4 result decides whether to refuse them even inside quotes.
+**A4 result (2026-12-02, `docs/diagnostics/2026-12-02-add-server-live-checks.md`).** Claude Code 2.1.333
+and Gemini CLI 0.71.1 start a command directly: `a;touch <file>` and `$(touch <file>)` as an argument
+created nothing in either, so `shell_syntax` stays a courtesy for them. Codex and Antigravity are not
+decidable (neither starts a server on `mcp list` or `mcp get`), so it stays a courtesy there by default,
+not by measurement. **Known limit (A4 review F4):** the run measured one upper-case name in an argument at user
+scope, with the variable set. `launch_refs` also counts a lower-case name, a reference in the command's own
+position and `${NAME:-default}`, none of them measured, so the note can over-fire (a Gemini `$price`); it is a
+warning, not a write. Narrowing it waits for a measurement. **Known limit (A4 review F6):** the test that pins each
+`confirmed` text's version (`each_entry_row_says_the_engine_version_the_a4_run_listed_it_on`) must be edited by
+the next live run; that is its job, and it is kept. What the run did find is that both of the two replace a variable reference in an
+argument themselves: Claude Code `${NAME}` (a bare `$NAME` reaches the server literally), Gemini both. That
+is not a code-execution path, so it is no refusal; it is a note on that engine's row ("{engine} replaces
+a variable in the command or an argument with its value when it starts the server", `EngineVerdict.note`, `VerdictNote`,
+`registry::substitutes_in_launch`), because the `Runs` row would otherwise show text the server never
+receives. Codex and Antigravity say nothing: unmeasured. The note is no add code (`ADD_CODES` is refusals,
+and `wroteNothing`, the telemetry's code set and the result rows' "Not added" all read `ADD_LINES`), so it has
+its own pair, `NOTE_CODES` and `NOTE_LINES`.
 **What the judge refuses and what only the reader refuses** (A1 review, findings 5 and 6, ruling 5):
 Rust refuses `${input:id}` in the command, an argument or the URL (`input_reference`) and an empty
 command (`launch_mismatch`) on the field `launch`, so an entry edited in the card after the read meets
@@ -347,7 +364,7 @@ sent to `check_new_server` (a canary in an argument, a URL, a name) appears in i
   (refs, headers, URLs) and project (variables only). Gemini has global (none of the three) and
   project (variables). Antigravity has global (none).
 - **Beyond the table**, in `entry::render`: Gemini and Antigravity refuse any URL (`UrlUnconfirmed`
-  before the row is read); Codex refuses SSE (`UrlTransportUnsupported`) and a renamed variable
+  before the row is read); Hanger refuses SSE for Codex (`UrlTransportUnsupported`; the engine's own CLI stores an `/sse` URL as streamable HTTP, A4) and a renamed variable
   (`EnvRenameUnsupported`).
 - **Trust**: `ops::engine_trusts` (Codex through `codex_trusts`, Gemini through `gemini_trusts`);
   inside `write_new` only.
@@ -607,6 +624,10 @@ home. No product code runs `claude mcp list`, `codex mcp list` or `gemini mcp li
 - Each row says "Added" (written, read back by Hanger). The pill line is the existing `entryLine`:
   "{server} is added to {engines}."; never "connected", "running" or "ready" (`ui-copy.md`: copy must
   be literally true).
+- **A4: Gemini at user scope.** Gemini CLI 0.71.1 lists every server as Disabled from a folder it does not
+  trust, user-level servers included, so an "Added" Gemini row at Global also says: "Gemini CLI lists this
+  server as disabled in a folder it doesn't trust." (`addedNote`). No refusal: Hanger cannot know the folder
+  the person starts Gemini in. A repository add needed the trust already, so it carries no such line.
 - Codex and Gemini at repository scope: the row is only reachable because `engine_trusts` held, so
   the row names the state Hanger read: "Hanger read {engine}'s settings as trusting this repository."
   That is true of the code (`engine_trusts` reads `config.toml` or `trustedFolders.json`, and
@@ -734,6 +755,11 @@ tells; the skill has to run before they land, `ui-copy.md`): every line in secti
 "trusts this repository" row; "Use" for the registry button; "Copying {server}"; the
 "Hanger doesn't carry {field}" line; the SSE-inferred and curly-quote warnings; the empty-variable
 field marks. Labels needing Karthik's sign-off: "Result", "Done", "Try again", "Use".
+
+A4 strings (humanizer pass done 2026-12-02; Karthik's sign-off owed): "{engine} lists this server as
+disabled in a folder it doesn't trust." (an added Gemini row at Global); "Hanger won't add an SSE server to
+{engine}. It writes URL servers there over streamable HTTP only." (`url_transport_unsupported`, both tables);
+"{engine} replaces a variable in the command or an argument with its value when it starts the server." (`NOTE_LINES`; first drafted as "replaces this with the value of a variable", which had no antecedent under a tick row, A4 review F5).
 
 ### 7.7 Guards and other things touched
 
@@ -893,7 +919,7 @@ listing, remove and Undo, with the repository-scope variants and the `_untrusted
    it? This decides whether a later "Check in {engine}" is possible.
 3. Names with a dot or a space in Codex's TOML and in Claude Code; the parser's name rule is stricter
    than the writer's on purpose, and this shows whether it needs to be.
-4. A URL ending `/sse` against Codex (refusal) and Claude Code (stores `type: sse`).
+4. A URL ending `/sse` against Codex (Hanger's own refusal, `url_transport_unsupported`; whether the engine takes it) and Claude Code (stores `type: sse`).
 5. Several engines in one add, the second one failing, then Undo of each; the real store untouched.
 6. Whether a running session sees a new server without a restart, per engine. Only then may a
    "restart" line exist.
@@ -916,7 +942,43 @@ listing, remove and Undo, with the repository-scope variants and the `_untrusted
 8. Names a server needs that the strict rule refuses (a dot, an upper-case letter, over 64): does any
    of the four engines require one? A refusal here is a cost the rule carries (ruling 2).
 
-### What stays unproven until A4
+### What A4 settled, and what it did not (2026-12-02, `docs/diagnostics/2026-12-02-add-server-live-checks.md`)
+
+Settled, by running the engines' own commands in throwaway homes (Claude Code 2.1.333, Codex 0.172.0,
+Gemini CLI 0.71.1, Antigravity 1.5.21):
+- **Check 1.** All 19 `Ok` cells are listed by their engine, and the verdict equals the write in all 84
+  cells. Gemini lists a user-scope server as Disabled from a folder it doesn't trust (a result-row line,
+  section 6). `codex_trusts` honoured a key Codex ignores and now matches only the real path.
+- **Check 2.** Claude Code's `mcp get <name>` starts that one server and `list` starts all; Gemini's `list` starts
+  all, from a trusted folder only; Codex's and Antigravity's listings start nothing. So **"Check in
+  {engine}" is possible only for Claude Code (`claude mcp get`) and for Gemini from a trusted folder
+  (`mcp list`)**; for Codex and Antigravity it would need a session (check 6). Not in this plan's scope.
+- **Check 3 and 8.** The name rule stands; its upper-case cost is in section 10.
+- **Check 4.** The SSE refusal is Hanger's own: Codex's CLI stored an `/sse` URL as streamable HTTP.
+- **Check 5.** Several engines in one add, the third failing, then Undo of each: passes.
+- **Check 7.** Claude Code and Gemini spawn directly (no shell), so `shell_syntax` stays a courtesy for them;
+  both replace a variable reference in an argument themselves (the note, 3.3).
+- **Several `Limit` cells are conservative, not wrong.** Gemini user `url`, `sse`, header and `env` references,
+  Antigravity URL, header and `env` references, and the Codex and Gemini repository URL were each taken and
+  listed by the engine, and Hanger still refuses them. Whether any header or `env` reference is expanded is
+  unproven for every engine (`touch` ignores its environment and every URL refuses at once), so they stay
+  `Limit`; opening them needs a server that reports its environment.
+
+Not settled:
+- **Check 6**, whether a running session sees a new server without a restart: not run (it needs a login and a
+  model run), so no "restart" line is justified either way.
+- **Codex and Antigravity: shell or direct spawn**, and whether they substitute variables: not run, since neither
+  starts a server on a listing. They are unnoted.
+- **Expansion of any `env` or header reference**, for any engine; **`CliFailed` and `WouldNotComeBack`** for
+  Claude Code under a wrapper (the real command succeeded every time); the latency of the verdict command;
+  Claude Code's Keychain; whether a 65-character name works at tool-call time (the `mcp__<server>__<tool>`
+  prefix); other versions of any engine.
+- Not among the eight checks and so not addressed: whether Tauri bounds an IPC payload's size, how pasted README
+  text behaves beyond the table rows, whether `-e NAME=value` in docker arguments is a hole in
+  `launch_is_secret`, whether a copy's literal env keys can be token-shaped, and whether the Rust and TypeScript
+  name suggestions agree beyond the vector file.
+
+### What stayed unproven until A4 (written before it ran)
 
 That each engine reads the entry written (the mocks speak the wire as the author remembered it: a
 write that succeeded is not proof, `verification.md`); `WouldNotComeBack` and `CliFailed` for Claude
@@ -941,9 +1003,9 @@ suggestion agreeing beyond the vector file.
 | Checkbox ticks, against the Switch ruling | Swap the control; no logic moves. Needs his word. |
 | No silent fall back from repository to Global | One extra click when nothing fits the repository. |
 | Enter reads only when the line already reads cleanly | A person types a one-line JSON and presses Enter expecting a newline; Shift+Enter is the way. |
-| Names: one strict rule in Rust, adds only (`[a-z0-9][a-z0-9_-]{0,63}`), TypeScript only suggests | An existing server named `GitHub` cannot be copied under that name; a server that needs a dot or capital cannot be added. A4 items 3 and 8 say whether to relax. |
+| Names: one strict rule in Rust, adds only (`[a-z0-9][a-z0-9_-]{0,63}`), TypeScript only suggests | An existing server named `GitHub` cannot be copied under that name; a server that needs a dot or capital cannot be added. A4 items 3 and 8 say whether to relax. **A4 answered it (2026-12-02):** no engine requires a refused name, so the rule stands, at a cost the plan had not named: upper case. All four engines accept `Ab`, so a registry server named `Context7` or `io.github.x/y` is added as `context7` or its suggestion in every engine, a visible `name_rewritten` warning rather than a silent change. Claude Code refuses `.`, a space and `/`; Codex only the space; Gemini and Antigravity take all of them. No engine capped a name at 64 characters (65 was accepted by all four), so the cap is Hanger's own. |
 | `shell_syntax` is a courtesy until A4 item 7 says whether an engine uses a shell | If one does, a pasted `"$(...)"` inside double quotes runs when the engine starts; the `Runs` row is the only guard until then. |
-| A bare URL ending `/sse` reads as SSE | A streamable server at `/sse` is refused by Codex; rare, and the warning names the reading. |
+| A bare URL ending `/sse` reads as SSE | A streamable server at `/sse` is not added to Codex by Hanger (Codex's own CLI would take it); rare, and the warning names the reading. |
 | No engine-listing confirmation ships | The person must run the engine's own listing; the copy says "added", never "working". |
 | The all-success pane closes (as drawn), so per-engine Undo lasts only while it is open | The pill's group Undo is the only Undo afterward. Keeping the pane open on success is a one-line change but departs from the HTML. |
 | One Undo stops at its first failure (mirrors `undoGroup`) | Later engines stay added; the line names which. |

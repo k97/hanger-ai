@@ -22,6 +22,7 @@ const ONE: AgentSetup = {
     { provider: "gemini", state: "none", model: null },
   ],
   selected: "anthropic",
+  auto: false,
   busy: false,
 };
 const PROSE = "Two engines read it. Claude Code and Codex.";

@@ -45,6 +45,14 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--ink-2` | `#4d4d4d` | `#b0b0b0` | secondary text |
 | `--ink-3` | `#636363` | `#8c8c8c` | muted text |
 | `--fill` / `--on-fill` | `#1f1f1f` / `#ffffff` | `#ececec` / `#000000` | the single strong action. One step off the extreme in both modes, reusing `--sidebar-sel-ink`'s values rather than inventing two: at pure black/white this was the only element left on the floor or ceiling after the ramp moved (`1e27b8c`), and it carries the most area of anything that saturated. 16.5:1 light, 15.6:1 dark |
+| `--switch-glass-fill` | `rgba(0,0,0,.05)` | `rgba(255,255,255,.12)` | the glass switch's track body (`glass-switch`, §5). Light tints dark: the demo's white fill vanished on `--page` |
+| `--switch-glass-sheen` | `rgba(255,255,255,.7)` | `rgba(255,255,255,.14)` | the lit top half of the track, a gradient layer fading out by 55% of its height |
+| `--switch-glass-rim` | `rgba(0,0,0,.16)` | `rgba(255,255,255,.42)` | the track's 1px edge when off; a dark hairline in light, a lit edge in dark |
+| `--switch-glow-core`, `--switch-glow-mid`, `--switch-glow-deep` | `rgba(120,240,236,.95)`, `rgba(0,195,191,.62)`, `rgba(0,150,147,.8)` | `rgba(120,240,236,.95)`, `rgba(18,179,175,.7)`, `rgba(11,138,135,.85)` | the aqua glow under the switch's thumb: bright centre, body, outer falloff (also the lit track's 1px edge). The brand hue of `--gel-aqua`, at glass alpha |
+| `--switch-thumb`, `--switch-thumb-lens` | `rgba(255,255,255,.94)`, `rgba(255,255,255,.38)` | the same | the bead at rest (near-opaque white glass, both themes) and under the pointer (clear glass, the track shows through) |
+| `--switch-thumb-rim` | `rgba(0,0,0,.18)` | `rgba(255,255,255,.42)` | the bead's 1px edge |
+| `--switch-thumb-sheen` | `rgba(255,255,255,.9)` | the same | the soft top highlight on the bead |
+| `--switch-blur`, `--switch-lens-blur` | `8px`, `3px` | the same | radii, not colours: the track's backdrop blur and the pressed bead's |
 
 Light values are at `tokens.css:5-25`; dark at `tokens.css:172-203`.
 
@@ -94,13 +102,15 @@ surface it sits on (`tokens.css:15-16`).
 
 ### Saturated colour appears in exactly three places
 
-System state, the brand mark, and the aqua gel (the meter's linked share, and an on switch). `--brand` —
+System state, the brand mark, and the aqua (the meter's linked share as a gel, and the glow under an on switch as glass). `--brand` —
 `#009a97` light, `#2fd8d4` dark (`tokens.css:25`, dark block) — paints the
 hanger mark in the rail and nothing else; the token's own comment forbids it
 as a UI state. `--gel-aqua` (`tokens.css:38`, `:179`) is a brand-family
-gradient painted by `GelMeter`, by the legend dots beside it that mirror
-its segments, and by every on `Switch` (Karthik, 2026-11-30: the Settings
-switches "gel-like when selected", like the progress bar). In the meter it
+gradient painted by `GelMeter` and by the legend dots beside it that mirror
+its segments. The on `Switch` drew it too from 2026-11-30 (Karthik: "gel-like
+when selected", like the progress bar) until 2026-12-02, when the switch took
+its own glass, whose glow is the same hue at glass alpha (`--switch-glow-*`, §5).
+In the meter it
 marks only a share that is actually true: the linked
 share in the link-state meter — `SummaryStrip.tsx` →
 `SEGMENTS` has the one segment carrying `aqua`, and the legend dot that mirrors it —
@@ -771,7 +781,7 @@ then "Off for ‹engine_name›" as the detail; no reach tiles and no figure,
 because the server is in no file. A row calls `onOpenKeptOff(key)` with its
 `stash:` key, and App opens the server in the inspector without a change of
 screen (T4 of the IA plan); the row App names in `selectedKeptKey` reads as
-selected, `ListRow`'s selected ring and `data-selected`. It shows on MCP servers and All; a link-state filter
+selected, `ListRow`'s selected fill and `data-selected`. It shows on MCP servers and All; a link-state filter
 hides it, since a kept server has no link state. With only kept servers,
 neither the zero-servers state nor the whole-store empty plane wins: every
 predicate that decides the plane reads `keptAny` (`keptOff.count > 0`, a
@@ -797,7 +807,7 @@ off · ‹keptSkills.count›", then one `ListRow` per kept skill (Task 3 of
 as its detail, "Off for every engine" (`KEPT_SKILL_OFF_LINE`); no chip, no
 reach and no link state. A row calls `onOpenKeptSkill(key)` with its
 `kept-skill:` key; the row App names in `selectedKeptSkillKey` reads as
-selected (`ListRow`'s selected ring, `data-selected`). It shows on Skills and All, and a link-state filter hides
+selected (`ListRow`'s selected fill, `data-selected`). It shows on Skills and All, and a link-state filter hides
 it. A kept skill is off for every engine, so a picked engine keeps every row
 and drops only the figure, "Switched off". With only kept skills, neither the
 Skills empty state nor the whole-store plane wins: those predicates read
@@ -918,7 +928,14 @@ tone (`state-danger` / `state-warning`, medium), then `action`
 is no figure), a row action beside the link state. Line 2 draws only what
 exists, never a "—" (Review Focus 5). The row is `px-2.5 py-[7px]
 rounded-[6px]`, 1px from the next (`gap-px`); hover is `bg-plane`, selected
-is T3's `bg-page ring-1 ring-inset ring-line-2`. It takes focus
+is `bg-tint` (the token for selection on the page, which the lane sits on;
+the same fill `SearchPalette` and Needs review use) with no ring or border,
+Karthik's 2026-12-02 note that T3's page colour and inset `line-2` ring was
+"harsh". A selected row takes no hover fill, so hovering it does not change
+its colour, and its detail and figure step from `ink-3` to `ink-2`:
+`ink-3` on `--tint` is 4.90:1 in light and 4.15:1 in dark, `ink-2` 6.90 and
+6.44. A `figureTone` figure keeps its tone (`state-danger` on dark `--tint`
+is 4.23:1, unfixed). It takes focus
 (`tabIndex={0}`), shows it through the global `:focus-visible` ring, and
 selects on Enter (only its own key, so Enter on a tile switch stays the
 tile's) or a click; a selection made elsewhere scrolls it into view,
@@ -1299,15 +1316,33 @@ switch` was not run) and restyled to Hanger's tokens; every on/off setting uses 
 of pressed-state buttons or a checkbox (Karthik, 2026-11-30: the On and Off pills "look like a
 toggle" without being one). Base UI owns the behaviour: a focusable root with `role="switch"`
 and `aria-checked`, Space toggles, and a hidden checkbox takes the `id`, so a `<label htmlFor>`
-names it and a click on the label toggles it. The state is position and tint, never words: a
-36 by 20 pill track with a 1px edge, off GelMeter's recessed track (`gel-track`, `--bar-track`) with `border-line-2` and an `ink-3` thumb
-at the left, on the aqua gel under its gloss (`gel-fill`, `--gel-gloss` over `--gel-aqua`, the one
-utility GelMeter's linked share also uses) with an `on-fill` thumb (dark in dark mode) moved 16px right (`data-checked:translate-x-4`),
-on the hover beat. No focus-ring utility: the one global ring shows on keyboard focus. Base UI
+names it and a click on the label toggles it. The state is position and glow, never words: a
+36 by 20 pill track with a 1px edge, drawn as glass since 2026-12-02 (Karthik: "L5 · Inner light with L1
+glass bleed on pressed etc, disabled gets goes grayscale"; the demo is
+`docs/design-ref-prototypes/2026-12-02-liquid-glass-switch-variants.html`). Two utilities in `index.css`,
+`glass-switch` (the track) and `glass-switch-thumb` (the bead), draw it, and `LayerSwitch` draws through the
+same two, so the sizes cannot drift. The track is a translucent `--switch-glass-fill` with a top sheen and a
+backdrop blur (`--switch-blur`); under it an aqua glow (`--switch-glow-*`, a `::before` radial gradient) sits
+beneath the thumb and follows it. **One animated number drives it:** `--sw-p` (0 off, 1 on, 0.5 mixed) is a
+registered `@property`, set by `data-checked:[--sw-p:1]` and transitioned once, on the track, with the one
+spring and `--dur-hover`. The glow's centre (29% to 71% of the track) and strength (0.25 to 1; off keeps the
+demo's faint glow), and the bead's `translate`, are all `calc()` of that one inherited value, so they move
+together by construction and the bead carries no transition of its own. The bead is `--sw-thumb` (14px) and
+travels `--sw-travel` (16px), both set on the track. **The press is on pointer-down:** `:active` on the track
+(or on an enclosing enabled `button`, for `LayerSwitch`) sets `--sw-press: 1`, a second registered number on
+`--dur-press`, which stretches the bead to 1.5x and shortens its travel by the extra width so it stays inside
+the track; the bead's fill drops to `--switch-thumb-lens`, clear glass with a `--switch-lens-blur` backdrop blur
+(the only moment the bead blurs). The bead is white glass in both themes, not the old `on-fill` and `ink-3`
+thumbs: state is position and glow only. Disabled (Base UI's `disabled`, `data-disabled`) goes `grayscale`
+and `opacity-50`, in both themes; it is not the pending state, which no `Switch` has. Reduced transparency
+drops the blurs and fills the track with `--plane-2` (the pressed bead keeps its rest fill); reduced motion is
+the global rule at the foot of `index.css`, which sets every transition to none. The cost: every track is a
+compositor layer with a backdrop blur that re-renders as the sheet scrolls under it, and the MCP lists hold
+dozens. No focus-ring utility: the one global ring shows on keyboard focus. Base UI
 calls `onCheckedChange(checked, details)`; a caller passes `(on) => handler(on)` when its handler
-takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract half pins class strings
-only, since happy-dom measures no layout and resolves no token; specimen on the Design system
-page. `LayerSwitch` (§7) draws the same look at 26×16 inside the MCP, skill and link-map
+takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract and stylesheet halves read class
+strings and the CSS as text, since happy-dom paints nothing, measures no layout and resolves no token; specimen on the Design system
+page, off, on, labelled and disabled. `LayerSwitch` (§7) draws the same look at 26×16 inside the MCP, skill and link-map
 buttons that keep `aria-pressed`.
 
 **The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
@@ -1570,12 +1605,17 @@ called the stack inconsistent; the values are a rule now rather than four
 independently chosen numbers. The body's own sections keep the same gutter
 by a different route, and the raw class misreads: they carry `mx-[12px]`
 (`AssetDetail.tsx:420` and its siblings), but they sit inside the scroller
-that pairs `scroll-gutter-stable` with `scroll-thin`, which reserves the
-custom scrollbar's 6px on each edge (`index.css`, both utilities' notes) —
-12 plus 6 is the header's 18. Measured on the same window: the card's border
+that carries `scroll-overlay`, whose 6px of side padding on each edge is the
+rest of the rhythm (`index.css`, its note) — 12 plus 6 is the header's 18.
+The scrollbar takes none of that: the native bar is hidden and
+`OverlayThumb.tsx` draws the thumb over the right-hand 6px, a sticky,
+zero-height host with an absolute thumb, so it adds no layout and the content
+never moves for it (Karthik, 2026-12-02). Measured on the running build,
+`offsetWidth - clientWidth` was 6 with the old custom classic bar and 0 with
+the native bar hidden. It takes no pointer, so it cannot be dragged. Measured on the same window: the card's border
 lands 19px from the panel's edge against the title's and the tab's ink at
 20px, the 1px being the border sitting outside the ink. Anything that
-changes the scrollbar width has to move that 12 with it.
+changes the side padding has to move that 12 with it.
 
 **The cap sheds the finding chip when it does not fit, and none of it runs
 under test.** After every render, one effect compares the row's own
@@ -1816,7 +1856,10 @@ on Authorization only; a line for each thing the reading dropped; findings as
 repository, starting on the repository and never moving to Global by itself;
 **Add to** (`EngineTickRows`: a checkbox per engine, ticked when the verdict
 says it can take the server, with the add table's line for a limit on its row,
-tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
+or, on a row it can take, its note lines (the verdict's `NOTE_LINES`, a variable
+in the command or an argument that the engine replaces itself, and `addedNote`,
+a Gemini row at Global listed as disabled in an untrusted folder), unless the
+entry itself was refused; a note never turns the tick or Add off; either is tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
 "Checking what each engine takes.", "Hanger couldn't check the engines." after
 five seconds, or "No engine can take this server in this repository." with a
 "Save in Global" button); **Add** and **Cancel**. The ticks are checkboxes, not
@@ -1833,7 +1876,9 @@ entry. Add writes each ticked engine in order (`useAddServer`); every engine
 written closes the pane and sets the one switch notice with its Undo for the
 group (`useMcpSwitch.announceEntries`). Any engine refused keeps the pane open
 on `ResultRows`: **Result**, a row per engine with "Added" (and Undo),
-"Not added" (the add table's line and Try again) or "Removed", a caption, and
+"Not added" (the add table's line and Try again) or "Removed" (a Gemini row
+at Global also says the server is listed as disabled in a folder Gemini doesn't
+trust, `addedNote`), a caption, and
 **Done**; Done closes with what is still added. Opened from a row's Copy to…, the
 pane reads the entry (`get_mcp_server_entry`), the box becomes "Copying {server}",
 the card starts from the entry, the judge and each write carry its key, the
@@ -1946,8 +1991,12 @@ and `AllEnginesSwitch` is a wrapper that hands it the server's words, drawing
 byte for byte what it drew before (pinned by `FlyoutSkillSwitch.test.tsx`
 against the markup captured before the extraction). A selected skill asks
 `get_skill_switch` for its path on selection and again after every switch or
-Undo (the notice changes with each); nothing is drawn for a path until its
-own answer lands. A skill in the global store, answered with `read_only:
+Undo (the notice changes with each); no switch or state is drawn for a path
+until its own answer lands, and until then the switch's room is held by
+`HeaderSwitchSpace` (`data-testid="header-switch-space"`: the switch's own row,
+track and "On" word, `invisible` and `aria-hidden`), so the actions beside it
+do not move when the switch arrives (the 58px jump of 2026-12-02; the space goes
+when the answer is no switch, and the actions then move right by its width). A skill in the global store, answered with `read_only:
 null`, ends its title row in `HeaderSwitch` (`data-testid="skill-header-switch"`)
 reading "On", pressed, named and tipped "Switch ‹skill› off for every engine"
 (`skillSwitchLabel`, the folder name from the backend's `skill:` key),
@@ -2020,7 +2069,8 @@ pinned by `summary_strip.test.tsx`.
 **`GelMeter`** (`GelMeter.tsx`) — the design system's one meter: a glassy
 retro-Aqua gel on a recessed track (`--gel-gloss`, `--gel-aqua`,
 `--bar-track`, `tokens.css:37-39`, `:178-180`), painted through the `gel-fill` and `gel-track`
-utilities in `index.css`, which the on `Switch` draws through too. Segments are
+utilities in `index.css`. The on `Switch` drew through them until 2026-12-02 and no longer does
+(`glass-switch`, §5); the meter keeps the gel. Segments are
 `{key, value, barClass?, aqua?}` — `value` is a backend-owned count that
 sets the segment's flex share, zero-count segments are omitted, and `aqua`
 may mark only a share that is actually true — the linked share, and nothing
@@ -2784,28 +2834,36 @@ why, is recorded under Repeated variants are hoisted, not computed, §6,
 below).
 
 **`AssetActions`** (`AssetActions.tsx`) — the inspector header's actions
-(Karthik, round 61), drawn by `Flyout`'s title row through its `headerActions`
-slot at the row's right end, before the On/Off switch (one `ml-auto` group
-holds both, so the switch's own `ml-auto` has nothing left to split). An icon
-button named "Actions" (28px, `headerBtnClass`, the cap's 27px toolbar voice
-one step up) opens a `ui/popover` panel hung from its right edge: the split
-button `Open in {editor}` (a wide segment, then a chevron segment behind a
-`--line-2` hairline; `Open with…` until an editor is chosen), `Link to…`, then
-`Copy path`, each a 32px row. The chevron expands the detected editors
-inline (`detect_editors` runs when the panel opens), each with its brand mark
-when `resolveBrand` knows the display name (Cursor, Visual Studio Code, Zed,
-Windsurf) and the generic pencil when it does not, then Finder last with its
-own mark, which reveals; the remembered editor's row carries `⌘O`
-right-aligned in `captionClass`. Picking an editor opens with it and
-remembers it. No Reveal row: Finder in the list is the reveal. Beside the
-trigger sits the ⋮ the cap used to carry, its items as they were (`Link to…`,
-`Needs review · n`, `Copy path`, `Reveal in Finder`, `Open with …`, with the
-Option one-off picker); it duplicates the panel on purpose, for now. A row
-whose callback is absent is not drawn, and with no row at all the whole group
-is not drawn, so a kept server's header has no actions. `⌘O` opens in the
-default editor while this is mounted and focus is not in a text field.
-Unverified against a real frame: the panel's placement, the split button's
-look and the inline list's fit against T3 Code's side menu.
+(Karthik, round 61; reworked on his page feedback of 2026-12-02), drawn by
+`Flyout`'s title row through its `headerActions` slot at the row's right end,
+before the On/Off switch (one `ml-auto` group holds both, so the switch's own
+`ml-auto` has nothing left to split). Left to right: a compact split button, the
+⋮, then the switch. The split button is one `--line-2` pill outline, 28px tall,
+holding two halves: the remembered editor's mark (a 28px button, titled and
+named `Open in {editor}`, `Open with…` until an editor is chosen) and a chevron
+(20px, behind a `--line-2` hairline, named `Choose an editor`). The mark opens
+in the remembered editor, asking first on first use; an Option-click reaches
+the one-off picker instead. The chevron opens an `OverflowMenu` named "Open in"
+that lists the detected editors (`detect_editors` runs when it opens), each with
+its brand mark when `resolveBrand` knows the display name (Cursor, Visual Studio
+Code, Zed, Windsurf) and the generic pencil when it does not, then Finder last
+with its own mark, which reveals; the remembered editor's row carries `⌘O`
+right-aligned in `captionClass`. Picking an editor opens with it and remembers
+it. On open the highlighted row is the remembered editor's, else the first
+editor (`focusRow`: Base UI highlights the row that takes focus). The ⋮ holds
+the rest, each mark in one 14px `RowIcon` box so a mark drawn larger (Copy path's
+is 14 x 1.2) cannot push its label, in this order: `Update` (only when gh lists an update
+for the selected skill; held while a gh write runs), `Link to…`, `Needs review ·
+n`, a separator, `Copy path`, `Reveal in Finder`. The pencil popover and the ⋮'s
+"Open with" item are gone: the split button owns opening. A row whose callback
+is absent is not drawn, and with nothing at all the group is not drawn, so a
+kept server's header has no actions. The reason gh will not update a skill (a
+pinned one, one with no source) stays as `GhSkillUpdate`'s caption line under
+the title; when gh will, `GhSkillUpdate` draws nothing and the ⋮ carries the
+action. `⌘O` opens in the default editor while this is mounted and focus is not
+in a text field. Unverified against a real frame: the split button's fit beside
+the title and the switch in the 384 column, the chevron's alignment inside the
+outline, and the list's placement.
 
 **`SwitchNotice`** (`SwitchNotice.tsx`) — `notice`, `onUndo`, `onDismiss`, `waiting?`:
 the line after an MCP server is switched off or on, fed by `useMcpSwitch`
@@ -2924,14 +2982,14 @@ frost, plus a `--glass-edge` layer that draws the bright 1px top line, "light ca
 inside the surface's `border-line`, which is the fainter full outline. The hierarchy is by size:
 `ask-glass-thick` (a second `@utility` that only sets custom properties, so the two never fight
 over a declaration) takes the 32px blur and a deeper bottom shade (`--glass-depth-thick`, a
-background layer, no new shadow) and goes on the open card, and on full screen's composer group and
-slim header (the header sets `--glass-depth: transparent` inline: at 40px the 32px shade read as a
-gradient that stepped to the page, and `--glass-fill: var(--glass-fill-bar)`, the page's own colour at the
-glass alpha, because dark's near-black `--glass-fill` made a flat bar darker than the page; it keeps the
-blur and a permanent `border-line` hairline, not the shade); the idle pill
+background layer, no new shadow) and goes on the open card; the idle pill
 keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
-`ask-glass` sits on the surface (closed pill, open card), and in full screen, where the surface paints
-nothing, on the composer group and the slim header. The card's group inside the glass stays
+`ask-glass` sits on the surface (closed pill, open card) and only there. **Full screen has no glass** (Karthik's page
+feedback, 2026-12-02, "remove the glass effect on expanded view"): the surface paints nothing, and the slim header and
+the composer group are plain `bg-page`, the ground the shell's sheet already draws under the layer (`sheetClass`'s default
+`ground`), with the same `--line` hairline under the header and `--line` border and `rounded-plane` on the group; nothing
+under `ask-surface` carries `ask-glass`, `ask-glass-thick` or `animate-materialize`. The retired `--glass-fill-bar` token
+and the header's inline `--glass-depth`/`--glass-fill` overrides went with it. The card's group inside the glass stays
 `bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. The fill
 is the lowest alpha that keeps `--ink-2` at 4.5:1 or better over a white, mid-grey or black backdrop
 in both themes (`AskBarView.material.test.tsx` computes it from the tokens). That floor, not taste,
@@ -3012,16 +3070,24 @@ growing to `max-h-36`; the pill's field is `flex-1` in its row) and one `PromptI
 (the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
 live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
 the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
-`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. A
+`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. Before
+the person picks (`AgentSetup.auto`) it reads "Auto" with no mark, and with no key saved "Select
+model" with no mark. A
 run can replace a stored model that is no longer listed, so the label is the stored one, not a
 promise of what runs. It is the model picker's trigger (`ModelPicker.tsx`): a button named
-"Run with {provider}" with a chevron, disabled while live, for one keyed provider as much as for
-several. It opens one menu upward from the bar (`OverflowMenu` with `side="top"`; Esc returns focus to
-the field): a group per keyed provider, headed by that provider's mark
+"Run with {provider}" ("Run with Auto", or "Select model") with a chevron, disabled while live, for
+one keyed provider as much as for several. It opens one menu upward from the bar (`OverflowMenu` with
+`side="top"`; Esc returns focus to the field). With no key it holds the no-key line and an Open
+Settings item. Otherwise it opens on an **Auto** radio row, with a second line naming the model Auto
+runs (the first keyed provider's, once its list is in), then a group per keyed provider, headed by that
+provider's mark
 and name in the quiet label voice (no heading with a single keyed provider), its models under it as
-radio rows with the check on the one stored for the selected provider, the only check in the menu.
+radio rows with the check on the one stored for the selected provider, the only check in the menu
+(on Auto while nothing is picked, and on no model row then).
 A row of another provider sets the provider, then the model (`AskBar.tsx`, `set_agent_provider`
-then `set_ai_model`, each only when it changes), then the setup is asked again, so the chip follows.
+then `set_ai_model`, each only when it changes; while Auto is chosen the provider is written even
+when it did not change, since that write is the pick), then the setup is asked again, so the chip
+follows. The Auto row writes `set_agent_provider("auto")`.
 The lists come from `list_ai_models`, one call per keyed provider in parallel when the menu first
 opens, kept for the session (a failed one is asked again on the next open). While a list loads its
 group shows three `bg-tint` placeholder rows pulsing under `motion-safe`, aria-hidden and not menu
@@ -3037,10 +3103,10 @@ focus survives opening. There is no attach button: the bar takes text only.
 expanded, `AskBarView` draws `absolute inset-x-0 bottom-0 top-9 z-20` over the whole content
 column, under the 36px cap, and paints nothing of its own (the shell's sheet is the ground and
 carries the corners; the layer takes the sheet's `rounded-plane` with `overflow-hidden` and a transparent 1px
-border, so the glass header is clipped by the curve and the sheet's outline shows around it). `App.tsx` takes the inspector's column with it: `AskBar` reports
+border, so the header is clipped by the curve and the sheet's outline shows around it). `App.tsx` takes the inspector's column with it: `AskBar` reports
 `onFullChange`, the shell sets `askFull`, the `<aside>` is `hidden` (not unmounted, so the
 selection and its state are as they were), the panes' wrapper is `invisible`, and `<main>` trails
-the sheet's corner. The icon rail and the window chrome stay. The same thread, the same field element
+the sheet's corner. The icon rail and the window chrome stay, and the rail still works: a click on one of its buttons collapses the surface to the pill, on the screen the person is already on as much as on a new one (`AskBar`'s capture-phase click on `[data-testid="icon-rail"] button`; a change of `navKey` does the same), and a screen that draws no bar draws none. A run in flight and the draft are untouched. Whether the rail takes a real pointer in full screen is a real-click claim. The same thread, the same field element
 and the same two-row composer are used: nothing is forked. The top row is History (clock and
 chevron) at the left, **New chat** and **Collapse** at the right, with no subject line. While the left
 sidebar is open the History control is not drawn there: the sidebar's body is the chat list instead
@@ -3082,10 +3148,17 @@ then on; the chevron turns from down to right as it closes. A finished turn with
 header cannot say which step is running: the stream reports a call when it starts and when it ends, and the line has no
 state of its own yet. The status line
 still announces "Working" once, as a `sr-only` line, so a screen reader hears it without a second visible line.
-Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two mini buttons: **Copy answer**, which
-puts the answer's text blocks on the clipboard, joined by a blank line, with no reference name, and reads "Copied"
-for two seconds once the clipboard took the write (`ask_answer_copied`, no properties), and **Try again**, which
-asks the same question again (`ask_sent` with source `retry`, the path a failed turn's Try again takes). The Design
+Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two icon buttons on `miniIconBtnClass`
+(26px square, `rounded-control`, ink-3 until hovered; the icons at box 14, `strokeFor`), each named by `aria-label`
+and its tip with today's words: **Copy answer** (`Square2StackIcon`), which
+puts the answer's text blocks on the clipboard, joined by a blank line, with no reference name, and for
+two seconds once the clipboard took the write turns into a check named "Copied" (also said once in a `sr-only`
+`role="status"`; `ask_answer_copied`, no properties), and **Try again** (`ArrowPathRoundedSquareIcon`), which
+asks the same question again (`ask_sent` with source `retry`, the path a failed turn's Try again takes). The last child
+of the row, pushed right with `ml-auto` in `captionClass`, is a `<time>` with the answer's local clock ("2:14 pm",
+`answerTimeLabel`), the ISO instant as its `dateTime` and the full local date and time as its `title`: from `Turn.answeredAt`, the moment
+`answered` reached the webview, or for a chat opened from disk `get_agent_thread`'s `ended_ms` (the run's own end). A
+turn with neither draws no `<time>`, not a dash. The Design
 system page draws both on their own (`ask-steps-specimen`, `ask-actions-specimen`) and inside the bar's states.
 Model text reaches none of this as markup: both files are in `no-markup-sinks-in-ask.test.ts`. Not yet built: a live
 elapsed time on the Working line and a state per tool step (`tool_finished` is read and not drawn).
@@ -3681,16 +3754,19 @@ use `aria-current="true"`; decorative icons take `aria-hidden="true"`
 
 **A switch is a `<button aria-pressed>` named for its subject, holding a
 decorative `LayerSwitch`.** `LayerSwitch.tsx` draws only the track, in the
-shared `Switch`'s look (§5): a 26×16 `<span>` with a 1px edge, so a 24×14
-content box holding a 10px thumb 2px in from either end (the `Switch`'s
-insets at its 36×20 scale). Off is `gel-track` with `border-line-2` and an
-`ink-3` thumb at the left; on is `gel-fill` with a transparent edge and an
-`on-fill` thumb slid 10px (`translate-x-2.5`), on the hover beat. A `mixed`
-button (`mixed` prop, from `HeaderSwitch`'s `pressed === "mixed"`) draws the on track with the thumb
-resting mid-track (`translate-x-1.25`, half the travel). Hovering the enclosing, enabled button lifts
-all three states from existing tokens: the on and mixed gel by `brightness-110`, the off track's rim
-to `border-ink-3` and its thumb to `bg-ink-2` (an arbitrary `[button:hover:not(:disabled)_&]` variant,
-written whole because Tailwind scans for literals). It is `aria-hidden` and takes no handler;
+shared `Switch`'s look (§5), through the same two utilities (`glass-switch`, `glass-switch-thumb`): a 26×16
+`<span>` with a 1px edge, so a 24×14 content box holding a 10px bead 2px in from either end (the `Switch`'s
+insets at its 36×20 scale) that travels 10px (`[--sw-thumb:10px] [--sw-travel:10px]`). The state is the one
+number `--sw-p`: on sets `[--sw-p:1]`, off sets none (the registered initial 0), and a `mixed` button (`mixed`
+prop, from `HeaderSwitch`'s `pressed === "mixed"`) sets `[--sw-p:0.5]`, so the glow and the bead rest mid-track.
+The press is the enclosing enabled button's `:active`, in the utility. Hovering that button lifts all three
+states from existing tokens: the on and mixed glass by `brightness-110`, the off track's rim to `border-ink-3`
+(an arbitrary `[button:hover:not(:disabled)_&]` variant, `:not(:disabled)` so a disabled button neither lifts nor presses,
+written whole because Tailwind scans for literals). **`disabled` and pending are different.** The `disabled`
+prop means "cannot be toggled" and adds `grayscale` (the button's own `disabled:opacity-50` supplies the dim);
+no production caller passes it today, only the Design system specimen. A request in flight is the button's
+`disabled` and `aria-busy` (`HeaderSwitch`'s `pending`, `McpServerDetail`'s `busy`, `Flyout`'s `busy`),
+which dims and does not gray, so a toggle never flashes gray. It is `aria-hidden` and takes no handler;
 the button's text or `aria-label` names what is switched and its
 `aria-pressed` carries the state. There is no `role="switch"` in `src/`, and
 none is introduced. Callers: the link map's layers panel (`LinkMapPane`);

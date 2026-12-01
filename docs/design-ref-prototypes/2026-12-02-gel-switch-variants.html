@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gel switch variants</title>
+<style>
+/* Hanger's real tokens (src/styles/tokens.css), copied, light and dark. Nothing here is invented
+   except the five switch treatments. Constraint carried from the codebase: no box-shadow
+   (the guard forbids shadow utilities), so every effect below is a background layer or a border. */
+.theme-light {
+  --page: #ffffff; --plane-2: #efefef; --line: rgba(0,0,0,.10); --line-2: rgba(0,0,0,.20);
+  --ink-1: #000000; --ink-2: #4d4d4d; --ink-3: #636363; --on-fill: #ffffff;
+  --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.70) 0%, rgba(255,255,255,.22) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.06) 100%);
+  --gel-aqua: linear-gradient(180deg, #6fe3e0 0%, #00c3bf 55%, #00a19e 100%);
+  --bar-track: rgba(0,0,0,.05);
+  --aqua-tint: rgba(0,195,191,.20); --aqua-edge: rgba(0,150,147,.55); --aqua-rim: #008a87;
+  --bead-hi: #ffffff; --bead-mid: #f3f3f3; --bead-lo: #c9cfcf; --bead-edge: rgba(0,0,0,.22);
+}
+.theme-dark {
+  --page: #141414; --plane-2: #232323; --line: rgba(255,255,255,.12); --line-2: rgba(255,255,255,.22);
+  --ink-1: #ffffff; --ink-2: #b0b0b0; --ink-3: #8c8c8c; --on-fill: #000000;
+  --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.10) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.20) 100%);
+  --gel-aqua: linear-gradient(180deg, #3ee6e2 0%, #12b3af 55%, #0b8a87 100%);
+  --bar-track: rgba(255,255,255,.07);
+  --aqua-tint: rgba(18,179,175,.24); --aqua-edge: rgba(62,230,226,.55); --aqua-rim: #0b8a87;
+  --bead-hi: #ffffff; --bead-mid: #e9ecec; --bead-lo: #98a3a3; --bead-edge: rgba(0,0,0,.45);
+}
+:root { --spring: cubic-bezier(0.2, 0.85, 0.25, 1); --dur: 160ms; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #d9d9d9; color: #222; padding: 28px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+p.lede { margin: 0 0 18px; max-width: 760px; color: #444; }
+.bar { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+.bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.variant { margin-bottom: 26px; }
+.variant > h2 { font-size: 15px; margin: 0 0 2px; }
+.variant > .blurb { margin: 0 0 10px; color: #444; max-width: 760px; }
+.panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.panel { background: var(--page); color: var(--ink-1); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.cap { font-size: 11px; color: var(--ink-3); }
+.ctx { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.hdr { display: flex; align-items: center; gap: 10px; }
+.hdr h3 { font-size: 17px; font-weight: 500; margin: 0; letter-spacing: -.3px; }
+.hdr .sp { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.hdr .state { font-size: 12px; color: var(--ink-3); }
+.eng { display: flex; align-items: center; gap: 10px; height: 30px; font-size: 13px; }
+.eng .dot { width: 10px; height: 10px; border-radius: 3px; background: var(--ink-3); }
+.eng .sp { margin-left: auto; }
+.zoomed .panels { zoom: 2.4; }
+
+/* ---------- the switch, generic scaffolding ---------- */
+.sw { --w: 36px; --h: 20px; --t: 14px; --pad: 2px; --tw: var(--t);
+  position: relative; display: inline-block; width: var(--w); height: var(--h); flex: none;
+  border-radius: 9999px; border: 1px solid var(--line-2); padding: 0; cursor: pointer; vertical-align: middle;
+  transition: background var(--dur) var(--spring), border-color var(--dur) var(--spring), filter var(--dur) var(--spring); }
+.sw.sm { --w: 26px; --h: 16px; --t: 10px; }
+.sw .th { position: absolute; top: calc((var(--h) - 2px - var(--t)) / 2); left: var(--pad);
+  width: var(--tw); height: var(--t); border-radius: 9999px;
+  transition: transform var(--dur) var(--spring), width var(--dur) var(--spring), background var(--dur) var(--spring); }
+.sw[data-on="true"] .th { transform: translateX(calc(var(--w) - 2px - 2 * var(--pad) - var(--tw))); }
+.sw[data-on="mixed"] .th { transform: translateX(calc((var(--w) - 2px - 2 * var(--pad) - var(--tw)) / 2)); }
+.sw[data-off-disabled], .sw.dis { opacity: .5; cursor: default; pointer-events: none; }
+.sw:focus-visible { outline: 2px solid var(--ink-1); outline-offset: 2px; }
+.sw.hov[data-on="true"], .sw[data-on="true"]:hover, .sw.hov[data-on="mixed"], .sw[data-on="mixed"]:hover { filter: brightness(1.1); }
+
+/* ---------- A. Current (what ships today: gel-fill / gel-track) ---------- */
+.v-a[data-on="false"] { background: var(--bar-track); }
+.v-a[data-on="false"] .th { background: var(--ink-3); }
+.v-a[data-on="false"]:hover, .v-a[data-on="false"].hov { border-color: var(--ink-3); }
+.v-a[data-on="true"], .v-a[data-on="mixed"] { background-image: var(--gel-gloss), var(--gel-aqua); border-color: transparent; }
+.v-a[data-on="true"] .th, .v-a[data-on="mixed"] .th { background: var(--on-fill); }
+
+/* ---------- B. Bead: the track keeps the gel, the thumb becomes a glass bead ---------- */
+.v-b[data-on="false"] { background: var(--bar-track); }
+.v-b[data-on="true"], .v-b[data-on="mixed"] {
+  background-image: linear-gradient(0deg, rgba(255,255,255,.22), rgba(255,255,255,0) 34%), var(--gel-gloss), var(--gel-aqua);
+  border-color: var(--aqua-rim); }
+.v-b .th { border: 1px solid var(--bead-edge);
+  background: radial-gradient(circle at 36% 28%, var(--bead-hi) 0, var(--bead-mid) 46%, var(--bead-lo) 100%); }
+.v-b[data-on="false"] .th { background: radial-gradient(circle at 36% 28%, #ffffff 0, #e4e4e4 50%, #a9a9a9 100%); }
+.v-b .th { top: calc((var(--h) - 4px - var(--t)) / 2); left: calc(var(--pad) - 1px); }
+
+/* ---------- C. Capsule: Aqua-era gloss band over a deep gel, hard rim, pearl thumb ---------- */
+.v-c[data-on="false"] { background: linear-gradient(180deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.04) 50%, rgba(0,0,0,.02) 100%); border-color: var(--line-2); }
+.v-c[data-on="true"], .v-c[data-on="mixed"] {
+  background-image:
+    linear-gradient(180deg, rgba(255,255,255,.80) 0%, rgba(255,255,255,.34) 47%, rgba(255,255,255,0) 50%, rgba(0,0,0,.10) 100%),
+    linear-gradient(180deg, #5fdcd8 0%, #00bdb9 50%, #008c89 100%);
+  border-color: var(--aqua-rim); }
+.v-c .th { background: linear-gradient(180deg, #ffffff 0%, #e8e8e8 100%); border: 1px solid rgba(0,0,0,.20); top: calc((var(--h) - 4px - var(--t)) / 2); left: calc(var(--pad) - 1px); }
+.v-c[data-on="false"] .th { background: linear-gradient(180deg, #ffffff 0%, #d9d9d9 100%); }
+
+/* ---------- D. Quiet track, gel thumb: the gel moves to the thumb, the track only tints ---------- */
+.v-d[data-on="false"] { background: var(--bar-track); }
+.v-d[data-on="false"] .th { background: var(--ink-3); }
+.v-d[data-on="true"], .v-d[data-on="mixed"] { background: var(--aqua-tint); border-color: var(--aqua-edge); }
+.v-d[data-on="true"] .th, .v-d[data-on="mixed"] .th { background-image: var(--gel-gloss), var(--gel-aqua); }
+
+/* ---------- E. Jelly: larger, the thumb stretches under the finger and settles ---------- */
+.v-e { --w: 44px; --h: 26px; --t: 20px; --pad: 2px; }
+.v-e.sm { --w: 30px; --h: 18px; --t: 12px; }
+.v-e[data-on="false"] { background: var(--bar-track); }
+.v-e[data-on="false"] .th { background: linear-gradient(180deg, #ffffff 0%, #d7d7d7 100%); border: 1px solid rgba(0,0,0,.14); top: calc((var(--h) - 4px - var(--t)) / 2); left: calc(var(--pad) - 1px); }
+.v-e[data-on="true"], .v-e[data-on="mixed"] { background-image: var(--gel-gloss), var(--gel-aqua); border-color: transparent; }
+.v-e[data-on="true"] .th, .v-e[data-on="mixed"] .th { background: linear-gradient(180deg, #ffffff 0%, #ececec 100%); border: 1px solid rgba(0,0,0,.12); top: calc((var(--h) - 4px - var(--t)) / 2); left: calc(var(--pad) - 1px); }
+.v-e:active .th, .v-e.pressed .th { --tw: calc(var(--t) + 8px); }
+.v-e[data-on="true"]:active .th, .v-e[data-on="true"].pressed .th { transform: translateX(calc(var(--w) - 2px - 2 * var(--pad) - var(--t) - 8px)); }
+</style>
+</head>
+<body>
+<h1>Gel switch variants</h1>
+<p class="lede">Five takes on the on/off switch, in Hanger's real tokens, light and dark side by side. Variant A is what ships today (the shared gel fill and recessed track). Each variant shows Off, On, Mixed (on in some engines), hover, pressed and disabled, at the Settings size (36×20) and the header's small size (26×16), and in context in an inspector header and a "Registered in" row. Click or press Space on any switch to toggle it. The codebase forbids box-shadow, so every effect is a gradient or a border.</p>
+<div class="bar">
+  <label><input type="checkbox" id="zoom"> Zoom 2.4× to look at the gel</label>
+</div>
+<div id="root"></div>
+<script>
+const VARIANTS = [
+  { k: "a", name: "A · Current", blurb: "The shared gel: the aqua under its gloss when on, the recessed track when off, a flat thumb. Shown as the reference." },
+  { k: "b", name: "B · Glass bead", blurb: "The track keeps the gel, with a lighter rim at the bottom and a darker edge; the thumb becomes a round glass bead with a highlight, so it reads as an object sitting in a channel." },
+  { k: "c", name: "C · Capsule", blurb: "Aqua-era: a hard gloss band across the top half of a deeper gel, a dark teal rim, and a pearl thumb with a hairline. Off is a deeper recessed channel. The most gel of the five." },
+  { k: "d", name: "D · Quiet track, gel thumb", blurb: "The gel moves onto the thumb. The track only tints aqua with an aqua edge when on and stays the plain recessed track when off. The calmest in a dense header." },
+  { k: "e", name: "E · Jelly", blurb: "A larger 44×26 control (30×18 small). The pearl thumb stretches while pressed, then settles, like a jelly bead. Costs more height in a header row." },
+];
+const STATES = [
+  ["Off", { on: "false" }],
+  ["On", { on: "true" }],
+  ["Mixed", { on: "mixed" }],
+  ["Hover", { on: "true", cls: "hov" }],
+  ["Pressed", { on: "true", cls: "pressed" }],
+  ["Disabled", { on: "true", cls: "dis" }],
+];
+function sw(k, on, extra = "", small = false) {
+  return `<span class="sw v-${k} ${small ? "sm" : ""} ${extra}" data-on="${on}" role="switch" tabindex="0" aria-checked="${on}"><span class="th"></span></span>`;
+}
+function panel(theme, v) {
+  const big = STATES.map(([n, s]) => `<div class="cell">${sw(v.k, s.on, s.cls || "")}<span class="cap">${n}</span></div>`).join("");
+  const small = STATES.map(([n, s]) => `<div class="cell">${sw(v.k, s.on, s.cls || "", true)}<span class="cap">${n}</span></div>`).join("");
+  return `<div class="panel theme-${theme}">
+    <div class="cap" style="margin-bottom:8px">${theme === "light" ? "Light" : "Dark"} · Settings size</div>
+    <div class="row">${big}</div>
+    <div class="cap" style="margin:14px 0 8px">Header size</div>
+    <div class="row">${small}</div>
+    <div class="ctx">
+      <div class="hdr"><h3>pdf-tools</h3><div class="sp">${sw(v.k, "true", "", true)}<span class="state">On</span></div></div>
+      <div style="height:8px"></div>
+      <div class="eng"><span class="dot"></span>Claude Code<span class="sp">${sw(v.k, "true", "", true)}</span></div>
+      <div class="eng"><span class="dot"></span>Codex<span class="sp">${sw(v.k, "false", "", true)}</span></div>
+      <div class="eng"><span class="dot"></span>Gemini<span class="sp">${sw(v.k, "mixed", "", true)}</span></div>
+    </div>
+  </div>`;
+}
+document.getElementById("root").innerHTML = VARIANTS.map(v => `
+  <section class="variant"><h2>${v.name}</h2><p class="blurb">${v.blurb}</p>
+  <div class="panels">${panel("light", v)}${panel("dark", v)}</div></section>`).join("");
+document.addEventListener("click", e => {
+  const s = e.target.closest(".sw"); if (!s || s.classList.contains("dis")) return;
+  const cur = s.dataset.on; const next = cur === "true" ? "false" : "true";
+  s.dataset.on = next; s.setAttribute("aria-checked", next);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === " " && e.target.classList && e.target.classList.contains("sw")) { e.preventDefault(); e.target.click(); }
+});
+document.getElementById("zoom").addEventListener("change", e => document.body.classList.toggle("zoomed", e.target.checked));
+</script>
+</body>
+</html>

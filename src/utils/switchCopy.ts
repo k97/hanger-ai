@@ -18,6 +18,7 @@
 import type { SwitchFailure, ReadOnlyReason, ItemState, EngineContext, RegistryRefusalCode, RegistryErrorCode } from "../types/engineContext";
 import type { SkillReadOnly, SkillSwitchFailure } from "../types/skillSwitch";
 import type { RecentChange } from "../types/recentChanges";
+import type { VerdictNote } from "../types/newServer";
 import type { AllEnginesState } from "./switchTargets";
 import type { ProfileError, ProfileLoad, Skipped } from "../types/profiles";
 import { countNoun, joinNames } from "./prose";
@@ -104,7 +105,7 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
   url_unconfirmed: (n) =>
     `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
   url_transport_unsupported: (n) =>
-    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+    `Hanger won't add an SSE server to ${n.engine}. It writes URL servers there over streamable HTTP only.`,
   secret_in_entry: () =>
     "These settings include what looks like a secret. Hanger won't write it. Move the secret into a shell variable and refer to that.",
   source_has_values: (n) =>
@@ -123,6 +124,15 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
   bearer_not_authorization: () => "Bearer applies only to the Authorization header.",
   key_refused: () => "A variable or header name in these settings isn't one Hanger will write. Nothing was written.",
   input_too_large: () => "Something in these settings is too long. Nothing was written.",
+};
+
+/**
+ * What a row that can take the server says beside its tick, for a code that is no refusal
+ * (`mcp::switch::ops::NOTE_CODES`, which `addLines.test.ts` holds this table to). Like `ADD_LINES`, it names the
+ * engine it is given and quotes nothing the person sent.
+ */
+export const NOTE_LINES: Record<VerdictNote, (n: Names) => string> = {
+  variable_substituted: (n) => `${n.engine} replaces a variable in the command or an argument with its value when it starts the server.`,
 };
 
 /**
@@ -170,7 +180,7 @@ export const ADD_LINES: Record<AddCode, (n: Names) => string> = {
       ? `Hanger hasn't confirmed that ${n.engine} reads a URL server from a repository's file.`
       : `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
   url_transport_unsupported: (n) =>
-    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+    `Hanger won't add an SSE server to ${n.engine}. It writes URL servers there over streamable HTTP only.`,
   // `plan_add_io`: what Hanger reads before it writes.
   needs_trust: (n) =>
     `Hanger doesn't see ${n.engine} trusting this repository, so it won't add a server here. Trust the folder in ${n.engine}, then try again.`,

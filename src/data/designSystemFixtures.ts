@@ -565,7 +565,7 @@ export const SAMPLE_PRESET_PLAN: ProfilePlan = {
   skipped_count: 2,
 };
 
-/** An installed gh skill, for the GhSkillUpdate specimen: a plain sample, gh is never called from the page. */
+/** An installed gh skill, for the GhSkillUpdate specimen (and the one it does not draw): a plain sample, gh is never called from the page. */
 export const SAMPLE_GH_SKILL: GhSkill = {
   name: "sample-skill",
   path: "/sample/skills/sample-skill",
@@ -608,6 +608,7 @@ const AGENT_NO_KEYS: AgentSetup["providers"] = [
 export const AGENT_ONE_KEY: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "sample-model-a" }, AGENT_NO_KEYS[1], AGENT_NO_KEYS[2]],
   selected: "anthropic",
+  auto: false,
   busy: false,
 };
 export const AGENT_TWO_KEYS: AgentSetup = {
@@ -617,8 +618,13 @@ export const AGENT_TWO_KEYS: AgentSetup = {
     AGENT_NO_KEYS[2],
   ],
   selected: "openai",
+  auto: false,
   busy: false,
 };
+/** Two keys and nothing picked: the chip reads Auto and resolves to the first keyed vendor. */
+export const AGENT_AUTO: AgentSetup = { ...AGENT_TWO_KEYS, selected: "anthropic", auto: true };
+/** No key saved: the chip reads Select model and its menu holds the way to Settings. */
+export const AGENT_NO_KEY: AgentSetup = { providers: AGENT_NO_KEYS, selected: null, auto: true, busy: false };
 /** The model menu's lists for the two sample keys: made-up names, and nothing is asked. */
 export const SAMPLE_ASK_MODELS: ModelLists = {
   anthropic: { models: ["sample-model-a", "sample-model-a2", "sample-model-a3"], selected: "sample-model-a" },
@@ -681,7 +687,7 @@ export const SAMPLE_ASK_STATES: AskState[] = [
   { id: "idle", label: "At rest", box: "h-24", open: false, setup: AGENT_ONE_KEY, turns: [] },
   { id: "chips", label: "Focused, before a thread: chips, All suggestions and the history icon", box: "h-72", open: true, setup: AGENT_ONE_KEY, turns: [], threads: SAMPLE_ASK_THREADS },
   { id: "two-providers", label: "Two providers: the picker beside Send", box: "h-72", open: true, setup: AGENT_TWO_KEYS, turns: [] },
-  { id: "no-key", label: "No key", box: "h-64", open: true, setup: { providers: AGENT_NO_KEYS, selected: null, busy: false }, turns: [] },
+  { id: "no-key", label: "No key", box: "h-64", open: true, setup: AGENT_NO_KEY, turns: [] },
   {
     id: "working",
     label: "Just sent: the Working line alone, before the first step",

@@ -248,53 +248,155 @@ mark { background: transparent; }
   transition-duration: var(--dur-press);
 }
 /* The meter's gel, once: the glass over the aqua, and the recessed track under
-   it. GelMeter and the on/off Switch both draw through these two, so they
-   cannot drift. Background layers only: the guard forbids shadow utilities. */
+   it. GelMeter alone draws through these two; the on/off switch left them for
+   its own glass on 2026-12-02 (`glass-switch`, below). Background layers only:
+   the guard forbids shadow utilities. */
 @utility gel-fill {
   background-image: var(--gel-gloss), var(--gel-aqua);
 }
 @utility gel-track {
   background: var(--bar-track);
 }
+
+/* The on/off switch's glass, once: `Switch` (ui/switch.tsx, 36x20) and `LayerSwitch` (26x16, inside a button) both
+   draw through these two utilities, so they cannot drift (Karthik, 2026-12-02: L5 "Inner light" with L1's glass-bead
+   press). Colours are tokens (tokens.css, --switch-*). Nothing here casts a shadow: the guard forbids it, so depth is
+   a background layer, a border or a backdrop blur.
+
+   One animated number drives everything that moves. `--sw-p` is the state (0 off, 1 on, 0.5 mixed) and `--sw-press`
+   the pointer-down (0 or 1); both are registered, so a transition on the track interpolates them as numbers, and the
+   glow's centre and strength, the thumb's travel and its stretch are all functions of the same two inherited values.
+   Nothing else is transitioned, so the glow cannot lag the bead. The track's size is the caller's: `--sw-thumb` (the
+   bead's diameter) and `--sw-travel` (how far it moves) are set per size where the switch is drawn.
+
+   The press answers the pointer going down (`:active`), on the track itself (the Base UI Switch's root) or on an
+   enclosing enabled button (LayerSwitch's row). A disabled one does not answer. Reduced motion is the file's global
+   rule at the foot (it sets every transition to none, `::before` included): the state and the press land at once.
+   The cost: every track is a compositor layer with a backdrop blur that re-renders as the sheet scrolls under it,
+   and the MCP lists hold dozens; the bead blurs only while pressed. */
+@property --sw-p {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --sw-press {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@utility glass-switch {
+  position: relative;
+  background-color: var(--switch-glass-fill);
+  background-image: linear-gradient(180deg, var(--switch-glass-sheen), transparent 55%);
+  border-color: var(--switch-glass-rim);
+  -webkit-backdrop-filter: blur(var(--switch-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--switch-blur)) saturate(var(--glass-saturate));
+  transition:
+    --sw-p var(--dur-hover) var(--spring),
+    --sw-press var(--dur-press) var(--spring);
+  /* The glow: a radial light whose centre rides under the thumb (29% to 71% of the track is where a 10px or 14px bead
+     sits at either end, in both sizes) and whose strength follows the state, over a 1px lit edge. Off keeps the demo's
+     faint 0.25 glow rather than none, so the bead has light under it at rest. It paints above the
+     track's own layers, so the thumb is positioned to stay on top. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    border: 1px solid var(--switch-glow-deep);
+    background: radial-gradient(70% 160% at calc(29% + var(--sw-p) * 42%) 50%, var(--switch-glow-core) 0%, var(--switch-glow-mid) 46%, var(--switch-glow-deep) 100%);
+    opacity: calc(0.25 + var(--sw-p) * 0.75);
+    pointer-events: none;
+  }
+  /* :is() so the selector starts with a symbol: Safari before 17.2 drops a nested rule that opens with `button`. */
+  &:active:not([data-disabled]),
+  :is(button:active:not(:disabled)) & {
+    --sw-press: 1;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--plane-2);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@utility glass-switch-thumb {
+  position: relative;
+  flex-shrink: 0;
+  height: var(--sw-thumb);
+  width: calc(var(--sw-thumb) * (1 + var(--sw-press) * 0.5));
+  translate: calc(var(--sw-p) * (var(--sw-travel) - var(--sw-thumb) * 0.5 * var(--sw-press)));
+  background-color: var(--switch-thumb);
+  border: 1px solid var(--switch-thumb-rim);
+  transition: background-color var(--dur-press) var(--spring);
+  /* The soft top highlight, the same resting and pressed. */
+  &::after {
+    content: "";
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    top: 8%;
+    height: 36%;
+    border-radius: 9999px;
+    background: linear-gradient(180deg, var(--switch-thumb-sheen), transparent);
+  }
+  /* Pressed: a clear glass lens, so the track shows through, with a blur behind it. */
+  :is(.glass-switch:active:not([data-disabled]), button:active:not(:disabled) .glass-switch) & {
+    background-color: var(--switch-thumb-lens);
+    -webkit-backdrop-filter: blur(var(--switch-lens-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--switch-lens-blur)) saturate(var(--glass-saturate));
+    @media (prefers-reduced-transparency: reduce) {
+      background-color: var(--switch-thumb);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
 @utility tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Reserves an equal inline-edge gutter on both sides of a scroll container,
-   so content stays centred whether or not the platform draws a scrollbar.
-   macOS switches from overlay to classic, space-taking scrollbars when a
-   mouse is attached and "Show scroll bars" is left at its default
-   "Automatic" — the classic scrollbar then shrinks the container's content
-   box from one edge only, so a child's symmetric inset (e.g. `mx-[18px]`) is
-   symmetric on paper but renders wider on one side than the other (the
-   inspector body, found 2026-08-24: 18px left, 18px + scrollbar right).
-   `stable both-edges` reserves the gutter on both edges regardless of scroll
-   direction, so the box stays centred either way. Inert when scrollbars are
-   overlay — MDN: "the scrollbar-gutter property has no effect" in that case
-   — so a trackpad-only machine sees no change at all; this only ever moves
-   the classic-scrollbar case it exists for. Belongs on the bare scroll
-   container itself, not on the padded child inside it — see
-   ProfilePane.tsx's bordered list for the same inset-on-the-scroller shape
-   done from the start. */
-@utility scroll-gutter-stable {
-  scrollbar-gutter: stable both-edges;
+/* The inspector body's scrollbar, drawn over the content instead of beside it
+   (Karthik, 2026-12-02). This used to be scroll-gutter-stable plus scroll-thin:
+   a custom 6px ::-webkit-scrollbar, which WebKit always draws as a classic bar
+   that reserves its width, whichever "Show scroll bars" mode macOS is in, with
+   scrollbar-gutter: stable both-edges reserving the same on the opposite edge
+   to keep the content centred. Measured in the running app on 2026-12-02,
+   offsetWidth - clientWidth read 6 with that bar and 0 with the native bar
+   hidden; scrollbar-width: none and overflow-y: overlay both left the 6px in
+   place while the custom bar rule was there, and a negative margin only made
+   the box wider.
+   So the native bar is hidden in both engines (scrollbar-width for Blink,
+   ::-webkit-scrollbar for WebKit) and OverlayThumb draws the thumb as a
+   sticky, zero-height, absolutely positioned child. The 6px each side is plain
+   symmetric padding now, not a gutter: it is what keeps the sections' 12px
+   margin landing at the header's 18px (DESIGN.md, the inspector's side
+   rhythm), and the thumb sits in the right one, so the bar never moves
+   content and the content never moves for the bar. Belongs on the bare scroll
+   container itself, with <OverlayThumb /> as its first child. Scoped to the
+   class, never a bare ::-webkit-scrollbar rule: scroll-thin still draws the
+   classic 6px bar on the other scrollers, and nobody has ruled on those. */
+@utility scroll-overlay {
+  scrollbar-width: none;
+  padding-inline: 6px;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-/* A stock macOS scrollbar is a light-mode artefact in this dark mono UI —
-   pale, drawn in the platform's own chrome rather than the app's ink, and
-   ~15px wide against an inspector panel that has no spare 15px to give up.
+/* A stock macOS scrollbar is a light-mode artefact in this dark mono UI,
+   pale and drawn in the platform's own chrome rather than the app's ink.
    Styling ::-webkit-scrollbar with an explicit width switches WebKit from
    the platform's scrollbar to a *custom* one at that width, so declaring
-   6px both draws the thumb in the app's own ink and shrinks what
-   scroll-gutter-stable (above) has to reserve on each edge — the two
-   utilities are meant to be applied together. Track stays transparent: the
+   6px draws the thumb in the app's own ink. Track stays transparent: the
    scroller's own background already sits behind it, and painting a second
    surface there is a plane nobody asked for. The thumb takes --line-2, the
-   app's second-tier border ink — defined in both themes, and reads as
+   app's second-tier border ink, defined in both themes, which reads as
    structure rather than as a control the way a saturated colour would.
-   Scoped to the class, never a bare ::-webkit-scrollbar rule — see
-   scroll-gutter-stable's own note on why that would restyle every scroller
-   in the app, including ones nobody has looked at. */
+   This bar still takes its 6px of layout width (the inspector no longer
+   uses it: see scroll-overlay above). Scoped to the class, never a bare
+   ::-webkit-scrollbar rule, which would restyle every scroller in the app,
+   including ones nobody has looked at. */
 @utility scroll-thin {
   &::-webkit-scrollbar {
     width: 6px;
@@ -324,8 +426,8 @@ mark { background: transparent; }
    sides (--glass-edge-side), a few pixels of inner glow (--glass-glow) and a
    diagonal --glass-sheen under the text; reduced transparency and more contrast
    drop all of them with the blur. Every surface that floats
-   over the list wears `ask-glass`; the larger ones (the open card, full
-   screen's composer group and header) add `ask-glass-thick` for a stronger
+   over the list wears `ask-glass`; the larger one (the open card) adds
+   `ask-glass-thick` for a stronger
    blur and a deeper bottom shade, so the pill reads as the lighter material.
    `ask-glass-thick` only sets custom properties, so the two never fight over
    one declaration. Vibrancy: --color-ink-3 is re-pointed at --ink-2 inside the

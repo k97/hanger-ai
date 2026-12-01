@@ -47,6 +47,7 @@ const INVENTORY = [
   "ReachCard",
   "OriginValue",
   "ScanStamp",
+  "OverlayThumb",
   "SearchPalette",
   "SwitchNotice",
   "AskBarView",
@@ -160,17 +161,14 @@ describe("Design system — the system, rendered by the app that uses it", () =>
     const button = screen.getByRole("button", { name: "Sample switch" });
     const track = button.querySelector('[data-testid="layer-switch"]')!;
     expect(track.getAttribute("aria-hidden")).toBe("true");
-    const knob = () => (track.firstElementChild as Element).getAttribute("class")!.split(/\s+/);
-    const fill = () => track.getAttribute("class")!.split(/\s+/);
+    const drawn = () => track.getAttribute("class")!.split(/\s+/);
 
     expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(fill()).toContain("gel-track");
-    expect(knob()).not.toContain("translate-x-2.5");
+    expect(drawn().some((c) => c.startsWith("[--sw-p:"))).toBe(false);
 
     fireEvent.click(button);
     expect(button.getAttribute("aria-pressed")).toBe("true");
-    expect(fill()).toContain("gel-fill");
-    expect(knob()).toEqual(expect.arrayContaining(["bg-on-fill", "translate-x-2.5"]));
+    expect(drawn()).toContain("[--sw-p:1]");
   });
 
   it("the sidebar lists the same sections and reports a choice rather than owning it", () => {

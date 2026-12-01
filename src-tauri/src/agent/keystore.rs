@@ -186,6 +186,27 @@ impl KeyStore for KeychainStore {
     }
 }
 
+/// What a dev build swaps in for the Keychain under `HANGER_DEV_NO_KEYCHAIN=1`
+/// (`lib.rs` → `key_store`): it holds nothing and never calls the platform, so
+/// no access prompt appears and a lookup falls through to the login shell. A
+/// write is refused rather than dropped, so Settings cannot report a key saved
+/// that was not.
+pub struct NoKeychain;
+
+impl KeyStore for NoKeychain {
+    fn get(&self, _: Provider) -> Result<Option<SecretKey>, KeyError> {
+        Ok(None)
+    }
+
+    fn set(&self, _: Provider, _: &str) -> Result<(), KeyError> {
+        Err(KeyError::Unavailable)
+    }
+
+    fn delete(&self, _: Provider) -> Result<(), KeyError> {
+        Err(KeyError::Unavailable)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -859,13 +859,43 @@ fn mock_provider() -> Option<String> {
     None
 }
 
+/// `HANGER_DEV_FOCUS=1` gives a debug build the focus-taking launch a release
+/// build has (`dev_icon::launch_focus`). Its own item for the reason
+/// `mock_provider` is: the release build holds no trace of the name.
+#[cfg(debug_assertions)]
+fn dev_focus_override() -> bool {
+    std::env::var("HANGER_DEV_FOCUS").as_deref() == Ok("1")
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_focus_override() -> bool {
+    false
+}
+
+/// `HANGER_DEV_NO_KEYCHAIN=1` makes a debug build skip the Keychain for provider
+/// keys (`dev_icon::skip_keychain`). Its own item for the reason
+/// `mock_provider` is: the release build holds no trace of the name.
+#[cfg(debug_assertions)]
+fn dev_no_keychain_override() -> bool {
+    std::env::var("HANGER_DEV_NO_KEYCHAIN").as_deref() == Ok("1")
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_no_keychain_override() -> bool {
+    false
+}
+
 /// Where the provider keys are kept: the Keychain, or in a mock run memory that
-/// every command shares, so a mock run never reaches the Keychain.
+/// every command shares, so a mock run never reaches the Keychain. A debug build
+/// with the skip override holds nothing instead (`keystore::NoKeychain`).
 fn key_store() -> std::sync::Arc<dyn agent::keystore::KeyStore> {
     static STORE: std::sync::OnceLock<std::sync::Arc<dyn agent::keystore::KeyStore>> = std::sync::OnceLock::new();
     STORE
         .get_or_init(|| match mock_provider() {
             Some(_) => std::sync::Arc::new(agent::keystore::MemoryStore::default()),
+            None if dev_icon::skip_keychain(cfg!(debug_assertions), dev_no_keychain_override()) => {
+                std::sync::Arc::new(agent::keystore::NoKeychain)
+            }
             None => std::sync::Arc::new(agent::keystore::KeychainStore),
         })
         .clone()
@@ -2910,6 +2940,19 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::localhost_only()));
     }
+    // A debug build starts without taking the front: tao activates the app at
+    // launch and the window's `focus` makes it key, and both are off here.
+    // `tauri.conf.json` is untouched, so the release window keeps both.
+    let mut context = tauri::generate_context!();
+    if !dev_icon::launch_focus(cfg!(debug_assertions), dev_focus_override()) {
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder.activate_ignoring_other_apps(false);
+        }
+        for window in context.config_mut().app.windows.iter_mut() {
+            window.focus = false;
+        }
+    }
     builder
         .manage(ScanManager::default())
         .manage(McpLaunches::default())
@@ -3121,7 +3164,7 @@ pub fn run() {
             report_unmapped_engine,
             window_drag::start_window_drag
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| match event {
             // tao exits the process with `std::process::exit`, so no destructor runs and

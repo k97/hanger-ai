@@ -328,3 +328,25 @@ fn a_turn_file_from_before_worked_ms_still_reads_and_reopens_with_null() {
     assert_eq!(got[0].worked_ms, None);
     assert_eq!(serde_json::to_value(&got[0]).unwrap()["worked_ms"], serde_json::Value::Null);
 }
+
+// ---- when a run ended ---------------------------------------------------------------------
+
+/// `ended_ms` is what the time under a reopened answer reads. It is `record.json`'s own figure, not a new stored one.
+#[test]
+fn a_reopened_turn_carries_the_time_its_run_ended() {
+    let (_tmp, dir) = runs();
+    put(&dir, &Run::new(T1, 100, "q", "a"));
+    let got = turns(&dir, T1).unwrap();
+    assert_eq!(got[0].ended_ms, Some(105));
+    assert_eq!(serde_json::to_value(&got[0]).unwrap()["ended_ms"], serde_json::json!(105));
+}
+
+/// A run whose record never got an end (one that left a `turn.json` and then stopped) says `null`, never its start.
+#[test]
+fn a_reopened_turn_whose_run_never_ended_says_null_not_its_start() {
+    let (_tmp, dir) = runs();
+    put(&dir, &Run { ended: false, ..Run::new(T1, 100, "q", "a") });
+    let got = turns(&dir, T1).unwrap();
+    assert_eq!(got[0].ended_ms, None);
+    assert_eq!(serde_json::to_value(&got[0]).unwrap()["ended_ms"], serde_json::Value::Null);
+}

@@ -860,3 +860,44 @@ async fn an_entry_over_a_cap_is_not_read_for_findings() {
     let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &short, None).await.unwrap();
     assert!(!check.findings.is_empty());
 }
+
+/// A4 disagreement 1 (docs/diagnostics/2026-12-02-add-server-live-checks.md): gemini 0.71.1 lists a user-scope
+/// server as Disabled in a folder it does not trust, so the row's `confirmed` text must not say the only
+/// untrusted-folder fact is "server not started".
+#[test]
+fn the_gemini_user_row_records_that_an_untrusted_folder_disables_its_servers() {
+    use tauri_app_lib::mcp::registry::ScopeTier;
+    let row = ENTRY_WRITES.iter().find(|r| r.host_id == "gemini" && r.tier == ScopeTier::Global).expect("a Gemini user row");
+    assert!(row.confirmed.contains("disabled in an untrusted folder"), "{}", row.confirmed);
+    assert!(!row.confirmed.contains("server not started"), "{}", row.confirmed);
+}
+
+/// A4 disagreement 3: the note rides on an engine's row only where the engine would take the server, and
+/// only for an engine measured to replace the reference. A refused row has its refusal and nothing more.
+#[tokio::test]
+async fn a_variable_in_an_argument_is_noted_on_an_engine_that_takes_it_and_replaces_it() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("gemini", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = NewServer { launch: Launch::Command { command: "npx".into(), args: vec!["--root".into(), "${HOME}".into()] }, ..server(Srv::Plain) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, None).await.unwrap();
+    let by_engine: Vec<(&str, &Take, Option<ops::VerdictNote>)> = check.engines.iter().map(|v| (v.engine_id.as_str(), &v.take, v.note)).collect();
+    assert_eq!(by_engine[0], ("claude-code", &Take::Limit { code: SwitchFailure::CliNotFound }, None), "refused: no note");
+    assert_eq!(by_engine[1], ("codex", &Take::Ok, None), "Codex is unmeasured: nothing said");
+    assert_eq!(by_engine[2], ("gemini", &Take::Ok, Some(ops::VerdictNote::VariableSubstituted)));
+    assert_eq!(by_engine[3], ("antigravity", &Take::Ok, None), "Antigravity is unmeasured: nothing said");
+    // The note is a fixed code: nothing the person sent comes back with it.
+    assert!(!serde_json::to_string(&check).unwrap().contains("HOME"));
+}
+
+/// A4 disagreement 7: the versions the live run listed every `Ok` cell on (2026-12-02), which are what a row's
+/// `confirmed` text must say it was confirmed with. A row measured on an older engine says so in its own text.
+#[test]
+fn each_entry_row_says_the_engine_version_the_a4_run_listed_it_on() {
+    let want = [("claude-code", "claude 2.1.333"), ("codex", "codex-cli 0.172.0"), ("gemini", "gemini 0.71.1"), ("antigravity", "agy 1.5.21")];
+    for row in ENTRY_WRITES {
+        let (_, version) = want.iter().find(|(id, _)| *id == row.host_id).expect("a first-cut engine");
+        assert!(row.confirmed.starts_with(&format!("{version}, 2026-12-02")), "{} {:?}: {}", row.host_id, row.tier, row.confirmed);
+    }
+    assert_eq!(ENTRY_WRITES.len(), 6);
+}
