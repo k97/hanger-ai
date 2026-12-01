@@ -268,8 +268,8 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
   return switchedLine(p.undo ? (on ? "undo_on" : "undo_off") : on ? "on" : "off", names);
 }
 
-/** An install's Undo moves the folder aside and deletes nothing (plan R6). */
-const installUndoneLine = (name: string) => `Took ${name} out of the global store. Hanger kept the folder, so you can put it back.`;
+/** No install can be taken back before S2.5, which adds the sentence that says the folder was kept (plan R6) with the move-aside it describes. */
+const installUndoneLine = (name: string) => `Took ${name} out of the global store.`;
 
 /** The notice after the app's own Undo of an approval: the way back. */
 export function proposalUndoneLine(p: Preview): string {
