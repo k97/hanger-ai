@@ -1697,7 +1697,7 @@ tables for S2.2 or S2.4, or is a nit from the S2c review; none is S2.6 or S2.7 w
 - `Pinned` has public fields and `stage` trusts them; only `pin` builds one today. Make them private behind accessors, or have `stage` re-run `pin`'s entry checks.
 - `pin::target` answers `root_skill` for any path that does not end `/SKILL.md`, so `skills/x/skill.md` reads as a root skill. Correct it to `unsupported_entry`, or accept the mislabel in writing.
 - `component_ok` (`agent/host_tools.rs`) allows a component that starts with `-`. Safe while every write is a Rust `fs` call and `install_slot` refuses a leading `-` for the store name; no staged or installed name may ever be handed to a command as an argument (`nothing_under_skill_source_starts_a_program` guards `skill_source`).
-- A live record whose folder the person deleted by hand blocks that name for the Agent (`already_there`) until Undo in Recent changes marks it already gone.
+- A live record whose folder the person deleted by hand blocks that name for the Agent (`already_there`) until Undo in Recent changes marks it already gone. For an Update's record it takes two Undos: the Update's (answers `already_gone`, the install it replaced becomes current), then the install's (S2b re-check, finding 1).
 - An install whose receipt write failed (`receipt_id: None`, completed at the next start) cannot be taken back by `propose_undo`, so the tool description's "propose_undo can take it back" is false for that case only.
 - An Undo whose record write fails after the folder moved answers `write_failed` through `vendor_cli::undo`'s `Err(_) => NotUndoable`, and the row says "Hanger can't take this one back now. Nothing was changed." The folder **was** moved. Redo has its own `not_recorded` for the same shape; Undo needs the same code and a line, and the start-up pass already completes the record (`recover::backups`).
 - A Redo of a folder the person edited before the Undo, killed before its record write, stays undone (`recover::redone_unrecorded` compares the install's fingerprint). Storing the moved folder's fingerprint on the record at Undo would close it.
@@ -1715,7 +1715,7 @@ Found 2026-12-02 building S2b (`docs/plans/2026-12-01-agent-skill-search-and-ins
 - An Update's Undo has no Redo. The new folder is whole in a swap folder; the way back is another Update. If Karthik wants a Redo, it is the same swap with the two folders exchanged.
 - Backups are never swept (D14): each Update keeps its old folder, each Undo of one its new folder.
 - The band's own Undo of an Update says "Took the update to {name} back." with no path (its reply carries none); Recent changes says where.
-- An Undo of an Update whose store folder was removed by hand refuses (`not_undoable`, nothing changed) and leaves the Update's record live (S2b review 4b); the row keeps its Undo, which cannot succeed until the folder is back or the person updates it away.
+- An Undo of an Update whose store folder was removed by hand is marked undone with nothing moved (`already_gone`, and where the old version is); the band says so by the code `already_gone` and not by a Proposal status, so that proposal stays `applied` while its record is undone (S2b re-check, finding 1).
 - `read_dir` order decides which of two stale swap folders `recover::swaps` reads first; each is decided on its own, so the order does not matter, but a test of two killed swaps at once does not exist.
 
 **Done when:** each is fixed with its own red test or recorded as accepted in writing.
