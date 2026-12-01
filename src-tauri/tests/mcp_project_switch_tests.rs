@@ -871,6 +871,20 @@ fn gemini_trust_follows_its_prefix_rules() {
     assert!(!gemini_trusts(Some("[]"), real));
 }
 
+/// codex-cli 0.172.0 resolves the working directory physically, so a trust key spelled another way (`/tmp/..`
+/// for a repository whose real path is `/private/tmp/..`) is not honoured: `live_a4_trust_codex`,
+/// `repo-trusted-other-spelling`, 2026-12-02.
+#[test]
+fn codex_trusts_only_the_real_path_not_another_spelling() {
+    use tauri_app_lib::mcp::switch::project::codex_trusts;
+    let real = Path::new("/private/tmp/repo");
+    let key = |path: &str| format!("[projects.\"{path}\"]\ntrust_level = \"trusted\"\n");
+    assert!(codex_trusts(Some(&key("/private/tmp/repo")), real, "/tmp/repo"), "the real path is honoured");
+    assert!(!codex_trusts(Some(&key("/tmp/repo")), real, "/tmp/repo"), "another spelling of the path is not");
+    assert!(!codex_trusts(Some(&key("/private/tmp")), real, "/tmp/repo"), "a trusted parent is not");
+    assert!(!codex_trusts(None, real, "/tmp/repo"), "no file is untrusted");
+}
+
 #[tokio::test]
 async fn gemini_in_an_untrusted_folder_reads_needs_trust_not_on() {
     let s = gemini_stage(false);
