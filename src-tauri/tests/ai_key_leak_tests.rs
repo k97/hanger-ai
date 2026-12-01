@@ -28,6 +28,9 @@ use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+mod common;
+use common::{gemini_error, gemini_text, write_sse, Frame};
+
 // ---- the source scan ----------------------------------------------------
 
 /// The thread every leak scenario's run belongs to, so `record.json` carries a thread id and a title.
@@ -500,6 +503,9 @@ fn the_mock_override_is_loopback_only_and_a_mock_run_never_takes_a_key_from_the_
 
 // ---- a key through a whole run ---------------------------------------------------------
 
+/// A key-shaped string a provider might echo back in an error message.
+const ECHOED: &str = concat!("AIza", "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q");
+
 /// How the mock answers one request. The mock answers only when the request's
 /// auth header holds the sentinel, so a run that gets an answer proves the key travelled.
 #[derive(Clone)]
@@ -507,6 +513,8 @@ enum Step {
     Json(u16, Value),
     /// Read the request, then never answer.
     Hold,
+    /// Answer 200 `text/event-stream` and write these frames, each after its delay (`common::write_sse`).
+    Sse(Vec<Frame>),
 }
 
 struct Seen {
@@ -586,6 +594,10 @@ async fn serve(mut stream: TcpStream, p: Provider, sentinel: &str, list: &Step, 
         (_, false) => (401, r#"{"error":"bad key"}"#.to_string()),
         (Step::Hold, true) => std::future::pending().await,
         (Step::Json(status, v), true) => (status, v.to_string()),
+        (Step::Sse(frames), true) => {
+            write_sse(&mut stream, &frames).await;
+            return;
+        }
     };
     let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
     let _ = stream.write_all(reply.as_bytes()).await;
@@ -673,6 +685,8 @@ enum Scenario {
     KeyRefusedWhenListing,
     /// The provider holds its answer and the person cancels.
     Cancelled,
+    /// A streamed run (Gemini): some text, then an error object in a frame whose message names the key.
+    StreamedErrorFrame,
 }
 
 /// Everything a run left or sent, as named texts that could carry a key.
@@ -725,6 +739,10 @@ async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
         Scenario::KeyRefusedInTheRun => (Step::Json(200, listing(p)), vec![refused()]),
         Scenario::KeyRefusedWhenListing => (refused(), vec![call]),
         Scenario::Cancelled => (Step::Json(200, listing(p)), vec![Step::Hold]),
+        Scenario::StreamedErrorFrame => {
+            let message = format!("leaky-body-text: the key {sentinel} is wrong, and so is {ECHOED}");
+            (Step::Json(200, listing(p)), vec![Step::Sse(vec![gemini_text("Looking at it now.", 5), gemini_error(&message)])])
+        }
     };
     let mock = Mock::start(p, sentinel, list, script).await;
     let cfg = RunConfig {
@@ -747,7 +765,8 @@ async fn one_run(p: Provider, scenario: Scenario, sentinel: &str) -> Evidence {
         Ok(prepared) => {
             let id = prepared.run_id().to_string();
             let sink = events.clone();
-            let task = tokio::spawn(async move { prepared.run(move |e| sink.lock().unwrap().push(e)).await });
+            let streams = scenario == Scenario::StreamedErrorFrame;
+            let task = tokio::spawn(async move { prepared.run_flushing(move |e| sink.lock().unwrap().push(e), streams, Duration::from_millis(5)).await });
             if scenario == Scenario::Cancelled {
                 mock.until_a_run_request().await;
                 assert!(runs.cancel(&id), "the live run was not found");
@@ -812,6 +831,7 @@ async fn a_sentinel_key_in_a_whole_run_is_in_the_auth_header_and_nowhere_else() 
                 }
                 Scenario::KeyRefusedWhenListing => assert_eq!(ev.start_error.as_deref(), Some("authentication_failed"), "{label}"),
                 Scenario::Cancelled => assert_eq!(ev.outcome, Some(Outcome::Cancelled), "{label}"),
+                Scenario::StreamedErrorFrame => unreachable!("{label}: the streamed case has its own test, below"),
             }
             // Positive control: the key really travelled, in the auth header of every request the provider saw.
             assert!(ev.requests >= 1, "{label}: the provider saw nothing");
@@ -841,4 +861,31 @@ async fn a_sentinel_key_in_a_whole_run_is_in_the_auth_header_and_nowhere_else() 
         }
     }
     assert_eq!(runs_seen, 12);
+}
+
+/// An error frame inside a stream is provider text that reaches an outcome, so it is the leak path streaming adds. Its message
+/// names the run's key and a key-shaped string; neither is in any event, error string, file, request or log line, and the
+/// message that does get out was read and cleaned (it says `<redacted>`), so the absence is not the frame being ignored.
+#[tokio::test]
+async fn a_sentinel_key_in_a_streamed_error_frame_reaches_no_event_error_file_or_log_line() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    capture_logs();
+    let p = Provider::Gemini;
+    let sentinel = format!("sk-test-SENTINEL-{}-{}", p.id(), uuid::Uuid::new_v4().simple());
+    LOG.lock().unwrap().clear();
+    let ev = one_run(p, Scenario::StreamedErrorFrame, &sentinel).await;
+    // The scenario happened: the stream failed after a delta, on the provider's own words, with the stream's own 200.
+    let Some(Outcome::Failed { code, detail: Some(detail) }) = &ev.outcome else { panic!("{:?}", ev.outcome) };
+    assert_eq!((code.as_str(), detail.http_status, detail.status.as_deref()), ("provider_error", 200, Some("UNAVAILABLE")));
+    let said = detail.message.as_deref().unwrap();
+    assert!(said.contains("<redacted>") && said.starts_with("leaky-body-text: the key"), "the frame's words were not read: {said}");
+    // Positive control: the key travelled in the auth header, and in no other part of any request.
+    assert!(ev.requests >= 1 && ev.with_the_key == ev.requests, "a request went out without the key");
+    assert!(ev.texts.iter().any(|(n, _)| n.starts_with("file ")), "no file was captured");
+    for secret in [sentinel.as_str(), ECHOED] {
+        let found: Vec<&str> = ev.texts.iter().filter(|(_, t)| t.contains(secret)).map(|(n, _)| n.as_str()).collect();
+        assert!(found.is_empty(), "{secret:.8}... reached {found:?}");
+    }
+    let logged = LOG.lock().unwrap().clone();
+    assert!(leaks(&sentinel, &logged).is_empty() && !logged.iter().any(|l| l.contains(ECHOED)), "a key reached a log line: {logged:?}");
 }
