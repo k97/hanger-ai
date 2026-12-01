@@ -126,13 +126,17 @@ async fn ask(script: &Script, provider: Provider, question: &str) -> Ran {
 }
 
 async fn ask_after(script: &Script, provider: Provider, question: &str, prior: &[PriorTurn]) -> Ran {
+    ask_with(script, provider, question, prior, &Caps::default()).await
+}
+
+async fn ask_with(script: &Script, provider: Provider, question: &str, prior: &[PriorTurn], caps: &Caps) -> Ran {
     let fx = fixture();
     let cancel = CancelToken::new();
     let mut child = McpChild::start(&fx.exe, RUN, &fx.home, PATH_ENV, &cancel).await.unwrap();
     let listed = list_models(provider, &script.base, &key()).await.expect("the script lists models");
     let model = default_model(provider, &listed).expect("the list has a model Hanger would pick");
     let mut events = Vec::new();
-    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(false), question, prior, &Caps::default(), &cancel, &mut |e| events.push(e)).await;
+    let result = drive(wire(provider), &script.base, &model, &key(), &mut child, &system_prompt(false), question, prior, caps, &cancel, &mut |e| events.push(e)).await;
     Ran { result, events }
 }
 
@@ -151,6 +155,18 @@ async fn a_question_reaches_an_answer_on_every_provider() {
         let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
         assert_eq!(answer.blocks, [Block::Text { text: "This is a mock answer. Earlier turns seen: 0.".into() }], "{provider:?}");
     }
+}
+
+/// A Gemini run that streams asks for `:streamGenerateContent`. The script has no event stream to give back, and a 2xx reply
+/// that is not `text/event-stream` is read whole, so the dev app on the mock still answers once Gemini streams in production
+/// (it shows no preview there; the mock does not stream).
+#[tokio::test]
+async fn a_streaming_gemini_run_gets_an_answer_from_the_script_read_whole() {
+    let Some(script) = start() else { return };
+    let ran = ask_with(&script, Provider::Gemini, "Which engines are on this Mac?", &[], &Caps { stream: true, ..Caps::default() }).await;
+    assert_eq!(ran.result.outcome, Outcome::Answered);
+    assert_eq!(ran.result.turns, 2);
+    assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::TextDelta { .. })), "the script sends no stream, so there is no preview");
 }
 
 /// The answer says how many earlier turns the request carried, counted in each provider's own history shape.

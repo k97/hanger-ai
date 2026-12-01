@@ -10,6 +10,9 @@
 // src-tauri/tests/agent_wire_tests.rs say where each came from. Every model id,
 // call id and token figure here is invented.
 //
+// Gemini's `:streamGenerateContent` gets the same whole JSON reply as `:generateContent`. It sends no event stream,
+// so a run that asked for one reads the body whole and shows no preview.
+//
 // What it does, whichever provider asks:
 //   - no key (the provider's auth header missing or empty): 401, that provider's error shape
 //   - the newest user message (the question being asked, not a replayed one or a tool result) mentions "refuse": that provider's refusal shape
@@ -161,7 +164,7 @@ const providers = {
  *  else Anthropic's); every other path belongs to one provider. */
 function route(method, path, headers) {
   const list = method === "GET" && (path === "/v1/models" || path === "/v1beta/models");
-  const generate = method === "POST" && (path === "/v1/messages" || path === "/v1/responses" || /^\/v1beta\/models\/[^/:]+:generateContent$/.test(path));
+  const generate = method === "POST" && (path === "/v1/messages" || path === "/v1/responses" || /^\/v1beta\/models\/[^/:]+:(?:generateContent|streamGenerateContent)$/.test(path));
   if (!list && !generate) return null;
   if (path.startsWith("/v1beta/")) return { provider: "gemini", list };
   if (path === "/v1/responses" || (list && "authorization" in headers)) return { provider: "openai", list };
