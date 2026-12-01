@@ -181,3 +181,48 @@ describe("a note on a row the engine can take (A4 disagreement 3)", () => {
     expect(screen.queryByText(/replaces this/)).toBeNull();
   });
 });
+
+describe("the Gemini untrusted-folder line, before Add (A4 review F1)", () => {
+  // The real engine id is the host's (`gemini`); the table above uses another spelling.
+  const GEMINI: AddEngine = { id: "gemini", name: "Gemini CLI", engineKey: "gemini_cli" };
+  const BOTH = [ENGINES[0], GEMINI];
+  const LINE = "Gemini CLI lists this server as disabled in a folder it doesn't trust.";
+  const verdict = (takes: Record<string, string | null> = {}): NewServerCheck => ({
+    fields: [],
+    findings: [],
+    engines: BOTH.map((e) => ({ engine_id: e.id, take: takes[e.id] ? { kind: "limit", code: takes[e.id] as never } : { kind: "ok" }, note: null })),
+  });
+  const rowOf = (name: string) => screen.getByText(name).closest("div.flex-col") as HTMLElement;
+
+  it("draws under the Gemini tick row only, at Global, while Add has not been pressed", () => {
+    renderRows({ engines: BOTH, check: verdict(), ticked: new Set(["claude-code", "gemini"]), inRepository: false });
+    expect(rowOf("Gemini CLI").textContent).toContain(LINE);
+    expect(rowOf("Claude Code").textContent).not.toMatch(/disabled/);
+    expect(screen.getAllByText(LINE).length).toBe(1);
+    // It is only a line: the tick stays on and enabled.
+    const box = screen.getByRole("checkbox", { name: /Gemini CLI/ }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(false);
+  });
+
+  it("sits beside the variable line when both apply, and describes the box", () => {
+    const both: NewServerCheck = { ...verdict(), engines: verdict().engines.map((v) => (v.engine_id === "gemini" ? { ...v, note: "variable_substituted" as const } : v)) };
+    renderRows({ engines: BOTH, check: both, ticked: new Set(["gemini"]), inRepository: false });
+    const text = rowOf("Gemini CLI").textContent ?? "";
+    expect(text).toContain(LINE);
+    expect(text).toContain("replaces");
+    const box = screen.getByRole("checkbox", { name: /Gemini CLI/ });
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toContain(LINE);
+  });
+
+  it("says nothing in a repository, on a limited row, or when the entry itself was refused", () => {
+    renderRows({ engines: BOTH, check: verdict(), inRepository: true });
+    expect(screen.queryByText(LINE)).toBeNull();
+    cleanup();
+    renderRows({ engines: BOTH, check: verdict({ gemini: "refs_unconfirmed" }), inRepository: false });
+    expect(screen.queryByText(LINE)).toBeNull();
+    cleanup();
+    renderRows({ engines: BOTH, check: verdict(), inRepository: false, blockedBy: "why" });
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+});

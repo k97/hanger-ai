@@ -80,6 +80,17 @@ describe("12 Copy to…", () => {
   });
 });
 
+describe("a Gemini row at Global, before the button is pressed (A4 review F1)", () => {
+  it("shows the untrusted-folder line under its tick, and the button stays on", async () => {
+    const engines: AddEngine[] = [...ENGINES, { id: "gemini", name: "Gemini CLI", engineKey: "gemini_cli" }];
+    const verdict: NewServerCheck = { ...ALL_OK, engines: engines.map((e) => ({ engine_id: e.id, take: { kind: "ok" }, note: null })) };
+    const { api } = setup({ engines }, async () => verdict);
+    expect(await screen.findByText("Gemini CLI lists this server as disabled in a folder it doesn't trust.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Copy" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(api.add).not.toHaveBeenCalled();
+  });
+});
+
 describe("copySourceLine", () => {
   it("names the source for the two codes that name an engine elsewhere, and reads the add table for the rest", () => {
     expect(copySourceLine("no_entry_write")).toMatch(/where this one is declared/);
