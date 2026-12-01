@@ -860,3 +860,14 @@ async fn an_entry_over_a_cap_is_not_read_for_findings() {
     let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &short, None).await.unwrap();
     assert!(!check.findings.is_empty());
 }
+
+/// A4 disagreement 1 (docs/diagnostics/2026-12-02-add-server-live-checks.md): gemini 0.71.1 lists a user-scope
+/// server as Disabled in a folder it does not trust, so the row's `confirmed` text must not say the only
+/// untrusted-folder fact is "server not started".
+#[test]
+fn the_gemini_user_row_records_that_an_untrusted_folder_disables_its_servers() {
+    use tauri_app_lib::mcp::registry::ScopeTier;
+    let row = ENTRY_WRITES.iter().find(|r| r.host_id == "gemini" && r.tier == ScopeTier::Global).expect("a Gemini user row");
+    assert!(row.confirmed.contains("disabled in an untrusted folder"), "{}", row.confirmed);
+    assert!(!row.confirmed.contains("server not started"), "{}", row.confirmed);
+}
