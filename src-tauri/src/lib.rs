@@ -933,6 +933,13 @@ async fn list_agent_threads(app: AppHandle) -> Vec<agent::thread::ThreadSummary>
     agent::thread::list(&server_places(&app).agent_runs)
 }
 
+/// The skills Hanger installed itself, each with where it came from (`skill_source::records::sources`):
+/// the webview draws no gh Update for one of these, because gh would follow keys the skill carries.
+#[tauri::command]
+async fn get_skill_sources(app: AppHandle) -> Vec<skill_source::records::SkillSource> {
+    skill_source::records::sources(&skill_source::records::records_dir(&app_data_dir(&app)))
+}
+
 /// One thread's turns, oldest first. `Err` is `bad_thread` for an id that is not a uuid.
 #[tauri::command]
 async fn get_agent_thread(app: AppHandle, thread_id: String) -> Result<Vec<agent::thread::ThreadTurn>, String> {
@@ -3012,6 +3019,7 @@ pub fn run() {
             cancel_agent_run,
             list_agent_threads,
             get_agent_thread,
+            get_skill_sources,
             set_ai_key,
             clear_ai_key,
             get_ai_key_status,

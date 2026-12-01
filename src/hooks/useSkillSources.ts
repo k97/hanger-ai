@@ -1,0 +1,27 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { SkillSource } from "../types/skillSources";
+
+/**
+ * The skills Hanger installed itself (`get_skill_sources`, docs/ipc.md entry 69), read again
+ * whenever a scan lands. `null` until the answer arrives and when it fails: a caller that draws
+ * something only for a skill Hanger did not install (gh's one-click Update) draws nothing while
+ * `null`, so a slow or failed read never shows the button on a skill it might exclude.
+ */
+export function useSkillSources(scannedAt: Date | number | null): SkillSource[] | null {
+  const [sources, setSources] = useState<SkillSource[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    invoke<SkillSource[]>("get_skill_sources")
+      .then((rows) => {
+        if (!cancelled) setSources(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSources(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scannedAt]);
+  return sources;
+}

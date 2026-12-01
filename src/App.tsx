@@ -118,6 +118,8 @@ import type { Preview } from "./types/mcpProposals";
 import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { keptSkillFor } from "./utils/keptSkillFor";
 import { useGhSkills } from "./hooks/useGhSkills";
+import { useSkillSources } from "./hooks/useSkillSources";
+import { updatableGhSkill } from "./utils/updatableGhSkill";
 import GhSkillFinder, { ghHitKey } from "./components/GhSkillFinder";
 import GhSkillPreview from "./components/GhSkillPreview";
 import GhSkillUpdate from "./components/GhSkillUpdate";
@@ -1304,6 +1306,8 @@ export default function App() {
     },
     scannedAt: lastScanAt,
   });
+  // The skills Hanger installed itself; gh's Update is never drawn for one.
+  const skillSources = useSkillSources(lastScanAt);
   // One notice at a time: whichever wrote last replaces the other.
   useEffect(() => {
     if (ghSkills.notice) mcpSwitch.dismiss();
@@ -2136,9 +2140,8 @@ export default function App() {
    * with its own kind. */
   // The listed gh skill whose folder is the selected store skill's, which is
   // what earns the inspector an Update (or the line for why not).
-  const ghSkillOfSelected = selectedAsset
-    ? ghSkills.skills.find((s) => s.path === selectedAsset.path) ?? null
-    : null;
+  // Never one Hanger installed itself: its install record, not the skill's own keys, says where it came from.
+  const ghSkillOfSelected = updatableGhSkill(selectedAsset?.path, ghSkills.skills, skillSources);
   const capAsset: InspectorCapAsset | null =
     selectedAsset && selectedAsset.category !== "Agents"
       ? { category: selectedAsset.category }
