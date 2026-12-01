@@ -156,7 +156,7 @@ export const ADD_LINES: Record<AddCode, (n: Names) => string> = {
   url_has_credentials: () =>
     "This URL has a username or password in it. Hanger won't write it. Use a header that reads a shell variable instead.",
   url_has_query: () =>
-    "This URL ends in a query string or a fragment, which can carry a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
+    "This URL has a query, a fragment or an @ that Hanger would cut, and any of them can hold a secret. Hanger won't write it. Take it off the URL, or pass it in a header that reads a shell variable.",
   no_entry_write: (n) =>
     n.inRepository
       ? `Hanger doesn't write ${n.engine} servers to a repository.`
@@ -183,8 +183,8 @@ export const ADD_LINES: Record<AddCode, (n: Names) => string> = {
       : `${n.server} is already declared for ${n.engine}. Hanger changed nothing.`,
   unparseable: (n) =>
     n.inRepository
-      ? `Hanger can't read ${n.engine}'s settings file in this repository. Fix it in an editor and try again.`
-      : `Hanger can't read ${n.engine}'s config. Fix it in an editor and try again.`,
+      ? `Hanger couldn't read ${n.engine}'s settings file in this repository, or couldn't make sense of it. Check the file's permissions and contents, then try again.`
+      : `Hanger couldn't read ${n.engine}'s config, or couldn't make sense of it. Check the file's permissions and contents, then try again.`,
   // Not an engine's answer: the repository is not linked, or the server being copied is gone.
   not_found: () => "Hanger can't find that repository or server any more.",
   // The write itself, found only by writing.
