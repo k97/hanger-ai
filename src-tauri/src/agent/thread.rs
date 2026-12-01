@@ -41,6 +41,9 @@ pub struct TurnFile {
     pub tool_calls: Vec<String>,
     pub answer: Option<Answer>,
     pub outcome: Outcome,
+    /// How long the run worked, from its start to its end, in milliseconds; a file from before this field has none.
+    #[serde(default)]
+    pub worked_ms: Option<u64>,
 }
 
 /// One row of the history list.
@@ -60,6 +63,8 @@ pub struct ThreadTurn {
     pub tool_calls: Vec<String>,
     pub answer: Option<Answer>,
     pub outcome: Outcome,
+    /// `null` for a turn saved before the figure existed.
+    pub worked_ms: Option<u64>,
 }
 
 /// The question as one trimmed line of at most 60 characters.
@@ -169,7 +174,7 @@ pub fn turns(runs: &Path, thread_id: &str) -> Result<Vec<ThreadTurn>, String> {
         .into_iter()
         .filter_map(|(dir, r)| {
             let t = read_turn(&dir)?;
-            Some(ThreadTurn { run_id: r.run_id, question: t.question, tool_calls: t.tool_calls, answer: t.answer, outcome: t.outcome })
+            Some(ThreadTurn { run_id: r.run_id, question: t.question, tool_calls: t.tool_calls, answer: t.answer, outcome: t.outcome, worked_ms: t.worked_ms })
         })
         .collect())
 }

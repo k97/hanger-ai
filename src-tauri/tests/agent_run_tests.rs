@@ -662,6 +662,16 @@ async fn a_run_leaves_a_turn_file_with_the_question_the_tools_and_the_answer() {
 }
 
 
+/// `turn.json` and `finished` carry the same `worked_ms`, so a reopened turn says what the live one said.
+#[tokio::test]
+async fn a_run_leaves_how_long_it_worked_in_turn_json_and_the_same_figure_in_finished() {
+    let b = bench(Opts::default()).await;
+    let (id, _, events) = go(&b, &Runs::default(), "q").await.unwrap();
+    let turn: Value = serde_json::from_str(&read(run_dir(&b, &id).join("turn.json"))).unwrap();
+    let Some(AgentEvent::Finished { worked_ms, .. }) = events.last() else { panic!("{:?}", events.last()) };
+    assert_eq!(turn["worked_ms"], json!(worked_ms));
+}
+
 #[tokio::test]
 async fn the_record_holds_a_hash_and_a_title_not_the_question() {
     let b = bench(Opts::default()).await;

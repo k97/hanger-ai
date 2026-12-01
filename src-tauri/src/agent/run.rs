@@ -552,13 +552,15 @@ impl Prepared {
                 outcome = Outcome::Failed { code: "unreadable_answer".into(), detail: None };
             }
         }
+        // One figure for `turn.json` and for `finished`, so a reopened turn reads what the live one said.
+        let worked_ms = began.elapsed().as_millis() as u64;
         record.ended_ms = Some(now_ms());
         record.outcome = Some(outcome.clone());
         record.turns = Some(result.turns);
         record.tokens = result.tokens;
         // The audit copy is best effort once the run is over: the answer has been given.
         let _ = save_record(&dir, &record);
-        let _ = thread::write_turn(&dir, &TurnFile { question: asked, tool_calls: record.tools_called.clone(), answer: answer.clone(), outcome: outcome.clone() });
+        let _ = thread::write_turn(&dir, &TurnFile { question: asked, tool_calls: record.tools_called.clone(), answer: answer.clone(), outcome: outcome.clone(), worked_ms: Some(worked_ms) });
         // The child and its group are gone (`drive` returned and dropped it), so nothing reads the scope now.
         // A failure changes nothing; the record stays.
         let _ = fs::remove_file(dir.join("scope.json"));
@@ -568,7 +570,7 @@ impl Prepared {
             sink(AgentEvent::Answered { answer });
         }
         let ttft_ms = first_text.filter(|(turn, _)| *turn == result.turns).map(|(_, ms)| ms);
-        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens, ttft_ms, worked_ms: began.elapsed().as_millis() as u64 });
+        sink(AgentEvent::Finished { outcome, turns: Some(result.turns), tokens: result.tokens, ttft_ms, worked_ms });
         record
     }
 }
