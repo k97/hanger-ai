@@ -135,11 +135,6 @@ interface FlyoutProps {
    *  Skills "Switched off" group. Out of the store, it has no inventory
    *  asset, so App passes it in place of `selectedAsset`, never with one. */
   keptSkill?: KeptSkill | null;
-  /** A skill found on GitHub, selected from Find on GitHub. Not in the store
-   *  or the inventory, so App passes it in place of `selectedAsset`, never
-   *  with one; `ghBody` is its preview and Install. */
-  ghHit?: { name: string } | null;
-  ghBody?: ReactNode;
   /** Update, or the line saying why there is none, for a store skill gh lists;
    *  drawn under the skill's name. */
   skillUpdate?: ReactNode;
@@ -297,8 +292,6 @@ export default function Flyout({
   onShowDeclared,
   onSkillKept,
   keptSkill = null,
-  ghHit = null,
-  ghBody = null,
   skillUpdate = null,
   headerActions = null,
 }: FlyoutProps) {
@@ -906,7 +899,7 @@ export default function Flyout({
      `targetAsset`, since selecting an asset inside a layered project does
      not make the project stop being layered. */
   const eyebrowShown = Boolean(
-    linking || (!targetAsset && !keptServer && !keptSkill && !ghHit && selectedBubble) || selectedProjectScan?.layered
+    linking || (!targetAsset && !keptServer && !keptSkill && selectedBubble) || selectedProjectScan?.layered
   );
 
   /* Whether a tab row (`UnderlineTabs`, via `AssetDetail` or
@@ -961,7 +954,7 @@ export default function Flyout({
           `UnderlineTabs.tsx`). The eyebrow-to-title step is this column's
           own `gap-1` rather than a margin the title row switches on and
           off. */}
-      {(linking || targetAsset || keptServer || keptSkill || ghHit || selectedBubble) && (
+      {(linking || targetAsset || keptServer || keptSkill || selectedBubble) && (
       <div
         data-testid="inspector-header"
         className={`px-[18px] pt-[18px] pb-1.5 flex flex-col gap-1 shrink-0${
@@ -970,7 +963,7 @@ export default function Flyout({
       >
         {(
         <div className="flex items-center gap-2 min-w-0">
-          {!linking && !targetAsset && !keptServer && !keptSkill && !ghHit && selectedBubble?.type === "agent" && (
+          {!linking && !targetAsset && !keptServer && !keptSkill && selectedBubble?.type === "agent" && (
             <BrandIcon engineKey={selectedBubble.id} engineName={selectedBubble.name} size={16} />
           )}
           <h2 className="min-w-0 text-lg-app font-medium tracking-[-0.3px] text-ink-1 truncate max-w-[280px] font-sans">
@@ -982,8 +975,6 @@ export default function Flyout({
               ? keptServer.name
               : keptSkill
               ? keptSkill.name
-              : ghHit
-              ? ghHit.name
               : selectedBubble
               ? selectedBubble.name
               : "Asset Inspector"}
@@ -1155,8 +1146,6 @@ export default function Flyout({
         />
       ) : shownKeptSkill && switcher ? (
         <KeptSkillDetail skill={shownKeptSkill} />
-      ) : ghHit ? (
-        ghBody
       ) : targetAsset ? (
         // Link to… lives in the cap now (App.tsx), not this panel's own
         // action row — AssetDetail no longer takes an onLink prop.

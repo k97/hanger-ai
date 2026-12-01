@@ -12,7 +12,6 @@
 
 import type { Change, InstallFlag, PendingProposals, Preview } from "../types/mcpProposals";
 import type { InstallUndoFound } from "../types/vendorCli";
-import { ghInstalledLine } from "./ghSkillCopy";
 import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
 
@@ -271,6 +270,12 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
 /** The band's Undo of an install: Undo moves the folder into Hanger's backups and keeps it (plan R6). The band's reply does not carry
  *  where, so this line says only what is true of every install; Recent changes says where (`installUndoLine`). */
 const installUndoneLine = (name: string) => `Took ${name} out of the global store.`;
+/** The approved-install line: what the notice says once an install lands. */
+const ghInstalledLine = (name: string) => `Installed ${name} in the global store.`;
+
+/** The install card's one-line warning, under its facts. */
+export const INSTALL_CARD_WARNING =
+  "Skills from GitHub aren't checked by GitHub or by Hanger. Read it before you install it.";
 
 /** The notice under a Recent changes row after an install's Undo. Undo never refuses, so a skill the person had replaced or edited
  *  is moved aside too: the line says so and says where it went. `null` when the reply says nothing about an install. */

@@ -38,26 +38,6 @@ export interface GhSkills {
   count: number;
 }
 
-export interface GhSearchHit {
-  name: string;
-  repo: string;
-  description: string;
-  stars: number;
-}
-
-export interface GhSearch {
-  hits: GhSearchHit[];
-  count: number;
-}
-
-export interface GhInstalled {
-  name: string;
-  path: string;
-  /** Set when Hanger cannot switch the skill, so the install has no Undo. */
-  read_only: SkillSwitchInfo["read_only"];
-  receipt_id: string | null;
-}
-
 export interface GhUpdated {
   name: string;
   changed: boolean;

@@ -1,37 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SwitchNoticeState } from "./useMcpSwitch";
-import type {
-  GhInstalled,
-  GhSearch,
-  GhSkill,
-  GhSkills,
-  GhStatus,
-  GhUpdated,
-  UndoReply,
-} from "../types/vendorCli";
+import type { GhSkill, GhSkills, GhStatus, GhUpdated } from "../types/vendorCli";
 import {
   ghFailureLine,
-  ghInstalledLine,
-  ghInstalledReadOnlyLine,
   ghNoSourceLine,
   ghPinnedLine,
-  ghUndoTip,
   ghUpToDateLine,
   ghUpdatedNoUndoLine,
 } from "../utils/ghSkillCopy";
-import { skillSwitchedLine } from "../utils/switchCopy";
 
 /**
  * The one place a `gh skill` command is called from the webview: the store's
- * gh-installed skills, search and preview (reads), and install, update and
- * Undo (writes). Each write that changes something asks the app for one
- * rescan through `onChanged`, which invokes `start_scan`, so the lists, their
- * counts and the search index follow. The notice is `useMcpSwitch`'s own
- * shape, so App draws it with the same pill and Undo.
+ * gh-installed skills (a read) and their update (a write). An update that
+ * changes something asks the app for one rescan through `onChanged`, which
+ * invokes `start_scan`, so the lists, their counts and the search index
+ * follow. The notice is `useMcpSwitch`'s own shape, so App draws it with the
+ * same pill. Finding and installing a skill is the Agent's, through the
+ * approval band.
  */
 
-/** Every notice here carries this receipt owner; Undo is honoured only here. */
+/** Every notice here carries this receipt owner. */
 const GH = "gh";
 
 export interface GhSkillsApi {
@@ -40,18 +29,12 @@ export interface GhSkillsApi {
   skills: GhSkill[];
   /** The backend's `count`, never the length of `skills`. */
   count: number;
-  /** Names in the store: listed with a switch, or installed this session. */
-  installedNames: ReadonlySet<string>;
   /** The ruled line for a `get_gh_skills` that errs; `null` otherwise. */
   failure: string | null;
   notice: SwitchNoticeState | null;
   /** A write is running. */
   busy: boolean;
-  search(query: string): Promise<GhSearch>;
-  preview(repo: string, skill: string): Promise<string>;
-  install(repo: string, skill: string): Promise<void>;
   update(name: string): Promise<void>;
-  undo(receiptId: string): Promise<void>;
   dismiss(): void;
 }
 
@@ -67,11 +50,7 @@ export function useGhSkills({
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<SwitchNoticeState | null>(null);
   const [busy, setBusy] = useState(false);
-  // Installed this session; the list catches up on the rescan.
-  const [justInstalled, setJustInstalled] = useState<readonly string[]>([]);
   const busyRef = useRef(false);
-  // The last install, so its Undo can name the skill.
-  const lastRef = useRef<string | null>(null);
   const skillsRef = useRef<GhSkill[]>([]);
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
@@ -83,7 +62,6 @@ export function useGhSkills({
       .then((reply) => {
         if (cancelled) return;
         setListing(reply);
-        setJustInstalled([]); // the list is the truth now
         setFailure(null);
       })
       .catch((err) => {
@@ -110,30 +88,6 @@ export function useGhSkills({
       setBusy(false);
     }
   }, []);
-
-  const install = useCallback(
-    (repo: string, skill: string) =>
-      write(
-        async () => {
-          const reply = await invoke<GhInstalled>("install_gh_skill", { repo, skill });
-          lastRef.current = reply.name;
-          setJustInstalled((names) => [...names, reply.name]);
-          const undoable = reply.read_only === null && reply.receipt_id !== null;
-          setNotice({
-            kind: "done",
-            line: reply.read_only === null ? ghInstalledLine(reply.name) : ghInstalledReadOnlyLine(reply.name),
-            receiptEngineId: GH,
-            receiptId: undoable ? reply.receipt_id : null,
-            undoable,
-            pending: false,
-            undoTip: ghUndoTip(reply.name),
-          });
-          onChangedRef.current();
-        },
-        (err) => ghFailureLine(err, skill)
-      ),
-    [write]
-  );
 
   const update = useCallback(
     (name: string) =>
@@ -175,46 +129,14 @@ export function useGhSkills({
     [write]
   );
 
-  const undo = useCallback(
-    (receiptId: string) => {
-      const name = lastRef.current ?? "";
-      return write(
-        async () => {
-          setNotice((n) => (n && n.kind === "done" ? { ...n, pending: true } : n));
-          await invoke<UndoReply>("undo_vendor_change", { receiptId });
-          setJustInstalled((names) => names.filter((n) => n !== name));
-          setNotice({
-            kind: "done",
-            line: `${skillSwitchedLine("off", name, 0)} Hanger keeps the skill.`,
-            receiptEngineId: GH,
-            receiptId: null,
-            undoable: false,
-            pending: false,
-          });
-          onChangedRef.current();
-        },
-        (err) => ghFailureLine(err, name)
-      );
-    },
-    [write]
-  );
-
   return {
     status: listing?.status ?? null,
     skills: listing?.skills ?? [],
     count: listing?.count ?? 0,
-    installedNames: new Set([
-      ...(listing?.skills ?? []).filter((s) => s.switch !== null).map((s) => s.name),
-      ...justInstalled,
-    ]),
     failure,
     notice,
     busy,
-    search: useCallback((query: string) => invoke<GhSearch>("search_gh_skills", { query }), []),
-    preview: useCallback((repo: string, skill: string) => invoke<string>("preview_gh_skill", { repo, skill }), []),
-    install,
     update,
-    undo,
     dismiss: useCallback(() => setNotice(null), []),
   };
 }
