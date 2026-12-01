@@ -36,7 +36,7 @@ Per-kind counts (read-only, `shared-asset-machinery.md`), taken at 19:5x, store 
 | subagent | global / project | 302 / 4 | 302 / 4 |
 | tool | global / project | **81** / 2 | 80 / 2 |
 
-Tool global moved by one. The fix commits touch no `scanner.rs`, `agents.rs`, `registry.rs`, `annotations.rs`; their production files are `findings.rs`, `switch/entry.rs`, `switch/ops.rs` only, so a peer's scan or a real config change is the cause, not this diff. I have no author before/after capture to compare with (it is not in the tree or the commit messages), so finding 11 is closed as "nothing in the diff can move a count", not as "the author's capture matches".
+Tool global moved by one. The fix commits touch no `scanner.rs`, `agents.rs`, `registry.rs`, `annotations.rs`; their production files are `findings.rs`, `switch/entry.rs`, `switch/ops.rs` only, so a peer's scan or a real config change is the cause, not this diff. The author's before/after capture is not in the tree or the commit messages, and the plan schedules the proof "before A1's first commit and after A3's last" (section 8), so none is owed yet; finding 11 is closed as "nothing in the diff can move a count", compared with the first review's capture, not with the author's.
 
 ## The twelve findings
 
@@ -44,7 +44,7 @@ Tool global moved by one. The fix commits touch no `scanner.rs`, `agents.rs`, `r
 |---|---|---|---|
 | 1 | docker `-e NAME=value` in a JSON or CLI-JSON paste | **changed, half closed (blocking, see R1)** | `3668b9d9` (`findings::container_env_literal`, called from `launch_is_secret` and `launch_secrets`), `6469660d` (`dockerEnv` in `readEntry`), tests `58e9fc4a`/`b3be6230`. Plants C and D red. Open forms below. |
 | 2 | credential-shaped valid name | **closed** (with notes R4) | `de5096d7` `server_name` calls `matches_value_pattern`; test `c4f77c80` uses a valid name (`ghp_` + 36 `q`) and fails on the field `name` for all four engines and on the write. Plant B red in 3 tests. |
-| 3 | `ipc.md` 69 "`not_found` only" | **closed** | `234ec9f4`; both directions pinned in `658e2b0c` (plain literal source gives a verdict and the write agrees; secret literal source is `Err(SecretInEntry)`, same as `add_copying`). The listed `Err` codes are all reachable from `copy_source`. |
+| 3 | `ipc.md` 69 "`not_found` only" | **closed** | `234ec9f4`; both directions pinned in `658e2b0c` (plain literal source gives a verdict and the write agrees; secret literal source is `Err(SecretInEntry)`, same as `add_copying`). Both directions checked: every listed `Err` code is reachable from `copy_source`, and nothing unlisted is (`entry_of` gives `NotFound`, `Unparseable`, `ReadOnly` only; `split` gives `UnsupportedHost`, `LaunchMismatch`, `VarRefused`; `read_launch` the secret, URL and input codes). |
 | 4 | `url_has_query` line | **closed** | `471a0534`; "has a query, a fragment or an @ that Hanger would cut" is true of `sanitise_url` (`https://host.example/@scope/x` earns it); `addLines.test.ts` pins `query`, `fragment`, `@` and no "ends in". Sign-off owed (below). |
 | 5 | `${input:…}` TypeScript only | **closed, with `shell_syntax` and `editor_variable` kept TypeScript-only** | `cf9222f4` `check_fields` refuses `${input:id}` in command, args and URL on field `launch`; `${input:-x}` is not a reference; tests `8d7c2f29` and the gate test. The TS-only limit for `shell_syntax` and `editor_variable` is said plainly in the plan (`e7f18089`, "a courtesy, not a boundary; the `Runs` row is the person's consent"). It is **not** said in `ipc.md` (R7). |
 | 6 | empty command | **closed** | `cf9222f4`: a command that is empty or whitespace after `trim` is `launch_mismatch` on `launch`; a URL that does not parse already was. `an_input_reference_and_an_empty_command_stop_at_the_judge_and_the_writer` checks all four engines and `add_for`. |
@@ -68,13 +68,14 @@ Why: both layers stop reading at the first word that is not a flag, and a flag t
 |---|---|---|
 | `run -e A=v img`, `--env A=v`, `--env=A=v`, `-eA=v` | refused `secret_in_entry` | value dropped, `A` kept as a variable |
 | repeated `-e`, mixed case `DOCKER`, `C:\bin\Docker.exe`, `podman` | refused | dropped |
-| `-e A` (no value), `-e A=`, `-e A=${B}`, `-e A=${env:B}` | ok (legitimate pass-through kept) | kept (`A=` and `${B}` become variable refs; the empty value is reported as dropped) |
+| `-e A` (no value), `-e A=`, `-e A=${B}`, `-e A=${env:B}` | ok (legitimate pass-through kept) | kept (`A=` and `${B}` become variable refs; the empty value is reported as dropped; `${env:B}` run: `{key:A,var:B}`) |
+| `--env=GITHUB_TOKEN` (a legitimate name-only pass-through whose name holds a secret word) | **refused `secret_in_entry`**, by the older `redact_launch` `--flag=word` rule (`-e GITHUB_TOKEN` is ok) | kept as `--env=GITHUB_TOKEN`, name `GITHUB_TOKEN` as a variable: a false refusal and a disagreement, fails safe, predates this diff |
 | `-e` as the last argument | ok | untouched |
 | **`run --cap-add NET_ADMIN -e A=plainv img`** | **ok** | **value kept in `args`, `dropped: []`**, in a JSON entry, a command line and a CLI line |
-| **`run --security-opt no-new-privileges -e …`, `--device /dev/x -e …`** | **ok** | **kept** |
-| **`run -h myhost -e A=plainv img`** | **ok** (`-h` is in the TS table, not the Rust one) | dropped (by its table; not run) |
+| **`run --security-opt no-new-privileges -e …`, `--device /dev/x -e …`** | **ok** | **kept** (both run) |
+| **`run -h myhost -e A=plainv img`** | **ok** (`-h` is in the TS table, not the Rust one) | dropped (run) |
 | `run -ie A=plainv img` (combined short flags) | ok | kept |
-| `container run -e A=v`, `--context x run -e A=v`, `compose run -e A=v` | **ok** (`container_env_literal` returns false) | dropped (it finds `run` anywhere; `container` and `--context` run, `compose` by reading) |
+| `container run -e A=v`, `--context x run -e A=v`, `compose run -e A=v` | **ok** (`container_env_literal` returns false) | dropped (it finds `run` anywhere; run for all three) |
 | `-H host run -e A=v` | refused, but by `redact_launch`'s `-H` header rule: `container_env_literal` itself returns false | dropped |
 | `nerdctl` `run -e A=v` (`finch` too, Rust only) | ok | kept |
 | `exec -e A=v c sh` | refused (`exec` is the subcommand and `-e` is read) | **kept**: a disagreement, the judge wins |
@@ -118,12 +119,12 @@ Lens: Verification (`verification.md`, "any edit to a test … forced by another
 - `cf9222f4` changes row `33b`'s Rust answer from `launch_mismatch` to `name_refused` (an empty command also gives an empty name, and `check` names the name first). The row no longer pins `launch_mismatch` in the shared fixture; the Rust test `an_input_reference_and_an_empty_command_are_refused_on_the_launch` and the gate test pin it on a valid name. Cause named. Coverage moved, not lost.
 - `58e9fc4a` replaces the pinned test `a_docker_env_flag_with_a_plain_value_passes_the_launch_check`, whose own comment said "a change that closes this fails here"; that is the intended end of a pin, in the red commit.
 - `bd95e404` (floors 116/72/3/35) is its own commit; each floor equals the real count. `>=` floors need a bump with every added row; that is the cost of the rule, not a weakening.
-None of these weakens a control. Each is committed with the change that forced it rather than apart; the bodies report them.
+Rows `11d` and `33b` were both born in this cycle's red commits (`b3be6230`, `8d7c2f29`), so these edits correct tests that had no green life; the only pre-existing controls touched (the pinned docker test in `58e9fc4a`, and the floors in `bd95e404`) each sit in their own commit with the cause named. That is not a breach of the separate-commit rule, only a looser reading of it. One more thing about `33b`: pre-fix `check` already answered `name_refused` for an empty name, so after the expectation edit the row is green on both trees and no longer exercises finding 6; the Rust tests carry that finding. None of these weakens a control.
 
 **R6. `unparseable` still names the target engine's file when the unreadable file is a copy source's.**
 File: `ops.rs:1860` (`copy_source` reads the source's file), `src/utils/switchCopy.ts` (`ADD_LINES.unparseable`).
 Lens: Verification (`ui-copy.md`).
-Why: a copy whose source file cannot be read answers `Err(Unparseable)`; the line says "Hanger couldn't read {engine}'s config", where `engine` is the target's. The reword fixed the permission-error case the first review named; this one is the same family. Suggested action: sign-off time, or `names` carries the source engine.
+Why: a copy whose source file cannot be read answers `Err(Unparseable)`; if A3 renders that with `ADD_LINES.unparseable` and the target engine's name (it does not exist yet), the line says "Hanger couldn't read {engine}'s config" of the wrong file. The reword fixed the permission-error case the first review named; this one is the same family. Suggested action: sign-off time, or `names` carries the source engine.
 
 **R7. `ipc.md` does not say that `shell_syntax` and `editor_variable` are TypeScript-only.**
 File: `docs/ipc.md` entry 69.
@@ -132,6 +133,12 @@ Why: the plan says it plainly (`e7f18089`); entry 69 lists what the judge refuse
 
 **R8. A plain `-e A=$B` and the `exec` form disagree between the layers.**
 Why: TypeScript reads `A=$B` as a reference to `B` (`{key:"A",var:"B"}`) while docker, which does no expansion, would pass the literal text `$B`; Rust refuses `A=$B` (not a braced reference). `exec -e A=v` is kept by TypeScript and refused by Rust. Both fail safe (the judge wins). Noted for A3's field lines.
+
+### Answers to the probe questions
+
+- **Is any name or value echoed?** No. The new finding is `key: "arg"`, `pattern: "container-env-value"` (fixed strings); `a_docker_env_literal_is_refused_and_never_echoed` asserts neither canary is in the serialised reply; `ADD_LINES.secret_in_entry` interpolates nothing; plant D reddened the three TypeScript canary positions. The reading keeps the variable's name in `dropped` (`env_value: NAME`), a name and never a value.
+- **Do the layers read the same file and skip nothing?** Yes. `paste_cases.json` is read by `pasteServer.test.ts` (all 116 rows through `parsePaste`) and `include_str!`'d by `mcp_paste_cases_tests.rs`, which judges all 72 rows that carry an `expect` (it `continue`s only on the 44 refusal rows, and a second test asserts each row has a refusal or a reading, never both or neither). So no Rust assertion covers a refused paste, by design. The two halves can disagree only on a layout the fixture has no row for; R1 is that.
+- **Does the judge refuse a legitimate `-e NAME`?** No (`-e NAME`, `-e A=`, `-e A=${B}`, `-e A=${env:B}` are ok), and the parser keeps it. The one legitimate form it refuses is `--env=<secret-word name>`, above.
 
 ### Strings changed by the fixes, and sign-off
 
