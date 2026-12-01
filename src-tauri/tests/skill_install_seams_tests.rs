@@ -347,6 +347,25 @@ async fn a_store_folder_no_record_names_survives_the_start_up_pass() {
     assert!(own.join("notes/a.txt").is_file());
 }
 
+/// Review finding 1c: the same for the folder of a FINISHED install (its receipt is there) that the person has since edited.
+/// Recovery has nothing to say about it; an edit is not a reason to touch it.
+#[tokio::test]
+async fn a_finished_installs_edited_folder_survives_the_start_up_pass() {
+    let (w, id) = filed().await;
+    let f = Filed::of(&w.places, &id);
+    let done = install(&w.places.skills, &w.places.data_dir, &f.request(), now()).unwrap();
+    fs::write(store_dir(&w).join("SKILL.md"), "edited by the person\n").unwrap();
+    fs::write(store_dir(&w).join("extra.txt"), "theirs\n").unwrap();
+    let fp = fingerprint(&store_dir(&w)).unwrap();
+    let record = record_files(&w).remove(0);
+    let did = at_start(&w.places.skills, &w.places.data_dir, now() + 2 * DAY_MS);
+    assert_eq!((did.completed, did.discarded, did.rolled_back, did.finished), (0, 0, 0, 0));
+    assert_eq!(fingerprint(&store_dir(&w)).unwrap(), fp, "the edited folder is as the person left it");
+    assert_eq!(fs::read(store_dir(&w).join("extra.txt")).unwrap(), b"theirs\n");
+    assert_eq!(record_files(&w), vec![record], "and its record and receipt are untouched");
+    assert!(load_command(&command_receipts_dir(&w.places.data_dir), done.receipt_id.as_deref().unwrap()).is_some());
+}
+
 #[tokio::test]
 async fn a_finished_install_is_not_touched_by_the_start_up_pass() {
     let (w, id) = filed().await;
