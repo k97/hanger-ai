@@ -889,3 +889,15 @@ async fn a_variable_in_an_argument_is_noted_on_an_engine_that_takes_it_and_repla
     // The note is a fixed code: nothing the person sent comes back with it.
     assert!(!serde_json::to_string(&check).unwrap().contains("HOME"));
 }
+
+/// A4 disagreement 7: the versions the live run listed every `Ok` cell on (2026-12-02), which are what a row's
+/// `confirmed` text must say it was confirmed with. A row measured on an older engine says so in its own text.
+#[test]
+fn each_entry_row_says_the_engine_version_the_a4_run_listed_it_on() {
+    let want = [("claude-code", "claude 2.1.333"), ("codex", "codex-cli 0.172.0"), ("gemini", "gemini 0.71.1"), ("antigravity", "agy 1.5.21")];
+    for row in ENTRY_WRITES {
+        let (_, version) = want.iter().find(|(id, _)| *id == row.host_id).expect("a first-cut engine");
+        assert!(row.confirmed.starts_with(&format!("{version}, 2026-12-02")), "{} {:?}: {}", row.host_id, row.tier, row.confirmed);
+    }
+    assert_eq!(ENTRY_WRITES.len(), 6);
+}
