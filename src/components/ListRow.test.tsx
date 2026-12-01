@@ -96,12 +96,42 @@ describe("ListRow", () => {
     expect(row.className).not.toContain("outline-none");
   });
 
-  it("draws selection as T3 does: the page colour and an inset line-2 ring", () => {
+  // The design changed on Karthik's feedback (2026-12-02): "the select state is
+  // a bit harsh with borders", wanted a pale macOS fill. T3's page colour and
+  // inset ring is gone. Class contracts only: happy-dom paints nothing, so how
+  // the fill reads on the lane is a screenshot's to say.
+  it("draws selection as a quiet tint fill: no ring, no border, no page colour", () => {
     const { row } = renderRow({ selected: true });
     expect(row.getAttribute("data-selected")).toBe("true");
-    expect(row.className).toContain("bg-page");
-    expect(row.className).toContain("ring-line-2");
-    expect(row.className).toContain("ring-inset");
+    const tokens = row.className.split(/\s+/);
+    expect(tokens).toContain("bg-tint");
+    expect(tokens).toContain("rounded-[6px]");
+    expect(tokens).not.toContain("bg-page");
+    expect(tokens.filter((t) => /^(ring|border|outline|shadow)/.test(t))).toEqual([]);
+    // Focus still shows through index.css's unlayered `:focus-visible` ring.
+    expect(tokens).not.toContain("outline-none");
+  });
+
+  it("a selected row takes no hover fill, so hovering it cannot change its colour", () => {
+    const { row } = renderRow({ selected: true });
+    expect(row.className.split(/\s+/).filter((t) => t.startsWith("hover:"))).toEqual([]);
+  });
+
+  it("an unselected row still hovers to plane, a different fill from the selected tint", () => {
+    const { row } = renderRow({ selected: false });
+    expect(row.className.split(/\s+/)).toContain("hover:bg-plane");
+    expect(row.className.split(/\s+/)).not.toContain("bg-tint");
+  });
+
+  // --ink-3 on --tint is 4.15:1 in dark (4.90 in light), under the 4.5 the
+  // token comment promises; --ink-2 is 6.44 / 6.90.
+  it("a selected row's secondary text steps up from ink-3 to ink-2", () => {
+    renderRow({ selected: true });
+    for (const id of ["list-row-detail", "list-row-figure"]) {
+      const t = screen.getByTestId(id).className.split(/\s+/);
+      expect(t, id).toContain("text-ink-2");
+      expect(t, id).not.toContain("text-ink-3");
+    }
   });
 
   it("toggling a tile does not select the row", () => {
