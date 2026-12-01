@@ -25,6 +25,9 @@ const TWO: AgentSetup = {
   auto: false,
   busy: false,
 };
+// Nothing picked: `selected` is only the first keyed vendor, and the chip says Auto.
+const AUTO: AgentSetup = { ...TWO, selected: "anthropic", auto: true };
+const NO_KEY: AgentSetup = { providers: [NONE[0], NONE[1], NONE[2]], selected: null, auto: true, busy: false };
 const LISTS: ModelLists = {
   anthropic: { models: ["model-a", "model-a2"], selected: "model-a" },
   openai: { models: ["model-b", "model-b2"], selected: "model-b" },
@@ -64,6 +67,7 @@ function props(over: Partial<AskBarViewProps> = {}): AskBarViewProps {
     onToggleExpand: vi.fn(),
     onOpenThread: vi.fn(),
     onPick: vi.fn(),
+    onAuto: vi.fn(),
     onModels: vi.fn(),
     models: LISTS,
     onRetry: vi.fn(),
@@ -221,5 +225,106 @@ describe("AskBarView, the model menu", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(p.fieldRef.current));
+  });
+});
+
+// Auto: the chip before any pick, the menu's first row, and the empty state with no key. happy-dom lays nothing out, so the
+// chip's width beside a long model id and the mark's alignment are for the screenshot.
+describe("AskBarView, Auto", () => {
+  const radios = () => screen.getAllByRole("menuitemradio");
+  const checked = () => radios().filter((r) => r.getAttribute("aria-checked") === "true");
+
+  it("reads Auto before any pick, with no vendor mark, and says so to a screen reader", () => {
+    draw({ setup: AUTO });
+    const chip = trigger("Run with Auto");
+    expect(chip.getAttribute("data-testid")).toBe("ask-provider");
+    expect(chip.textContent).toBe("Auto");
+    expect(chip.querySelector("svg[data-brand]")).toBeNull();
+    expect(chip.querySelectorAll("svg")).toHaveLength(1);
+  });
+
+  it("shows the vendor's mark beside the model's name once a model is picked", () => {
+    draw({ setup: { ...AUTO, auto: false } });
+    const chip = trigger("Run with Anthropic");
+    expect(chip.textContent).toBe("model-a");
+    expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
+  });
+
+  it("puts Auto first in the menu, outside the vendor groups, checked while nothing is picked", () => {
+    draw({ setup: AUTO });
+    const menu = open("Run with Auto");
+    expect(radios().map((r) => r.textContent?.split("Uses")[0])).toEqual(["Auto", "model-a", "model-a2", "model-b", "model-b2"]);
+    expect(menu.contains(radios()[0])).toBe(true);
+    expect(within(screen.getByRole("group", { name: "Anthropic" })).queryByText("Auto")).toBeNull();
+    expect(checked().map((r) => r.textContent?.split("Uses")[0])).toEqual(["Auto"]);
+  });
+
+  it("checks no model row of its own while Auto is chosen, even the one it resolves to", () => {
+    draw({ setup: AUTO });
+    open("Run with Auto");
+    expect(checked()).toHaveLength(1);
+    expect(screen.getByRole("menuitemradio", { name: "model-a" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("leaves Auto unchecked once a model is picked, and checks that model", () => {
+    draw({ setup: { ...AUTO, auto: false } });
+    open("Run with Anthropic");
+    expect(radios()[0].textContent).toContain("Auto");
+    expect(radios()[0].getAttribute("aria-checked")).toBe("false");
+    expect(checked().map((r) => r.textContent)).toEqual(["model-a"]);
+  });
+
+  it("names the model Auto resolves to on its row: the first keyed vendor's, whichever is picked", () => {
+    draw({ setup: { ...AUTO, selected: "openai", auto: false } });
+    open("Run with OpenAI");
+    expect(radios()[0].textContent).toBe("AutoUses model-a");
+  });
+
+  it("names no model on the Auto row while that vendor's list loads or has failed", () => {
+    draw({ setup: AUTO, models: { anthropic: "loading", openai: LISTS.openai } });
+    open("Run with Auto");
+    expect(radios()[0].textContent).toBe("Auto");
+    cleanup();
+    draw({ setup: AUTO, models: { anthropic: "failed", openai: LISTS.openai } });
+    open("Run with Auto");
+    expect(radios()[0].textContent).toBe("Auto");
+  });
+
+  it("picking Auto tells the host once, without a model, and closes", () => {
+    const p = draw({ setup: { ...AUTO, auto: false } });
+    open("Run with Anthropic");
+    fireEvent.click(radios()[0]);
+    expect(p.onAuto).toHaveBeenCalledTimes(1);
+    expect(p.onPick).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("picking a model while Auto is chosen is still a pick of that vendor and model", () => {
+    const p = draw({ setup: AUTO });
+    open("Run with Auto");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a" }));
+    expect(p.onPick).toHaveBeenCalledWith("anthropic", "model-a");
+    expect(p.onAuto).not.toHaveBeenCalled();
+  });
+
+  it("with no key, opens the same menu to the empty line and a way to Settings, with no Auto row and no models", () => {
+    const p = draw({ setup: NO_KEY });
+    const chip = trigger("Select model");
+    expect(chip.textContent).toBe("Select model");
+    fireEvent.click(chip);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Add an AI key in Settings to use the Agent.")).toBeTruthy();
+    expect(screen.queryAllByRole("menuitemradio")).toHaveLength(0);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open Settings" }));
+    expect(p.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("is not drawn while the setup is pending or failed, as before", () => {
+    draw({ setup: null });
+    expect(screen.queryByTestId("ask-provider")).toBeNull();
+    cleanup();
+    draw({ setup: NO_KEY, setupFailed: true });
+    expect(screen.queryByTestId("ask-provider")).toBeNull();
   });
 });

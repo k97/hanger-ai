@@ -679,9 +679,10 @@ describe("AskBar, the setup after Settings", () => {
 // The model picker's wiring: the lists are asked when the menu opens and kept, and a row of another vendor writes the
 // vendor and then the model before the setup is asked again. How the menu looks and where it opens is for the screenshot.
 describe("AskBar, the model picker", () => {
-  const TWO_KEYS = (selected: "anthropic" | "openai", models: { anthropic: string; openai: string }): AgentSetup => ({
+  const TWO_KEYS = (selected: "anthropic" | "openai", models: { anthropic: string; openai: string }, auto = false): AgentSetup => ({
     providers: [{ provider: "anthropic", state: "keychain", model: models.anthropic }, { provider: "openai", state: "shell", model: models.openai }, NONE[2]],
     selected,
+    auto,
     busy: false,
   });
   const LISTS = {
@@ -690,20 +691,21 @@ describe("AskBar, the model picker", () => {
   };
   // The backend keeps what is written: the setup it answers is the stored one.
   type Vendor = "anthropic" | "openai";
-  const stored = { selected: "openai" as Vendor, anthropic: "model-a", openai: "model-b" };
-  const wire = () => {
-    Object.assign(stored, { selected: "openai", anthropic: "model-a", openai: "model-b" });
+  const stored = { selected: "openai" as Vendor, auto: false, anthropic: "model-a", openai: "model-b" };
+  // `auto` starts the backend with nothing picked: the first keyed vendor is `selected`, and "auto" puts it back there.
+  const wire = (auto = false) => {
+    Object.assign(stored, { selected: auto ? "anthropic" : "openai", auto, anthropic: "model-a", openai: "model-b" });
     invoke.mockImplementation(async (cmd: string, args?: unknown) => {
       const a = args as { provider: Vendor; model: string };
       switch (cmd) {
         case "get_agent_setup":
-          return TWO_KEYS(stored.selected, stored);
+          return TWO_KEYS(stored.selected, stored, stored.auto);
         case "list_agent_threads":
           return [];
         case "list_ai_models":
           return LISTS[a.provider];
         case "set_agent_provider":
-          stored.selected = a.provider;
+          Object.assign(stored, a.provider === ("auto" as string) ? { selected: "anthropic", auto: true } : { selected: a.provider, auto: false });
           return null;
         case "set_ai_model":
           stored[a.provider] = a.model;
@@ -772,6 +774,63 @@ describe("AskBar, the model picker", () => {
     await flush();
     expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
     expect(calls("set_ai_model")).toHaveLength(1);
+  });
+
+  it("leaves Auto when a model of the vendor Auto resolved to is picked: the vendor is written even though it did not change", async () => {
+    wire(true);
+    await mount();
+    await openMenu("Run with Auto");
+    expect(chip("Run with Auto").textContent).toBe("Auto");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a2" }));
+    await flush();
+    expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
+    expect(calls("set_ai_model")).toEqual([["set_ai_model", { provider: "anthropic", model: "model-a2" }]]);
+    const picked = chip("Run with Anthropic");
+    expect(picked.textContent).toContain("model-a2");
+    expect(picked.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
+  });
+
+  it("leaves Auto for the model it already runs: only the vendor is written, and the chip turns explicit", async () => {
+    wire(true);
+    await mount();
+    await openMenu("Run with Auto");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a" }));
+    await flush();
+    expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
+    expect(calls("set_ai_model")).toHaveLength(0);
+    expect(chip("Run with Anthropic").textContent).toContain("model-a");
+  });
+
+  it("picking Auto writes \"auto\" once, asks the setup again, and the chip reads Auto; picking it again writes nothing", async () => {
+    wire();
+    await mount();
+    await openMenu();
+    const before = calls("get_agent_setup").length;
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
+    await flush();
+    expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "auto" }]]);
+    expect(calls("set_ai_model")).toHaveLength(0);
+    expect(calls("get_agent_setup").length).toBe(before + 1);
+    expect(chip("Run with Auto").textContent).toBe("Auto");
+    fireEvent.click(chip("Run with Auto"));
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
+    await flush();
+    expect(calls("set_agent_provider")).toHaveLength(1);
+  });
+
+  it("says the pick-failed line when the backend refuses Auto", async () => {
+    wire();
+    await mount();
+    const ok = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "set_agent_provider") throw "settings_unreadable";
+      return ok(cmd, args);
+    });
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
+    await flush();
+    expect(screen.getByText("Hanger couldn't save that choice.")).toBeTruthy();
   });
 
   it("says the existing failure line for a vendor whose list will not load, and asks it again on the next open", async () => {

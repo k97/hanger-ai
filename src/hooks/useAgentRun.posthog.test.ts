@@ -208,6 +208,15 @@ describe("the Agent's events", () => {
     expect(events("ai_provider_picked")).toEqual([]);
   });
 
+  it("sends no ai_provider_picked for Auto: it names no provider, and the event's one field is a provider", async () => {
+    const view = await mountAsked();
+    await act(async () => {
+      await view.result.current.pickProvider("auto");
+    });
+    expect(ph.capture.mock.calls.filter(([e]) => e === "ai_provider_picked")).toEqual([]);
+    expect(invoke.mock.calls.filter(([c]) => c === "set_agent_provider")).toEqual([["set_agent_provider", { provider: "auto" }]]);
+  });
+
   it("sends ai_model_picked after the backend accepts the model, and nothing after a refusal", async () => {
     const view = await mountAsked();
     await act(async () => {

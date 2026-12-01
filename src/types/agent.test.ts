@@ -147,8 +147,16 @@ describe("parseAgentSetup", () => {
   const setup = {
     providers: [row("anthropic", "keychain", "claude-sonnet-4-5"), row("openai", "shell"), row("gemini", "none")],
     selected: "anthropic",
+    auto: false,
     busy: false,
   };
+  it("keeps whether the provider was picked: auto is a boolean the backend always sends", () => {
+    expect(parseAgentSetup({ ...setup, auto: true })).toMatchObject({ auto: true });
+    expect(parseAgentSetup(setup)).toMatchObject({ auto: false });
+    const { auto: _auto, ...without } = setup;
+    expect(parseAgentSetup(without)).toBeNull();
+    expect(parseAgentSetup({ ...setup, auto: "yes" })).toBeNull();
+  });
   it("keeps the shape get_agent_setup builds (docs/ipc.md entry 66), with no key in it", () => {
     expect(parseAgentSetup(setup)).toEqual(setup);
     expect(parseAgentSetup({ ...setup, selected: null, busy: true })).toMatchObject({ selected: null, busy: true });
