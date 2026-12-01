@@ -29,6 +29,8 @@ const FAILURE_LINES: Record<VendorFailureCode, (name: string) => string> = {
   not_undoable: () => "This can't be undone now.",
   not_user_scope: () => "This plugin is set up for one project. Change it in Claude Code.",
   marketplace_in_use: () => "Plugins from this marketplace are still installed. Uninstall them first.",
+  ambiguous_name: (name) =>
+    `More than one skill in the global store goes by ${name}, so Hanger didn't update any of them. Give one of them another name and try again.`,
 };
 
 /** The line for a rejected command. Anything but a known code (a thrown

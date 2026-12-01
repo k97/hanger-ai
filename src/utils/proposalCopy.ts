@@ -11,8 +11,8 @@
  */
 
 import type { Change, InstallFlag, PendingProposals, Preview } from "../types/mcpProposals";
-import type { InstallUndoFound } from "../types/vendorCli";
-import { ghInstalledLine } from "./ghSkillCopy";
+import type { InstallRedone, InstallUndoFound } from "../types/vendorCli";
+import { ghFailureLine, ghInstalledLine } from "./ghSkillCopy";
 import { countNoun } from "./prose";
 import { failureLine, skillFailureLine, skillSwitchedLine, switchedLine } from "./switchCopy";
 
@@ -141,18 +141,29 @@ function switchLine(code: string, p: Preview): string {
     case "server":
       return failureLine(code, { engine: p.target.engine_name, server: p.name, file: p.target.config_path });
     case "skill_install":
-      return installFailureLine(code, p.name);
+      return installFailureLine(code, p.name, p.undo);
     case "skill":
     case "read":
       return skillFailureLine(code, p.name);
   }
 }
 
-/** An install's own codes; any other is a skill switch's (`already_there`, `other_volume`, `write_failed`), which quotes
- *  the skill's name only. */
-function installFailureLine(code: string, name: string): string {
-  if (code === "staging_changed") return `The files for ${name} changed on this Mac after Hanger fetched them, so it wrote nothing.`;
-  return skillFailureLine(code, name);
+/** The decision's failures for an install, by `InstallError::code()` and the two the decision adds (`changed_since_read` from
+ *  `shown_holds`, `not_undoable` for a proposal that is not a plain install). An Undo of an install is the skill switch's own move,
+ *  so its codes keep the switch's lines. A code nobody knows gets the switch's line that quotes nothing. */
+const INSTALL_FAILURE_LINES: Record<string, (name: string) => string> = {
+  name_refused: (n) => `${n} can't be a folder name in the global store, so Hanger wrote nothing.`,
+  already_there: (n) => ghFailureLine("already_there", n),
+  staging_changed: (n) => `The files for ${n} changed on this Mac after Hanger fetched them, so it wrote nothing.`,
+  cross_volume: (n) => `The global store is on another disk from Hanger's data folder, so Hanger can't move ${n} into it. Nothing was installed.`,
+  write_failed: (n) => `Hanger couldn't write ${n} to the global store. Nothing was installed.`,
+  changed_since_read: (n) => `The card for ${n} changed after you opened it, so Hanger installed nothing.`,
+  not_undoable: (n) => `Hanger can't install ${n} from this change. Nothing was installed.`,
+};
+
+function installFailureLine(code: string, name: string, undo: boolean): string {
+  if (undo || !Object.prototype.hasOwnProperty.call(INSTALL_FAILURE_LINES, code)) return skillFailureLine(code, name);
+  return INSTALL_FAILURE_LINES[code](name);
 }
 
 /** The file a server change lands in. A skill's change is never `lines` or
@@ -280,6 +291,26 @@ export function installUndoLine(name: string, found: InstallUndoFound | undefine
   return found.changed_since_install
     ? `You'd changed ${name}. Hanger moved your version out of the global store, to ${found.backup}.`
     : `Took ${name} out of the global store. Hanger kept the folder at ${found.backup}.`;
+}
+
+/** The notice under a Recent changes row after Redo: the skill is back, and any link the switch could not put back is counted. */
+export function installRedoneLine(name: string, redone: InstallRedone): string {
+  const back = `${name} is back in the global store.`;
+  return redone.links_not_restored > 0 ? `${back} Hanger couldn't put back ${countNoun(redone.links_not_restored, "link", "links")} to it.` : back;
+}
+
+/** Why a Redo did not end clean. `not_undoable` and `not_recorded` are Redo's own; the rest are the skill switch's. */
+export function installRedoFailureLine(code: string, name: string): string {
+  switch (code) {
+    case "not_undoable":
+      return `Hanger can't put ${name} back now. Nothing was changed.`;
+    case "not_recorded":
+      return `${name} is back in the global store, but Hanger couldn't save its record.`;
+    case "changed_since_kept":
+      return `${name} changed while Hanger kept it, so Hanger left it where it is.`;
+    default:
+      return skillFailureLine(code, name);
+  }
 }
 
 /** The notice after the app's own Undo of an approval: the way back. */

@@ -25,6 +25,8 @@ interface ChangeFields {
   /** A vendor row's verb ("disable", "install"); null for every other row. */
   verb: string | null;
   undoable: boolean;
+  /** An install whose Undo set its folder aside: Redo puts it back. Sent only when true. */
+  redoable?: true;
   restorable: boolean;
 }
 

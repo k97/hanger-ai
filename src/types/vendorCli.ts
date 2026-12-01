@@ -20,7 +20,8 @@ export type VendorFailureCode =
   | "already_there"
   | "not_undoable"
   | "not_user_scope"
-  | "marketplace_in_use";
+  | "marketplace_in_use"
+  | "ambiguous_name";
 
 export interface GhSkill {
   name: string;
@@ -75,6 +76,22 @@ export interface InstallUndoFound {
   /** Where the folder went, a path under Hanger's data folder; null when nothing moved. */
   backup: string | null;
 }
+
+/** What `redo_vendor_change` answers (`docs/ipc.md` entry 72): the skill is back; links the switch could not put back are counted. */
+export interface InstallRedone {
+  links_restored: number;
+  links_not_restored: number;
+}
+
+/** The codes `redo_vendor_change` rejects with: `UndoError::code()`. */
+export type InstallRedoFailureCode =
+  | "not_undoable"
+  | "already_there"
+  | "changed_since_read"
+  | "changed_since_kept"
+  | "other_volume"
+  | "write_failed"
+  | "not_recorded";
 
 export interface UndoReply {
   receipt_id: string | null;
