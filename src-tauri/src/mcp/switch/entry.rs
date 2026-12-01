@@ -71,9 +71,8 @@ pub enum EntryError {
     /// The entry's shape is not one Hanger can copy (env on a URL server, headers on a command server, a value it cannot read whole).
     LaunchMismatch,
     /// An env `key` or a header `name` that is empty or not spelt as a variable or a header name is.
-    /// Nothing returns it until `check` reads those fields.
     KeyRefused,
-    /// A field over its cap (`check`'s caps). Nothing returns it until `check` reads the caps.
+    /// A field over its cap, or an entry over its total (`within_caps`).
     InputTooLarge,
 }
 
@@ -89,16 +88,69 @@ pub fn name_is_refused(name: &str) -> bool {
 /// already exist under any name.
 pub const NAME_RULE: &str = "[a-z0-9][a-z0-9_-]{0,63}";
 
-/// Whether `name` breaks `NAME_RULE`. Stub: the rule lands with the next commit; until then it is
-/// `name_is_refused`'s.
+/// Whether `name` breaks `NAME_RULE`. Bytes, so a letter of another script, a bidi or zero-width
+/// character fails the ASCII class by construction.
 pub fn add_name_refused(name: &str) -> bool {
-    name_is_refused(name)
+    let b = name.as_bytes();
+    let first = b.first().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest = b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'));
+    !first || !rest || b.len() > MAX_NAME || name == "constructor" || name == "prototype"
 }
 
-/// A name the add path accepts, made from `raw`, or `None` when nothing is left. Stub: the rule lands
-/// with the next commit; until then it hands `raw` back.
+/// A name the add path accepts, made from `raw`, or `None` when nothing is left. Lowercases ASCII only,
+/// turns every other character into `-`, collapses runs of `-`, cuts leading `-` and `_`, cuts to 64, and
+/// gives no suggestion for an empty result, `constructor` or `prototype`. The TypeScript `suggestName`
+/// does the same steps; both read `tests/fixtures/name_vectors.json`.
 pub fn normalise_name(raw: &str) -> Option<String> {
-    Some(raw.to_string())
+    let mut mapped = String::with_capacity(raw.len().min(MAX_NAME * 4));
+    for c in raw.chars() {
+        let c = c.to_ascii_lowercase();
+        let c = if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' { c } else { '-' };
+        if c == '-' && mapped.ends_with('-') {
+            continue;
+        }
+        mapped.push(c);
+    }
+    let name: String = mapped.trim_start_matches(['-', '_']).chars().take(MAX_NAME).collect();
+    (!name.is_empty() && name != "constructor" && name != "prototype").then_some(name)
+}
+
+// The caps `check` enforces, in bytes unless a count. The webview refuses a paste of 64 KiB before it
+// reads it, so none of these is reached by a real paste; they bound what a caller can hand the judge.
+const MAX_NAME: usize = 64;
+const MAX_COMMAND: usize = 4096;
+const MAX_ARG: usize = 4096;
+const MAX_ARGS: usize = 256;
+const MAX_URL: usize = 2048;
+const MAX_REF_NAME: usize = 128;
+const MAX_ENV: usize = 64;
+const MAX_HEADERS: usize = 32;
+const MAX_TOTAL: usize = 64 * 1024;
+
+/// Every string field of the entry against its cap, and the whole against `MAX_TOTAL`. Run first: no
+/// regex, no URL parse and no allocation proportional to the input comes before it.
+fn within_caps(server: &NewServer) -> Result<(), EntryError> {
+    let mut total = server.name.len();
+    let mut over = server.name.len() > MAX_NAME || server.env.len() > MAX_ENV || server.headers.len() > MAX_HEADERS;
+    match &server.launch {
+        Launch::Command { command, args } => {
+            over |= command.len() > MAX_COMMAND || args.len() > MAX_ARGS || args.iter().any(|a| a.len() > MAX_ARG);
+            total += command.len() + args.iter().map(String::len).sum::<usize>();
+        }
+        Launch::Url { url, .. } => {
+            over |= url.len() > MAX_URL;
+            total += url.len();
+        }
+    }
+    let refs = server.env.iter().flat_map(|e| [&e.key, &e.var]).chain(server.headers.iter().flat_map(|h| [&h.name, &h.var]));
+    for text in refs {
+        over |= text.len() > MAX_REF_NAME;
+        total += text.len();
+    }
+    if over || total > MAX_TOTAL {
+        return Err(EntryError::InputTooLarge);
+    }
+    Ok(())
 }
 
 /// A variable name Hanger will write or copy: a valid spelling that is not shaped like a credential.
@@ -113,13 +165,46 @@ fn var_name(v: &str) -> Result<(), EntryError> {
     Ok(())
 }
 
-/// Names, variable spellings and the Bearer rule. Writes nothing.
+/// An env key, the name the server sees: a variable spelling, and not shaped like a credential.
+/// A credential shape is judged first, so `ghp_` and 24 letters is `SecretInEntry`, not a bad spelling.
+fn key_name(key: &str) -> Result<(), EntryError> {
+    if matches_value_pattern(key) {
+        return Err(EntryError::SecretInEntry);
+    }
+    if !var_is_valid(key) {
+        return Err(EntryError::KeyRefused);
+    }
+    Ok(())
+}
+
+/// A header name: `[A-Za-z0-9][A-Za-z0-9-]*`, and not shaped like a credential (judged first).
+fn header_name(name: &str) -> Result<(), EntryError> {
+    if matches_value_pattern(name) {
+        return Err(EntryError::SecretInEntry);
+    }
+    let mut chars = name.chars();
+    let spelt = chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !spelt {
+        return Err(EntryError::KeyRefused);
+    }
+    Ok(())
+}
+
+/// Sizes, names, keys, variable spellings, the URL's scheme and the Bearer rule. Writes nothing. Every
+/// string that can reach a config file is read here, whoever typed it: `render`, `write_new` and
+/// `dry_add` all call it.
 pub fn check(server: &NewServer) -> Result<(), EntryError> {
-    if name_is_refused(&server.name) {
+    within_caps(server)?;
+    if add_name_refused(&server.name) {
         return Err(EntryError::NameRefused);
     }
-    for v in server.env.iter().map(|e| &e.var).chain(server.headers.iter().map(|h| &h.var)) {
-        var_name(v)?;
+    for e in &server.env {
+        key_name(&e.key)?;
+        var_name(&e.var)?;
+    }
+    for h in &server.headers {
+        header_name(&h.name)?;
+        var_name(&h.var)?;
     }
     let bad_bearer = server.headers.iter().any(|h| {
         h.scheme == HeaderScheme::Bearer && !h.name.eq_ignore_ascii_case("authorization")
@@ -133,6 +218,14 @@ pub fn check(server: &NewServer) -> Result<(), EntryError> {
     };
     if mismatch {
         return Err(EntryError::LaunchMismatch);
+    }
+    // `http` and `https` only, whatever sent the URL: the parser refuses the rest first, and this is the
+    // backstop for a URL that arrives another way. A URL that does not parse is a mismatch as well.
+    if let Launch::Url { url, .. } = &server.launch {
+        match reqwest::Url::parse(url) {
+            Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
+            _ => return Err(EntryError::LaunchMismatch),
+        }
     }
     Ok(())
 }
@@ -401,6 +494,10 @@ pub fn from_entry(entry: &Value, dialect: Dialect, host_id: &str) -> Result<NewS
 /// finds nothing in them.
 pub fn literals_of(entry: &Value, dialect: Dialect, host_id: &str) -> Result<Literals, EntryError> {
     let (_, lits) = split(entry, dialect, host_id)?;
+    // The keys of these literals go into the target's file after `render`, so `check` never reads them.
+    if lits.env.iter().chain(&lits.headers).any(|(key, _)| matches_value_pattern(key)) {
+        return Err(EntryError::SecretInEntry);
+    }
     let pairs = lits.env.iter().chain(&lits.headers).map(|(k, v)| (k.as_str(), v.as_str()));
     if !crate::mcp::findings::secret_findings(pairs).is_empty() {
         return Err(EntryError::SecretInEntry);

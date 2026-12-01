@@ -245,7 +245,7 @@ fn a_generic_last_segment_gives_way_to_the_name_before_it() {
         ("io.github.acme/mcp-server", "acme"),
         ("io.github.acme/weather", "weather"),
         ("io.github.org/repo/mcp", "repo"),
-        ("io.github.org/Repo/MCP-Server", "Repo"),
+        ("io.github.org/Repo/MCP-Server", "repo"),
         ("io.github.org/mcp/server", "org"),
         ("mcp/server", "server"),
         ("weather", "weather"),
