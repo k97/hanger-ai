@@ -240,7 +240,7 @@ export default function ReadBackCard({ reading, server, onChange, fields, findin
           key={`${f.check}:${f.key}:${f.pattern}`}
           variant="warning"
           defaultOpen
-          summary={f.check === "unpinned_package" ? unpinnedWarningLine(f.key) : secretProblem(f)}
+          summary={f.check === "unpinned_package" ? unpinnedWarningLine(f.key) : secretProblem(f, launch.kind)}
         >
           {f.check === "unpinned_package" ? UNPINNED_FIX : SECRET_FIX}
         </DisclosureBanner>

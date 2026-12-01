@@ -22,11 +22,26 @@ function patternName(slug: string): string {
   return Object.prototype.hasOwnProperty.call(PATTERN_NAMES, slug) ? PATTERN_NAMES[slug] : "a secret";
 }
 
-/** What is wrong with a plaintext secret. The form words an unpinned runner itself. */
-export function secretProblem(f: ConfigFinding): string {
-  if (f.pattern === "sensitive-key-value") return `${f.key} is named like a secret and holds a literal value.`;
+/**
+ * What is wrong with a plaintext secret. The form words an unpinned runner itself. `where` is what the entry
+ * launches: `check_new_server` sends `launch` and `arg` as the kind of place a secret was found, not a name the
+ * person gave anything, so those words are never printed; the line says a flag, an argument or a query parameter
+ * in the command or the URL instead. Any other key is a real env or header name and is printed.
+ */
+export function secretProblem(f: ConfigFinding, where: "command" | "url" = "command"): string {
   if (f.key === "userinfo") return "The URL carries a password in plain text.";
   if (f.key === "url-username") return `The URL's username is ${patternName(f.pattern)}.`;
+  const place = where === "url" ? "The URL" : "The command";
+  if (f.key === "arg") return `An argument in the command holds what looks like ${patternName(f.pattern)} in plain text.`;
+  if (f.key === "launch") {
+    if (f.pattern === "sensitive-key-value") {
+      return where === "url"
+        ? "A query parameter in the URL is named like a secret and holds a literal value."
+        : "A flag in the command is named like a secret and holds a literal value.";
+    }
+    return `${place} holds what looks like ${patternName(f.pattern)} in plain text.`;
+  }
+  if (f.pattern === "sensitive-key-value") return `${f.key} is named like a secret and holds a literal value.`;
   return `${f.key} holds what looks like ${patternName(f.pattern)} in plain text.`;
 }
 
