@@ -262,6 +262,31 @@ fn a_planted_undo_recovery_or_approval_name_in_a_copy_of_the_agent_fails_the_sca
     }
 }
 
+/// S2d: the Redo surface adds `vendor_cli::redo`, `redo_install` and the `redo_vendor_change` command. The Agent files proposals and
+/// never puts a skill back, so none may be named under `src/agent/`. A name tripwire, like the rest.
+#[test]
+fn a_planted_redo_name_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, word) in [
+        ("run.rs", "fn planted() { let _ = crate::vendor_cli::redo; }", "vendor_cli"),
+        ("answer.rs", "fn planted() { let _ = redo_install; }", "redo_install"),
+        ("event.rs", "fn planted() { let _ = \"redo_vendor_change\"; }", "redo_vendor_change"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains(word)), "{word} in {file}: {found:?}");
+    }
+}
+
 /// The review's plant G3: a brace import names none of the strings above (`skill_source::{install}` is not `skill_source::install`),
 /// and the installer's functions are then reached as `install::install(..)`. A brace-aware read of the one import form that matters
 /// catches it; an alias of the whole module (`use crate::skill_source as s;`) still gets past, which is accepted in writing here.
