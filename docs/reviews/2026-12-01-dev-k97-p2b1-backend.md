@@ -8,7 +8,7 @@
 
 ## Verdict: **Trim first**
 
-Two small blocking items (F1, F2), both cheap, neither reachable in production today because `streams()` is false for all three providers. Nothing found leaks a key, and nothing sends unvalidated text anywhere except as a cleaned, capped preview. Fix F1 and F2 and this ships. F3 to F5 should be settled before the P2b-2 flip.
+Two small blocking items (F1, F2), both cheap, neither reachable in production today because `streams()` is false for all three providers. Nothing found leaks a key, and nothing sends unvalidated text anywhere except as a cleaned, capped preview. Fix F1 and F2 and this ships. F3 to F5 are non-blocking; F3 proposes an amendment to ruling 12 for the coordinator.
 
 ## Findings, ranked
 
@@ -28,24 +28,25 @@ Evidence: read from the diff. Not run as a stall test.
 File: `src-tauri/src/agent/runner.rs:352` (`SseReader::default()`); tests: `src/agent/sse.rs` unit test `a_stream_over_the_limit_is_too_long_however_it_is_cut_up`.
 Lens: Verification.
 Guideline: `verification.md` ("a guard ... is unverified until a planted violation is shown to fail", "what would make this fail?").
-Why: the unit test pins the reader's own limit and its default (`SseReader::default().limit == MAX_BODY_BYTES`). No test sends an over-cap stream through the runner. **Mutation M1** below: `read_stream` built with `SseReader::with_limit(usize::MAX)` leaves all six targets green (`--lib`, `agent_runner_tests`, `agent_run_tests`, `agent_stream_fixture_tests`, `ai_key_leak_tests`, `agent_wire_tests`; 119, 76, 93, 15, 37 and 8 tests passed, in the order cargo printed them). The cap on untrusted bytes can be removed from the runner without a red test.
+Why: the unit test pins the reader's own limit and its default (`SseReader::default().limit == MAX_BODY_BYTES`). No test sends an over-cap stream through the runner. **Mutation M1** below: `read_stream` built with `SseReader::with_limit(usize::MAX)` leaves all six targets green (from the log: `--lib` 119, `agent_run_tests` 76, `agent_runner_tests` 93, `agent_stream_fixture_tests` 15, `agent_wire_tests` 37, `ai_key_leak_tests` 8 tests passed, 0 failed). The cap on untrusted bytes can be removed from the runner without a red test.
 Suggested action: one runner-level test, red first: a mock `Step::Sse` that streams more than `MAX_BODY_BYTES` (for example one frame padded with a long comment line, a few chunks) must end `failed("provider_error")` with no `Answered` and the mock count at 1. Then re-plant M1 and watch it fail.
 
-### F3. In both committed F recordings the preview is the sentence twice; the validated answer holds it once. Non-blocking here; blocks the P2b-2 flip until measured.
+### F3. In both committed F recordings the preview is the sentence twice; the validated answer holds it once. Non-blocking.
 
 File: `src-tauri/tests/agent_stream_fixture_tests.rs` (`in_the_recorded_f_streams_the_prose_is_written_twice...`), `tests/fixtures/k1-F.sse`, `k2-F.sse`.
 Lens: Verification.
 What the person sees. During the stream the preview reads `S`, then a blank line, then `S` again (`k2-F`: event 2 is `" two AI engines ...Codex.\n\nI found two"`, event 3 finishes the second copy). The model restarted its own sentence. When `Answered` lands, the webview replaces the slot with V, which is `S` once plus the engine chips (the call's text block holds it once). The second copy vanishes at the moment the answer arrives: visible as a late shrink or jump. Nothing is appended and nothing is lost, so the answer itself is right.
 Does the plan cover it? Mechanically yes. Ruling 8 says that in every case other than `P.trim_end() == V.trim_end()`, "V replaces P in the same state update ... V always wins", and its cost-of-wrong names "the swap shows". But it imagines a rephrase, a whitespace difference or a `TEXT_CAP` cut. A model repeating itself is a different and more visible failure than a swap, and ruling 12's pass bar makes P-equals-V "printed and counted but not a bar". With 2 of the 2 F recordings doubled, the flip could pass the bar while the preview is wrong on every run. One related effect: under ruling 13 a text-less call after a doubled preview promotes the doubled prose as the answer (`with_leading_text` inserts `reply.text` unchanged), so there it is the answer, not a flicker.
 Caveat: `k1-F` and `k2-F` come from one fixed conversation (ruling 7) on one model, so n is 2 and not a rate. **Unproven** as a general behaviour.
-Suggested action (not for this branch's code): in P2b-2's T2b.L, make "P equals V, or P is V repeated" a counted outcome and require P equal to V in at least 2 of 3 runs before the flip; do not add a de-duplication heuristic to `with_leading_text` until a keyed run shows the repeat is common. If it is, a prompt line ("write the answer once, then the call repeats it") comes before any code.
+Suggested action (not for this branch's code), as a proposed amendment for the coordinator to rule on, since ruling 12 locks P-equals-V as "printed and counted but not a bar": count "P equals V, or P is V repeated" in T2b.L, and consider a bar on it. Do not add a de-duplication heuristic to `with_leading_text` until a keyed run shows the repeat is common; if it is, a prompt line ("write the answer once, then the call repeats it") comes before any code.
 
-### F4. Eight intermediate commits do not compile the test tree. Non-blocking.
+### F4. Eleven intermediate commits do not compile the test tree. Non-blocking.
 
 File: `src-tauri/tests/ipc_boundary_tests.rs`.
 Lens: Surgical / Verification.
-Why: `f0b02108` (T2b.3) added `ttft_ms` and `worked_ms` to `AgentEvent::Finished`, which makes the test's `Finished { outcome, turns, tokens }` literal a compile error (E0063). The fix only lands in `1309963c`, the last commit. From `f0b02108` through `f4984482`, `cargo test` cannot build, which breaks `git bisect` over the branch and the "compile the whole test tree" step the shared-checkout rules ask for. The tip is fine (gates below).
-Suggested action: fold the `ipc_boundary_tests.rs` hunk into `f0b02108` (a fixup, no content change), or accept it and say so in the merge note. The compile break is read from the diff, not rebuilt at each commit.
+Why: `f0b02108` (T2b.3) added `ttft_ms` and `worked_ms` to `AgentEvent::Finished`, which makes the test's `Finished { outcome, turns, tokens }` literal a compile error (E0063). The fix only lands in `1309963c`, the last commit. From `f0b02108` through `f4984482` (`git log --oneline f0b02108^..f4984482 | wc -l` gives 11), `cargo test` cannot build, which breaks `git bisect` over the branch and the "compile the whole test tree" step the shared-checkout rules ask for. The tip is fine (gates below).
+Evidence: at `f0b02108`, `git show f0b02108:src-tauri/tests/ipc_boundary_tests.rs | grep -n "Finished {"` gives line 668, `Finished { ..., turns: Some(1), tokens: Some(1200) }`, and `git show f0b02108:src-tauri/src/agent/event.rs | grep -n worked_ms` gives line 63, `Finished { outcome, turns, tokens, ttft_ms, worked_ms }`. A struct literal missing two fields is E0063 by construction; I did not rebuild each commit.
+Suggested action: fold the `ipc_boundary_tests.rs` hunk into `f0b02108` (a fixup, no content change), or accept it and say so in the merge note.
 
 ### F5. The committed "real recordings" lost their CRLF line endings. Non-blocking.
 
@@ -110,7 +111,7 @@ The two run-1 failures are the ones the branch author reported, in a binary this
 |---|---|---|---|
 | F1 | Stream client has no timeout on non-SSE bodies (600 s, not 120 s) | Surgical / Verification | **Yes** |
 | F2 | 4 MiB stream cap unpinned at runner level (M1 green) | Verification | **Yes** |
-| F3 | F recordings: preview is the sentence twice, validated answer once | Verification | No (blocks the P2b-2 flip until measured) |
+| F3 | F recordings: preview is the sentence twice, validated answer once | Verification | No (amendment to ruling 12 proposed) |
 | F4 | Commits `f0b02108` to `f4984482` do not compile the test tree | Surgical | No |
 | F5 | Recordings lost CRLF in redaction | Verification | No |
 | F6 | Wire-byte cap vs body cap, quadratic merge, `ttft_ms` stamp, ipc.md "dropped" clause, BOM, post-cancel drain | Simplicity / docs | No |
