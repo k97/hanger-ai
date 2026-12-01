@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri_app_lib::skill_switch::ops::SkillPlaces;
-use tauri_app_lib::vendor_cli::gh_skill::{install, list, preview, update, search, search_with, status, status_with, valid_repo, GhStatus};
+use tauri_app_lib::vendor_cli::gh_skill::{list, update, search, search_with, status, status_with, valid_repo, GhStatus};
 use tauri_app_lib::mcp::switch::apply::{load_command, CommandReceipt, ReverseProgram};
-use tauri_app_lib::skill_switch::ops::kept_for;
 use tauri_app_lib::vendor_cli::{can_undo, undo, Cli, UndoContext, VendorFailure};
 
 fn fixture(name: &str) -> PathBuf {
@@ -130,23 +129,6 @@ async fn search_refuses_a_leading_dash_without_spawning() {
     assert!(!tmp.path().join("args.log").exists());
 }
 
-#[tokio::test]
-async fn preview_returns_stdout() {
-    let tmp = tempfile::tempdir().unwrap();
-    let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
-    assert_eq!(preview(&gh, "o/r", "pdf").await.unwrap().trim(), "previewed");
-}
-
-#[tokio::test]
-async fn preview_refuses_bad_values_without_spawning() {
-    for (repo, skill) in [("o/r;x", "pdf"), ("o/r", "-x")] {
-        let tmp = tempfile::tempdir().unwrap();
-        let gh = fake(tmp.path(), 0, 0, &fixture("list.json"));
-        assert_eq!(preview(&gh, repo, skill).await.unwrap_err(), VendorFailure::RefusedValue);
-        assert!(!tmp.path().join("args.log").exists(), "{repo} {skill}");
-    }
-}
-
 #[test]
 fn valid_repo_cases() {
     assert!(valid_repo("owner/repo"));
@@ -231,43 +213,6 @@ fn seed_pdf(places: &SkillPlaces) {
 }
 
 #[tokio::test]
-async fn install_runs_the_exact_argv() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap();
-    let log = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
-    assert!(log.lines().any(|l| l == "skill install owner/repo pdf --agent universal --scope user"), "{log}");
-}
-
-#[tokio::test]
-async fn install_lands_switchable() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let got = install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap();
-    assert_eq!(got.read_only, None);
-    assert_eq!(PathBuf::from(&got.path), places.store.join("pdf"));
-    assert_eq!(got.name, "pdf");
-}
-
-#[tokio::test]
-async fn install_refuses_a_taken_name_without_spawning() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    seed_pdf(&places);
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::AlreadyThere);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
-async fn install_refuses_gh_version_syntax_without_spawning() {
-    // `pdf@v1` would be checked as a free slot, then gh installs `pdf` itself.
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf@v1").await.unwrap_err(), VendorFailure::RefusedValue);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
 async fn list_gives_switch_info_for_a_folder_in_the_store() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
@@ -275,22 +220,6 @@ async fn list_gives_switch_info_for_a_folder_in_the_store() {
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://x/y"))).unwrap();
     let got = list(&gh, &places).await.unwrap();
     assert!(got.skills[0].switch.is_some());
-}
-
-#[tokio::test]
-async fn install_refuses_a_dash_skill_without_spawning() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "--all").await.unwrap_err(), VendorFailure::RefusedValue);
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "o/r;x", "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
-    assert!(!tmp.path().join("args.log").exists());
-}
-
-#[tokio::test]
-async fn install_that_writes_nothing_is_unparseable() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", false, "");
-    assert_eq!(install(&gh, &places, &tmp.path().join("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::Unparseable);
 }
 
 #[tokio::test]
@@ -408,29 +337,6 @@ fn receipt_of(program: ReverseProgram, reverse: &[&str]) -> CommandReceipt {
 }
 
 #[tokio::test]
-async fn install_records_a_skill_switch_receipt() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let got = install(&gh, &places, &cmds(tmp.path()), "owner/repo", "pdf").await.unwrap();
-    let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
-    assert_eq!(r.program, ReverseProgram::SkillSwitch);
-    assert_eq!(r.reverse_args, ["skill:pdf"]);
-    assert_eq!(r.what, "gh skill · install · pdf");
-}
-
-#[tokio::test]
-async fn undo_of_an_install_keeps_the_skill() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
-    let got = install(&gh, &places, &cmds(tmp.path()), "owner/repo", "pdf").await.unwrap();
-    let r = load_command(&cmds(tmp.path()), got.receipt_id.as_deref().unwrap()).unwrap();
-    let reply = undo(&r, &ctx(gh, &places, tmp.path())).await.unwrap();
-    assert!(reply.receipt_id.unwrap().starts_with("kept:"));
-    assert!(!places.store.join("pdf").exists());
-    assert_eq!(kept_for(&places).count, 1);
-}
-
-#[tokio::test]
 async fn a_changed_update_records_a_receipt_with_no_reverse() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
@@ -493,7 +399,6 @@ async fn undo_with_no_reverse_is_not_undoable() {
 async fn a_relative_receipts_path_is_refused_before_anything_spawns() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
-    assert_eq!(install(&gh, &places, Path::new("cmds"), "owner/repo", "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
     seed_pdf(&places);
     std::fs::write(tmp.path().join("list-out.json"), user_row(&places, false, Some("https://github.com/o/r"))).unwrap();
     assert_eq!(update(&gh, &places, Path::new("cmds"), "pdf").await.unwrap_err(), VendorFailure::RefusedValue);
