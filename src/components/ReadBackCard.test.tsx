@@ -302,6 +302,21 @@ describe("ReadBackCard, a secret finding", () => {
   });
 });
 
+describe("ReadBackCard, a finding names the place, not the judge's key", () => {
+  it("a sensitive query parameter on a URL says so in words, and prints no internal key", () => {
+    const finding: ConfigFinding = { check: "plaintext_secret", key: "launch", pattern: "sensitive-key-value" };
+    renderCard("https://mcp.context7.com/mcp", { findings: [finding] });
+    expect(screen.getByText("A query parameter in the URL is named like a secret and holds a literal value.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\blaunch\b/);
+  });
+
+  it("the same finding on a command says flag", () => {
+    const finding: ConfigFinding = { check: "plaintext_secret", key: "launch", pattern: "sensitive-key-value" };
+    renderCard("npx -y x", { findings: [finding] });
+    expect(screen.getByText("A flag in the command is named like a secret and holds a literal value.")).toBeTruthy();
+  });
+});
+
 describe("ReadBackCard, findings", () => {
   it("draws one disclosure per finding, open", () => {
     const finding: ConfigFinding = { check: "unpinned_package", key: "npx", pattern: "unpinned" };
