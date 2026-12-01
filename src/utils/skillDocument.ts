@@ -375,8 +375,10 @@ function readTable(lines: string[], start: number, o: ReadOpts): { block: Block;
   const rows: Span[][][] = [];
   let i = start + 2;
   while (i < lines.length && lines[i].trim() && !startsBlock(lines[i]) && !MARKER.test(lines[i])) {
-    // GFM's rule: a long row loses its extra cells and a short one is padded.
-    const cells = splitCells(lines[i]).slice(0, header.length);
+    // GFM's rule: a long row loses its extra cells and a short one is padded. An answer keeps every cell it was
+    // given: a dropped one is text the person is never shown and Copy answer still copies.
+    const all = splitCells(lines[i]);
+    const cells = o.answer ? all : all.slice(0, header.length);
     while (cells.length < header.length) cells.push("");
     rows.push(cells.map((cell) => oneLine(cell, o)));
     i++;
