@@ -58,6 +58,15 @@ pub fn launch_focus(is_dev: bool, dev_override: bool) -> bool {
     !is_dev || dev_override
 }
 
+/// Whether provider keys skip the Keychain: a dev build is ad-hoc signed under
+/// a new identity each rebuild, so every lookup asks the person to allow
+/// access again. True only for a dev build whose `dev_override`
+/// (`HANGER_DEV_NO_KEYCHAIN=1`) asks; a release build always uses the Keychain.
+/// Takes `is_dev` for the reason `window_title` does.
+pub fn skip_keychain(is_dev: bool, dev_override: bool) -> bool {
+    is_dev && dev_override
+}
+
 /// Point the Dock tile at the DEV icon, rendered for the current appearance.
 ///
 /// Best-effort: any failure leaves the existing icon alone rather than
