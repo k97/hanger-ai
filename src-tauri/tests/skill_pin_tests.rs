@@ -441,7 +441,7 @@ async fn every_request_carries_a_fixed_user_agent_and_no_credential() {
 fn the_production_fetcher_reaches_two_https_hosts_and_the_test_one_only_loopback() {
     let (api, raw) = Fetcher::github_bases();
     assert_eq!((api.as_str(), raw.as_str()), ("https://api.github.com", "https://raw.githubusercontent.com"));
-    for bad in ["https://api.github.com", "http://example.com", "http://127.0.0.1.evil.com:80", "http://localhost:1", "ftp://127.0.0.1:1", "http://127.0.0.1"] {
+    for bad in ["https://api.github.com", "http://example.com", "http://127.0.0.1.evil.com:80", "http://localhost:1", "ftp://127.0.0.1:1", "http://127.0.0.1", "http://127.0.0.1:80@evil.com"] {
         assert!(Fetcher::with_bases(bad, "http://127.0.0.1:1").is_err(), "{bad}");
         assert!(Fetcher::with_bases("http://127.0.0.1:1", bad).is_err(), "{bad}");
     }
@@ -568,6 +568,17 @@ async fn two_proposals_of_one_skill_do_not_share_staging() {
     assert!(!a.dir.exists());
     assert_eq!(fs::read(b.dir.join("SKILL.md")).unwrap(), SKILL_MD.as_bytes());
     assert_eq!(fs::read(b.dir.join("tools/eyeball.py")).unwrap(), b"#!/usr/bin/env python3\nprint(1)\n");
+}
+
+#[tokio::test]
+async fn the_staging_folder_is_named_by_staging_name_and_never_by_the_tree_sha() {
+    let stub = serve(simple()).await;
+    let pinned = pin_it(&stub).await.unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let s = fetch::stage(&stub.fetcher(), &pinned, data.path(), NONCE_A, LONG).await.unwrap();
+    assert_eq!(s.name, fetch::staging_name("github", REPO, FOLDER, COMMIT, NONCE_A));
+    assert_eq!(s.dir.file_name().unwrap(), s.name.as_str());
+    assert!(!s.name.contains(&pinned.tree_sha[..16]), "the tree sha is not the key: {}", s.name);
 }
 
 #[tokio::test]
