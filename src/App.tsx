@@ -2954,6 +2954,7 @@ export default function App() {
                   onAdded={(reply, engine, server, project) => {
                     mcpSwitch.announceEntries({
                       kind: addPane.copyFrom ? "copied" : "added",
+                      source: addPane.copyFrom ? "copy" : "form",
                       serverName: server.name,
                       project,
                       outcomes: [{ status: "added", engineId: engine.id, engineName: engine.name, reply }],

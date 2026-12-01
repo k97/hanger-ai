@@ -14,6 +14,9 @@ import type { EngineContext, SwitchReply } from "../types/engineContext";
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => invoke(cmd, args) }));
 
+const ph = vi.hoisted(() => ({ capture: vi.fn() }));
+vi.mock("../posthog", () => ({ default: { capture: ph.capture }, isPostHogConfigured: true }));
+
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
   engine_key: engine_id.replace(/-/g, "_"),
@@ -33,6 +36,7 @@ const reply = (receipt: string): SwitchReply => ({ context: CODEX, receipt_id: r
 /** What the Add server form announces: one engine it wrote, as a group of one. */
 const ADDED = (over: { kind?: "added" | "copied"; project?: string; reply?: SwitchReply } = {}): EntryGroup => ({
   kind: over.kind ?? "added",
+  source: over.kind === "copied" ? "copy" : "form",
   serverName: "alpha",
   project: over.project,
   outcomes: [{ status: "added", engineId: "codex", engineName: "Codex", reply: over.reply ?? reply("codex#1") }],
@@ -142,6 +146,7 @@ const BY_ID: Record<string, EngineContext> = { codex: CODEX, "claude-code": CLAU
 /** Two or three engines written in one add, in the order they were written. */
 const GROUP = (engines: string[], project?: string): EntryGroup => ({
   kind: "added",
+  source: "form",
   serverName: "alpha",
   project,
   outcomes: engines.map((id, i) => ({
@@ -297,6 +302,7 @@ describe("an add of several engines, announced as one group", () => {
     act(() =>
       result.current.announceEntries({
         kind: "added",
+        source: "form",
         serverName: "alpha",
         outcomes: [{ status: "refused", engineId: "codex", engineName: "Codex", code: "already_there" }],
       })
@@ -317,5 +323,82 @@ describe("an add of several engines, announced as one group", () => {
       await result.current.undo();
     });
     expect(calls("undo_mcp_switch")).toEqual([{ engineId: "codex", receiptId: "switch#1" }]);
+  });
+});
+
+/** The `mcp_server_added` event, as the hook hands it to PostHog. */
+describe("the mcp_server_added event", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    ph.capture.mockReset();
+  });
+
+  const sent = () => ph.capture.mock.calls.filter(([e]) => e === "mcp_server_added").map(([, p]) => p);
+
+  it("an add of one engine sends the pinned keys and no first_refusal", () => {
+    const { result } = setup();
+    act(() => result.current.announceEntries(ADDED()));
+    expect(sent()).toEqual([{ engines_ticked: 1, engines_added: 1, engines_refused: 0, scope: "global", source: "form" }]);
+    expect(Object.keys(sent()[0] as object).sort()).toEqual(["engines_added", "engines_refused", "engines_ticked", "scope", "source"]);
+  });
+
+  it("a repository add with one engine refused sends the figures, the scope, the source and the first code", () => {
+    const { result } = setup();
+    const group = GROUP(["codex", "claude-code", "gemini"], "/work/repo");
+    act(() =>
+      result.current.announceEntries({
+        ...group,
+        source: "json",
+        outcomes: [
+          group.outcomes[0],
+          { status: "refused", engineId: "claude-code", engineName: "Claude Code", code: "needs_trust" },
+          { status: "refused", engineId: "gemini", engineName: "Gemini", code: "already_there" },
+        ],
+      })
+    );
+    expect(sent()).toEqual([
+      { engines_ticked: 3, engines_added: 1, engines_refused: 2, scope: "repository", source: "json", first_refusal: "needs_trust" },
+    ]);
+  });
+
+  it("carries no server name, repository, engine name or text from the backend", () => {
+    const { result } = setup();
+    const group = GROUP(["codex", "claude-code"], "/Users/canary/secret-repo");
+    act(() =>
+      result.current.announceEntries({
+        ...group,
+        serverName: "CANARY-server",
+        outcomes: [
+          group.outcomes[0],
+          { status: "refused", engineId: "claude-code", engineName: "Claude Code", code: "Couldn't write /Users/canary/.claude.json" },
+        ],
+      })
+    );
+    const text = JSON.stringify(sent());
+    expect(text).not.toMatch(/canary|CANARY|alpha|Codex|Claude|\/work|codex/);
+    expect(sent()[0]).toMatchObject({ first_refusal: "unknown" });
+  });
+
+  it("an add that wrote no engine sends nothing", () => {
+    const { result } = setup();
+    act(() =>
+      result.current.announceEntries({
+        kind: "added",
+        source: "form",
+        serverName: "alpha",
+        outcomes: [{ status: "refused", engineId: "codex", engineName: "Codex", code: "already_there" }],
+      })
+    );
+    expect(sent()).toEqual([]);
+  });
+
+  it("an Undo sends no event of its own", async () => {
+    undoBackend();
+    const { result } = setup();
+    act(() => result.current.announceEntries(GROUP(["codex", "claude-code"], "/work/repo")));
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(sent()).toHaveLength(1);
   });
 });

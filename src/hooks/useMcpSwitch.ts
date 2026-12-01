@@ -6,6 +6,7 @@ import type { SkillSwitchReply } from "../types/skillSwitch";
 import type { PlannedSwitch, ProfileLoad } from "../types/profiles";
 import type { Preview, Proposal } from "../types/mcpProposals";
 import type { AddOutcome } from "../types/newServer";
+import { captureAdded, type AddSource } from "../addTelemetry";
 import { joinNames } from "../utils/prose";
 import {
   addFailureLine,
@@ -94,6 +95,8 @@ export interface RemoveRequest {
  */
 export interface EntryGroup {
   kind: "added" | "copied";
+  /** Where the server came from, for the `mcp_server_added` event. */
+  source: AddSource;
   serverName: string;
   /** The repository the server went into, so each Undo asks the same one. */
   project?: string;
@@ -393,6 +396,15 @@ export function useMcpSwitch({
     (g: EntryGroup) => {
       const added = g.outcomes.flatMap((o) => (o.status === "added" ? [o] : []));
       if (added.length === 0) return;
+      const refused = g.outcomes.flatMap((o) => (o.status === "refused" ? [o] : []));
+      captureAdded({
+        engines_ticked: g.outcomes.length,
+        engines_added: added.length,
+        engines_refused: refused.length,
+        scope: g.project === undefined ? "global" : "repository",
+        source: g.source,
+        first_refusal: refused[0]?.code,
+      });
       const keyOf = (engineId: string) => busyKeyOf(engineId, g.serverName);
       const names = { engine: joinNames(added.map((o) => o.engineName)), server: g.serverName };
       groupRef.current = null;
