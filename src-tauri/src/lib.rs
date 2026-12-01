@@ -18,6 +18,7 @@ pub mod search;
 pub mod store_read;
 pub mod skill_budget;
 pub mod skill_source;
+mod kill_seam;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
@@ -945,7 +946,7 @@ async fn get_skill_sources(app: AppHandle) -> Vec<skill_source::records::SourceR
 /// it is up to date. The person's command only: the Agent has no tool for it (`skill_update_propose_tests`). `Err` is a code.
 #[tauri::command]
 async fn propose_skill_update(app: AppHandle, name: String) -> Result<skill_source::update::Outcome, String> {
-    skill_source::update::propose(&server_places(&app), &skill_source::fetch::Fetcher::github(), &name, now_ms()).await
+    skill_source::update::propose_on_github(&server_places(&app), &name, now_ms()).await
 }
 
 /// One file of a waiting install, for its card: the first 200 lines, or every line when `full`

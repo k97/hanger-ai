@@ -333,14 +333,12 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
 }
 
 /// Write an approved install into the global store: the staged bytes, re-hashed. The receipt's id, or the code it stopped at.
-fn install_skill(p: &ServerPlaces, ask: &Ask, now_ms: i64) -> Result<Option<String>, String> {
-    let Ask::InstallSkill { repo, repo_id, commit, folder, tree_sha, staging, name, files, found_by, update_of } = ask else {
+/// An Update (`update_of`) replaces the folder of the install it names, through the swap (`skill_source::swap`), and only when
+/// the person's own command filed it.
+fn install_skill(p: &ServerPlaces, found: &Proposal, now_ms: i64) -> Result<Option<String>, String> {
+    let Ask::InstallSkill { repo, repo_id, commit, folder, tree_sha, staging, name, files, found_by, update_of } = &found.ask else {
         return Err(NOT_UNDOABLE.into());
     };
-    // An update replaces a folder and is the person's own button (S2b): this installer only adds one.
-    if update_of.is_some() {
-        return Err(NOT_UNDOABLE.into());
-    }
     let request = skill_source::install::Request {
         repo,
         repo_id: *repo_id,
@@ -352,7 +350,11 @@ fn install_skill(p: &ServerPlaces, ask: &Ask, now_ms: i64) -> Result<Option<Stri
         files,
         found_by: found_by.as_deref(),
     };
-    skill_source::install::install(&p.skills, &p.data_dir, &request, now_ms).map(|done| done.receipt_id).map_err(|error| error.code().to_string())
+    match update_of {
+        None => skill_source::install::install(&p.skills, &p.data_dir, &request, now_ms).map(|done| done.receipt_id).map_err(|error| error.code().to_string()),
+        Some(_) if found.asked_by.as_deref() != Some(PERSON_ASKER) => Err(NOT_UNDOABLE.into()),
+        Some(old) => skill_source::swap::update(&p.skills, &p.data_dir, old, &request, now_ms).map(|done| done.receipt_id).map_err(|error| error.code().to_string()),
+    }
 }
 
 /// The install card, built from the proposal and the staged folder on this disk: no network, so a poll stays fast and a
@@ -833,8 +835,8 @@ pub async fn decide(
         },
         // The card is built again from the staged bytes, with no network, and the bytes are hashed again as they are written:
         // the lock is held for disk work only, never across a fetch.
-        ask @ Ask::InstallSkill { .. } => match shown_holds(p, &found).await {
-            Ok(()) => install_skill(p, ask, now_ms),
+        Ask::InstallSkill { .. } => match shown_holds(p, &found).await {
+            Ok(()) => install_skill(p, &found, now_ms),
             Err(code) => Err(code),
         },
         ask => switch(p, cli, projects, ask).await,
@@ -1028,8 +1030,8 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
             // A load taken back only in part is not taken back: the proposal stays applied.
             undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
         }
-        Ask::InstallSkill { name, update_of: None, .. } => take_back_install(p, projects, name, receipt),
-        Ask::Undo { .. } | Ask::Read { .. } | Ask::InstallSkill { .. } => Err(NOT_UNDOABLE.into()),
+        Ask::InstallSkill { name, .. } => take_back_install(p, projects, name, receipt),
+        Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
     }
 }
 

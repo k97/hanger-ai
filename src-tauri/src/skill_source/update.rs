@@ -30,6 +30,11 @@ pub enum Outcome {
     Filed { proposal_id: String },
 }
 
+/// `propose` against GitHub itself: the one place the person's command builds that fetcher.
+pub async fn propose_on_github(places: &ServerPlaces, name: &str, now_ms: i64) -> Result<Outcome, String> {
+    propose(places, &Fetcher::github(), name, now_ms).await
+}
+
 /// Files an Update of `name`, or says why it cannot. `Err` is a code and nothing else (no GitHub or disk text crosses).
 pub async fn propose(places: &ServerPlaces, fetcher: &Fetcher, name: &str, now_ms: i64) -> Result<Outcome, String> {
     let record = records::update_target(&records::records_dir(&places.data_dir), &places.skills.store, name).map_err(|r| r.code().to_string())?;

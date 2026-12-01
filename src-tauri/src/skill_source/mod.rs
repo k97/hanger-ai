@@ -13,6 +13,7 @@ pub mod pin;
 pub mod recover;
 pub mod records;
 pub mod sources;
+pub mod swap;
 pub mod undo;
 pub mod update;
 pub mod view;

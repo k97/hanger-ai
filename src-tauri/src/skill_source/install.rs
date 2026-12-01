@@ -200,10 +200,12 @@ pub fn receipt_id_of(record_id: &str) -> String {
 
 /// The command receipt for `record`. Whether it was written: the install stands either way, and the start-up pass completes it.
 pub(crate) fn write_receipt(data_dir: &Path, record: &InstallRecord, now_ms: i64) -> bool {
+    // The second segment is the verb Recent changes reads: an Update's row says Updated.
+    let verb = if record.update_of.is_some() { "update" } else { "install" };
     let receipt = CommandReceipt {
         id: receipt_id_of(&record.id),
         at_ms: now_ms,
-        what: format!("skill · install · {}", record.name),
+        what: format!("skill · {verb} · {}", record.name),
         program: ReverseProgram::SkillInstall,
         reverse_args: vec![format!("install:{}", record.id)],
         reverse_stdin_stash: None,
@@ -228,7 +230,7 @@ fn file_mode(tree_mode: &str) -> u32 {
 }
 
 /// `<copy_root>/<name>/...`, the hashed bytes written once each (`create_new`, no link followed).
-fn write_copy(area: &Path, copy_root: &Path, copy: &Path, files: &[PinnedFile], bytes: &[Vec<u8>]) -> Result<(), InstallError> {
+pub(crate) fn write_copy(area: &Path, copy_root: &Path, copy: &Path, files: &[PinnedFile], bytes: &[Vec<u8>]) -> Result<(), InstallError> {
     let io = |_| InstallError::WriteFailed;
     if fs::symlink_metadata(area).map_err(io)?.file_type().is_symlink() {
         return Err(InstallError::WriteFailed);

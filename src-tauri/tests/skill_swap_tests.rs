@@ -122,6 +122,20 @@ fn a_name_taken_during_the_swap_is_never_overwritten_and_the_old_folder_is_kept(
 }
 
 #[test]
+fn an_empty_folder_that_takes_the_name_between_the_renames_is_not_replaced_either() {
+    // A plain rename replaces an empty folder without a word; this one must not.
+    let fx = Fx::new();
+    let (_, a) = fx.install_v1();
+    let before = tree_of(&fx.store_dir());
+    let v2 = fx.stage_v2();
+    let take = |store: &Path, _incoming: &Path| fs::create_dir(store).unwrap();
+    let failed = update_with(&fx.places.skills, &fx.data, &a.record_id, &v2.request(), now(), &Seams { before_second_rename: &take, ..Seams::default() });
+    assert_eq!(failed.unwrap_err(), SwapError::AlreadyThere);
+    assert!(fx.store_dir().is_dir() && tree_of(&fx.store_dir()).is_empty(), "their empty folder is still theirs");
+    assert_eq!(tree_of(&swap_dirs(&fx)[0].join(NAME)), before, "the old folder is in the backup");
+}
+
+#[test]
 fn undo_of_an_update_restores_the_old_folder_exactly_and_moves_the_new_one_aside() {
     let fx = Fx::new();
     let (_, a) = fx.install_v1();
@@ -241,7 +255,8 @@ fn the_backup_is_a_rename_on_one_volume() {
     let fx2 = Fx::new();
     let (_, a2) = fx2.install_v1();
     let before = tree_of(&fx2.store_dir());
-    let elsewhere = |p: &Path| Ok(if p.starts_with(backups_root(&fx2.data)) || p.starts_with(fx2.data.join("backups")) { 2u64 } else { 1u64 });
+    // The store is on one disk and Hanger's data folder on another.
+    let elsewhere = |p: &Path| Ok(if p.starts_with(&fx2.home) { 1u64 } else { 2u64 });
     let v2b = fx2.stage_v2();
     let refused = update_with(&fx2.places.skills, &fx2.data, &a2.record_id, &v2b.request(), now(), &Seams { volume: &elsewhere, ..Seams::default() });
     assert_eq!(refused.unwrap_err(), SwapError::CrossVolume);
@@ -279,9 +294,12 @@ fn an_edited_folder_is_kept_whole_in_the_backup_and_the_update_goes_on() {
     fs::write(fx.store_dir().join("SKILL.md"), b"edited by the person").unwrap();
     fs::write(fx.store_dir().join("mine.md"), b"mine").unwrap();
     let edited = tree_of(&fx.store_dir());
+    let edited_fp = fingerprint(&fx.store_dir()).unwrap();
     updated(&fx, &a.record_id);
     assert_eq!(fs::read_to_string(fx.store_dir().join("SKILL.md")).unwrap(), SKILL_V2);
     assert_eq!(tree_of(&swap_dirs(&fx)[0].join(NAME)), edited, "their copy is in the backup, edits and all");
+    // The journal holds the folder as it was on the disk, not as the install record remembers it, or a recovery would call it a stranger.
+    assert_eq!(journal_of(&swap_dirs(&fx)[0]).old_fp, edited_fp);
 }
 
 #[test]

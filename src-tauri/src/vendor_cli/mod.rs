@@ -42,6 +42,8 @@ pub enum VendorFailure {
     AmbiguousName,
     /// An install's Undo moved the folder and could not save the record of it.
     NotRecorded,
+    /// An Update's Undo: the folder the Update set aside is gone from its backup. Nothing was moved; the new files stay.
+    BackupGone,
 }
 
 impl VendorFailure {
@@ -58,6 +60,7 @@ impl VendorFailure {
             VendorFailure::MarketplaceInUse => "marketplace_in_use",
             VendorFailure::AmbiguousName => "ambiguous_name",
             VendorFailure::NotRecorded => "not_recorded",
+            VendorFailure::BackupGone => "backup_gone",
         }
     }
 }
@@ -176,6 +179,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
                 Ok(undone) => Ok(UndoReply { receipt_id: None, install: Some(undone) }),
                 Err(UndoError::AlreadyThere) => Err(VendorFailure::AlreadyThere),
                 Err(UndoError::NotRecorded) => Err(VendorFailure::NotRecorded),
+                Err(UndoError::BackupGone) => Err(VendorFailure::BackupGone),
                 Err(_) => Err(VendorFailure::NotUndoable),
             }
         }

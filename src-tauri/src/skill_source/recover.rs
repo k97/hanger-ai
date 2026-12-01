@@ -146,12 +146,13 @@ fn backups(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered) {
 fn redone_unrecorded(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered) {
     let (dir, keep_root) = (records::records_dir(data_dir), backups_places(places, data_dir).keep);
     let all = records::list(&dir);
+    let current = records::current_records(&dir);
     let mut revived: Vec<String> = Vec::new();
     for mut record in all.iter().filter(|r| r.undone).cloned() {
         let Some(entry) = record.moved_aside.clone().filter(|id| keep::is_id(id)) else { continue };
         // An entry with no receipt is not an entry: a kill inside `keep::remove_entry` leaves its folder empty.
         let entry_gone = keep::load(&keep_root, &entry).is_none();
-        let another_live = revived.contains(&record.name) || all.iter().any(|r| !r.undone && r.name == record.name);
+        let another_live = revived.contains(&record.name) || current.iter().any(|r| r.name == record.name);
         let folder = places.store.join(&record.name);
         let is_ours = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() == Some(record.fingerprint.as_str());
         if entry_gone && !another_live && is_ours {
@@ -178,7 +179,7 @@ fn finish_move(b: &SkillPlaces, entry: &SkillReceipt) -> Result<(), ()> {
 /// Mark the one install record of this entry's skill that is not undone as undone, with this entry. Only when there is exactly one
 /// and the entry was made after it: Hanger does not choose between two.
 fn mark_undone(dir: &Path, entry: &SkillReceipt) -> bool {
-    let mut live = records::list(dir).into_iter().filter(|r| !r.undone && r.name == entry.name && entry.at_ms >= r.installed_ms as i64);
+    let mut live = records::current_records(dir).into_iter().filter(|r| r.name == entry.name && entry.at_ms >= r.installed_ms as i64);
     let (Some(mut record), None) = (live.next(), live.next()) else { return false };
     record.undone = true;
     record.moved_aside = Some(entry.id.clone());

@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::records;
+use super::swap;
 use crate::skill_switch::keep;
 use crate::skill_switch::ops::{switch_off_with, switch_on_with, Seams, SkillPlaces, SkillSwitchFailure};
 use crate::skill_switch::tree::fingerprint;
@@ -31,6 +32,8 @@ pub enum UndoError {
     ChangedSinceRead,
     /// Redo: the folder in the backups is no longer what was put there. Nothing was moved.
     ChangedSinceKept,
+    /// Undo of an Update: the folder the Update set aside is gone from its backup. Nothing was moved, and the new files stay.
+    BackupGone,
     OtherVolume,
     WriteFailed,
     /// The move finished and the record could not be marked. Redo: the skill is back at its place; Undo: it is out of the store.
@@ -46,6 +49,7 @@ impl UndoError {
             UndoError::AlreadyThere => "already_there",
             UndoError::ChangedSinceRead => "changed_since_read",
             UndoError::ChangedSinceKept => "changed_since_kept",
+            UndoError::BackupGone => "backup_gone",
             UndoError::OtherVolume => "other_volume",
             UndoError::WriteFailed => "write_failed",
             UndoError::NotRecorded => "not_recorded",
@@ -104,9 +108,9 @@ pub fn reverse_record_id(args: &[String]) -> Option<&str> {
     }
 }
 
-/// Whether an Undo of this record could do anything: it is there and not undone.
+/// Whether an Undo of this record could do anything: it is there, not undone, and not replaced by an Update (`records::current_records`).
 pub fn is_live(data_dir: &Path, record_id: &str) -> bool {
-    records::load(&records::records_dir(data_dir), record_id).is_some_and(|record| !record.undone)
+    records::current_records(&records::records_dir(data_dir)).iter().any(|record| record.id == record_id)
 }
 
 /// Whether a Redo of this record could do anything: it is undone, and the backups entry it names is still there, kept, with its
@@ -129,7 +133,11 @@ pub fn undo_install(places: &SkillPlaces, data_dir: &Path, projects: &[PathBuf],
 #[doc(hidden)]
 pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[PathBuf], record_id: &str, seams: Seams<'_>) -> Result<Undone, UndoError> {
     let dir = records::records_dir(data_dir);
-    let mut record = records::load(&dir, record_id).filter(|r| !r.undone).ok_or(UndoError::NotUndoable)?;
+    let mut record = records::current_records(&dir).into_iter().find(|r| r.id == record_id).ok_or(UndoError::NotUndoable)?;
+    // An Update's Undo is the swap the other way, with its own journal (`swap`): the install it replaced comes back whole.
+    if record.update_of.is_some() {
+        return swap::undo_update(places, data_dir, &record, &swap::Seams::default());
+    }
     let marked = |record: &records::InstallRecord| records::write(&dir, record).map_err(|_| UndoError::WriteFailed);
 
     match fs::symlink_metadata(places.store.join(&record.name)) {
@@ -155,7 +163,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
 
 /// A path as the person reads it: the home as `~`. Spelled from the places' own home, not the environment, so it is the same
 /// wherever Hanger runs; a path outside the home is shown whole.
-fn shown_path(home: &Path, path: &Path) -> String {
+pub(crate) fn shown_path(home: &Path, path: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.display().to_string(),
