@@ -45,6 +45,14 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--ink-2` | `#4d4d4d` | `#b0b0b0` | secondary text |
 | `--ink-3` | `#636363` | `#8c8c8c` | muted text |
 | `--fill` / `--on-fill` | `#1f1f1f` / `#ffffff` | `#ececec` / `#000000` | the single strong action. One step off the extreme in both modes, reusing `--sidebar-sel-ink`'s values rather than inventing two: at pure black/white this was the only element left on the floor or ceiling after the ramp moved (`1e27b8c`), and it carries the most area of anything that saturated. 16.5:1 light, 15.6:1 dark |
+| `--switch-glass-fill` | `rgba(0,0,0,.05)` | `rgba(255,255,255,.12)` | the glass switch's track body (`glass-switch`, §5). Light tints dark: the demo's white fill vanished on `--page` |
+| `--switch-glass-sheen` | `rgba(255,255,255,.7)` | `rgba(255,255,255,.14)` | the lit top half of the track, a gradient layer fading out by 55% of its height |
+| `--switch-glass-rim` | `rgba(0,0,0,.16)` | `rgba(255,255,255,.42)` | the track's 1px edge when off; a dark hairline in light, a lit edge in dark |
+| `--switch-glow-core`, `--switch-glow-mid`, `--switch-glow-deep` | `rgba(120,240,236,.95)`, `rgba(0,195,191,.62)`, `rgba(0,150,147,.8)` | `rgba(120,240,236,.95)`, `rgba(18,179,175,.7)`, `rgba(11,138,135,.85)` | the aqua glow under the switch's thumb: bright centre, body, outer falloff (also the lit track's 1px edge). The brand hue of `--gel-aqua`, at glass alpha |
+| `--switch-thumb`, `--switch-thumb-lens` | `rgba(255,255,255,.94)`, `rgba(255,255,255,.38)` | the same | the bead at rest (near-opaque white glass, both themes) and under the pointer (clear glass, the track shows through) |
+| `--switch-thumb-rim` | `rgba(0,0,0,.18)` | `rgba(255,255,255,.42)` | the bead's 1px edge |
+| `--switch-thumb-sheen` | `rgba(255,255,255,.9)` | the same | the soft top highlight on the bead |
+| `--switch-blur`, `--switch-lens-blur` | `8px`, `3px` | the same | radii, not colours: the track's backdrop blur and the pressed bead's |
 
 Light values are at `tokens.css:5-25`; dark at `tokens.css:172-203`.
 
@@ -94,13 +102,15 @@ surface it sits on (`tokens.css:15-16`).
 
 ### Saturated colour appears in exactly three places
 
-System state, the brand mark, and the aqua gel (the meter's linked share, and an on switch). `--brand` —
+System state, the brand mark, and the aqua (the meter's linked share as a gel, and the glow under an on switch as glass). `--brand` —
 `#009a97` light, `#2fd8d4` dark (`tokens.css:25`, dark block) — paints the
 hanger mark in the rail and nothing else; the token's own comment forbids it
 as a UI state. `--gel-aqua` (`tokens.css:38`, `:179`) is a brand-family
-gradient painted by `GelMeter`, by the legend dots beside it that mirror
-its segments, and by every on `Switch` (Karthik, 2026-11-30: the Settings
-switches "gel-like when selected", like the progress bar). In the meter it
+gradient painted by `GelMeter` and by the legend dots beside it that mirror
+its segments. The on `Switch` drew it too from 2026-11-30 (Karthik: "gel-like
+when selected", like the progress bar) until 2026-12-02, when the switch took
+its own glass, whose glow is the same hue at glass alpha (`--switch-glow-*`, §5).
+In the meter it
 marks only a share that is actually true: the linked
 share in the link-state meter — `SummaryStrip.tsx` →
 `SEGMENTS` has the one segment carrying `aqua`, and the legend dot that mirrors it —
@@ -1306,15 +1316,33 @@ switch` was not run) and restyled to Hanger's tokens; every on/off setting uses 
 of pressed-state buttons or a checkbox (Karthik, 2026-11-30: the On and Off pills "look like a
 toggle" without being one). Base UI owns the behaviour: a focusable root with `role="switch"`
 and `aria-checked`, Space toggles, and a hidden checkbox takes the `id`, so a `<label htmlFor>`
-names it and a click on the label toggles it. The state is position and tint, never words: a
-36 by 20 pill track with a 1px edge, off GelMeter's recessed track (`gel-track`, `--bar-track`) with `border-line-2` and an `ink-3` thumb
-at the left, on the aqua gel under its gloss (`gel-fill`, `--gel-gloss` over `--gel-aqua`, the one
-utility GelMeter's linked share also uses) with an `on-fill` thumb (dark in dark mode) moved 16px right (`data-checked:translate-x-4`),
-on the hover beat. No focus-ring utility: the one global ring shows on keyboard focus. Base UI
+names it and a click on the label toggles it. The state is position and glow, never words: a
+36 by 20 pill track with a 1px edge, drawn as glass since 2026-12-02 (Karthik: "L5 · Inner light with L1
+glass bleed on pressed etc, disabled gets goes grayscale"; the demo is
+`docs/design-ref-prototypes/2026-12-02-liquid-glass-switch-variants.html`). Two utilities in `index.css`,
+`glass-switch` (the track) and `glass-switch-thumb` (the bead), draw it, and `LayerSwitch` draws through the
+same two, so the sizes cannot drift. The track is a translucent `--switch-glass-fill` with a top sheen and a
+backdrop blur (`--switch-blur`); under it an aqua glow (`--switch-glow-*`, a `::before` radial gradient) sits
+beneath the thumb and follows it. **One animated number drives it:** `--sw-p` (0 off, 1 on, 0.5 mixed) is a
+registered `@property`, set by `data-checked:[--sw-p:1]` and transitioned once, on the track, with the one
+spring and `--dur-hover`. The glow's centre (29% to 71% of the track) and strength (0.25 to 1; off keeps the
+demo's faint glow), and the bead's `translate`, are all `calc()` of that one inherited value, so they move
+together by construction and the bead carries no transition of its own. The bead is `--sw-thumb` (14px) and
+travels `--sw-travel` (16px), both set on the track. **The press is on pointer-down:** `:active` on the track
+(or on an enclosing enabled `button`, for `LayerSwitch`) sets `--sw-press: 1`, a second registered number on
+`--dur-press`, which stretches the bead to 1.5x and shortens its travel by the extra width so it stays inside
+the track; the bead's fill drops to `--switch-thumb-lens`, clear glass with a `--switch-lens-blur` backdrop blur
+(the only moment the bead blurs). The bead is white glass in both themes, not the old `on-fill` and `ink-3`
+thumbs: state is position and glow only. Disabled (Base UI's `disabled`, `data-disabled`) goes `grayscale`
+and `opacity-50`, in both themes; it is not the pending state, which no `Switch` has. Reduced transparency
+drops the blurs and fills the track with `--plane-2` (the pressed bead keeps its rest fill); reduced motion is
+the global rule at the foot of `index.css`, which sets every transition to none. The cost: every track is a
+compositor layer with a backdrop blur that re-renders as the sheet scrolls under it, and the MCP lists hold
+dozens. No focus-ring utility: the one global ring shows on keyboard focus. Base UI
 calls `onCheckedChange(checked, details)`; a caller passes `(on) => handler(on)` when its handler
-takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract half pins class strings
-only, since happy-dom measures no layout and resolves no token; specimen on the Design system
-page. `LayerSwitch` (§7) draws the same look at 26×16 inside the MCP, skill and link-map
+takes one argument. Pinned by `ui/switch.test.tsx`, whose class-contract and stylesheet halves read class
+strings and the CSS as text, since happy-dom paints nothing, measures no layout and resolves no token; specimen on the Design system
+page, off, on, labelled and disabled. `LayerSwitch` (§7) draws the same look at 26×16 inside the MCP, skill and link-map
 buttons that keep `aria-pressed`.
 
 **The AI keys section** (`AiKeysSection`, `src/components/settings/AiKeysSection.tsx`; copy in
@@ -2041,7 +2069,8 @@ pinned by `summary_strip.test.tsx`.
 **`GelMeter`** (`GelMeter.tsx`) — the design system's one meter: a glassy
 retro-Aqua gel on a recessed track (`--gel-gloss`, `--gel-aqua`,
 `--bar-track`, `tokens.css:37-39`, `:178-180`), painted through the `gel-fill` and `gel-track`
-utilities in `index.css`, which the on `Switch` draws through too. Segments are
+utilities in `index.css`. The on `Switch` drew through them until 2026-12-02 and no longer does
+(`glass-switch`, §5); the meter keeps the gel. Segments are
 `{key, value, barClass?, aqua?}` — `value` is a backend-owned count that
 sets the segment's flex share, zero-count segments are omitted, and `aqua`
 may mark only a share that is actually true — the linked share, and nothing
@@ -3710,16 +3739,19 @@ use `aria-current="true"`; decorative icons take `aria-hidden="true"`
 
 **A switch is a `<button aria-pressed>` named for its subject, holding a
 decorative `LayerSwitch`.** `LayerSwitch.tsx` draws only the track, in the
-shared `Switch`'s look (§5): a 26×16 `<span>` with a 1px edge, so a 24×14
-content box holding a 10px thumb 2px in from either end (the `Switch`'s
-insets at its 36×20 scale). Off is `gel-track` with `border-line-2` and an
-`ink-3` thumb at the left; on is `gel-fill` with a transparent edge and an
-`on-fill` thumb slid 10px (`translate-x-2.5`), on the hover beat. A `mixed`
-button (`mixed` prop, from `HeaderSwitch`'s `pressed === "mixed"`) draws the on track with the thumb
-resting mid-track (`translate-x-1.25`, half the travel). Hovering the enclosing, enabled button lifts
-all three states from existing tokens: the on and mixed gel by `brightness-110`, the off track's rim
-to `border-ink-3` and its thumb to `bg-ink-2` (an arbitrary `[button:hover:not(:disabled)_&]` variant,
-written whole because Tailwind scans for literals). It is `aria-hidden` and takes no handler;
+shared `Switch`'s look (§5), through the same two utilities (`glass-switch`, `glass-switch-thumb`): a 26×16
+`<span>` with a 1px edge, so a 24×14 content box holding a 10px bead 2px in from either end (the `Switch`'s
+insets at its 36×20 scale) that travels 10px (`[--sw-thumb:10px] [--sw-travel:10px]`). The state is the one
+number `--sw-p`: on sets `[--sw-p:1]`, off sets none (the registered initial 0), and a `mixed` button (`mixed`
+prop, from `HeaderSwitch`'s `pressed === "mixed"`) sets `[--sw-p:0.5]`, so the glow and the bead rest mid-track.
+The press is the enclosing enabled button's `:active`, in the utility. Hovering that button lifts all three
+states from existing tokens: the on and mixed glass by `brightness-110`, the off track's rim to `border-ink-3`
+(an arbitrary `[button:hover:not(:disabled)_&]` variant, `:not(:disabled)` so a disabled button neither lifts nor presses,
+written whole because Tailwind scans for literals). **`disabled` and pending are different.** The `disabled`
+prop means "cannot be toggled" and adds `grayscale` (the button's own `disabled:opacity-50` supplies the dim);
+no production caller passes it today, only the Design system specimen. A request in flight is the button's
+`disabled` and `aria-busy` (`HeaderSwitch`'s `pending`, `McpServerDetail`'s `busy`, `Flyout`'s `busy`),
+which dims and does not gray, so a toggle never flashes gray. It is `aria-hidden` and takes no handler;
 the button's text or `aria-label` names what is switched and its
 `aria-pressed` carries the state. There is no `role="switch"` in `src/`, and
 none is introduced. Callers: the link map's layers panel (`LinkMapPane`);
