@@ -152,6 +152,11 @@ describe("AskBarView, the preview", () => {
     const view = draw(streaming("Roughly two."));
     const before = answerBox();
     redraw(view, settled([{ kind: "text", text: "Exactly two engines." }]));
+    // Same note as "keeps the same answer box…" above (the first-paragraph guarantee is gone while the preview stays
+    // plain; before P4 this test pinned `expect(firstP()).toBe(before)`, the same paragraph element with new words).
+    // P3 must restore that pin when the preview goes through AskText, and must key AskText's error boundary on a
+    // fault, not on the text: `key={text}` remounts the parsed subtree, and the paragraph, at every streamed delta.
+    // No assertion here can turn red for it today (a rephrased text remounts either way), so this is a note, not a tripwire.
     expect(answerBox()).toBe(before);
     expect(answerBox().textContent).toBe("Exactly two engines.");
     expect(answerBox().textContent).not.toContain("Roughly");
