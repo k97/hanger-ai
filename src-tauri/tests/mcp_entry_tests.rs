@@ -889,9 +889,10 @@ fn a_docker_env_flag_with_a_literal_value_is_refused() {
     for flag in [vec!["-e", "GITHUB_TOKEN"], vec!["-e", "GITHUB_TOKEN=${MY_TOKEN}"], vec!["--env=LOG_LEVEL"], vec!["-e", "A="]] {
         assert_eq!(refuse_launch("docker", &run(&flag), None), Ok(()), "{flag:?}");
     }
-    // After the image the flags are the container's own command's.
+    // The rule does not find the image, so a flag after it is read too: the rare false refusal it accepts
+    // (re-check R1; the table of layouts is docker_env_cases.json).
     let after = ["run", "ghcr.io/x/y:1", "-e", "K=v"].map(String::from);
-    assert_eq!(refuse_launch("docker", &after, None), Ok(()));
+    assert_eq!(refuse_launch("docker", &after, None), Err(EntryError::SecretInEntry));
     // `-e` means something else to other commands: node's is a script.
     assert_eq!(refuse_launch("node", &["-e".to_string(), "x=1".to_string()], None), Ok(()));
 }

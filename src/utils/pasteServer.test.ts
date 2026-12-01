@@ -146,3 +146,34 @@ describe("a pasted object cannot reach the prototype", () => {
     }
   });
 });
+
+describe("docker layouts (docker_env_cases.json)", () => {
+  interface Layout {
+    id: string;
+    command: string;
+    args: string[];
+    literal: boolean;
+    out_args: string[];
+    env: { key: string; var: string }[];
+    dropped: string[];
+  }
+  const layouts: Layout[] = JSON.parse(read("docker_env_cases.json")).cases;
+
+  it("is not emptied", () => {
+    expect(layouts.length).toBeGreaterThanOrEqual(35);
+    expect(layouts.filter((l) => l.literal).length).toBeGreaterThanOrEqual(24);
+    expect(layouts.filter((l) => !l.literal).length).toBeGreaterThanOrEqual(11);
+  });
+
+  it.each(layouts)("layout $id: the value goes, the name stays", (l) => {
+    const got = parsePaste(JSON.stringify({ command: l.command, args: l.args }));
+    expect(got.ok, JSON.stringify(got)).toBe(true);
+    if (!got.ok) return;
+    const launch = got.reading.server.launch;
+    expect(launch.kind === "command" ? launch.args : null).toEqual(l.out_args);
+    expect(got.reading.server.env).toEqual(l.env);
+    expect(got.reading.dropped).toEqual(l.dropped.map((name) => ({ kind: "env_value", name })));
+    // No value is left anywhere in the reading.
+    expect(JSON.stringify(got)).not.toMatch(/A=v|B=w/);
+  });
+});

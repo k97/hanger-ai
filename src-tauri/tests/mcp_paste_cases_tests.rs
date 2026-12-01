@@ -6,7 +6,8 @@
 
 use serde_json::Value;
 use tauri_app_lib::mcp::registry::ENTRY_WRITES;
-use tauri_app_lib::mcp::switch::entry::{check, Literals, NewServer};
+use tauri_app_lib::mcp::findings::container_env_literal;
+use tauri_app_lib::mcp::switch::entry::{check, refuse_launch, EntryError, Literals, NewServer};
 use tauri_app_lib::mcp::switch::ops::{self, SwitchFailure};
 
 const ENGINES: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
@@ -53,4 +54,31 @@ fn a_row_names_its_refusal_or_its_reading_and_nothing_else() {
         assert!(has("refusal") != has("expect"), "row {id}: a refusal or a reading, not both and not neither");
         assert!(has("input") != has("gen"), "row {id}: an input or a generator");
     }
+}
+
+/// The judge's half of src-tauri/tests/fixtures/docker_env_cases.json, which the Vitest reads for the reader:
+/// one table of docker layouts, so the rule is not held in two languages with nothing making them agree.
+#[test]
+fn the_judge_reads_every_env_flag_of_every_docker_layout() {
+    let text = include_str!("fixtures/docker_env_cases.json");
+    let file: Value = serde_json::from_str(text).expect("docker_env_cases.json is JSON");
+    let rows = file["cases"].as_array().expect("cases");
+    assert!(rows.len() >= 35, "the table must not be emptied");
+    let (mut literal, mut passing) = (0, 0);
+    for row in rows {
+        let id = row["id"].as_str().unwrap();
+        let command = row["command"].as_str().unwrap();
+        let args: Vec<String> = row["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+        let want = row["literal"].as_bool().unwrap();
+        assert_eq!(container_env_literal(command, &args), want, "layout {id}: the rule");
+        let judged = refuse_launch(command, &args, None);
+        if want {
+            assert_eq!(judged, Err(EntryError::SecretInEntry), "layout {id}: the launch check");
+            literal += 1;
+        } else {
+            assert_eq!(judged, Ok(()), "layout {id}: a pass-through is not refused");
+            passing += 1;
+        }
+    }
+    assert!(literal >= 24 && passing >= 11, "{literal} refused, {passing} passed");
 }
