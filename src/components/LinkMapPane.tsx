@@ -35,10 +35,12 @@ import {
   type Camera,
   type Size,
 } from "../utils/linkMapCamera";
-import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
 
 /** The layout's fixed logical width; the camera decides what of it shows. */
 const MAP_WIDTH = 880;
+
+/** What the legend takes off the top of the fit: its 12px offset, one 28px row and a gap. Display only; a wrapped legend overlaps the first column heads until the next pan. */
+const LEGEND_INSET = 56;
 
 /** Character budgets for text inside a 192px node box; display only. */
 const LABEL_CHARS = 16;
@@ -203,11 +205,11 @@ export default function LinkMapPane({
     [layout],
   );
 
-  const [camera, setCamera] = useState<Camera>(() => fitCamera(content, viewport));
+  const [camera, setCamera] = useState<Camera>(() => fitCamera(content, viewport, LEGEND_INSET));
 
   // Refit when the world or the window changes shape.
   useEffect(() => {
-    setCamera(fitCamera(content, viewport));
+    setCamera(fitCamera(content, viewport, LEGEND_INSET));
     setSelection(null);
   }, [content, viewport.width, viewport.height]);
 
@@ -393,14 +395,17 @@ export default function LinkMapPane({
   const findingsFor = (id: number): string[] =>
     layout.edges.filter((e) => e.dest === id && e.state !== "linked").map(edgeSummary);
 
+  // The detail card docks over the canvas's left edge; the legend steps right of it.
+  const cardDocked = !!selection && (selection.kind !== "notices" || noticesShown);
+
   return (
     // The pane paints no ground of its own: <main>'s sheet is the ground, and a full-bleed bg-page here would square off the sheet's corner from inside (every screen carries the corner — Karthik, 2026-08-28).
     <div className="h-full flex flex-col min-h-0">
-      {/* 18 on top to match the 18 at the sides: the sheet's inset is uniform on every screen (Karthik, 2026-08-28). */}
-      <div className={`flex-1 min-h-0 px-[18px] pt-[18px] flex flex-col ${ASK_CLEARANCE_CLASS}`}>
+      {/* The canvas is the whole sheet (Karthik, 2026-12-01): no padding, no clearance for the Ask bar — it floats over the map. m-px keeps the sheet's own --line border visible; the radius matches the sheet's corners so the grid and the svg clip to them. */}
+      <div className="flex-1 min-h-0 flex flex-col">
         <div
           ref={viewportRef}
-          className="relative flex-1 min-h-0 border border-line rounded-plane overflow-hidden bg-page"
+          className="relative flex-1 min-h-0 m-px rounded-plane overflow-hidden"
           style={{
             // A quiet dot grid gives the camera something to move against.
             // Dots are drawn in --line, so the grid follows the theme.
@@ -555,6 +560,37 @@ export default function LinkMapPane({
             ))}
           </svg>
 
+          {/* The legend rides the map's top edge, a quiet bar, never a strip: the canvas keeps the full height. Passive, so a drag that starts on it still pans. */}
+          <div
+            data-testid="map-legend"
+            className={`absolute top-3 ${cardDocked ? "left-[324px]" : "left-3"} right-14 w-fit z-10 pointer-events-none flex gap-x-5 gap-y-1 flex-wrap bg-plane border border-line rounded-inner px-3 py-1.5 font-flex text-micro text-ink-3`}
+          >
+            {EDGE_MECHANISMS.map((mechanism) => (
+              <span key={mechanism} className="inline-flex items-center gap-[7px]">
+                <svg width="22" height="2" aria-hidden="true" className="text-ink-2">
+                  <line
+                    x1="0"
+                    y1="1"
+                    x2="22"
+                    y2="1"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeDasharray={dashFor(mechanism)}
+                  />
+                </svg>
+                {mechanismLabel(mechanism)}
+              </span>
+            ))}
+            {EDGE_STATES.map((state) => (
+              <span key={state} className="inline-flex items-center gap-[7px]">
+                <svg width="22" height="2" aria-hidden="true" className={inkFor(state)}>
+                  <line x1="0" y1="1" x2="22" y2="1" stroke="currentColor" strokeWidth="1.4" />
+                </svg>
+                {stateLabel(state)}
+              </span>
+            ))}
+          </div>
+
           {/* Layers, the Maps way: what the map includes lives on the map.
               Store and engines are the always-on core; projects join on
               request, so the first view answers the first question — is the
@@ -647,8 +683,8 @@ export default function LinkMapPane({
             )}
           </div>
 
-          {/* Camera controls, Maps corner. */}
-          <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
+          {/* Camera controls, on the right edge at mid-height: the idle Ask pill floats over the map's foot, so no corner there is clear at every width. */}
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex flex-col gap-1.5">
             <button
               aria-label="Zoom in"
               data-testid="zoom-in"
@@ -676,7 +712,7 @@ export default function LinkMapPane({
             <button
               aria-label="Fit to view"
               data-testid="zoom-fit"
-              onClick={() => setCamera(fitCamera(content, viewport))}
+              onClick={() => setCamera(fitCamera(content, viewport, LEGEND_INSET))}
               className={zoomBtnClass}
             >
               <ArrowsPointingOutIcon size={13} aria-hidden="true" />
@@ -686,7 +722,7 @@ export default function LinkMapPane({
           {/* The Maps-style detail card, docked in the canvas. It replaces
               both the popover and the inspector column for this view, and it
               is where notices land too — one detail surface, three bodies. */}
-          {selection && (selection.kind !== "notices" || noticesShown) && (
+          {cardDocked && selection && (
             <LinkMapPlacecard
               selection={selection}
               nodes={graph.nodes}
@@ -716,36 +752,6 @@ export default function LinkMapPane({
               </div>
             </div>
           )}
-        </div>
-
-        <div
-          data-testid="map-legend"
-          className="flex gap-5 flex-wrap pt-2.5 px-1 pb-1.5 shrink-0 font-flex text-micro text-ink-3"
-        >
-          {EDGE_MECHANISMS.map((mechanism) => (
-            <span key={mechanism} className="inline-flex items-center gap-[7px]">
-              <svg width="22" height="2" aria-hidden="true" className="text-ink-2">
-                <line
-                  x1="0"
-                  y1="1"
-                  x2="22"
-                  y2="1"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeDasharray={dashFor(mechanism)}
-                />
-              </svg>
-              {mechanismLabel(mechanism)}
-            </span>
-          ))}
-          {EDGE_STATES.map((state) => (
-            <span key={state} className="inline-flex items-center gap-[7px]">
-              <svg width="22" height="2" aria-hidden="true" className={inkFor(state)}>
-                <line x1="0" y1="1" x2="22" y2="1" stroke="currentColor" strokeWidth="1.4" />
-              </svg>
-              {stateLabel(state)}
-            </span>
-          ))}
         </div>
       </div>
     </div>

@@ -47,19 +47,23 @@ function clampPosition(cam: Camera, content: Size, viewport: Size): Camera {
   };
 }
 
-/** The whole content, centred, with breathing room — the Fit button. */
-export function fitCamera(content: Size, viewport: Size): Camera {
+/** The whole content, centred, with breathing room — the Fit button.
+ *  `insetTop` is the height of what floats over the map's top edge (the
+ *  legend): the content centres in the band beneath it, while the canvas
+ *  itself still runs the full height of the sheet. */
+export function fitCamera(content: Size, viewport: Size, insetTop = 0): Camera {
   const usableW = Math.max(1, viewport.width - FIT_PADDING * 2);
-  const usableH = Math.max(1, viewport.height - FIT_PADDING * 2);
+  const usableH = Math.max(1, viewport.height - insetTop - FIT_PADDING * 2);
   const scale = clampScale(
     Math.min(usableW / content.width, usableH / content.height),
   );
   const worldW = viewport.width / scale;
-  const worldH = viewport.height / scale;
+  // The band's centre, in screen px, is where the content's centre lands.
+  const bandCentre = insetTop + (viewport.height - insetTop) / 2;
   return {
     scale,
     x: (content.width - worldW) / 2,
-    y: (content.height - worldH) / 2,
+    y: content.height / 2 - bandCentre / scale,
   };
 }
 

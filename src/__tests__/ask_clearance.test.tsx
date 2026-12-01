@@ -79,9 +79,11 @@ describe("the Ask bar's clearance", () => {
     has(container.firstElementChild);
   });
 
-  it("the Link map's legend row sits above the bar", () => {
+  it("the Link map takes no clearance: its canvas runs under the bar", () => {
     const graph = { nodes: [], edges: [], warnings: [], empty_state: null } as never;
-    render(<LinkMapPane graph={graph} loading={false} showProjects={false} onToggleProjects={vi.fn()} noticesSeen="" onNoticesSeen={vi.fn()} onOpenProject={vi.fn()} onShowEngineAssets={vi.fn()} onReview={vi.fn()} />);
-    has(screen.queryByTestId("map-legend")?.parentElement);
+    const { container } = render(<LinkMapPane graph={graph} loading={false} showProjects={false} onToggleProjects={vi.fn()} noticesSeen="" onNoticesSeen={vi.fn()} onOpenProject={vi.fn()} onShowEngineAssets={vi.fn()} onReview={vi.fn()} />);
+    // A canvas has no last row to scroll clear, so the bar floats over it (2026-12-01).
+    expect(screen.queryByTestId("map-legend")).toBeTruthy();
+    expect(container.innerHTML).not.toContain(ASK_CLEARANCE_CLASS);
   });
 });
