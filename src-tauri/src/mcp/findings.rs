@@ -183,8 +183,55 @@ pub enum LaunchRefusal {
     UrlUnreadable,
 }
 
+/// A reference to a shell variable and nothing else: `${NAME}`, `${NAME:-}` or `${env:NAME}`.
+static ENV_REFERENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*(?::-)?\}$").expect("static pattern"));
+
+/// Flags of `docker run` and its kin that take the next word as their value, so it is not the image.
+const CONTAINER_VALUE_FLAGS: [&str; 26] = [
+    "-e", "--env", "-v", "--volume", "-p", "--publish", "--name", "--network", "--net", "-w", "--workdir", "-u",
+    "--user", "--entrypoint", "--mount", "--platform", "-l", "--label", "--add-host", "--env-file", "--memory",
+    "-m", "--cpus", "--restart", "--pull", "--hostname",
+];
+
+/// Whether a `docker` or `podman` launch passes an environment variable a literal value (`-e NAME=value`,
+/// `--env NAME=value`, `--env=NAME=value`, `-eNAME=value`). A literal env value never crosses, whatever its
+/// shape, so only a name (`-e NAME`), an empty value or a reference to a shell variable is allowed. Only the
+/// flags before the image are read: after it they belong to the container's own command.
+/// shortcut: the subcommand is the first word that is not a flag, so a global flag with a value before it
+/// (`docker -H host run ...`) reads `host` as the subcommand and the flags after it are still scanned;
+/// upgrade if a real launch is missed.
+pub fn container_env_literal(command: &str, args: &[String]) -> bool {
+    let base = command.rsplit(['/', '\\']).next().unwrap_or(command).to_ascii_lowercase();
+    if !matches!(base.strip_suffix(".exe").unwrap_or(&base), "docker" | "podman") {
+        return false;
+    }
+    let literal = |spec: &str| spec.split_once('=').is_some_and(|(_, v)| !v.is_empty() && !ENV_REFERENCE.is_match(v));
+    let Some(sub) = args.iter().position(|a| !a.starts_with('-')) else { return false };
+    let mut i = sub + 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if !a.starts_with('-') {
+            return false;
+        }
+        if a == "-e" || a == "--env" {
+            if args.get(i + 1).is_some_and(|spec| literal(spec)) {
+                return true;
+            }
+            i += 2;
+            continue;
+        }
+        if a.strip_prefix("--env=").is_some_and(literal) || (!a.starts_with("--") && a.len() > 2 && a.starts_with("-e") && literal(&a[2..])) {
+            return true;
+        }
+        i += if CONTAINER_VALUE_FLAGS.contains(&a) { 2 } else { 1 };
+    }
+    false
+}
+
 /// The one test a launch passes before Hanger writes or copies it: the detector finds nothing in
-/// its arguments or URL, `redact_launch` would change none of it, and the URL is its own sanitised form.
+/// its arguments or URL, `redact_launch` would change none of it, no docker `-e` carries a literal value
+/// (`container_env_literal`), and the URL is its own sanitised form.
 /// The scan keeps the detector alone (a `?region=` is not a finding there).
 pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Option<LaunchRefusal> {
     let parsed = match url.map(reqwest::Url::parse) {
@@ -198,7 +245,7 @@ pub fn launch_is_secret(command: &str, args: &[String], url: Option<&str>) -> Op
     let pairs = launch_pairs(args, url);
     let flagged = !secret_findings(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_empty();
     let plain = std::iter::once(command).filter(|c| !c.is_empty()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
-    if flagged || crate::mcp::redact::redact_launch(command, args) != plain {
+    if flagged || container_env_literal(command, args) || crate::mcp::redact::redact_launch(command, args) != plain {
         return Some(LaunchRefusal::Secret);
     }
     url.filter(|u| crate::mcp::dialect::sanitise_url(u) != *u).map(|_| LaunchRefusal::UrlQuery)

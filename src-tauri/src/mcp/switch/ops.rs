@@ -1802,7 +1802,15 @@ fn launch_secrets(launch: &Launch) -> Vec<ConfigFinding> {
         Launch::Url { url, .. } => (&[], Some(url)),
     };
     let pairs = launch_pairs(args, url);
-    secret_findings(pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+    let mut found = secret_findings(pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())));
+    // A literal after docker's `-e` is a secret in an argument whatever the flag is called; the finding says
+    // where it is and carries neither the variable's name nor its value.
+    if let Launch::Command { command, args } = launch {
+        if crate::mcp::findings::container_env_literal(command, args) {
+            found.push(ConfigFinding { check: crate::mcp::findings::Check::PlaintextSecret, key: "arg".into(), pattern: "container-env-value".into() });
+        }
+    }
+    found
 }
 
 /// What Hanger would warn about in this entry before it is written: an

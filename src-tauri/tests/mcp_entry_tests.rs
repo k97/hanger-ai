@@ -884,10 +884,14 @@ fn a_docker_env_flag_with_a_literal_value_is_refused() {
     }
     let token = format!("GITHUB_TOKEN={}", ghp());
     assert_eq!(refuse_launch("docker", &run(&["-e", &token]), None), Err(EntryError::SecretInEntry));
-    // A name alone, a reference and an empty value carry no value.
-    for flag in [vec!["-e", "GITHUB_TOKEN"], vec!["-e", "GITHUB_TOKEN=${MY_TOKEN}"], vec!["--env=GITHUB_TOKEN"], vec!["-e", "A="]] {
+    // A name alone, a reference and an empty value carry no value. (`--env=GITHUB_TOKEN` is refused by
+    // `redact_launch`, which reads a secret word in any `--flag=word`; a different, older rule.)
+    for flag in [vec!["-e", "GITHUB_TOKEN"], vec!["-e", "GITHUB_TOKEN=${MY_TOKEN}"], vec!["--env=LOG_LEVEL"], vec!["-e", "A="]] {
         assert_eq!(refuse_launch("docker", &run(&flag), None), Ok(()), "{flag:?}");
     }
+    // After the image the flags are the container's own command's.
+    let after = ["run", "ghcr.io/x/y:1", "-e", "K=v"].map(String::from);
+    assert_eq!(refuse_launch("docker", &after, None), Ok(()));
     // `-e` means something else to other commands: node's is a script.
     assert_eq!(refuse_launch("node", &["-e".to_string(), "x=1".to_string()], None), Ok(()));
 }
