@@ -165,6 +165,29 @@ describe("ResultRows, the buttons", () => {
   });
 });
 
+describe("ResultRows, an engine that lists a user-scope server as disabled in an untrusted folder", () => {
+  // The real engine id is the host's (`gemini`); the shared ENGINES table uses another spelling. A4 check 1, gemini 0.71.1.
+  const GEMINI: AddEngine = { id: "gemini", name: "Gemini CLI", engineKey: "gemini_cli" };
+  const NOTE = "Gemini CLI lists this server as disabled in a folder it doesn't trust.";
+
+  it("an added Gemini row at user scope says so, and no other row does", () => {
+    renderRows({ engines: [ENGINES[0], GEMINI], outcomes: [added(ENGINES[0]), added(GEMINI)] });
+    expect(within(row("Gemini CLI")).getByText(NOTE)).toBeTruthy();
+    expect(within(row("Claude Code")).queryByText(/disabled/)).toBeNull();
+  });
+
+  it("says nothing in a repository (the add needed trust) or when the add was refused", () => {
+    renderRows({ engines: [GEMINI], outcomes: [added(GEMINI)], inRepository: true });
+    expect(screen.queryByText(NOTE)).toBeNull();
+    cleanup();
+    renderRows({ engines: [GEMINI], outcomes: [refused(GEMINI, "write_failed")] });
+    expect(screen.queryByText(NOTE)).toBeNull();
+    cleanup();
+    renderRows({ engines: [GEMINI], outcomes: [added(GEMINI)], removed: new Set(["gemini"]) });
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+});
+
 describe("ResultRows, after Undo", () => {
   it("a removed row reads Removed and has no button", () => {
     renderRows({ removed: new Set(["codex"]) });
