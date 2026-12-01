@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use github_stub::{folder, plain, route, world, world_with, File, Reply, Stub, World, COMMIT, FOLDER, REPO, RUN, SKILL_MD, TREE};
+use github_stub::{file, folder, plain, route, world, world_with, File, Reply, Stub, World, COMMIT, FOLDER, REPO, RUN, SKILL_MD, TREE};
 use serde_json::{json, Value};
 use tauri_app_lib::agent::host_tools as strings;
 use tauri_app_lib::agent::host_tools::{Reply as ToolReply, HOST_TOOLS};
@@ -384,5 +384,36 @@ async fn stage_refuses_a_pinned_it_did_not_build_before_any_request() {
         assert_eq!(refused.unwrap_err(), SourceError::UnsupportedEntry, "{what}");
         assert_eq!(stub.requests(), 0, "{what}: a refused Pinned made a request");
         assert!(!data.path().join("staging").exists(), "{what}");
+    }
+}
+
+// ---- the S2a review's owed notes ----------------------------------------------------------------------
+
+/// S2a review, finding 6: `skills/x/skill.md` read as a root skill. In this tree `path_ok` refuses it first, as an entry no
+/// install may name; only a `SKILL.md` with no folder above it is a root skill. The review's reading does not hold, and this
+/// pins which answer each gets.
+#[tokio::test]
+async fn a_lowercase_skill_md_is_an_unsupported_entry_and_only_a_top_level_one_is_a_root_skill() {
+    use tauri_app_lib::skill_source::pin;
+    let stub = Stub::start(plain(folder())).await;
+    for (path, code) in [("skills/x/skill.md", "unsupported_entry"), ("skills/x/README.md", "unsupported_entry"), ("SKILL.md", "root_skill")] {
+        let refused = pin::pin(&stub.fetcher(), REPO, path, || Ok(()), github_stub::LONG).await.unwrap_err();
+        assert_eq!(refused.code(), code, "{path}");
+    }
+    assert_eq!(stub.requests(), 0, "neither made a request");
+}
+
+/// S2a review, finding 6 (note on `component_ok`): a name that starts with `-` is an option to any program that is handed it.
+/// Every write here is a Rust `fs` call, but the rule is cheaper than the promise, so a tree entry that starts with `-` is refused.
+#[tokio::test]
+async fn a_path_component_that_starts_with_a_dash_is_refused() {
+    for path in ["-rf", "docs/-notes.md", "--help/x.md"] {
+        let mut files = folder();
+        files.push(file(path, b"x"));
+        let mut w = world(files).await;
+        let id = w.search().await;
+        let reply = w.install(&id).await;
+        assert_eq!((reply.is_error, reply.text.as_str()), (true, strings::install_refusal("unsupported_entry")), "{path}");
+        assert!(w.proposal_files().is_empty() && w.staged().is_empty(), "{path}");
     }
 }
