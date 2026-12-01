@@ -68,6 +68,58 @@ describe("ReadBackCard, a command", () => {
   });
 });
 
+describe("ReadBackCard, characters that cannot be seen", () => {
+  // The line the person agrees to has to be the line that is written: a character that draws as nothing, or that
+  // reorders what is around it, is drawn as its code point instead.
+  const runsOf = () => (document.querySelector("code") as HTMLElement).textContent;
+  const BIDI = "\u202e";
+
+  it("draws a bidi override in an argument as its code point, never raw", () => {
+    renderCard(`npx -y pkg "${BIDI}gpj.exe" ok`);
+    expect(runsOf()).toBe("npx -y pkg ‹U+202E›gpj.exe ok");
+    expect(document.body.textContent).not.toContain(BIDI);
+  });
+
+  it("draws a zero-width character and an isolate the same way", () => {
+    renderCard(`npx -y pkg "a\u200bb" "\u2066x\u2069"`);
+    expect(runsOf()).toBe("npx -y pkg a‹U+200B›b ‹U+2066›x‹U+2069›");
+  });
+
+  it("draws a control character, and a byte-order mark, the same way", () => {
+    renderCard(`npx -y pkg "a\u0007b" "\ufeffz"`);
+    expect(runsOf()).toBe("npx -y pkg a‹U+0007›b ‹U+FEFF›z");
+  });
+
+  it("draws the notation's own brackets as code points, so a pasted one cannot pass for it", () => {
+    renderCard(`npx -y pkg "‹U+202E›x"`);
+    expect(runsOf()).toBe("npx -y pkg ‹U+2039›U+202E‹U+203A›x");
+  });
+
+  it("quotes an empty argument, so it is not two spaces", () => {
+    renderCard(`npx -y pkg "" tail`);
+    expect(runsOf()).toBe('npx -y pkg "" tail');
+  });
+
+  it("draws the notation in a warning ink from the tokens, apart from the text around it", () => {
+    renderCard(`npx -y pkg "${BIDI}x"`);
+    const mark = screen.getByText("‹U+202E›");
+    expect(mark.tagName).toBe("SPAN");
+    expect(mark.className).toMatch(/text-state-warning/);
+    expect(mark.className).not.toMatch(/#|\[/);
+  });
+
+  it("draws a URL with one the same way, and a plain URL as one text node", () => {
+    const reading = read("https://mcp.context7.com/mcp");
+    const server: NewServer = { ...reading.server, launch: { kind: "url", url: `https://x.example/${BIDI}cpj.php/a\u200bb`, transport: "streamable-http" } };
+    render(<ReadBackCard reading={reading} server={server} onChange={vi.fn()} fields={[]} findings={[]} />);
+    expect(runsOf()).toBe("https://x.example/‹U+202E›cpj.php/a‹U+200B›b");
+    expect(document.body.textContent).not.toContain(BIDI);
+    cleanup();
+    renderCard("https://mcp.context7.com/mcp");
+    expect(screen.getByText("https://mcp.context7.com/mcp").childNodes.length).toBe(1);
+  });
+});
+
 describe("ReadBackCard, a URL", () => {
   it("shows the address as text, never as a link", () => {
     const { view } = renderCard("https://mcp.context7.com/mcp");
