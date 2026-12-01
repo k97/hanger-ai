@@ -18,10 +18,11 @@ const NONE = [
   { provider: "openai", state: "none", model: null },
   { provider: "gemini", state: "none", model: null },
 ] as const;
-const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", busy: false };
+const ONE: AgentSetup = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, NONE[1], NONE[2]], selected: "anthropic", auto: false, busy: false };
 const TWO: AgentSetup = {
   providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "shell", model: "model-b" }, NONE[2]],
   selected: "openai",
+  auto: false,
   busy: false,
 };
 const LISTS: ModelLists = {
@@ -91,9 +92,9 @@ describe("AskBarView, the model picker's chip", () => {
     expect(chip.querySelectorAll("svg")).toHaveLength(2);
   });
 
-  it("is not drawn with no key saved", () => {
-    draw({ setup: { providers: [NONE[0], NONE[1], NONE[2]], selected: null, busy: false } });
-    expect(screen.queryByTestId("ask-provider")).toBeNull();
+  it("reads Select model with no key saved, where it used to be absent", () => {
+    draw({ setup: { providers: [NONE[0], NONE[1], NONE[2]], selected: null, auto: true, busy: false } });
+    expect(screen.getByTestId("ask-provider").textContent).toBe("Select model");
   });
 
   it("is disabled while a run is live, so the menu cannot open", () => {

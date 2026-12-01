@@ -730,7 +730,7 @@ describe("AskBar, the model picker", () => {
     fireEvent.click(chip("Run with OpenAI"));
     await flush();
     expect(calls("list_ai_models").map(([, a]) => (a as { provider: string }).provider).sort()).toEqual(["anthropic", "openai"]);
-    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a", "model-a2", "model-b", "model-b2"]);
+    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["Auto", "model-a", "model-a2", "model-b", "model-b2"]);
   });
 
   it("keeps the lists: a second open asks nothing more", async () => {
