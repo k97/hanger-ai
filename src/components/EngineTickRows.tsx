@@ -50,9 +50,11 @@ export default function EngineTickRows({ engines, check, ticked, serverName, inR
         const whyId = `${id}-${e.id}-why`;
         return (
           <div key={e.id} className="flex flex-col gap-0.5">
-            <label className={`flex items-center gap-2 ${take?.kind === "ok" ? "text-ink-1 cursor-pointer" : "text-ink-3"}`}>
+            <label className={`flex items-center gap-2 ${take?.kind === "ok" ? "text-ink-1 cursor-pointer" : "text-ink-3 cursor-not-allowed"}`}>
               <input
                 type="checkbox"
+                // The native box is drawn the same disabled or not in both themes; opacity is what says it is off.
+                className="disabled:opacity-40 disabled:cursor-not-allowed"
                 checked={ticked.has(e.id)}
                 disabled={take?.kind !== "ok"}
                 aria-describedby={limit ? whyId : take?.kind === "limit" ? blockedBy : undefined}
