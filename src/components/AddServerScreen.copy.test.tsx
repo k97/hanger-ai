@@ -119,4 +119,22 @@ describe("13 the Registry fills the box", () => {
     await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
     expect(onAdded.mock.calls[0][0].source).toBe("registry");
   });
+
+  it("text the person writes after a fill is no longer the Registry's", async () => {
+    const { onAdded } = setup({ copy: undefined, registryApi });
+    fireEvent.click(screen.getByRole("button", { name: "Search the MCP Registry" }));
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "weather" } });
+    fireEvent.submit(search.closest("form")!);
+    const listing = (await screen.findByText("io.acme/weather")).closest("li") as HTMLElement;
+    fireEvent.click(within(listing).getByRole("button", { name: /^(Add|Use)$/ }));
+    const box = (await screen.findByLabelText("Paste a command, URL or JSON")) as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(box.value).not.toBe(""));
+    fireEvent.paste(box, { clipboardData: { getData: () => "npx -y @upstash/context7-mcp" } });
+    fireEvent.change(box, { target: { value: "npx -y @upstash/context7-mcp" } });
+    await screen.findByText("Adds to Claude Code and Codex.");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(onAdded.mock.calls[0][0].source).toBe("command");
+  });
 });
