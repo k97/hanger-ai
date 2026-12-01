@@ -41,11 +41,6 @@ function renderActions(over: Partial<AssetActionsProps> = {}) {
   return callbacks;
 }
 
-async function openPanel() {
-  fireEvent.click(screen.getByRole("button", { name: "Actions" }));
-  return screen.findByRole("dialog");
-}
-
 beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "detect_editors" ? EDITORS : null));

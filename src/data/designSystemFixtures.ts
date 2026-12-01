@@ -527,7 +527,7 @@ export const SAMPLE_PRESET_PLAN: ProfilePlan = {
   skipped_count: 2,
 };
 
-/** An installed gh skill, for the GhSkillUpdate specimen: a plain sample, gh is never called from the page. */
+/** An installed gh skill, for the GhSkillUpdate specimen (and the one it does not draw): a plain sample, gh is never called from the page. */
 export const SAMPLE_GH_SKILL: GhSkill = {
   name: "sample-skill",
   path: "/sample/skills/sample-skill",
