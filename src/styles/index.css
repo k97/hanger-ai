@@ -502,6 +502,24 @@ body[data-resizing-inspector] {
   }
 }
 
+/* The Ask bar's caret: a bar at the end of the text that is still arriving, so the reader can tell a reply that is
+   being written from one that has stopped. It blinks by opacity alone, a hard step at about half a cycle. At rest it is
+   fully drawn, so the reduced-motion rule at the foot of this file, which stops the animation, leaves a steady caret. */
+@utility animate-caret {
+  animation: hanger-caret 1100ms steps(1, end) infinite;
+}
+
+@keyframes hanger-caret {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes hanger-drop {
   from {
     transform: translateY(-16px);
