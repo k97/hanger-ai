@@ -691,27 +691,20 @@ describe("AskBarView, the answer's actions", () => {
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  // "Copy answer" is wider than "Copied", so the row shrank and Try again jumped about 32px while the label was up
-  // (c04, 2026-12-01). Both labels share one grid cell; the one not showing is invisible, and aria-hidden so the
-  // button's name is the visible label only. Class contract: happy-dom lays nothing out, so the width needs a real frame.
-  it("holds the copy button at the wider label's width: both labels in one grid cell, the other hidden from the name", async () => {
+  // The label swap once made the row shrink and Try again jump about 32px (c04, 2026-12-01). The buttons are icons now: the
+  // copy button is a fixed 26px square in both states, and its name is exactly one label at a time. Class contract:
+  // happy-dom lays nothing out, so the unmoved neighbour needs a real frame.
+  it("holds the copy button at one fixed size through the swap, and its name is exactly one label at a time", async () => {
     withClipboard();
     draw({ turns: [done("turn-1", "q", answer("Three."))] });
     const button = () => screen.getByRole("button", { name: /^Cop/ });
-    const stack = () => button().querySelector(".inline-grid") as HTMLElement;
-    const labels = () => Array.from(stack().children) as HTMLElement[];
-    expect(stack()).not.toBeNull();
-    expect(labels().map((l) => l.textContent)).toEqual([copy.ASK_COPY_ANSWER, copy.ASK_COPIED]);
-    for (const l of labels()) expect(l.className).toContain("col-start-1 row-start-1");
-    expect(labels()[0].getAttribute("aria-hidden")).toBeNull();
-    expect(labels()[1].getAttribute("aria-hidden")).toBe("true");
-    expect(labels()[1].className).toContain("invisible");
+    expect(button().getAttribute("aria-label")).toBe(copy.ASK_COPY_ANSWER);
+    expect(button().className).toContain("size-[26px]");
     fireEvent.click(button());
-    await waitFor(() => expect(labels()[0].getAttribute("aria-hidden")).toBe("true"));
-    expect(labels()[0].className).toContain("invisible");
-    expect(labels()[1].getAttribute("aria-hidden")).toBeNull();
-    expect(labels()[1].className).not.toContain("invisible");
-    expect(labels().map((l) => l.textContent)).toEqual([copy.ASK_COPY_ANSWER, copy.ASK_COPIED]);
+    await waitFor(() => expect(button().getAttribute("aria-label")).toBe(copy.ASK_COPIED));
+    expect(button().className).toContain("size-[26px]");
+    expect(screen.getAllByRole("button", { name: /^Cop/ })).toHaveLength(1);
+    expect(button().textContent).toBe("");
   });
 
   it("asks the same question again from the last answer's Try again", () => {
