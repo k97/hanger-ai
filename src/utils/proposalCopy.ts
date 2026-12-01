@@ -256,7 +256,7 @@ const backInLine = (p: Preview) => `${p.name} is back in ${engineName(p)}.`;
 export function approvedLine(p: Preview, stoppedAt?: string): string {
   const on = p.to === "on";
   if (p.target.kind === "read") return `${AGENT} can read ${readWhat(p)} for the rest of this run.`;
-  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : ghInstalledLine(p.name);
+  if (p.target.kind === "skill_install") return p.undo ? installUndoneLine(p.name) : approvedInstallLine(p.name);
   if (p.entry) return putsIn(p) ? (p.undo ? backInLine(p) : addedLine(p)) : removedLine(p);
   if (p.target.kind === "profile") {
     if (stoppedAt) return partialLoadLine(p.name);
@@ -271,7 +271,7 @@ export function approvedLine(p: Preview, stoppedAt?: string): string {
  *  where, so this line says only what is true of every install; Recent changes says where (`installUndoLine`). */
 const installUndoneLine = (name: string) => `Took ${name} out of the global store.`;
 /** The approved-install line: what the notice says once an install lands. */
-const ghInstalledLine = (name: string) => `Installed ${name} in the global store.`;
+const approvedInstallLine = (name: string) => `Installed ${name} in the global store.`;
 
 /** The install card's one-line warning, under its facts. */
 export const INSTALL_CARD_WARNING =
