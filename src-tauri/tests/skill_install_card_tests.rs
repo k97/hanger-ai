@@ -335,3 +335,19 @@ async fn a_second_install_of_one_skill_has_its_own_card_and_files() {
     let staged = w.staged();
     assert_eq!(staged.len(), 2);
 }
+
+/// S2b --dev review, G1: a brace import (`view::{read_text as r}`) held neither `view::read_text` nor `read_install_file`, and the guard
+/// stayed green. The bare name `read_text` and the installer's and record writer's names are in the list now, so S2.4 starts armed. It
+/// still reads NAMES, which an alias outside the Agent's files can get past (accepted as a tripwire, as `vendor_cli_boundary_tests` is).
+#[test]
+fn the_reader_guard_names_a_brace_import_and_the_installers_names() {
+    for text in [
+        "use crate::skill_source::view::{read_text as r};",
+        "use crate::skill_source::view::{self, read_text};",
+        "let _ = crate::skill_source::install::write;",
+        "let _ = crate::skill_source::records::write(x);",
+    ] {
+        assert!(names_it(text), "{text}");
+    }
+    assert!(!names_it("use crate::skill_source::fetch::{self, Fetcher, SourceError};"), "and an import it has no reason to refuse is not named");
+}

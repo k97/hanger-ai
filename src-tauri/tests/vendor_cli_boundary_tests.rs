@@ -175,3 +175,29 @@ fn the_two_allowances_are_the_only_ones_and_each_names_a_file_that_exists() {
     }
     assert_eq!(AGENT_ALLOWED.len(), 2);
 }
+
+/// S2b --dev review, G1 and G2: the names S2.4's installer and record writer will have are in the list before they exist, so S2.4
+/// starts armed. Planted in copies of files that name none of them today, and each must be found. Like the guard itself this reads
+/// NAMES: an alias or a brace import (`use skill_source::{install as i}`) is a tripwire's blind spot, accepted in writing above.
+#[test]
+fn a_planted_installer_or_record_writer_name_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, word) in [
+        ("run.rs", "fn planted() { let _ = crate::skill_source::install::write; }", "skill_source::install"),
+        ("answer.rs", "fn planted() { let _ = crate::skill_source::records::write; }", "records::write"),
+        ("event.rs", "fn planted() { let _ = crate::skill_source::view::read_text; }", "view::read_text"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains(word)), "{word} in {file}: {found:?}");
+    }
+}
