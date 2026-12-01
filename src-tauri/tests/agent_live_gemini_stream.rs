@@ -407,3 +407,21 @@ fn only_variant_c_asks_for_thoughts_and_only_b_and_c_ask_for_prose_first() {
     assert_eq!(variant_system('A'), system_prompt());
     assert!(variant_system('B').ends_with(PROSE_FIRST) && variant_system('C').ends_with(PROSE_FIRST));
 }
+
+// ---- the recordings of the first live run (K0, 2026-12-01) ---------------------
+
+const REC_A: &str = include_str!("fixtures/gemini-stream-A.sse");
+const REC_B: &str = include_str!("fixtures/gemini-stream-B.sse");
+const REC_C: &str = include_str!("fixtures/gemini-stream-C.sse");
+
+#[test]
+fn the_k0_recordings_say_whole_args_prose_before_the_call_and_no_thoughts() {
+    let (a, b, c) = (analyse(&frames_of(REC_A)), analyse(&frames_of(REC_B)), analyse(&frames_of(REC_C)));
+    // A: the call alone, in one event, then a closing event with finishReason.
+    assert_eq!((a.calls, a.max_events_per_call, a.first_args_final, a.prose_before_call, a.thought_parts), (1, 1, None, None, 0));
+    // B and C: two text events (4 then 42 characters) before the call, which is whole.
+    for f in [&b, &c] {
+        assert_eq!((f.calls, f.max_events_per_call, f.prose_before_call, f.thought_parts), (1, 1, Some(46), 0));
+    }
+    assert!([REC_A, REC_B, REC_C].iter().all(|r| !r.contains("AIza")), "a recording holds a key-shaped string");
+}
