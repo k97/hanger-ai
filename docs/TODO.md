@@ -1583,6 +1583,18 @@ first only when told to write the whole answer first, and a schema that allows a
 text block lets it skip the prose. Whether the same instruction with the
 references-only schema works is untested (K2). One run each, not a rate.
 
+**Update 2026-12-01 (streaming K2 probe, three runs each of two variants,
+`gemini-flash-lite-latest`):** (F) "write your whole answer in plain text, then
+call `submit_answer` with the references and the same text in a text block":
+prose before the call in 3 of 3 runs (119, 128 and 116 characters, first text
+event 1.0 to 1.2 s), the call carrying a text block and references in 3 of 3.
+(H) the same instruction with the references-only schema: prose before the call
+in 1 of 3 runs (80 characters), references in 3 of 3, no text block in any. So the
+references-only contract of P2a is unreliable on this model, and the contract that
+worked every time is F: prose first, then a call that repeats the text. Three runs
+is a sample, not a rate. Recorded streams are in `src-tauri/tests/fixtures/` on
+`k97/k0-probe`. Anthropic and OpenAI have no keyed streaming run.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
