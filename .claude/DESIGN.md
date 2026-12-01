@@ -2763,9 +2763,10 @@ one step up) opens a `ui/popover` panel hung from its right edge: the split
 button `Open in {editor}` (a wide segment, then a chevron segment behind a
 `--line-2` hairline; `Open with…` until an editor is chosen), `Link to…`, then
 `Copy path`, each a 32px row. The chevron expands the detected editors
-inline (`detect_editors` runs when the panel opens), each with the generic
-pencil mark because no editor has a brand mark in the sprite, then Finder last
-with its own mark, which reveals; the remembered editor's row carries `⌘O`
+inline (`detect_editors` runs when the panel opens), each with its brand mark
+when `resolveBrand` knows the display name (Cursor, Visual Studio Code, Zed,
+Windsurf) and the generic pencil when it does not, then Finder last with its
+own mark, which reveals; the remembered editor's row carries `⌘O`
 right-aligned in `captionClass`. Picking an editor opens with it and
 remembers it. No Reveal row: Finder in the list is the reveal. Beside the
 trigger sits the ⋮ the cap used to carry, its items as they were (`Link to…`,

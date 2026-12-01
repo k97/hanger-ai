@@ -3,7 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import OverflowMenu, { menuActionClass } from "./OverflowMenu";
+import BrandIcon from "./BrandIcon";
 import type { DetectedEditor } from "./EditorPicker";
+import { resolveBrand } from "../data/brands";
 import { captionClass, rowValueClass } from "./typeRoles";
 import { isTextEntryTarget } from "../utils/textEntry";
 import type { AssetFindings, ReviewIssue } from "../utils/reviewIssues";
@@ -29,8 +31,9 @@ import {
  *
  * The split button's chevron lists every detected editor, then Finder (which
  * reveals). The editors come from `detect_editors` when the panel opens, so
- * an app installed since launch shows. No editor has a brand mark in the
- * sprite, so each takes the generic pencil mark and Finder its own.
+ * an app installed since launch shows. An editor the brand sprite knows
+ * (`resolveBrand`, by its display name) draws its mark; one it does not draws
+ * the generic pencil, and Finder has its own mark.
  */
 
 export interface AssetActionsProps {
@@ -55,6 +58,16 @@ const headerBtnClass =
   "h-7 w-7 rounded-pill inline-flex items-center justify-center shrink-0 text-ink-2 hover:bg-plane-2 hover:text-ink-1 data-[popup-open]:bg-plane-2 data-[popup-open]:text-ink-1 transition-colors duration-hover ease-spring cursor-pointer";
 const rowClass =
   "w-full h-8 px-2.5 rounded-soft inline-flex items-center gap-2.5 text-left hover:bg-plane-2 transition-colors duration-hover ease-spring cursor-pointer";
+
+/** The editor's brand mark when the sprite has one, else the generic pencil.
+ *  `resolveBrand` first, so an unmapped editor does not file an unmapped-engine report. */
+function EditorMark({ name }: { name: string | null | undefined }) {
+  return resolveBrand(name) ? (
+    <BrandIcon engineKey={name} size={14} className="shrink-0" />
+  ) : (
+    <PencilSquareIcon size={14} aria-hidden="true" className="text-ink-3 shrink-0" />
+  );
+}
 
 function severityDot(severity: "warning" | "danger"): string {
   return severity === "danger" ? "bg-state-danger" : "bg-state-warning";
@@ -158,9 +171,9 @@ export default function AssetActions({
                   <button
                     type="button"
                     onClick={then(onOpenInEditor)}
-                    className={`${rowClass} flex-1 min-w-0 rounded-r-none`}
+                    className="flex-1 min-w-0 h-full px-2.5 rounded-l-soft inline-flex items-center gap-2.5 text-left hover:bg-plane-2 transition-colors duration-hover ease-spring cursor-pointer"
                   >
-                    <PencilSquareIcon size={14} aria-hidden="true" className="text-ink-3 shrink-0" />
+                    <EditorMark name={chosenEditor} />
                     <span className={`${rowValueClass} truncate`}>
                       {chosenEditor ? `Open in ${chosenEditor}` : "Open with…"}
                     </span>
@@ -170,7 +183,7 @@ export default function AssetActions({
                     aria-label="Choose an editor"
                     aria-expanded={listOpen}
                     onClick={() => setListOpen((v) => !v)}
-                    className="w-8 shrink-0 grid place-items-center border-l border-line-2 rounded-r-soft text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover ease-spring cursor-pointer"
+                    className="h-full w-8 shrink-0 grid place-items-center border-l border-line-2 rounded-r-soft text-ink-3 hover:bg-plane-2 hover:text-ink-1 transition-colors duration-hover ease-spring cursor-pointer"
                   >
                     <ChevronDownIcon size={12} aria-hidden="true" />
                   </button>
@@ -186,7 +199,7 @@ export default function AssetActions({
                           onClick={then(() => onOpenWith(editor.name))}
                           className={rowClass}
                         >
-                          <PencilSquareIcon size={14} aria-hidden="true" className="text-ink-3 shrink-0" />
+                          <EditorMark name={editor.name} />
                           <span className={`${rowValueClass} truncate`}>{editor.name}</span>
                           {editor.name === chosenEditor && (
                             <span className={`${captionClass} ml-auto shrink-0`}>⌘O</span>

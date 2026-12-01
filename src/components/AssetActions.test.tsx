@@ -180,6 +180,31 @@ describe("AssetActions: the chevron's editor list", () => {
   });
 });
 
+describe("AssetActions: editor marks", () => {
+  it("draws the brand mark for an editor the sprite knows, and the pencil for one it does not", async () => {
+    invoke.mockImplementation((cmd: string) =>
+      Promise.resolve(
+        cmd === "detect_editors"
+          ? [
+              { name: "Cursor", bundleId: "c", path: "/c" },
+              { name: "BBEdit", bundleId: "b", path: "/b" },
+            ]
+          : null
+      )
+    );
+    renderActions({ chosenEditor: "Cursor" });
+    const panel = await openPanel();
+    // The primary leads with the remembered editor's mark.
+    expect(within(panel).getByRole("button", { name: "Open in Cursor" }).querySelector("[data-brand]")?.getAttribute("data-brand")).toBe("cursor");
+    fireEvent.click(within(panel).getByRole("button", { name: "Choose an editor" }));
+    const cursor = await within(panel).findByRole("menuitem", { name: /Cursor/ });
+    expect(cursor.querySelector("[data-brand]")?.getAttribute("data-brand")).toBe("cursor");
+    const bbedit = within(panel).getByRole("menuitem", { name: /BBEdit/ });
+    expect(bbedit.querySelector("[data-brand]")).toBeNull();
+    expect(bbedit.querySelector("svg")).toBeTruthy();
+  });
+});
+
 describe("AssetActions: the ⋮ menu keeps its items", () => {
   async function openMenu() {
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
@@ -229,11 +254,12 @@ describe("AssetActions: the ⋮ menu keeps its items", () => {
     expect(within(menu).getByRole("menuitem", { name: "Open with Zed" })).toBeTruthy();
   });
 
-  it("carries Needs review · n only when the asset has findings", async () => {
-    renderActions({ findings: ONE_FINDING });
+  it("carries Needs review · n when the asset has findings, and it routes to the first issue", async () => {
+    const cb = renderActions({ findings: ONE_FINDING });
     const menu = await openMenu();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Needs review · 1" }));
-    expect(screen.queryByRole("menuitem", { name: /Needs review/ })).toBeNull();
+    expect(cb.onReview).toHaveBeenCalledTimes(1);
+    expect(cb.onReview).toHaveBeenCalledWith(ISSUE);
   });
 
   it("a findings-free asset has no Needs review item", async () => {
@@ -280,9 +306,10 @@ describe("AssetActions: ⌘O", () => {
     expect(cb.onOpenInEditor).not.toHaveBeenCalled();
   });
 
-  it("is not bound for an asset with nothing to open", () => {
-    const cb = renderActions({ onOpenInEditor: undefined });
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "o", metaKey: true, bubbles: true }));
-    expect(cb.onOpenWith).not.toHaveBeenCalled();
+  it("is not bound for an asset with nothing to open: the key is left to the window", () => {
+    renderActions({ onOpenInEditor: undefined });
+    const e = new KeyboardEvent("keydown", { key: "o", metaKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
   });
 });
