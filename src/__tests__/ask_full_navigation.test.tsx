@@ -18,10 +18,14 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const prefs: Record<string, string> = {};
+const channels = vi.hoisted(() => [] as { onmessage: (raw: unknown) => void }[]);
 const KEYED = { providers: [{ provider: "anthropic", state: "keychain", model: "model-a" }, { provider: "openai", state: "none", model: null }, { provider: "gemini", state: "none", model: null }], selected: "anthropic", busy: false };
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
     onmessage: (raw: unknown) => void = () => {};
+    constructor() {
+      channels.push(this);
+    }
   },
   invoke: vi.fn(async (cmd: string, args?: any) => {
     if (cmd === "get_preference") return prefs[args?.key] ?? null;
@@ -50,7 +54,8 @@ const start = (item = "profile") => {
 };
 const flush = () => act(async () => {});
 const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
-// A sent question is a live turn ("starting": the mock never answers), and a turn is what gives the card its Expand button.
+// A sent question is a live turn, and a turn is what gives the card its Expand button. `started` puts it in `running`,
+// the only phase an unmount would cancel; the mock never answers, so it stays there.
 const openFullScreenWithLiveRun = async (item = "profile") => {
   start(item);
   render(<App />);
@@ -60,6 +65,7 @@ const openFullScreenWithLiveRun = async (item = "profile") => {
   fireEvent.change(field(), { target: { value: "What reads this?" } });
   fireEvent.keyDown(field(), { key: "Enter" });
   await flush();
+  await act(async () => channels[channels.length - 1].onmessage({ kind: "started", run_id: "run-1" }));
   fireEvent.change(field(), { target: { value: "A draft in progress" } });
   fireEvent.click(await screen.findByRole("button", { name: "Expand" }));
   await screen.findByRole("button", { name: "Collapse" });
@@ -76,6 +82,7 @@ const expectPill = () => {
 describe("Navigating while Ask is full screen", () => {
   beforeEach(() => {
     cleanup();
+    channels.length = 0;
     vi.mocked(invoke).mockClear();
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
