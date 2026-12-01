@@ -1,0 +1,358 @@
+//! The net under the add writer (A1.1 of docs/plans/2026-12-01-add-server-redesign.md).
+//!
+//! Every cell is one engine at one scope, in one state of its file, given one server. The table pins what
+//! `add_at_with` answers: `ok`, or the refusal code. It was written against `write_new` as it stood after
+//! A1.0 and before `plan_add` existed, so the refactor of A1.2 is proven by this staying green, and a
+//! planted extra `if` in `write_new` turns a cell red. A refused cell must also leave its file as it was.
+//!
+//! Claude Code answers `cli_not_found` for most cells because `ClaudeCli { program: None }` is what a
+//! test can give it; a few cells use a stand-in `claude` that writes the entry the way the real one does,
+//! which is the only way to reach its `already_there`. The real command is A4's.
+//!
+//! Every cell holds `ENV` and clears `CLAUDE_CONFIG_DIR` and `CODEX_HOME`: `engine_base` reads both, and a
+//! session running inside Claude Code has the first set.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use tauri_app_lib::mcp::registry::ENTRY_WRITES;
+use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
+use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchPlaces};
+use tauri_app_lib::mcp::switch::project::KnownProject;
+
+static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scope {
+    User,
+    /// A repository the engine trusts, git does not track the file.
+    Repo,
+    /// A repository the engine does not trust.
+    Untrusted,
+    /// Trusted, and git tracks the engine's file there.
+    Tracked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum File {
+    Fresh,
+    /// The server's name is already declared.
+    Declared,
+    /// A body the editor cannot parse.
+    Garbage,
+    /// A folder where the file should be: reading it fails.
+    Unreadable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cli {
+    None,
+    /// A stand-in for `claude` that writes the entry as the real command does.
+    Fake,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Srv {
+    Plain,
+    Var,
+    Renamed,
+    Url,
+    Sse,
+    UrlHeader,
+    UrlBearer,
+    SecretArg,
+    TokenVar,
+    TokenKey,
+    Long,
+    BadName,
+    BadScheme,
+}
+
+pub fn token() -> String {
+    format!("ghp_{}", "a".repeat(36))
+}
+
+pub const NAME: &str = "alpha";
+
+pub fn server(kind: Srv) -> NewServer {
+    let command = |args: Vec<String>, env: Vec<EnvRef>| NewServer {
+        name: NAME.into(),
+        launch: Launch::Command { command: "npx".into(), args },
+        env,
+        headers: vec![],
+    };
+    let url = |url: &str, transport, headers: Vec<HeaderRef>| NewServer {
+        name: NAME.into(),
+        launch: Launch::Url { url: url.into(), transport },
+        env: vec![],
+        headers,
+    };
+    let var = |key: &str, var: &str| EnvRef { key: key.into(), var: var.into() };
+    let header = |name: &str, scheme| HeaderRef { name: name.into(), var: "API_KEY".into(), scheme };
+    let plain = || command(vec!["-y".into(), "@example/x@1.0.0".into()], vec![]);
+    match kind {
+        Srv::Plain => plain(),
+        Srv::Var => command(vec!["-y".into(), "x".into()], vec![var("API_KEY", "API_KEY")]),
+        Srv::Renamed => command(vec!["-y".into(), "x".into()], vec![var("API_KEY", "MY_KEY")]),
+        Srv::Url => url("https://a.example/mcp", UrlTransport::StreamableHttp, vec![]),
+        Srv::Sse => url("https://a.example/sse", UrlTransport::Sse, vec![]),
+        Srv::UrlHeader => url("https://a.example/mcp", UrlTransport::StreamableHttp, vec![header("X-Api-Key", HeaderScheme::Raw)]),
+        Srv::UrlBearer => {
+            url("https://a.example/mcp", UrlTransport::StreamableHttp, vec![header("Authorization", HeaderScheme::Bearer)])
+        }
+        Srv::SecretArg => command(vec!["--token".into(), token()], vec![]),
+        Srv::TokenVar => command(vec!["-y".into(), "x".into()], vec![var("API_KEY", &token())]),
+        Srv::TokenKey => command(vec!["-y".into(), "x".into()], vec![var(&token(), "MY_TOKEN")]),
+        Srv::Long => NewServer { launch: Launch::Command { command: "x".repeat(5000), args: vec![] }, ..plain() },
+        Srv::BadName => NewServer { name: "Context 7".into(), ..plain() },
+        Srv::BadScheme => url("ws://a.example/mcp", UrlTransport::StreamableHttp, vec![]),
+    }
+}
+
+/// One row of the table: the five engines-at-a-scope columns of `ENGINES` read left to right.
+pub const ENGINES: [(&str, Scope); 8] = [
+    ("claude-code", Scope::User),
+    ("claude-code", Scope::Repo),
+    ("codex", Scope::User),
+    ("codex", Scope::Repo),
+    ("gemini", Scope::User),
+    ("gemini", Scope::Repo),
+    ("antigravity", Scope::User),
+    ("antigravity", Scope::Repo),
+];
+
+/// What `add_at_with` answers for a fresh file, per server and per column of `ENGINES`. Worked out from
+/// `write_new`'s order of checks and `registry::ENTRY_WRITES`, then checked against the tree.
+#[rustfmt::skip]
+pub const FRESH: [(Srv, [&str; 8]); 13] = [
+    //                        claude-U         claude-R         codex-U   codex-R   gemini-U        gemini-R        anti-U          anti-R
+    (Srv::Plain,     ["cli_not_found", "no_entry_write", "ok", "ok", "ok", "ok", "ok", "no_entry_write"]),
+    (Srv::Var,       ["cli_not_found", "no_entry_write", "ok", "ok", "refs_unconfirmed", "ok", "refs_unconfirmed", "no_entry_write"]),
+    (Srv::Renamed,   ["cli_not_found", "no_entry_write", "env_rename_unsupported", "env_rename_unsupported", "refs_unconfirmed", "ok", "refs_unconfirmed", "no_entry_write"]),
+    (Srv::Url,       ["cli_not_found", "no_entry_write", "ok", "url_unconfirmed", "url_unconfirmed", "url_unconfirmed", "url_unconfirmed", "no_entry_write"]),
+    (Srv::Sse,       ["cli_not_found", "no_entry_write", "url_transport_unsupported", "url_transport_unsupported", "url_unconfirmed", "url_unconfirmed", "url_unconfirmed", "no_entry_write"]),
+    (Srv::UrlHeader, ["cli_not_found", "no_entry_write", "ok", "refs_unconfirmed", "url_unconfirmed", "url_unconfirmed", "url_unconfirmed", "no_entry_write"]),
+    (Srv::UrlBearer, ["cli_not_found", "no_entry_write", "ok", "refs_unconfirmed", "url_unconfirmed", "url_unconfirmed", "url_unconfirmed", "no_entry_write"]),
+    (Srv::SecretArg, ["secret_in_entry", "no_entry_write", "secret_in_entry", "secret_in_entry", "secret_in_entry", "secret_in_entry", "secret_in_entry", "no_entry_write"]),
+    (Srv::TokenVar,  ["secret_in_entry"; 8]),
+    (Srv::TokenKey,  ["secret_in_entry"; 8]),
+    (Srv::Long,      ["input_too_large"; 8]),
+    (Srv::BadName,   ["name_refused"; 8]),
+    (Srv::BadScheme, ["launch_mismatch"; 8]),
+];
+
+/// Cells that vary the scope or the state of the file, for the plain server unless named.
+/// (engine, scope, file, cli, server, expected)
+#[rustfmt::skip]
+pub const STATES: [(&str, Scope, File, Cli, Srv, &str); 24] = [
+    // Trust and git, in a repository. Pure refusals come first, so a secret answers before trust does.
+    ("codex",  Scope::Untrusted, File::Fresh, Cli::None, Srv::Plain,     "needs_trust"),
+    ("gemini", Scope::Untrusted, File::Fresh, Cli::None, Srv::Plain,     "needs_trust"),
+    ("codex",  Scope::Untrusted, File::Fresh, Cli::None, Srv::SecretArg, "secret_in_entry"),
+    ("gemini", Scope::Untrusted, File::Fresh, Cli::None, Srv::Var,       "needs_trust"),
+    ("codex",  Scope::Tracked,   File::Fresh, Cli::None, Srv::Plain,     "read_only"),
+    ("gemini", Scope::Tracked,   File::Fresh, Cli::None, Srv::Plain,     "read_only"),
+    // The file's own state, at the machine.
+    ("codex",       Scope::User, File::Declared,   Cli::None, Srv::Plain, "already_there"),
+    ("gemini",      Scope::User, File::Declared,   Cli::None, Srv::Plain, "already_there"),
+    ("antigravity", Scope::User, File::Declared,   Cli::None, Srv::Plain, "already_there"),
+    ("codex",       Scope::User, File::Garbage,    Cli::None, Srv::Plain, "unparseable"),
+    ("gemini",      Scope::User, File::Garbage,    Cli::None, Srv::Plain, "unparseable"),
+    ("antigravity", Scope::User, File::Garbage,    Cli::None, Srv::Plain, "unparseable"),
+    ("codex",       Scope::User, File::Unreadable, Cli::None, Srv::Plain, "unparseable"),
+    ("gemini",      Scope::User, File::Unreadable, Cli::None, Srv::Plain, "unparseable"),
+    ("antigravity", Scope::User, File::Unreadable, Cli::None, Srv::Plain, "unparseable"),
+    // The same states in a repository the engine trusts.
+    ("codex",  Scope::Repo, File::Declared,   Cli::None, Srv::Plain, "already_there"),
+    ("gemini", Scope::Repo, File::Declared,   Cli::None, Srv::Plain, "already_there"),
+    ("codex",  Scope::Repo, File::Garbage,    Cli::None, Srv::Plain, "unparseable"),
+    ("gemini", Scope::Repo, File::Garbage,    Cli::None, Srv::Plain, "unparseable"),
+    ("codex",  Scope::Repo, File::Unreadable, Cli::None, Srv::Plain, "unparseable"),
+    ("gemini", Scope::Repo, File::Unreadable, Cli::None, Srv::Plain, "unparseable"),
+    // Claude Code through a stand-in command: the name check reads `.claude.json`.
+    ("claude-code", Scope::User, File::Fresh,    Cli::Fake, Srv::Plain, "ok"),
+    ("claude-code", Scope::User, File::Declared, Cli::Fake, Srv::Plain, "already_there"),
+    ("claude-code", Scope::User, File::Fresh,    Cli::Fake, Srv::Var,   "ok"),
+];
+
+pub struct Bench {
+    pub _dir: tempfile::TempDir,
+    pub root: PathBuf,
+    pub places: SwitchPlaces,
+    pub repo: PathBuf,
+}
+
+pub fn git_in(dir: &Path, args: &[&str]) {
+    let ok = std::process::Command::new("git")
+        .args(["-c", "user.email=t@example.invalid", "-c", "user.name=t", "-C"])
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .status()
+        .expect("these tests need git on the search path")
+        .success();
+    assert!(ok, "git {args:?} failed");
+}
+
+/// The file an engine's add writes, at the scope: relative to the home or to the repository.
+pub fn target(engine: &str, scope: Scope) -> Option<PathBuf> {
+    let rel = match (engine, scope) {
+        ("claude-code", Scope::User) => ".claude.json",
+        ("codex", Scope::User) => ".codex/config.toml",
+        ("gemini", Scope::User) => ".gemini/settings.json",
+        ("antigravity", Scope::User) => ".gemini/config/mcp_config.json",
+        ("codex", _) => ".codex/config.toml",
+        ("gemini", _) => ".gemini/settings.json",
+        _ => return None,
+    };
+    Some(PathBuf::from(rel))
+}
+
+fn is_toml(engine: &str) -> bool {
+    engine == "codex"
+}
+
+fn fake_claude(root: &Path, config: &Path) -> ClaudeCli {
+    let config = config.to_str().expect("a UTF-8 temp path");
+    assert!(!config.contains('\''), "the temp path cannot be quoted");
+    // The pre-flight runs `claude` with a scratch CLAUDE_CONFIG_DIR; the real run writes the user file.
+    let script = format!(
+        "#!/bin/sh
+case \"$CLAUDE_CONFIG_DIR\" in
+  */.preflight-*)
+    {{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > \"$CLAUDE_CONFIG_DIR/.claude.json\"
+    exit 0 ;;
+esac
+{{ printf '{{\"mcpServers\": {{\"%s\": ' \"$3\"; cat; printf '}}}}'; }} > '{config}'
+"
+    );
+    let program = root.join("bin").join("claude");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    ClaudeCli { program: Some(program), path_env: "/usr/bin:/bin".to_string() }
+}
+
+/// A throwaway machine and repository for one cell. The caller holds `ENV`.
+pub fn bench(engine: &str, scope: Scope, file: File) -> (Bench, Option<KnownProject>) {
+    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    std::env::remove_var("CODEX_HOME");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = fs::canonicalize(dir.path()).expect("real temp dir");
+    let home = root.join("home");
+    let repo = root.join("repo");
+    for sub in [".codex", ".gemini/config"] {
+        fs::create_dir_all(home.join(sub)).unwrap();
+    }
+    fs::create_dir_all(&repo).unwrap();
+    let switch = root.join("data").join("switch");
+    let places = SwitchPlaces {
+        home: home.clone(),
+        system: root.join("system"),
+        backups: switch.join("backups"),
+        stash: switch.join("stash"),
+        commands: root.join("data").join("commands"),
+        data_dir: root.join("data"),
+    };
+    let in_repo = scope != Scope::User;
+    let base = if in_repo { repo.clone() } else { home.clone() };
+    let path = target(engine, scope).map(|rel| base.join(rel));
+    if let Some(path) = &path {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        match file {
+            File::Fresh => {}
+            File::Declared if is_toml(engine) => fs::write(path, format!("[mcp_servers.{NAME}]\ncommand = \"echo\"\n")).unwrap(),
+            File::Declared => fs::write(path, format!("{{\"mcpServers\":{{\"{NAME}\":{{\"command\":\"echo\"}}}}}}")).unwrap(),
+            File::Garbage if is_toml(engine) => fs::write(path, "not = [valid").unwrap(),
+            File::Garbage => fs::write(path, "{ not json").unwrap(),
+            File::Unreadable => fs::create_dir_all(path).unwrap(),
+        }
+    }
+    let trusted = matches!(scope, Scope::Repo | Scope::Tracked);
+    if trusted && engine == "codex" {
+        let real = repo.to_string_lossy();
+        fs::write(home.join(".codex/config.toml"), format!("[projects.\"{real}\"]\ntrust_level = \"trusted\"\n")).unwrap();
+    }
+    if trusted && engine == "gemini" {
+        let body = serde_json::json!({ repo.to_string_lossy(): "TRUST_FOLDER" }).to_string();
+        fs::write(home.join(".gemini/trustedFolders.json"), body).unwrap();
+    }
+    if engine == "claude-code" && file == File::Declared {
+        fs::write(home.join(".claude.json"), format!("{{\"mcpServers\":{{\"{NAME}\":{{\"command\":\"echo\"}}}}}}")).unwrap();
+    }
+    if scope == Scope::Tracked {
+        git_in(&repo, &["init", "-q"]);
+        let path = path.expect("a tracked cell has a file");
+        if !path.exists() {
+            fs::write(&path, "").unwrap();
+        }
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "tracked"]);
+    }
+    let project = in_repo.then(|| {
+        let spelled = repo.to_string_lossy().into_owned();
+        KnownProject::among(&spelled, std::slice::from_ref(&spelled)).expect("a known root")
+    });
+    (Bench { _dir: dir, root, places, repo }, project)
+}
+
+/// The bytes of the file the add would touch, or `None` when it is not there.
+fn snapshot(path: &Path) -> Option<Vec<u8>> {
+    fs::read(path).ok()
+}
+
+/// Run one cell: the add, then what it left behind. `None` is a pass, `Some` says what went wrong.
+async fn run_cell(engine: &str, scope: Scope, file: File, cli: Cli, srv: Srv, expected: &str) -> Option<String> {
+    let (b, project) = bench(engine, scope, file);
+    let cli = match cli {
+        Cli::None => ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() },
+        Cli::Fake => fake_claude(&b.root, &b.places.home.join(".claude.json")),
+    };
+    let base = if scope == Scope::User { b.places.home.clone() } else { b.repo.clone() };
+    let path = target(engine, scope).map(|rel| base.join(rel));
+    let before = path.as_deref().and_then(snapshot);
+    let got = ops::add_at_with(ENTRY_WRITES, &b.places, &cli, engine, project.as_ref(), server(srv), |_| None).await;
+    let label = format!("{engine} {scope:?} {file:?} {srv:?}");
+    let answer = match &got {
+        Ok(_) => "ok".to_string(),
+        Err(failure) => failure.code().to_string(),
+    };
+    if answer != expected {
+        return Some(format!("{label}: expected {expected}, got {answer}"));
+    }
+    if let Some(path) = &path {
+        let after = snapshot(path);
+        if answer == "ok" {
+            let text = String::from_utf8_lossy(after.as_deref().unwrap_or_default()).into_owned();
+            if !text.contains(NAME) {
+                return Some(format!("{label}: ok, but the file does not hold the server"));
+            }
+        } else if before != after && file != File::Unreadable {
+            return Some(format!("{label}: refused {answer}, but the file changed"));
+        }
+    }
+    None
+}
+
+/// The whole table. One test, so a failure lists every cell that is wrong, not the first.
+#[tokio::test]
+async fn the_writer_answers_the_pinned_table() {
+    let _turn = ENV.lock().await;
+    let mut cells = 0;
+    let mut wrong = Vec::new();
+    for (srv, row) in FRESH {
+        for ((engine, scope), expected) in ENGINES.iter().zip(row) {
+            cells += 1;
+            wrong.extend(run_cell(engine, *scope, File::Fresh, Cli::None, srv, expected).await);
+        }
+    }
+    for (engine, scope, file, cli, srv, expected) in STATES {
+        cells += 1;
+        wrong.extend(run_cell(engine, scope, file, cli, srv, expected).await);
+    }
+    assert_eq!(cells, FRESH.len() * ENGINES.len() + STATES.len(), "the table must not be emptied");
+    assert!(wrong.is_empty(), "{} of {cells} cells differ:\n{}", wrong.len(), wrong.join("\n"));
+}
