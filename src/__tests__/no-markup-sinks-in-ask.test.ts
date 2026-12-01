@@ -59,13 +59,16 @@ describe("No markup sinks where the Ask bar draws an answer", () => {
 
   // FILES is a hand list: a new file that draws an answer would pass unscanned until someone added it. This walks the
   // whole tree for the two ways a file comes to draw an answer's text and fails on one FILES does not name:
-  //   1. any component named Ask*, in any folder under components/, of any script extension;
+  //   1. any script under components/ with an Ask* file or folder in its path, and any Ask*.tsx or .jsx anywhere in src;
   //   2. any file that so much as names MarkdownDoc (an import, a dynamic import, a re-export, in any case or path spelling).
-  // The expected set comes from the tree, not from a number written here. Two scans of it are compared: the importer
-  // pattern below, and a looser one (a line that has import, export or require beside the name). If the pattern finds
-  // fewer than the loose scan does, it has stopped matching something and the test fails, so a regex that goes blind is red.
+  // The expected set comes from the tree, not from a number written here. For each half two scans are compared: the
+  // pattern below, and a looser one (for MarkdownDoc, a line with import, export or require beside the name; for Ask, any
+  // file under components/ or any .tsx whose path has a segment starting "ask" in any case). If a pattern finds fewer than
+  // its loose scan does, it has stopped matching something and the test fails, so a regex that goes blind is red.
   // This is a tripwire on names. It cannot see a file that reaches MarkdownDoc through a barrel it does not name, or a
-  // path built at run time: the barrel itself is caught (it names the file) and its importers are not.
+  // path built at run time: the barrel itself is caught (it names the file) and its importers are not. Also not seen: a
+  // file that draws model text and is named neither Ask* nor MarkdownDoc (an AnswerCard.tsx), and an Ask*.ts outside
+  // components/ (logic, not drawing: src/utils/askSubject.ts is one).
   it("names every Ask component and every file that names MarkdownDoc", () => {
     const walk = (dir: string): string[] =>
       fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -87,7 +90,13 @@ describe("No markup sinks where the Ask bar draws an answer", () => {
       "the importer pattern no longer matches these files",
     ).toEqual([]);
 
-    const asks = all.filter((rel) => /^components\/(?:.*\/)?Ask[^/]*\.[cm]?[jt]sx?$/.test(rel));
+    const ASK = /^components\/(?:[^/]+\/)*Ask[^/]*(?:\/|\.[cm]?[jt]sx?$)|(?:^|\/)Ask[^/]*\.[cm]?[jt]sx$/;
+    const asks = all.filter((rel) => ASK.test(rel));
+    const looseAsks = all.filter((rel) => (rel.startsWith("components/") || /sx$/.test(rel)) && rel.split("/").some((seg) => /^ask/i.test(seg)));
+    expect(
+      looseAsks.filter((rel) => !asks.includes(rel)),
+      "the Ask pattern no longer matches these files",
+    ).toEqual([]);
     const naming = others.filter((rel) => /markdowndoc/i.test(text.get(rel)!));
     const missing = [...new Set([...asks, ...found, ...naming])].filter((rel) => !FILES.includes(rel));
     expect(missing, "add these to FILES").toEqual([]);
