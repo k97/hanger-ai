@@ -839,3 +839,24 @@ async fn a_verdict_writes_nothing_anywhere() {
     }
     assert_eq!(checked, 10);
 }
+
+/// Review finding 8: an entry over a cap is read by nothing else, as `check_fields` says of itself. The
+/// regexes and the URL parse of Needs review (`check_entry`) were still run over it first.
+#[tokio::test]
+async fn an_entry_over_a_cap_is_not_read_for_findings() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("codex", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let long = NewServer {
+        launch: Launch::Command { command: "x".repeat(5000), args: vec!["--token".into(), token()] },
+        ..server(Srv::Plain)
+    };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &long, None).await.unwrap();
+    let fields: Vec<(&str, &str)> = check.fields.iter().map(|p| (p.field.as_str(), p.code.code())).collect();
+    assert_eq!(fields, [("launch", "input_too_large")]);
+    assert_eq!(check.findings, [], "an over-long entry is refused for its size, and nothing else is read");
+    // Within the caps the same arguments are a finding.
+    let short = NewServer { launch: Launch::Command { command: "x".into(), args: vec!["--token".into(), token()] }, ..server(Srv::Plain) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &short, None).await.unwrap();
+    assert!(!check.findings.is_empty());
+}
