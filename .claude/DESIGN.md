@@ -771,7 +771,7 @@ then "Off for ‹engine_name›" as the detail; no reach tiles and no figure,
 because the server is in no file. A row calls `onOpenKeptOff(key)` with its
 `stash:` key, and App opens the server in the inspector without a change of
 screen (T4 of the IA plan); the row App names in `selectedKeptKey` reads as
-selected, `ListRow`'s selected ring and `data-selected`. It shows on MCP servers and All; a link-state filter
+selected, `ListRow`'s selected fill and `data-selected`. It shows on MCP servers and All; a link-state filter
 hides it, since a kept server has no link state. With only kept servers,
 neither the zero-servers state nor the whole-store empty plane wins: every
 predicate that decides the plane reads `keptAny` (`keptOff.count > 0`, a
@@ -797,7 +797,7 @@ off · ‹keptSkills.count›", then one `ListRow` per kept skill (Task 3 of
 as its detail, "Off for every engine" (`KEPT_SKILL_OFF_LINE`); no chip, no
 reach and no link state. A row calls `onOpenKeptSkill(key)` with its
 `kept-skill:` key; the row App names in `selectedKeptSkillKey` reads as
-selected (`ListRow`'s selected ring, `data-selected`). It shows on Skills and All, and a link-state filter hides
+selected (`ListRow`'s selected fill, `data-selected`). It shows on Skills and All, and a link-state filter hides
 it. A kept skill is off for every engine, so a picked engine keeps every row
 and drops only the figure, "Switched off". With only kept skills, neither the
 Skills empty state nor the whole-store plane wins: those predicates read
@@ -918,7 +918,14 @@ tone (`state-danger` / `state-warning`, medium), then `action`
 is no figure), a row action beside the link state. Line 2 draws only what
 exists, never a "—" (Review Focus 5). The row is `px-2.5 py-[7px]
 rounded-[6px]`, 1px from the next (`gap-px`); hover is `bg-plane`, selected
-is T3's `bg-page ring-1 ring-inset ring-line-2`. It takes focus
+is `bg-tint` (the token for selection on the page, which the lane sits on;
+the same fill `SearchPalette` and Needs review use) with no ring or border,
+Karthik's 2026-12-02 note that T3's page colour and inset `line-2` ring was
+"harsh". A selected row takes no hover fill, so hovering it does not change
+its colour, and its detail and figure step from `ink-3` to `ink-2`:
+`ink-3` on `--tint` is 4.90:1 in light and 4.15:1 in dark, `ink-2` 6.90 and
+6.44. A `figureTone` figure keeps its tone (`state-danger` on dark `--tint`
+is 4.23:1, unfixed). It takes focus
 (`tabIndex={0}`), shows it through the global `:focus-visible` ring, and
 selects on Enter (only its own key, so Enter on a tile switch stays the
 tile's) or a click; a selection made elsewhere scrolls it into view,
