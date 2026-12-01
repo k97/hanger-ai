@@ -24,7 +24,7 @@ The first cargo run is a load-only red (the three tests pass alone and on the se
 
 ## The claim, attacked
 
-I wrote 113 layouts (`/tmp/probe_layouts.json`, a generator of mine, never committed) and ran each through `findings::container_env_literal`, `entry::refuse_launch`, `entry::check` and `ops::check_entry` (a scratch Rust test) and through `parsePaste` in three input shapes: a JSON entry, a shell command line, and a `claude mcp add n -- …` CLI line (a scratch Vitest). The value in each is `Zq9plainvalue` (not credential-shaped), the name `MYVAR`. Result of the 113: 68 refused by the judge; for each of those 68 the reader dropped the value in all three shapes and none kept a marker; for the remaining 45, see "Still passes".
+I wrote 113 layouts (a generator of mine, scratch, not kept) and ran each through `findings::container_env_literal`, `entry::refuse_launch`, `entry::check` and `ops::check_entry` (a scratch Rust test) and through `parsePaste` in three input shapes: a JSON entry, a shell command line, and a `claude mcp add n -- …` CLI line (a scratch Vitest). The value in each is `Zq9plainvalue` (not credential-shaped), the name `MYVAR`. Result of the 113: 68 refused by `container_env_literal` (and 69 by `refuse_launch`, the extra one being `--env=GITHUB_TOKEN`, refused by the older `redact_launch` rule); for each of those 68 the reader dropped the value in all three shapes and none kept a marker; for the remaining 45, see "Still passes".
 
 | Group | Layouts | Judge | Reader (JSON, line, CLI) |
 |---|---|---|---|
@@ -89,7 +89,7 @@ Does that make a real MCP server impossible to add? No for the servers that are 
 
 ## Do the documents say what the rule does?
 
-Yes, with one wording nit. The `container_env_literal` comment ("the rule does not look for the subcommand or the image … `docker run img sh -e A=v` is refused: the rare false refusal") is true of the code and replaces the shortcut comment the re-check found false. `invariants.md` and `ipc.md` entry 69 now say "anywhere in a docker, podman, nerdctl or finch launch (every word is read, no image is looked for, so a flag after the image is read too)", which the 113 layouts bear out; the `Err` list of entry 69 now names the copy source with a literal `-e NAME=value` (re-check R2, answered). The `pasteServer.ts` header says the same of the reader.
+Yes, with two wording nits (N1 and N7). The `container_env_literal` comment ("the rule does not look for the subcommand or the image … `docker run img sh -e A=v` is refused: the rare false refusal") is true of the code and replaces the shortcut comment the re-check found false. `invariants.md` and `ipc.md` entry 69 now say "anywhere in a docker, podman, nerdctl or finch launch (every word is read, no image is looked for, so a flag after the image is read too)", which the 113 layouts bear out; the `Err` list of entry 69 now names the copy source with a literal `-e NAME=value` (re-check R2, answered). The `pasteServer.ts` header says the same of the reader.
 
 ## Findings, ranked
 
@@ -107,6 +107,8 @@ None block.
 
 **N6. Test hygiene of the red commit.** `c329fb34` changes `mcp_entry_tests.rs::a_docker_env_flag_with_a_literal_value_is_refused` (after the image: `Ok` becomes `Err`), a forced edit of an existing control, in the red commit with its cause in the body, not in the fix commit, so the separate-commit rule holds. `54eb5902` adds two fixture rows (`unknown-env-word`, `flag-then-flag`) and raises the floors in the fix commit, green from the start; they strengthen the table and the commit says so. I did not rebuild the red commits one by one: M1 and M3 above reproduce the old behaviour and go red, which is the same evidence for the two halves.
 
+**N7. `entry::check` alone passes every docker literal; the refusal is in `refuse_new_launch`.** File: `.claude/rules/invariants.md` ("the judge (`check_new_server`, `entry::check`, `launch_is_secret`) refuses … a `NAME=value` after an `-e` or `--env`"). Lens: Verification. In my probe `entry::check` returned `Ok(())` for all 68 refused layouts: it judges the name, the env and header names and the caps, not the launch. The launch refusal is `entry::refuse_new_launch` → `refuse_launch` → `launch_is_secret`, called last in `ops::plan_add` (`ops.rs`, after `entry::check`, `literals_fit`, `entry::render` and the row's confirmations). I traced every way to a write on `k97/addserver-a1` (`git grep` of `refuse_new_launch`, `entry::render(` and `entry::check(`): `entry::check` and `entry::render` are called only from `plan_add`, and `plan_add` is called only from `check_for_add` (the `check_new_server` command), `write_new` (`add_mcp_server` through `add_copying`, `add_for`) and `dry_add` (and `dry_copy`); a copy source also passes `read_launch` → `refuse_launch` (`entry.rs`). So no path reaches a write without the refusal, and the sentence in `invariants.md` is true of the judge as a group and false of `entry::check` taken alone. Suggested action: name `refuse_new_launch` in that parenthesis. Non-blocking.
+
 | # | Finding | Lens | Blocks push? |
 |---|---|---|---|
 | N1 | "whatever the value" is false for empty and references | Verification | no |
@@ -115,7 +117,8 @@ None block.
 | N4 | fixture covers the JSON shape only | Verification | no |
 | N5 | `docker-compose`, `sudo docker`, `lima nerdctl` pass | Verification | no |
 | N6 | forced and added test edits sit in the red and fix commits, named | Verification | no |
+| N7 | `entry::check` alone passes docker literals; the refusal is `refuse_new_launch`, which every add path calls | Verification | no |
 
 **Repeat offenders for the hygiene pass:** a documented rule that outruns its code by one clause ("whatever the value", "writes nothing", "`not_found` only") has now come up in three reviews of this branch; the fix each time was to run the sentence against a table of layouts.
 
-Probe sources: `/tmp/probe_layouts.json`, `/tmp/probe-rust.json`, `/tmp/probe-ts.json` (scratch, uncommitted).
+The 113 layouts are enumerated by group in the table under "The claim, attacked" and under "Still passes"; the probe files (a layout generator and the two scratch tests) were scratch, were not kept and are not cited as evidence. Anything quoted here as a result was read from their output while they ran.
