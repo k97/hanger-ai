@@ -94,6 +94,8 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
 /// module: the Agent files proposals and never decides them). The header above stands: these are NAMES, a tripwire.
 ///
 /// S2d: and the Redo surface, `redo_install` and the `redo_vendor_change` command (`vendor_cli::redo` is caught as `vendor_cli`).
+///
+/// S2b: and the person's Update, `skill_source::update`, the `propose_skill_update` command and the `propose_update` filer.
 const AGENT_EXTRA: &[&str] = &[
     "Command::new",
     "run_capture",
@@ -106,6 +108,9 @@ const AGENT_EXTRA: &[&str] = &[
     "undo_install",
     "redo_install",
     "redo_vendor_change",
+    "skill_source::update",
+    "propose_skill_update",
+    "propose_update",
     "approve::decide",
     "approve::",
 ];
