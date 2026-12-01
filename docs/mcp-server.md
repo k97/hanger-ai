@@ -130,8 +130,9 @@ that two assets share is never answered from scope.
 
 A model may ask for what Q10 allows, and only that: switch a server or skill
 on or off, undo, add or remove a server (by Registry id or by copying an
-existing entry), and load a preset. It may not ask to restore an old copy or
-to install or update skills and plugins. The table is `AGENT_TOOLS` in
+existing entry), load a preset, and, since round 61 answer 5, install one
+skill as a proposal that waits for approval. It may not ask to restore an old
+copy, to update a skill, or to install or update plugins. The table is `AGENT_TOOLS` in
 `src-tauri/src/mcp_server/agent.rs`, and
 `src-tauri/tests/agent_mode_tests.rs` calls each tool to check which verb it
 files. A run may have two proposals waiting at once; a third is refused with
