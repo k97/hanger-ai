@@ -720,8 +720,8 @@ fn host_tools_hold_only_what_q10_allows() {
 /// A walk that cannot fail is decoration: a table with a verb outside Q10 must be named by it.
 #[test]
 fn a_planted_verb_outside_q10_in_a_host_tool_table_fails_the_walk() {
-    let planted: &[(&str, &[&str])] = &[("search_skills", &[]), ("update_a_skill", &["update_skill"]), ("install", &["install_skill", "skill"])];
-    assert_eq!(outside_q10(planted), ["update_a_skill may file `update_skill`", "install may file `install_skill`"]);
+    let planted: &[(&str, &[&str])] = &[("search_skills", &[]), ("update_a_skill", &["update_skill"]), ("install", &["install_plugin", "skill"])];
+    assert_eq!(outside_q10(planted), ["update_a_skill may file `update_skill`", "install may file `install_plugin`"]);
 }
 
 /// The runner offers the child's tools and the host's in one list, so no name may be both.
