@@ -92,6 +92,8 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
 ///
 /// S2c --dev review, finding 3: and the names the installer's Undo, its recovery and the approval have (`approve::` is the whole
 /// module: the Agent files proposals and never decides them). The header above stands: these are NAMES, a tripwire.
+///
+/// S2d: and the Redo surface, `redo_install` and the `redo_vendor_change` command (`vendor_cli::redo` is caught as `vendor_cli`).
 const AGENT_EXTRA: &[&str] = &[
     "Command::new",
     "run_capture",
@@ -102,6 +104,8 @@ const AGENT_EXTRA: &[&str] = &[
     "skill_source::undo",
     "skill_source::recover",
     "undo_install",
+    "redo_install",
+    "redo_vendor_change",
     "approve::decide",
     "approve::",
 ];
