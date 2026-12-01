@@ -438,6 +438,16 @@ async fn an_undone_record_is_made_live_only_when_the_folder_at_its_place_is_the_
     assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
     assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone);
 
+    // (e) The entry is still in the backups and the person copied the same folder back by hand: the entry is the Undo's own record
+    // of where it went, and while it stands the install stays undone. Only an entry that is gone says the folder was moved back.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    let copied = Command::new("cp").arg("-a").arg(backups(&w).join(&entry.id).join("pdf-tools")).arg(store_dir(&w)).status().unwrap();
+    assert!(copied.success());
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "a standing entry keeps the install undone");
+
     // (d) The same skill was installed again since: that record is the live one, and this one is not revived beside it.
     let (w, id, done) = installed().await;
     undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
