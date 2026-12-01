@@ -31,6 +31,8 @@
 //! `TEXT_CAP` for the turn. Only a streaming run sends `turn_started`, `text_delta`, `tool_finished` and `turn_ended`. A
 //! stream has no 120 s total: `Caps::idle` bounds each wait for bytes. Quiet before any text was shown gets the one silent
 //! retry; quiet after, or any failure inside the stream (an error frame, a cut), ends the run and is not retried.
+//! A streaming run also asks for its answer as prose first, then in `submit_answer`'s text block (`system_prompt(true)`,
+//! contract F); a run that does not stream keeps the prompt it had.
 //! Nothing here prints or logs.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -48,6 +50,7 @@ use super::wire::{http_client, provider_detail, read_body, stream_client, BodyEr
 use crate::engine_status::stream::CancelToken;
 use crate::mcp_server::agent::offers;
 pub use crate::mcp_server::strings::AGENT_SYSTEM_PROMPT;
+use crate::mcp_server::strings::STREAM_ANSWER_SENTENCE;
 
 pub const SUBMIT_ANSWER: &str = "submit_answer";
 /// Model-facing: the `submit_answer` tool's description.
@@ -110,9 +113,11 @@ pub struct RunResult {
     pub answer_text: Option<String>,
 }
 
-/// `AGENT_SYSTEM_PROMPT` and the one sentence that tells the model how to finish.
-pub fn system_prompt() -> String {
-    format!("{AGENT_SYSTEM_PROMPT}\n{ENDING}")
+/// `AGENT_SYSTEM_PROMPT` and the one sentence that tells the model how to finish. A run that streams gets one more
+/// sentence, `STREAM_ANSWER_SENTENCE`; a run that does not gets the prompt it always had.
+pub fn system_prompt(stream: bool) -> String {
+    let prompt = format!("{AGENT_SYSTEM_PROMPT}\n{ENDING}");
+    if stream { format!("{prompt}\n{STREAM_ANSWER_SENTENCE}") } else { prompt }
 }
 
 fn failed(code: &str) -> Outcome {

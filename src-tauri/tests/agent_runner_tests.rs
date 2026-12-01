@@ -426,7 +426,7 @@ async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel:
 async fn go_after(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken, prior: &[PriorTurn]) -> Ran {
     let mut events = Vec::new();
     let began = Instant::now();
-    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(), QUESTION, prior, caps, cancel, &mut |e| events.push(e)).await;
+    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(false), QUESTION, prior, caps, cancel, &mut |e| events.push(e)).await;
     Ran { result, events, elapsed: began.elapsed() }
 }
 
@@ -1130,6 +1130,26 @@ async fn a_stream_of_more_than_the_body_cap_is_a_provider_error_not_an_answer() 
     assert_eq!((ran.result.answer_raw, ran.result.answer_text), (None, None));
     assert_eq!(mock.count(), 1, "an over-long stream is not retried");
     assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::TextDelta { .. } | AgentEvent::TurnEnded { .. })), "{:?}", ran.events);
+}
+
+/// The F sentence, spelled out here so a change to the constant is a change to a test. It is `PLAIN_THEN_BOTH` from the
+/// K1 and K2 probes (`agent_live_gemini_stream.rs`), the wording contract F was observed with.
+const F_SENTENCE: &str = "Before you call submit_answer, write your whole answer in plain text, then call submit_answer with the references you used and put the same text in a text block.";
+
+/// A run that does not stream keeps today's prompt to the byte: the F sentence belongs to a provider that streams (ruling 10).
+#[test]
+fn the_prompt_of_a_run_that_does_not_stream_is_byte_for_byte_what_it_was() {
+    let today = format!("{}\nEnd by calling submit_answer with your answer. Plain text isn't an answer.", tauri_app_lib::agent::runner::AGENT_SYSTEM_PROMPT);
+    assert_eq!(system_prompt(false), today);
+    assert!(!system_prompt(false).contains("write your whole answer in plain text"));
+}
+
+#[test]
+fn the_prompt_of_a_streaming_run_is_todays_and_then_the_f_sentence_last() {
+    let streaming = system_prompt(true);
+    assert!(streaming.starts_with(&system_prompt(false)), "the streaming prompt is the plain one with something after it");
+    assert!(streaming.ends_with(F_SENTENCE), "{streaming}");
+    assert_eq!(streaming, format!("{}\n{F_SENTENCE}", system_prompt(false)), "one sentence, on its own line, nothing else added");
 }
 
 macro_rules! every_provider {

@@ -515,7 +515,7 @@ impl Prepared {
         let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
             Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None },
             Ok(mut child) => {
-                let system = system_prompt();
+                let system = system_prompt(caps.stream);
                 let mut to_loop = |ev| drop(tx.send(ev));
                 let mut working = pin!(drive(wire(provider), &base_url, &model, &key, &mut child, &system, &question, &prior, &caps, &cancel, &mut to_loop));
                 loop {
