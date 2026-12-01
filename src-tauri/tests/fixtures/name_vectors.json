@@ -1,0 +1,187 @@
+{
+ "_comment": [
+  "Shared by the Rust test of entry::add_name_refused and entry::normalise_name (src-tauri/tests/mcp_entry_tests.rs) and the Vitest of suggestName (src/utils/pasteServer.test.ts). One file, so the two cannot drift.",
+  "raw: what was typed or pasted. valid: whether the add path accepts it as it stands. suggested: what the suggester makes of it, or null when nothing is left.",
+  "The rule is an explicit ASCII class, [a-z0-9][a-z0-9_-]{0,63}, never \\w: a letter of another script, a bidi or zero-width character, a path separator and a dot are all refused. constructor and prototype are refused by name; __proto__ by its leading underscore.",
+  "The suggester lowercases ASCII only (the Kelvin sign U+212A and the dotted capital I U+0130 are not lowercased to ASCII), turns every other character into a hyphen, collapses runs of hyphens, cuts leading hyphens and underscores, cuts to 64, and returns null for an empty result, constructor or prototype. It iterates by code point.",
+  "A name over 64 characters is refused by the rule here; entry::check reports it as input_too_large first (the caps run before the rule).",
+  "Not the same as the older plan row 27 (Context-7): the ruled suggestion lowercases, as row 48 says."
+ ],
+ "cases": [
+  {
+   "raw": "context7",
+   "valid": true,
+   "suggested": "context7"
+  },
+  {
+   "raw": "my_server-2",
+   "valid": true,
+   "suggested": "my_server-2"
+  },
+  {
+   "raw": "a",
+   "valid": true,
+   "suggested": "a"
+  },
+  {
+   "raw": "0day",
+   "valid": true,
+   "suggested": "0day"
+  },
+  {
+   "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": true,
+   "suggested": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": false,
+   "suggested": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "raw": "a--b",
+   "valid": true,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "a-",
+   "valid": true,
+   "suggested": "a-"
+  },
+  {
+   "raw": "Context 7",
+   "valid": false,
+   "suggested": "context-7"
+  },
+  {
+   "raw": "GitHub",
+   "valid": false,
+   "suggested": "github"
+  },
+  {
+   "raw": "A_B",
+   "valid": false,
+   "suggested": "a_b"
+  },
+  {
+   "raw": "a/b",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "a.b",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "a b",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "..",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "../../x",
+   "valid": false,
+   "suggested": "x"
+  },
+  {
+   "raw": "",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "-",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "-x",
+   "valid": false,
+   "suggested": "x"
+  },
+  {
+   "raw": "---a",
+   "valid": false,
+   "suggested": "a"
+  },
+  {
+   "raw": "_x",
+   "valid": false,
+   "suggested": "x"
+  },
+  {
+   "raw": "__proto__",
+   "valid": false,
+   "suggested": "proto__"
+  },
+  {
+   "raw": "constructor",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "Constructor",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "prototype",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "a\u202eb",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "a\u200bb",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "\u200b",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "a\nb",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "a\u0007b",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "\uff46\uff55\uff4c\uff4c",
+   "valid": false,
+   "suggested": null
+  },
+  {
+   "raw": "\u212aey",
+   "valid": false,
+   "suggested": "ey"
+  },
+  {
+   "raw": "\u0130stanbul",
+   "valid": false,
+   "suggested": "stanbul"
+  },
+  {
+   "raw": "a\ud83d\ude00b",
+   "valid": false,
+   "suggested": "a-b"
+  },
+  {
+   "raw": "\ud83d\ude00",
+   "valid": false,
+   "suggested": null
+  }
+ ]
+}
