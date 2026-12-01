@@ -355,3 +355,44 @@ describe("the caption is announced, and Add points at it while it is off", () =>
     expect(addButton().getAttribute("aria-describedby")).toBeNull();
   });
 });
+
+describe("a refusal of the entry itself is said once, under its field", () => {
+  const ALL_SECRET = { "claude-code": "secret_in_entry", codex: "secret_in_entry", "gemini-cli": "secret_in_entry", "antigravity-cli": "secret_in_entry" };
+
+  it("a secret-shaped name: its own line under Name, no engine row repeating a secret-in-a-value line, the caption says to fix the field", async () => {
+    takes = ALL_SECRET;
+    fields = [{ field: "name", code: "secret_in_entry" }];
+    renderScreen({ repository: { path: "/repo" } });
+    paste("npx -y @upstash/context7-mcp");
+    const own = await screen.findAllByText(FIELD_LINES.secretName);
+    expect(own).toHaveLength(1);
+    expect(screen.queryByText(addLine("secret_in_entry", { engine: "Codex", server: "context7" }))).toBeNull();
+    expect(screen.queryByText(/Move the secret into a shell variable/)).toBeNull();
+    const caption = screen.getByText("Fix what's marked above to add this server.");
+    expect(caption.getAttribute("role")).toBe("status");
+    expect(addButton().getAttribute("aria-describedby")).toBe(caption.id);
+    expect(screen.getByRole("checkbox", { name: "Codex" }).getAttribute("aria-describedby")).toBe(caption.id);
+    // Neither blames the engines, nor offers Global as the way out: the field is the same in both.
+    expect(screen.queryByText("No engine can take this server in this repository.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save in Global" })).toBeNull();
+  });
+
+  it("a name that breaks the name rule is the same", async () => {
+    takes = { "claude-code": "name_refused", codex: "name_refused", "gemini-cli": "name_refused", "antigravity-cli": "name_refused" };
+    fields = [{ field: "name", code: "name_refused" }];
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    const rule = addLine("name_refused", { engine: "", server: "" });
+    expect(await screen.findAllByText(rule)).toHaveLength(1);
+    expect(screen.getByText("Fix what's marked above to add this server.")).toBeTruthy();
+    expect(screen.queryByText("No engine can take this server.")).toBeNull();
+  });
+
+  it("an engine's own limit, with no field refused, is still on its row", async () => {
+    takes = { "claude-code": "no_entry_write" };
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    expect(await screen.findByText(addLine("no_entry_write", { engine: "Claude Code", server: "context7" }))).toBeTruthy();
+    expect(screen.queryByText("Fix what's marked above to add this server.")).toBeNull();
+  });
+});

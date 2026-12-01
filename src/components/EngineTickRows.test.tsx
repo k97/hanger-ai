@@ -110,6 +110,27 @@ describe("EngineTickRows", () => {
   });
 });
 
+describe("EngineTickRows, when the entry itself is refused", () => {
+  // The judge refuses the entry before it looks at any engine, so every engine answers with the entry's refusal. That
+  // line is about a field, and the field has its own line: the rows must not repeat it, whatever it says.
+  const ALL = check({ "claude-code": "secret_in_entry", codex: "secret_in_entry", "gemini-cli": "secret_in_entry", "antigravity-cli": "secret_in_entry" });
+
+  it("draws no line on a row, and ties each disabled tick to the one line that says why", () => {
+    renderRows({ check: ALL, ticked: new Set(), inRepository: false, blockedBy: "why-all" });
+    expect(screen.queryByText(addLine("secret_in_entry", { engine: "Codex", server: "context7" }))).toBeNull();
+    for (const e of ENGINES) {
+      const box = screen.getByRole("checkbox", { name: e.name }) as HTMLInputElement;
+      expect(box.disabled, e.name).toBe(true);
+      expect(box.getAttribute("aria-describedby"), e.name).toBe("why-all");
+    }
+  });
+
+  it("without it, an engine's own limit is still on its row", () => {
+    renderRows({ check: FROM_REPO });
+    expect(screen.getByText(addLine("needs_trust", { engine: "Gemini CLI", server: "context7", inRepository: true }))).toBeTruthy();
+  });
+});
+
 describe("SaveIn", () => {
   it("is a pair of choices, Global and This repository, and reports the one picked", () => {
     const onChange = vi.fn();
