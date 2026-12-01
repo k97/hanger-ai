@@ -169,9 +169,21 @@ replaces either is an open TODO.
   loading any remote script. Clicked text in Hanger is asset names, server
   names and file paths, so nothing is read from the DOM.
 - **Events:** `mcp_server_switch_changed` (`enabled`, `scope`), `skill_switch_changed` (`enabled`),
-  `asset_link_completed` (`asset_category`, `mechanism`,
+  `mcp_server_added` (below), `asset_link_completed` (`asset_category`, `mechanism`,
   `all_landed`), `repositories_linked`. No path,
   asset name, server name or URL is sent.
+- **`mcp_server_added`:** sent by `announceEntries` (`src/hooks/useMcpSwitch.ts`) through `captureAdded`
+  (`src/addTelemetry.ts`), once per add or copy that wrote at least one engine. An add that wrote none, and an Undo,
+  send nothing. Properties: `engines_ticked`, `engines_added` and `engines_refused` (whole numbers: the engines the
+  add reached, and how many were written and refused), `scope` (`global` or `repository`), `source` (one of `form`,
+  `copy`, `command`, `url`, `json`, `cli`, `link`, `registry`) and, only when an engine was refused, `first_refusal`
+  (the backend's code for the first one, or `unknown` when what came back is not lower-case snake_case). The
+  Add server form is the only caller today. It reports the one engine it wrote, so `engines_ticked` and
+  `engines_added` are 1, `engines_refused` is 0 and `first_refusal` is absent, and `source` is `form`, or `copy`
+  from Copy to…. `captureAdded` builds the properties from those named fields, so a server name, command, URL,
+  repository or engine path has nowhere to ride; `src/addTelemetry.test.ts` pins the key list, with and without
+  `first_refusal`, and fails on an extra key. Not claimed: those tests mock `capture`, so they show what Hanger hands to
+  PostHog and not what arrives.
 - **AI events:** the Ask bar, the Agent's runs and the AI keys section send twelve more,
   all through `captureAsk` in `src/askTelemetry.ts`. The helper lists the keys each event may
   carry and checks each value against a fixed shape, so anything else is dropped before
