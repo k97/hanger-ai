@@ -196,6 +196,8 @@ pub enum ReverseProgram {
     Gh,
     Claude,
     SkillSwitch,
+    /// Hanger's own install of a skill (`skill_source::install`): the reverse names its install record.
+    SkillInstall,
 }
 
 /// A write made through a vendor's own CLI (Q6): what was done, and the

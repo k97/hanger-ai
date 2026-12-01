@@ -1,5 +1,5 @@
 //! Reading a staged folder, for the install card and for `read_install_file` (plan 4.4). Nothing here touches the
-//! network: the bytes are the ones `fetch::stage` verified and wrote, and they are read back only after each is checked
+//! network: the bytes are the ones the staging step verified and wrote, and they are read back only after each is checked
 //! against the blob hash the proposal holds, so what the person reads is what approval would write.
 //!
 //! The staged folder is Hanger's own, but a same-user process can change it, so a read never follows a link, joins the path
@@ -64,7 +64,7 @@ pub struct FileText {
 }
 
 /// The bytes of one staged file, checked against what the proposal holds.
-fn read_staged(data_dir: &Path, staging: &str, file: &PinnedFile) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn read_staged(data_dir: &Path, staging: &str, file: &PinnedFile) -> Result<Vec<u8>, &'static str> {
     let changed = STAGING_CHANGED;
     if !staging_name_ok(staging) {
         return Err(changed);

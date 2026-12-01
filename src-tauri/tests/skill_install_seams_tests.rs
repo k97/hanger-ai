@@ -144,6 +144,20 @@ async fn the_store_folder_is_never_overwritten() {
 }
 
 #[tokio::test]
+async fn a_taken_name_never_reaches_the_move() {
+    // "Before any write": the name is checked first, so the point just before the move is never reached and no record was made.
+    let (w, id) = filed().await;
+    let f = Filed::of(&w.places, &id);
+    fs::create_dir_all(store_dir(&w)).unwrap();
+    let reached = std::sync::atomic::AtomicBool::new(false);
+    let note = |_: &Path| reached.store(true, std::sync::atomic::Ordering::SeqCst);
+    let refused = install_with(&w.places.skills, &w.places.data_dir, &f.request(), now(), &Seams { before_move: &note, ..Seams::default() }).unwrap_err();
+    assert_eq!(refused, InstallError::AlreadyThere);
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst), "a copy was made and a record written for a name that was taken");
+    assert!(names_under(&w.places.data_dir.join("staging")).iter().all(|n| !n.ends_with("-copy")));
+}
+
+#[tokio::test]
 async fn the_record_is_written_before_the_move_and_removed_if_the_move_fails() {
     let (w, id) = filed().await;
     let f = Filed::of(&w.places, &id);
@@ -289,7 +303,7 @@ async fn a_finished_install_is_not_touched_by_the_start_up_pass() {
     let (w, id) = filed().await;
     let f = Filed::of(&w.places, &id);
     let done = install(&w.places.skills, &w.places.data_dir, &f.request(), now()).unwrap();
-    assert!(load_command(&command_receipts_dir(&w.places.data_dir), &done.receipt_id).is_some());
+    assert!(load_command(&command_receipts_dir(&w.places.data_dir), done.receipt_id.as_deref().unwrap()).is_some());
     let fp = fingerprint(&store_dir(&w)).unwrap();
     let did = at_start(&w.places.skills, &w.places.data_dir, now() + 2 * DAY_MS);
     assert_eq!((did.completed, did.discarded), (0, 0));
@@ -362,6 +376,41 @@ fn nothing_under_skill_source_starts_a_program() {
     assert!(read >= 7, "the guard read {read} files");
     assert!(found.is_empty(), "a staged or installed name could reach a command: {found:?}");
     assert!(dir.join("install.rs").is_file() && dir.join("recover.rs").is_file(), "the installer and the recovery pass are where the guard looks");
+}
+
+/// The approval path has no way to ask GitHub: none of these files names the fetcher, an HTTP client or the API. Approval is
+/// `approve.rs` calling `install`, which reads the staging folder and writes the store.
+fn files_that_can_fetch(files: &[PathBuf]) -> Vec<String> {
+    const WAYS: [&str; 5] = ["Fetcher", "reqwest", "api_json", "raw_file", "fetch::stage"];
+    let mut found = Vec::new();
+    for file in files {
+        let text = fs::read_to_string(file).unwrap();
+        found.extend(WAYS.iter().filter(|w| text.contains(**w)).map(|w| format!("{} names `{w}`", file.display())));
+    }
+    found
+}
+
+#[test]
+fn nothing_that_approves_an_install_can_fetch() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // `approve.rs` also builds a Registry fetch for adding a server, so only the install's own functions are read from it.
+    let approve = fs::read_to_string(src.join("mcp_server/approve.rs")).unwrap();
+    let start = approve.find("fn install_skill(").expect("approve.rs holds install_skill");
+    let body = &approve[start..start + approve[start..].find("\n}\n").unwrap()];
+    assert!(!["Fetcher", "reqwest", "api_json", "fetch::stage", ".await"].iter().any(|w| body.contains(w)), "install_skill can fetch: {body}");
+    let files: Vec<PathBuf> = ["install.rs", "recover.rs", "records.rs", "view.rs"].iter().map(|f| src.join("skill_source").join(f)).collect();
+    assert_eq!(files_that_can_fetch(&files), Vec::<String>::new());
+}
+
+#[test]
+fn the_fetch_guard_fails_on_a_planted_violation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let fine = tmp.path().join("fine.rs");
+    fs::write(&fine, "fn a() {}\n").unwrap();
+    assert!(files_that_can_fetch(&[fine.clone()]).is_empty());
+    let bad = tmp.path().join("bad.rs");
+    fs::write(&bad, "use super::fetch::Fetcher;\n").unwrap();
+    assert!(!files_that_can_fetch(&[fine, bad]).is_empty());
 }
 
 #[test]

@@ -230,13 +230,19 @@ pub fn remove_entry(keep: &Path, id: &str) -> Result<(), KeepError> {
 }
 
 fn write_synced(file: &mut File, receipt: &SkillReceipt) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(receipt).map_err(io::Error::other)?;
+    write_json_synced(file, receipt)
+}
+
+/// Write `value` as pretty JSON and sync the file: the one writer for a receipt and for the install record
+/// (`skill_source::records`), so the record is written the keep's way and not a second one.
+pub(crate) fn write_json_synced<T: Serialize>(file: &mut File, value: &T) -> io::Result<()> {
+    let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()
 }
 
 /// Sync a folder, so a name made or removed in it is on disk.
-fn sync_folder(folder: &Path) -> Result<(), KeepError> {
+pub(crate) fn sync_folder(folder: &Path) -> Result<(), KeepError> {
     File::open(folder)?.sync_all()?;
     Ok(())
 }

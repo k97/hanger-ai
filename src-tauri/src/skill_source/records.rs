@@ -8,10 +8,14 @@
 //! link, is over 1 MiB or names no folder is skipped, so one damaged file hides nothing else.
 
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::skill_switch::keep;
 
 /// A record is a few tens of KiB at most (200 files, each a path and two hashes).
 const MAX_RECORD_BYTES: u64 = 1024 * 1024;
@@ -67,25 +71,68 @@ fn folder_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\') && !name.contains('\0')
 }
 
+/// Write `record` as `<id>.json`, 0600 in a 0700 folder: a temp file, synced, renamed over its name, and the folder synced, by the
+/// keep's own writer. A record is rewritten the same way when an Undo marks it undone. The id is a uuid in Hanger's one spelling
+/// and the name a folder name, or nothing is written.
+pub fn write(dir: &Path, record: &InstallRecord) -> io::Result<()> {
+    if !dir.is_absolute() || !keep::is_id(&record.id) || !folder_name(&record.name) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let (target, temp) = (dir.join(format!("{}.json", record.id)), dir.join(format!("{}.json.tmp", record.id)));
+    let written = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temp)
+        .and_then(|mut file| keep::write_json_synced(&mut file, record))
+        .and_then(|()| fs::rename(&temp, &target));
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    keep::sync_folder(dir).map_err(|_| io::ErrorKind::Other.into())
+}
+
+/// One record by its id, read as `list` reads: a link, an oversized file or one that does not parse is not a record.
+pub fn load(dir: &Path, id: &str) -> Option<InstallRecord> {
+    if !keep::is_id(id) {
+        return None;
+    }
+    read_record(&dir.join(format!("{id}.json"))).filter(|record| record.id == id)
+}
+
+/// Remove one record. A record that is not there is not an error: the point is that it is gone.
+pub fn remove(dir: &Path, id: &str) -> io::Result<()> {
+    if !keep::is_id(id) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    match fs::remove_file(dir.join(format!("{id}.json"))) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    keep::sync_folder(dir).map_err(|_| io::ErrorKind::Other.into())
+}
+
+fn read_record(path: &Path) -> Option<InstallRecord> {
+    if path.extension().and_then(|e| e.to_str()) != Some("json") {
+        return None;
+    }
+    // `symlink_metadata`, so a link is not a file: this folder holds Hanger's own writes.
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_RECORD_BYTES {
+        return None;
+    }
+    let record: InstallRecord = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    folder_name(&record.name).then_some(record)
+}
+
 /// Every record in `dir` that reads. A missing folder is no records.
 pub fn list(dir: &Path) -> Vec<InstallRecord> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                return None;
-            }
-            // `symlink_metadata`, so a link is not a file: this folder holds Hanger's own writes.
-            let meta = fs::symlink_metadata(&path).ok()?;
-            if !meta.is_file() || meta.len() > MAX_RECORD_BYTES {
-                return None;
-            }
-            let record: InstallRecord = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
-            folder_name(&record.name).then_some(record)
-        })
-        .collect()
+    entries.flatten().filter_map(|entry| read_record(&entry.path())).collect()
 }
 
 /// The source of each skill with one: its newest record that is not undone. Ordered by name.

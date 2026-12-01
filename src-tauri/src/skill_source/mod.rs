@@ -8,7 +8,9 @@
 
 pub mod fetch;
 pub mod flags;
+pub mod install;
 pub mod pin;
+pub mod recover;
 pub mod records;
 pub mod sources;
 pub mod view;

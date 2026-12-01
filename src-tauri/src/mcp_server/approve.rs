@@ -35,7 +35,7 @@ use crate::agent::answer::clean_text;
 use crate::mcp_server::tools::{self, public_key, public_name};
 use crate::preferences::sanitise_path;
 use crate::profiles;
-use crate::skill_source::view::{self, StagedView};
+use crate::skill_source::{self, view::{self, StagedView}};
 use crate::skill_switch::ops::{self as skill_ops, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
 
 pub use crate::skill_source::view::{FileKind, FileText, InstallFile};
@@ -326,8 +326,28 @@ fn forward(p: &ServerPlaces, ask: &Ask) -> Said {
     }
 }
 
-/// An install cannot be approved yet: the installer is S2.4. The proposal fails with this code and nothing is written.
-const INSTALL_UNAVAILABLE: &str = "install_unavailable";
+/// Write an approved install into the global store: the staged bytes, re-hashed. The receipt's id, or the code it stopped at.
+fn install_skill(p: &ServerPlaces, ask: &Ask, now_ms: i64) -> Result<Option<String>, String> {
+    let Ask::InstallSkill { repo, repo_id, commit, folder, tree_sha, staging, name, files, found_by, update_of } = ask else {
+        return Err(NOT_UNDOABLE.into());
+    };
+    // An update replaces a folder and is the person's own button (S2b): this installer only adds one.
+    if update_of.is_some() {
+        return Err(NOT_UNDOABLE.into());
+    }
+    let request = skill_source::install::Request {
+        repo,
+        repo_id: *repo_id,
+        commit,
+        folder,
+        tree_sha,
+        staging,
+        name,
+        files,
+        found_by: found_by.as_deref(),
+    };
+    skill_source::install::install(&p.skills, &p.data_dir, &request, now_ms).map(|done| done.receipt_id).map_err(|error| error.code().to_string())
+}
 
 /// The install card, built from the proposal and the staged folder on this disk: no network, so a poll stays fast and a
 /// flaky connection cannot read as a changed card. Anything it cannot read says so (`staging_changed`), and is never approved past.
@@ -805,6 +825,12 @@ pub async fn decide(
             Ok(()) => switch(p, cli, projects, ask).await,
             Err(code) => Err(code),
         },
+        // The card is built again from the staged bytes, with no network, and the bytes are hashed again as they are written:
+        // the lock is held for disk work only, never across a fetch.
+        ask @ Ask::InstallSkill { .. } => match shown_holds(p, &found).await {
+            Ok(()) => install_skill(p, ask, now_ms),
+            Err(code) => Err(code),
+        },
         ask => switch(p, cli, projects, ask).await,
     };
     found.status = match &ran {
@@ -813,6 +839,10 @@ pub async fn decide(
         Err(code) => Status::Failed { code: code.clone() },
     };
     let settled = settle(p, &found);
+    // Decided, whichever way: the bytes staged for this proposal go, and no other proposal's.
+    if let Ask::InstallSkill { staging, .. } = &found.ask {
+        skill_source::fetch::discard(&p.data_dir, staging);
+    }
     ran?;
     settled?;
     Ok(fit_to_leave(found))
@@ -911,8 +941,8 @@ async fn switch(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask: &A
         }
         Ask::ApplyProfile { .. } => Err(NOT_UNDOABLE.into()),
         Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
-        // Explicit, not by the catch-all: no install is written until S2.4 adds the installer.
-        Ask::InstallSkill { .. } => Err(INSTALL_UNAVAILABLE.into()),
+        // An install is applied by `install_skill`, which `decide` calls itself; it is never switched.
+        Ask::InstallSkill { .. } => Err(NOT_UNDOABLE.into()),
     }
 }
 
@@ -925,7 +955,7 @@ fn shown_differs(p: &ServerPlaces, found: &Proposal, profile: &str, everything_e
     shown.is_none_or(|shown| shown != profile_plan(p, profile, everything_else_off).2)
 }
 
-/// An add or remove is applied only as the person saw it. The change is worked
+/// An add, a remove or an install is applied only as the person saw it. The change is worked
 /// out again now (an add's source re-read, the Registry asked again); one the
 /// engine's code would refuse is refused with its code, and one that differs
 /// from the cached preview, or has no cached preview, is `changed_since_read`.
@@ -936,6 +966,8 @@ async fn shown_holds(p: &ServerPlaces, found: &Proposal) -> Result<(), String> {
             added(from_key.split_once(':').map_or("", |(_, name)| name), switch_ops::dry_copy(&p.switch, engine_id, from_key)).2
         }
         Ask::Remove { engine_id, key } => removal(p, engine_id, key).2,
+        // The staged bytes read again, on this disk: a changed file is `staging_changed`, the card differing is `changed_since_read`.
+        Ask::InstallSkill { .. } => install_card(p, &found.ask).3,
         Ask::AddFromRegistry { engine_id, registry_name, version } => match official_registry::entry(&p.registry_base, registry_name, version).await {
             Ok(Ok(server)) => added("", switch_ops::dry_add(ENTRY_WRITES, &p.switch, engine_id, &server, &Default::default())).2,
             Ok(Err(refusal)) => unavailable(refusal.code()),

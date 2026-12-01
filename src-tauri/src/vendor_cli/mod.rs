@@ -120,6 +120,8 @@ pub fn can_undo(receipt: &CommandReceipt) -> bool {
         ReverseProgram::SkillSwitch => skill_key(&receipt.reverse_args).is_some(),
         ReverseProgram::Claude => claude_plugin::Write::parse_reverse(&receipt.reverse_args).is_some(),
         ReverseProgram::Gh => false,
+        // Taken back by S2.5's `skill_source::undo_install`; until then a receipt for it has no Undo.
+        ReverseProgram::SkillInstall => false,
     }
 }
 
@@ -138,7 +140,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
         let bad_value = match receipt.program {
             ReverseProgram::SkillSwitch => !args.is_empty(),
             ReverseProgram::Claude => !args.is_empty() && args[0] != "mcp",
-            ReverseProgram::Gh => false,
+            ReverseProgram::Gh | ReverseProgram::SkillInstall => false,
         };
         return Err(if bad_value { VendorFailure::RefusedValue } else { VendorFailure::NotUndoable });
     }
@@ -158,7 +160,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
             let (receipt_id, ..) = claude_plugin::apply(&ctx.claude, &ctx.receipts, &write).await?;
             Ok(UndoReply { receipt_id })
         }
-        ReverseProgram::Gh => Err(VendorFailure::NotUndoable),
+        ReverseProgram::Gh | ReverseProgram::SkillInstall => Err(VendorFailure::NotUndoable),
     }
 }
 

@@ -1,18 +1,23 @@
-//! What a person's Approve, Decline and Undo do to an install proposal at S2.3 (plan 2026-12-01 S2.2 to S2.4): nothing installs
-//! until the installer exists (S2.4), so approving is refused with `install_unavailable` and writes nothing, taking an install back
-//! is refused with `not_undoable`, and the record that crosses IPC carries no file list. These are the refusals the S2b `--dev`
-//! review found unpinned: each arm in `approve.rs` (`switch`, `take_back`, `fit_to_leave`) was planted away and every test stayed green.
-//! S2.4 replaces the first test's expectation with the install itself, in the same commit that builds the installer.
+//! What a person's Approve, Decline and Undo do to an install proposal. S2.3 had no installer, so approving was refused with
+//! `install_unavailable`; S2.4 built it, and the first test below now asserts the install itself (the plan's own instruction:
+//! "replaces the expectation in `approving_an_install_is_install_unavailable_marks_it_failed_and_writes_nothing` with the install
+//! itself"). Taking an install back is still refused with `not_undoable` until S2.5, and the record that crosses IPC carries no
+//! file list. These are the refusals the S2b `--dev` review found unpinned: each arm in `approve.rs` (`switch`, `take_back`,
+//! `fit_to_leave`) was planted away and every test stayed green.
+//!
+//! An install is approved only as the card was shown, and the cache that remembers the card is process-wide and cleared by every
+//! decision, so the three tests here run one at a time.
 
 mod github_stub;
-
-use std::path::Path;
 
 use github_stub::{folder, world, World};
 use serde_json::Value;
 use tauri_app_lib::mcp::switch::ops::ClaudeCli;
 use tauri_app_lib::mcp_server::approve;
 use tauri_app_lib::mcp_server::proposals::{self, Ask, Proposal, Status};
+
+/// Forced by the installer (S2.4): approving now reads the cached card, which any other decision clears.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
@@ -33,31 +38,23 @@ async fn filed() -> (World, String) {
     (w, proposal)
 }
 
-/// Everything under `dir`, relative, so "nothing was written" is a list that can be read.
-fn tree(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = walkdir::WalkDir::new(dir).into_iter().flatten().map(|e| e.path().strip_prefix(dir).unwrap().display().to_string()).collect();
-    out.sort();
-    out
-}
-
 #[tokio::test]
-async fn approving_an_install_is_install_unavailable_marks_it_failed_and_writes_nothing() {
+async fn approving_an_install_installs_it_marks_it_applied_and_cannot_be_approved_twice() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (w, id) = filed().await;
-    let before = tree(&w.home);
-    let refused = approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.unwrap_err();
-    assert_eq!(refused, "install_unavailable");
-    let after = proposals::load(&w.places.proposals, &id, now()).unwrap();
-    assert_eq!(after.status, Status::Failed { code: "install_unavailable".into() });
-    // Nothing reached the store, the keep, the install records or the receipts: the home holds what it held, but for the proposal's own status.
-    assert_eq!(tree(&w.home), before);
-    assert!(!w.home.join(".agents/skills/pdf-tools").exists());
-    assert!(!w.places.data_dir.join("skill-installs").exists() && !w.places.data_dir.join("commands").exists());
+    assert!(!approve::pending(&w.places, now()).proposals.is_empty(), "the band showed the card");
+    let decided = approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.expect("approved");
+    let Status::Applied { receipt_id: Some(receipt), .. } = decided.status else { panic!("{:?}", decided.status) };
+    assert!(receipt.starts_with("cmd:"));
+    assert_eq!(proposals::load(&w.places.proposals, &id, now()).unwrap().status, Status::Applied { receipt_id: Some(receipt), stopped_at: None });
+    assert!(w.home.join(".agents/skills/pdf-tools/SKILL.md").is_file(), "the skill is in the store");
     // And it cannot be approved a second time: it is no longer waiting.
     assert_eq!(approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.unwrap_err(), "not_waiting");
 }
 
 #[tokio::test]
 async fn taking_back_an_install_is_not_undoable_and_leaves_it_applied() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (w, id) = filed().await;
     let mut applied = proposals::load(&w.places.proposals, &id, now()).unwrap();
     applied.status = Status::Applied { receipt_id: Some("install:abc".into()), stopped_at: None };
@@ -74,6 +71,7 @@ async fn taking_back_an_install_is_not_undoable_and_leaves_it_applied() {
 
 #[tokio::test]
 async fn the_record_a_decision_hands_back_carries_no_file_list_though_the_file_on_disk_does() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (w, id) = filed().await;
     let on_disk = |w: &World| match proposals::load(&w.places.proposals, &id, now()).unwrap().ask {
         Ask::InstallSkill { files, .. } => files.len(),

@@ -3005,6 +3005,9 @@ pub fn run() {
                 }
             }
 
+            // Before the webview can ask for a scan: finish or discard an install a killed run left, and sweep old staging.
+            skill_source::recover::at_start(&skill_places(handle), &app_data_dir(handle), now_ms());
+
             // Native menu (update check + diagnostics), then the updater's
             // silent launch check and periodic re-check.
             menu::install(app)?;

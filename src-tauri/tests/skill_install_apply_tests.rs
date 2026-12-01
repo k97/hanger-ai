@@ -135,6 +135,29 @@ async fn installed_files_are_0644_and_0755_where_the_tree_said_100755_and_folder
     }
 }
 
+/// The mode a file or folder is made with is cut by the umask, so a person whose umask is 077 would get a store nobody else can read
+/// unless the installer sets each mode itself. The umask is process-wide: these tests run one at a time, and it is put back.
+#[tokio::test]
+async fn modes_do_not_depend_on_the_umask() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (w, id) = filed().await;
+    struct Umask(libc::mode_t);
+    impl Drop for Umask {
+        fn drop(&mut self) {
+            // SAFETY: `umask` only swaps the process's file-creation mask.
+            unsafe { libc::umask(self.0) };
+        }
+    }
+    // SAFETY: as above.
+    let _restore = Umask(unsafe { libc::umask(0o077) });
+    approve_it(&w, &id).await.expect("approved");
+    for path in [w.home.join(".agents"), w.home.join(".agents/skills"), skill_dir(&w), skill_dir(&w).join("scripts")] {
+        assert_eq!(mode(&path), 0o755, "{}", path.display());
+    }
+    assert_eq!(mode(&skill_dir(&w).join("SKILL.md")), 0o644);
+    assert_eq!(mode(&skill_dir(&w).join("scripts/run.sh")), 0o755);
+}
+
 #[tokio::test]
 async fn approval_makes_no_network_request_and_still_installs() {
     let _one = ONE_AT_A_TIME.lock().await;

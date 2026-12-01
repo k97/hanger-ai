@@ -573,13 +573,13 @@ fn is_link_with_text(path: &Path, text: &str) -> bool {
 }
 
 /// The volume a path is on.
-fn volume_of(path: &Path) -> io::Result<u64> {
+pub(crate) fn volume_of(path: &Path) -> io::Result<u64> {
     Ok(fs::metadata(path)?.dev())
 }
 
 /// `path`, or its nearest ancestor that exists: the keep is made on first
 /// use, and its volume is the volume of the folder it will be made in.
-fn nearest_existing(path: &Path) -> PathBuf {
+pub(crate) fn nearest_existing(path: &Path) -> PathBuf {
     let mut at = path;
     loop {
         if fs::symlink_metadata(at).is_ok() {
