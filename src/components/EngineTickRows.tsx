@@ -1,7 +1,7 @@
 import { useId } from "react";
 import EngineLabel from "./EngineLabel";
 import { captionClass, rowLabelClass } from "./typeRoles";
-import { addRefusalLine } from "../utils/switchCopy";
+import { NOTE_LINES, addRefusalLine } from "../utils/switchCopy";
 import type { AddEngine, NewServerCheck } from "../types/newServer";
 
 /**
@@ -45,7 +45,10 @@ export default function EngineTickRows({ engines, check, ticked, serverName, inR
       <legend className={`${rowLabelClass} mb-1.5`}>Add to</legend>
       {unreadable && engines.length === 0 && <p className={captionClass}>Hanger couldn't read the engines.</p>}
       {engines.map((e) => {
-        const take = check?.engines.find((v) => v.engine_id === e.id)?.take;
+        const verdict = check?.engines.find((v) => v.engine_id === e.id);
+        const take = verdict?.take;
+        // A note rides on a row the engine can take, and is not shown when the entry itself was refused.
+        const note = take?.kind === "ok" && verdict?.note && !blockedBy ? NOTE_LINES[verdict.note]({ engine: e.name, server: serverName, inRepository }) : null;
         const limit = take?.kind === "limit" && !blockedBy ? addRefusalLine(take.code, { engine: e.name, server: serverName, inRepository }) : null;
         const whyId = `${id}-${e.id}-why`;
         return (
@@ -57,16 +60,16 @@ export default function EngineTickRows({ engines, check, ticked, serverName, inR
                 className="disabled:opacity-40 disabled:cursor-not-allowed"
                 checked={ticked.has(e.id)}
                 disabled={take?.kind !== "ok"}
-                aria-describedby={limit ? whyId : take?.kind === "limit" ? blockedBy : undefined}
+                aria-describedby={limit || note ? whyId : take?.kind === "limit" ? blockedBy : undefined}
                 onChange={(ev) => onToggle(e.id, ev.target.checked)}
               />
               <EngineLabel engineKey={e.engineKey} engineName={e.name}>
                 <span className="text-base-app">{e.name}</span>
               </EngineLabel>
             </label>
-            {limit && (
+            {(limit ?? note) && (
               <span id={whyId} className={`${captionClass} pl-6`}>
-                {limit}
+                {limit ?? note}
               </span>
             )}
           </div>

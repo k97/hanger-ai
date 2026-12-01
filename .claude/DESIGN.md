@@ -1808,7 +1808,9 @@ on Authorization only; a line for each thing the reading dropped; findings as
 repository, starting on the repository and never moving to Global by itself;
 **Add to** (`EngineTickRows`: a checkbox per engine, ticked when the verdict
 says it can take the server, with the add table's line for a limit on its row,
-tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
+or, on a row it can take, the verdict's note line (`NOTE_LINES`: a variable in
+the command or an argument that the engine replaces itself), unless the entry
+itself was refused; either is tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
 "Checking what each engine takes.", "Hanger couldn't check the engines." after
 five seconds, or "No engine can take this server in this repository." with a
 "Save in Global" button); **Add** and **Cancel**. The ticks are checkboxes, not
@@ -1825,7 +1827,9 @@ entry. Add writes each ticked engine in order (`useAddServer`); every engine
 written closes the pane and sets the one switch notice with its Undo for the
 group (`useMcpSwitch.announceEntries`). Any engine refused keeps the pane open
 on `ResultRows`: **Result**, a row per engine with "Added" (and Undo),
-"Not added" (the add table's line and Try again) or "Removed", a caption, and
+"Not added" (the add table's line and Try again) or "Removed" (a Gemini row
+at Global also says the server is listed as disabled in a folder Gemini doesn't
+trust, `addedNote`), a caption, and
 **Done**; Done closes with what is still added. Opened from a row's Copy to…, the
 pane reads the entry (`get_mcp_server_entry`), the box becomes "Copying {server}",
 the card starts from the entry, the judge and each write carry its key, the
