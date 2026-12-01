@@ -35,11 +35,12 @@ import {
   type Camera,
   type Size,
 } from "../utils/linkMapCamera";
+import { ASK_CLEARANCE_PX } from "../utils/askClearance";
 
 /** The layout's fixed logical width; the camera decides what of it shows. */
 const MAP_WIDTH = 880;
 
-/** What the legend takes off the top of the fit: its 12px offset, one 28px row and a gap. Display only; a wrapped legend overlaps the first column heads until the next pan. */
+/** What the legend takes off the top of the fit (the bottom takes the idle Ask pill's ASK_CLEARANCE_PX; the canvas still runs under both): its 12px offset, one 28px row and a gap. Display only; a wrapped legend overlaps the first column heads until the next pan. */
 const LEGEND_INSET = 56;
 
 /** Character budgets for text inside a 192px node box; display only. */
@@ -205,11 +206,11 @@ export default function LinkMapPane({
     [layout],
   );
 
-  const [camera, setCamera] = useState<Camera>(() => fitCamera(content, viewport, LEGEND_INSET));
+  const [camera, setCamera] = useState<Camera>(() => fitCamera(content, viewport, LEGEND_INSET, ASK_CLEARANCE_PX));
 
   // Refit when the world or the window changes shape.
   useEffect(() => {
-    setCamera(fitCamera(content, viewport, LEGEND_INSET));
+    setCamera(fitCamera(content, viewport, LEGEND_INSET, ASK_CLEARANCE_PX));
     setSelection(null);
   }, [content, viewport.width, viewport.height]);
 
@@ -712,7 +713,7 @@ export default function LinkMapPane({
             <button
               aria-label="Fit to view"
               data-testid="zoom-fit"
-              onClick={() => setCamera(fitCamera(content, viewport, LEGEND_INSET))}
+              onClick={() => setCamera(fitCamera(content, viewport, LEGEND_INSET, ASK_CLEARANCE_PX))}
               className={zoomBtnClass}
             >
               <ArrowsPointingOutIcon size={13} aria-hidden="true" />

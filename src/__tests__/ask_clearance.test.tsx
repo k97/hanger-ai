@@ -16,7 +16,7 @@ import PluginsSheet from "../components/PluginsPane";
 import PresetsSheet from "../components/ProfileControl";
 import LinkMapPane from "../components/LinkMapPane";
 import { deriveReviewIssues } from "../utils/reviewIssues";
-import { ASK_CLEARANCE_CLASS } from "../utils/askClearance";
+import { ASK_CLEARANCE_CLASS, ASK_CLEARANCE_REM } from "../utils/askClearance";
 import type { Inventory } from "../App";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined) }));
@@ -45,6 +45,8 @@ describe("the Ask bar's clearance", () => {
     expect(bar).toContain("absolute inset-x-0 bottom-10 z-20");
     expect(bar).toContain("flex min-h-11 items-center");
     expect(rem).toBeGreaterThan(2.5 + 2.75 + 0.125);
+    // The link map's fit inset reads the same extent in TS; the two must not drift.
+    expect(ASK_CLEARANCE_REM).toBe(rem);
   });
 
   it("Global's list", () => {

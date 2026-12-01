@@ -1374,9 +1374,10 @@ so a drag that starts on it still pans), stepping to `left-[324px]` while the
 docked card holds the left edge; it wraps rather than reaching the layers
 control. `+`/`−`/Fit sit on the right edge at mid-height, not in a corner,
 because no corner of the foot is clear of the idle pill at every width.
-`fitCamera(content, viewport, insetTop)` takes `LEGEND_INSET` (56px) so the
-content centres in the band under the legend while the canvas keeps the full
-height; the existing `ResizeObserver` on the viewport refits on every size
+`fitCamera(content, viewport, insetTop, insetBottom)` takes `LEGEND_INSET`
+(56px) and `ASK_CLEARANCE_PX` (`askClearance.ts`, pinned to `--ask-clearance`)
+so the content centres in the band between the legend and the idle pill while
+the canvas keeps the full height; the existing `ResizeObserver` on the viewport refits on every size
 change. Projects are a layer, toggled inside a Maps-style layers
 control in the canvas's top-right corner (default off, persisted as
 `linkmap_show_projects`); hiding them takes their edges and re-spreads the

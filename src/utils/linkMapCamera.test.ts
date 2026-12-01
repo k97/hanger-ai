@@ -98,4 +98,17 @@ describe("linkMapCamera", () => {
     expect(fitCamera(content, tall, 56).scale).toBeCloseTo(1052 / 880, 5);
     expect(fitCamera(content, tall, 56).scale).toBeGreaterThan(fitCamera(content, viewport, 56).scale);
   });
+
+  it("fit with a bottom inset keeps the lowest content clear of what floats over the foot", () => {
+    const top = 56, bottom = 96;
+    const cam = fitCamera(content, viewport, top, bottom);
+    // 520 - 56 - 96 - 48 = 320 usable against 470: height binds, scale 320/470.
+    expect(cam.scale).toBeCloseTo(320 / 470, 5);
+    expect(toViewport({ x: 0, y: 0 }, cam).y).toBeCloseTo(top + 24, 5);
+    expect(toViewport({ x: 0, y: content.height }, cam).y).toBeCloseTo(viewport.height - bottom - 24, 5);
+  });
+
+  it("a zero bottom inset is the top-only fit", () => {
+    expect(fitCamera(content, viewport, 56, 0)).toEqual(fitCamera(content, viewport, 56));
+  });
 });
