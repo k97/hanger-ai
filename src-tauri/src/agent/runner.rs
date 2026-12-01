@@ -25,7 +25,7 @@
 //! retry, then ends `failed: unreachable`. A retry is not a turn: `Progress::turns` counts the replies asked for.
 //!
 //! A run streams when `Caps::stream` is set and the provider has a stream assembler (`Wire::assembler`, Gemini only
-//! today; `Wire::streams` decides it for a real run and is false for all three). A 2xx `text/event-stream` reply is read
+//! today; `Wire::streams` decides it for a real run and is true for Gemini alone). A 2xx `text/event-stream` reply is read
 //! frame by frame (`sse`): the assembler turns the frames into the body the non-streaming call would have returned, which
 //! `Wire::parse` reads unchanged, and each frame's text goes out as a `text_delta`, cleaned and counted against
 //! `TEXT_CAP` for the turn. Only a streaming run sends `turn_started`, `text_delta`, `tool_finished` and `turn_ended`. A

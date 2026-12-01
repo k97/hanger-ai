@@ -1168,10 +1168,19 @@ async fn a_streaming_run_sends_the_f_sentence_and_a_plain_run_does_not() {
     assert!(system(&b).ends_with(F_SENTENCE), "{}", system(&b));
     assert_eq!(preview_of(&events).trim_end(), answer_text(&events).trim_end(), "the F-shaped reply's preview is the answer");
 
+    // `run_flushing(.., false, ..)` is a run that does not stream, whatever the provider: today's prompt, nothing added.
     let plain = bench(gemini_bench(vec![calls_for(Provider::Gemini, &[("call_submit", "submit_answer", good_answer())], 50)])).await;
-    let (_, record, _) = go(&plain, &Runs::default(), "q").await.unwrap();
+    let prepared = prepare(&plain.cfg, &Runs::default(), Subject::Machine, "q", None).await.unwrap();
+    let record = prepared.run_flushing(|_| {}, false, SLOW_FLUSH).await;
     assert_eq!(record.outcome, Some(Outcome::Answered));
     assert!(!system(&plain).contains("write your whole answer in plain text"), "{}", system(&plain));
+
+    // `run`, the production entry, asks `Wire::streams`: Gemini streams, so its request is the stream one and carries the sentence.
+    let production = bench(gemini_bench(vec![Step::Sse(vec![gemini_text("Codex is set up.", 5), call(Some("Codex is set up.")), gemini_finish(9)])])).await;
+    let (_, record, events) = go(&production, &Runs::default(), "q").await.unwrap();
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert!(system(&production).ends_with(F_SENTENCE));
+    assert_eq!(preview_of(&events), "Codex is set up.", "a plain `run` on Gemini streams its preview");
 }
 
 /// The model rephrased inside the call: the call's text is the answer, whatever streamed. Only `answered` carries it.

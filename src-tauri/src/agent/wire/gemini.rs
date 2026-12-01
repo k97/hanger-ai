@@ -216,6 +216,12 @@ impl Assembler for GeminiAssembler {
 }
 
 impl Wire for Gemini {
+    /// Gemini streams in production: it has an assembler (`GeminiAssembler`) and a recording of the production request's
+    /// first turn (`tests/fixtures/stream/gemini-turn1.*`, a copy of probe recording A, which
+    /// `agent_stream_fixture_tests.rs` requires of any provider that streams). Anthropic and OpenAI keep the trait's `false`.
+    fn streams(&self) -> bool {
+        true
+    }
     fn origin(&self) -> &'static str {
         "https://generativelanguage.googleapis.com"
     }

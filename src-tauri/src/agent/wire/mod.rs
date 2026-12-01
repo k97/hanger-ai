@@ -215,8 +215,8 @@ pub trait Assembler: Send {
 pub trait Wire: Send + Sync {
     /// The provider's public origin, the production `base_url`.
     fn origin(&self) -> &'static str;
-    /// Whether this provider's runs stream in production. False for every provider until its
-    /// recording is committed (`tests/fixtures/stream/`), which `agent_stream_fixture_tests.rs` enforces.
+    /// Whether this provider's runs stream in production. False until the provider has a stream assembler and its recording is
+    /// committed (`tests/fixtures/stream/`), which `agent_stream_fixture_tests.rs` enforces. Only Gemini overrides it.
     fn streams(&self) -> bool {
         false
     }

@@ -300,7 +300,7 @@ impl Prepared {
     /// when the provider streams, its turns, preview text and tool results), then the validated `Answered` when
     /// the run gave one, then one `Finished`. The record is rewritten before `Finished` goes out. The question goes
     /// to the provider and nowhere else; the key goes into one request header. The MCP child is gone when `drive`
-    /// returns. A run streams when its provider's `Wire::streams` says so, which is false for every provider today.
+    /// returns. A run streams when its provider's `Wire::streams` says so: Gemini today, not Anthropic or OpenAI.
     pub async fn run(self, sink: impl FnMut(AgentEvent)) -> RunRecord {
         let stream = wire(self.provider).streams();
         self.run_flushing(sink, stream, TEXT_FLUSH).await

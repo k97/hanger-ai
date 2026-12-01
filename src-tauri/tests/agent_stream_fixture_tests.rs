@@ -285,14 +285,16 @@ fn synthetic_a_blocked_prompt_with_no_candidates_is_a_refusal_and_a_cut_reply_is
 
 // ---- the gate ---------------------------------------------------------------------------------------
 
-/// P2b-1 ships dark: no provider streams in production. A provider that does must have a committed recording
-/// and its golden under `tests/fixtures/stream/` (`<provider>-turn1.sse` and `<provider>-turn1.golden.json`).
+/// Exactly Gemini streams in production: it is the one provider with a stream assembler and a recording of its own
+/// (P2b-2 flipped it, after the keyed run of `agent_live_gemini.rs`). Anthropic and OpenAI do not. A provider that streams
+/// needs a recording: its `<provider>-turn1.sse` and `<provider>-turn1.golden.json` under `tests/fixtures/stream/`, so
+/// flipping another one without a recording fails here.
 #[test]
-fn no_provider_streams_yet_and_one_that_does_needs_a_recording() {
+fn exactly_gemini_streams_and_a_provider_that_streams_needs_a_recording() {
+    let streams: Vec<bool> = [Provider::Anthropic, Provider::OpenAi, Provider::Gemini].map(|p| wire(p).streams()).to_vec();
+    assert_eq!(streams, [false, false, true], "streams() for Anthropic, OpenAI, Gemini");
     for (p, id) in [(Provider::Anthropic, "anthropic"), (Provider::OpenAi, "openai"), (Provider::Gemini, "gemini")] {
-        let w = wire(p);
-        assert!(!w.streams(), "{id} streams in this phase");
-        if w.streams() {
+        if wire(p).streams() {
             for ext in ["sse", "golden.json"] {
                 let path = Path::new(FIXTURES).join("stream").join(format!("{id}-turn1.{ext}"));
                 assert!(path.exists(), "{id} streams with no recording at {}", path.display());
