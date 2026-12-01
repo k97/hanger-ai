@@ -251,7 +251,7 @@ const CHANGE_LINES: { [K in Change["type"]]: (c: Extract<Change, { type: K }>, p
   // The files and flags are drawn by the card (`SkillInstallCard`); this is the line above it.
   install_skill: (_, p) => ({
     line: isUpdate(p)
-      ? `This replaces your copy of ${p.name}. Hanger keeps the old folder, and Undo puts it back.`
+      ? `This replaces your copy of ${p.name}. Hanger keeps the old folder, so Undo can put it back.`
       : `Hanger will add ${p.name} from ${p.target.kind === "skill_install" ? p.target.repo : ""} to the global store. These are all of its files:`,
     code: [],
   }),

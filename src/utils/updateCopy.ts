@@ -20,7 +20,7 @@ export function updateOutcomeLine(outcome: SkillUpdateOutcome, name: string): st
 
 const REFUSALS: Record<string, (name: string, repo: string) => string> = {
   no_record: (n) => `Hanger has no record of installing ${n}, so it can't update it.`,
-  not_in_store: (n) => `${n} is switched off. Switch it on, then update it.`,
+  not_in_store: (n) => `${n} isn't in the global store. If you switched it off, switch it on and try again.`,
   queue_full: () => `${MAX_WAITING} changes are already waiting for you. Decide one, then try again.`,
   already_waiting: (n) => `An update to ${n} is already waiting for you.`,
   repo_moved: (n, repo) => `${repo} has moved or been replaced on GitHub, so Hanger didn't update ${n}.`,
