@@ -426,8 +426,8 @@ mark { background: transparent; }
    sides (--glass-edge-side), a few pixels of inner glow (--glass-glow) and a
    diagonal --glass-sheen under the text; reduced transparency and more contrast
    drop all of them with the blur. Every surface that floats
-   over the list wears `ask-glass`; the larger ones (the open card, full
-   screen's composer group and header) add `ask-glass-thick` for a stronger
+   over the list wears `ask-glass`; the larger one (the open card) adds
+   `ask-glass-thick` for a stronger
    blur and a deeper bottom shade, so the pill reads as the lighter material.
    `ask-glass-thick` only sets custom properties, so the two never fight over
    one declaration. Vibrancy: --color-ink-3 is re-pointed at --ink-2 inside the

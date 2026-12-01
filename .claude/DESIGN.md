@@ -2974,14 +2974,14 @@ frost, plus a `--glass-edge` layer that draws the bright 1px top line, "light ca
 inside the surface's `border-line`, which is the fainter full outline. The hierarchy is by size:
 `ask-glass-thick` (a second `@utility` that only sets custom properties, so the two never fight
 over a declaration) takes the 32px blur and a deeper bottom shade (`--glass-depth-thick`, a
-background layer, no new shadow) and goes on the open card, and on full screen's composer group and
-slim header (the header sets `--glass-depth: transparent` inline: at 40px the 32px shade read as a
-gradient that stepped to the page, and `--glass-fill: var(--glass-fill-bar)`, the page's own colour at the
-glass alpha, because dark's near-black `--glass-fill` made a flat bar darker than the page; it keeps the
-blur and a permanent `border-line` hairline, not the shade); the idle pill
+background layer, no new shadow) and goes on the open card; the idle pill
 keeps the thin material. No new shadow: the surface keeps `shadow-overlay`.
-`ask-glass` sits on the surface (closed pill, open card), and in full screen, where the surface paints
-nothing, on the composer group and the slim header. The card's group inside the glass stays
+`ask-glass` sits on the surface (closed pill, open card) and only there. **Full screen has no glass** (Karthik's page
+feedback, 2026-12-02, "remove the glass effect on expanded view"): the surface paints nothing, and the slim header and
+the composer group are plain `bg-page`, the ground the shell's sheet already draws under the layer (`sheetClass`'s default
+`ground`), with the same `--line` hairline under the header and `--line` border and `rounded-plane` on the group; nothing
+under `ask-surface` carries `ask-glass`, `ask-glass-thick` or `animate-materialize`. The retired `--glass-fill-bar` token
+and the header's inline `--glass-depth`/`--glass-fill` overrides went with it. The card's group inside the glass stays
 `bg-plane`: glass is not stacked on glass, and message text, chips and menus are not glass. The fill
 is the lowest alpha that keeps `--ink-2` at 4.5:1 or better over a white, mid-grey or black backdrop
 in both themes (`AskBarView.material.test.tsx` computes it from the tokens). That floor, not taste,
@@ -3095,7 +3095,7 @@ focus survives opening. There is no attach button: the bar takes text only.
 expanded, `AskBarView` draws `absolute inset-x-0 bottom-0 top-9 z-20` over the whole content
 column, under the 36px cap, and paints nothing of its own (the shell's sheet is the ground and
 carries the corners; the layer takes the sheet's `rounded-plane` with `overflow-hidden` and a transparent 1px
-border, so the glass header is clipped by the curve and the sheet's outline shows around it). `App.tsx` takes the inspector's column with it: `AskBar` reports
+border, so the header is clipped by the curve and the sheet's outline shows around it). `App.tsx` takes the inspector's column with it: `AskBar` reports
 `onFullChange`, the shell sets `askFull`, the `<aside>` is `hidden` (not unmounted, so the
 selection and its state are as they were), the panes' wrapper is `invisible`, and `<main>` trails
 the sheet's corner. The icon rail and the window chrome stay, and the rail still works: a click on one of its buttons collapses the surface to the pill, on the screen the person is already on as much as on a new one (`AskBar`'s capture-phase click on `[data-testid="icon-rail"] button`; a change of `navKey` does the same), and a screen that draws no bar draws none. A run in flight and the draft are untouched. Whether the rail takes a real pointer in full screen is a real-click claim. The same thread, the same field element

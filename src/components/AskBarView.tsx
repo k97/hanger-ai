@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Reference, type AskHost } from "./AgentReference";
 import { AskActions } from "./AskActions";
 import { AskSteps } from "./AskSteps";
@@ -357,8 +357,8 @@ export function AskBarView(props: AskBarViewProps) {
         !noKey && chipsRow
       ) : (
         <>
-          {/* Full screen: thick blur without the thick bottom shade (at 40px the 32px shade read as a gradient that stepped to the page), a page-toned fill (dark's glass fill is darker than the page) and a permanent --line bottom border. Inline so no utility order can lose. */}
-          <div style={full ? ({ "--glass-depth": "transparent", "--glass-fill": "var(--glass-fill-bar)" } as CSSProperties) : undefined} className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass ask-glass-thick", full || scrolled ? "border-line" : "border-transparent")}>
+          {/* Full screen is plain: the sheet's page ground (`bg-page`, `sheetClass`'s default) and a permanent --line bottom border, no glass. */}
+          <div className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "bg-page", full || scrolled ? "border-line" : "border-transparent")}>
             {!(full && props.historyInSidebar) && <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />}
             {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
             <IconButton label={copy.ASK_NEW_CHAT_LABEL} hint={copy.ASK_NEW_CHAT_KEY} disabled={live} onClick={props.onNewChat}>
@@ -448,7 +448,7 @@ export function AskBarView(props: AskBarViewProps) {
     <div
       data-testid="ask-bar"
       // Full screen sits exactly on the shell's sheet (same box, `sheetClass` in App.tsx) and takes its radius with a clip, so the
-      // glass header cannot square the corners; the transparent 1px border keeps the sheet's own outline visible around it.
+      // header cannot square the corners; the transparent 1px border keeps the sheet's own outline visible around it.
       className={full ? "pointer-events-auto absolute inset-x-0 bottom-0 top-9 z-20 flex overflow-hidden rounded-plane border border-transparent" : "pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center"}
     >
       <div
@@ -481,7 +481,7 @@ export function AskBarView(props: AskBarViewProps) {
           className={open ? (full ? cn("px-3 pb-4 pt-1.5", COLUMN_CLASS) : "px-1.25 pb-1.25 pt-1.5") : "flex min-h-11 items-center px-4 py-1.5"}
           groupClassName={
             open
-              ? cn("border-line p-0 transition-colors duration-hover focus-within:border-line-2", full ? "rounded-plane ask-glass ask-glass-thick" : "rounded-soft bg-plane")
+              ? cn("border-line p-0 transition-colors duration-hover focus-within:border-line-2", full ? "rounded-plane" : "rounded-soft bg-plane")
               : "flex-row items-center gap-2 rounded-pill border-0 bg-transparent p-0"
           }
         >
