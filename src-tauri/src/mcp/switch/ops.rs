@@ -1676,11 +1676,13 @@ pub async fn check_for_add(
         Some(key) => copy_source(places, key)?.1,
         None => Literals::default(),
     };
-    let fields = entry::check_fields(server)
+    let fields: Vec<FieldProblem> = entry::check_fields(server)
         .into_iter()
         .map(|problem| FieldProblem { field: problem.field, code: problem.error.into() })
         .collect();
-    let findings = check_entry(server).into_iter().map(safe_finding).collect();
+    // An entry over a cap is read by nothing else (`entry::cap_problems`): no argument pairs, no regexes.
+    let over = fields.iter().any(|p: &FieldProblem| p.code == SwitchFailure::InputTooLarge);
+    let findings = if over { Vec::new() } else { check_entry(server).into_iter().map(safe_finding).collect() };
     let mut engines = Vec::with_capacity(ADD_ENGINES.len());
     for engine_id in ADD_ENGINES {
         let take = match plan_add(rows, engine_id, project, server, &literals) {
