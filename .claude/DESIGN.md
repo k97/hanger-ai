@@ -2873,7 +2873,7 @@ markup-sink guard names this file and the band). The person's own Update (the in
 mark after each file's size tag (New, Changed, Removed or Unchanged, each the backend's word for it; `text-ink-1`, and `text-ink-3`
 for Unchanged), the files the new folder lost as rows of their own with the mark and no button, and a flag line in `quietLineClass`
 when the folder in the store is not what the install wrote; its line above is "This replaces your copy of {name}. Hanger keeps the old
-folder, and Undo puts it back." and its ask line "Update {name} from {repo}", with no asker (the proposal is recorded as the
+folder, so Undo can put it back." and its ask line "Update {name} from {repo}", with no asker (the proposal is recorded as the
 person's). **`HangerSkillUpdate`** (`HangerSkillUpdate.tsx`, `source`, `pending`, `line` and `onUpdate` props) sits where gh's Update
 sits, on the inspector of a skill Hanger installed: a `captionClass` provenance line (repository and the first twelve characters of the
 commit, a text node, with "You've changed it since." when the folder has changed), **Update** in the outlined mini (`miniBtnClass`,

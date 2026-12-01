@@ -1715,7 +1715,7 @@ Found 2026-12-02 building S2b (`docs/plans/2026-12-01-agent-skill-search-and-ins
 - An Update's Undo has no Redo. The new folder is whole in a swap folder; the way back is another Update. If Karthik wants a Redo, it is the same swap with the two folders exchanged.
 - Backups are never swept (D14): each Update keeps its old folder, each Undo of one its new folder.
 - The band's own Undo of an Update says "Took the update to {name} back." with no path (its reply carries none); Recent changes says where.
-- A swap whose store folder was removed by hand before its Undo is marked undone with nothing moved ("already gone"); the old folder stays in its swap folder and the line does not say so.
+- An Undo of an Update whose store folder was removed by hand refuses (`not_undoable`, nothing changed) and leaves the Update's record live (S2b review 4b); the row keeps its Undo, which cannot succeed until the folder is back or the person updates it away.
 - `read_dir` order decides which of two stale swap folders `recover::swaps` reads first; each is decided on its own, so the order does not matter, but a test of two killed swaps at once does not exist.
 
 **Done when:** each is fixed with its own red test or recorded as accepted in writing.
