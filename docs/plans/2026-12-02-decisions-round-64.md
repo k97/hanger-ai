@@ -86,3 +86,18 @@ mixed); the Ask chip's Auto menu; the selected-row tint; the expanded Ask withou
 the header's Open split button; the overlay scrollbar. The remaining screenshot frames (MCP and Settings
 switches, Design system specimens, kept rows, all light frames) need the window visible; I will take them
 the moment it is.
+
+## Answers (Karthik, 2026-12-02)
+
+Plannotator decision on this page: `approved`, 0 annotations (the session's JSON output, 2026-12-02 about 05:20).
+
+How the coordinator reads it, under the standing order (Karthik may correct any line):
+
+- **Approved as written:** every label in B and every line in C, with the wording shown here and in the files
+  named. Nothing was edited, so nothing changes.
+- **A1, checkbox or Switch:** the recommended default stands: checkboxes.
+- **A2, streaming:** option (a), the recommended one: streaming stays dark; **P4 (markdown for validated
+  answers) is built now**; P3 (Anthropic and OpenAI keyed runs) and P5 (sources and follow-ups) stay held.
+- **NOT given by an empty approval, so still open:** A3 (S4 live probes, which need his keys and a time),
+  A4 (push and release: he has not said "push" or "release"), A5 (the throwaway folders, which need him to
+  delete them), and D (his look at the app). An approval with no note is not permission to push or release.
