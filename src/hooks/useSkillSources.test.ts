@@ -8,7 +8,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) =
 
 const TERRAFORM = { name: "terraform", repo: "Mindrally/skills", commit: "a".repeat(40) };
 
-beforeEach(() => invoke.mockReset());
+beforeEach(() => {
+  invoke.mockReset();
+});
 
 describe("useSkillSources (docs/ipc.md entry 69)", () => {
   it("is null until get_skill_sources answers, then the answer", async () => {
