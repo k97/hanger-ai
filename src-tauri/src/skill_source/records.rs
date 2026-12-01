@@ -7,7 +7,7 @@
 //! A skill's source is its newest record that is not undone. A record that does not parse, is a
 //! link, is over 1 MiB or names no folder is skipped, so one damaged file hides nothing else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::skill_switch::keep;
+use crate::skill_switch::tree::fingerprint;
 
 /// A record is a few tens of KiB at most (200 files, each a path and two hashes).
 const MAX_RECORD_BYTES: u64 = 1024 * 1024;
@@ -138,10 +139,23 @@ pub fn list(dir: &Path) -> Vec<InstallRecord> {
     entries.flatten().filter_map(|entry| read_record(&entry.path())).collect()
 }
 
-/// The source of each skill with one: its newest record that is not undone. Ordered by name.
-pub fn sources(dir: &Path) -> Vec<SkillSource> {
+/// The records that still say what is in the store: not undone, and not replaced. An Update's record names the one it replaces in
+/// `update_of`, so while the Update is live the install before it is not current (read from the records, never stored: Undo of the
+/// Update makes the install current again by marking the Update undone and nothing else).
+fn current(all: Vec<InstallRecord>) -> Vec<InstallRecord> {
+    let replaced: HashSet<String> = all.iter().filter(|r| !r.undone).filter_map(|r| r.update_of.clone()).collect();
+    all.into_iter().filter(|r| !r.undone && !replaced.contains(&r.id)).collect()
+}
+
+/// Every current record in `dir` (see `current`).
+pub fn current_records(dir: &Path) -> Vec<InstallRecord> {
+    current(list(dir))
+}
+
+/// The newest current record of each name.
+fn newest_by_name(dir: &Path) -> HashMap<String, InstallRecord> {
     let mut newest: HashMap<String, InstallRecord> = HashMap::new();
-    for record in list(dir).into_iter().filter(|r| !r.undone) {
+    for record in current_records(dir) {
         match newest.get(&record.name) {
             Some(held) if held.installed_ms >= record.installed_ms => {}
             _ => {
@@ -149,7 +163,67 @@ pub fn sources(dir: &Path) -> Vec<SkillSource> {
             }
         }
     }
-    let mut found: Vec<SkillSource> = newest.into_values().map(|r| SkillSource { name: r.name, repo: r.repo, commit: r.commit }).collect();
+    newest
+}
+
+/// The source of each skill with one: its newest record that is not undone and not replaced. Ordered by name.
+pub fn sources(dir: &Path) -> Vec<SkillSource> {
+    let mut found: Vec<SkillSource> = newest_by_name(dir).into_values().map(|r| SkillSource { name: r.name, repo: r.repo, commit: r.commit }).collect();
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found
+}
+
+/// A source and whether its folder in the store still has the bytes the install wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceRow {
+    #[serde(flatten)]
+    pub source: SkillSource,
+    /// The folder's `tree::fingerprint` is not the record's (a byte, a mode bit, a file added or removed; Finder's `.DS_Store` is
+    /// not one). Read now, never stored. `false` when there is no folder to read: nothing is claimed about a skill switched off.
+    pub changed_locally: bool,
+}
+
+/// `sources`, each with its folder's standing in `store`.
+pub fn source_rows(dir: &Path, store: &Path) -> Vec<SourceRow> {
+    let newest = newest_by_name(dir);
+    let mut rows: Vec<SourceRow> = newest
+        .into_values()
+        .map(|r| {
+            let folder = store.join(&r.name);
+            let changed_locally = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() != Some(r.fingerprint.as_str());
+            SourceRow { source: SkillSource { name: r.name, repo: r.repo, commit: r.commit }, changed_locally }
+        })
+        .collect();
+    rows.sort_by(|a, b| a.source.name.cmp(&b.source.name));
+    rows
+}
+
+/// Why an Update cannot start for a name. A code and nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateRefusal {
+    /// Hanger holds no current install record of this name: it was never installed here, or it was taken back.
+    NoRecord,
+    /// The record is there and the folder is not in the store: the person switched the skill off, so it sits in Hanger's keep.
+    NotInStore,
+}
+
+impl UpdateRefusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            UpdateRefusal::NoRecord => "no_record",
+            UpdateRefusal::NotInStore => "not_in_store",
+        }
+    }
+}
+
+/// The record an Update of `name` starts from: the newest current one, and only while its folder is a folder in `store`.
+pub fn update_target(dir: &Path, store: &Path, name: &str) -> Result<InstallRecord, UpdateRefusal> {
+    if !folder_name(name) {
+        return Err(UpdateRefusal::NoRecord);
+    }
+    let record = newest_by_name(dir).remove(name).ok_or(UpdateRefusal::NoRecord)?;
+    if !fs::symlink_metadata(store.join(name)).is_ok_and(|m| m.is_dir()) {
+        return Err(UpdateRefusal::NotInStore);
+    }
+    Ok(record)
 }
