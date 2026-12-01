@@ -1613,6 +1613,50 @@ pub async fn plan_add_io(
     Ok(PlannedIo { target: Some((path, dialect)), body, next: Some(next) })
 }
 
+/// One field of a `NewServer` the judge refuses, with the code. The field is a fixed spelling and an index
+/// (`entry::FieldError`), never text the person sent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FieldProblem {
+    pub field: String,
+    pub code: SwitchFailure,
+}
+
+/// What one engine does with the entry at the scope, as the writer would answer it before running anything.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Take {
+    Ok,
+    Limit { code: SwitchFailure },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EngineVerdict {
+    pub engine_id: String,
+    pub take: Take,
+}
+
+/// The judge's answer for a parsed entry. Codes, field names and engine ids only: nothing the person sent
+/// comes back.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NewServerCheck {
+    pub fields: Vec<FieldProblem>,
+    pub findings: Vec<ConfigFinding>,
+    pub engines: Vec<EngineVerdict>,
+}
+
+/// Judge `server` for each first-cut engine at the scope `project` names. Stub: answers nothing until the
+/// commit that implements it.
+pub async fn check_for_add(
+    _rows: &[EntryRow],
+    _places: &SwitchPlaces,
+    _cli: &ClaudeCli,
+    _project: Option<&KnownProject>,
+    _server: &NewServer,
+    _copy_from: Option<&str>,
+) -> Result<NewServerCheck, SwitchFailure> {
+    Ok(NewServerCheck { fields: Vec::new(), findings: Vec::new(), engines: Vec::new() })
+}
+
 /// The first-cut engines, in the order the add form lists them.
 const ADD_ENGINES: [&str; 4] = ["claude-code", "codex", "gemini", "antigravity"];
 

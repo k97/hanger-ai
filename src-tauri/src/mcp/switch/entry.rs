@@ -190,6 +190,21 @@ fn header_name(name: &str) -> Result<(), EntryError> {
     Ok(())
 }
 
+/// One refusal of `check`, against the field of the entry that caused it. `field` is one of `name`,
+/// `launch`, `env`, `headers`, `env.<i>.key`, `env.<i>.var`, `header.<i>.name`, `header.<i>.var`: a fixed
+/// spelling and an index, never text the person sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldError {
+    pub field: String,
+    pub error: EntryError,
+}
+
+/// Every field of the entry `check` refuses, at most one refusal per field, in `check`'s order. Stub: finds
+/// none until the commit that moves `check`'s body here.
+pub fn check_fields(_server: &NewServer) -> Vec<FieldError> {
+    Vec::new()
+}
+
 /// Sizes, names, keys, variable spellings, the URL's scheme and the Bearer rule. Writes nothing. Every
 /// string that can reach a config file is read here, whoever typed it: `render`, `write_new` and
 /// `dry_add` all call it.
