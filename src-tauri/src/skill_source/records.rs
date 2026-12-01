@@ -181,6 +181,8 @@ pub struct SourceRow {
     /// The folder's `tree::fingerprint` is not the record's (a byte, a mode bit, a file added or removed; Finder's `.DS_Store` is
     /// not one). Read now, never stored. `false` when there is no folder to read: nothing is claimed about a skill switched off.
     pub changed_locally: bool,
+    /// The store folder this row is read from, as the inventory spells it: the webview matches a selected skill to its record by it.
+    pub path: String,
 }
 
 /// `sources`, each with its folder's standing in `store`.
@@ -191,7 +193,7 @@ pub fn source_rows(dir: &Path, store: &Path) -> Vec<SourceRow> {
         .map(|r| {
             let folder = store.join(&r.name);
             let changed_locally = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() != Some(r.fingerprint.as_str());
-            SourceRow { source: SkillSource { name: r.name, repo: r.repo, commit: r.commit }, changed_locally }
+            SourceRow { source: SkillSource { name: r.name, repo: r.repo, commit: r.commit }, changed_locally, path: folder.to_string_lossy().into_owned() }
         })
         .collect();
     rows.sort_by(|a, b| a.source.name.cmp(&b.source.name));
