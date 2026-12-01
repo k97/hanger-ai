@@ -678,6 +678,19 @@ export const PRESET_EXISTS = "A preset with that name already exists.";
 export const EVERYTHING_ELSE_OFF = "Turn everything else off";
 export const EVERYTHING_ELSE_OFF_HINT = "Servers this preset doesn't name that are on now get switched off.";
 export const NOTHING_TO_CHANGE = "Nothing to change.";
+export const SAVE_BUTTON = "Save";
+export const LOAD_BUTTON = "Load";
+/** The explainer under the Presets heading. The steps take their control
+ *  labels from the constants the controls draw, so a rename moves both. */
+export const PRESET_EXPLAINER =
+  "A preset saves which MCP servers are on and off. Load one to put your servers back that way in one step, for example to move between a lean setup and a full one. Loading never adds a server. It only switches ones that already exist.";
+export const PRESET_STEPS_HEAD = "How to use it";
+export const PRESET_STEPS = [
+  "Set your MCP servers on or off the way you want them.",
+  `Name the setup under "${SAVE_AS_PRESET}" and press ${SAVE_BUTTON}.`,
+  `Press ${LOAD_BUTTON} beside a saved preset to preview what it would change. Turn on "${EVERYTHING_ELSE_OFF}" there to switch off the servers it doesn't name too.`,
+  `Press ${LOAD_BUTTON} in the preview to apply it. Undo in the notice that follows takes back what changed.`,
+];
 export const NO_PRESETS = "No presets yet. Save which servers are on and off now to make one.";
 export const LOAD_NOT_RECORDED =
   "Hanger made these changes but couldn't record the load, so there's no single Undo. Undo each one from Recent changes.";
