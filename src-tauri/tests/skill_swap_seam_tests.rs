@@ -86,3 +86,16 @@ fn the_point_guard_fails_on_a_point_that_is_not_listed() {
     let fired: BTreeSet<String> = regex::Regex::new(r#"kill\("([a-z_0-9]+)"\)"#).unwrap().captures_iter(planted).map(|c| c[1].to_string()).collect();
     assert!(!KILL_POINTS.contains(&fired.iter().next().unwrap().as_str()));
 }
+
+/// The journal write's order, pinned by text because an fsync cannot be observed from a test (a process abort keeps the page cache, and a
+/// power cut cannot be made in CI; plan R7 and section 11 say so). The file is synced before it is renamed over `journal.json`, and the
+/// folder after, and the rename is not made until the whole file is written. A name-and-order tripwire: it proves the calls are there in
+/// that order, not that the disk obeyed.
+#[test]
+fn the_journal_write_syncs_the_file_before_it_renames_and_the_folder_after() {
+    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/skill_source/swap.rs")).unwrap();
+    let body = text.split("fn write_journal(").nth(1).expect("write_journal").split("\n}\n").next().unwrap();
+    let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("write_journal no longer holds `{needle}`"));
+    let (second_half, sync_file, rename, sync_folder) = (at("write_all(&bytes[half..])"), at("sync_all()"), at("fs::rename(&temp"), at("keep::sync_folder(dir)"));
+    assert!(second_half < sync_file && sync_file < rename && rename < sync_folder, "the order is write, sync the file, rename, sync the folder");
+}

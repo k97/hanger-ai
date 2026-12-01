@@ -37,6 +37,9 @@ fn journal_of(dir: &Path) -> swap::Journal {
 
 #[test]
 fn the_journal_is_written_and_synced_before_the_first_rename() {
+    // What this can see: the journal is whole, 0600 and alone in its folder at the moment before the first rename, and the store is
+    // untouched. It cannot see an fsync (nothing in a test can); `skill_swap_seam_tests` pins by text that the journal write calls
+    // `sync_all` on the file before it renames and syncs the folder after, and the plan lists durability as unproven.
     let fx = Fx::new();
     let (_, a) = fx.install_v1();
     let before = tree_of(&fx.store_dir());
