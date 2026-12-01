@@ -13,6 +13,7 @@ import {
   CHECKING,
   CHECK_TIMEOUT,
   CHOOSE_ENGINE,
+  FIX_MARKED,
   COPY,
   NO_ENGINE,
   NO_ENGINE_IN_REPOSITORY,
@@ -131,6 +132,8 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
   const check = verdict.check;
   const anyCanTake = check?.engines.some((v) => v.take.kind === "ok") ?? false;
   const fieldsClear = check !== null && check.fields.length === 0;
+  // The judge refused the entry itself: every engine answers with that, so it is said under its field, once.
+  const entryRefused = check !== null && check.fields.length > 0;
   const canAdd = verdict.status === "ready" && fieldsClear && pickedEngines.length > 0 && !adder.adding && judged !== null;
   const reading = read?.ok ? read.reading : null;
 
@@ -179,6 +182,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
       case "failed":
         return copy ? copySourceLine(verdict.code) : addRefusalLine(verdict.code, { engine: "", server: server?.name ?? "" });
       case "ready":
+        if (entryRefused) return FIX_MARKED;
         if (pickedEngines.length > 0) {
           const names = pickedEngines.map((e) => e.name);
           return copy ? copyPreviewLine({ server: copy.name, engine: joinNames(names) }) : addsToLine(names);
@@ -248,6 +252,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
             ticked={ticked}
             serverName={server.name}
             inRepository={inRepository}
+            blockedBy={entryRefused ? captionId : undefined}
             onToggle={(id, on) => setTouched((t) => ({ ...t, [id]: on }))}
           />
           {/* Always drawn once there is a card, so a line that arrives later is announced. */}
@@ -257,7 +262,7 @@ export default function AddServerScreen({ engines, enginesUnreadable, repository
           {copy && verdict.status === "ready" && copy.entry.literal_keys.length > 0 && (
             <p className={captionClass}>{copyValuesLine(copy.entry.literal_keys)}</p>
           )}
-          {verdict.status === "ready" && !anyCanTake && inRepository && (
+          {verdict.status === "ready" && !anyCanTake && !entryRefused && inRepository && (
             <div>
               <button type="button" className={miniBtnClass} onClick={() => setScope("global")}>
                 {SAVE_IN_GLOBAL}

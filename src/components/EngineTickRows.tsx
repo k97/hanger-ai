@@ -30,9 +30,15 @@ export interface EngineTickRowsProps {
   onToggle: (engineId: string, on: boolean) => void;
   /** The add targets could not be read: an empty list is then Hanger's failure, not a finding. */
   unreadable?: boolean;
+  /**
+   * The id of the line that says why none of these can be ticked, when the judge refused the entry itself: every
+   * engine then answers with that one refusal, which is about a field and already has its line there. No row
+   * repeats it; each disabled tick is described by this line instead.
+   */
+  blockedBy?: string;
 }
 
-export default function EngineTickRows({ engines, check, ticked, serverName, inRepository, onToggle, unreadable = false }: EngineTickRowsProps) {
+export default function EngineTickRows({ engines, check, ticked, serverName, inRepository, onToggle, unreadable = false, blockedBy }: EngineTickRowsProps) {
   const id = useId();
   return (
     <fieldset className="flex flex-col gap-1.5 min-w-0">
@@ -40,7 +46,7 @@ export default function EngineTickRows({ engines, check, ticked, serverName, inR
       {unreadable && engines.length === 0 && <p className={captionClass}>Hanger couldn't read the engines.</p>}
       {engines.map((e) => {
         const take = check?.engines.find((v) => v.engine_id === e.id)?.take;
-        const limit = take?.kind === "limit" ? addRefusalLine(take.code, { engine: e.name, server: serverName, inRepository }) : null;
+        const limit = take?.kind === "limit" && !blockedBy ? addRefusalLine(take.code, { engine: e.name, server: serverName, inRepository }) : null;
         const whyId = `${id}-${e.id}-why`;
         return (
           <div key={e.id} className="flex flex-col gap-0.5">
@@ -49,7 +55,7 @@ export default function EngineTickRows({ engines, check, ticked, serverName, inR
                 type="checkbox"
                 checked={ticked.has(e.id)}
                 disabled={take?.kind !== "ok"}
-                aria-describedby={limit ? whyId : undefined}
+                aria-describedby={limit ? whyId : take?.kind === "limit" ? blockedBy : undefined}
                 onChange={(ev) => onToggle(e.id, ev.target.checked)}
               />
               <EngineLabel engineKey={e.engineKey} engineName={e.name}>

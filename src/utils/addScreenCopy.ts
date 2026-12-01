@@ -117,6 +117,8 @@ export const NO_ENGINE_IN_REPOSITORY = "No engine can take this server in this r
 export const NO_ENGINE = "No engine can take this server.";
 export const CHOOSE_ENGINE = "Choose at least one engine.";
 export const SAVE_IN_GLOBAL = "Save in Global";
+/** Under the rows when the judge refused the entry itself: the field says what, and no engine is to blame. */
+export const FIX_MARKED = "Fix what's marked above to add this server.";
 
 /** `engines` are the ticked engines' names, in the order of the rows. */
 export function addsToLine(engines: string[]): string {
