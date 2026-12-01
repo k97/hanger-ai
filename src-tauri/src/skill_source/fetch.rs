@@ -1,7 +1,8 @@
 //! Hanger's own HTTP path to GitHub's API and raw host, and the staging of what it fetches (plan 4.3,
-//! steps 5 and 6). The model never fetches: a result id is resolved to a repository and a path by
-//! the host tool, and `pin` and `stage` do the rest. Nothing here carries a credential (Hanger holds
-//! no GitHub token), nothing logs, and every failure is a fixed code.
+//! steps 5 and 6). The model never fetches. Nothing calls `pin` or `stage` yet: the host tool that
+//! will (S2.2) resolves a result id to a repository and a path itself, and these do the rest. Nothing
+//! here carries a credential (Hanger holds no GitHub token), nothing logs, and every failure is a
+//! fixed code.
 //!
 //! Redirects are never followed. A rename answers 301 on the API and an LFS file redirects on the raw
 //! host; both are refusals the person can read, not a second request to somewhere else.
