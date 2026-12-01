@@ -241,8 +241,12 @@ recovery pass.**
 - *What.* An Update has two renames: the old folder moves aside, then the staged new folder
   moves into place (one folder name, two paths). Before the first rename Hanger writes
   `<backups>/skills/<date>/<uuid>/journal.json` (0600, written to a temp file, synced and
-  renamed, as `keep::update` does, then the folder synced; `keep::write_synced` and
-  `sync_folder` are made `pub(crate)` and reused). It holds: `kind` (`update`), the store
+  renamed, as `keep::update` does, then the folder synced). `keep::write_synced` takes a
+  `&SkillReceipt` (`fn write_synced(file: &mut File, receipt: &SkillReceipt)`), so it cannot
+  write a journal as it stands: S2.5 adds `pub(crate) fn write_json_synced<T: Serialize>(file:
+  &mut File, value: &T) -> io::Result<()>`, makes `write_synced` a one-line caller of it (the
+  keep's own callers `create_entry` and `update` do not change), and makes `sync_folder`
+  `pub(crate)`; the journal, the install record and the backup receipts all use them. It holds: `kind` (`update`), the store
   path, the old folder's backup path, the staged new folder's path, the `fingerprint` of the
   old folder and of the staged new folder (both `tree::fingerprint`, which ignores
   `.DS_Store` and includes mode bits), and `step` (`planned`, `old_aside`, `new_in`,
@@ -283,16 +287,65 @@ recovery pass.**
   `HANGER_TEST_KILL_AT`, compiled out of release like `HANGER_AI_MOCK_PROVIDER`), then the
   parent runs `recover()` on the same folders and asserts. The existing `skill_switch::ops`
   `Seams.stop_at` (`AfterReceipt`, `AfterLinks`, `AfterMove`) is the model for in-process
-  stops; a real abort adds the fsync and rename semantics a returned error does not. Kill
-  points for the Update: before the journal exists; after the journal at `planned`; after
-  rename 1 and before the journal says `old_aside`; after `old_aside`; after rename 2 and
-  before `new_in`; after `new_in` and before the record; after the record and before the
-  receipt; after the receipt and before `done`. For each, after recovery: **exactly one of
-  the old and the new fingerprint is at the store path, the store path is never absent,
-  no `.tmp` file or half-written journal remains, and every journal is `done` or
-  `failed`**. And a property run over all kill points that asserts the same invariant.
-  The same set, with the same assertions, for `undo_update`, for the install's
+  stops, which are a returned error and a drop, not a kill. Kill points for the Update,
+  between steps: before the journal exists; after the journal at `planned`; after rename 1
+  and before the journal says `old_aside`; after `old_aside`; after rename 2 and before
+  `new_in`; after `new_in` and before the record; after the record and before the receipt;
+  after the receipt and before `done`.
+  **Kill points inside every journal write**, because the first eight fall between steps and
+  none could leave a half-written file. Every journal write (the first, at `planned`, and
+  each advance to `old_aside`, `new_in` and `done`) is: create `journal.json.tmp`, write, `sync_all`, `rename`
+  over `journal.json`, `sync_folder`. The seam fires at each of five points inside it:
+  (J1) **before** the temp file is created; (J2) **during** the write, after half the bytes;
+  (J3) after the temp file is whole and synced and **before** the rename; (J4) after the
+  rename and **before** the folder sync; (J5) **after** the folder sync, which is the
+  between-steps point above. The five are run for the first write (nothing has moved: the
+  old skill must be untouched, `recover` must remove the stray `journal.json.tmp`, and a
+  half-written temp must never be read as a journal) and for each advance (a `journal.json`
+  from the earlier step plus a stray temp, or the new one: `recover` decides from the
+  filesystem either way and removes the temp). `recover` also removes the keep's own
+  `receipt.json.tmp` (`RECEIPT_TEMP`) from any backups entry it visits. For each kill
+  point, after recovery: **exactly one of the old and the new fingerprint is at the store
+  path, the store path is never absent, no `.tmp` file or half-written journal remains, and
+  every journal is `done` or `failed`**. And a property run over all kill points, both the
+  between-steps ones and J1 to J4 of every write, that asserts the same invariant. The same
+  set, with the same assertions, for `undo_update`, for the install's
   record-move-receipt order, and for the move-aside Undo's three `Seams` steps.
+- *What these tests are and are not (abort is not power loss).* Which tests simulate an
+  abort: every `kill_*` test in S2b.4 (the eight between-steps points and J1 to J4 of each
+  journal write), the install's `a_kill_between_the_move_and_the_receipt_is_completed_at_start`
+  and `a_record_with_no_folder_and_no_receipt_is_discarded_at_start` (S2.4), and the
+  real-abort half of `a_killed_undo_at_each_switch_off_step_is_recovered` (S2.5). The
+  in-process `Seams` stops in the same test are not aborts. A process killed with `abort()`
+  keeps everything it had already handed to the kernel: its writes sit in the page cache and
+  the kernel finishes them, so every one of these tests proves **recovery after a crash of
+  Hanger, not after a power cut**. What a real power loss adds: file data and directory
+  entries that were written but not yet on disk can be lost, so a journal can be missing,
+  shorter than written or empty, a rename can be undone, and the order in which separate
+  changes reach the disk is not the order they were made. CI cannot cut power, so the plan
+  does not test it; it relies on these rules instead, which the code must follow and a
+  review must read:
+  1. A file is written to a temp name, `File::sync_all` is called on it, and only then is it
+     renamed over its name. On Apple platforms `sync_all` is `fcntl(F_FULLFSYNC)` (the
+     installed toolchain's `std::sys::fs::unix`, `os_fsync`, read in this revision), which
+     asks the drive to flush its cache, not only the operating system's.
+  2. After every rename of a file or a folder, `sync_folder` runs on the parent directory
+     of the destination and on the parent of the source when they differ (`sync_folder` is
+     `File::open(folder)?.sync_all()`), before the next step starts.
+  3. The journal at `planned` is durable (rules 1 and 2) before rename 1 begins, and a
+     journal advances only after the rename it records has been synced. A journal can
+     therefore be behind the folders, never ahead of them.
+  4. `recover` never trusts `step` alone: it decides from the fingerprints at the store
+     path and the backup (the table above), and a journal that cannot be parsed, or a
+     combination the table does not list, is left alone and marked `failed`, never
+     "repaired".
+  5. The existing keep (`switch_off_with`) does not sync the store's parent after its
+     rename; the plan does not change the keep's own steps, and adds the syncs only to the
+     new code. A move-aside Undo is therefore as durable as the skill switch is today.
+  What stays **unproven** for power loss (section 11): that `sync_all` on a directory
+  descriptor makes a rename durable on APFS (the keep already depends on it), and that no
+  reordering produces a state outside the table. The `failed` row is the answer to the
+  second.
 - *Why.* The second gate's blocking question 2: the first revision handled a failed second
   rename and not a kill, so a kill after the old folder was in `backups/` left no skill in
   the store and nothing that noticed. The keep records stages (`Moving`, `Kept`,
@@ -898,8 +951,9 @@ Nothing in a skill's own files is read to decide where an update comes from.
 
 **What is reused, and why a new module at all.** The folder check is
 `skill_switch::tree::fingerprint` (SHA-256, mode bits, link text, `.DS_Store` skipped), not
-a second hash walk. The synced record writer is `keep::write_synced` and `sync_folder`,
-made `pub(crate)`, and the receipt-by-uuid loader pattern is `keep::load`. The move is
+a second hash walk. The synced record writer is the new generic `keep::write_json_synced` (a `Serialize`
+value, not `keep::write_synced`'s `&SkillReceipt`) with `sync_folder` made `pub(crate)`, and
+the receipt-by-uuid loader pattern is `keep::load`. The move is
 `tree::rename_no_replace`. The move-aside Undo is `ops::switch_off_with`. What is new is
 only what the keep does not have: the staging area, the install record, the journal and the
 recovery pass. S2.4 and S2b list the `keep.rs` and `tree.rs` edits that share the helpers.
@@ -1034,7 +1088,7 @@ tree, or something that can happen to the install. "Layer" is what stops the har
 **Six the gate found that no layer stopped, each with the layer now added.** The gate's
 table is `docs/reviews/2026-12-01-plan-2026-12-01-agent-skill-search-and-install.md` and its second
 pass `...-install-2.md`; for the second revision, `skill_switch/keep.rs` (`Stage`,
-`FINDER_FILE`, `create_entry`, `update`, `write_synced`, `sync_folder`, `remove_entry`),
+`FINDER_FILE`, `create_entry`, `update`, `write_synced(file, &SkillReceipt)`, `sync_folder`, `remove_entry`),
 `skill_switch/tree.rs` (`fingerprint`, `rename_no_replace`), `skill_switch/ops.rs`
 (`switch_off_with`, `Seams`, `install_slot`), `skill_switch/links.rs` (`find_links`),
 `src-tauri/Cargo.lock` (`sha1`, `tungstenite`) and `docs/plans/2026-12-01-decisions-round-63.md`
@@ -1297,18 +1351,23 @@ change is its own commit, reported, unless no order keeps both passing
 S2 (section 9).
 
 **Dependencies.** `sha1`: the git blob hash is SHA-1, and `Cargo.toml` has `sha2 = "0.10"`
-and `hex = "0.4"` but no `sha1`. **The crate is already compiled in.** `Cargo.lock` has
-`sha1` 0.10.7 (the RustCrypto crate, licence `MIT OR Apache-2.0` in its own `Cargo.toml`),
-reached as `tauri-app` → `tauri-plugin-mcp-bridge` (`Cargo.toml`: `tauri-plugin-mcp-bridge
-= "0.13"`, listed unconditionally) → `tokio-tungstenite` → `tungstenite` 0.28.0 → `sha1`.
-S2.1 adds one line, `sha1 = "0.10"`, to `[dependencies]`; the lock gains an edge from
-`tauri-app` and no new package, and nothing new is linked. It has the same `Digest`
-interface `sha2` gives (`Sha1::new()`, `update`, `finalize`). There is no new-dependency
-risk to weigh; the licence is permissive and already shipped. SHA-1 is used once, at fetch
-time, to compare bytes with git's own blob id; everything Hanger decides locally (the
-install record, the approval-time re-check, Undo, the journal) uses SHA-256 through `sha2`
-and `tree::fingerprint`, so SHA-1 is not trusted for a local decision. Say so in the
-release notes.
+and `hex = "0.4"` but no `sha1`. **S2.1 declares it directly**, one line,
+`sha1 = "0.10"`, in `[dependencies]`. The same version is already in `Cargo.lock`:
+`sha1` 0.10.7, the RustCrypto crate, licence `MIT OR Apache-2.0` (its own `Cargo.toml`), so
+no new package is resolved. **It is not in the shipped binary today.** It is in the lock
+and the release *build* graph through `tauri-app` → `tauri-plugin-mcp-bridge` (`Cargo.toml`:
+`= "0.13"`, listed unconditionally) → `tokio-tungstenite` → `tungstenite` 0.28.0 → `sha1`,
+but the plugin is registered only under `#[cfg(debug_assertions)]` (`lib.rs`), so no release
+code references it and none of it is linked: `nm` on the installed release app finds 0
+symbols matching `sha1`, 0 matching `tungstenite` and 20 matching `sha2` (the second gate's
+addendum). An earlier revision of this plan said the crate was "already compiled in" and
+"already shipped"; that was wrong. Declaring it directly **adds SHA-1 code to the release
+binary for the first time** (a few KiB) and keeps the plan from depending on a debug-only
+plugin. It has the same `Digest` interface `sha2` gives (`Sha1::new()`, `update`,
+`finalize`). SHA-1 is used once, at fetch time, to compare bytes with git's own blob id;
+everything Hanger decides locally (the install record, the approval-time re-check, Undo, the
+journal) uses SHA-256 through `sha2` and `tree::fingerprint`, so SHA-1 is not trusted for a
+local decision. Say so in the release notes. No one needs to decide this.
 
 **The README `tests` region.** A commit that adds a test file regenerates it in that same
 commit (`readme.md`; `readme-sync.test.ts` fails otherwise, and a missed one was a `--dev`
@@ -1354,12 +1413,12 @@ match by accident.
 
 | Task | Files | Red test first |
 |---|---|---|
-| **S2.0 The gh Update exclusion, first (R9)** | new `skill_source/records.rs` (the read side only: list records, the newest not-undone record for a name); `lib.rs` (`get_skill_sources`, IPC entry 70); `App.tsx` (`ghSkillOfSelected` is `null` for a name with a record); `GhSkillUpdate` is unchanged | `a_skill_with_a_hanger_record_gets_no_gh_update_button`; **`a_skill_with_preset_github_keys_and_a_hanger_record_gets_no_gh_update_button`** (a `SKILL.md` carrying `github-repo` and `github-path` that `gh skill list` reports with a `sourceURL`); `a_skill_installed_by_gh_keeps_the_gh_update_button`; `a_preset_github_key_is_never_read_to_choose_a_source`. **This task lands, and passes the four gates, before S2.2 registers `propose_install_skill` and before S2.4 adds the `approve.rs` arm.** A test pins the order: `propose_install_skill` is absent from `HOST_TOOLS` and `Ask::InstallSkill` absent from `approve.rs`'s `switch` until the exclusion's commit is an ancestor |
-| S2.1 `skill_source::pin` and the fetcher | new `skill_source/{pin,fetch,flags}.rs`; `Cargo.toml` and `Cargo.lock` (`sha1 = "0.10"`; the package is already in the lock and compiled in, see Dependencies) | One test per refusal in 4.3 against a stub GitHub: `symlink_entry_is_refused`, `submodule_entry_is_refused`, `dotdot_component_is_refused`, `dot_git_component_is_refused`, `case_collision_is_refused`, `a_201st_file_is_too_large`, `a_257_kib_file_is_too_large`, `a_3_mib_folder_is_too_large`, `a_root_skill_is_refused`, `a_renamed_repo_is_repo_moved`, `an_archived_repo_is_refused`, `the_commit_comes_from_commits_head_not_from_the_result`; the fetch: `a_blob_that_hashes_differently_is_source_changed`, `a_404_is_source_gone`, `a_302_on_raw_is_moved_or_lfs`, `a_stalled_body_ends_at_the_deadline`, `the_cap_is_checked_before_any_network_call`; `two_proposals_of_one_skill_do_not_share_staging` (same source, repo, folder, commit and tree sha, two nonces: two folders, `create_new` succeeds in both, declining one leaves the other's bytes and its hashes intact); `the_staging_name_is_not_the_tree_sha`; `a_folder_with_a_question_mark_or_dotdot_is_refused_before_any_request` (the `folder` is validated with the entry rules and percent-encoded before it is used in a URL); `a_name_with_more_than_four_parts_is_dropped_and_counted` (the 49-of-469 rule on a recorded listing); the flags **from bytes**: `a_file_starting_with_shebang_is_runs_code_whatever_its_name`, `a_nul_byte_in_the_first_8_kib_is_binary`, `an_elf_file_is_a_binary_executable_and_refuses_the_install`, `a_macho_universal_file_is_refused`, `a_png_is_binary_and_flagged_not_refused`, `a_sh_file_without_shebang_is_runs_code`, `preset_github_keys_in_frontmatter_are_recorded`; and `the_path_scoped_tree_is_the_call_made_not_the_recursive_repository_tree` |
+| **S2.0 The gh Update exclusion, first (R9)** | new `skill_source/records.rs` (the read side only: list records, the newest not-undone record for a name); `lib.rs` (`get_skill_sources`, IPC entry 70); `App.tsx` (`ghSkillOfSelected` is `null` for a name with a record); `GhSkillUpdate` is unchanged | `a_skill_with_a_hanger_record_gets_no_gh_update_button`; **`a_skill_with_preset_github_keys_and_a_hanger_record_gets_no_gh_update_button`** (a `SKILL.md` carrying `github-repo` and `github-path` that `gh skill list` reports with a `sourceURL`); `a_skill_installed_by_gh_keeps_the_gh_update_button`; `a_preset_github_key_is_never_read_to_choose_a_source`. **This task lands, and passes the four gates, before S2.2 registers `propose_install_skill` and before S2.4 adds the `approve.rs` arm.** The order is a **stated process step, not a test**: S2.0 merges and passes the four gates before S2.2's work is dispatched or merged, and whoever dispatches S2.2 checks that S2.0's commit is in the branch's history. No test asserts commit ancestry (a shallow CI clone cannot see it). What the build can run are the behavioural tests above, which fail if the exclusion is missing whenever an install path exists, and the `switch` arm for `Ask::InstallSkill` in `approve.rs` is added only in S2.4, so until then the verb cannot be applied (`switch`'s catch-all refuses it) |
+| S2.1 `skill_source::pin` and the fetcher | new `skill_source/{pin,fetch,flags}.rs`; `Cargo.toml` and `Cargo.lock` (`sha1 = "0.10"`, declared directly; the package is already in the lock but not linked into the release binary today, see Dependencies) | One test per refusal in 4.3 against a stub GitHub: `symlink_entry_is_refused`, `submodule_entry_is_refused`, `dotdot_component_is_refused`, `dot_git_component_is_refused`, `case_collision_is_refused`, `a_201st_file_is_too_large`, `a_257_kib_file_is_too_large`, `a_3_mib_folder_is_too_large`, `a_root_skill_is_refused`, `a_renamed_repo_is_repo_moved`, `an_archived_repo_is_refused`, `the_commit_comes_from_commits_head_not_from_the_result`; the fetch: `a_blob_that_hashes_differently_is_source_changed`, `a_404_is_source_gone`, `a_302_on_raw_is_moved_or_lfs`, `a_stalled_body_ends_at_the_deadline`, `the_cap_is_checked_before_any_network_call`; `two_proposals_of_one_skill_do_not_share_staging` (same source, repo, folder, commit and tree sha, two nonces: two folders, `create_new` succeeds in both, declining one leaves the other's bytes and its hashes intact); `the_staging_name_is_not_the_tree_sha`; `a_folder_with_a_question_mark_or_dotdot_is_refused_before_any_request` (the `folder` is validated with the entry rules and percent-encoded before it is used in a URL); `a_name_with_more_than_four_parts_is_dropped_and_counted` (the 49-of-469 rule on a recorded listing); the flags **from bytes**: `a_file_starting_with_shebang_is_runs_code_whatever_its_name`, `a_nul_byte_in_the_first_8_kib_is_binary`, `an_elf_file_is_a_binary_executable_and_refuses_the_install`, `a_macho_universal_file_is_refused`, `a_png_is_binary_and_flagged_not_refused`, `a_sh_file_without_shebang_is_runs_code`, `preset_github_keys_in_frontmatter_are_recorded`; and `the_path_scoped_tree_is_the_call_made_not_the_recursive_repository_tree` |
 | S2.2 The Q10 verb, the `Ask` and the filing | `tests/agent_mode_tests.rs` (`install_skill` added to `Q10`, its own commit, before the code below), doc comment in `mcp_server/agent.rs`, `docs/mcp-server.md`, a note under Q10 in `docs/plans/2026-11-28-harness-design.md` ("Amended 2026-12-01, round 61 answer 5"; the binding record later sessions read as a spec); `mcp_server/proposals.rs` (`Ask::InstallSkill`, `propose_install`), `mcp_server/agent.rs` (`Agent::file_pinned`), `agent/host_tools.rs` (the second `HOST_TOOLS` row, `propose_install_skill`); the mock's propose step; the outbound leak case for it | `an_install_proposal_holds_only_resolved_ids_hashes_and_the_checked_query`; `the_proposal_carries_the_commit_hanger_resolved`; `a_third_proposal_is_waiting_full`; `an_existing_name_is_already_there_for_an_agent`; `no_host_tool_row_may_file_update_of`; `propose_undo_of_an_applied_install_files_an_undo` |
 | S2.3 The card and the file reader | `mcp_server/approve.rs` (`PreviewTarget::SkillInstall`, `Change::InstallSkill`, built from the staged folder, no network); a new `read_install_file` command in `lib.rs` (S2 adds IPC entry 69); `src/types/mcpProposals.ts`; `src/utils/proposalCopy.ts` (`CHANGE_LINES` forces the variant; `fileOf`, `switchLine`, `engineOf` and `receiptEngineOf` use two-way ternaries that a new kind would fall into silently, so each becomes an exhaustive switch or gets a test for the new kind); `src/utils/switchTargets.ts` (`proposalPlace` falls through to the skill lookup for any target that is not `server` or `profile`, so it gets an explicit `skill_install` branch returning `null`, which sends `App.tsx`'s `reviewProposals` to the pill with `proposalBandAt` `notice`); a new `SkillInstallCard.tsx`; a `DesignSystemPane` specimen; `no-markup-sinks-in-ask.test.ts` `FILES` | `the_card_lists_every_file_with_size_mode_and_type`; `read_install_file_refuses_a_path_not_in_the_proposal`; `read_install_file_refuses_a_proposal_that_is_not_waiting`; `read_install_file_passes_every_line_through_clean_text`; `read_install_file_cuts_a_text_file_at_200_lines_and_skill_md_at_its_cap`; `the_card_builds_no_network_request`; `a_script_row_opens_expanded_and_carries_runs_code`; `a_binary_row_has_no_body_and_is_flagged`; `a_frontmatter_name_that_differs_or_collides_is_flagged`; `preset_github_keys_are_flagged_on_the_card`; `an_install_card_is_placed_under_the_pill_and_never_on_another_skill` (a skill of the same name is in the inventory); `each_proposal_copy_helper_names_the_install_kind`; a vitest that renders hostile file names and `<img src=x onerror=…>` in a file and finds only text nodes; the markup-sink guard with a planted `innerHTML` in the new component, which must fail |
 | S2.4 The installer and the install record | new `skill_source/{install,records}.rs`; `mcp_server/approve.rs` (`switch` and `shown_holds` arms, `fit_to_leave` drops `files`, the staging removal on decline and expiry); app start (the staging sweep) | `staged_bytes_are_rehashed_before_the_write_and_a_changed_byte_is_staging_changed`; `a_taken_name_is_already_there_before_any_write`; `install_into_a_missing_store_creates_it`; `a_symlink_planted_in_the_staging_folder_is_never_followed`; `installed_files_are_0644_and_0755_where_the_tree_said_100755_and_folders_0755`; `a_kill_between_the_move_and_the_receipt_is_completed_at_start`; `a_record_with_no_folder_and_no_receipt_is_discarded_at_start`; `the_record_is_written_before_the_move_and_removed_if_the_move_fails`; `cross_volume_is_refused`; `the_store_folder_is_never_overwritten`; `approval_makes_no_network_request` (the stub fails the test if reached); `a_staging_folder_from_a_killed_run_is_swept`; `decide_does_not_hold_the_deciding_lock_across_a_fetch` |
-| S2.5 Undo, Recent changes and the receipt program | `mcp/switch/apply.rs` (`ReverseProgram::SkillInstall`); `vendor_cli/mod.rs` (`can_undo`, `undo`); `mcp_server/approve.rs` `take_back` and `engine_of` (returns `None` for the new verb); `skill_source::undo_install` (calls `skill_switch::ops::switch_off_with` against a backups-rooted `SkillPlaces`); `skill_switch/keep.rs` (`write_synced` and `sync_folder` made `pub(crate)`); new `skill_source/recover.rs` and its call at app start, before the first scan | `undo_moves_the_folder_aside_and_deletes_nothing` (the backups entry holds every installed file, byte for byte); `undo_removes_the_links_and_redo_puts_them_back` (a link in an engine directory points at the skill; after Undo nothing dangles; after Redo it is back); `undo_succeeds_with_a_ds_store_in_the_folder` (a `.DS_Store` written after install does not stop it, and `fingerprint` ignores it); `undo_succeeds_after_the_person_edited_a_file_and_says_so`; `undo_after_chmod_plus_x_is_not_mistaken_for_unchanged` (the recorded fingerprint differs, so the notice says it changed); `undo_frees_the_name`; `undo_of_a_folder_that_is_gone_is_marked_undone_and_shows_already_gone`; `a_killed_undo_at_each_switch_off_step_is_recovered` (the three `Seams` steps `AfterReceipt`, `AfterLinks`, `AfterMove`, plus a real abort after each: the skill is either installed with its links or moved aside with its links removed, never half); `undo_of_an_old_gh_install_receipt_still_switches_off_into_the_keep` (the existing `undo_of_an_install_keeps_the_skill`, re-pointed: the forced test edit, reported); `a_recent_changes_row_for_the_install_is_undoable` (the existing `a_vendor_row_is_undoable_exactly_when_vendor_cli_would_take_it_back` pattern) |
+| S2.5 Undo, Recent changes and the receipt program | `mcp/switch/apply.rs` (`ReverseProgram::SkillInstall`); `vendor_cli/mod.rs` (`can_undo`, `undo`); `mcp_server/approve.rs` `take_back` and `engine_of` (returns `None` for the new verb); `skill_source::undo_install` (calls `skill_switch::ops::switch_off_with` against a backups-rooted `SkillPlaces`); `skill_switch/keep.rs` (the generic `write_json_synced` added, `write_synced` kept as its caller for `&SkillReceipt`, `sync_folder` made `pub(crate)`); new `skill_source/recover.rs` and its call at app start, before the first scan | `undo_moves_the_folder_aside_and_deletes_nothing` (the backups entry holds every installed file, byte for byte); `undo_removes_the_links_and_redo_puts_them_back` (a link in an engine directory points at the skill; after Undo nothing dangles; after Redo it is back); `undo_succeeds_with_a_ds_store_in_the_folder` (a `.DS_Store` written after install does not stop it, and `fingerprint` ignores it); `undo_succeeds_after_the_person_edited_a_file_and_says_so`; `undo_after_chmod_plus_x_is_not_mistaken_for_unchanged` (the recorded fingerprint differs, so the notice says it changed); `undo_frees_the_name`; `undo_of_a_folder_that_is_gone_is_marked_undone_and_shows_already_gone`; `a_killed_undo_at_each_switch_off_step_is_recovered` (the three `Seams` steps `AfterReceipt`, `AfterLinks`, `AfterMove`, plus a real abort after each: the skill is either installed with its links or moved aside with its links removed, never half); `undo_of_an_old_gh_install_receipt_still_switches_off_into_the_keep` (the existing `undo_of_an_install_keeps_the_skill`, re-pointed: the forced test edit, reported); `a_recent_changes_row_for_the_install_is_undoable` (the existing `a_vendor_row_is_undoable_exactly_when_vendor_cli_would_take_it_back` pattern) |
 | S2.6 Notice and copy | `proposalCopy.ts` (`approvedLine`, `proposalUndoneLine`, failure lines), `hooks/useMcpSwitch.ts` (`decideProposal`'s notice and rescan already serve any approval; `receiptEngineOf` is read, since it files a non-server under the skills id) | `proposalCopy` cases for every code; `tsc` on the mapped type |
 | S2.7 Docs and counts | `docs/ipc.md` entries 25, 26, 27 and the new entries 69 and 70; `.claude/DESIGN.md` (the card); `docs/mcp-server.md`; `docs/telemetry.md`; the README `tests` region | the grep for stale citations |
 
@@ -1383,8 +1442,8 @@ one-click Update.
 |---|---|---|
 | S2b.1 Provenance in the inspector | `skill_source/records.rs` (changed-locally detection by `tree::fingerprint`); `App.tsx` (the Update button for a name with a record) | `a_record_whose_files_changed_is_reported_changed_locally`; `an_update_for_a_skill_in_the_keep_answers_not_in_store`. (The gh button's exclusion is S2.0.) |
 | S2b.2 `propose_skill_update` | `lib.rs` (IPC entry 71); `skill_source/pin.rs` | `an_unchanged_commit_files_nothing_and_says_up_to_date`; `a_newer_commit_files_an_install_with_update_of`; `a_name_with_no_record_is_refused`; `the_agent_cannot_reach_propose_skill_update_or_read_install_file` (a text guard over `agent/` and the child); `a_person_filed_update_is_not_attributed_to_an_engine` (`proposalCopy.asker` falls back to "An engine" for a proposal with no asker, so the person's own filing needs its own asker value, which is a new string for sign-off) |
-| S2b.3 The swap: journal, overwrite, backup | new `skill_source/{swap,backup}.rs`; `skill_source/install.rs`; `skill_switch/keep.rs` (the shared synced writer) | `the_journal_is_written_and_synced_before_the_first_rename`; `the_old_folder_is_moved_into_the_backup_before_the_new_one_lands`; `a_failed_second_rename_puts_the_old_folder_back`; `undo_of_an_update_restores_the_old_folder_exactly_and_moves_the_new_one_aside`; `undo_of_an_update_with_the_backup_gone_is_backup_gone_and_keeps_the_new_files`; `a_relative_backups_path_is_refused`; `the_backup_is_a_rename_on_one_volume`; `links_to_the_skill_survive_an_update_untouched` |
-| S2b.4 The start-up recovery for swaps, and its fault-injection tests (R7) | `skill_source/recover.rs` (S2.5 created it for install records and move-aside entries; this adds the journal table); the kill seam | `kill_before_the_journal_leaves_the_old_skill`; `kill_after_the_journal_before_rename_1_leaves_the_old_skill_and_clears_the_journal`; `kill_after_rename_1_before_old_aside_is_rolled_back`; `kill_after_old_aside_is_rolled_back`; `kill_after_rename_2_before_new_in_is_completed`; `kill_after_new_in_before_the_record_is_completed`; `kill_after_the_record_before_the_receipt_is_completed`; `kill_after_the_receipt_before_done_is_marked_done`; the same for `undo_update`; and `after_every_kill_point_exactly_one_of_old_and_new_is_at_the_store_path_and_no_tmp_file_remains` (a loop over every point, each in a child process aborted with `std::process::abort()`); `an_unrecognised_state_is_left_alone_and_marked_failed` |
+| S2b.3 The swap: journal, overwrite, backup | new `skill_source/{swap,backup}.rs`; `skill_source/install.rs`; `skill_switch/keep.rs` (uses S2.5's `write_json_synced` and `sync_folder`; no further change) | `the_journal_is_written_and_synced_before_the_first_rename`; `the_old_folder_is_moved_into_the_backup_before_the_new_one_lands`; `a_failed_second_rename_puts_the_old_folder_back`; `undo_of_an_update_restores_the_old_folder_exactly_and_moves_the_new_one_aside`; `undo_of_an_update_with_the_backup_gone_is_backup_gone_and_keeps_the_new_files`; `a_relative_backups_path_is_refused`; `the_backup_is_a_rename_on_one_volume`; `links_to_the_skill_survive_an_update_untouched` |
+| S2b.4 The start-up recovery for swaps, and its fault-injection tests (R7) | `skill_source/recover.rs` (S2.5 created it for install records and move-aside entries; this adds the journal table); the kill seam | `kill_before_the_journal_leaves_the_old_skill`; `kill_in_the_first_journal_write_at_each_of_J1_to_J4_leaves_the_old_skill_and_no_tmp` (a half-written `journal.json.tmp` is never read; `recover` removes it); `kill_in_each_journal_advance_at_each_of_J1_to_J4_is_decided_from_the_filesystem`; `recover_removes_a_stray_receipt_json_tmp_and_journal_json_tmp`; `kill_after_the_journal_before_rename_1_leaves_the_old_skill_and_clears_the_journal`; `kill_after_rename_1_before_old_aside_is_rolled_back`; `kill_after_old_aside_is_rolled_back`; `kill_after_rename_2_before_new_in_is_completed`; `kill_after_new_in_before_the_record_is_completed`; `kill_after_the_record_before_the_receipt_is_completed`; `kill_after_the_receipt_before_done_is_marked_done`; the same for `undo_update`; and `after_every_kill_point_exactly_one_of_old_and_new_is_at_the_store_path_and_no_tmp_file_remains` (a loop over every point, each in a child process aborted with `std::process::abort()`); `an_unrecognised_state_is_left_alone_and_marked_failed` |
 | S2b.5 The update card | `SkillInstallCard.tsx`, `approve.rs` | `each_file_is_marked_new_changed_removed_or_unchanged_against_the_record`; `the_card_says_it_replaces_the_copy_and_that_the_old_folder_is_kept`; `local_changes_are_flagged` |
 
 ### S3: remove the row, add the chip (2 to 3 days)
@@ -1568,6 +1627,10 @@ defaults. D4 and D8 of the first draft no longer exist (R2, R6).
   recovery table, the journal and the staging key are designs; the fault-injection tests are
   specified in R7 and S2b.4, and none has run. `switch_off_with` was read, not run, for the
   backups-rooted use. Whether `RENAME_SWAP` would be better was not checked.
+- **Power loss.** Every kill test is a process abort, which keeps the page cache, so none
+  proves survival of a power cut (R7 says which tests abort and the five sync rules the
+  design relies on). Unproven: that `sync_all` on a directory makes a rename durable on APFS,
+  and that no reordering lands outside the recovery table. Nothing in CI or S4 can cut power.
 - **A binary smuggled as text.** A script can decode a base64 payload and run it. The
   refusal of binary executables does not stop that and is not counted as a layer (R8).
 - **The name rule's cost on other repositories.** The 49-of-469 figure is one repository.
