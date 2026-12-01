@@ -871,3 +871,21 @@ fn the_gemini_user_row_records_that_an_untrusted_folder_disables_its_servers() {
     assert!(row.confirmed.contains("disabled in an untrusted folder"), "{}", row.confirmed);
     assert!(!row.confirmed.contains("server not started"), "{}", row.confirmed);
 }
+
+/// A4 disagreement 3: the note rides on an engine's row only where the engine would take the server, and
+/// only for an engine measured to replace the reference. A refused row has its refusal and nothing more.
+#[tokio::test]
+async fn a_variable_in_an_argument_is_noted_on_an_engine_that_takes_it_and_replaces_it() {
+    let _turn = ENV.lock().await;
+    let (b, _) = bench("gemini", Scope::User, File::Fresh);
+    let cli = ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() };
+    let new = NewServer { launch: Launch::Command { command: "npx".into(), args: vec!["--root".into(), "${HOME}".into()] }, ..server(Srv::Plain) };
+    let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, None, &new, None).await.unwrap();
+    let by_engine: Vec<(&str, &Take, Option<ops::VerdictNote>)> = check.engines.iter().map(|v| (v.engine_id.as_str(), &v.take, v.note)).collect();
+    assert_eq!(by_engine[0], ("claude-code", &Take::Limit { code: SwitchFailure::CliNotFound }, None), "refused: no note");
+    assert_eq!(by_engine[1], ("codex", &Take::Ok, None), "Codex is unmeasured: nothing said");
+    assert_eq!(by_engine[2], ("gemini", &Take::Ok, Some(ops::VerdictNote::VariableSubstituted)));
+    assert_eq!(by_engine[3], ("antigravity", &Take::Ok, None), "Antigravity is unmeasured: nothing said");
+    // The note is a fixed code: nothing the person sent comes back with it.
+    assert!(!serde_json::to_string(&check).unwrap().contains("HOME"));
+}

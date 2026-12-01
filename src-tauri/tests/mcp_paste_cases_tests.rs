@@ -2,7 +2,7 @@
 //! for the parser: what the judge does with each server the parser is expected to make. `check` is
 //! `entry::check`'s first refusal; `engines` is `plan_add`'s answer at the machine scope for the four add
 //! engines. A server the TypeScript reader makes that the Rust judge would answer differently is a row that
-//! fails here.
+//! fails here. `notes` is `ops::verdict_note`'s answer for each engine, and absent means none.
 
 use serde_json::Value;
 use tauri_app_lib::mcp::registry::ENTRY_WRITES;
@@ -40,6 +40,14 @@ fn the_judge_answers_each_server_the_parser_is_expected_to_make() {
         for (engine, want) in ENGINES.iter().zip(engines) {
             let got = ops::plan_add(ENTRY_WRITES, engine, None, &server, &Literals::default()).err();
             assert_eq!(code_of(got), want.as_str().unwrap(), "row {id}: {engine}");
+        }
+        // A reference in the command or an argument the engine replaces itself (A4 disagreement 3): null where
+        // the row has no `notes`, so a row that gained one by accident fails here.
+        let notes = want.get("notes").and_then(Value::as_array).cloned().unwrap_or_else(|| vec![Value::Null; ENGINES.len()]);
+        assert_eq!(notes.len(), ENGINES.len(), "row {id}: notes");
+        for (engine, want) in ENGINES.iter().zip(&notes) {
+            let got = ops::verdict_note(engine, &server).map(|note| serde_json::to_value(note).unwrap());
+            assert_eq!(got.unwrap_or(Value::Null), *want, "row {id}: {engine} note");
         }
         seen += 1;
     }
