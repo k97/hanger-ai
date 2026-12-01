@@ -28,6 +28,20 @@ describe("useSkillSources (docs/ipc.md entry 69)", () => {
     expect(result.current).toBeNull();
   });
 
+  it("a reply that is not a list is not known, and changes nothing on screen", async () => {
+    // A webview with no backend answers `undefined`; a wrong shape must not reach `.map`.
+    invoke.mockResolvedValue(undefined);
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useSkillSources(null);
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(result.current).toBeNull();
+    expect(renders).toBe(1);
+  });
+
   it("asks again when a scan lands, and drops the old answer if the new one errs", async () => {
     invoke.mockResolvedValue([TERRAFORM]);
     const { result, rerender } = renderHook(({ at }: { at: number | null }) => useSkillSources(at), { initialProps: { at: 1 as number | null } });
