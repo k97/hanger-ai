@@ -359,3 +359,39 @@ fn write_files(root: &Path, files: &[PinnedFile], bytes: &[Vec<u8>]) -> Result<(
     }
     Ok(())
 }
+
+// A unit test, not an integration test, because the property is the private `https_only` of a client that integration tests can only
+// build through `with_bases`, which is plain http by design (dev review finding 4, R12).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn the_production_fetcher_is_https_only_and_the_loopback_one_is_not() {
+        assert!(Fetcher::github().https_only);
+        assert!(!Fetcher::with_bases("http://127.0.0.1:1/api", "http://127.0.0.1:1/raw").unwrap().https_only);
+    }
+
+    #[tokio::test]
+    async fn an_https_only_client_refuses_a_plain_http_url_without_connecting() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let seen = accepted.clone();
+        tokio::spawn(async move {
+            while listener.accept().await.is_ok() {
+                seen.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        let strict = Fetcher::build(format!("{base}/api"), format!("{base}/raw"), true);
+        assert!(matches!(strict.get(&strict.api_url("x"), 100, false).await, Got::Net));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(accepted.load(Ordering::SeqCst), 0, "an https-only client connected over plain http");
+        // The same client without the flag does connect, so the zero above is the flag's doing and not a dead listener.
+        let loose = Fetcher::build(format!("{base}/api"), format!("{base}/raw"), false);
+        let _ = loose.get(&loose.api_url("x"), 100, false).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(accepted.load(Ordering::SeqCst) >= 1);
+    }
+}
