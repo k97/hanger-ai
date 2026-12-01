@@ -113,3 +113,65 @@ describe("LayerSwitch mixed and hover", () => {
   });
 });
 
+
+// The same L5 glass as ui/switch.tsx (2026-12-02 ruling), drawn at 26x16. Class
+// contracts only: no paint, no pointer, no layout runs in happy-dom.
+describe("LayerSwitch draws through the Switch's two utilities", () => {
+  const sets = (on: boolean, mixed = false) => {
+    render(<LayerSwitch on={on} mixed={mixed} />);
+    const track = screen.getByTestId("layer-switch");
+    const out = { t: track.className.split(/\s+/), k: (track.firstElementChild as HTMLElement).className.split(/\s+/) };
+    cleanup();
+    return out;
+  };
+
+  it("the track and thumb take glass-switch and glass-switch-thumb in every state, and the 26x16 geometry as variables", () => {
+    for (const [on, mixed] of [[true, false], [false, false], [false, true]] as const) {
+      const { t, k } = sets(on, mixed);
+      expect(t, `${on} ${mixed}`).toEqual(expect.arrayContaining(["glass-switch", "w-6.5", "h-4", "shrink-0", "rounded-pill", "[--sw-thumb:10px]", "[--sw-travel:10px]"]));
+      expect(k, `${on} ${mixed}`).toEqual(expect.arrayContaining(["glass-switch-thumb", "ml-0.5", "rounded-pill"]));
+    }
+  });
+
+  it("the state is the one number: on is 1, mixed 0.5, off sets none", () => {
+    expect(sets(true).t).toContain("[--sw-p:1]");
+    expect(sets(false, true).t).toContain("[--sw-p:0.5]");
+    expect(sets(true, true).t).toContain("[--sw-p:0.5]");
+    const off = sets(false).t;
+    expect(off.some((c) => c.startsWith("[--sw-p:"))).toBe(false);
+  });
+
+  it("the thumb has no transform or transition class: the track's number moves it", () => {
+    for (const [on, mixed] of [[true, false], [false, false], [false, true]] as const) {
+      expect(sets(on, mixed).k.join(" ")).not.toMatch(/translate-x|transition|bg-on-fill|bg-ink-3/);
+    }
+  });
+
+  it("no gel, in any state: that stays GelMeter's", () => {
+    for (const [on, mixed] of [[true, false], [false, false], [false, true]] as const) {
+      expect(sets(on, mixed).t.join(" ")).not.toMatch(/gel-fill|gel-track/);
+    }
+  });
+});
+
+describe("LayerSwitch: disabled is grayscale, pending is only the button's dim", () => {
+  it("a disabled track is grayscale; an enabled one is not", () => {
+    render(<LayerSwitch on disabled />);
+    expect(screen.getByTestId("layer-switch").className.split(/\s+/)).toContain("grayscale");
+    cleanup();
+    render(<LayerSwitch on />);
+    expect(screen.getByTestId("layer-switch").className.split(/\s+/)).not.toContain("grayscale");
+  });
+
+  it("the header switch while a request runs is disabled and busy, dims through the button, and is not grayscale", () => {
+    for (const state of ["on", "off", "some"] as const) {
+      const { container } = render(<AllEnginesSwitch server="cua" state={state} pending onToggle={() => {}} />);
+      const btn = container.querySelector("button")!;
+      expect(btn.disabled).toBe(true);
+      expect(btn.getAttribute("aria-busy")).toBe("true");
+      expect(btn.className).toContain("disabled:opacity-50");
+      expect(screen.getByTestId("layer-switch").className.split(/\s+/), state).not.toContain("grayscale");
+      cleanup();
+    }
+  });
+});
