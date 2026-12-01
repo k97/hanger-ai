@@ -152,6 +152,8 @@ describe("AssetActions: the split button, in the header group", () => {
     const cb = renderActions();
     const main = screen.getByRole("button", { name: "Open in Zed" });
     expect(main.getAttribute("title")).toBe("Open in Zed");
+    // The drawn word is "Open", beside the editor's mark; the editor's name stays in the accessible name.
+    expect(main.textContent).toBe("Open");
     fireEvent.click(main);
     expect(cb.onOpenInEditor).toHaveBeenCalledTimes(1);
     expect(cb.onOpenWith).not.toHaveBeenCalled();
