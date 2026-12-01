@@ -348,7 +348,7 @@ export function AskBarView(props: AskBarViewProps) {
         !noKey && chipsRow
       ) : (
         <>
-          {/* Full screen: thick blur without the thick bottom shade (at 40px the 32px shade read as a gradient that stepped to the page), a page-toned fill (dark's glass fill is darker than the page) and a permanent hairline. Inline so no utility order can lose. */}
+          {/* Full screen: thick blur without the thick bottom shade (at 40px the 32px shade read as a gradient that stepped to the page), a page-toned fill (dark's glass fill is darker than the page) and a permanent --line bottom border. Inline so no utility order can lose. */}
           <div style={full ? ({ "--glass-depth": "transparent", "--glass-fill": "var(--glass-fill-bar)" } as CSSProperties) : undefined} className={cn("flex h-10 shrink-0 items-center gap-1 border-b px-2 transition-colors duration-hover", full && "ask-glass ask-glass-thick", full || scrolled ? "border-line" : "border-transparent")}>
             {!(full && props.historyInSidebar) && <HistoryMenu threads={props.threads} now={now} disabled={live} onOpenThread={props.onOpenThread} />}
             {full ? <span className="flex-1" /> : <span className={`${captionClass} min-w-0 flex-1 truncate`}>{copy.askSubjectLine(props.subjectName)}</span>}
