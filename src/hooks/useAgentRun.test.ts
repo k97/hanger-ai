@@ -353,6 +353,36 @@ describe("ask", () => {
     expect(result.current.turns[0].startedAt).toBeUndefined();
   });
 
+  it("stamps a turn with the moment its answer arrived in the webview, and a turn that never got one has none", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 14, 0));
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.ask("first", MACHINE);
+    });
+    emit({ kind: "started", run_id: "run-1" });
+    expect(result.current.turns[0].answeredAt).toBeUndefined();
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 14, 9));
+    emit({ kind: "answered", answer: { blocks: [{ kind: "text", text: "Three." }] } });
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 15, 0));
+    finish();
+    expect(result.current.turns[0].answeredAt).toBe(new Date(2026, 11, 2, 14, 14, 9).getTime());
+    await act(async () => {
+      await result.current.ask("second", MACHINE);
+    });
+    emit({ kind: "finished", outcome: { kind: "failed", code: "unreachable" }, turns: null, tokens: null });
+    expect(result.current.turns[1].answeredAt).toBeUndefined();
+  });
+
+  it("gives a turn read back from disk the time its run ended, and none when the backend sent none", async () => {
+    backend({ get_agent_thread: () => [{ ...stored(1), ended_ms: 1_800_000_000_000 }, { ...stored(2), ended_ms: null }, stored(3)] });
+    const { result } = renderHook(() => useAgentRun());
+    await act(async () => {
+      await result.current.openThread(THREAD);
+    });
+    expect(result.current.turns.map((t) => t.answeredAt)).toEqual([1_800_000_000_000, undefined, undefined]);
+  });
+
   it("drops an event it cannot parse and goes on", async () => {
     const { result } = renderHook(() => useAgentRun());
     await act(async () => {

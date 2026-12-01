@@ -2032,9 +2032,9 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AskActions" file="AskActions.tsx" note="the row under the last answer: Copy answer, which puts the answer's text blocks on the clipboard and reads Copied for two seconds once the clipboard took it, and Try again, which asks the same question again. References are not text and are not copied. Sample answer; Try again does nothing here">
+          <Specimen name="AskActions" file="AskActions.tsx" note="the row under the last answer: two icon buttons, Copy answer, which puts the answer's text blocks on the clipboard and turns into a check named Copied for two seconds once the clipboard took it, and Try again, which asks the same question again; each says its name in a tip. At the right edge, when the answer was produced as a local time, quiet, with the full date and time in its title; a turn with no time draws none. References are not text and are not copied. Sample answer and a fixed sample time; Try again does nothing here">
             <div data-testid="ask-actions-specimen" className="max-w-[384px]">
-              <AskActions answer={{ blocks: [{ kind: "text", text: "Sample answer text." }], shortened: false }} onRetry={() => {}} />
+              <AskActions answer={{ blocks: [{ kind: "text", text: "Sample answer text." }], shortened: false }} at={new Date(2026, 11, 2, 14, 14).getTime()} onRetry={() => {}} />
             </div>
           </Specimen>
 

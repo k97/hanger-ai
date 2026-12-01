@@ -3140,10 +3140,17 @@ then on; the chevron turns from down to right as it closes. A finished turn with
 header cannot say which step is running: the stream reports a call when it starts and when it ends, and the line has no
 state of its own yet. The status line
 still announces "Working" once, as a `sr-only` line, so a screen reader hears it without a second visible line.
-Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two mini buttons: **Copy answer**, which
-puts the answer's text blocks on the clipboard, joined by a blank line, with no reference name, and reads "Copied"
-for two seconds once the clipboard took the write (`ask_answer_copied`, no properties), and **Try again**, which
-asks the same question again (`ask_sent` with source `retry`, the path a failed turn's Try again takes). The Design
+Under the newest answered turn only, `AskActions` (`AskActions.tsx`) draws two icon buttons on `miniIconBtnClass`
+(26px square, `rounded-control`, ink-3 until hovered; the icons at box 14, `strokeFor`), each named by `aria-label`
+and its tip with today's words: **Copy answer** (`Square2StackIcon`), which
+puts the answer's text blocks on the clipboard, joined by a blank line, with no reference name, and for
+two seconds once the clipboard took the write turns into a check named "Copied" (also said once in a `sr-only`
+`role="status"`; `ask_answer_copied`, no properties), and **Try again** (`ArrowPathRoundedSquareIcon`), which
+asks the same question again (`ask_sent` with source `retry`, the path a failed turn's Try again takes). The last child
+of the row, pushed right with `ml-auto` in `captionClass`, is a `<time>` with the answer's local clock ("2:14 pm",
+`answerTimeLabel`), the ISO instant as its `dateTime` and the full local date and time as its `title`: from `Turn.answeredAt`, the moment
+`answered` reached the webview, or for a chat opened from disk `get_agent_thread`'s `ended_ms` (the run's own end). A
+turn with neither draws no `<time>`, not a dash. The Design
 system page draws both on their own (`ask-steps-specimen`, `ask-actions-specimen`) and inside the bar's states.
 Model text reaches none of this as markup: both files are in `no-markup-sinks-in-ask.test.ts`. Not yet built: a live
 elapsed time on the Working line and a state per tool step (`tool_finished` is read and not drawn).
