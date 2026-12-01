@@ -120,13 +120,14 @@ describe("the AgentEvent frames the Rust boundary test pins", () => {
 });
 
 describe("the ThreadTurn frame the Rust struct writes", () => {
-  it("has the fields thread.rs declares, and the webview reads a turn built from exactly them, worked_ms null included", () => {
+  it("has the fields thread.rs declares, and the webview reads a turn built from exactly them, worked_ms and ended_ms null included", () => {
     const decl = THREAD_RS.match(/pub struct ThreadTurn \{([\s\S]*?)\n\}/);
     const fields = [...decl![1].matchAll(/pub (\w+):/g)].map((m) => m[1]);
-    expect(fields).toEqual(["run_id", "question", "tool_calls", "answer", "outcome", "worked_ms"]);
-    const row: Record<string, unknown> = { run_id: "r", question: "q", tool_calls: ["reach"], answer: null, outcome: { kind: "cancelled" }, worked_ms: null };
+    expect(fields).toEqual(["run_id", "question", "tool_calls", "answer", "outcome", "worked_ms", "ended_ms"]);
+    const row: Record<string, unknown> = { run_id: "r", question: "q", tool_calls: ["reach"], answer: null, outcome: { kind: "cancelled" }, worked_ms: null, ended_ms: null };
     expect(Object.keys(row)).toEqual(fields);
     expect(parseThreadTurns([row])).toEqual([{ runId: "r", question: "q", toolCalls: ["reach"], answer: null, outcome: { kind: "cancelled" } }]);
     expect(parseThreadTurns([{ ...row, worked_ms: 12_345 }])?.[0].workedMs).toBe(12_345);
+    expect(parseThreadTurns([{ ...row, ended_ms: 1_800_000_000_000 }])?.[0].endedMs).toBe(1_800_000_000_000);
   });
 });
