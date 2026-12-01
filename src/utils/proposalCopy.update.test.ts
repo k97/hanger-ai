@@ -36,7 +36,7 @@ describe("proposalCopy words an Update", () => {
   });
 
   it("the_card_says_it_replaces_the_copy_and_that_the_old_folder_is_kept", () => {
-    expect(changeCopy(update())).toEqual({ line: "This replaces your copy of pdf-tools. Hanger keeps the old folder, and Undo puts it back.", code: [] });
+    expect(changeCopy(update())).toEqual({ line: "This replaces your copy of pdf-tools. Hanger keeps the old folder, so Undo can put it back.", code: [] });
   });
 
   it("local changes are a line of their own, and an Update with none says nothing more", () => {

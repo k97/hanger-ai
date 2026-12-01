@@ -64,7 +64,7 @@ describe("useHangerSkillUpdate", () => {
     await act(async () => {
       await result.current.update();
     });
-    expect(result.current.line).toBe("pdf-tools is switched off. Switch it on, then update it.");
+    expect(result.current.line).toBe("pdf-tools isn't in the global store. If you switched it off, switch it on and try again.");
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "propose_skill_update") throw new Error("secret /Users/x/path");
       return [ROW];

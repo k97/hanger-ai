@@ -18,7 +18,7 @@ describe("the inspector's lines for a skill Hanger installed", () => {
   it("gives each refusal its own line, and a code nobody knows a line that quotes nothing", () => {
     const line = (code: string) => updateRefusalLine(code, "pdf-tools", "owner1/skills");
     expect(line("no_record")).toBe("Hanger has no record of installing pdf-tools, so it can't update it.");
-    expect(line("not_in_store")).toBe("pdf-tools is switched off. Switch it on, then update it.");
+    expect(line("not_in_store")).toBe("pdf-tools isn't in the global store. If you switched it off, switch it on and try again.");
     expect(line("queue_full")).toBe("5 changes are already waiting for you. Decide one, then try again.");
     expect(line("already_waiting")).toBe("An update to pdf-tools is already waiting for you.");
     expect(line("repo_moved")).toBe("owner1/skills has moved or been replaced on GitHub, so Hanger didn't update pdf-tools.");
