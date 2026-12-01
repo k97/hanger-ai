@@ -10,8 +10,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
+use tauri_app_lib::agent::host_tools::{HostTools, Reply as ToolReply};
+use tauri_app_lib::mcp_server::agent::{scope_path, Agent, Scope};
+use tauri_app_lib::mcp_server::places::{server_places_at, ServerPlaces};
+use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 use tauri_app_lib::skill_source::fetch::Fetcher;
+use tauri_app_lib::skill_source::{RawHit, SearchSource, Searching, SourceFailure};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -148,3 +157,80 @@ pub fn plain(files: Vec<File>) -> impl Fn(&str) -> Reply + Send + Sync + 'static
 }
 
 pub const LONG: Duration = Duration::from_secs(30);
+
+// ---- a run's host tools over a stub GitHub -------------------------------------------------------------------
+
+pub const RUN: &str = "aa11";
+
+pub struct Fake(Vec<RawHit>);
+
+impl SearchSource for Fake {
+    fn name(&self) -> &'static str {
+        "github"
+    }
+    fn search<'a>(&'a self, _query: &'a str) -> Searching<'a> {
+        Box::pin(async move { Ok::<_, SourceFailure>(self.0.clone()) })
+    }
+}
+
+pub fn found() -> RawHit {
+    RawHit { repo: REPO.into(), name: "pdf-tools".into(), path: SKILL_PATH.into(), description: "Works with PDF files, said a stranger".into(), stars: 9 }
+}
+
+pub struct World {
+    pub _dir: tempfile::TempDir,
+    pub home: PathBuf,
+    pub places: ServerPlaces,
+    pub stub: Stub,
+    pub host: HostTools,
+}
+
+/// A home whose last scan has finished (unless `scanned` is false), a stub GitHub serving `files`, and a run's host
+/// tools with the installer.
+pub async fn world_with(route: impl Fn(&str) -> Reply + Send + Sync + 'static, scanned: bool) -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap().join("home");
+    let places = server_places_at(&home, Path::new("/"));
+    let store = PreferencesStore::new(&places.db_path).unwrap();
+    if scanned {
+        store.set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
+    }
+    let scope = Scope { machine: true, engine_ids: Default::default(), asset_ids: Default::default() };
+    let at = scope_path(&places.agent_runs, RUN);
+    fs::create_dir_all(at.parent().unwrap()).unwrap();
+    fs::write(at, serde_json::to_vec(&scope).unwrap()).unwrap();
+    let stub = Stub::start(route).await;
+    let agent = Agent::open(&places.agent_runs, RUN).expect("the run opens");
+    let host = HostTools::new(vec![Box::new(Fake(vec![found()]))], "find a skill for pdf files", &[]).with_installer(agent, places.clone(), stub.fetcher());
+    World { _dir: dir, home, places, stub, host }
+}
+
+pub async fn world(files: Vec<File>) -> World {
+    world_with(plain(files), true).await
+}
+
+impl World {
+    /// The `result_id` of the one hit a search for `pdf` returns.
+    pub async fn search(&mut self) -> String {
+        let reply = self.host.call("search_skills", &json!({ "query": "pdf" })).await;
+        assert!(!reply.is_error, "{}", reply.text);
+        let v: Value = serde_json::from_str(&reply.text).unwrap();
+        v["results"][0]["result_id"].as_str().unwrap().to_string()
+    }
+
+    pub async fn install(&mut self, id: &str) -> ToolReply {
+        self.host.call("propose_install_skill", &json!({ "result_id": id })).await
+    }
+
+    pub fn proposal_files(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = fs::read_dir(&self.places.proposals).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        files.retain(|f| f.extension().is_some_and(|e| e == "json"));
+        files.sort();
+        files
+    }
+
+    pub fn staged(&self) -> Vec<String> {
+        fs::read_dir(self.places.data_dir.join("staging")).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+    }
+}
+
