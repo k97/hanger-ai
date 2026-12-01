@@ -144,7 +144,7 @@ export default function AssetActions({
             className={`${splitHalfClass} gap-1.5 pl-2 pr-2.5 rounded-l-pill font-sans text-small leading-caption`}
           >
             <EditorMark name={chosenEditor} />
-            {/* The visible word is part of the accessible name ("Open in Zed"); the editor's name is
+            {/* The visible word is part of the accessible name ("Open in {editor}"); the editor's name is
                 the title and the label above, not drawn, so the pill stays narrow at 384. */}
             <span>Open</span>
           </button>
