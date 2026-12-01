@@ -46,7 +46,7 @@ pub fn flags_of(path: &str, mode: &str, bytes: &[u8]) -> FileFlags {
 /// What a `SKILL.md`'s leading `---` block says that the card flags.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct SkillFacts {
-    /// Lines of the leading block that start (after indentation) with the `github-` prefix: the key's name only.
+    /// The `github-*` keys of the leading block (see `PRESET_KEY`): each key's name only.
     /// Hanger ignores them; they are recorded so the card can say the skill carries them.
     pub preset_gh_keys: Vec<String>,
     /// The block's own top-level `name:`.
@@ -56,6 +56,14 @@ pub struct SkillFacts {
 const MAX_PRESET_KEYS: usize = 20;
 const MAX_FRONTMATTER_LINES: usize = 200;
 const MAX_NAME_CHARS: usize = 100;
+
+/// A `github-*` key where YAML reads a key on one line: at the start of a line (after indentation, a list dash and a quote),
+/// or in a one-line flow map after `{` or `,`. A line match, not a YAML parse: a hostile block could expand an alias into a
+/// very large value, and nothing the person is protected by depends on this flag (the gh Update exclusion is keyed on
+/// Hanger's own record). A key split over lines in a flow map is missed, and a comma in prose can read as a key start.
+static PRESET_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?(github-[A-Za-z0-9_-]*)["']?[ \t]*:"#).expect("static pattern")
+});
 
 pub fn skill_facts(skill_md: &[u8]) -> SkillFacts {
     let mut facts = SkillFacts::default();
@@ -68,11 +76,12 @@ pub fn skill_facts(skill_md: &[u8]) -> SkillFacts {
         if line.trim_end() == "---" {
             break;
         }
-        let key = line.trim_start().split(':').next().unwrap_or("");
-        if key.starts_with("github-") && facts.preset_gh_keys.len() < MAX_PRESET_KEYS {
-            let key: String = key.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(40).collect();
-            facts.preset_gh_keys.push(key);
-        } else if let Some(value) = line.strip_prefix("name:") {
+        for found in PRESET_KEY.captures_iter(line) {
+            if facts.preset_gh_keys.len() < MAX_PRESET_KEYS {
+                facts.preset_gh_keys.push(found[1].chars().take(40).collect());
+            }
+        }
+        if let Some(value) = line.strip_prefix("name:") {
             let value: String = value.trim().trim_matches(|c| c == '"' || c == '\'').chars().filter(|c| !c.is_control()).take(MAX_NAME_CHARS).collect();
             if !value.is_empty() && facts.frontmatter_name.is_none() {
                 facts.frontmatter_name = Some(value);
