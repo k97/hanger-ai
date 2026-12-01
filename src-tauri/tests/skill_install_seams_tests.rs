@@ -143,6 +143,38 @@ async fn the_store_folder_is_never_overwritten() {
     assert!(names_under(&w.places.data_dir.join("staging")).iter().all(|n| !n.ends_with("-copy")), "the copy is cleaned up");
 }
 
+/// Review finding 1a: the non-empty folder above is refused by plain `rename` too (ENOTEMPTY), so it could not tell `rename_no_replace`
+/// from a rename that maps its error. An EMPTY folder is what a plain `rename` replaces without a word, and a link is what a rename
+/// replaces by name: both must be refused, and left as they were.
+#[tokio::test]
+async fn an_empty_folder_or_a_link_that_appears_before_the_move_is_never_replaced() {
+    let (w, id) = filed().await;
+    let f = Filed::of(&w.places, &id);
+    let slot = store_dir(&w);
+    let outside = w.home.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    let planted: [(&str, Box<dyn Fn(&Path) + Sync>); 3] = [
+        ("an empty folder", Box::new(|p| fs::create_dir_all(p).unwrap())),
+        ("a link to a folder", Box::new(|p| symlink(&outside, p).unwrap())),
+        ("a dangling link", Box::new(|p| symlink(w.home.join("nothing-here"), p).unwrap())),
+    ];
+    for (what, plant) in &planted {
+        fs::create_dir_all(slot.parent().unwrap()).unwrap();
+        let put = |p: &Path| plant(p);
+        let refused = install_with(&w.places.skills, &w.places.data_dir, &f.request(), now(), &Seams { before_move: &put, ..Seams::default() }).unwrap_err();
+        assert_eq!(refused, InstallError::AlreadyThere, "{what}");
+        let meta = fs::symlink_metadata(&slot).unwrap_or_else(|_| panic!("{what}: the planted entry is gone"));
+        if what.contains("link") {
+            assert!(meta.file_type().is_symlink(), "{what}: replaced by a folder");
+            assert!(fs::read_dir(&outside).unwrap().next().is_none(), "{what}: written through the link");
+        } else {
+            assert!(meta.is_dir() && fs::read_dir(&slot).unwrap().next().is_none(), "{what}: not left empty");
+        }
+        assert!(record_files(&w).is_empty(), "{what}: a record for a write that did not happen");
+        fs::remove_file(&slot).or_else(|_| fs::remove_dir(&slot)).unwrap();
+    }
+}
+
 #[tokio::test]
 async fn a_taken_name_never_reaches_the_move() {
     // "Before any write": the name is checked first, so the point just before the move is never reached and no record was made.
