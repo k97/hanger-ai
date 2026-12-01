@@ -410,6 +410,20 @@ async fn a_redo_killed_before_its_record_write_is_made_live_again_at_start() {
     undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).expect("and it can be taken back again");
 }
 
+/// S2d review F3: `keep::remove_entry` removes the receipt and then the entry's folder. A kill between the two leaves an empty entry
+/// folder with no receipt, which is not an entry: the arm must read the Redo as finished.
+#[tokio::test]
+async fn a_redo_killed_inside_the_entry_removal_leaves_an_empty_folder_the_arm_reads_as_gone() {
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry_id = records::load(&records_dir(&w), &done.record_id).unwrap().moved_aside.unwrap();
+    killed_at(&w, &done.record_id, "after_switch_on");
+    fs::create_dir_all(backups(&w).join(&entry_id)).unwrap(); // what a kill between the receipt's removal and the folder's leaves
+    assert!(keep::load(&backups(&w), &entry_id).is_none(), "no receipt: not an entry");
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 1, "the record is made live again");
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
 /// The arm decides from the disk and never guesses: it needs the entry gone, a folder at the store path with the record's own
 /// fingerprint, and no other install of the name that is live.
 #[tokio::test]
