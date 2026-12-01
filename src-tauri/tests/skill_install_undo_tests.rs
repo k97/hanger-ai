@@ -753,6 +753,34 @@ async fn a_row_is_not_redoable_when_there_is_nothing_set_aside_to_put_back() {
     assert!(!row(&w).redoable, "the backup is gone: the button would only fail");
 }
 
+/// S2d review F1: an Undo whose record write fails after the folder moved. The folder IS out of the store, so the row must not say
+/// "Nothing was changed": the code is `not_recorded`, as Redo's is for the same shape. The next start completes the record.
+#[tokio::test]
+async fn an_undo_whose_record_write_fails_after_the_move_says_not_recorded_and_the_skill_is_out() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = undo(&receipt, &ctx(&w)).await;
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(failed.unwrap_err().code(), "not_recorded", "not not_undoable, whose row line says nothing changed");
+    assert!(gone(&store_dir(&w)), "the folder was moved aside");
+    assert_eq!(the_entry(&w).stage, Stage::Kept);
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone, "and the record still says installed");
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 1, "which the next start completes");
+    assert!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).is_ok(), "so it can be put back");
+}
+
+#[tokio::test]
+async fn an_undo_that_found_nothing_to_move_and_could_not_write_the_record_is_still_write_failed() {
+    // Nothing moved here, so "not recorded" would be a claim about a move that did not happen.
+    let (w, _id, done) = installed().await;
+    fs::remove_dir_all(store_dir(&w)).unwrap();
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id);
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(failed.unwrap_err(), UndoError::WriteFailed);
+}
+
 // ---- the real machine is not touched -----------------------------------------------------------------------------------------
 
 #[tokio::test]

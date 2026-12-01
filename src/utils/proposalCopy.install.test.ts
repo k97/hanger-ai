@@ -135,3 +135,9 @@ describe("Redo of an install", () => {
     expect(installRedoFailureLine("no_such_code", "pdf-tools")).toBe("Hanger couldn't make that change. Nothing was changed.");
   });
 });
+
+describe("an install's Undo that moved the folder and could not save the record (S2d review F1)", () => {
+  it("says the skill is out and the record is not saved, not that nothing changed", () => {
+    expect(decideFailureLine("not_recorded", install({ undo: true }))).toBe("pdf-tools is out of the global store, but Hanger couldn't save its record.");
+  });
+});

@@ -510,3 +510,20 @@ describe("Redo on an install row (S2d)", () => {
     expect(within(screen.getAllByRole("listitem")[0]).getByRole("status").textContent).toBe(`Took pdf-tools out of the global store. Hanger kept the folder at ${BACKUP}.`);
   });
 });
+
+describe("an install row's Undo that moved the folder and could not save the record (S2d review F1)", () => {
+  it("says the skill is out of the global store, not that nothing was changed", async () => {
+    const install: RecentChange = { ...VENDOR_ROW, id: "cmd:00000000-0000-4000-8000-0000000000c3", engine_id: null, engine_name: null, name: "pdf-tools", verb: "install", undoable: true };
+    list = { changes: [install], count: 1 };
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "undo_vendor_change") throw "not_recorded";
+      return undefined;
+    });
+    render(<RecentChangesSheet />);
+    await screen.findByText(/pdf-tools/);
+    fireEvent.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Undo" }));
+    const alert = await within(screen.getAllByRole("listitem")[0]).findByRole("alert");
+    expect(alert.textContent).toBe("pdf-tools is out of the global store, but Hanger couldn't save its record.");
+  });
+});
