@@ -1666,3 +1666,21 @@ reworded after the --dev review: the first draft claimed a count for kinds an
 engine may not have); MCP servers, a pending Skills row and a failed Claude Code
 estimate keep "Not measured". Still owed: a screenshot with Codex picked (check
 that 15 characters fit the 88px cell), and signing through the naming round.
+
+## T51 — Retire `repo_file_tracked` and the `can_add*` flags from `get_mcp_add_targets`
+
+Found 2026-12-01 by the A3 `--dev` review (`docs/reviews/2026-12-01-dev-k97-a3.md`, finding 8). The Add server screen
+asks `get_mcp_add_targets` without `project` and reads only each engine's id, name and key: what an engine can take,
+at the machine or in a repository, including a tracked file (`read_only`), is `check_new_server`'s verdict
+(`docs/ipc.md` entry 69). `AddTarget.repo_file_tracked`, `can_add` and `can_add_in_project` are still sent, so
+`repo_file_tracked` is always `false` and the other two are read by nothing in the webview, while `AddTarget` in
+`src/types/engineContext.ts` still types them and `add_targets_in` still runs `git ls-files` for a path nobody sends.
+Two sources of one fact is how they drift (`docs/plans/2026-12-01-add-server-redesign.md`, section 10).
+
+**Done when:** with Karthik's ruling to delete them, the three tests in `src-tauri/tests/add_targets_tests.rs` that
+assert the flags (`an_engine_whose_repository_file_git_tracks_is_flagged`, `the_machine_read_flags_nothing`,
+`an_unresolved_repository_flags_no_engine_as_tracked`) go; the fields leave `AddTarget` (`ops.rs`) and
+`src/types/engineContext.ts`; `add_targets_in`, `add_targets_unresolved` and the `project` argument of
+`get_mcp_add_targets` go with them or are shown to have another caller; `docs/ipc.md` entry 55 drops the sentence that
+says they are unread; the per-kind counts (`shared-asset-machinery.md`) and `cargo test` are reported before and
+after. Not done without the ruling: `verification.md`, Scope forbids deleting a test to land a change.

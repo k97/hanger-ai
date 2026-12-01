@@ -83,7 +83,7 @@ import type { LinkGraph } from "./utils/linkMapLayout";
 import SidebarScanModal from "./components/SidebarScanModal";
 import Flyout from "./components/Flyout";
 import AddServerPane from "./components/AddServerPane";
-import type { AddEngine } from "./components/AddServerForm";
+import type { AddEngine } from "./types/newServer";
 import InspectorCap, { type InspectorCapAsset } from "./components/InspectorCap";
 import AssetActions from "./components/AssetActions";
 import type { AssetAnnotationView } from "./utils/listRowCopy";
@@ -1230,22 +1230,21 @@ export default function App() {
   // column's place until a row is picked, the screen changes or it is
   // cancelled. The first-cut engines, in the order the form lists them
   // (docs/plans/2026-11-28-card-layout-round.md, P3 addendum).
-  const [addPane, setAddPane] = useState<{ copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
+  // `id` says which opening of the pane this is: an add finishing after the pane was closed and opened again must not
+  // close the new one, so a late `onAdded` compares the id it was given with the one that is open now.
+  const [addPane, setAddPane] = useState<{ id: number; copyFrom?: { key: string; name: string }; repository?: { path: string } } | null>(null);
+  const addPaneSeq = useRef(0);
+  const openAddPaneId = useRef<number | null>(null);
+  openAddPaneId.current = addPane?.id ?? null;
   // The form's "Add to" list is `get_mcp_add_targets`, not the contexts: those
   // exist only for an engine that already declares a server, so a fresh
   // machine could not add its first. Read when the column opens and once per
   // scan, beside the contexts; a read that fails keeps what was there.
   const [addTargets, setAddTargets] = useState<AddTarget[]>([]);
   const [addTargetsFailed, setAddTargetsFailed] = useState(false);
-  // The repository whose form is open, read through a ref: the scan listener
-  // holds the first render's `refreshAddTargets`, which would otherwise ask
-  // for the machine's answer and drop the repository's tracked-file flags.
-  const addRepositoryRef = useRef<string | undefined>(undefined);
-  addRepositoryRef.current = addPane?.repository?.path;
   const refreshAddTargets = async () => {
     try {
-      const project = addRepositoryRef.current;
-      const reply = await invoke<AddTarget[]>("get_mcp_add_targets", project ? { project } : undefined);
+      const reply = await invoke<AddTarget[]>("get_mcp_add_targets");
       if (Array.isArray(reply)) setAddTargets(reply);
       setAddTargetsFailed(!Array.isArray(reply));
     } catch {
@@ -1256,20 +1255,10 @@ export default function App() {
   const addColumnOpen = addPane !== null;
   useEffect(() => {
     if (addColumnOpen) void refreshAddTargets();
-  }, [addColumnOpen, addPane?.repository?.path]);
-  const addEngines: AddEngine[] = addTargets.map((t) => ({
-    id: t.engine_id,
-    name: t.engine_name,
-    engineKey: t.engine_key,
-    refused: t.can_add ? undefined : "no_entry_write",
-  }));
-
-  // "This repository" offers the same engines, each refused unless a Project
-  // row exists (`can_add_in_project`).
-  const addEnginesInRepository: AddEngine[] = addTargets.map((t, i) => ({
-    ...addEngines[i],
-    refused: !t.can_add_in_project ? "no_entry_write" : t.repo_file_tracked ? "repo_file_tracked" : undefined,
-  }));
+  }, [addColumnOpen]);
+  // What each engine can take, here or in a repository, is the verdict's to say
+  // (`check_new_server`): the screen needs only who the engines are.
+  const addEngines: AddEngine[] = addTargets.map((t) => ({ id: t.engine_id, name: t.engine_name, engineKey: t.engine_key }));
 
   // App's switch state; the repository view runs its own for "Turn off
   // here" (useMcpSwitch's header says why). A switch or an Undo that changed a file rescans,
@@ -1768,13 +1757,13 @@ export default function App() {
 
   /** Opens the inspector on the add form (a copy when `copyFrom` is given). */
   const openAddPane = (copyFrom?: { key: string; name: string }) => {
-    setAddPane({ copyFrom });
+    setAddPane({ id: ++addPaneSeq.current, copyFrom });
     revealInspector();
   };
 
   /** From a repository's view: the same form, with "Save in". */
   const openAddPaneIn = (path: string) => {
-    setAddPane({ repository: { path } });
+    setAddPane({ id: ++addPaneSeq.current, repository: { path } });
     revealInspector();
   };
 
@@ -2947,22 +2936,21 @@ export default function App() {
             {addPane ? (
               <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
                 <AddServerPane
+                  key={addPane.id}
                   engines={addEngines}
                   enginesUnreadable={addTargetsFailed}
-                  repository={addPane.repository && { path: addPane.repository.path, engines: addEnginesInRepository }}
+                  repository={addPane.repository}
                   copyFrom={addPane.copyFrom}
-                  onAdded={(reply, engine, server, project) => {
-                    mcpSwitch.announceEntries({
-                      kind: addPane.copyFrom ? "copied" : "added",
-                      source: addPane.copyFrom ? "copy" : "form",
-                      serverName: server.name,
-                      project,
-                      outcomes: [{ status: "added", engineId: engine.id, engineName: engine.name, reply }],
-                    });
+                  onAdded={(group) => {
+                    mcpSwitch.announceEntries(group);
                     // A repository's context is not the machine's: the rescan rereads it.
-                    if (project === undefined) recordContext(reply.context);
-                    setAddPane(null);
+                    if (group.project === undefined) {
+                      for (const o of group.outcomes) if (o.status === "added") recordContext(o.reply.context);
+                    }
+                    // Only the pane this add came from: a newer one is the person's, with its own draft.
+                    if (openAddPaneId.current === addPane.id) setAddPane(null);
                   }}
+                  onChanged={onSwitchChanged}
                   onCancel={() => setAddPane(null)}
                 />
               </div>

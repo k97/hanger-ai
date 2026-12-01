@@ -139,7 +139,7 @@ export default function RegistrySearch({ onFill, api = liveApi, initial }: Regis
                   <div className="flex flex-col gap-1">
                     <div>
                       <button type="button" className={miniBtnClass} onClick={() => void pick(r)}>
-                        Add
+                        Use
                       </button>
                     </div>
                     {why && <p className="text-small text-state-danger leading-caption">{why}</p>}

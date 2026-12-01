@@ -181,9 +181,11 @@ replaces either is an open TODO.
   and, only when an engine was refused, `first_refusal`. A `scope` or `source` outside its list goes as `unknown`.
   `first_refusal` is one of the add table's codes (the keys of `ADD_LINES` in `src/utils/switchCopy.ts`, the codes an
   add or its Undo can refuse with) or the fixed word `other`; a code the table does not list is never sent, whatever
-  its shape, so a server's name cannot ride in it. The Add server form is the only caller today. It reports the one
-  engine it wrote, so `engines_ticked` and `engines_added` are 1, `engines_refused` is 0 and `first_refusal` is
-  absent, and `source` is `form`, or `copy` from Copy to…. `captureAdded` builds the properties from those named
+  its shape, so a server's name cannot ride in it. The Add server screen is the only caller. It hands the group of engines it ticked, written and refused, so
+  `engines_ticked` is their number, and `source` is `command`, `url`, `json`, `cli` or `link` for what was pasted,
+  `registry` for a Registry listing it filled in, or `copy` from Copy to…. `form`, the old form's source, has no
+  sender since A3 and stays in the closed list. The event goes when the pane closes (every engine written, or Done
+  with some still added), so an add abandoned on its result rows sends nothing. `captureAdded` builds the properties from those named
   fields and copies nothing else, so a server name, command, URL, repository or engine path has nowhere to ride.
   `src/addTelemetry.test.ts` pins the key list with and without `first_refusal`, fails on an extra key, and passes
   names in as `scope`, `source` and `first_refusal` to show none comes out. Not claimed: those tests mock `capture`,

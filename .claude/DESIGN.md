@@ -1788,40 +1788,59 @@ eyebrows.
   warning sentence per kind of disagreement — endpoints, launches — and the
   aligned launch diff for the latter (`:1073-1118`).
 
-**The Add server column** (`AddServerPane.tsx`; App's `addPane`) — option A of
-the P3 layout ruling (`docs/plans/2026-11-28-card-layout-round.md`, "P3
-addendum"). The inspector column's body while it is open: `RegistrySearch`
-on top, `AddServerForm` under it, one head only, which is the cap's "Add
-server". "Add to" lists `get_mcp_add_targets` (App's `addTargets`: each first-cut
-engine Hanger detects, with or without a server, read when the column opens
-and once per scan; the contexts hold only engines that have a server); an
-engine whose target says `can_add: false`
-has its choice disabled and its `no_entry_write` line beside it in
-`captionClass`, secondary ink, no danger colour. When the read fails and the list is empty, the fieldset says
-"Hanger couldn't read the engines." in `captionClass` (App's `addTargetsFailed`,
-the form's `enginesUnreadable`); a stale non-empty list stays, with no line. Opened from the MCP servers
-head's or empty state's Add server button, or from a row's Copy to…, which
-reads the entry into the same form (button "Copy", a preview line naming the
-engine chosen) and drops the search. Picking a row or another screen closes it.
-A successful add or copy sets the switch notice with Undo
-(`useMcpSwitch.announceEntries`, a group of one engine here; its Undo sends the repository too when the
-add went into one). Opened from a repository's view (`RepoPane`'s Add server
-button, in its MCP servers head and in its MCP servers category empty state,
-which hands App the repository path and its engine contexts) the form adds a
-**Save in** field above "Add to": radios "Your user settings" (the default,
-today's behaviour, no `project` sent) and "This repository". With the second,
-"Add to" lists the same targets, refused unless the target's
-`can_add_in_project` is true (a `Project`
-row in `ENTRY_WRITES`, whatever the repository holds), so refusal follows each
-engine's Project row (Claude Code has none), and submit sends `project`. A `read_only`
-refusal there shows `readOnlyLine("repo_file_tracked")`. Global has no Save
-in. With a repository, App reads `get_mcp_add_targets` with its path, and an
-engine whose file git tracks there (`repo_file_tracked`) is refused with that
-same line beside it. When every engine Hanger can write in the repository is
-tracked, "This repository" is itself disabled and carries the line as its
-tooltip and `aria-description`. Not yet seen in the running app: the 384px
-fit, the sheet corner, the refused engines' ink and that tooltip. The Design system page
-shows it as the `AddServerPane` specimen.
+**The Add server column** (`AddServerPane.tsx` over `AddServerScreen.tsx`; App's
+`addPane`) — the paste design of `docs/plans/2026-12-01-add-server-redesign.md`
+(round 63, `docs/design-ref-prototypes/2026-12-01-add-server-v2.html`). The
+inspector column's body while it is open, one head only, which is the cap's
+"Add server". The screen is a `div`, not a form: `RegistrySearch` is one, and a
+form inside a form would send its Enter to Add. Top to bottom: `PasteBox` (a
+text box for a command, a URL or JSON; three example chips and a caption while it
+is empty; the parser's refusal line under it; "Search the MCP Registry" as a
+link that opens `RegistrySearch` below it, and a listing it fills is written
+into the box as text and the search closes); `ReadBackCard` once a paste reads
+(the head "Hanger read a command server." or "…a remote server.", at most one
+warning, **Name**, then **Runs** or **Connects to** with the whole line in `code`,
+wrapped with `break-all`, never truncated and never a link; one **Variable**
+field for a variable whose name and shell variable are the same, with "Use a
+different shell variable" to split them, or **Headers** with a Bearer `Switch`
+on Authorization only; a line for each thing the reading dropped; findings as
+`DisclosureBanner`s); **Save in** (Global, This repository) only from a
+repository, starting on the repository and never moving to Global by itself;
+**Add to** (`EngineTickRows`: a checkbox per engine, ticked when the verdict
+says it can take the server, with the add table's line for a limit on its row,
+tied to the box with `aria-describedby`); one caption ("Adds to Codex.",
+"Checking what each engine takes.", "Hanger couldn't check the engines." after
+five seconds, or "No engine can take this server in this repository." with a
+"Save in Global" button); **Add** and **Cancel**. The ticks are checkboxes, not
+`Switch`es: a choice submitted with a button, against the 2026-11-30 Switch ruling,
+pending Karthik's word. "Add to" lists `get_mcp_add_targets` (App's `addTargets`:
+each first-cut engine Hanger detects, with or without a server; read when the
+column opens and once per scan); what each can take is `check_new_server`, asked
+at once for a first reading and after a pause for an edit, again when the window
+regains focus, with the previous answer stale (Add off) while one is in flight.
+When the read fails and the list is empty the fieldset says "Hanger couldn't read
+the engines." The draft lives in the screen's state only: never stored, and
+Cancel or leaving discards it; the raw paste never crosses IPC, only the parsed
+entry. Add writes each ticked engine in order (`useAddServer`); every engine
+written closes the pane and sets the one switch notice with its Undo for the
+group (`useMcpSwitch.announceEntries`). Any engine refused keeps the pane open
+on `ResultRows`: **Result**, a row per engine with "Added" (and Undo),
+"Not added" (the add table's line and Try again) or "Removed", a caption, and
+**Done**; Done closes with what is still added. Opened from a row's Copy to…, the
+pane reads the entry (`get_mcp_server_entry`), the box becomes "Copying {server}",
+the card starts from the entry, the judge and each write carry its key, the
+button says Copy, and an unreadable source is worded for the server being copied.
+**Closing the pane mid-add.** The pane closes when a row or another screen is
+picked, and an add already sent is not stopped: it finishes in the background. When
+it finishes with the screen gone, any engine written is announced through
+`announceEntries` (the notice, its one Undo, the event, one rescan) and nothing
+is shown on rows; an add that wrote nothing announces nothing. App opens each pane
+with an id (`addPane.id`, also the pane's `key`, so opening Add server again
+starts a fresh draft) and a late `onAdded` closes the column only while that id is
+still the open one, so it never closes a pane the person opened since.
+Not yet seen in the running app: the 384px fit, the sheet corner, the refused
+rows' ink. The Design system page shows `PasteBox`, `ReadBackCard`,
+`EngineTickRows`, `ResultRows`, `AddServerScreen` and `AddServerPane`.
 
 **A kept server's view** (`Flyout.tsx`, `KeptServerDetail`, local to the
 file: it has one caller). A server Hanger is keeping while it is switched

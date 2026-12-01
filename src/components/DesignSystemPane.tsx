@@ -26,10 +26,16 @@ import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "./ui/toolt
 import UnderlineTabs from "./UnderlineTabs";
 import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl";
 import OverflowMenu from "./OverflowMenu";
-import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
 import AddServerPane from "./AddServerPane";
+import AddServerScreen, { type AddScreenApi } from "./AddServerScreen";
+import EngineTickRows, { SaveIn } from "./EngineTickRows";
+import PasteBox from "./PasteBox";
+import ResultRows from "./ResultRows";
+import ReadBackCard from "./ReadBackCard";
 import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
-import type { NewServer, RegistrySearch as RegistryAnswer } from "../types/newServer";
+import { PASTE_EXAMPLES } from "../utils/addScreenCopy";
+import { parsePaste, type PasteReading } from "../utils/pasteServer";
+import type { AddEngine as AddEngineRef, NewServer, RegistrySearch as RegistryAnswer } from "../types/newServer";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import { Separator } from "./ui/separator";
@@ -437,6 +443,105 @@ function GroupTicksSpecimen() {
 const sampleSwitchRowClass =
   "w-full h-7 px-1.5 rounded-soft flex items-center justify-between font-flex text-small text-ink-1 hover:bg-plane-2 transition-colors duration-hover cursor-pointer";
 
+/** The paste box, live: type or paste, and the refusal under it is the parser's own. */
+function PasteBoxSpecimen() {
+  const [text, setText] = useState("");
+  const read = text.trim() === "" ? null : parsePaste(text);
+  return (
+    <PasteBox
+      value={text}
+      refusal={read && !read.ok ? read.refusal.code : null}
+      onChange={(next) => setText(next)}
+      onReadNow={() => {}}
+      onRegistryFill={() => {}}
+      registryApi={SAMPLE_REGISTRY_API}
+    />
+  );
+}
+
+const SAMPLE_ADD_SCREEN_ENGINES: AddEngineRef[] = [
+  { id: "sample-a", name: "Sample engine", engineKey: "claude_code" },
+  { id: "sample-b", name: "Second sample", engineKey: "codex" },
+  { id: "sample-c", name: "Third sample", engineKey: "gemini_cli" },
+];
+
+// A specimen makes no IPC call: the stubs answer what the commands would. The second sample is the one engine that
+// can take a command from a repository; the others say why not, in the add table's own lines.
+const SAMPLE_ADD_SCREEN_API: AddScreenApi = {
+  check: async () => ({
+    fields: [],
+    findings: [],
+    engines: [
+      { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" } },
+      { engine_id: "sample-b", take: { kind: "ok" } },
+      { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" } },
+    ],
+  }),
+  add: () => Promise.reject("write_failed"),
+  undo: () => Promise.reject("not_undoable"),
+};
+
+/** "Add to" and "Save in", drawn as the screen draws them from a repository: one engine ticked, two with their reason. */
+function EngineRowsSpecimen() {
+  const [scope, setScope] = useState<"global" | "repository">("repository");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set(["sample-b"]));
+  return (
+    <div className="flex flex-col gap-4">
+      <SaveIn value={scope} onChange={setScope} />
+      <EngineTickRows
+        engines={SAMPLE_ADD_SCREEN_ENGINES}
+        check={{
+          fields: [],
+          findings: [],
+          engines: [
+            { engine_id: "sample-a", take: { kind: "limit", code: "no_entry_write" } },
+            { engine_id: "sample-b", take: { kind: "ok" } },
+            { engine_id: "sample-c", take: { kind: "limit", code: "needs_trust" } },
+          ],
+        }}
+        ticked={ticked}
+        serverName="context7"
+        inRepository={scope === "repository"}
+        onToggle={(id, on) => setTicked((s) => new Set(on ? [...s, id] : [...s].filter((x) => x !== id)))}
+      />
+    </div>
+  );
+}
+
+/** The result rows after a partial add: two engines written, one refused, with Undo and Try again live over local state. */
+function ResultRowsSpecimen() {
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const reply = (id: string) => ({ context: {} as never, receipt_id: `r-${id}`, undoable: true as const });
+  return (
+    <ResultRows
+      server={SAMPLE_NEW_SERVER}
+      engines={SAMPLE_ADD_SCREEN_ENGINES}
+      outcomes={[
+        { status: "added", engineId: "sample-a", engineName: "Sample engine", reply: reply("a") },
+        { status: "added", engineId: "sample-b", engineName: "Second sample", reply: reply("b") },
+        { status: "refused", engineId: "sample-c", engineName: "Third sample", code: "unparseable" },
+      ]}
+      adding={false}
+      removed={removed}
+      undoing={new Set()}
+      undoRefused={{}}
+      inRepository={false}
+      onUndo={(id) => setRemoved((s) => new Set(s).add(id))}
+      onRetry={() => {}}
+      onDone={() => {}}
+    />
+  );
+}
+
+/** The read-back card for the README block of the design: a dropped value, a variable, an engine-free card. */
+function ReadBackCardSpecimen() {
+  const first = parsePaste(PASTE_EXAMPLES.json);
+  const reading: PasteReading | null = first.ok ? first.reading : null;
+  const [server, setServer] = useState<NewServer | null>(reading?.server ?? null);
+  if (!reading || !server) return null;
+  return <ReadBackCard reading={reading} server={server} onChange={setServer} fields={[]} findings={[]} />;
+}
+
 function LayerSwitchSpecimen() {
   const [on, setOn] = useState(false);
   return (
@@ -601,23 +706,11 @@ const ICON_ROSTER = Object.entries(Icons)
 // The pill pair, once hoisted in DiscoveryPane.tsx (removed, round 50); the cap
 // button and field as hoisted in App.tsx. Repeated here rather than exported — one place should
 // own them, and that place does not exist yet (recorded in DESIGN.md).
-const ADD_ENGINES: AddEngine[] = [
-  { id: "sample-a", name: "Sample engine", engineKey: "claude_code" },
-  { id: "sample-b", name: "Second sample", engineKey: "codex" },
-  { id: "sample-c", name: "Sample not yet written", engineKey: "gemini_cli", refused: "no_entry_write" },
-];
-
 const SAMPLE_NEW_SERVER: NewServer = {
   name: "files",
   launch: { kind: "command", command: "npx", args: ["-y", "@acme/files"] },
   env: [{ key: "ACME_TOKEN", var: "ACME_TOKEN" }],
   headers: [],
-};
-
-// A specimen makes no IPC call: the stubs answer what the commands would.
-const SAMPLE_ADD_API: AddServerApi = {
-  check: async () => [{ check: "unpinned_package", key: "npx", pattern: "unpinned-version" }],
-  add: () => Promise.reject("no_entry_write"),
 };
 
 const SAMPLE_REGISTRY_ANSWER: RegistryAnswer = {
@@ -1180,18 +1273,6 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AddServerForm" file="AddServerForm.tsx" note="the inspector column's form for adding a server; the engine that can't be written yet shows its reason in secondary ink and its choice is off, and the unpinned warning is the check's answer before anything is written">
-            <div className="max-w-[352px]">
-              <AddServerForm
-                engines={ADD_ENGINES}
-                initial={SAMPLE_NEW_SERVER}
-                api={SAMPLE_ADD_API}
-                onAdded={() => {}}
-                onCancel={() => {}}
-              />
-            </div>
-          </Specimen>
-
           <Specimen name="RegistrySearch" file="RegistrySearch.tsx" note="the top of the same column; a version Hanger can't add has its reason where the button would be">
             <div className="max-w-[352px]">
               <RegistrySearch
@@ -1202,11 +1283,48 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the Registry search above the form, under a cap that carries the one head">
+          <Specimen name="AddServerPane" file="AddServerPane.tsx" note="the inspector column's whole body for Add server: the paste screen with the column's padding, under a cap that carries the one head; a copy reads its entry first and has no paste box">
             <div className="max-w-[384px]">
               <AddServerPane
-                engines={ADD_ENGINES}
-                api={SAMPLE_ADD_API}
+                engines={SAMPLE_ADD_SCREEN_ENGINES}
+                api={SAMPLE_ADD_SCREEN_API}
+                registryApi={SAMPLE_REGISTRY_API}
+                onAdded={() => {}}
+                onCancel={() => {}}
+              />
+            </div>
+          </Specimen>
+
+          <Specimen name="PasteBox" file="PasteBox.tsx" note="the Add server screen's one text box; type or paste a command, a URL or JSON and the line under it is what the reader says about text it won't read">
+            <div className="max-w-[352px]">
+              <PasteBoxSpecimen />
+            </div>
+          </Specimen>
+
+          <Specimen name="ReadBackCard" file="ReadBackCard.tsx" note="what Hanger read from the paste: the launch is shown whole and wrapped as text, a pasted value is named as dropped, and the judge's refusal would sit under the field it is about">
+            <div className="max-w-[352px]">
+              <ReadBackCardSpecimen />
+            </div>
+          </Specimen>
+
+          <Specimen name="EngineTickRows" file="EngineTickRows.tsx" note="Save in and Add to: a tick for each engine, ticked where Hanger can add, and each engine's reason on its row before Add; the lines are the add table's, the same a result row shows">
+            <div className="max-w-[352px]">
+              <EngineRowsSpecimen />
+            </div>
+          </Specimen>
+
+          <Specimen name="ResultRows" file="ResultRows.tsx" note="what each engine answered after Add: Added with its Undo, Not added with the add table's reason and Try again, and Removed once an Undo has been taken">
+            <div className="max-w-[352px]">
+              <ResultRowsSpecimen />
+            </div>
+          </Specimen>
+
+          <Specimen name="AddServerScreen" file="AddServerScreen.tsx" note="the whole screen over stubs: paste a command, and the engines that can take it are ticked from a repository">
+            <div className="max-w-[384px]">
+              <AddServerScreen
+                engines={SAMPLE_ADD_SCREEN_ENGINES}
+                repository={{ path: "/sample/repository" }}
+                api={SAMPLE_ADD_SCREEN_API}
                 registryApi={SAMPLE_REGISTRY_API}
                 onAdded={() => {}}
                 onCancel={() => {}}

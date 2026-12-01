@@ -91,7 +91,7 @@ describe("RegistrySearch", () => {
     render(<RegistrySearch onFill={() => {}} />);
     search("acme");
     await screen.findByText("io.acme/old");
-    expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Use" })).toHaveLength(1);
     expect(screen.getByText("The Registry marks this version as deprecated or deleted.")).toBeTruthy();
   });
 
@@ -100,7 +100,7 @@ describe("RegistrySearch", () => {
     const onFill = vi.fn();
     render(<RegistrySearch onFill={onFill} />);
     search("files");
-    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use" }));
     await waitFor(() => expect(onFill).toHaveBeenCalledWith(SERVER));
     expect(invokeMock).toHaveBeenCalledWith("get_mcp_registry_entry", {
       registryName: "io.acme/files",
@@ -148,7 +148,7 @@ describe("RegistrySearch", () => {
     });
     render(<RegistrySearch onFill={() => {}} />);
     search("files");
-    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use" }));
     expect(await screen.findByText("This package needs an argument that Hanger's form can't fill in yet.")).toBeTruthy();
   });
 
@@ -157,7 +157,7 @@ describe("RegistrySearch", () => {
     const onFill = vi.fn();
     render(<RegistrySearch onFill={onFill} />);
     search("files");
-    const add = await screen.findByRole("button", { name: "Add" });
+    const add = await screen.findByRole("button", { name: "Use" });
     fireEvent.click(add);
     fireEvent.click(add);
     await waitFor(() => expect(onFill).toHaveBeenCalledTimes(1));

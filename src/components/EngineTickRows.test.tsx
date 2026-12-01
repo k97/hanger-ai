@@ -1,0 +1,157 @@
+// @vitest-environment happy-dom
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import EngineTickRows, { SaveIn, tickedIds } from "./EngineTickRows";
+import { addLine } from "../utils/switchCopy";
+import type { AddEngine, NewServerCheck } from "../types/newServer";
+
+/**
+ * "Save in" and "Add to" (docs/plans/2026-12-01-add-server-redesign.md, 7.2 and 7.3): a tick for each engine, ticked
+ * when the engine can take the server, with the reason an engine can't on its row before Add. The reason is the
+ * add table's line for the verdict's own code, so the row and the result row cannot say different things.
+ */
+
+afterEach(cleanup);
+
+const ENGINES: AddEngine[] = [
+  { id: "claude-code", name: "Claude Code", engineKey: "claude_code" },
+  { id: "codex", name: "Codex", engineKey: "codex" },
+  { id: "gemini-cli", name: "Gemini CLI", engineKey: "gemini_cli" },
+  { id: "antigravity-cli", name: "Antigravity CLI", engineKey: "antigravity" },
+];
+const check = (takes: Record<string, string | null>): NewServerCheck => ({
+  fields: [],
+  findings: [],
+  engines: ENGINES.map((e) => ({ engine_id: e.id, take: takes[e.id] ? { kind: "limit", code: takes[e.id] as never } : { kind: "ok" } })),
+});
+const FROM_REPO = check({ "claude-code": "no_entry_write", "gemini-cli": "needs_trust", "antigravity-cli": "no_entry_write" });
+
+function renderRows(over: Partial<React.ComponentProps<typeof EngineTickRows>> = {}) {
+  const onToggle = vi.fn();
+  render(
+    <EngineTickRows
+      engines={ENGINES}
+      check={FROM_REPO}
+      ticked={new Set(["codex"])}
+      serverName="context7"
+      inRepository
+      onToggle={onToggle}
+      {...over}
+    />,
+  );
+  return { onToggle };
+}
+
+describe("tickedIds", () => {
+  it("ticks every engine that can take the server", () => {
+    expect([...tickedIds(ENGINES, FROM_REPO, {})]).toEqual(["codex"]);
+    expect([...tickedIds(ENGINES, check({}), {})]).toEqual(ENGINES.map((e) => e.id));
+  });
+
+  it("keeps a tick the person changed across a later verdict", () => {
+    expect([...tickedIds(ENGINES, check({}), { codex: false })]).toEqual(["claude-code", "gemini-cli", "antigravity-cli"]);
+  });
+
+  it("clears a tick that has become limited, whatever the person chose", () => {
+    expect([...tickedIds(ENGINES, FROM_REPO, { "claude-code": true })]).toEqual(["codex"]);
+  });
+
+  it("ticks nothing before there is a verdict", () => {
+    expect(tickedIds(ENGINES, null, {}).size).toBe(0);
+  });
+});
+
+describe("EngineTickRows", () => {
+  it("draws a tick per engine, ticked where Hanger can add, and each refusal's line on its row", () => {
+    renderRows();
+    expect((screen.getByRole("checkbox", { name: "Codex" }) as HTMLInputElement).checked).toBe(true);
+    for (const [name, id, code] of [
+      ["Claude Code", "claude-code", "no_entry_write"],
+      ["Gemini CLI", "gemini-cli", "needs_trust"],
+      ["Antigravity CLI", "antigravity-cli", "no_entry_write"],
+    ] as const) {
+      const box = screen.getByRole("checkbox", { name }) as HTMLInputElement;
+      expect(box.checked, id).toBe(false);
+      expect(box.disabled, id).toBe(true);
+      const line = screen.getByText(addLine(code, { engine: name, server: "context7", inRepository: true }));
+      expect(box.getAttribute("aria-describedby")).toBe(line.id);
+    }
+    expect(screen.getByRole("checkbox", { name: "Codex" }).getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("the line at the machine's scope is the machine's line", () => {
+    renderRows({ check: check({ codex: "url_unconfirmed" }), inRepository: false, ticked: new Set() });
+    expect(screen.getByText(addLine("url_unconfirmed", { engine: "Codex", server: "context7" }))).toBeTruthy();
+    expect(addLine("url_unconfirmed", { engine: "Codex", server: "context7" })).not.toBe(
+      addLine("url_unconfirmed", { engine: "Codex", server: "context7", inRepository: true }),
+    );
+  });
+
+  it("reports a tick the person makes", () => {
+    const { onToggle } = renderRows({ check: check({}), ticked: new Set(["codex"]) });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Claude Code" }));
+    expect(onToggle).toHaveBeenCalledWith("claude-code", true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
+    expect(onToggle).toHaveBeenCalledWith("codex", false);
+  });
+
+  it("before a verdict every row is off and none carries a reason", () => {
+    renderRows({ check: null, ticked: new Set() });
+    for (const e of ENGINES) expect((screen.getByRole("checkbox", { name: e.name }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText(/Hanger/)).toBeNull();
+  });
+
+  it("says the engines could not be read only when that is why the list is empty", () => {
+    const line = "Hanger couldn't read the engines.";
+    const view = render(<EngineTickRows engines={[]} unreadable check={null} ticked={new Set()} serverName="x" inRepository={false} onToggle={vi.fn()} />);
+    expect(screen.queryByText(line)).not.toBeNull();
+    view.rerender(<EngineTickRows engines={ENGINES} unreadable check={null} ticked={new Set()} serverName="x" inRepository={false} onToggle={vi.fn()} />);
+    expect(screen.queryByText(line)).toBeNull();
+  });
+});
+
+describe("EngineTickRows, when the entry itself is refused", () => {
+  // The judge refuses the entry before it looks at any engine, so every engine answers with the entry's refusal. That
+  // line is about a field, and the field has its own line: the rows must not repeat it, whatever it says.
+  const ALL = check({ "claude-code": "secret_in_entry", codex: "secret_in_entry", "gemini-cli": "secret_in_entry", "antigravity-cli": "secret_in_entry" });
+
+  it("draws no line on a row, and ties each disabled tick to the one line that says why", () => {
+    renderRows({ check: ALL, ticked: new Set(), inRepository: false, blockedBy: "why-all" });
+    expect(screen.queryByText(addLine("secret_in_entry", { engine: "Codex", server: "context7" }))).toBeNull();
+    for (const e of ENGINES) {
+      const box = screen.getByRole("checkbox", { name: e.name }) as HTMLInputElement;
+      expect(box.disabled, e.name).toBe(true);
+      expect(box.getAttribute("aria-describedby"), e.name).toBe("why-all");
+    }
+  });
+
+  it("without it, an engine's own limit is still on its row", () => {
+    renderRows({ check: FROM_REPO });
+    expect(screen.getByText(addLine("needs_trust", { engine: "Gemini CLI", server: "context7", inRepository: true }))).toBeTruthy();
+  });
+});
+
+describe("EngineTickRows, a disabled tick reads as disabled", () => {
+  // happy-dom has no paint, so this is a class-contract guard standing in for a screenshot (dev-app frames 03, 04, 06).
+  it("dims the box and shows the not-allowed cursor, on the box and its label; an enabled one has neither", () => {
+    renderRows();
+    const off = screen.getByRole("checkbox", { name: "Gemini CLI" });
+    expect(off.className).toMatch(/disabled:opacity-40/);
+    expect(off.className).toMatch(/disabled:cursor-not-allowed/);
+    expect(off.closest("label")?.className).toMatch(/cursor-not-allowed/);
+    const on = screen.getByRole("checkbox", { name: "Codex" });
+    expect(on.closest("label")?.className).toMatch(/cursor-pointer/);
+    expect(on.closest("label")?.className).not.toMatch(/cursor-not-allowed/);
+  });
+});
+
+describe("SaveIn", () => {
+  it("is a pair of choices, Global and This repository, and reports the one picked", () => {
+    const onChange = vi.fn();
+    render(<SaveIn value="repository" onChange={onChange} />);
+    expect(screen.getByText("Save in")).toBeTruthy();
+    expect((screen.getByRole("radio", { name: "This repository" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Global" }));
+    expect(onChange).toHaveBeenCalledWith("global");
+  });
+});

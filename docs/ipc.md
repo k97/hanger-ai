@@ -1108,16 +1108,9 @@ Fills the add form from a server declared on this machine, to copy it to another
 
 `server` holds the launch (command and arguments, or URL and transport) and references to shell variables. `literal_keys` are the names, sorted, of the non-secret literal env and header values a copy carries; the reply never holds a value. The form passes the key back as `copyFrom` to `add_mcp_server`, which carries those values file to file.
 
-## 52. check_mcp_server_entry
+## 52. check_mcp_server_entry (retired)
 
-What a filled-in form would raise in Needs review, so the form can say so before anything is written.
-
-- **Command Name:** `check_mcp_server_entry`
-- **Arguments:**
-  - `server`: `NewServer`
-- **Response:** `ConfigFinding[]` (empty when there are none). It cannot fail.
-
-Findings name a pattern and a key, never the value found.
+Removed with the old Add server form, its only caller. `check_new_server` (entry 69) answers the same findings, in `NewServerCheck.findings`, with the refusals and each engine's verdict. The number is kept: `DESIGN.md` and `src/types/` cite entries by it.
 
 ## 53. add_mcp_server
 
@@ -1156,6 +1149,8 @@ The engines the add form offers under "Add to": every first-cut engine (Claude C
 - **Response:** `AddTarget[]` in the form's order, each `{ engine_id, engine_name, engine_key, can_add, can_add_in_project, repo_file_tracked }`. "Detects" is `scanner::get_global_agents` (the set `get_mcp_coverage` counts against). `can_add` is whether an `ENTRY_WRITES` row writes the engine's entries at the machine (`EngineContext.can_add_servers`'s rule); `can_add_in_project` whether its `Project` row exists (`can_add_servers_in_project`'s). `repo_file_tracked` is `true` only when `project` was given, the engine has a `Project` row, and `refuse_if_tracked` refuses its file there (git tracks it, or Hanger can't confirm it is safe to write). It cannot fail.
 
 Reads folders and writes nothing.
+
+Since A3 the Add server screen asks it without `project` and reads only `engine_id`, `engine_name` and `engine_key`: what each engine can take, at the machine or in a repository, including a tracked file (a `read_only` verdict), is `check_new_server`'s answer (entry 69). `can_add`, `can_add_in_project` and `repo_file_tracked` are still sent and nothing in the webview reads them; retiring them is owed and deletes three tests in `add_targets_tests.rs`, so it waits for a ruling.
 
 ---
 
