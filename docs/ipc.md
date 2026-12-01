@@ -666,7 +666,7 @@ No line of a config file is shown unless every changed line holds only the flag 
 
 ## 26. decide_mcp_proposal
 
-Approves or declines one waiting proposal. An approval runs, in the app, the same switch `set_mcp_server_enabled` or `set_skill_enabled` runs, with all its checks; an approved Undo takes back the earlier proposal's change, as `undo_mcp_switch` or `undo_skill_switch` would, and that proposal then reads `undone`. A decline changes nothing but the proposal. Two decisions on one proposal run one after the other: the second gets `not_waiting` and writes nothing.
+Approves or declines one waiting proposal. An approval runs, in the app, the same switch `set_mcp_server_enabled` or `set_skill_enabled` runs, with all its checks; an approved Undo takes back the earlier proposal's change, as `undo_mcp_switch` or `undo_skill_switch` would, and that proposal then reads `undone`. A decline changes nothing but the proposal. Two decisions on one proposal run one after the other: the second gets `not_waiting` and writes nothing. An approved install checks the global store and Hanger's keep for its name and nothing else: a dangling link of the same name that the person left in an engine's own skills folder points at the new folder and reads it the moment it lands (accepted in writing, S2c review finding 5: a leftover link of the person's own, not a route a skill can make).
 
 - **Command Name:** `decide_mcp_proposal`
 - **Arguments:**
