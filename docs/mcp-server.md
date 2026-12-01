@@ -142,7 +142,7 @@ Agent mode writes nothing but proposal files and the run's own `filed` list.
 The run has two tools this server does not. `search_skills` searches GitHub for
 skills through the person's own `gh`. `propose_install_skill` takes one `result_id` that
 search returned and files an install of that skill as a proposal that waits for the person's
-approval; it never installs. Both run in Hanger's own process, from the runner
+approval; it never installs, and until the installer exists (S2.4) a real run is not offered it. Both run in Hanger's own process, from the runner
 (`src-tauri/src/agent/host_tools.rs`, one table of tools and the verbs they may file: none for
 the search, `install_skill` for the install, and no row may file an update), and this server
 stays offline and never reaches a vendor CLI: its guard,
