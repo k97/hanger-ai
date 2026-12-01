@@ -1197,7 +1197,7 @@ in `text-state-danger`. Pinned by `RecentChanges.test.tsx`.
 ProfileControlProps`) — `profiles`, `focusSave`, `onSave`, `onDelete`,
 `preview`. The Presets sheet's body (Gate L2 of
 `docs/plans/2026-11-28-slice4-recent-profiles-plan.md`; the noun is Preset,
-the code's stays `profile`): an h3 "Presets", the save field ("Save as
+the code's stays `profile`): an h3 "Presets", an explainer under it (`PRESET_EXPLAINER`, one `quietLineClass` paragraph, then a `role="group"` named by `PRESET_STEPS_HEAD`, "How to use it", of four numbered `<p>` lines, not an `<ol>`, so the sheet's own `list` and `listitem` stay the preset rows; always drawn, with presets, with none and before the list answers, never dismissible, `max-w-[560px]`; the steps name the controls through `SAVE_AS_PRESET`, `SAVE_BUTTON`, `LOAD_BUTTON` and `EVERYTHING_ELSE_OFF`, the constants the controls draw), the save field ("Save as
 preset", placeholder "Preset name", a filled mini "Save") over
 `PRESET_SAVE_HINT`, then the saved presets, one row each, `presetRowLine`
 (the backend's `server_count`, singular at one through `countNoun` in

@@ -5,7 +5,7 @@ import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { ChevronDownIcon } from "./icons";
 import Tooltip from "./Tooltip";
 import ProfilePreviewSheet from "./ProfilePreview";
-import { captionClass, rowLabelClass, rowValueClass, sectionHeadClass } from "./typeRoles";
+import { captionClass, quietLineClass, rowLabelClass, rowValueClass, sectionHeadClass } from "./typeRoles";
 import { miniBtnClass, miniBtnFillClass, miniSetClass } from "./miniButton";
 import { cn } from "../lib/utils";
 import type { ProfileLoadRequest } from "../hooks/useMcpSwitch";
@@ -13,15 +13,20 @@ import type { ProfileSummary } from "../types/profiles";
 import { timeAgo } from "../utils/timeAgo";
 import {
   codeOf,
+  LOAD_BUTTON,
   LOAD_PRESET,
   NO_PRESETS,
   PRESETS_HEADING,
   PRESET_DELETE_TIP,
   PRESET_EXISTS,
+  PRESET_EXPLAINER,
   PRESET_NAME,
   PRESET_SAVE_HINT,
+  PRESET_STEPS,
+  PRESET_STEPS_HEAD,
   RECENT_CHANGES_HEADING,
   SAVE_AS_PRESET,
+  SAVE_BUTTON,
   SAVE_PRESET,
   presetRowLine,
   presetSavedLine,
@@ -110,7 +115,7 @@ function Row({
       </span>
       <div className={miniSetClass}>
         <button type="button" onClick={onOpen} disabled={open || busy} className={`${miniBtnClass} disabled:opacity-50 disabled:cursor-default`}>
-          Load
+          {LOAD_BUTTON}
         </button>
         {/* One click, no Undo (the plan's Delete); the tip says what it does. */}
         <Tooltip label={PRESET_DELETE_TIP} placement="bottom">
@@ -161,6 +166,7 @@ export interface ProfileControlProps {
 export function ProfileControl({ profiles, focusSave = false, onSave, onDelete, preview }: ProfileControlProps) {
   const fieldId = useId();
   const hintId = useId();
+  const stepsId = useId();
   const field = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -190,6 +196,20 @@ export function ProfileControl({ profiles, focusSave = false, onSave, onDelete, 
   return (
     <div className="px-12 pt-5 pb-4 max-w-[872px] flex flex-col gap-4">
       <h3 className={`${sectionHeadClass} flex items-center min-h-7 px-2.5`}>{PRESETS_HEADING}</h3>
+      <div className="flex flex-col gap-2 px-2.5 max-w-[560px]">
+        <p className={quietLineClass}>{PRESET_EXPLAINER}</p>
+        <div role="group" aria-labelledby={stepsId} className="flex flex-col gap-0.5">
+          <p id={stepsId} className={captionClass}>
+            {PRESET_STEPS_HEAD}
+          </p>
+          {PRESET_STEPS.map((step, i) => (
+            <p key={i} className={cn(quietLineClass, "flex gap-1.5")}>
+              <span className="tabular">{i + 1}.</span>
+              <span>{step}</span>
+            </p>
+          ))}
+        </div>
+      </div>
       <form
         className="flex flex-col gap-1.5 px-2.5"
         onSubmit={(e) => {
@@ -219,7 +239,7 @@ export function ProfileControl({ profiles, focusSave = false, onSave, onDelete, 
             disabled={saving || name.trim() === ""}
             className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}
           >
-            Save
+            {SAVE_BUTTON}
           </button>
         </div>
         <p id={hintId} className={captionClass}>

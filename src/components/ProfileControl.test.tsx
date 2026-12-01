@@ -196,3 +196,82 @@ describe("PresetsSheet", () => {
     expect(within(row).getByRole("region", { name: "Load Coding" })).toBeTruthy();
   });
 });
+
+/**
+ * The explainer under the heading: what a preset is and four steps that name
+ * the screen's own controls. The claims the steps make are pinned elsewhere:
+ * "never adds a server" and "switch off the servers it doesn't name" by
+ * profiles_tests.rs (`a_preview_sorts_changes_and_skips_by_reason`,
+ * `everything_else_off_adds_the_unnamed_on_servers`); "Undo takes back what
+ * changed" by useMcpSwitch.test.ts
+ * (`loading_a_profile_sets_one_notice_whose_undo_walks_it_back`). Where the
+ * words sit, how wide they run and how they read in the app's two themes
+ * need a real-app frame: happy-dom lays out nothing.
+ */
+describe("the Presets explainer", () => {
+  const explainer = () => screen.getByText(/^A preset saves which MCP servers are on and off\./);
+  const steps = () => within(screen.getByRole("group", { name: "How to use it" })).getAllByText(/^\d\.$/).map((n) => n.nextSibling!.textContent!);
+
+  it("is there with presets, with none, and before the list has answered", async () => {
+    const { unmount } = render(<PresetsSheet onLoad={async () => true} />);
+    expect(explainer()).toBeTruthy();
+    expect(steps()).toHaveLength(4);
+    await screen.findAllByRole("listitem");
+    expect(explainer()).toBeTruthy();
+    unmount();
+
+    profiles = [];
+    render(<PresetsSheet onLoad={async () => true} />);
+    await screen.findByText(/No presets yet/);
+    expect(explainer()).toBeTruthy();
+    expect(steps()).toHaveLength(4);
+  });
+
+  it("sits under the heading and above the save field and the list", async () => {
+    render(<PresetsSheet onLoad={async () => true} />);
+    const heading = screen.getByRole("heading", { name: "Presets" });
+    const field = screen.getByRole("textbox", { name: "Save as preset" });
+    const list = (await screen.findAllByRole("listitem"))[0];
+    const after = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(heading, explainer())).toBe(true);
+    expect(after(explainer(), field)).toBe(true);
+    expect(after(explainer(), list)).toBe(true);
+  });
+
+  it("is not dismissible: it draws no button of its own", () => {
+    render(<PresetsSheet onLoad={async () => true} />);
+    const group = screen.getByRole("group", { name: "How to use it" });
+    expect(within(group).queryAllByRole("button")).toHaveLength(0);
+    expect(explainer().closest("button")).toBeNull();
+  });
+
+  it("names, in order, the labels the screen's controls really carry", async () => {
+    route({
+      preview_profile: () => ({ changes: [], skipped: [], change_count: 0, already_count: 2, skipped_count: 0 }),
+    });
+    render(<PresetsSheet onLoad={async () => true} />);
+    const row = (await screen.findAllByRole("listitem"))[0];
+    const [one, two, three, four] = steps();
+    const quoted = (step: string) => step.match(/"([^"]+)"/)![1];
+    const button = (step: string, verb: string) => step.match(new RegExp(`${verb} (\\w+)`))![1];
+
+    expect(one).toMatch(/MCP servers/);
+    // Step 2: the field the label names, then the button, both found by that name.
+    screen.getByRole("textbox", { name: quoted(two) });
+    const save = screen.getByRole("button", { name: button(two, "press") });
+    expect(two.indexOf(quoted(two))).toBeLessThan(two.lastIndexOf(save.textContent!));
+    // Step 3: the row's button, then the preview and its switch.
+    fireEvent.click(within(row).getByRole("button", { name: button(three, "Press") }));
+    const preview = await within(row).findByRole("region", { name: "Load Coding" });
+    within(preview).getByRole("switch", { name: quoted(three) });
+    // Step 4: the preview's own button.
+    within(preview).getByRole("button", { name: button(four, "Press") });
+    expect(four).toContain("Undo");
+  });
+
+  it("uses no em dash", () => {
+    render(<PresetsSheet onLoad={async () => true} />);
+    const text = [explainer().textContent!, ...steps()].join(" ");
+    expect(text).not.toMatch(/\u2014/);
+  });
+});

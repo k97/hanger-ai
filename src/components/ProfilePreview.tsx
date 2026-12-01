@@ -9,6 +9,7 @@ import {
   codeOf,
   EVERYTHING_ELSE_OFF,
   EVERYTHING_ELSE_OFF_HINT,
+  LOAD_BUTTON,
   NOTHING_TO_CHANGE,
   plannedLine,
   presetAlreadyHead,
@@ -127,7 +128,7 @@ export function ProfilePreview({
             disabled={nothing || stale}
             className={`${miniBtnFillClass} disabled:opacity-50 disabled:cursor-default`}
           >
-            Load
+            {LOAD_BUTTON}
           </button>
         )}
         <button type="button" onClick={onCancel} className={miniBtnClass}>

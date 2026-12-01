@@ -1839,7 +1839,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="ProfileControl" file="ProfileControl.tsx" note="the Presets sheet, reached from the card's menu or ⌘K: the save field with what it saves, then each saved preset with the backend's server figure and its age, Load and Delete. A taken name says so inline with Replace and Cancel, never a dialog; Delete is one click and its tooltip says what it does. Sample presets; nothing is written">
+          <Specimen name="ProfileControl" file="ProfileControl.tsx" note="the Presets sheet, reached from the card's menu or ⌘K: a short explainer and four numbered steps under the heading, the save field with what it saves, then each saved preset with the backend's server figure and its age, Load and Delete. A taken name says so inline with Replace and Cancel, never a dialog; Delete is one click and its tooltip says what it does. Sample presets; nothing is written">
             <div className="border border-line rounded-plane">
               <ProfileControl
                 profiles={SAMPLE_PRESETS}
