@@ -101,17 +101,19 @@ describe("SkillInstallCard", () => {
   });
 
   it("draws hostile file names and file text as text nodes, never as markup", async () => {
-    const name = `<img src=x onerror=alert(1)>.md`;
-    const nasty = ['<img src=x onerror=alert(1)>', '"><script>alert(2)</script>', "<b>bold</b> &amp; &lt;i&gt;"];
-    const read = reader({ "SKILL.md": text(nasty), [name]: text(nasty), "x/<svg onload=alert(3)>": text(nasty) });
-    const { container } = card(install([file("SKILL.md"), file(name), file("x/<svg onload=alert(3)>", { kind: "script", runs_code: true })], { runs_code_count: 1 }), read);
-    await waitFor(() => expect(screen.getAllByText('<img src=x onerror=alert(1)>').length).toBeGreaterThan(0));
+    const name = `<img src=x onerror=steal(1)>.md`;
+    const nasty = ['<img src=x onerror=steal(1)>', '"><script>steal(2)</script>', "<b>bold</b> &amp; &lt;i&gt;"];
+    const read = reader({ "SKILL.md": text(nasty), [name]: text(nasty), "x/<svg onload=steal(3)>": text(nasty) });
+    const { container } = card(install([file("SKILL.md"), file(name), file("x/<svg onload=steal(3)>", { kind: "script", runs_code: true })], { runs_code_count: 1 }), read);
+    await waitFor(() => expect(screen.getAllByText('<img src=x onerror=steal(1)>').length).toBeGreaterThan(0));
     // The names and the text are on screen as the characters they are.
     expect(screen.getByText(name)).toBeTruthy();
-    expect(screen.getByText("x/<svg onload=alert(3)>")).toBeTruthy();
+    expect(screen.getByText("x/<svg onload=steal(3)>")).toBeTruthy();
     expect(screen.getAllByText("<b>bold</b> &amp; &lt;i&gt;").length).toBeGreaterThan(0);
     // And none of it became an element.
-    for (const tag of ["img", "script", "svg", "b", "i"]) expect(container.querySelector(tag), tag).toBeNull();
+    for (const tag of ["img", "script", "b", "i"]) expect(container.querySelector(tag), tag).toBeNull();
+    // The only svg is the row's own chevron, hidden from the reader, never one a file wrote.
+    for (const svg of Array.from(container.querySelectorAll("svg"))) expect(svg.getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelectorAll("[onerror],[onload]").length).toBe(0);
   });
 

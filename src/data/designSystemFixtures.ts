@@ -23,7 +23,7 @@ import type { GhSearch, GhSearchHit, GhSkill } from "../types/vendorCli";
 import type { Plugins } from "../types/plugins";
 import type { DetectedEditor } from "../components/EditorPicker";
 import type { SwitchNoticeState } from "../hooks/useMcpSwitch";
-import type { PendingProposals, Preview } from "../types/mcpProposals";
+import type { InstallFile, InstallFileText, PendingProposals, Preview } from "../types/mcpProposals";
 import type { AllEnginesState } from "../utils/switchTargets";
 import type { AiKeysApi } from "../utils/aiKeysClient";
 import {
@@ -341,6 +341,44 @@ export const SAMPLE_PROPOSALS: Preview[] = [
     change: { type: "unavailable", code: "not_undoable" },
   },
 ];
+/** One install waiting, as `list_mcp_proposals` sends it: a skill with a script and a binary, a preset-key flag and a long
+ *  file. Not in `SAMPLE_PROPOSALS`, which the pill and the band's other specimens count. Every figure is a literal. */
+const SAMPLE_INSTALL_FILES: InstallFile[] = [
+  { path: "SKILL.md", size: 1840, executable: false, kind: "text", runs_code: false },
+  { path: "reference/forms.md", size: 6200, executable: false, kind: "text", runs_code: false },
+  { path: "scripts/fill_form.py", size: 3400, executable: true, kind: "script", runs_code: true },
+  { path: "assets/form-template.png", size: 48210, executable: false, kind: "binary", runs_code: false },
+];
+export const SAMPLE_INSTALL_PROPOSAL: Preview = {
+  ...SAMPLE_PROPOSAL_BASE,
+  id: "00000000-0000-4000-8000-0000000000a1",
+  asked_by: "Hanger's Agent",
+  name: "pdf-forms",
+  to: null,
+  target: { kind: "skill_install", name: "pdf-forms", repo: "sample-org/agent-skills", commit_short: "c6c7ee0fccac", engines: ["Codex", "Cursor", "Gemini CLI"], replaces: false },
+  change: {
+    type: "install_skill",
+    files: SAMPLE_INSTALL_FILES,
+    file_count: 4,
+    total_bytes: 59650,
+    runs_code_count: 1,
+    binary_count: 1,
+    flags: [{ type: "preset_keys", keys: ["github-repo"] }],
+    query: "pdf forms",
+  },
+};
+const SAMPLE_INSTALL_TEXT: Record<string, InstallFileText> = {
+  "SKILL.md": { lines: ["---", "name: pdf-forms", "description: Fill in PDF forms.", "---", "", "# PDF forms", "Run scripts/fill_form.py with the form's path."], shown_lines: 7, total_lines: 7, truncated: false },
+  "reference/forms.md": { lines: ["# Field names", "Each field is named in the form's own text."], shown_lines: 200, total_lines: 340, truncated: true },
+  "scripts/fill_form.py": { lines: ["#!/usr/bin/env python3", "import sys", "print(sys.argv[1])"], shown_lines: 3, total_lines: 3, truncated: false },
+};
+/** `read_install_file`'s stand-in on the Design system page: the sample text above, and nothing is read. */
+export const sampleReadInstallFile = async (_id: string, path: string): Promise<InstallFileText> => {
+  const found = SAMPLE_INSTALL_TEXT[path];
+  if (!found) throw "not_found";
+  return found;
+};
+
 /** The pill with one waiting, and with the backend's count of several. */
 export const SAMPLE_PENDING: PendingProposals[] = [
   { proposals: SAMPLE_PROPOSALS.slice(0, 1), count: 1 },

@@ -6,7 +6,8 @@ import path from "path";
 // The Agent's answer and a provider's error text are model- and network-supplied, and the Ask bar draws
 // them as text nodes only. The old AgentPanel tests held that line; they went with the screen. This guard
 // keeps it by refusing every DOM sink that parses a string as markup, in the files that draw an answer:
-// the bar, its view, the reference chip, and the message, conversation and tool primitives. The scan reads
+// the bar, its view, the reference chip, the install card and the band that holds it, and the message, conversation and
+// tool primitives. The scan reads
 // every line, comments included, so a note about a sink names it as "markup" rather than spelling it.
 
 const SRC_ROOT = path.resolve(__dirname, "..");
@@ -16,6 +17,9 @@ const FILES = [
   "components/AskSteps.tsx",
   "components/AskActions.tsx",
   "components/AgentReference.tsx",
+  // The install card draws a stranger's file names and file text (plan 2026-12-01 5.5), in the band that holds it.
+  "components/ProposalBand.tsx",
+  "components/SkillInstallCard.tsx",
   "components/ui/message.tsx",
   "components/ui/conversation.tsx",
   "components/ui/tool.tsx",
