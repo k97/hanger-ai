@@ -72,9 +72,10 @@ export default function ModelPicker({
       : auto
         ? { label: AUTO_LABEL, name: `${AGENT_PICKER_LABEL} ${AUTO_LABEL}`, mark: null }
         : { label: stored(selected) ?? providerName(selected), name: `${AGENT_PICKER_LABEL} ${providerName(selected)}`, mark: selected };
-  // Auto runs the first keyed vendor's model: its list's selection, once that list is in.
+  // Auto runs the first keyed vendor's model, as the backend picks it: the stored one while the list still holds it, else the list's selection.
   const autoList = keyed.length > 0 ? models[keyed[0].provider] : undefined;
-  const autoModel = typeof autoList === "object" ? autoList.selected : null;
+  const autoStored = keyed.length > 0 ? stored(keyed[0].provider) : null;
+  const autoModel = typeof autoList !== "object" ? null : autoStored && autoList.models.includes(autoStored) ? autoStored : autoList.selected;
 
   const rows = (provider: AiProvider): { ids: string[]; line: string | null; loading: boolean } => {
     const list = models[provider] ?? "loading";
