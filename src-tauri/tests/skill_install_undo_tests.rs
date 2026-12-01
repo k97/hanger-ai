@@ -30,7 +30,7 @@ use tauri_app_lib::skill_source::undo::{backups_places, redo_install, redo_insta
 use tauri_app_lib::skill_switch::keep::{self, Stage};
 use tauri_app_lib::skill_switch::ops::{switch_on, Seams, Step};
 use tauri_app_lib::skill_switch::tree::fingerprint;
-use tauri_app_lib::vendor_cli::{can_undo, undo, Cli, UndoContext, VendorFailure};
+use tauri_app_lib::vendor_cli::{can_undo, redo, undo, Cli, UndoContext, VendorFailure};
 
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -659,6 +659,91 @@ async fn a_recent_changes_row_for_the_install_is_undoable_until_it_is_undone() {
     assert!(before.undoable, "the row offers Undo");
     undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
     assert!(!row(&w).undoable, "and no longer once it is undone: a retry could not succeed");
+}
+
+// ---- Redo from a Recent changes row (S2d) -----------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_install_receipt_is_redone_by_the_vendor_redo_and_the_link_comes_back() {
+    let (w, _id, done) = installed().await;
+    let link = link_in(&w);
+    let receipt = receipt_of(&w, &done);
+    undo(&receipt, &ctx(&w)).await.expect("undone");
+    assert!(gone(&link) && gone(&store_dir(&w)));
+    let redone = redo(&receipt, &w.places.skills, &w.places.data_dir).await.expect("redone");
+    assert_eq!((redone.links_restored, redone.links_not_restored), (1, 0));
+    assert!(store_dir(&w).join("SKILL.md").is_file() && fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone, "installed again");
+    assert_eq!(redo(&receipt, &w.places.skills, &w.places.data_dir).await.unwrap_err(), UndoError::NotUndoable, "once: there is nothing set aside now");
+    undo(&receipt, &ctx(&w)).await.expect("and it can be taken back again");
+}
+
+#[tokio::test]
+async fn redo_takes_only_an_install_receipt_with_one_install_key() {
+    let (w, _id, done) = installed().await;
+    let good = receipt_of(&w, &done);
+    undo(&good, &ctx(&w)).await.unwrap();
+    for bad in [
+        CommandReceipt { reverse_args: vec![], ..good.clone() },
+        CommandReceipt { reverse_args: vec!["install:../x".into()], ..good.clone() },
+        CommandReceipt { reverse_args: vec![good.reverse_args[0].clone(), "extra".into()], ..good.clone() },
+        CommandReceipt { program: ReverseProgram::SkillSwitch, reverse_args: vec!["skill:pdf-tools".into()], ..good.clone() },
+    ] {
+        assert_eq!(redo(&bad, &w.places.skills, &w.places.data_dir).await.unwrap_err(), UndoError::NotUndoable, "{bad:?}");
+    }
+    assert!(gone(&store_dir(&w)), "none of them moved anything");
+}
+
+#[tokio::test]
+async fn a_redo_whose_record_write_fails_says_not_recorded_and_the_skill_is_back() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    undo(&receipt, &ctx(&w)).await.unwrap();
+    // The switch needs the backups and the store; the record write needs the records folder, so only it fails.
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = redo(&receipt, &w.places.skills, &w.places.data_dir).await;
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(failed.unwrap_err(), UndoError::NotRecorded);
+    assert_eq!(UndoError::NotRecorded.code(), "not_recorded");
+    assert!(store_dir(&w).join("SKILL.md").is_file(), "the skill is back: the line must not say nothing changed");
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone, "and the record still says undone");
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 1, "which the next start repairs");
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
+#[tokio::test]
+async fn a_recent_changes_row_is_redoable_exactly_between_an_undo_and_its_redo() {
+    let (w, _id, done) = installed().await;
+    let row = |w: &World| {
+        let all = tauri_app_lib::recent::list(&w.places.switch, &w.places.skills);
+        all.changes.into_iter().find(|c| c.verb.as_deref() == Some("install")).expect("the install's row")
+    };
+    let before = row(&w);
+    assert!(before.undoable && !before.redoable, "installed: Undo, no Redo");
+    assert!(serde_json::to_value(&before).unwrap().get("redoable").is_none(), "an absent flag, not a false one");
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let aside = row(&w);
+    assert!(!aside.undoable && aside.redoable, "moved aside: Redo, no Undo");
+    assert_eq!(serde_json::to_value(&aside).unwrap()["redoable"], true);
+    redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).unwrap();
+    let back = row(&w);
+    assert!(back.undoable && !back.redoable, "put back: Undo again, no Redo");
+}
+
+#[tokio::test]
+async fn a_row_is_not_redoable_when_there_is_nothing_set_aside_to_put_back() {
+    // An Undo that found nothing to move set nothing aside.
+    let (w, _id, done) = installed().await;
+    fs::remove_dir_all(store_dir(&w)).unwrap();
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let row = |w: &World| tauri_app_lib::recent::list(&w.places.switch, &w.places.skills).changes.into_iter().find(|c| c.verb.as_deref() == Some("install")).unwrap();
+    assert!(!row(&w).redoable, "already gone: no entry");
+    // And one whose set-aside folder the person has since removed.
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    let entry = the_entry(&w);
+    fs::remove_dir_all(backups(&w).join(&entry.id)).unwrap();
+    assert!(!row(&w).redoable, "the backup is gone: the button would only fail");
 }
 
 // ---- the real machine is not touched -----------------------------------------------------------------------------------------
