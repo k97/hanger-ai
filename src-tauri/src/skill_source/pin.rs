@@ -28,7 +28,7 @@ pub struct PinnedFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pinned {
-    /// `owner/name`, as asked and as GitHub confirmed.
+    /// `owner/name`, in the spelling it was asked for: GitHub's `full_name` agrees with it ignoring case (`resolve`).
     pub repo: String,
     pub repo_id: u64,
     /// 40 hex, resolved from the repository's `HEAD`.
