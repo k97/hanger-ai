@@ -28,7 +28,11 @@ import ViewControl, { type ServerGrouping, type ServerSort } from "./ViewControl
 import OverflowMenu from "./OverflowMenu";
 import AddServerForm, { type AddEngine, type AddServerApi } from "./AddServerForm";
 import AddServerPane from "./AddServerPane";
+import PasteBox from "./PasteBox";
+import ReadBackCard from "./ReadBackCard";
 import RegistrySearch, { type RegistryApi } from "./RegistrySearch";
+import { PASTE_EXAMPLES } from "../utils/addScreenCopy";
+import { parsePaste, type PasteReading } from "../utils/pasteServer";
 import type { NewServer, RegistrySearch as RegistryAnswer } from "../types/newServer";
 import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
@@ -433,6 +437,31 @@ function GroupTicksSpecimen() {
  *  link map's layers-panel row, repeated here as the pill pair is. */
 const sampleSwitchRowClass =
   "w-full h-7 px-1.5 rounded-soft flex items-center justify-between font-flex text-small text-ink-1 hover:bg-plane-2 transition-colors duration-hover cursor-pointer";
+
+/** The paste box, live: type or paste, and the refusal under it is the parser's own. */
+function PasteBoxSpecimen() {
+  const [text, setText] = useState("");
+  const read = text.trim() === "" ? null : parsePaste(text);
+  return (
+    <PasteBox
+      value={text}
+      refusal={read && !read.ok ? read.refusal.code : null}
+      onChange={(next) => setText(next)}
+      onReadNow={() => {}}
+      onRegistryFill={() => {}}
+      registryApi={SAMPLE_REGISTRY_API}
+    />
+  );
+}
+
+/** The read-back card for the README block of the design: a dropped value, a variable, an engine-free card. */
+function ReadBackCardSpecimen() {
+  const first = parsePaste(PASTE_EXAMPLES.json);
+  const reading: PasteReading | null = first.ok ? first.reading : null;
+  const [server, setServer] = useState<NewServer | null>(reading?.server ?? null);
+  if (!reading || !server) return null;
+  return <ReadBackCard reading={reading} server={server} onChange={setServer} fields={[]} findings={[]} />;
+}
 
 function LayerSwitchSpecimen() {
   const [on, setOn] = useState(false);
@@ -1208,6 +1237,18 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 onAdded={() => {}}
                 onCancel={() => {}}
               />
+            </div>
+          </Specimen>
+
+          <Specimen name="PasteBox" file="PasteBox.tsx" note="the Add server screen's one text box; type or paste a command, a URL or JSON and the line under it is what the reader says about text it won't read">
+            <div className="max-w-[352px]">
+              <PasteBoxSpecimen />
+            </div>
+          </Specimen>
+
+          <Specimen name="ReadBackCard" file="ReadBackCard.tsx" note="what Hanger read from the paste: the launch is shown whole and wrapped as text, a pasted value is named as dropped, and the judge's refusal would sit under the field it is about">
+            <div className="max-w-[352px]">
+              <ReadBackCardSpecimen />
             </div>
           </Specimen>
 

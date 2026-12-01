@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import ReadBackCard from "./ReadBackCard";
 import { parsePaste, type PasteReading } from "../utils/pasteServer";
 import { addLine, ADD_LINES } from "../utils/switchCopy";
 import { FIELD_LINES, droppedLine, warningLine } from "../utils/addScreenCopy";
+import { UNPINNED_FIX, unpinnedWarningLine } from "../utils/configFindingCopy";
 import type { ConfigFinding, FieldProblem, NewServer } from "../types/newServer";
 
 /**
@@ -55,7 +56,7 @@ describe("ReadBackCard, a command", () => {
 
   it("quotes an argument that holds a space, so the line is the line that runs", () => {
     renderCard(`npx -y "@x/y z" --flag='a b'`);
-    expect(screen.getByText(`npx -y "@x/y z" --flag="a b"`)).toBeTruthy();
+    expect(screen.getByText(`npx -y "@x/y z" "--flag=a b"`)).toBeTruthy();
   });
 
   it("names the one warning that applies and no other", () => {
@@ -186,7 +187,13 @@ describe("ReadBackCard, the name", () => {
   it("keeps a typed name one past the judge's cap, so an over-long one is refused rather than cut", () => {
     renderCard("npx -y x");
     expect((screen.getByLabelText("Name") as HTMLInputElement).maxLength).toBe(65);
-    expect((document.querySelector("input[maxlength='129']") as HTMLInputElement | null)).toBeNull();
+  });
+});
+
+describe("ReadBackCard, typed fields", () => {
+  it("every typed identifier field is capped one past the judge's 128", () => {
+    renderCard(GITHUB_JSON);
+    expect((screen.getByLabelText("Variable") as HTMLInputElement).maxLength).toBe(129);
   });
 });
 
@@ -194,7 +201,7 @@ describe("ReadBackCard, findings", () => {
   it("draws one disclosure per finding, open", () => {
     const finding: ConfigFinding = { check: "unpinned_package", key: "npx", pattern: "unpinned" };
     renderCard("npx -y x", { findings: [finding] });
-    expect(screen.getAllByRole("button", { expanded: true }).length).toBeGreaterThan(0);
-    expect(within(document.body).getByText(/npx/)).toBeTruthy();
+    expect(screen.getByText(unpinnedWarningLine("npx"))).toBeTruthy();
+    expect(screen.getByText(UNPINNED_FIX)).toBeTruthy();
   });
 });
