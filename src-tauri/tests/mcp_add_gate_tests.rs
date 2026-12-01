@@ -782,3 +782,60 @@ async fn a_copy_source_holding_a_secret_literal_is_an_error_not_a_verdict() {
     let wrote = ops::add_copying(&b.places, &cli, "codex", None, new, Some(&key), |_| None).await;
     assert_eq!(wrote.err(), Some(SwitchFailure::SecretInEntry));
 }
+
+// --- review finding 7: a verdict writes nothing, anywhere ---------------------------------------------
+
+/// Every file (its bytes) and folder under `root`, by relative path: the whole bench, not one target.
+fn tree(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    fn walk(dir: &Path, root: &Path, out: &mut std::collections::BTreeMap<String, Option<Vec<u8>>>) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                out.insert(rel, None);
+                walk(&path, root, out);
+            } else {
+                out.insert(rel, Some(fs::read(&path).unwrap_or_default()));
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(root, root, &mut out);
+    out
+}
+
+/// The whole temp folder (the home, the repository, Hanger's data and backups folders and the stand-in
+/// command) is byte-for-byte what it was after `check_for_add`, for every engine and scope the table
+/// reaches. A write to the target file would be caught by the writer answering `already_there`; a write
+/// anywhere else was not (the review's plant R2).
+#[tokio::test]
+async fn a_verdict_writes_nothing_anywhere() {
+    let _turn = ENV.lock().await;
+    let mut checked = 0;
+    for (engine, scope, file, cli, srv) in [
+        ("codex", Scope::User, File::Fresh, Cli::None, Srv::Plain),
+        ("gemini", Scope::User, File::Declared, Cli::None, Srv::Plain),
+        ("antigravity", Scope::User, File::Garbage, Cli::None, Srv::Var),
+        ("claude-code", Scope::User, File::Fresh, Cli::Fake, Srv::Plain),
+        ("claude-code", Scope::User, File::Declared, Cli::Fake, Srv::Url),
+        ("codex", Scope::Repo, File::Fresh, Cli::None, Srv::Plain),
+        ("gemini", Scope::Repo, File::Declared, Cli::None, Srv::Var),
+        ("codex", Scope::Untrusted, File::Fresh, Cli::None, Srv::Plain),
+        ("gemini", Scope::Tracked, File::Fresh, Cli::None, Srv::Plain),
+        ("codex", Scope::User, File::Unreadable, Cli::None, Srv::SecretArg),
+    ] {
+        let (b, project) = bench(engine, scope, file);
+        let cli = match cli {
+            Cli::None => ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() },
+            Cli::Fake => fake_claude(&b.root, &b.places.home.join(".claude.json")),
+        };
+        let before = tree(&b.root);
+        let check = ops::check_for_add(ENTRY_WRITES, &b.places, &cli, project.as_ref(), &server(srv), None).await.unwrap();
+        assert_eq!(check.engines.len(), 4);
+        let after = tree(&b.root);
+        let moved: Vec<&String> = after.keys().chain(before.keys()).filter(|k| before.get(*k) != after.get(*k)).collect();
+        assert!(moved.is_empty(), "{engine} {scope:?} {file:?} {srv:?}: check_for_add changed {moved:?}");
+        checked += 1;
+    }
+    assert_eq!(checked, 10);
+}
