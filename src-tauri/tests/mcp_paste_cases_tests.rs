@@ -52,7 +52,11 @@ fn the_judge_answers_each_server_the_parser_is_expected_to_make() {
         }
         seen += 1;
     }
-    assert!(seen >= 72, "only {seen} rows carry a server: the table must not be emptied");
+    assert!(seen >= 75, "only {seen} rows carry a server: the table must not be emptied");
+    assert!(rows.len() >= 119, "only {} rows: the table must not be emptied", rows.len());
+    // sub1 and sub2 are the only fixture cover of what Claude Code and Gemini replace (A4 disagreement 3).
+    let noted = rows.iter().filter(|row| row["rust"]["notes"].as_array().is_some_and(|n| n.iter().any(|v| !v.is_null()))).count();
+    assert!(noted >= 2, "only {noted} rows carry a note");
 }
 
 #[test]
@@ -90,4 +94,14 @@ fn the_judge_reads_every_env_flag_of_every_docker_layout() {
         }
     }
     assert!(literal >= 24 && passing >= 13, "{literal} refused, {passing} passed");
+}
+
+/// The substitution table outside the fixture (A4 disagreement 3): Claude Code replaces `${NAME}` and not a bare
+/// `$NAME`, Gemini both, and Codex and Antigravity are unmeasured, so neither is claimed.
+#[test]
+fn the_substitution_table_is_what_a4_measured() {
+    use tauri_app_lib::mcp::registry::substitutes_in_launch;
+    let got: Vec<(&str, bool, bool)> = ENGINES.iter().map(|e| (*e, substitutes_in_launch(e, false), substitutes_in_launch(e, true))).collect();
+    assert_eq!(got, [("claude-code", true, false), ("codex", false, false), ("gemini", true, true), ("antigravity", false, false)]);
+    assert!(!substitutes_in_launch("some-other-host", false) && !substitutes_in_launch("some-other-host", true));
 }

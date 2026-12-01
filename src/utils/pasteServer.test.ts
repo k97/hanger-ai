@@ -37,9 +37,11 @@ const text = (row: Row) => (row.gen ? row.gen.repeat.repeat(row.gen.times) : (ro
 describe("paste_cases.json", () => {
   it("is not emptied, and every refusal code has a row", () => {
     // The floors are the real numbers: losing a row has to be noticed. Raise them with the table.
-    expect(rows.length).toBeGreaterThanOrEqual(116);
-    expect(rows.filter((r) => r.expect).length).toBeGreaterThanOrEqual(72);
+    expect(rows.length).toBeGreaterThanOrEqual(119);
+    expect(rows.filter((r) => r.expect).length).toBeGreaterThanOrEqual(75);
     expect(rows.filter((r) => r.gen).length).toBe(3);
+    // The rows that carry a note (A4 disagreement 3) are the only fixture cover of Claude Code's and Gemini's reading.
+    expect(rows.filter((r) => ((r as { rust?: { notes?: unknown[] } }).rust?.notes ?? []).some((n) => n !== null)).length).toBeGreaterThanOrEqual(2);
     const seen = new Set(rows.filter((r) => r.refusal).map((r) => r.refusal));
     for (const code of PASTE_REFUSAL_CODES) expect(seen.has(code), `no row refuses ${code}`).toBe(true);
     for (const code of seen) expect(PASTE_REFUSAL_CODES as readonly string[]).toContain(code);
