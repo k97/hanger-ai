@@ -340,3 +340,41 @@ describe("an answer cannot nest blocks without limit", () => {
     for (let i = 0; i < 9; i++) expect(container.textContent).toContain(`n${i}`);
   });
 });
+
+describe("a render error never leaves a blank card", () => {
+  const FAIL_TEXT = "**kept** as typed\nsecond line\u202E";
+
+  it("falls back to the plain text, as the Ask card drew it before markdown, when the parse throws", () => {
+    const parse = vi.mocked(skillDocument.toBlocks);
+    const real = parse.getMockImplementation()!;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    parse.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    try {
+      const { container } = draw(FAIL_TEXT);
+      const p = container.querySelector("p")!;
+      expect(p.className).toContain("whitespace-pre-wrap");
+      // The same text, with the invisible characters still removed.
+      expect(p.textContent).toBe("**kept** as typed\nsecond line");
+      expect(container.querySelector("strong, br, button")).toBeNull();
+    } finally {
+      parse.mockImplementation(real);
+      quiet.mockRestore();
+    }
+  });
+
+  it("reads markdown again for the next text once the parse works", () => {
+    const parse = vi.mocked(skillDocument.toBlocks);
+    const real = parse.getMockImplementation()!;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    parse.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    const { container, rerender } = draw("**a**");
+    parse.mockImplementation(real);
+    quiet.mockRestore();
+    rerender(<AskText text="**b**" />);
+    expect(container.querySelector("strong")!.textContent).toBe("b");
+  });
+});
