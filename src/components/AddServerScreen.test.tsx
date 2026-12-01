@@ -319,3 +319,39 @@ describe("what the mutation pass found loose", () => {
   });
 });
 
+describe("the caption is announced, and Add points at it while it is off", () => {
+  it("is a status for the checking line, the five-second line and the adds-to line", async () => {
+    let settle!: (c: NewServerCheck) => void;
+    checkImpl = () => new Promise((res) => (settle = res));
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    expect((await screen.findByText("Checking what each engine takes.")).getAttribute("role")).toBe("status");
+    await act(async () => settle(answer()));
+    expect(screen.getByText("Adds to Claude Code, Codex, Gemini CLI and Antigravity CLI.").getAttribute("role")).toBe("status");
+  });
+
+  it("the couldn't-check line is a status too", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    checkImpl = () => new Promise(() => {});
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(screen.getByText("Hanger couldn't check the engines.").getAttribute("role")).toBe("status");
+  });
+
+  it("Add is described by the caption that says why it is off, and by nothing when it is on", async () => {
+    takes = { "claude-code": "no_entry_write", codex: "no_entry_write", "gemini-cli": "no_entry_write", "antigravity-cli": "no_entry_write" };
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    const why = await screen.findByText("No engine can take this server.");
+    expect(addButton().disabled).toBe(true);
+    expect(addButton().getAttribute("aria-describedby")).toBe(why.id);
+    cleanup();
+    takes = {};
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    await screen.findByText("Adds to Claude Code, Codex, Gemini CLI and Antigravity CLI.");
+    expect(addButton().disabled).toBe(false);
+    expect(addButton().getAttribute("aria-describedby")).toBeNull();
+  });
+});

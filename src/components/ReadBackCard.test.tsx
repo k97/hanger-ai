@@ -259,6 +259,15 @@ describe("ReadBackCard, nowhere to type a value", () => {
   });
 });
 
+describe("ReadBackCard, the judge's lines are announced", () => {
+  it("each field line, and the launch line, is a status a screen reader hears when it appears", () => {
+    renderCard(GITHUB_JSON, { fields: [problem("env.0.key", "secret_in_entry"), problem("name", "name_refused"), problem("launch", "secret_in_entry")] });
+    for (const line of [FIELD_LINES.secretVariable, addLine("name_refused", { engine: "", server: "" }), ADD_LINES.secret_in_entry({ engine: "", server: "" })]) {
+      expect(screen.getByText(line).getAttribute("role"), line).toBe("status");
+    }
+  });
+});
+
 describe("ReadBackCard, the name", () => {
   it("edits the name, and asks for one when there is none", () => {
     const { onChange } = renderCard("npx -y @upstash/context7-mcp");
