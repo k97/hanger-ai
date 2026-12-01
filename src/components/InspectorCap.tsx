@@ -1,24 +1,16 @@
 import { useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
 import Tooltip from "./Tooltip";
 import FindingChip from "./FindingChip";
-import OverflowMenu, { menuActionClass } from "./OverflowMenu";
-import { DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
-import { miniBtnFillClass } from "./miniButton";
 import { kindLabel } from "../utils/assetProvenance";
 import { captionClass, sectionHeadClass } from "./typeRoles";
 import { issueSeverity, type AssetFindings, type IssueCategory, type ReviewIssue } from "../utils/reviewIssues";
 import {
   CollapseIcon,
   DocumentTextIcon,
-  EllipsisVerticalIcon,
   ExpandIcon,
-  LinkIcon,
   PanelRightIcon,
-  PencilSquareIcon,
-  RevealInFileManagerIcon,
   ServerIcon,
   SkillIcon,
-  Square2StackIcon,
   UserIcon,
   type IconProps,
 } from "./icons";
@@ -26,9 +18,9 @@ import {
 /**
  * The inspector column's 40px cap: the selected asset's identity — a kind
  * glyph (dotted only once the chip has shed), an eyebrow (`SKILL · GLOBAL`),
- * a finding chip — then the open CTA, a ⋮ overflow menu (which carries
- * `Link to…` at every width), and the two panel-level controls that used to
- * be the cap's only occupants.
+ * a finding chip — then the two panel-level controls that used to be the
+ * cap's only occupants. The open CTA and the ⋮ overflow menu left for the
+ * inspector header's actions (`AssetActions`, round 61).
  *
  * Standalone and prop-driven: every value it shows and every side effect it
  * triggers arrives as a prop. `App.tsx:1783` renders it — the "later task"
@@ -85,17 +77,11 @@ export interface InspectorCapProps {
   leadingColumn?: boolean;
   /** The surface `FindingChip`'s popover clamps its position against. */
   clampTo: RefObject<HTMLElement | null>;
-  /** Absent for an asset with nowhere to be linked (an MCP server, an
-   *  asset with no destination) — the surface control and its menu entry
-   *  both disappear, the same way `Flyout.tsx` decides today. */
-  onLink?: () => void;
-  onOpenInEditor?: () => void;
-  /** The remembered editor's name, or null before one is chosen. */
-  chosenEditor?: string | null;
-  /** Opens the picker for one asset without changing the default. */
-  onPickEditor?: () => void;
-  onCopyPath?: () => void;
-  onReveal?: () => void;
+  /** True when the inspector header carries this asset's actions menu
+   *  (`AssetActions`), which is where the chip's `Needs review · n` goes
+   *  when the row sheds it. A kept server has no such menu, so its cap
+   *  never sheds and its findings keep their chip (Decision 4). */
+  hasActions?: boolean;
   onReview: (issue: ReviewIssue) => void;
   onToggleExpanded: () => void;
   onToggleInspector: () => void;
@@ -137,12 +123,7 @@ export default function InspectorCap({
   inspectorExpanded,
   leadingColumn = false,
   clampTo,
-  onLink,
-  onOpenInEditor,
-  chosenEditor,
-  onPickEditor,
-  onCopyPath,
-  onReveal,
+  hasActions = false,
   onReview,
   onToggleExpanded,
   onToggleInspector,
@@ -150,36 +131,11 @@ export default function InspectorCap({
 }: InspectorCapProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [autoShed, setAutoShed] = useState<0 | 1 | 2>(0);
-  // Finder's own string table swaps `Open With` and `Always Open With` on
-  // Option (N152/N161) so Option makes the choice permanent. Hanger inverts
-  // it: the remembered editor is already the default action, so Option
-  // reaches the picker for a one-off instead. `keydown`/`keyup` alone miss a
-  // window that loses focus mid-hold (a Cmd+Tab away and back), so blur
-  // clears it too.
-  const [optionHeld, setOptionHeld] = useState(false);
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (e.altKey) setOptionHeld(true);
-    };
-    const up = (e: KeyboardEvent) => {
-      if (!e.altKey) setOptionHeld(false);
-    };
-    const clear = () => setOptionHeld(false);
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", clear);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", clear);
-    };
-  }, []);
   // An asset with no overflow destination cannot shed (Decision 4): a server
-  // has no path to copy, nowhere to reveal, nothing to open, nothing to
-  // link, so pinning it to 0 overrides both the measured and forced shed
-  // regardless of how many findings it carries.
-  const canShed = Boolean(onLink || onCopyPath || onReveal || onOpenInEditor);
-  const shed = canShed ? forceShed ?? autoShed : 0;
+  // has no actions menu to take the chip's `Needs review`, so pinning it to
+  // 0 overrides both the measured and forced shed regardless of how many
+  // findings it carries.
+  const shed = hasActions ? forceShed ?? autoShed : 0;
 
   // Watches the row's own width to catch it growing back — the only signal
   // that can tell us a previously shed control might fit again, since a row
@@ -203,7 +159,8 @@ export default function InspectorCap({
   }, []);
 
   // After every render, check the surface set at the current shed level and
-  // climb one rung if it overflows. `happy-dom` never lays anything out, so
+  // climb one rung if it overflows. Rung 1 used to shed Open into the ⋮ and is
+  // empty since both moved to the header (AssetActions); the chip goes at 2. `happy-dom` never lays anything out, so
   // `scrollWidth`/`clientWidth` are both 0 here and this never fires under
   // test — `forceShed` is what drives shed states in that environment.
   useEffect(() => {
@@ -217,14 +174,6 @@ export default function InspectorCap({
 
   const kind = asset ? kindLabel(asset.category) : "";
   const Icon = asset ? KIND_ICON[asset.category] : null;
-  // Opening is the cap's primary act, so it takes the surface CTA and sheds
-  // like the link used to (Karthik, 2026-08-30). `Link to…` no longer appears
-  // on the surface at any width — it lives in the menu at every shed level,
-  // one click away rather than competing with the CTA beside it.
-  const showOpenOnSurface = Boolean(asset && onOpenInEditor && shed === 0);
-  const showOpenInMenu = Boolean(asset && onOpenInEditor && shed >= 1);
-  const showLinkInMenu = Boolean(asset && onLink);
-  const showReviewInMenu = Boolean(asset && findings.count > 0 && shed >= 2);
   const showChip = Boolean(asset && findings.count > 0 && shed < 2);
   // The dot understudies the chip rather than echoing it: beside `1 flagged`
   // it stated the same fact twice and read as noise (Karthik, 2026-08-28).
@@ -232,9 +181,6 @@ export default function InspectorCap({
   // is the case the prototype built it for — nothing else on the surface
   // says a finding exists there.
   const showGlyphDot = Boolean(asset && findings.count > 0 && !showChip);
-  const menuHasContent = Boolean(
-    asset && (onCopyPath || onReveal || onOpenInEditor || showLinkInMenu || showReviewInMenu)
-  );
 
   return (
     <div
@@ -301,109 +247,6 @@ export default function InspectorCap({
         data-testid="inspector-cap-trailing"
         className="shrink-0 relative ml-auto flex items-center gap-1"
       >
-        {showOpenOnSurface && onOpenInEditor && (
-          <button
-            type="button"
-            onClick={() => {
-              if (optionHeld && onPickEditor) onPickEditor();
-              else onOpenInEditor();
-            }}
-            className={miniBtnFillClass}
-          >
-            {/* No `mr-1`: the mini base already spaces icon from label with
-                `gap-1.5`, and the extra margin made this the only mini button
-                in the app with a 10px lead instead of 6px — 4px wider than
-                the chip beside it for no reason anyone chose. */}
-            <PencilSquareIcon size={13} aria-hidden="true" />
-            {/* Named only until an editor is chosen. Once one is, the label
-                stops repeating it — the ⋮ menu still spells it out when the
-                CTA sheds, which is where the reminder is useful. Option
-                reaches the one-off picker here too: at shed 0 the menu
-                carries no open item, so this is its only route. */}
-            {optionHeld && onPickEditor ? "Open with…" : chosenEditor ? "Open" : "Open with"}
-          </button>
-        )}
-
-        {menuHasContent && (
-          <OverflowMenu
-            trigger={(triggerProps) => (
-              <button type="button" aria-label="More actions" className={tbBtnClass} {...triggerProps}>
-                <EllipsisVerticalIcon size={16} aria-hidden="true" />
-              </button>
-            )}
-            ariaLabel="More actions"
-            align="right"
-            className="min-w-[184px] p-1"
-          >
-            {() => (
-              <>
-                {showLinkInMenu && onLink && (
-                  <DropdownMenuItem
-                    onClick={() => onLink()}
-                    className={menuActionClass}
-                  >
-                    <LinkIcon size={14} aria-hidden="true" className="text-ink-3" />
-                    <span>Link to…</span>
-                  </DropdownMenuItem>
-                )}
-                {showReviewInMenu && (
-                  <DropdownMenuItem
-                    onClick={() => onReview(findings.issues[0])}
-                    className={menuActionClass}
-                  >
-                    <span className="w-3.5 grid place-items-center">
-                      <i
-                        aria-hidden="true"
-                        className={`w-2 h-2 rounded-pill not-italic ${severityDot(findings.severity)}`}
-                      />
-                    </span>
-                    <span>Needs review · {findings.count}</span>
-                  </DropdownMenuItem>
-                )}
-                {(showLinkInMenu || showReviewInMenu) && <DropdownMenuSeparator />}
-                {onCopyPath && (
-                  <DropdownMenuItem
-                    onClick={() => onCopyPath()}
-                    className={menuActionClass}
-                  >
-                    <Square2StackIcon size={14} aria-hidden="true" className="text-ink-3" />
-                    <span>Copy path</span>
-                  </DropdownMenuItem>
-                )}
-                {onReveal && (
-                  <DropdownMenuItem
-                    onClick={() => onReveal()}
-                    className={menuActionClass}
-                  >
-                    <RevealInFileManagerIcon size={14} aria-hidden="true" className="text-ink-3" />
-                    <span>Reveal in Finder</span>
-                  </DropdownMenuItem>
-                )}
-                {showOpenInMenu && onOpenInEditor && (
-                  <DropdownMenuItem
-                    onClick={() => {
-                      if (optionHeld && onPickEditor) onPickEditor();
-                      else onOpenInEditor();
-                    }}
-                    className={menuActionClass}
-                  >
-                    <PencilSquareIcon size={14} aria-hidden="true" className="text-ink-3" />
-                    {/* The menu DOES name the editor where the CTA does not:
-                        here the label is the only thing saying where the
-                        asset will land. An ellipsis where a pick still has to
-                        be made, per the menu convention. */}
-                    <span>
-                      {(optionHeld && onPickEditor) || !chosenEditor
-                        ? "Open with…"
-                        : `Open with ${chosenEditor}`}
-                    </span>
-                  </DropdownMenuItem>
-                )}
-              </>
-            )}
-          </OverflowMenu>
-        )}
-
         <Tooltip label={inspectorExpanded ? "Collapse inspector" : "Expand inspector"} placement="bottom">
           <button
             onClick={onToggleExpanded}

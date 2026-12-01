@@ -122,6 +122,13 @@ const basePreferences = () => ({
   inspector_width: "280",
 });
 
+// The open action moved from the inspector cap to the header's actions panel
+// (round 61): open the panel, then press its primary.
+async function pressOpen(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  fireEvent.click(await screen.findByRole("button", { name }));
+}
+
 describe("Editor launch failures reach the screen (App.tsx)", () => {
   beforeEach(() => {
     cleanup();
@@ -146,7 +153,7 @@ describe("Editor launch failures reach the screen (App.tsx)", () => {
 
     vi.mocked(openInEditor).mockResolvedValueOnce({ ok: false, reason: "missing" } as any);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open with" }));
+    await pressOpen("Open with…");
     // First use (no chosen editor yet): the picker opens on the one
     // detected editor, box ticked by default -- exactly the brief's
     // failure scenario ("picks Cursor, ticks the box").
@@ -165,7 +172,7 @@ describe("Editor launch failures reach the screen (App.tsx)", () => {
 
     vi.mocked(openInEditor).mockResolvedValueOnce({ ok: false, reason: "failed" } as any);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await pressOpen("Open in Cursor");
 
     await screen.findByText(`Hanger couldn't open ${SKILL_PATH} in Cursor.`);
     expect(screen.queryByRole("tablist", { name: "Settings sections" })).toBeNull();
@@ -177,11 +184,11 @@ describe("Editor launch failures reach the screen (App.tsx)", () => {
     await selectSkill();
 
     vi.mocked(openInEditor).mockResolvedValueOnce({ ok: false, reason: "failed" } as any);
-    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await pressOpen("Open in Cursor");
     await screen.findByText(`Hanger couldn't open ${SKILL_PATH} in Cursor.`);
 
     vi.mocked(openInEditor).mockResolvedValueOnce({ ok: true } as any);
-    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await pressOpen("Open in Cursor");
 
     await waitFor(() => {
       expect(screen.queryByText(`Hanger couldn't open ${SKILL_PATH} in Cursor.`)).toBeNull();
@@ -194,7 +201,7 @@ describe("Editor launch failures reach the screen (App.tsx)", () => {
     await selectSkill();
 
     vi.mocked(openInEditor).mockResolvedValueOnce({ ok: false, reason: "failed" } as any);
-    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await pressOpen("Open in Cursor");
     await screen.findByText(`Hanger couldn't open ${SKILL_PATH} in Cursor.`);
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
@@ -230,7 +237,9 @@ describe("chooseOtherApp respects the route's remember default (App.tsx)", () =>
     await selectSkill();
 
     fireEvent.keyDown(window, { key: "Alt", altKey: true });
-    fireEvent.click(await screen.findByRole("button", { name: "Open with…" }));
+    // Option's one-off picker is on the header's ⋮ menu now, not the panel.
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open with…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Choose an app…" }));
 
     // The one-off open still happens, with the newly chosen app...
@@ -244,12 +253,11 @@ describe("chooseOtherApp respects the route's remember default (App.tsx)", () =>
       value: "Cursor",
     });
 
-    // The CTA reads "Open" once an editor is chosen, so it no longer names
-    // the default. Prove the default survived by using it: a plain click must
-    // still route to Zed.
+    // Prove the default survived by using it: a plain open from the panel
+    // must still route to Zed.
     fireEvent.keyUp(window, { key: "Alt", altKey: false });
     vi.mocked(openInEditor).mockClear();
-    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await pressOpen("Open in Zed");
     await waitFor(() => {
       expect(openInEditor).toHaveBeenCalledWith(SKILL_PATH, "Zed");
     });
