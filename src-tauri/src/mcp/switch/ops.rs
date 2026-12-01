@@ -318,7 +318,7 @@ pub enum SwitchFailure {
     EnvRenameUnsupported,
     /// A URL entry the engine's row does not confirm.
     UrlUnconfirmed,
-    /// Codex reads no `sse` transport.
+    /// Hanger writes no `sse` URL to Codex (the engine's own CLI stores one as streamable HTTP).
     UrlTransportUnsupported,
     /// A literal secret in the launch arguments or URL, or in a copied
     /// value. Nothing was written.
