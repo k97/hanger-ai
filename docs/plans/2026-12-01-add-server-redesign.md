@@ -164,6 +164,13 @@ the line above." **Is `shell_syntax` a control?** It is a courtesy and a consent
 boundary: Hanger passes arguments as an argv array, and whether an engine spawns the command through
 a shell is unknown (A4 item 7). If any engine does, `$(` and a backtick inside double quotes become a
 risk the quoting rule leaves open; the A4 result decides whether to refuse them even inside quotes.
+**What the judge refuses and what only the reader refuses** (A1 review, findings 5 and 6, ruling 5):
+Rust refuses `${input:id}` in the command, an argument or the URL (`input_reference`) and an empty
+command (`launch_mismatch`) on the field `launch`, so an entry edited in the card after the read meets
+them. `shell_syntax` and `editor_variable` are **TypeScript-only**: Rust does not look for chained
+commands or `${workspaceFolder}`, so a command typed or edited in the card after the read reaches the
+writer unchecked. They are courtesy checks that spare the person a surprise, not a boundary; the
+`Runs` row is the person's consent.
 At most one warning is shown on the card, in this priority: `shell_wrapper`, `sse_inferred`,
 `name_rewritten`, `smart_dash`, `curly_quotes`, `split_command`; the rest are not drawn.
 A token that starts with U+2013 or U+2014 where a flag is expected is not converted to `--`; it raises
@@ -295,7 +302,7 @@ test of 3.1. Inputs (abbreviated):
 | 24 | `{"servers":{…}, "inputs":[…]}` (VS Code) | entry read, `inputs` ignored |
 | 25 | VS Code entry with `"${input:token}"` | refused `input_reference` |
 | 26 | `{"mcpServers":{"a":{…},"b":{…}}}` | refused `several_servers` |
-| 27 | `{"mcpServers":{"Context 7":{…}}}` | name `Context-7`, warning |
+| 27 | `{"mcpServers":{"Context 7":{…}}}` | name `Context-7`, warning. **Stale** (A1 review, finding 12): ruling 2 and row 48 lowercase it, `context-7`, and `paste_cases.json` says so |
 | 28 | `{"url":"https://x/mcp","type":"http","headers":{"Authorization":"Bearer ${TOKEN}"}}` | bearer header, var `TOKEN` |
 | 29 | same, `"Bearer abc123"` | bearer header, `var` empty, `header_value` dropped, Add off |
 | 30 | `{"serverUrl":"https://x"}` (Windsurf) | url |
@@ -314,7 +321,7 @@ test of 3.1. Inputs (abbreviated):
 | 43 | `--token $TOKEN` inside args | reads; the gate refuses `secret_in_entry` naming `--token` |
 | 44 | `hello` | **reads as a command named `hello`** (no allowlist); name `hello` |
 | 45 | `{"__proto__":{"command":"x"}}` as the whole document | refused `json_no_server`; `JSON.parse` makes an own key and nothing is merged or assigned (a test checks `Object.prototype` is untouched) |
-| 46 | `{"mcpServers":{"__proto__":{"command":"x"}}}` and a typed name `constructor` | the suggestion is empty; the judge refuses `name_refused` on the field |
+| 46 | `{"mcpServers":{"__proto__":{"command":"x"}}}` and a typed name `constructor` | the suggestion is empty; the judge refuses `name_refused` on the field. **Stale for `__proto__`** (A1 review, finding 12): the shared rule cuts the leading underscores, so the suggestion is `proto__`, a valid and harmless name, with `name_rewritten`; the suggestion for `constructor` is empty, as the row says. `paste_cases.json` rows 46a and 46b say so |
 | 47 | `{"mcpServers":{"a\u202eb":{"command":"x"}}}` and a name with U+200B | the suggestion drops them; a typed one is refused by the judge |
 | 48 | `{"mcpServers":{"../../x":{"command":"x"}}}`, `a/b`, `a.b`, `Context 7` | suggestions `x`, `a-b`, `a-b`, `context-7`; typed, each is refused by the judge |
 | 49 | 64 KiB + 1 byte of any text | refused `too_large`; a spy shows the tokenizer was not called |
@@ -941,6 +948,14 @@ suggestion agreeing beyond the vector file.
   and the checkbox ruling. The `--plan` gate ran (`docs/reviews/2026-12-01-plan-2026-12-01-add-server-redesign.md`,
   "Needs answers"); section 12 answers it and a second pass of the gate is owed to whoever did not write
   these edits.
+- **Status after the A1 `--dev` review** (`docs/reviews/2026-12-01-dev-k97-addserver-a1.md`, verdict
+  "Trim first"; the trim is the commits after `e1389c71` on `k97/addserver-a1`). Owed to Karthik before
+  A3 lands the strings: sign-off on the `ADD_LINES` that make a new claim about an engine or the person's
+  files: `no_entry_write` (both scopes), `url_unconfirmed`, `refs_unconfirmed`, `needs_trust`, `read_only`,
+  `already_there`, `unparseable` (reworded after the review: it now fits a permission error),
+  `not_undoable`, `would_not_come_back`, and `url_has_query` (reworded: it now names the `@`). There are
+  no new labels in A1. Still owed: the checkbox-versus-Switch ruling, "Result", "Done", "Try again", "Use"
+  (A3), and the A4 live checks.
 
 ## 12. Rulings on the plan gate
 
