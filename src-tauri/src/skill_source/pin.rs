@@ -103,6 +103,27 @@ async fn resolve(fetcher: &Fetcher, repo: &str, folder: String, name: String) ->
     Ok(Pinned { repo: repo.to_string(), repo_id, commit, folder, tree_sha, name, files })
 }
 
+/// Whether `pinned` is what `pin` would have built. `stage` is public and `Pinned`'s fields are too, so `stage` asks again
+/// rather than trusting a value it did not make (S2a review, finding 6): the same repository, folder, name, commit and
+/// entry rules, and the same order. Any difference is one answer, `unsupported_entry`.
+pub(crate) fn revalidate(pinned: &Pinned) -> Result<(), SourceError> {
+    let refused = |_| SourceError::UnsupportedEntry;
+    let (folder, name) = target(&pinned.repo, &format!("{}/SKILL.md", pinned.folder))?;
+    if folder != pinned.folder || name != pinned.name || !is_sha(&pinned.commit) || !is_sha(&pinned.tree_sha) {
+        return Err(SourceError::UnsupportedEntry);
+    }
+    let entries: Vec<Value> = pinned
+        .files
+        .iter()
+        .map(|f| serde_json::json!({ "path": f.path, "mode": f.mode, "type": "blob", "sha": f.blob_sha, "size": f.size }))
+        .collect();
+    let checked = check(&entries).map_err(refused)?;
+    if checked != pinned.files {
+        return Err(SourceError::UnsupportedEntry);
+    }
+    Ok(())
+}
+
 /// The entry rules (plan 4.3 step 4): what may be in a skill folder and how much of it. Refuses the whole folder
 /// on the first entry that breaks one.
 fn check(entries: &[Value]) -> Result<Vec<PinnedFile>, SourceError> {

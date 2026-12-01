@@ -21,7 +21,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::flags::{self, FileFlags, SkillFacts};
-use super::pin::{Pinned, PinnedFile};
+use super::pin::{self, Pinned, PinnedFile};
 
 /// Plan 4.3 step 4 (R4): the caps on one skill folder.
 pub const MAX_FILES: usize = 200;
@@ -272,6 +272,8 @@ pub async fn stage(fetcher: &Fetcher, pinned: &Pinned, data_dir: &Path, nonce: &
     if !nonce_ok(nonce) {
         return Err(SourceError::WriteFailed);
     }
+    // Before any request: a `Pinned` that `pin` did not build is not trusted.
+    pin::revalidate(pinned)?;
     let fetched = tokio::time::timeout(deadline, fetch_all(fetcher, pinned)).await.map_err(|_| SourceError::Unreachable)??;
     let mut files = Vec::with_capacity(fetched.len());
     for (file, bytes) in pinned.files.iter().zip(&fetched) {
