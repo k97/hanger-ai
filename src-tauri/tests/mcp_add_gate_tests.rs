@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 
 use tauri_app_lib::mcp::registry::ENTRY_WRITES;
 use tauri_app_lib::mcp::switch::entry::{EnvRef, HeaderRef, HeaderScheme, Launch, NewServer, UrlTransport};
-use tauri_app_lib::mcp::switch::ops::{self, ClaudeCli, SwitchPlaces};
+use tauri_app_lib::mcp::switch::ops::{self, AddStage, ClaudeCli, SwitchFailure, SwitchPlaces, ADD_CODES};
+use tauri_app_lib::mcp::switch::entry::Literals;
 use tauri_app_lib::mcp::switch::project::KnownProject;
 
 static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -355,4 +356,140 @@ async fn the_writer_answers_the_pinned_table() {
     }
     assert_eq!(cells, FRESH.len() * ENGINES.len() + STATES.len(), "the table must not be emptied");
     assert!(wrong.is_empty(), "{} of {cells} cells differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// --- A1.2: the writer's checks are one function, stage by stage ----------------------------------
+
+use SwitchFailure as F;
+
+/// Every `SwitchFailure`, its code, and the stage of an add that can refuse with it (plan 4.5).
+/// `None`: no add or Undo returns it.
+#[rustfmt::skip]
+const STAGES: [(SwitchFailure, &str, Option<AddStage>); 29] = [
+    (F::NameRefused, "name_refused", Some(AddStage::Pure)),
+    (F::KeyRefused, "key_refused", Some(AddStage::Pure)),
+    (F::VarRefused, "var_refused", Some(AddStage::Pure)),
+    (F::SecretInEntry, "secret_in_entry", Some(AddStage::Pure)),
+    (F::BearerNotAuthorization, "bearer_not_authorization", Some(AddStage::Pure)),
+    (F::LaunchMismatch, "launch_mismatch", Some(AddStage::Pure)),
+    (F::InputTooLarge, "input_too_large", Some(AddStage::Pure)),
+    (F::InputReference, "input_reference", Some(AddStage::Pure)),
+    (F::UrlHasCredentials, "url_has_credentials", Some(AddStage::Pure)),
+    (F::UrlHasQuery, "url_has_query", Some(AddStage::Pure)),
+    (F::NoEntryWrite, "no_entry_write", Some(AddStage::Pure)),
+    (F::EnvRenameUnsupported, "env_rename_unsupported", Some(AddStage::Pure)),
+    (F::RefsUnconfirmed, "refs_unconfirmed", Some(AddStage::Pure)),
+    (F::UrlUnconfirmed, "url_unconfirmed", Some(AddStage::Pure)),
+    (F::UrlTransportUnsupported, "url_transport_unsupported", Some(AddStage::Pure)),
+    (F::NeedsTrust, "needs_trust", Some(AddStage::Io)),
+    (F::ReadOnly, "read_only", Some(AddStage::Io)),
+    (F::CliNotFound, "cli_not_found", Some(AddStage::Io)),
+    (F::AlreadyThere, "already_there", Some(AddStage::Io)),
+    (F::Unparseable, "unparseable", Some(AddStage::Io)),
+    (F::NotFound, "not_found", Some(AddStage::Io)),
+    (F::WouldNotComeBack, "would_not_come_back", Some(AddStage::Exec)),
+    (F::CliFailed, "cli_failed", Some(AddStage::Exec)),
+    (F::NotVerified, "not_verified", Some(AddStage::Exec)),
+    (F::ChangedSinceRead, "changed_since_read", Some(AddStage::Exec)),
+    (F::WriteFailed, "write_failed", Some(AddStage::Exec)),
+    (F::NotUndoable, "not_undoable", Some(AddStage::Undo)),
+    (F::WrongEngine, "wrong_engine", None),
+    (F::SourceHasValues, "source_has_values", None),
+];
+
+#[test]
+fn every_failure_has_a_stage_and_add_codes_lists_the_ones_that_have_one() {
+    for (failure, code, stage) in STAGES {
+        assert_eq!(failure.code(), code);
+        assert_eq!(failure.add_stage(), stage, "{code}");
+    }
+    let mut want: Vec<&str> = STAGES.iter().filter(|(_, _, stage)| stage.is_some()).map(|(_, code, _)| *code).collect();
+    let mut got: Vec<&str> = ADD_CODES.to_vec();
+    want.sort_unstable();
+    got.sort_unstable();
+    assert_eq!(got, want);
+    assert_eq!(ADD_CODES.len(), 27);
+}
+
+/// The table above lists every variant: the enum's source has as many as the table has rows. A variant
+/// added to the enum without a row here fails this; one added without an `add_stage` arm does not compile.
+#[test]
+fn the_stage_table_lists_every_failure() {
+    let source = include_str!("../src/mcp/switch/ops.rs");
+    let start = source.find("pub enum SwitchFailure {").expect("the enum");
+    let body = &source[start..start + source[start..].find("\n}\n").expect("the enum's end")];
+    let variants = body
+        .lines()
+        .filter(|line| line.starts_with("    ") && !line.starts_with("     ") && line.trim_end().ends_with(',') && !line.trim_start().starts_with("//"))
+        .count();
+    assert_eq!(variants, STAGES.len());
+}
+
+fn stage_of(code: &str) -> Option<AddStage> {
+    STAGES.iter().find(|(_, c, _)| *c == code).and_then(|(failure, _, _)| failure.add_stage())
+}
+
+/// One cell, asked of the two halves alone. A refusal of the pure stage comes from `plan_add` and nothing
+/// that reads is asked; every other answer, `ok` included, passes `plan_add` and is `plan_add_io`'s.
+async fn run_halves(engine: &str, scope: Scope, file: File, cli: Cli, srv: Srv, expected: &str) -> Option<String> {
+    let (b, project) = bench(engine, scope, file);
+    let cli = match cli {
+        Cli::None => ClaudeCli { program: None, path_env: "/usr/bin:/bin".to_string() },
+        Cli::Fake => fake_claude(&b.root, &b.places.home.join(".claude.json")),
+    };
+    let label = format!("{engine} {scope:?} {file:?} {srv:?}");
+    let new = server(srv);
+    let planned = match ops::plan_add(ENTRY_WRITES, engine, project.as_ref(), &new, &Literals::default()) {
+        Ok(planned) => planned,
+        Err(failure) => {
+            let code = failure.code();
+            return (code != expected || stage_of(code) != Some(AddStage::Pure))
+                .then(|| format!("{label}: plan_add refused {code}, expected {expected}"));
+        }
+    };
+    if stage_of(expected) == Some(AddStage::Pure) {
+        return Some(format!("{label}: plan_add let {expected} through"));
+    }
+    let io = ops::plan_add_io(&b.places, &cli, engine, project.as_ref(), &planned, &new).await;
+    let answer = io.as_ref().map(|_| "ok").unwrap_or_else(|failure| failure.code());
+    (answer != expected).then(|| format!("{label}: plan_add_io answered {answer}, expected {expected}"))
+}
+
+#[tokio::test]
+async fn the_two_halves_split_the_pinned_table_where_add_stage_says() {
+    let _turn = ENV.lock().await;
+    let mut wrong = Vec::new();
+    for (srv, row) in FRESH {
+        for ((engine, scope), expected) in ENGINES.iter().zip(row) {
+            wrong.extend(run_halves(engine, *scope, File::Fresh, Cli::None, srv, expected).await);
+        }
+    }
+    for (engine, scope, file, cli, srv, expected) in STATES {
+        wrong.extend(run_halves(engine, scope, file, cli, srv, expected).await);
+    }
+    assert!(wrong.is_empty(), "{} cells differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The text of one top-level function of ops.rs, from its signature to the closing brace at column 0.
+fn function_text<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source.find(signature).unwrap_or_else(|| panic!("no {signature}"));
+    let end = source[start..].find("\n}\n").expect("the function's end");
+    &source[start..start + end]
+}
+
+/// Weak by nature, and said so: a text match cannot tell a call from a comment. The matrix above is the
+/// real control; this fails when a refactor stops one of the three writers calling the shared function.
+#[test]
+fn the_writer_and_the_dry_run_call_the_shared_functions() {
+    let source = include_str!("../src/mcp/switch/ops.rs");
+    let write = function_text(source, "async fn write_new<P>(");
+    let dry = function_text(source, "pub fn dry_add(");
+    assert!(write.contains("plan_add("), "write_new must call plan_add");
+    assert!(write.contains("plan_add_io("), "write_new must call plan_add_io");
+    assert!(dry.contains("plan_add("), "dry_add must call plan_add");
+    // And neither repeats the checks it was extracted from.
+    for text in [write, dry] {
+        assert!(!text.contains("entry::check("), "the checks live in plan_add");
+        assert!(!text.contains("literals_fit("), "the checks live in plan_add");
+    }
 }
