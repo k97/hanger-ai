@@ -29,7 +29,7 @@ function FenceCopy({ text }: { text: string }) {
   );
 }
 
-const OPTIONS: BlocksOptions = { plainLinks: true, code: (text) => <FenceCopy text={text} /> };
+const OPTIONS: BlocksOptions = { plainLinks: true, codeLabel: true, code: (text) => <FenceCopy text={text} /> };
 
 function Parsed({ text }: { text: string }) {
   const blocks = useMemo(() => toBlocks(cleanAnswerText(text), { softBreaks: true, answer: true }), [text]);

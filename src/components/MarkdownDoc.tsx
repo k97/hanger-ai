@@ -18,6 +18,8 @@ export interface BlocksOptions {
   plainLinks?: boolean;
   /** What sits at the corner of a fenced block, given the fence's text. */
   code?: (text: string) => ReactNode;
+  /** Draw a fence's info string above it, as text, so nothing the model wrote after the opening marker is hidden. */
+  codeLabel?: boolean;
 }
 
 function Spans({ spans, options }: { spans: Span[]; options?: BlocksOptions }) {
@@ -185,9 +187,16 @@ export function Blocks({ blocks, nested = false, options }: { blocks: Block[]; n
         );
         if (!options?.code) return <Fragment key={i}>{pre}</Fragment>;
         return (
-          <div key={i} className="relative my-2">
-            {pre}
-            <div className="absolute right-1 top-1">{options.code(block.text)}</div>
+          <div key={i} className="my-2">
+            {options.codeLabel && block.language !== "" && (
+              <div data-fence-language className="mb-1 break-words font-mono text-small text-ink-3">
+                {block.language}
+              </div>
+            )}
+            <div className="relative">
+              {pre}
+              <div className="absolute right-1 top-1">{options.code(block.text)}</div>
+            </div>
           </div>
         );
       })}
