@@ -1288,6 +1288,68 @@ async fn preview_text_goes_out_before_the_next_event_of_any_other_kind() {
     assert_eq!(preview_of(&events), "Let me look.Done.");
 }
 
+// ---- the nudge, streamed ---------------------------------------------------------------------------------------------
+// Under contract F the model has already written its answer once, so a nudge means a third copy of it. These tests check
+// only the shape: what a nudged run sends, in what order, and what a stop leaves behind.
+
+/// A reply of prose and no call is not an answer (ruling 1): its text is a preview, the run is nudged, and the next reply's
+/// text arrives as the next turn's, so the webview can replace the first with it. The validated answer is the call's.
+#[tokio::test]
+async fn a_prose_only_stream_is_nudged_and_the_next_replys_text_comes_as_the_next_turns() {
+    let draft = Step::Sse(vec![gemini_text("Draft answer.", 5), gemini_finish(5)]);
+    let last = Step::Sse(vec![gemini_text("Final answer.", 6), call(Some("Final answer.")), gemini_finish(9)]);
+    let b = bench(gemini_bench(vec![draft, last])).await;
+    let (record, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!((record.outcome.clone(), record.turns), (Some(Outcome::Answered), Some(2)));
+    let shape: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::TurnStarted { turn } => Some(format!("started {turn}")),
+            AgentEvent::TextDelta { turn, text } => Some(format!("text {turn} {text}")),
+            AgentEvent::TurnEnded { turn, calls } => Some(format!("ended {turn} calls {calls}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shape, ["started 1", "text 1 Draft answer.", "ended 1 calls 0", "started 2", "text 2 Final answer.", "ended 2 calls 0"]);
+    assert_eq!(answer_text(&events), "Final answer.");
+    // The nudge went to the provider after the draft, and the draft stayed in the history it replayed.
+    let second = b.mock.generation_body(1).to_string();
+    assert!(second.contains("Draft answer.") && second.contains("Call submit_answer"), "{second}");
+}
+
+#[tokio::test]
+async fn a_second_prose_only_stream_is_no_answer_with_both_drafts_sent_as_previews_and_no_answered() {
+    let draft = |t: &str| Step::Sse(vec![gemini_text(t, 5), gemini_finish(5)]);
+    let b = bench(gemini_bench(vec![draft("One."), draft("Two.")])).await;
+    let (record, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(record.outcome, Some(failed("no_answer")));
+    assert_eq!(preview_of(&events), "One.Two.");
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+    assert!(matches!(events.last(), Some(AgentEvent::Finished { outcome, .. }) if *outcome == failed("no_answer")));
+}
+
+/// A stop between the prose and the call: no `answered`, and the text still waiting in the coalescer is dropped, not flushed
+/// ahead of `finished`, because the webview removes the preview on a stop and an event for it would only flicker.
+#[tokio::test]
+async fn a_cancel_between_the_prose_and_the_call_leaves_no_answered_and_drops_the_pending_text() {
+    let b = bench(gemini_bench(vec![Step::Sse(vec![gemini_text("Draft ", 5), Frame::stall(Duration::from_secs(3600))])])).await;
+    let runs = Runs::default();
+    let prepared = prepare(&b.cfg, &runs, Subject::Machine, "q", None).await.unwrap();
+    let id = prepared.run_id().to_string();
+    let seen: Events = Events::default();
+    let sink = seen.clone();
+    let stop = async {
+        b.mock.until(1).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(runs.cancel(&id));
+    };
+    let (record, ()) = tokio::join!(prepared.run_flushing(move |e| sink.lock().unwrap().push(e), true, SLOW_FLUSH), stop);
+    let events = seen.lock().unwrap().clone();
+    assert_eq!(record.outcome, Some(Outcome::Cancelled));
+    assert_eq!(order_of(&events), ["started", "turn_started", "finished"], "{events:?}");
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Answered { .. })));
+}
+
 #[tokio::test]
 async fn an_answer_that_fails_the_schema_is_failed_not_shown() {
     for bad in [json!({"blocks": "nope"}), json!({"blocks": [{"kind": "html", "text": "<b>"}]}), json!({"blocks": []}), json!({})] {
