@@ -376,7 +376,7 @@ describe("the mcp_server_added event", () => {
     );
     const text = JSON.stringify(sent());
     expect(text).not.toMatch(/canary|CANARY|alpha|Codex|Claude|\/work|codex/);
-    expect(sent()[0]).toMatchObject({ first_refusal: "unknown" });
+    expect(sent()[0]).toMatchObject({ first_refusal: "other" });
   });
 
   it("an add that wrote no engine sends nothing", () => {

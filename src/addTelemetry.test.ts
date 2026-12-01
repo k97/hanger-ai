@@ -11,6 +11,7 @@ vi.mock("./posthog", () => ({
 }));
 
 import { ADDED_KEYS, captureAdded } from "./addTelemetry";
+import { ADD_LINES } from "./utils/switchCopy";
 
 const WROTE_ONE = { engines_ticked: 1, engines_added: 1, engines_refused: 0, scope: "global", source: "form" } as const;
 
@@ -58,10 +59,22 @@ describe("captureAdded", () => {
     expect(Object.keys(sent)).toHaveLength(5);
   });
 
-  it("sends a refusal code in the backend's shape, and 'unknown' for anything else, never the text", () => {
-    captureAdded({ ...WROTE_ONE, engines_refused: 1, first_refusal: "Couldn't write /Users/someone/.codex/config.toml" });
-    expect(ph.capture.mock.calls[0][1].first_refusal).toBe("unknown");
-    expect(JSON.stringify(ph.capture.mock.calls[0][1])).not.toContain("someone");
+  it("sends a refusal code only when it is one the add table knows, and 'other' for anything else, never the text", () => {
+    for (const text of ["Couldn't write /Users/someone/.codex/config.toml", "my_server", "a_server_name", "constructor", "toString", ""]) {
+      ph.capture.mockReset();
+      captureAdded({ ...WROTE_ONE, engines_refused: 1, first_refusal: text });
+      expect(ph.capture.mock.calls[0][1].first_refusal, text).toBe("other");
+    }
+  });
+
+  it("sends each of the add table's codes as it is", () => {
+    const codes = Object.keys(ADD_LINES);
+    expect(codes.length).toBeGreaterThan(20);
+    for (const code of codes) {
+      ph.capture.mockReset();
+      captureAdded({ ...WROTE_ONE, engines_refused: 1, first_refusal: code });
+      expect(ph.capture.mock.calls[0][1].first_refusal).toBe(code);
+    }
   });
 
   it("sends 'unknown' for a scope or source outside its list, so a name cannot ride in either", () => {
