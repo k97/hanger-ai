@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { cn } from "../lib/utils";
 import { miniBtnClass } from "./miniButton";
 import type { Answer } from "../types/agent";
 import * as copy from "../utils/agentCopy";
@@ -34,7 +35,11 @@ export function AskActions({ answer, onRetry, onCopied }: { answer: Answer; onRe
     <div className="flex gap-1.5">
       {text !== "" && (
         <button type="button" className={miniBtnClass} onClick={copyAnswer}>
-          {copied ? copy.ASK_COPIED : copy.ASK_COPY_ANSWER}
+          {/* Both labels share one cell so the button holds the wider one's width; the one not showing is invisible and out of the name. */}
+          <span className="inline-grid justify-items-center">
+            <span aria-hidden={copied || undefined} className={cn("col-start-1 row-start-1", copied && "invisible")}>{copy.ASK_COPY_ANSWER}</span>
+            <span aria-hidden={!copied || undefined} className={cn("col-start-1 row-start-1", !copied && "invisible")}>{copy.ASK_COPIED}</span>
+          </span>
         </button>
       )}
       <button type="button" className={miniBtnClass} onClick={onRetry}>

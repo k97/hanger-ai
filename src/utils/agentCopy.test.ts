@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
-import { QUESTION_CAP, MAX_TOKENS, MAX_TURNS, RUN_TIMEOUT_MINUTES, TOOL_TITLES, providerBusyLine, toolTitle } from "./agentCopy";
+import { QUESTION_CAP, MAX_TOKENS, MAX_TURNS, RUN_TIMEOUT_MINUTES, TOOL_TITLES, providerBusyLine, toolTitle, workedLine } from "./agentCopy";
 
 const rust = (f: string) => fs.readFileSync(path.resolve(__dirname, "../../src-tauri/src", f), "utf8");
 
@@ -35,5 +35,20 @@ describe("providerBusyLine", () => {
     expect(providerBusyLine(429, "Anthropic")).toBe("Anthropic is limiting requests right now.");
     expect(providerBusyLine(429, "Anthropic")).not.toMatch(/again/i);
     expect(providerBusyLine(503, "Anthropic")).toBe("Anthropic is busy right now. Trying again may work.");
+  });
+});
+
+// A run that finishes inside a second used to read "Worked for 0s" (frame f01, 2026-12-01). Under a second it says so;
+// from one second up the line is the rounded time, unchanged.
+describe("workedLine", () => {
+  it.each([
+    [0, "Worked for under 1s"],
+    [400, "Worked for under 1s"],
+    [999, "Worked for under 1s"],
+    [1000, "Worked for 1s"],
+    [59_000, "Worked for 59s"],
+    [65_000, "Worked for 1m 5s"],
+  ])("words %i ms as %s", (ms, line) => {
+    expect(workedLine(ms)).toBe(line);
   });
 });

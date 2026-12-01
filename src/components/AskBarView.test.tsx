@@ -582,7 +582,7 @@ describe("AskBarView, the steps group", () => {
   });
 
   it.each([
-    [0, "Worked for 0s"],
+    [0, "Worked for under 1s"],
     [59_400, "Worked for 59s"],
     [65_000, "Worked for 1m 5s"],
     [120_000, "Worked for 2m"],
@@ -688,6 +688,29 @@ describe("AskBarView, the answer's actions", () => {
     await Promise.resolve();
     expect(screen.queryByRole("button", { name: copy.ASK_COPIED })).toBeNull();
     expect(onCopied).not.toHaveBeenCalled();
+  });
+
+  // "Copy answer" is wider than "Copied", so the row shrank and Try again jumped about 32px while the label was up
+  // (c04, 2026-12-01). Both labels share one grid cell; the one not showing is invisible, and aria-hidden so the
+  // button's name is the visible label only. Class contract: happy-dom lays nothing out, so the width needs a real frame.
+  it("holds the copy button at the wider label's width: both labels in one grid cell, the other hidden from the name", async () => {
+    withClipboard();
+    draw({ turns: [done("turn-1", "q", answer("Three."))] });
+    const button = () => screen.getByRole("button", { name: /^Cop/ });
+    const stack = () => button().querySelector(".inline-grid") as HTMLElement;
+    const labels = () => Array.from(stack().children) as HTMLElement[];
+    expect(stack()).not.toBeNull();
+    expect(labels().map((l) => l.textContent)).toEqual([copy.ASK_COPY_ANSWER, copy.ASK_COPIED]);
+    for (const l of labels()) expect(l.className).toContain("col-start-1 row-start-1");
+    expect(labels()[0].getAttribute("aria-hidden")).toBeNull();
+    expect(labels()[1].getAttribute("aria-hidden")).toBe("true");
+    expect(labels()[1].className).toContain("invisible");
+    fireEvent.click(button());
+    await waitFor(() => expect(labels()[0].getAttribute("aria-hidden")).toBe("true"));
+    expect(labels()[0].className).toContain("invisible");
+    expect(labels()[1].getAttribute("aria-hidden")).toBeNull();
+    expect(labels()[1].className).not.toContain("invisible");
+    expect(labels().map((l) => l.textContent)).toEqual([copy.ASK_COPY_ANSWER, copy.ASK_COPIED]);
   });
 
   it("asks the same question again from the last answer's Try again", () => {

@@ -77,6 +77,21 @@ describe("the bar's surfaces: thin glass for the pill, thick glass for what is l
     expect(group().style.getPropertyValue("--glass-depth")).toBe("");
   });
 
+  // The dark header was a flat bar at 13-14 against a page at 20 with no bottom line (d01, 2026-12-01): the dark
+  // --glass-fill is darker than --page, and the hairline was transparent until the list scrolled. In full screen the
+  // header takes the page-toned fill (token maths below) and a permanent hairline. Class contract only: happy-dom
+  // paints nothing, so the look needs a real frame.
+  it("gives full screen's header the page-toned fill and a permanent hairline, and leaves the card's header as it was", () => {
+    draw({ turns: [answered], expanded: true });
+    expect(header().style.getPropertyValue("--glass-fill")).toBe("var(--glass-fill-bar)");
+    expect(tokens(header())).toContain("border-line");
+    expect(tokens(header())).not.toContain("border-transparent");
+    cleanup();
+    draw({ turns: [answered] });
+    expect(header().style.getPropertyValue("--glass-fill")).toBe("");
+    expect(tokens(header())).toContain("border-transparent");
+  });
+
   it("does not stack glass on glass: the composer group inside the card is a plain plane step", () => {
     draw({ turns: [answered] });
     expect(tokens(group())).toContain("bg-plane");
@@ -161,6 +176,16 @@ describe("the material's stylesheet contract", () => {
     expect(px("glass-blur-thin")).not.toBe(px("frost-blur"));
     expect(px("glass-blur-thick")).toBeGreaterThan(px("glass-blur-thin"));
     expect(Number(/--glass-saturate:\s*([\d.]+)/.exec(light)?.[1])).toBeGreaterThanOrEqual(1.8);
+  });
+
+  // The header sits over the sheet's page ground; its fill, composited over --page, must give --page back (within one
+  // level of rounding) so the bar has no luminance step against the page under it, in either theme.
+  it("makes the header fill read as the page: composited over --page it lands within one level of --page, in both themes", () => {
+    for (const src of [light, dark]) {
+      const page = hex(src, "page");
+      const out = over(rgba(src, "glass-fill-bar"), page);
+      out.forEach((c, i) => expect(Math.abs(c - page[i])).toBeLessThanOrEqual(1));
+    }
   });
 
   it("lays the fill clearly below the earlier pass's 88%, in both themes", () => {

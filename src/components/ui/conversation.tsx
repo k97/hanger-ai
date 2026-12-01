@@ -37,12 +37,13 @@
  *   tail unseen in the frame run.
  * - A spacer at the foot (`data-conversation-spacer`) is sized on every
  *   render to leave exactly the room the pin needs under a short answer, and
- *   shrinks to nothing once the answer is long enough. It is measured by
+ *   shrinks to nothing once the answer is long enough. It does not count as
+ *   content below the view (`showsScrollPill`). It is measured by
  *   subtracting its own height from scrollHeight, never by zeroing it first:
  *   the zeroing made the browser clamp scrollTop, so a status line that
  *   shortened the list slid the pinned question to the foot.
  * - A scroll-to-bottom pill (ConversationScrollButton, upstream's idea in
- *   Hanger's tokens and icons) shows while more than 20px sit below the
+ *   Hanger's tokens and icons) shows while more than 20px of content sit below the
  *   view. It is sticky inside the scroll node, so there is one element and
  *   `role="log"` stays on the node that scrolls. It jumps; nothing animates.
  */
@@ -60,6 +61,11 @@ const PILL_BELOW = 20;
 // The gap kept above a pinned question, in px.
 const ANCHOR_GAP = 8;
 
+/** Whether the scroll-to-bottom pill is worth showing: more than PILL_BELOW px of the content (not the spacer under it)
+ *  lie below the view. A short thread has a tall spacer, so scrollHeight alone says "scrollable" when nothing is hidden. */
+export const showsScrollPill = (m: { scrollHeight: number; clientHeight: number; scrollTop: number; spacerHeight: number }) =>
+  m.scrollHeight - m.spacerHeight - m.clientHeight - m.scrollTop > PILL_BELOW;
+
 export type ConversationProps = Omit<ComponentProps<"div">, "ref"> & {
   /** Stay at the foot while the reader is within a few pixels of it (the default; only the Design system specimen draws it). `false`: pin `anchorKey`
    *  and draw the spacer and the scroll-to-bottom pill (the Ask bar). */
@@ -76,6 +82,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, sc
   const pinned = useRef(true);
   const anchored = useRef<string | undefined>(undefined);
   const [below, setBelow] = useState(false);
+  const pillShows = (el: HTMLElement) => showsScrollPill({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop, spacerHeight: spacer.current?.offsetHeight ?? 0 });
 
   // No dependency list on purpose: a streamed line changes the children, not
   // anything this component could name.
@@ -95,7 +102,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, sc
       if (anchored.current !== anchorKey) el.scrollTop = at;
     }
     anchored.current = anchorKey;
-    setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > PILL_BELOW);
+    setBelow(pillShows(el));
   });
 
   return (
@@ -106,7 +113,7 @@ export const Conversation = ({ className, onScroll, follow = true, anchorKey, sc
       onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= AT_FOOT;
-        if (!follow) setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > PILL_BELOW);
+        if (!follow) setBelow(pillShows(el));
         onScroll?.(e);
       }}
       {...props}

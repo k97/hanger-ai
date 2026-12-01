@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Conversation, ConversationContent } from "./conversation";
+import { Conversation, ConversationContent, showsScrollPill } from "./conversation";
 
 afterEach(cleanup);
 
@@ -179,5 +179,44 @@ describe("Conversation, the scroll-to-bottom pill", () => {
     log.scrollTop = 0;
     fireEvent.scroll(log);
     expect(pill()).toBeNull();
+  });
+});
+
+// The pill showed with the whole thread in view (d03, 2026-12-01): the thread's own spacer made scrollHeight 624 against a
+// clientHeight of 480, so 144px of nothing counted as "below". The spacer is not content; only what the spacer is not
+// can be hidden below the view. happy-dom has no layout, so the predicate is pinned as a pure function over stated
+// numbers, and once through the component with the spacer's height stated. Whether the pill is really gone in the
+// running app needs a real frame.
+describe("showsScrollPill", () => {
+  const m = (scrollHeight: number, clientHeight: number, scrollTop: number, spacerHeight: number) => ({ scrollHeight, clientHeight, scrollTop, spacerHeight });
+  it.each([
+    ["the whole thread in view, only the spacer below (d03)", m(624, 480, 0, 144), false],
+    ["content shorter than the view, a spacer making up the rest", m(624, 480, 0, 300), false],
+    ["content fits with no spacer", m(300, 300, 0, 0), false],
+    ["content shorter than the view", m(200, 300, 0, 0), false],
+    ["not scrollable at all, a spacer taller than the view", m(900, 300, 0, 900), false],
+    ["content 20px below the view", m(1000, 300, 0, 680), false],
+    ["content 21px below the view", m(1000, 300, 0, 679), true],
+    ["a long thread at the top", m(1000, 300, 0, 0), true],
+    ["a long thread, scrolled to its own foot, a spacer under it", m(1100, 300, 700, 100), false],
+    ["a long thread, 21px short of its own foot, a spacer under it", m(1100, 300, 679, 100), true],
+  ] as const)("%s", (_name, figures, shows) => {
+    expect(showsScrollPill(figures)).toBe(shows);
+  });
+});
+
+describe("Conversation, the pill with a spacer under the content", () => {
+  it("stays away when only the spacer sits below the view, and comes when real content does", () => {
+    render(view(undefined));
+    const log = screen.getByRole("log");
+    const spacer = log.querySelector("[data-conversation-spacer]") as HTMLElement;
+    Object.defineProperty(spacer, "offsetHeight", { configurable: true, value: 144 });
+    geometry(log, 624, 480);
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    expect(screen.queryByRole("button", { name: "Scroll to bottom" })).toBeNull();
+    geometry(log, 800, 480); // 176 of content below the view now, spacer still 144
+    fireEvent.scroll(log);
+    expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeNull();
   });
 });
