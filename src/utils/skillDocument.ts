@@ -278,6 +278,7 @@ function linesToSpans(lines: string[], o: ReadOpts): Span[] {
 }
 
 const FENCE = /^\s*```(.*)$/;
+const CLOSING_FENCE = /^\s*```/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const RULE = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 const QUOTE = /^ {0,3}> ?(.*)$/;
@@ -444,6 +445,18 @@ function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
     }
 
     const fence = FENCE.exec(line);
+    if (fence && o.answer && !lines.slice(i + 1).some((l) => CLOSING_FENCE.test(l))) {
+      // A fence that never closes is not a block in an answer: it and everything after it is shown as typed, so a
+      // person is never handed a code block (and a Copy code button) the model did not finish.
+      flushParagraph();
+      const spans: Span[] = [];
+      lines.slice(i).forEach((rest, k) => {
+        if (k > 0) spans.push(hardBreak());
+        push(spans, { text: rest });
+      });
+      blocks.push({ kind: "paragraph", spans });
+      return blocks;
+    }
     if (fence) {
       flushParagraph();
       const language = fence[1].trim();
@@ -451,7 +464,7 @@ function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
       i++;
       // A fence holds everything verbatim, including blank lines and anything
       // that would otherwise read as markup.
-      while (i < lines.length && !/^\s*```/.test(lines[i])) {
+      while (i < lines.length && !CLOSING_FENCE.test(lines[i])) {
         content.push(lines[i]);
         i++;
       }

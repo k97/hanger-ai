@@ -143,13 +143,10 @@ describe("a construct that is not finished yet is text, and never throws", () =>
     expect(container.textContent!.length).toBeGreaterThan(0);
   });
 
-  it("keeps an open bold, an open link and an open fence as visible text", () => {
+  it("keeps an open bold and an open link as visible text", () => {
     expect(draw("a **bold").container.textContent).toBe("a **bold");
     cleanup();
     expect(draw("[half](https://exa").container.textContent).toBe("[half](https://exa");
-    cleanup();
-    const fence = draw("```ts\nconst a = 1;\nconst b = 2;");
-    expect(fence.container.querySelector("pre code")!.textContent).toBe("const a = 1;\nconst b = 2;");
   });
 });
 

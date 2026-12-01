@@ -53,7 +53,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 
 /**
  * One text block of a validated answer, read as markdown and drawn as React elements. The parser covers a document
- * subset and leaves anything else as text, so an unfinished `**` or half a link shows as the characters
+ * subset and leaves anything else as text, so an unfinished `**`, an open fence or half a link shows as the characters
  * typed; a single newline is a line break, as in a chat; nothing here makes a link, an image or a script. The block is
  * parsed once per text, not once per render.
  */
