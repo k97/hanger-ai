@@ -40,6 +40,18 @@ const ALLOWLIST: { file: string; line: string; reason: string }[] = [
     reason:
       "NewServer.launch.args is serialised (entry.rs NewServer derives Serialize); the guard protects Tool.args, which is skip_serializing",
   },
+  {
+    file: "src/utils/pasteServer.ts",
+    line: 'const argsOf = (launch: NewServer["launch"]): string[] => (launch.kind === "command" ? launch.args : []);',
+    reason:
+      "The paste reader reads the arguments of the NewServer it has just built from the person's own paste; NewServer.launch.args is serialised, and Tool.args, which this guard protects, is a different field",
+  },
+  {
+    file: "src/utils/pasteServer.ts",
+    line: 'const listed = own(entry, "args") ? entry.args : undefined;',
+    reason:
+      "Reads the args of the JSON entry the person pasted, which is the input of the reader, not a Tool or registration row",
+  },
 ];
 
 function sources(dir: string, out: string[] = []): string[] {
