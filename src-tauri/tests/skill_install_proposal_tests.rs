@@ -182,6 +182,7 @@ async fn an_existing_name_is_already_there_for_an_agent() {
                     files: vec![],
                     update_of: None,
                     undone: false,
+                    moved_aside: None,
                 };
                 let dir = records::records_dir(&w.places.data_dir);
                 fs::create_dir_all(&dir).unwrap();
@@ -417,15 +418,14 @@ async fn a_path_component_that_starts_with_a_dash_is_refused() {
     }
 }
 
-// ---- what the model is told is true of this commit (S2b --dev review, findings 2 and 8) ------------------------
+// ---- what the model is told is true of the code (S2b --dev review, findings 2 and 8) ------------------------
 
-/// Nothing can take an install back until S2.5, and the tool's own words are what the model repeats to the person.
+/// S2.5 built the Undo (`skill_install_undo_tests`), so the description may say what the S2b review made it drop: `propose_undo` can
+/// take an install back. Forced edit: the test used to pin the sentence's absence until the Undo existed.
 #[test]
-fn the_tools_description_promises_no_undo_that_does_not_exist_yet() {
+fn the_tools_description_says_propose_undo_can_take_it_back_now_that_it_can() {
     let description = strings::PROPOSE_INSTALL_SKILL_TEXT.2;
-    for promise in ["propose_undo", "take it back", "undo", "Undo"] {
-        assert!(!description.contains(promise), "the description says {promise:?}: {description}");
-    }
+    assert!(description.ends_with("propose_undo can take it back."), "{description}");
     assert!(description.contains("Nothing is installed until the person using this Mac approves it"), "{description}");
 }
 

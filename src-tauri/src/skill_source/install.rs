@@ -162,6 +162,7 @@ pub fn install_with(places: &SkillPlaces, data_dir: &Path, request: &Request<'_>
         files: request.files.iter().map(|f| RecordFile { path: f.path.clone(), blob_sha: f.blob_sha.clone(), size: f.size, mode: f.mode.clone() }).collect(),
         update_of: None,
         undone: false,
+        moved_aside: None,
     };
     let records_dir = records::records_dir(data_dir);
     records::write(&records_dir, &record).map_err(|_| cleaned(InstallError::WriteFailed))?;

@@ -1022,8 +1022,20 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
             // A load taken back only in part is not taken back: the proposal stays applied.
             undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
         }
+        Ask::InstallSkill { name, update_of: None, .. } => take_back_install(p, projects, name, receipt),
         Ask::Undo { .. } | Ask::Read { .. } | Ask::InstallSkill { .. } => Err(NOT_UNDOABLE.into()),
     }
+}
+
+/// An install's Undo: the folder moves aside into the backups and nothing is deleted. `receipt` is the install's `cmd:<record id>`;
+/// the record must be of the skill this proposal names, so a saved proposal cannot aim an Undo at another skill.
+fn take_back_install(p: &ServerPlaces, projects: &[PathBuf], name: &str, receipt: &str) -> Result<Option<String>, String> {
+    let id = receipt.strip_prefix("cmd:").ok_or(NOT_UNDOABLE)?;
+    let record = skill_source::records::load(&skill_source::records::records_dir(&p.data_dir), id).ok_or(NOT_UNDOABLE)?;
+    if record.name != name {
+        return Err(NOT_UNDOABLE.into());
+    }
+    skill_source::undo::undo_install(&p.skills, &p.data_dir, projects, id).map(|_| None).map_err(|error| error.code().to_string())
 }
 
 /// An approved `Undo { of }`: take back `of`'s receipt, and save `of` as

@@ -20,6 +20,7 @@ use crate::mcp::switch::context::STASH_KEY;
 use crate::mcp::switch::apply::{self, HistoryEntry};
 use crate::mcp::switch::ops::{self, SwitchFailure, SwitchPlaces};
 use crate::preferences::sanitise_path;
+use crate::skill_source::undo;
 use crate::skill_switch::ops::{self as skill_ops, SkillPlaces, KEPT_SKILL_KEY};
 
 const FILE: &str = "file:";
@@ -150,13 +151,16 @@ fn from_receipt(entry: HistoryEntry) -> RecentChange {
 /// A command receipt's `what`, "<engine or tool> · <verb> · <name>": the verb
 /// is second here, not the on/off a switch receipt carries, and `verb` holds
 /// it. The engine is set only for a registry host id.
-fn from_command(receipt: apply::CommandReceipt) -> RecentChange {
+fn from_command(receipt: apply::CommandReceipt, data_dir: &std::path::Path) -> RecentChange {
     let mut parts = receipt.what.split(SEP);
     let engine = parts.next().and_then(host_by_id).map(|host| host.id);
     let verb = parts.next().map(String::from);
     let name = parts.next().map(String::from);
     RecentChange {
-        undoable: crate::vendor_cli::can_undo(&receipt),
+        // An install's receipt reads its record too: once undone, a retry could not succeed.
+        undoable: crate::vendor_cli::can_undo(&receipt)
+            && (receipt.program != apply::ReverseProgram::SkillInstall
+                || undo::reverse_record_id(&receipt.reverse_args).is_some_and(|id| undo::is_live(data_dir, id))),
         id: receipt.id,
         source: ChangeSource::VendorCli,
         at_ms: receipt.at_ms,
@@ -213,7 +217,7 @@ pub fn list(switch: &SwitchPlaces, skills: &SkillPlaces) -> RecentChanges {
     }
     // Refused on the read side too: `record_command` never writes under a relative dir.
     if switch.data_dir().is_absolute() {
-        changes.extend(apply::command_receipts(&apply::command_receipts_dir(switch.data_dir())).into_iter().map(from_command));
+        changes.extend(apply::command_receipts(&apply::command_receipts_dir(switch.data_dir())).into_iter().map(|receipt| from_command(receipt, switch.data_dir())));
     }
     // Stable, so receipts that share a millisecond keep `history`'s order.
     changes.sort_by(|a, b| b.at_ms.cmp(&a.at_ms));

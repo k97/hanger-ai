@@ -69,4 +69,6 @@ export interface GhUpdated {
 
 export interface UndoReply {
   receipt_id: string | null;
+  /** Only an install's Undo: what it found (`docs/ipc.md` entry 43). */
+  install?: { already_gone: boolean; changed_since_install: boolean; links_removed: number };
 }

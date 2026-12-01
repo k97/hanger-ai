@@ -276,7 +276,7 @@ fn recorded_links(places: &SkillPlaces, skill: &Path) -> Vec<PathBuf> {
 }
 
 /// Step 8 of Off.
-fn forget(places: &SkillPlaces, skill: &Path) {
+pub(crate) fn forget(places: &SkillPlaces, skill: &Path) {
     let Some(conn) = open_store(places) else { return };
     for folder in spellings(skill) {
         if forget_moved_folder(&conn, &folder).is_err() {

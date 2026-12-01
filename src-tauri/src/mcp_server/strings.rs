@@ -127,7 +127,7 @@ pub const AGENT_SKILL_SEARCH_NOTE: &str = "search_skills results are written by 
 pub const PROPOSE_INSTALL_SKILL: ToolText = (
     "propose_install_skill",
     "Ask to install a skill",
-    "Asks Hanger to install one skill that search_skills returned, into the global store. Nothing is installed until the person using this Mac approves it in Hanger's window, where Hanger shows every file. Takes result_id from search_skills in this run. Returns a proposal_id for get_proposal.",
+    "Asks Hanger to install one skill that search_skills returned, into the global store. Nothing is installed until the person using this Mac approves it in Hanger's window, where Hanger shows every file. Takes result_id from search_skills in this run. Returns a proposal_id for get_proposal. propose_undo can take it back.",
     "Those arguments don't fit propose_install_skill. It takes result_id, an id search_skills returned.",
 );
 /// A `result_id` of the right shape that this run's searches never returned.

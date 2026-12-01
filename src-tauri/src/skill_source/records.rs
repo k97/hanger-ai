@@ -56,6 +56,9 @@ pub struct InstallRecord {
     pub update_of: Option<String>,
     #[serde(default)]
     pub undone: bool,
+    /// After an Undo: the id of the backups entry the folder was moved into, which is the one Redo puts back.
+    #[serde(default)]
+    pub moved_aside: Option<String>,
 }
 
 /// What the webview learns of a record: which skill, from where, at which commit.

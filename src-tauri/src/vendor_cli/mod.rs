@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use crate::engine_status::run::run_capture_scrubbed;
 use crate::mcp::switch::apply::{record_command, CommandReceipt, ReverseProgram};
+use crate::skill_source::undo::{reverse_record_id, undo_install, UndoError, Undone};
 use crate::skill_switch::ops::{is_store_name, set_enabled_for, SkillPlaces, SkillSwitchFailure};
 
 /// The program to run and the `PATH` it sees.
@@ -102,6 +103,9 @@ pub struct UndoContext {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UndoReply {
     pub receipt_id: Option<String>,
+    /// An install's Undo says what it found (the folder changed, or was already gone); no other receipt has this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install: Option<Undone>,
 }
 
 /// The one reverse a `SkillSwitch` receipt may carry: a single `skill:<store name>`.
@@ -120,8 +124,7 @@ pub fn can_undo(receipt: &CommandReceipt) -> bool {
         ReverseProgram::SkillSwitch => skill_key(&receipt.reverse_args).is_some(),
         ReverseProgram::Claude => claude_plugin::Write::parse_reverse(&receipt.reverse_args).is_some(),
         ReverseProgram::Gh => false,
-        // Taken back by S2.5's `skill_source::undo_install`; until then a receipt for it has no Undo.
-        ReverseProgram::SkillInstall => false,
+        ReverseProgram::SkillInstall => reverse_record_id(&receipt.reverse_args).is_some(),
     }
 }
 
@@ -140,7 +143,8 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
         let bad_value = match receipt.program {
             ReverseProgram::SkillSwitch => !args.is_empty(),
             ReverseProgram::Claude => !args.is_empty() && args[0] != "mcp",
-            ReverseProgram::Gh | ReverseProgram::SkillInstall => false,
+            ReverseProgram::SkillInstall => !args.is_empty(),
+            ReverseProgram::Gh => false,
         };
         return Err(if bad_value { VendorFailure::RefusedValue } else { VendorFailure::NotUndoable });
     }
@@ -149,7 +153,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
         ReverseProgram::SkillSwitch => {
             let key = skill_key(args).ok_or(VendorFailure::RefusedValue)?;
             match set_enabled_for(&ctx.places, &ctx.projects, key, false) {
-                Ok(reply) => Ok(UndoReply { receipt_id: reply.receipt_id }),
+                Ok(reply) => Ok(UndoReply { receipt_id: reply.receipt_id, install: None }),
                 Err(SkillSwitchFailure::AlreadyThere) => Err(VendorFailure::AlreadyThere),
                 Err(_) => Err(VendorFailure::NotUndoable),
             }
@@ -158,9 +162,19 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
             let write = claude_plugin::Write::parse_reverse(args).ok_or(VendorFailure::RefusedValue)?;
             prepare_receipts(&ctx.receipts)?;
             let (receipt_id, ..) = claude_plugin::apply(&ctx.claude, &ctx.receipts, &write).await?;
-            Ok(UndoReply { receipt_id })
+            Ok(UndoReply { receipt_id, install: None })
         }
-        ReverseProgram::Gh | ReverseProgram::SkillInstall => Err(VendorFailure::NotUndoable),
+        ReverseProgram::Gh => Err(VendorFailure::NotUndoable),
+        ReverseProgram::SkillInstall => {
+            let id = reverse_record_id(args).ok_or(VendorFailure::RefusedValue)?;
+            // Receipts live in `<data dir>/commands`, and so do Hanger's other folders.
+            let data_dir = ctx.receipts.parent().ok_or(VendorFailure::RefusedValue)?;
+            match undo_install(&ctx.places, data_dir, &ctx.projects, id) {
+                Ok(undone) => Ok(UndoReply { receipt_id: None, install: Some(undone) }),
+                Err(UndoError::AlreadyThere) => Err(VendorFailure::AlreadyThere),
+                Err(_) => Err(VendorFailure::NotUndoable),
+            }
+        }
     }
 }
 

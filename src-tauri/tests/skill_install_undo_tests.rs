@@ -352,6 +352,46 @@ async fn an_entry_the_switch_finished_but_the_record_never_heard_of_is_completed
 }
 
 #[tokio::test]
+async fn a_kept_entry_older_than_the_record_is_not_attributed_to_it() {
+    // An entry made before this install was recorded cannot be this install's Undo: Hanger does not guess.
+    let (w, id) = filed().await;
+    let f = Filed::of(&w.places, &id);
+    let done = install(&w.places.skills, &w.places.data_dir, &f.request(), now() + 60_000).unwrap();
+    tauri_app_lib::skill_switch::ops::switch_off(&backups_places(&w.places.skills, &w.places.data_dir), &[], "pdf-tools").unwrap();
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert_eq!(did.finished, 0);
+    assert!(!records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+}
+
+#[tokio::test]
+async fn two_live_records_of_one_name_are_not_chosen_between() {
+    let (w, _id, done) = installed().await;
+    // A second record of the same skill that is not undone: which one an entry belongs to cannot be told, so neither is marked.
+    let mut other = records::load(&records_dir(&w), &done.record_id).unwrap();
+    other.id = uuid::Uuid::new_v4().to_string();
+    records::write(&records_dir(&w), &other).unwrap();
+    // With its own receipt, so the pass for finished installs leaves it alone: it is a live install as far as Hanger can tell.
+    let receipt = CommandReceipt { id: format!("cmd:{}", other.id), reverse_args: vec![format!("install:{}", other.id)], ..receipt_of(&w, &done) };
+    tauri_app_lib::mcp::switch::apply::record_command(&command_receipts_dir(&w.places.data_dir), &receipt).unwrap();
+    tauri_app_lib::skill_switch::ops::switch_off(&backups_places(&w.places.skills, &w.places.data_dir), &[], "pdf-tools").unwrap();
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 0);
+    assert!(records::list(&records_dir(&w)).iter().all(|r| !r.undone));
+}
+
+#[tokio::test]
+async fn a_redo_killed_before_the_folder_moved_is_rolled_back_to_kept() {
+    let (w, _id, done) = installed().await;
+    undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
+    // `Restoring` is written before the move back: a kill there leaves the folder in the entry.
+    let entry = the_entry(&w);
+    keep::update(&backups(&w), &keep::SkillReceipt { stage: Stage::Restoring, ..entry.clone() }).unwrap();
+    let did = at_start(&w.places.skills, &w.places.data_dir, now());
+    assert_eq!(did.rolled_back, 1);
+    assert_eq!(the_entry(&w), entry, "Kept again, as it was");
+    assert!(redo_install(&w.places.skills, &w.places.data_dir, &done.record_id).is_ok());
+}
+
+#[tokio::test]
 async fn recovery_removes_a_stray_receipt_temp_file_and_leaves_a_kept_entry_alone() {
     let (w, _id, done) = installed().await;
     undo_install(&w.places.skills, &w.places.data_dir, &[], &done.record_id).unwrap();
@@ -467,14 +507,16 @@ async fn an_approved_propose_undo_takes_an_install_back_the_same_way() {
 }
 
 #[tokio::test]
-async fn an_install_proposal_cannot_be_taken_back_through_a_record_of_another_name() {
+async fn an_install_proposal_cannot_be_taken_back_through_a_record_of_another_skill() {
     let _one = ONE_AT_A_TIME.lock().await;
     let (w, id) = filed().await;
     assert!(!approve::pending(&w.places, now()).proposals.is_empty());
     approve::decide(&w.places, &no_cli(), &[], &id, true, &now).await.expect("approved");
-    // A saved proposal whose receipt names some other record: the Undo must not move a skill that is not this proposal's.
+    // A saved proposal that names another skill but carries this install's receipt: the Undo must not move a skill that is not
+    // this proposal's. (A receipt with no record at all is refused earlier, and proves nothing about the name.)
     let mut saved = proposals::load(&w.places.proposals, &id, now()).unwrap();
-    saved.status = Status::Applied { receipt_id: Some(format!("cmd:{}", uuid::Uuid::new_v4())), stopped_at: None };
+    let Ask::InstallSkill { name, .. } = &mut saved.ask else { panic!() };
+    *name = "some-other-skill".into();
     proposals::save(&w.places.proposals, &saved).unwrap();
     assert_eq!(approve::undo_approved(&w.places, &no_cli(), &[], &id, now()).await.unwrap_err(), "not_undoable");
     assert!(store_dir(&w).is_dir());
