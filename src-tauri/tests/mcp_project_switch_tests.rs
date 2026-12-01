@@ -879,10 +879,10 @@ fn codex_trusts_only_the_real_path_not_another_spelling() {
     use tauri_app_lib::mcp::switch::project::codex_trusts;
     let real = Path::new("/private/tmp/repo");
     let key = |path: &str| format!("[projects.\"{path}\"]\ntrust_level = \"trusted\"\n");
-    assert!(codex_trusts(Some(&key("/private/tmp/repo")), real, "/tmp/repo"), "the real path is honoured");
-    assert!(!codex_trusts(Some(&key("/tmp/repo")), real, "/tmp/repo"), "another spelling of the path is not");
-    assert!(!codex_trusts(Some(&key("/private/tmp")), real, "/tmp/repo"), "a trusted parent is not");
-    assert!(!codex_trusts(None, real, "/tmp/repo"), "no file is untrusted");
+    assert!(codex_trusts(Some(&key("/private/tmp/repo")), real), "the real path is honoured");
+    assert!(!codex_trusts(Some(&key("/tmp/repo")), real), "another spelling of the path is not");
+    assert!(!codex_trusts(Some(&key("/private/tmp")), real), "a trusted parent is not");
+    assert!(!codex_trusts(None, real), "no file is untrusted");
 }
 
 #[tokio::test]

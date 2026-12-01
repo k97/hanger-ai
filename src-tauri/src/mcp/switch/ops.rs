@@ -604,7 +604,7 @@ fn engine_trusts(places: &SwitchPlaces, engine_id: &str, project: &KnownProject)
     match engine_id {
         "codex" => {
             let config = fs::read_to_string(engine_base(&places.home, CODEX_FOLDER).join(CODEX_CONFIG)).ok();
-            codex_trusts(config.as_deref(), real, project.spelled())
+            codex_trusts(config.as_deref(), real)
         }
         "gemini" => {
             let folders = fs::read_to_string(engine_base(&places.home, GEMINI_FOLDER).join(GEMINI_TRUSTED_FOLDERS)).ok();

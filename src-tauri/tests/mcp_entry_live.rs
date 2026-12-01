@@ -1084,8 +1084,7 @@ impl Live {
             let predicted = if gem {
                 gemini_trusts(trust_text.as_deref(), &repo)
             } else {
-                let spelled = if *label == "repo-trusted-other-spelling" { r.replacen("/private/tmp", "/tmp", 1) } else { r.clone() };
-                codex_trusts(trust_text.as_deref(), &repo, &spelled)
+                codex_trusts(trust_text.as_deref(), &repo)
             };
             let ran = self.cli_at(&format!("trust-{label}"), bin_of(engine), &["mcp", "list"], Some(&repo), &[]);
             let line = ran.map(|r| r.all().lines().find(|l| l.contains(&name)).unwrap_or("").trim().to_string()).unwrap_or_default();
