@@ -174,18 +174,20 @@ replaces either is an open TODO.
   asset name, server name or URL is sent.
 - **`mcp_server_added`:** sent by `announceEntries` (`src/hooks/useMcpSwitch.ts`) through `captureAdded`
   (`src/addTelemetry.ts`), once per add or copy that wrote at least one engine. An add that wrote none, and an Undo,
-  send nothing. Properties: `engines_ticked`, `engines_added` and `engines_refused` (whole numbers: the engines the
-  add reached, and how many were written and refused), `scope` (`global` or `repository`), `source` (one of `form`,
-  `copy`, `command`, `url`, `json`, `cli`, `link`, `registry`) and, only when an engine was refused, `first_refusal`
-  (the backend's code for the first one, or `unknown` when what came back is not lower-case snake_case). The
-  Add server form is the only caller today. It reports the one engine it wrote, so `engines_ticked` and
-  `engines_added` are 1, `engines_refused` is 0 and `first_refusal` is absent, and `source` is `form`, or `copy`
-  from Copy to…. `captureAdded` builds the properties from those named fields and checks each: a `scope` or `source`
-  outside the lists above, or a `first_refusal` that is not lower-case snake_case, goes as `unknown`, and a figure that is
-  not a whole number from 0 to 99 stops the event instead of being sent as another number. So a server name, command,
-  URL, repository or engine path has nowhere to ride. `src/addTelemetry.test.ts` pins the key list, with and without
-  `first_refusal`, fails on an extra key, and passes a name in as `scope` and `source` to show it does not come out. Not claimed: those tests mock `capture`, so they show what Hanger hands to
-  PostHog and not what arrives.
+  send nothing. What rides is fixed words and whole numbers, each from a closed set: `engines_ticked`,
+  `engines_added` and `engines_refused` (whole numbers from 0 to 99: the engines the add reached, and how many were
+  written and refused; a figure outside that range stops the event instead of being sent as another number), `scope`
+  (`global` or `repository`), `source` (one of `form`, `copy`, `command`, `url`, `json`, `cli`, `link`, `registry`)
+  and, only when an engine was refused, `first_refusal`. A `scope` or `source` outside its list goes as `unknown`.
+  `first_refusal` is one of the add table's codes (the keys of `ADD_LINES` in `src/utils/switchCopy.ts`, the codes an
+  add or its Undo can refuse with) or the fixed word `other`; a code the table does not list is never sent, whatever
+  its shape, so a server's name cannot ride in it. The Add server form is the only caller today. It reports the one
+  engine it wrote, so `engines_ticked` and `engines_added` are 1, `engines_refused` is 0 and `first_refusal` is
+  absent, and `source` is `form`, or `copy` from Copy to…. `captureAdded` builds the properties from those named
+  fields and copies nothing else, so a server name, command, URL, repository or engine path has nowhere to ride.
+  `src/addTelemetry.test.ts` pins the key list with and without `first_refusal`, fails on an extra key, and passes
+  names in as `scope`, `source` and `first_refusal` to show none comes out. Not claimed: those tests mock `capture`,
+  so they show what Hanger hands to PostHog and not what arrives.
 - **AI events:** the Ask bar, the Agent's runs and the AI keys section send twelve more,
   all through `captureAsk` in `src/askTelemetry.ts`. The helper lists the keys each event may
   carry and checks each value against a fixed shape, so anything else is dropped before
