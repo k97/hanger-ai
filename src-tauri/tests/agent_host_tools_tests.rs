@@ -172,6 +172,15 @@ async fn a_name_that_is_a_sentence_is_dropped() {
 }
 
 #[tokio::test]
+async fn a_name_with_more_than_four_parts_is_dropped_and_counted() {
+    // The sentence test above uses six parts; this is the boundary: four stay, five go. The plan's 49 of
+    // awesome-copilot's 469 folders is not reproduced here: no listing of it is committed.
+    let (v, _) = hostile(vec![hit("o/r", "a-b-c-d", "a/SKILL.md", "fine"), hit("o/r", "a-b-c-d-e", "b/SKILL.md", "fine")]).await;
+    assert_eq!((v["count"].as_u64(), v["dropped"].as_u64()), (Some(1), Some(1)));
+    assert_eq!(v["results"][0]["name"], "a-b-c-d");
+}
+
+#[tokio::test]
 async fn a_name_with_a_lookalike_letter_is_dropped() {
     // The first `р` is Cyrillic. The skill is meant to read as the installed `pdf`.
     let (v, _) = hostile(vec![hit("o/r", "рdf", "x/SKILL.md", "fine"), hit("o/r", "pdf\u{200B}", "x/SKILL.md", "fine"), hit("o/r", "pdf\u{202E}", "x/SKILL.md", "fine")]).await;

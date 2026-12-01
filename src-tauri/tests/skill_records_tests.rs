@@ -65,6 +65,17 @@ fn the_newest_record_that_is_not_undone_is_the_source() {
 }
 
 #[test]
+fn the_newest_record_wins_whichever_file_is_read_first() {
+    // A directory listing has no promised order, so both namings are tried: the newer record's file name sorts first, then last.
+    for (older_file, newer_file) in [("a-old.json", "z-new.json"), ("z-old.json", "a-new.json")] {
+        let (_tmp, dir) = data_dir();
+        put(&dir, older_file, &record("1", "terraform", "Mindrally/skills", COMMIT_A, 10, false));
+        put(&dir, newer_file, &record("2", "terraform", "Mindrally/skills", COMMIT_B, 20, false));
+        assert_eq!(records::sources(&dir)[0].commit, COMMIT_B, "{older_file} / {newer_file}");
+    }
+}
+
+#[test]
 fn undoing_the_newest_record_makes_the_one_before_it_the_source_again() {
     let (_tmp, dir) = data_dir();
     put(&dir, "1.json", &record("1", "terraform", "Mindrally/skills", COMMIT_A, 10, false));

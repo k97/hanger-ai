@@ -356,6 +356,7 @@ async fn a_renamed_repo_is_repo_moved() {
     // A rename answers 301 and the client follows nothing; a repository that answers under another name is the same.
     let stub = Stub::start(|t| if t == "/api/repos/github/awesome-copilot" { Reply::Redirect("/api/repositories/1234".into()) } else { Reply::Status(404) }).await;
     assert_eq!(code(pin_it(&stub).await), "repo_moved");
+    assert_eq!(stub.targets(), ["/api/repos/github/awesome-copilot"], "the redirect was followed");
     let mut repo = simple();
     repo.full_name = "someone-else/renamed".into();
     assert_eq!(code(pin_it(&serve(repo).await).await), "repo_moved");
@@ -520,11 +521,13 @@ async fn a_404_is_source_gone() {
 async fn a_302_on_raw_is_moved_or_lfs() {
     let stub = serve(simple()).await;
     let pinned = pin_it(&stub).await.unwrap();
-    let redirecting = Stub::start(|_| Reply::Redirect("https://media.githubusercontent.com/media/x".into())).await;
+    // The redirect points back at the stub itself, so a client that followed it would land on a path the test can see.
+    let redirecting = Stub::start(|t| if t.contains("/elsewhere/") { Reply::Bytes(b"followed".to_vec()) } else { Reply::Redirect("/raw/elsewhere/x".into()) }).await;
     let data = tempfile::tempdir().unwrap();
     let r = fetch::stage(&redirecting.fetcher(), &pinned, data.path(), "11111111-1111-4111-8111-111111111111", LONG).await;
     assert_eq!(code(r), "moved_or_lfs");
-    assert_eq!(redirecting.targets().len() <= 4, true, "the redirect was not followed");
+    let targets = redirecting.targets();
+    assert!(!targets.is_empty() && targets.iter().all(|t| t.starts_with("/raw/github/awesome-copilot/")), "the redirect was followed: {targets:?}");
 }
 
 #[tokio::test]
