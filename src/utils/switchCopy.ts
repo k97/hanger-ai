@@ -104,7 +104,7 @@ const FAILURE_LINES: Record<SwitchFailure, (n: Names) => string> = {
   url_unconfirmed: (n) =>
     `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
   url_transport_unsupported: (n) =>
-    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+    `Hanger won't add an SSE server to ${n.engine}. It writes URL servers there over streamable HTTP only.`,
   secret_in_entry: () =>
     "These settings include what looks like a secret. Hanger won't write it. Move the secret into a shell variable and refer to that.",
   source_has_values: (n) =>
@@ -170,7 +170,7 @@ export const ADD_LINES: Record<AddCode, (n: Names) => string> = {
       ? `Hanger hasn't confirmed that ${n.engine} reads a URL server from a repository's file.`
       : `Hanger hasn't confirmed how ${n.engine} stores a URL server. Add it in ${n.engine} by hand.`,
   url_transport_unsupported: (n) =>
-    `Hanger adds URL servers to ${n.engine} over streamable HTTP only, and this one uses SSE.`,
+    `Hanger won't add an SSE server to ${n.engine}. It writes URL servers there over streamable HTTP only.`,
   // `plan_add_io`: what Hanger reads before it writes.
   needs_trust: (n) =>
     `Hanger doesn't see ${n.engine} trusting this repository, so it won't add a server here. Trust the folder in ${n.engine}, then try again.`,
