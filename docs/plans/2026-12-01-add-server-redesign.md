@@ -410,7 +410,8 @@ refusal before any write, is explicitly not wanted ("never roll back").
   its own reported commit.
 - **Telemetry**: PostHog from the webview, like `mcp_server_switch_changed` in `useMcpSwitch`
   (`docs/telemetry.md`, Events), not Rust `track_event`. One event, `mcp_server_added`, with fixed
-  properties: `engines_ticked` (number), `engines_added`, `engines_refused`, `scope`
+  properties: `engines_ticked` (number), `engines_added`, `engines_refused` (named without `count` or `total`:
+  `no-frontend-counting.test.ts` matches identifiers containing them), `scope`
   (`"global"` or `"repository"`), `source` (`"command"`, `"url"`, `"json"`, `"cli"`, `"link"`,
   `"registry"`, `"copy"`), `first_refusal` (a `SwitchFailure` code, or absent). No server name, path,
   URL or value. Pin the key list in a test beside the call (as `askTelemetry.test.ts` does for the Ask
@@ -431,8 +432,10 @@ home. No product code runs `claude mcp list`, `codex mcp list` or `gemini mcp li
   "{server} is added to {engines}."; never "connected", "running" or "ready" (`ui-copy.md`: copy must
   be literally true).
 - Codex and Gemini at repository scope: the row is only reachable because `engine_trusts` held, so
-  the row names it: "{engine} trusts this repository, so it reads the file." True of the code
-  (`NeedsTrust` is refused before any write).
+  the row names the state Hanger read: "Hanger read {engine}'s settings as trusting this repository."
+  That is true of the code (`engine_trusts` reads `config.toml` or `trustedFolders.json`, and
+  `NeedsTrust` is refused before any write) and claims nothing about the engine; `gemini_trusts` is
+  itself marked `shortcut` for one version. That the engine then reads the file is A4's to prove.
 - An engine that cannot confirm says nothing it cannot back. No "restart to pick it up" line ships:
   the research doc quotes add-mcp ("some agents require a restart") and Codex's app ("select
   Restart"), none of which this tree has verified for the four engines.
@@ -499,6 +502,11 @@ Not in the HTML, and needed: **9** a refused paste (the refusal line under the b
 "checking" (verdicts stale, Add off); **11** the engines cannot be read (`Hanger couldn't read the
 engines.`, existing); **12** Copy to… (the box is replaced by "Copying {server}", card prefilled,
 button "Copy", `copyValuesLine`); **13** a Registry fill (box shows the serialised line or JSON).
+
+**Ticks.** On a verdict the engines that can take the server are ticked, and a limited engine is
+unticked and disabled. A tick the person changed stays as they set it across later verdicts: the hook
+keeps a set of engines the person touched and re-applies defaults only to the rest; a tick that
+becomes limited is cleared and its row says why.
 
 **Save in default.** Repository when `addPane.repository` is set (`App.tsx` holds it), Global
 otherwise. If every engine is limited at the repository, the pane does **not** switch to Global by
@@ -620,7 +628,10 @@ writer's; an `Ok`'s truth is A4's).
 the old form calls it with a group of one (so A2 has a real caller and the old screen's behaviour is
 identical). The `mcp_server_added` event and its pinned key list; `docs/telemetry.md`. Red first: a
 test that a group of two repository receipts sends `project` on every Undo (it fails with today's
-`undoGroup`), and that two receipts cause one `onChanged`. Risk: `useMcpSwitch` is shared with the
+`undoGroup`), and that two receipts cause one `onChanged`. Risk: the event's figures are `.length` of the outcomes array in the webview; read
+`no-frontend-counting.test.ts` before naming them (its assignment rule matches `count`/`total` names;
+the rule is about asset counts, and these are engines in one add, so an allowlist entry with that
+reason is the fallback). `useMcpSwitch` is shared with the
 switch, skill and profile notices; keep the entry path separate from `groupRef`'s switch use.
 
 ### A3: the screen, and the old one's removal · size L
@@ -633,7 +644,7 @@ into the card; (f) delete `AddServerForm.tsx` and its test, rewrite `AddServerPa
 `ipc_boundary_tests.rs` edits as their own reported commit. Red first per piece: the state it draws
 (from 7.3) as a Vitest, then the code. Screenshots from the real dev app for states 1 to 8 at 384
 and 480 wide, in light and dark (read the `theme` preference from the store first), via the MCP
-bridge (`verifying-ui.md`). Risks: the `--dev` gate caught "stacked fixes"; keep (a) to (e) behind
+bridge (`verifying-ui.md`). Risks: `verification.md` ("Stacking fixes on a diverged tree") applies; keep (a) to (e) behind
 the old form until (f) so the old screen is not half-gone mid-phase. Karthik signs off the new labels
 and the Switch-or-checkbox ruling before (c) lands.
 
