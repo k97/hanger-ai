@@ -51,4 +51,18 @@ describe("useSkillSources (docs/ipc.md entry 70)", () => {
     await waitFor(() => expect(result.current).toBeNull());
     expect(invoke).toHaveBeenCalledTimes(2);
   });
+
+  it("is unknown again while a new scan's read is in flight, so a fresh gh listing is never drawn against stale records", async () => {
+    // S2a owed item (plan S2.4): the old list stayed in place during the re-read. An install that landed since is not in it,
+    // and the gh listing re-reads at the same time, so the one-click Update could show for a skill Hanger just installed.
+    invoke.mockResolvedValueOnce([TERRAFORM]);
+    const { result, rerender } = renderHook(({ at }: { at: number | null }) => useSkillSources(at), { initialProps: { at: 1 as number | null } });
+    await waitFor(() => expect(result.current).toEqual([TERRAFORM]));
+    let answer: (rows: unknown) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    rerender({ at: 2 });
+    expect(result.current).toBeNull();
+    answer([TERRAFORM, { name: "pdf-tools", repo: "o/r", commit: "b".repeat(40) }]);
+    await waitFor(() => expect(result.current).toHaveLength(2));
+  });
 });
