@@ -58,21 +58,38 @@ describe("No markup sinks where the Ask bar draws an answer", () => {
   });
 
   // FILES is a hand list: a new file that draws an answer would pass unscanned until someone added it. This walks the
-  // tree for the two ways a file comes to draw an answer's text, and fails on one that FILES does not name.
-  it("names every Ask component and every file that imports MarkdownDoc", () => {
+  // whole tree for the two ways a file comes to draw an answer's text and fails on one FILES does not name:
+  //   1. any component named Ask*, in any folder under components/, of any script extension;
+  //   2. any file that so much as names MarkdownDoc (an import, a dynamic import, a re-export, in any case or path spelling).
+  // The expected set comes from the tree, not from a number written here. Two scans of it are compared: the importer
+  // pattern below, and a looser one (a line that has import, export or require beside the name). If the pattern finds
+  // fewer than the loose scan does, it has stopped matching something and the test fails, so a regex that goes blind is red.
+  // This is a tripwire on names. It cannot see a file that reaches MarkdownDoc through a barrel it does not name, or a
+  // path built at run time: the barrel itself is caught (it names the file) and its importers are not.
+  it("names every Ask component and every file that names MarkdownDoc", () => {
     const walk = (dir: string): string[] =>
       fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
         const full = path.join(dir, e.name);
         if (e.isDirectory()) return e.name === "__tests__" ? [] : walk(full);
-        return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [full] : [];
+        return /\.[cm]?[jt]sx?$/.test(e.name) && !/\.test\.[cm]?[jt]sx?$/.test(e.name) ? [full] : [];
       });
     const all = walk(SRC_ROOT).map((f) => path.relative(SRC_ROOT, f).split(path.sep).join("/"));
-    const draws = all.filter(
-      (rel) =>
-        /^components\/Ask[^/]*\.tsx$/.test(rel) ||
-        (rel !== "components/MarkdownDoc.tsx" && /["']\.{1,2}\/(?:[\w.-]+\/)*MarkdownDoc["']/.test(fs.readFileSync(path.join(SRC_ROOT, rel), "utf-8"))),
-    );
-    expect(draws.length, "the walk found nothing to check").toBeGreaterThan(4);
-    expect(draws.filter((rel) => !FILES.includes(rel)), "add these to FILES").toEqual([]);
+    const text = new Map(all.map((rel) => [rel, fs.readFileSync(path.join(SRC_ROOT, rel), "utf-8")]));
+    const others = all.filter((rel) => rel !== "components/MarkdownDoc.tsx");
+
+    const IMPORTER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`][^"'`]*\/MarkdownDoc(?:\.[a-z]+)?["'`]/i;
+    const LOOSE = /\b(?:import|export|require)\b.*markdowndoc/i;
+    const found = others.filter((rel) => IMPORTER.test(text.get(rel)!));
+    const loose = others.filter((rel) => text.get(rel)!.split("\n").some((line) => LOOSE.test(line)));
+    expect(all, "the walk found nothing to check").toContain("components/AskBarView.tsx");
+    expect(
+      loose.filter((rel) => !found.includes(rel)),
+      "the importer pattern no longer matches these files",
+    ).toEqual([]);
+
+    const asks = all.filter((rel) => /^components\/(?:.*\/)?Ask[^/]*\.[cm]?[jt]sx?$/.test(rel));
+    const naming = others.filter((rel) => /markdowndoc/i.test(text.get(rel)!));
+    const missing = [...new Set([...asks, ...found, ...naming])].filter((rel) => !FILES.includes(rel));
+    expect(missing, "add these to FILES").toEqual([]);
   });
 });
