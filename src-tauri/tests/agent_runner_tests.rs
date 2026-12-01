@@ -1116,6 +1116,22 @@ async fn a_body_that_stalls_after_its_headers_is_cut_at_the_request_bound_on_the
     }
 }
 
+/// The 4 MiB cap on what a reply may hold applies to a stream too, counted on the bytes that arrive. The stream here is a
+/// complete, valid F reply behind 5 MiB of comment lines, so a run with no cap on the reader would end `Answered`; with it
+/// the run fails `provider_error` at the first request, shows nothing as an answer, and asks nobody twice.
+#[tokio::test]
+async fn a_stream_of_more_than_the_body_cap_is_a_provider_error_not_an_answer() {
+    let padding = |n: usize| Frame::now(format!(": {}\n\n", "x".repeat(n)).into_bytes());
+    let mut frames: Vec<Frame> = (0..5).map(|_| padding(1024 * 1024)).collect();
+    let Step::Sse(reply) = f_reply(&["Codex is set up."], "Codex is set up.") else { unreachable!() };
+    frames.extend(reply);
+    let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(frames)], &streaming()).await;
+    assert_eq!(ran.result.outcome, failed("provider_error"));
+    assert_eq!((ran.result.answer_raw, ran.result.answer_text), (None, None));
+    assert_eq!(mock.count(), 1, "an over-long stream is not retried");
+    assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::TextDelta { .. } | AgentEvent::TurnEnded { .. })), "{:?}", ran.events);
+}
+
 macro_rules! every_provider {
     ($($name:ident),* $(,)?) => {
         mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }
