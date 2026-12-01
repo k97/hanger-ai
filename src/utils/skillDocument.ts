@@ -294,6 +294,9 @@ function linesToSpans(lines: string[], o: ReadOpts): Span[] {
 
 const FENCE = /^\s*```(.*)$/;
 const CLOSING_FENCE = /^\s*```/;
+/** CommonMark: a closing fence carries no text after its marker; a line that does is the fence's own content. In an
+ *  answer that line must be drawn, not swallowed as the end, so only a bare marker closes. */
+const closesFence = (line: string, o: ReadOpts) => (o.answer ? /^\s*```\s*$/ : CLOSING_FENCE).test(line);
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const RULE = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 const QUOTE = /^ {0,3}> ?(.*)$/;
@@ -466,7 +469,7 @@ function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
     }
 
     const fence = FENCE.exec(line);
-    if (fence && o.answer && !lines.slice(i + 1).some((l) => CLOSING_FENCE.test(l))) {
+    if (fence && o.answer && !lines.slice(i + 1).some((l) => closesFence(l, o))) {
       // A fence that never closes is not a block in an answer: it and everything after it is shown as typed, so a
       // person is never handed a code block (and a Copy code button) the model did not finish.
       flushParagraph();
@@ -485,7 +488,7 @@ function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
       i++;
       // A fence holds everything verbatim, including blank lines and anything
       // that would otherwise read as markup.
-      while (i < lines.length && !CLOSING_FENCE.test(lines[i])) {
+      while (i < lines.length && !closesFence(lines[i], o)) {
         content.push(lines[i]);
         i++;
       }
