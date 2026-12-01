@@ -274,3 +274,48 @@ describe("Add", () => {
     expect(a.add.mock.calls[0][3]).toBeUndefined();
   });
 });
+
+describe("what the mutation pass found loose", () => {
+  it("keeps Add off while an earlier verdict is stale, not only before the first", async () => {
+    const { api: a } = renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    await screen.findByText("Adds to Claude Code, Codex, Gemini CLI and Antigravity CLI.");
+    expect(addButton().disabled).toBe(false);
+    let settle!: (c: NewServerCheck) => void;
+    checkImpl = () => new Promise((res) => (settle = res));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ctx" } });
+    await vi.waitFor(() => expect(a.check).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+    expect(addButton().disabled).toBe(true);
+    await act(async () => settle(answer()));
+    expect(addButton().disabled).toBe(false);
+  });
+
+  it("reading the same text again keeps what the person edited on the card", async () => {
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "mine" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("mine");
+  });
+
+  it("with every engine cleared, says to choose one and keeps Add off", async () => {
+    takes = {};
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    await screen.findByText("Adds to Claude Code, Codex, Gemini CLI and Antigravity CLI.");
+    for (const name of ["Claude Code", "Codex", "Gemini CLI", "Antigravity CLI"]) fireEvent.click(screen.getByRole("checkbox", { name }));
+    expect(screen.getByText("Choose at least one engine.")).toBeTruthy();
+    expect(addButton().disabled).toBe(true);
+  });
+
+  it("a paste that does not read takes the card away", async () => {
+    renderScreen();
+    paste("npx -y @upstash/context7-mcp");
+    await screen.findByLabelText("Name");
+    paste("cd x && npx y");
+    expect(await screen.findByText(PASTE_REFUSAL_LINES.shell_syntax!)).toBeTruthy();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.queryByText("Add to")).toBeNull();
+  });
+});
+
