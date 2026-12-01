@@ -8,5 +8,6 @@ pub mod mcp_client;
 pub mod models;
 pub mod run;
 pub mod runner;
+pub mod sse;
 pub mod thread;
 pub mod wire;
