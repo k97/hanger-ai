@@ -592,8 +592,9 @@ fn known_project_fails_with_a_code_and_nothing_else() {
 }
 
 /// A text guard over `src/lib.rs`, not a call of the commands (a
-/// `#[tauri::command]` cannot be called without an app). For each of the six
-/// add, remove, copy and Registry commands it reads the body, up to the next
+/// `#[tauri::command]` cannot be called without an app). For each of the seven (the name keeps "six":
+/// `check_new_server` joined the six)
+/// add, remove, copy, judge and Registry commands it reads the body, up to the next
 /// `#[tauri::command]` or top-level `fn`, and asserts that no error leaves it
 /// as anything but `.code().to_string()`, and that the two writers call
 /// `invalidate_previews()`. It cannot see an error converted in a helper a
@@ -605,7 +606,7 @@ fn known_project_fails_with_a_code_and_nothing_else() {
 #[test]
 fn the_six_wrappers_send_codes_and_the_writers_invalidate() {
     let lib = include_str!("../src/lib.rs");
-    let six = ["search_mcp_registry", "get_mcp_registry_entry", "get_mcp_server_entry", "check_mcp_server_entry", "add_mcp_server", "remove_mcp_server"];
+    let six = ["search_mcp_registry", "get_mcp_registry_entry", "get_mcp_server_entry", "check_mcp_server_entry", "check_new_server", "add_mcp_server", "remove_mcp_server"];
     for name in six {
         let start = ["async fn ", "fn "].iter().find_map(|k| lib.find(&format!("{k}{name}("))).unwrap_or_else(|| panic!("{name} not found in lib.rs"));
         let rest = &lib[start..];
