@@ -180,9 +180,11 @@ replaces either is an open TODO.
   (the backend's code for the first one, or `unknown` when what came back is not lower-case snake_case). The
   Add server form is the only caller today. It reports the one engine it wrote, so `engines_ticked` and
   `engines_added` are 1, `engines_refused` is 0 and `first_refusal` is absent, and `source` is `form`, or `copy`
-  from Copy to…. `captureAdded` builds the properties from those named fields, so a server name, command, URL,
-  repository or engine path has nowhere to ride; `src/addTelemetry.test.ts` pins the key list, with and without
-  `first_refusal`, and fails on an extra key. Not claimed: those tests mock `capture`, so they show what Hanger hands to
+  from Copy to…. `captureAdded` builds the properties from those named fields and checks each: a `scope` or `source`
+  outside the lists above, or a `first_refusal` that is not lower-case snake_case, goes as `unknown`, and a figure that is
+  not a whole number from 0 to 99 stops the event instead of being sent as another number. So a server name, command,
+  URL, repository or engine path has nowhere to ride. `src/addTelemetry.test.ts` pins the key list, with and without
+  `first_refusal`, fails on an extra key, and passes a name in as `scope` and `source` to show it does not come out. Not claimed: those tests mock `capture`, so they show what Hanger hands to
   PostHog and not what arrives.
 - **AI events:** the Ask bar, the Agent's runs and the AI keys section send twelve more,
   all through `captureAsk` in `src/askTelemetry.ts`. The helper lists the keys each event may

@@ -64,6 +64,19 @@ describe("captureAdded", () => {
     expect(JSON.stringify(ph.capture.mock.calls[0][1])).not.toContain("someone");
   });
 
+  it("sends 'unknown' for a scope or source outside its list, so a name cannot ride in either", () => {
+    captureAdded({ ...WROTE_ONE, scope: "SENTINEL-NAME", source: "/Users/someone/repo" } as unknown as Parameters<typeof captureAdded>[0]);
+    expect(ph.capture.mock.calls[0][1]).toMatchObject({ scope: "unknown", source: "unknown" });
+    expect(JSON.stringify(ph.capture.mock.calls[0][1])).not.toMatch(/SENTINEL|someone/);
+  });
+
+  it("sends nothing when a figure is not a whole number from 0 to 99, rather than a figure that is false", () => {
+    for (const bad of [-1, 1.5, 100, Number.NaN, "3" as unknown as number]) {
+      captureAdded({ ...WROTE_ONE, engines_added: bad });
+    }
+    expect(ph.capture).not.toHaveBeenCalled();
+  });
+
   it("sends nothing when PostHog is not configured", () => {
     ph.configured = false;
     captureAdded(WROTE_ONE);
