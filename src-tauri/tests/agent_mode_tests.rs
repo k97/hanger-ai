@@ -242,7 +242,9 @@ fn applied() -> Status {
     Status::Applied { receipt_id: None, stopped_at: None }
 }
 
-const Q10: [&str; 8] = ["server", "skill", "undo", "read", "add", "remove", "add_from_registry", "apply_profile"];
+/// Round 43 Q10, amended 2026-12-01 by round 61 answer 5: one new verb, `install_skill`, filed as a proposal.
+/// Skill updates, plugin installs and updates, and restoring an old copy are still not in it.
+const Q10: [&str; 9] = ["server", "skill", "undo", "read", "add", "remove", "add_from_registry", "apply_profile", "install_skill"];
 
 #[test]
 fn agent_mode_lists_exactly_agent_tools() {
