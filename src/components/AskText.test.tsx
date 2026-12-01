@@ -58,7 +58,7 @@ describe("a validated answer's text is read as markdown and drawn as elements, n
 
   it("renders what is stored: a literal backslash-n stays two characters (TODO T58)", () => {
     const { container } = draw("one\\ntwo");
-    expect(container.textContent).toBe("one\\ntwo");
+    expect(container.textContent).toBe("one\\ntwo");    expect(container.querySelector("br")).toBeNull();
   });
 });
 
@@ -222,5 +222,32 @@ describe("a fenced block has a copy button that copies the fence's text only", (
   it("is not added to a document drawn outside an answer", () => {
     const { container } = render(<Blocks blocks={toBlocks("```sh\nnpm i\n```")} />);
     expect(container.querySelector("button")).toBeNull();
+  });
+});
+
+describe("a single newline in an answer is a line break, as in a chat", () => {
+  it("draws 'one\ntwo' as one paragraph on two lines", () => {
+    const { container } = draw("one\ntwo");
+    expect(container.querySelectorAll("p")).toHaveLength(1);
+    expect(container.querySelector("p")!.innerHTML).toBe("<span>one</span><br><span>two</span>");
+  });
+
+  it("draws a blank line as a paragraph break, with no br", () => {
+    const { container } = draw("one\n\ntwo");
+    expect(container.querySelectorAll("p")).toHaveLength(2);
+    expect(container.querySelector("br")).toBeNull();
+  });
+
+  it("draws one item per line as separate list items, and a continuation line inside its item", () => {
+    const { container } = draw("- one\n- two\n  more");
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(container.querySelectorAll("li")[1].innerHTML).toBe("<span>two</span><br><span>more</span>");
+  });
+
+  it("leaves a fence and inline code alone", () => {
+    const { container } = draw("```\na\nb\n```\n\nuse `x` and `y`\nnext");
+    expect(container.querySelector("pre")!.querySelector("br")).toBeNull();
+    expect(container.querySelector("pre code")!.textContent).toBe("a\nb");
+    expect(container.querySelector("code:not(pre code)")!.querySelector("br")).toBeNull();
   });
 });

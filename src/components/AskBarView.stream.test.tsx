@@ -134,6 +134,13 @@ describe("AskBarView, the preview", () => {
     expect(answerBox().querySelectorAll("li")).toHaveLength(2);
   });
 
+  it("keeps a newline in the reply still arriving as it is, in a pre-wrapped paragraph with no br", () => {
+    draw(streaming("one\ntwo"));
+    expect(firstP().textContent).toBe("one\ntwo");
+    expect(firstP().className).toContain("whitespace-pre-wrap");
+    expect(answerBox().querySelector("br")).toBeNull();
+  });
+
   it("shows the validated text in the same box when the model rephrased it in the call", () => {
     const view = draw(streaming("Roughly two."));
     const before = answerBox();

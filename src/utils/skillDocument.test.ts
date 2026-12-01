@@ -397,3 +397,21 @@ describe("toBlocks — the constructs the census found", () => {
     });
   });
 });
+
+describe("toBlocks — soft breaks", () => {
+  it("joins a paragraph's lines with a space by default, as CommonMark does (the skill reader)", () => {
+    expect(toBlocks("one\ntwo")).toEqual([{ kind: "paragraph", spans: [{ text: "one two" }] }]);
+  });
+
+  it("with softBreaks, a single newline in a paragraph, a list item or a quote is a hard break, and a blank line still ends the paragraph", () => {
+    const br = { text: "\n", break: true };
+    expect(toBlocks("one\ntwo", { softBreaks: true })).toEqual([{ kind: "paragraph", spans: [{ text: "one" }, br, { text: "two" }] }]);
+    expect(toBlocks("one\n\ntwo", { softBreaks: true })).toHaveLength(2);
+    expect(toBlocks("- a\n  b", { softBreaks: true })).toEqual([{ kind: "list", ordered: false, items: [{ spans: [{ text: "a" }, br, { text: "b" }] }] }]);
+    expect(toBlocks("> a\n> b", { softBreaks: true })).toEqual([{ kind: "quote", blocks: [{ kind: "paragraph", spans: [{ text: "a" }, br, { text: "b" }] }] }]);
+  });
+
+  it("leaves a fence's lines alone", () => {
+    expect(toBlocks("```\na\nb\n```", { softBreaks: true })).toEqual([{ kind: "code", language: "", text: "a\nb" }]);
+  });
+});
