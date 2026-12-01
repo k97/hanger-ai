@@ -417,9 +417,11 @@ pub(crate) fn repo_ok(repo: &str) -> bool {
     part_ok(owner) && part_ok(name) && owner.len() <= 39 && !owner.contains('.') && name.len() <= 40
 }
 
-/// A path component an install could write: ASCII, no `.`, `..` or `.git*`, at most 100 characters.
+/// A path component an install could write: ASCII, no `.`, `..` or `.git*`, none that starts with `-` (an option to any
+/// program it is handed to; every write here is a Rust `fs` call, so this is the cheap rule and not the only one), at most
+/// 100 characters.
 pub(crate) fn component_ok(c: &str) -> bool {
-    !c.is_empty() && c.len() <= 100 && c != "." && c != ".." && !c.starts_with(".git") && c.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '+' | '-'))
+    !c.is_empty() && c.len() <= 100 && c != "." && c != ".." && !c.starts_with(".git") && !c.starts_with('-') && c.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '+' | '-'))
 }
 
 /// The `SKILL.md` path: at most 6 folders deep, each component sound, the last one `SKILL.md`.
