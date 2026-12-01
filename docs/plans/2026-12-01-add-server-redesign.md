@@ -168,7 +168,12 @@ risk the quoting rule leaves open; the A4 result decides whether to refuse them 
 and Gemini CLI 0.71.1 start a command directly: `a;touch <file>` and `$(touch <file>)` as an argument
 created nothing in either, so `shell_syntax` stays a courtesy for them. Codex and Antigravity are not
 decidable (neither starts a server on `mcp list` or `mcp get`), so it stays a courtesy there by default,
-not by measurement. What the run did find is that both of the two replace a variable reference in an
+not by measurement. **Known limit (A4 review F4):** the run measured one upper-case name in an argument at user
+scope, with the variable set. `launch_refs` also counts a lower-case name, a reference in the command's own
+position and `${NAME:-default}`, none of them measured, so the note can over-fire (a Gemini `$price`); it is a
+warning, not a write. Narrowing it waits for a measurement. **Known limit (A4 review F6):** the test that pins each
+`confirmed` text's version (`each_entry_row_says_the_engine_version_the_a4_run_listed_it_on`) must be edited by
+the next live run; that is its job, and it is kept. What the run did find is that both of the two replace a variable reference in an
 argument themselves: Claude Code `${NAME}` (a bare `$NAME` reaches the server literally), Gemini both. That
 is not a code-execution path, so it is no refusal; it is a note on that engine's row ("{engine} replaces
 a variable in the command or an argument with its value when it starts the server", `EngineVerdict.note`, `VerdictNote`,
