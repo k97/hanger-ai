@@ -5,7 +5,7 @@ import ReadBackCard from "./ReadBackCard";
 import { parsePaste, type PasteReading } from "../utils/pasteServer";
 import { addLine, ADD_LINES } from "../utils/switchCopy";
 import { FIELD_LINES, droppedLine, warningLine } from "../utils/addScreenCopy";
-import { UNPINNED_FIX, unpinnedWarningLine } from "../utils/configFindingCopy";
+import { SECRET_FIX, UNPINNED_FIX, secretProblem, unpinnedWarningLine } from "../utils/configFindingCopy";
 import type { ConfigFinding, FieldProblem, NewServer } from "../types/newServer";
 
 /**
@@ -201,6 +201,16 @@ describe("ReadBackCard, typed fields", () => {
   it("every typed identifier field is capped one past the judge's 128", () => {
     renderCard(GITHUB_JSON);
     expect((screen.getByLabelText("Variable") as HTMLInputElement).maxLength).toBe(129);
+  });
+});
+
+describe("ReadBackCard, a secret finding", () => {
+  it("shows what was found with its fix, and never a value", () => {
+    const finding: ConfigFinding = { check: "plaintext_secret", key: "arg", pattern: "github-token" };
+    renderCard("npx -y x", { findings: [finding] });
+    expect(screen.getByText(secretProblem(finding))).toBeTruthy();
+    expect(screen.getByText(SECRET_FIX)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/ghp_[A-Za-z0-9]/);
   });
 });
 

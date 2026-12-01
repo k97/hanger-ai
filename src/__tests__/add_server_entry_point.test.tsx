@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
-/** The "Add to" list is `get_mcp_add_targets`, not the engine contexts.
- *  P3 Task 15b: the Add server action in Global › MCP servers' list head
- *  opens the inspector column on the Registry search and the add form, under
- *  a cap that reads "Add server". The test mocks every engine's
- *  context as refused (`can_add_servers: false`). */
+/** The "Add to" list is `get_mcp_add_targets`, not the engine contexts, and what each engine can take is
+ *  `check_new_server`'s verdict. The Add server action in Global › MCP servers' list head opens the inspector
+ *  column on the paste box and the Registry search, under a cap that reads "Add server" (docs/plans/2026-12-01-
+ *  add-server-redesign.md, A3). The test mocks every engine's machine verdict as refused. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
 import App from "../App";
 import type { EngineContext } from "../types/engineContext";
-import { readOnlyLine } from "../utils/switchCopy";
+import { addLine, entryLine } from "../utils/switchCopy";
 
 vi.mock("@tauri-apps/plugin-log", () => ({
   warn: vi.fn(),
@@ -37,9 +36,13 @@ let inProject: string[] = [];
 // the last has all four; the add targets are always all four.
 let contextIds: string[] = [];
 let targetsFail = false;
-// Engines whose file git tracks in the repository; answered only when the read names a project.
+// Engines whose file git tracks in the repository: the verdict for a repository says `read_only` for them.
 let trackedIn: string[] = [];
+// Every engine can take the server at the machine, so an add there is written.
+let machineOk = false;
 const targetReads: unknown[] = [];
+const checkReads: { project?: string; copyFrom?: string; server: { name: string } }[] = [];
+const addCalls: { engineId: string; project?: string }[] = [];
 
 const context = (engine_id: string, engine_name: string): EngineContext => ({
   engine_id,
@@ -82,7 +85,20 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "get_mcp_add_targets") {
       if (targetsFail) throw "boom";
       targetReads.push(args);
-      return IDS.map((id) => ({ ...target(id), repo_file_tracked: Boolean(args?.project) && trackedIn.includes(id) }));
+      return IDS.map((id) => target(id));
+    }
+    if (cmd === "check_new_server") {
+      checkReads.push(args);
+      const limit = (id: string) => {
+        if (!args.project) return machineOk ? null : "no_entry_write";
+        if (!inProject.includes(id)) return "no_entry_write";
+        return trackedIn.includes(id) ? "read_only" : null;
+      };
+      return { fields: [], findings: [], engines: IDS.map((id) => ({ engine_id: id, take: limit(id) ? { kind: "limit", code: limit(id) } : { kind: "ok" } })) };
+    }
+    if (cmd === "add_mcp_server") {
+      addCalls.push({ engineId: args.engineId, project: args.project });
+      return { context: context(args.engineId, NAMES[args.engineId]), receipt_id: `r-${args.engineId}`, undoable: true };
     }
     if (cmd === "get_engine_context") return context(args.engineId, NAMES[args.engineId] ?? args.engineId);
     if (cmd === "search_assets") return { hits: [], total: 0 };
@@ -116,7 +132,10 @@ beforeEach(() => {
   contextIds = IDS;
   targetsFail = false;
   trackedIn = [];
+  machineOk = false;
   targetReads.length = 0;
+  checkReads.length = 0;
+  addCalls.length = 0;
   eventListeners = {};
   mockPreferences = {
     onboarding_complete: "true",
@@ -129,170 +148,120 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const PASTE = "npx -y @upstash/context7-mcp";
+
+async function openAdd(tools: unknown[] = [TOOL]) {
+  render(<App />);
+  await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+  await act(async () => {
+    await eventListeners["scan://complete"]({
+      payload: { inventory: { agents: [], skills: [], tools, rules: [], subagents: [], project_scans: [] } },
+    });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+  const pane = await waitFor(() => {
+    const el = document.querySelector("aside");
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  return pane;
+}
+
+function paste(pane: HTMLElement, text = PASTE) {
+  const box = within(pane).getByLabelText("Paste a command, URL or JSON");
+  fireEvent.paste(box, { clipboardData: { getData: () => text } });
+  fireEvent.change(box, { target: { value: text } });
+}
+
 describe("the Add server action", () => {
-  it("opens the inspector on Registry search and the form, under a cap that reads Add server, with every engine refused", async () => {
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
-    await act(async () => {
-      await eventListeners["scan://complete"]({
-        payload: { inventory: { agents: [], skills: [], tools: [TOOL], rules: [], subagents: [], project_scans: [] } },
-      });
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
+  it("opens the inspector on the paste box and the Registry search, under a cap that reads Add server, with every engine refused", async () => {
+    const pane = await openAdd();
     expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
-    expect(within(pane).getByLabelText("Search the MCP Registry")).toBeTruthy();
+    expect(within(pane).getByRole("button", { name: "Search the MCP Registry" })).toBeTruthy();
+    paste(pane);
     for (const id of IDS) {
-      const radio = within(pane).getByRole("radio", { name: NAMES[id] }) as HTMLInputElement;
-      expect(radio.disabled).toBe(true);
+      const tick = (await within(pane).findByRole("checkbox", { name: NAMES[id] })) as HTMLInputElement;
+      await waitFor(() => expect(tick.disabled).toBe(true));
+      expect(tick.checked).toBe(false);
     }
-    expect(within(pane).getAllByText(/^Hanger can't add or remove Engine . servers yet\./)).toHaveLength(4);
+    for (const id of IDS) expect(within(pane).getByText(addLine("no_entry_write", { engine: NAMES[id], server: "context7" }))).toBeTruthy();
     // On Global there is no Save in: the server goes to the user's own settings.
     expect(within(pane).queryByText("Save in")).toBeNull();
+    expect(checkReads.every((r) => r.project === undefined)).toBe(true);
   });
 
-  it("from a repository's view, the same form carries Save in and offers an engine that has a Project row", async () => {
+  it("from a repository's view, the same screen carries Save in on the repository and offers an engine that has a Project row", async () => {
     inProject = ["codex"];
     mockPreferences.selected_sidebar_item = "/Users/demo/repo";
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
-    await act(async () => {
-      await eventListeners["scan://complete"]({
-        payload: { inventory: { agents: [], skills: [], tools: [REPO_TOOL], rules: [], subagents: [], project_scans: [] } },
-      });
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
-    expect((within(pane).getByRole("radio", { name: "Your user settings" }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
-    // Codex's Project row exists; the others have none. The repository holds no server of any engine.
-    for (const id of IDS) {
-      expect((within(pane).getByRole("radio", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(id !== "codex");
+    const pane = await openAdd([REPO_TOOL]);
+    paste(pane);
+    expect(within(pane).getByText("Save in")).toBeTruthy();
+    await waitFor(() => expect((within(pane).getByRole("radio", { name: "This repository" }) as HTMLInputElement).checked).toBe(true));
+    // Codex's Project row exists; the others have none.
+    await waitFor(() => expect((within(pane).getByRole("checkbox", { name: NAMES.codex }) as HTMLInputElement).checked).toBe(true));
+    for (const id of IDS.filter((x) => x !== "codex")) {
+      expect((within(pane).getByRole("checkbox", { name: NAMES[id] }) as HTMLInputElement).disabled).toBe(true);
     }
+    expect(checkReads.at(-1)?.project).toBe("/Users/demo/repo");
+    expect(within(pane).getByText("Adds to Engine C.")).toBeTruthy();
   });
 
-  it("from a repository, asks for that repository's tracked files and disables the tracked engine with the signed line", async () => {
+  it("from a repository, the verdict says git tracks the file, and the tracked engine is off with the add table's line", async () => {
     inProject = ["codex", "gemini"];
     trackedIn = ["codex"];
     mockPreferences.selected_sidebar_item = "/Users/demo/repo";
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
+    const pane = await openAdd([REPO_TOOL]);
+    paste(pane);
+    await waitFor(() => expect((within(pane).getByRole("checkbox", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true));
+    expect(within(pane).getByText(addLine("read_only", { engine: NAMES.codex, server: "context7", inRepository: true }))).toBeTruthy();
+    expect((within(pane).getByRole("checkbox", { name: NAMES.gemini }) as HTMLInputElement).disabled).toBe(false);
+    expect(targetReads.every((r) => r === undefined || (r as { project?: string }).project === undefined)).toBe(true);
+  });
+
+  it("a scan that lands while the screen is open keeps the draft and the repository it was started from", async () => {
+    inProject = ["codex", "gemini"];
+    mockPreferences.selected_sidebar_item = "/Users/demo/repo";
+    const pane = await openAdd([REPO_TOOL]);
+    paste(pane);
+    await waitFor(() => expect((within(pane).getByRole("checkbox", { name: NAMES.codex }) as HTMLInputElement).checked).toBe(true));
     await act(async () => {
       await eventListeners["scan://complete"]({
         payload: { inventory: { agents: [], skills: [], tools: [REPO_TOOL], rules: [], subagents: [], project_scans: [] } },
       });
     });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
-    await waitFor(() => expect((within(pane).getByRole("radio", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true));
-    expect(within(pane).getByText(readOnlyLine("repo_file_tracked", { engine: "", server: "" }))).toBeTruthy();
-    expect((within(pane).getByRole("radio", { name: NAMES.gemini }) as HTMLInputElement).disabled).toBe(false);
-    expect(targetReads).toContainEqual({ project: "/Users/demo/repo" });
-  });
-
-  it("a scan that lands while the repository's form is open keeps the answer for that repository", async () => {
-    inProject = ["codex", "gemini"];
-    trackedIn = ["codex"];
-    mockPreferences.selected_sidebar_item = "/Users/demo/repo";
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
-    const scan = () =>
-      act(async () => {
-        await eventListeners["scan://complete"]({
-          payload: { inventory: { agents: [], skills: [], tools: [REPO_TOOL], rules: [], subagents: [], project_scans: [] } },
-        });
-      });
-    await scan();
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    fireEvent.click(within(pane).getByRole("radio", { name: "This repository" }));
-    await waitFor(() => expect((within(pane).getByRole("radio", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true));
-    targetReads.length = 0;
-    await scan();
-    // The scan's own read named the repository, so the tracked flag was not overwritten with the machine's answer.
-    expect(targetReads).toEqual([{ project: "/Users/demo/repo" }]);
-    expect((within(pane).getByRole("radio", { name: NAMES.codex }) as HTMLInputElement).disabled).toBe(true);
+    expect((within(pane).getByLabelText("Paste a command, URL or JSON") as HTMLTextAreaElement).value).toBe(PASTE);
+    expect((within(pane).getByRole("radio", { name: "This repository" }) as HTMLInputElement).checked).toBe(true);
+    expect((within(pane).getByRole("checkbox", { name: NAMES.codex }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("is on the empty MCP servers state too, so a machine with no servers can add one", async () => {
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
-    await act(async () => {
-      await eventListeners["scan://complete"]({
-        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
-      });
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
+    const pane = await openAdd([]);
     expect(within(pane).getByTestId("inspector-cap-title").textContent).toBe("Add server");
   });
 
   it("lists the add targets, not the contexts: engines with no server anywhere are still offered", async () => {
     contextIds = [];
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
-    await act(async () => {
-      await eventListeners["scan://complete"]({
-        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
-      });
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    for (const id of IDS) {
-      await waitFor(() => expect(within(pane).getByRole("radio", { name: NAMES[id] })).toBeTruthy());
-    }
+    const pane = await openAdd([]);
+    paste(pane);
+    for (const id of IDS) await waitFor(() => expect(within(pane).getByRole("checkbox", { name: NAMES[id] })).toBeTruthy());
   });
 
   it("says so when the add targets cannot be read, instead of an empty Add to list", async () => {
     targetsFail = true;
-    render(<App />);
-    await waitFor(() => expect(eventListeners["scan://complete"]).toBeDefined());
-    await act(async () => {
-      await eventListeners["scan://complete"]({
-        payload: { inventory: { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] } },
-      });
-    });
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
-    const pane = await waitFor(() => {
-      const el = document.querySelector("aside");
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
+    const pane = await openAdd([]);
+    paste(pane);
     await waitFor(() => expect(within(pane).getByText("Hanger couldn't read the engines.")).toBeTruthy());
+  });
+
+  it("writes every ticked engine, closes the pane, and says so in the one notice, from the paste to the pill", async () => {
+    machineOk = true;
+    const pane = await openAdd();
+    paste(pane);
+    await waitFor(() => expect(within(pane).getByText(`Adds to ${NAMES["claude-code"]}, ${NAMES.codex}, ${NAMES.gemini} and ${NAMES.antigravity}.`)).toBeTruthy());
+    fireEvent.click(within(pane).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(addCalls.map((c) => c.engineId)).toEqual(IDS));
+    const line = entryLine("added", { server: "context7", engine: `${NAMES["claude-code"]}, ${NAMES.codex}, ${NAMES.gemini} and ${NAMES.antigravity}` });
+    expect(await screen.findByText(line)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("inspector-cap-title")?.textContent).not.toBe("Add server"));
   });
 });
