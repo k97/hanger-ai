@@ -13,6 +13,18 @@ import type { AgentSetup } from "../types/agent";
 
 afterEach(cleanup);
 
+// Base UI's Positioner keeps its collision padding in JS, not in the DOM, so the test reads the props the menu hands it.
+const positioned = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }));
+vi.mock("@base-ui/react/menu", async (orig) => {
+  const real = await orig<typeof import("@base-ui/react/menu")>();
+  const Real = real.Menu.Positioner;
+  const Spy = (p: Record<string, unknown>) => {
+    positioned.props.push(p);
+    return <Real {...(p as object)} />;
+  };
+  return { ...real, Menu: { ...real.Menu, Positioner: Spy } };
+});
+
 const NONE = [
   { provider: "anthropic", state: "none", model: null },
   { provider: "openai", state: "none", model: null },
@@ -339,5 +351,54 @@ describe("AskBarView, Auto", () => {
     cleanup();
     draw({ setup: NO_KEY, setupFailed: true });
     expect(screen.queryByTestId("ask-provider")).toBeNull();
+  });
+});
+
+// The model menu opens upward from a field at the window's foot and lists every model a key can see. Base UI's
+// `--available-height` runs from the anchor to the window's top edge minus a 5px padding, so uncapped by the band it
+// grew to 646px in a 748px window, over the title band and the traffic lights (frame 09, 2026-12-02). What the menu
+// then does on screen needs a frame from the running app: happy-dom lays out nothing, so these pin the props and
+// classes that make it so.
+describe("AskBarView, the model menu's height", () => {
+  const BAND = 36; // the title band, `h-9`
+
+  it("keeps the room it has: capped to the space Base UI reports, scrolling inside", () => {
+    draw();
+    const cls = open().className.split(/\s+/);
+    expect(cls).toContain("max-h-(--available-height)");
+    expect(cls).toContain("overflow-y-auto");
+  });
+
+  it("stops below the title band: the positioner pads its top edge by at least the band", () => {
+    positioned.props.length = 0;
+    draw();
+    open();
+    const padding = positioned.props.at(-1)?.collisionPadding as { top?: number } | number | undefined;
+    const top = typeof padding === "number" ? padding : (padding?.top ?? 0);
+    expect(top).toBeGreaterThanOrEqual(BAND);
+  });
+
+  it("opens upward still", () => {
+    positioned.props.length = 0;
+    draw();
+    open();
+    expect(positioned.props.at(-1)?.side).toBe("top");
+  });
+
+  it("scrolls the checked row into view when the menu opens", async () => {
+    const scroll = vi.fn();
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      draw();
+      open();
+      await waitFor(() => expect(scroll).toHaveBeenCalled());
+      const row = scroll.mock.contexts[0] as HTMLElement;
+      expect(row.getAttribute("aria-checked")).toBe("true");
+      expect(row.textContent).toBe("model-b");
+    } finally {
+      if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 });
