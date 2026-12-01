@@ -273,10 +273,10 @@ const SAMPLE_AGENT_HOST = {
 
 /** What an answer's text block can hold, for the AskText specimen: the shapes the document parser reads. */
 const ASK_TEXT_SAMPLE = [
-  "Two engines read it: **Claude Code** from `~/.claude/skills` and **Codex** from `~/.codex/skills`.",
-  "- Claude Code\n- Codex\n  - through a symlink",
-  "| Engine | Reads it |\n| --- | --- |\n| Claude Code | yes |\n| Codex | yes |",
-  "```sh\nls ~/.claude/skills\nls ~/.codex/skills\n```",
+  "Two engines read it: **the first** from `~/.first/skills` and **the second** from `~/.second/skills`.",
+  "- The first engine\n- The second engine\n  - through a symlink",
+  "| Engine | Reads it |\n| --- | --- |\n| First | yes |\n| Second | yes |",
+  "```sh\nls ~/.first/skills\nls ~/.second/skills\n```",
   "More in [the docs](https://example.com/docs/skills).",
 ].join("\n\n");
 
