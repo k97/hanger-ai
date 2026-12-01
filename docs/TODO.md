@@ -1567,6 +1567,22 @@ tool-using turn (`list_engines`), not the final answer turn, so whether the mode
 writes its answer as prose before `submit_answer` is still unproven (K1).
 Anthropic and OpenAI have no keyed streaming run.
 
+**Update 2026-12-01 (streaming K1 probe, the final answer turn, one keyed Gemini
+run of four variants, `gemini-flash-lite-latest`, `k97/k0-probe`):** with the
+earlier `list_engines` call and result replayed, the model's last turn was:
+(D) the production prompt: the call alone, the answer in a text block inside
+`submit_answer`; (E) "write a short plain-text reply first, then call
+`submit_answer` with only references" with the text kind still allowed in the
+schema: no prose, the call again held a text block; (F) "write your whole answer
+in plain text, then call `submit_answer` with the references and the same text in
+a text block": prose before the call, 119 characters in three text events
+(7, 64 and 48), then the call (about 2.8 s to the last event); (G) E with the
+references-only schema of P2a: no prose, engine blocks only, the answer text
+missing as in the three P2a runs. So `gemini-flash-lite-latest` writes prose
+first only when told to write the whole answer first, and a schema that allows a
+text block lets it skip the prose. Whether the same instruction with the
+references-only schema works is untested (K2). One run each, not a rate.
+
 **Done when:** that run passes, and every rule it contradicts is fixed with a
 red-first test.
 
