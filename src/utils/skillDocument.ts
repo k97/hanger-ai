@@ -286,6 +286,9 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 const MARKER = /^( *)([-*+]|\d+[.)])( +)(.*)$/;
 const TASK = /^\[( |x|X)\](?:\s+(.*))?$/;
 const COMMENT_OPEN = /^\s*<!--/;
+/** The levels of quote and list an answer is read to; a model can write a 16,000 character line of markers. */
+const MAX_ANSWER_DEPTH = 6;
+
 /** How a document is read. The skill reader takes the defaults; an Ask answer turns `answer` on. */
 interface ReadOpts {
   /** A single newline in a paragraph is a hard break. */
@@ -359,12 +362,12 @@ function readTable(lines: string[], start: number): { block: Block; next: number
   };
 }
 
-function toItem(content: string[], o: ReadOpts): ListItem {
+function toItem(content: string[], o: ReadOpts, depth: number): ListItem {
   const task = TASK.exec(content[0]);
   const first = task ? (task[2] ?? "") : content[0];
   // The item's body is a document of its own: its first paragraph is the
   // item's text and anything after — a sub-list, a fence — its children.
-  const blocks = parseBlocks([first, ...content.slice(1)], o);
+  const blocks = parseBlocks([first, ...content.slice(1)], o, depth + 1);
   const [head, ...rest] = blocks;
   const item: ListItem = head?.kind === "paragraph" ? { spans: head.spans } : { spans: [] };
   const children = head?.kind === "paragraph" ? rest : blocks;
@@ -373,7 +376,7 @@ function toItem(content: string[], o: ReadOpts): ListItem {
   return item;
 }
 
-function readList(lines: string[], start: number, o: ReadOpts): { block: Block; next: number } {
+function readList(lines: string[], start: number, o: ReadOpts, depth: number): { block: Block; next: number } {
   const ordered = /^\d/.test(MARKER.exec(lines[start])![2]);
   const items: ListItem[] = [];
   let i = start;
@@ -410,13 +413,15 @@ function readList(lines: string[], start: number, o: ReadOpts): { block: Block; 
       content.push(line.trimStart());
       i++;
     }
-    items.push(toItem(content, o));
+    items.push(toItem(content, o, depth));
   }
 
   return { block: { kind: "list", ordered, items }, next: i };
 }
 
-function parseBlocks(lines: string[], o: ReadOpts): Block[] {
+function parseBlocks(lines: string[], o: ReadOpts, depth = 0): Block[] {
+  // A quote or a list opens a level; past the last one a marker is a character like any other.
+  const nests = !o.answer || depth < MAX_ANSWER_DEPTH;
   const blocks: Block[] = [];
   let paragraph: string[] = [];
 
@@ -476,7 +481,7 @@ function parseBlocks(lines: string[], o: ReadOpts): Block[] {
       continue;
     }
 
-    if (QUOTE.test(line)) {
+    if (nests && QUOTE.test(line)) {
       flushParagraph();
       const inner: string[] = [];
       while (i < lines.length && QUOTE.test(lines[i])) {
@@ -488,7 +493,7 @@ function parseBlocks(lines: string[], o: ReadOpts): Block[] {
         inner.push(lines[i]);
         i++;
       }
-      blocks.push({ kind: "quote", blocks: parseBlocks(inner, o) });
+      blocks.push({ kind: "quote", blocks: parseBlocks(inner, o, depth + 1) });
       continue;
     }
 
@@ -502,9 +507,9 @@ function parseBlocks(lines: string[], o: ReadOpts): Block[] {
       }
     }
 
-    if (MARKER.test(line)) {
+    if (nests && MARKER.test(line)) {
       flushParagraph();
-      const list = readList(lines, i, o);
+      const list = readList(lines, i, o, depth);
       blocks.push(list.block);
       i = list.next;
       continue;
