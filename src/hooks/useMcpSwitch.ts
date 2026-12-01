@@ -119,7 +119,16 @@ const PROPOSALS = "proposals";
 
 /** The engine a proposal's receipt belongs to. */
 function receiptEngineOf(p: Preview): string {
-  return p.target.kind === "server" ? p.target.engine_id : SKILLS;
+  switch (p.target.kind) {
+    case "server":
+      return p.target.engine_id;
+    // An install's receipt, like a skill switch's, sits under the skills id.
+    case "skill":
+    case "skill_install":
+    case "profile":
+    case "read":
+      return SKILLS;
+  }
 }
 
 /** A preset's load has no one engine; its receipt sits under this one. */

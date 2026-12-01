@@ -2850,7 +2850,18 @@ and the state `"approval-requested"`. Its `ConfirmationTitle` is the pill's line
 in a mono block (`font-mono text-small leading-code`, `bg-plane rounded-inner`);
 its `ConfirmationActions` hold **Approve** and **Decline** as two
 `ConfirmationAction`s in the outlined mini (`miniBtnClass`), left-aligned:
-equal weight, because neither is the default. Both are
+equal weight, because neither is the default. An install
+(`target.kind` `skill_install`) adds **`SkillInstallCard`** (`SkillInstallCard.tsx`, `preview` and a
+`readFile` prop) under its line: a `dl` of Source, Commit, Found by, Goes in, Read by, Files and Size
+(`captionClass` labels, `rowValueClass` values), the unchecked-skills warning and the "can run code"
+count in `quietLineClass` (the count in `text-state-warning`), the flag lines, then a bordered list of
+file rows (`border-line rounded-inner bg-card`). A text file or a script is a button row with a 12px
+chevron, its path in `rowMonoClass`, and tags (type, "Runs code", "Executable", size); `SKILL.md` and
+every script open at once, another text file when asked, each as a `pre` of text children (`font-mono
+text-small leading-code`, `bg-plane rounded-inner`, at most `max-h-72`, scrolling) with "Showing N of M
+lines" and **Show all** (`miniBtnClass`) when the backend says there is more; a binary file is a row with
+no button and the line "Hanger doesn't show its contents." Every name and line is a text node (the
+markup-sink guard names this file and the band). Both are
 disabled, at half opacity, while that proposal's decision runs (`isBusy`, the
 switch hook's `busyKeyOf("proposals", id)`). A preview with no direction (an
 Undo whose earlier proposal Hanger can no longer read) is headed "Hanger can't

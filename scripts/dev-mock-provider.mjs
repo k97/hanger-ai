@@ -34,11 +34,15 @@
 //     question that only mentions skills does not). Turn one calls `search_skills` with the word after
 //     for/about/to, or the question's last word, which is always a word the person typed, since Hanger refuses any
 //     other. Once the result is in, the answer says how many results it held, or why the search was not available
-//     (the `reason` code in the result). It never calls a propose tool: installing is a later phase.
+//     (the `reason` code in the result). It never calls a propose tool in this mode.
+//   - "install" in skills mode: the question asks to find a skill and to install it ("Find a skill for pdf and install it").
+//     Turn one searches, turn two calls `propose_install_skill` with the first `result_id` the search returned (which
+//     only that run's own host tool can have minted), and turn three answers whether the proposal was filed. The
+//     install waits in Hanger's window for approval; nothing here installs.
 //   The default keeps the old shape (one text block inside `submit_answer`) so that stays covered.
-// Apart from `search_skills` in skills mode it never produces any other tool name. In particular it files no write
-// proposal: every propose_* tool takes ids only Hanger's own tools can give it
-// (an engine id and a server key, a saved preset), so a mock run shows no proposal frame.
+// Apart from `search_skills` and `propose_install_skill` in skills mode it never produces any other tool name. In
+// particular it files no other write proposal: every other propose_* tool takes ids only Hanger's own tools can give
+// it (an engine id and a server key, a saved preset), so a mock run shows no proposal frame for them.
 
 import http from "node:http";
 
@@ -186,6 +190,24 @@ function skillAnswer(history) {
   return { blocks: [{ kind: "text", text }] };
 }
 
+/** "find ... skill" and "install", in the question alone. */
+const asksToInstall = (question) => asksForSkills(question) && /\binstall\b/i.test(question);
+
+/** The first `result_id` a search result in the history carries (the history is JSON inside JSON, so its quotes are escaped). */
+const firstResultId = (flat) => flat.match(/result_id\\+":\\+"([0-9a-f-]{36})/)?.[1];
+
+/** The install flow's turns, by how many tool results the history holds. */
+function installTurn(p, history) {
+  const flat = JSON.stringify(history);
+  const results = flat.split(p.result).length - 1;
+  const id = firstResultId(flat);
+  if (results === 0) return null;
+  if (results === 1 && id) return p.calls("propose_install_skill", { result_id: id });
+  if (results === 1) return p.calls("submit_answer", skillAnswer(history));
+  const filed = flat.includes("expires_at_ms");
+  return p.calls("submit_answer", { blocks: [{ kind: "text", text: filed ? "This is a mock answer. I asked to install it, and it is waiting for approval." : "This is a mock answer. The install was refused." }] });
+}
+
 // ---- routing --------------------------------------------------------------------------------
 
 /** Which provider a request is for, and whether it is the model list. `/v1/models` is both
@@ -227,6 +249,7 @@ function reply(provider, body) {
   const answered = JSON.stringify(history).includes(p.result);
   const earlier = Math.max(0, turns.length - 1);
   const question = textOf(provider, turns.at(-1) ?? {}).split("\n\n").at(-1);
+  if (asksToInstall(question)) return installTurn(p, history) ?? p.calls("search_skills", { query: skillWords(question) });
   if (asksForSkills(question)) return answered ? p.calls("submit_answer", skillAnswer(history)) : p.calls("search_skills", { query: skillWords(question) });
   if (ask.includes("contract") || ask.includes("nudge")) {
     const prose = `This is a mock answer. Earlier turns seen: ${earlier}.`;

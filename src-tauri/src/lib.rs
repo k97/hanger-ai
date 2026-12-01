@@ -913,7 +913,7 @@ async fn start_agent_run(
 ) -> Result<String, String> {
     let cfg = agent_config(&app).await?;
     let sources = skill_sources(&cfg.path_env);
-    let prepared = agent::run::prepare_with(&cfg, runs.inner(), subject, &question, thread_id.as_deref(), sources).await?;
+    let prepared = agent::run::prepare_with_installer(&cfg, runs.inner(), subject, &question, thread_id.as_deref(), sources, agent::run::production_fetcher()).await?;
     let run_id = prepared.run_id().to_string();
     tauri::async_runtime::spawn(async move {
         prepared.run(move |event| drop(on_event.send(event))).await;
@@ -938,6 +938,13 @@ async fn list_agent_threads(app: AppHandle) -> Vec<agent::thread::ThreadSummary>
 #[tauri::command]
 async fn get_skill_sources(app: AppHandle) -> Vec<skill_source::records::SkillSource> {
     skill_source::records::sources(&skill_source::records::records_dir(&app_data_dir(&app)))
+}
+
+/// One file of a waiting install, for its card: the first 200 lines, or every line when `full`
+/// (`mcp_server::approve::install_file`). The webview's command, which nothing the Agent runs calls. `Err` is a code.
+#[tauri::command(async)]
+fn read_install_file(app: AppHandle, proposal_id: String, path: String, full: bool) -> Result<mcp_server::approve::FileText, String> {
+    mcp_server::approve::install_file(&server_places(&app), &proposal_id, &path, full, now_ms())
 }
 
 /// One thread's turns, oldest first. `Err` is `bad_thread` for an id that is not a uuid.
@@ -3034,6 +3041,7 @@ pub fn run() {
             list_agent_threads,
             get_agent_thread,
             get_skill_sources,
+            read_install_file,
             set_ai_key,
             clear_ai_key,
             get_ai_key_status,

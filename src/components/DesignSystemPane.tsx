@@ -65,6 +65,7 @@ import { PresetMenu, ProfileControl } from "./ProfileControl";
 import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
+import SkillInstallCard from "./SkillInstallCard";
 import { AskBarView } from "./AskBarView";
 import { AskActions } from "./AskActions";
 import { AskSteps } from "./AskSteps";
@@ -149,7 +150,9 @@ import {
   SAMPLE_SEGMENTS,
   SAMPLE_SWITCH_NOTICES,
   SAMPLE_PENDING,
+  SAMPLE_INSTALL_PROPOSAL,
   SAMPLE_PROPOSALS,
+  sampleReadInstallFile,
   SAMPLE_ASK_STATES,
   SAMPLE_ASK_NOW,
   SAMPLE_ASK_SUGGESTIONS,
@@ -2005,6 +2008,12 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="ProposalBand" file="ProposalBand.tsx" note="the approval band, at the top of the item's own inspector or under the pill: each waiting change, oldest first and at most five, headed by the pill's line, then what Hanger would change (lines and commands verbatim, in mono) and Approve and Decline. Sample proposals; the buttons do nothing">
             <div className="max-w-[384px]">
               <ProposalBand proposals={SAMPLE_PROPOSALS} onDecide={() => {}} isBusy={() => false} approveLabel="Sample approve" declineLabel="Sample decline" />
+            </div>
+          </Specimen>
+
+          <Specimen name="SkillInstallCard" file="SkillInstallCard.tsx" note="the install an agent proposed, under the approval band's line: where the skill comes from and goes, every file with its size and type, the flags, and each text file's text. SKILL.md opens whole, a script opens at its first 200 lines marked Runs code, another text file opens when asked with Show all for the rest, and a binary file has no body. Sample data: nothing is fetched or read">
+            <div className="max-w-[384px]">
+              <SkillInstallCard preview={SAMPLE_INSTALL_PROPOSAL} readFile={sampleReadInstallFile} />
             </div>
           </Specimen>
 

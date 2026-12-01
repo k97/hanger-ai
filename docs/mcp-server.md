@@ -130,17 +130,24 @@ that two assets share is never answered from scope.
 
 A model may ask for what Q10 allows, and only that: switch a server or skill
 on or off, undo, add or remove a server (by Registry id or by copying an
-existing entry), and load a preset. It may not ask to restore an old copy or
-to install or update skills and plugins. The table is `AGENT_TOOLS` in
+existing entry), load a preset, and, since round 61 answer 5, install one
+skill as a proposal that waits for approval. It may not ask to restore an old
+copy, to update a skill, or to install or update plugins. The table is `AGENT_TOOLS` in
 `src-tauri/src/mcp_server/agent.rs`, and
 `src-tauri/tests/agent_mode_tests.rs` calls each tool to check which verb it
 files. A run may have two proposals waiting at once; a third is refused with
 `waiting_full` while the user's own engines keep the other slots of the five.
 Agent mode writes nothing but proposal files and the run's own `filed` list.
 
-The run has one tool this server does not: `search_skills`, which searches GitHub for
-skills through the person's own `gh`. It runs in Hanger's own process, from the runner
-(`src-tauri/src/agent/host_tools.rs`, one table of tools and the verbs they may file, which
-for it is none), and this server stays offline and never reaches a vendor CLI: its guard,
-`vendor_cli_boundary_tests.rs`, now covers `src/agent/` as well. The search is read only.
+The run has two tools this server does not. `search_skills` searches GitHub for
+skills through the person's own `gh`. `propose_install_skill` takes one `result_id` that
+search returned and files an install of that skill as a proposal that waits for the person's
+approval; it never installs, and until the installer exists (S2.4) a real run is not offered it. Both run in Hanger's own process, from the runner
+(`src-tauri/src/agent/host_tools.rs`, one table of tools and the verbs they may file: none for
+the search, `install_skill` for the install, and no row may file an update), and this server
+stays offline and never reaches a vendor CLI: its guard,
+`vendor_cli_boundary_tests.rs`, now covers `src/agent/` as well. The install tool pins the
+skill's folder to a commit Hanger resolves itself, fetches and hash-checks every file, and
+stages the bytes; the proposal holds only what Hanger resolved, and the card the person
+reads shows every file. The search is read only.
 Its words must be words the person used, and `docs/telemetry.md` says what it sends.

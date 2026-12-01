@@ -16,7 +16,9 @@ use crate::mcp::switch::ops::{context_for, contexts_for, dry_copy, entry_for_key
 use crate::mcp_server::places::ServerPlaces;
 use crate::profiles;
 use crate::mcp_server::tools::{engine_context, measure, public_key, reach, scanned, Fresh, Refusal};
-use crate::skill_switch::ops::{is_store_name, kept_for, switch_info_for};
+use crate::skill_source::pin::PinnedFile;
+use crate::skill_source::records;
+use crate::skill_switch::ops::{install_slot, is_store_name, kept_for, switch_info_for, SkillSwitchFailure};
 
 use crate::skill_switch::keep::is_id;
 
@@ -55,6 +57,25 @@ pub enum Ask {
     AddFromRegistry { engine_id: String, registry_name: String, version: String },
     /// A read outside an agent run's scope: `id` is the engine id or the asset path Hanger resolved.
     Read { tool: ReadTool, id: String },
+    /// Install one skill folder of a public repository (round 61 answer 5, plan 2026-12-01 4.4). It holds what Hanger
+    /// resolved and nothing a stranger wrote: the repository as GitHub confirmed it, the commit Hanger read from its
+    /// default branch, the folder's tree and each file's blob hash, the staging folder's name, and the query the
+    /// person's own words made. `update_of` is the install record this replaces, set only by the person's own Update
+    /// button; an Agent's install never carries one.
+    InstallSkill {
+        repo: String,
+        repo_id: u64,
+        commit: String,
+        folder: String,
+        tree_sha: String,
+        /// `<hash>-<uuid>`: the folder under `<data dir>/staging` that holds the verified bytes.
+        staging: String,
+        /// The store folder's name.
+        name: String,
+        files: Vec<PinnedFile>,
+        found_by: Option<String>,
+        update_of: Option<String>,
+    },
 }
 
 /// The read tools an agent run may ask the person to allow.
@@ -380,6 +401,32 @@ pub fn propose_profile(
         return Err(if plan.skipped_count > 0 && plan.already_count == 0 { Refusal::NoneSwitchable } else { Refusal::AlreadySo });
     }
     file(p, Ask::ApplyProfile { profile: name, everything_else_off }, asked_by, as_of_ms, now_ms)
+}
+
+/// Whether `name` is free in the global store: nothing at its path, nothing of that name in Hanger's keep, and no
+/// install record of a skill that is not undone. An Agent's install never overwrites (D18).
+pub fn install_name_free(p: &ServerPlaces, name: &str) -> Result<(), Refusal> {
+    match install_slot(&p.skills, name) {
+        Ok(_) => {}
+        Err(SkillSwitchFailure::NameRefused) => return Err(Refusal::BadArgument),
+        Err(_) => return Err(Refusal::AlreadyThere),
+    }
+    if records::sources(&records::records_dir(&p.data_dir)).iter().any(|s| s.name == name) {
+        return Err(Refusal::AlreadyThere);
+    }
+    Ok(())
+}
+
+/// Files an install the host tool has already pinned and staged. The network happened before this, in the Agent's own
+/// process (`agent::host_tools`): nothing in a filing touches it, and no function the MCP child can reach does either.
+/// Only an install of a new name: an ask with `update_of`, or any other verb, is refused.
+pub fn propose_install(p: &ServerPlaces, ask: Ask, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {
+    let (_conn, as_of_ms) = scanned(p)?;
+    match &ask {
+        Ask::InstallSkill { name, update_of: None, .. } => install_name_free(p, name)?,
+        _ => return Err(Refusal::BadArgument),
+    }
+    file(p, ask, asked_by, as_of_ms, now_ms)
 }
 
 pub fn propose_undo(p: &ServerPlaces, proposal_id: &str, asked_by: Option<&'static str>, now_ms: i64) -> Result<Fresh<Filed>, Refusal> {

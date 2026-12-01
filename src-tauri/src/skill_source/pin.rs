@@ -28,7 +28,7 @@ pub struct PinnedFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pinned {
-    /// `owner/name`, as asked and as GitHub confirmed.
+    /// `owner/name`, in the spelling it was asked for: GitHub's `full_name` agrees with it ignoring case (`resolve`).
     pub repo: String,
     pub repo_id: u64,
     /// 40 hex, resolved from the repository's `HEAD`.
@@ -60,7 +60,7 @@ fn target(repo: &str, skill_path: &str) -> Result<(String, String), SourceError>
     Ok((folder.to_string(), name.to_string()))
 }
 
-/// `repo` and `skill_path` will be a search result's, shaped by `host_tools` (S2.2 wires the call); they are checked again here.
+/// `repo` and `skill_path` are a search result's, shaped by `host_tools`, which makes the one call; they are checked again here.
 /// `precheck` runs after those checks and before the first request: the caller's own caps (a full queue) refuse here,
 /// so a refused proposal costs none of the 60 unauthenticated API calls an hour. `deadline` covers all three calls.
 pub async fn pin(
@@ -101,6 +101,27 @@ async fn resolve(fetcher: &Fetcher, repo: &str, folder: String, name: String) ->
     let entries = tree["tree"].as_array().ok_or(SourceError::Unreachable)?;
     let files = check(entries)?;
     Ok(Pinned { repo: repo.to_string(), repo_id, commit, folder, tree_sha, name, files })
+}
+
+/// Whether `pinned` is what `pin` would have built. `stage` is public and `Pinned`'s fields are too, so `stage` asks again
+/// rather than trusting a value it did not make (S2a review, finding 6): the same repository, folder, name, commit and
+/// entry rules, and the same order. Any difference is one answer, `unsupported_entry`.
+pub(crate) fn revalidate(pinned: &Pinned) -> Result<(), SourceError> {
+    let refused = |_| SourceError::UnsupportedEntry;
+    let (folder, name) = target(&pinned.repo, &format!("{}/SKILL.md", pinned.folder))?;
+    if folder != pinned.folder || name != pinned.name || !is_sha(&pinned.commit) || !is_sha(&pinned.tree_sha) {
+        return Err(SourceError::UnsupportedEntry);
+    }
+    let entries: Vec<Value> = pinned
+        .files
+        .iter()
+        .map(|f| serde_json::json!({ "path": f.path, "mode": f.mode, "type": "blob", "sha": f.blob_sha, "size": f.size }))
+        .collect();
+    let checked = check(&entries).map_err(refused)?;
+    if checked != pinned.files {
+        return Err(SourceError::UnsupportedEntry);
+    }
+    Ok(())
 }
 
 /// The entry rules (plan 4.3 step 4): what may be in a skill folder and how much of it. Refuses the whole folder

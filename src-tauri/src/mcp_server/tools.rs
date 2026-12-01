@@ -57,6 +57,8 @@ pub enum Refusal {
     UrlUnconfirmed,
     /// A copy source holding a `${input:...}` reference, which only VS Code resolves.
     InputReference,
+    /// An install whose folder name is already in the store, in Hanger's keep or in an install record.
+    AlreadyThere,
 }
 
 impl Refusal {
@@ -85,6 +87,7 @@ impl Refusal {
             Self::RefsUnconfirmed => "refs_unconfirmed",
             Self::UrlUnconfirmed => "url_unconfirmed",
             Self::InputReference => "input_reference",
+            Self::AlreadyThere => "already_there",
             Self::NoneSwitchable => "none_switchable",
         }
     }

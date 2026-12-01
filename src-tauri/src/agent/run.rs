@@ -31,6 +31,7 @@ use tokio::sync::mpsc;
 use super::answer::{validate_in, with_leading_text};
 use super::event::{AgentEvent, Outcome};
 use super::host_tools::HostTools;
+use crate::skill_source::fetch::Fetcher;
 use super::key::{key_status, resolve_key, store_key, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
 use super::mcp_client::McpChild;
@@ -43,9 +44,9 @@ use crate::engine_status::stream::CancelToken;
 use crate::engine_status::version::COMMAND_TIMEOUT;
 use crate::mcp::registry::host_by_engine_key;
 use crate::mcp::switch::ops::context_for;
-use crate::mcp_server::agent::{filed_path, scope_path, Scope};
+use crate::mcp_server::agent::{filed_path, scope_path, Agent, Scope};
 use crate::mcp_server::places::ServerPlaces;
-use crate::mcp_server::strings::AGENT_SKILL_SEARCH_NOTE;
+use crate::mcp_server::strings::{AGENT_SKILL_INSTALL_NOTE, AGENT_SKILL_SEARCH_NOTE};
 use crate::mcp_server::tools;
 use crate::preferences::PreferencesStore;
 use crate::scanner::get_engine_key;
@@ -417,6 +418,32 @@ pub async fn prepare_with(
     thread_id: Option<&str>,
     sources: Vec<Box<dyn SearchSource>>,
 ) -> Result<Prepared, String> {
+    prepare_with_installer(cfg, runs, subject, question, thread_id, sources, None).await
+}
+
+/// Whether the installer exists: S2.4 builds it, writes what a proposal staged and flips this, with its test
+/// (`a_real_run_is_not_offered_propose_install_skill_until_the_installer_exists`). Until then a filed install could not be
+/// applied (Approve answers `install_unavailable`) and its staged bytes would sit on disk, so a real run is offered no
+/// install tool. `k97/s2b` is not releasable before it flips.
+pub const INSTALLER_BUILT: bool = false;
+
+/// The fetcher a real run is prepared with: GitHub's once the installer exists, none before. `start_agent_run` asks this and
+/// names no fetcher of its own; tests and the dev mock call `prepare_with_installer` with a fetcher on 127.0.0.1.
+pub fn production_fetcher() -> Option<Fetcher> {
+    INSTALLER_BUILT.then(Fetcher::github)
+}
+
+/// `prepare_with`, and when `fetcher` is given and there are sources, the run also offers `propose_install_skill`, which
+/// reaches GitHub only through that fetcher. The app passes `Fetcher::github()`; a test passes one on 127.0.0.1.
+pub async fn prepare_with_installer(
+    cfg: &RunConfig,
+    runs: &Runs,
+    subject: Subject,
+    question: &str,
+    thread_id: Option<&str>,
+    sources: Vec<Box<dyn SearchSource>>,
+    fetcher: Option<Fetcher>,
+) -> Result<Prepared, String> {
     if question.trim().is_empty() {
         return Err("empty_question".into());
     }
@@ -471,6 +498,17 @@ pub async fn prepare_with(
         "not_saved".to_string()
     })?;
     let host = (!sources.is_empty()).then(|| HostTools::new(sources, question, &prior));
+    // The run's own `Agent` opens the scope file written above, the same one the child reads.
+    let host = match (host, fetcher) {
+        (Some(tools), Some(fetcher)) => {
+            let agent = Agent::open(&cfg.places.agent_runs, &run_id).ok_or_else(|| {
+                let _ = fs::remove_dir_all(&dir);
+                "not_saved".to_string()
+            })?;
+            Some(tools.with_installer(agent, cfg.places.clone(), fetcher))
+        }
+        (host, _) => host,
+    };
     Ok(Prepared {
         filed: filed_path(&cfg.places.agent_runs, &run_id),
         run_id,
@@ -538,7 +576,11 @@ impl Prepared {
             Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None, ended: None },
             Ok(mut child) => {
                 let base = system_prompt(caps.stream);
-                let system = if host.is_some() { format!("{base}\n{AGENT_SKILL_SEARCH_NOTE}") } else { base };
+                let system = match &host {
+                    Some(h) if h.can_install() => format!("{base}\n{AGENT_SKILL_SEARCH_NOTE} {AGENT_SKILL_INSTALL_NOTE}"),
+                    Some(_) => format!("{base}\n{AGENT_SKILL_SEARCH_NOTE}"),
+                    None => base,
+                };
                 let mut to_loop = |ev| drop(tx.send(ev));
                 let mut working = pin!(drive_with(wire(provider), &base_url, &model, &key, &mut child, host.as_mut(), &system, &question, &prior, &caps, &cancel, &mut to_loop));
                 loop {

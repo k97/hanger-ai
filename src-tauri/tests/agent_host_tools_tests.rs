@@ -449,7 +449,7 @@ fn the_table_cannot_outgrow_its_cap_because_the_other_caps_bound_it() {
 
 #[test]
 fn the_one_host_tool_is_search_skills_and_it_files_nothing() {
-    assert_eq!(HOST_TOOLS, &[("search_skills", &[][..])]);
+    assert_eq!(HOST_TOOLS, &[("search_skills", &[][..]), ("propose_install_skill", &["install_skill"][..])]);
     let (host, _) = tools(vec![]);
     assert!(host.offers("search_skills") && !host.offers("propose_install_skill") && !host.offers("list_engines"));
     let defs = host.defs();

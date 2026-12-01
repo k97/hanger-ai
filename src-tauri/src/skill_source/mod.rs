@@ -11,6 +11,7 @@ pub mod flags;
 pub mod pin;
 pub mod records;
 pub mod sources;
+pub mod view;
 
 use std::future::Future;
 use std::pin::Pin;

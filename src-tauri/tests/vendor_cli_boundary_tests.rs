@@ -65,7 +65,9 @@ fn the_guard_reads_real_files() {
 //
 // This guards NAMES, not the property that the Agent starts no vendor program. A re-export outside this folder
 // (`pub use crate::vendor_cli::gh_skill as gh;` in `skill_source`), `include!` or `#[path]` into another folder
-// would get past it, and an allowance is by file name and word. It is a tripwire for the obvious route.
+// would get past it, and an allowance is by file name and word. It is a tripwire for the obvious route. The S2b --dev review
+// replayed exactly that (G2: a `pub use ... gh_skill as ghx;` in `skill_source/mod.rs`, imported by `agent/host_tools.rs`, left it green)
+// and it is accepted here in writing: the guard matches names, not the property that the Agent reaches no install or write path.
 
 /// Every `.rs` under `dir`, at any depth: `agent/wire/` is a subfolder.
 fn rs_under(dir: &Path) -> Vec<PathBuf> {
@@ -85,7 +87,9 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-const AGENT_EXTRA: &[&str] = &["Command::new", "run_capture", "mcp::switch::vendor"];
+/// Plus, from the S2b --dev review (G1, G2): the names S2.4's installer and record writer will have, and the staged-file reader the
+/// Agent has no business with, so S2.4 starts armed. None is in `src/agent/` today.
+const AGENT_EXTRA: &[&str] = &["Command::new", "run_capture", "mcp::switch::vendor", "skill_source::install", "records::write", "view::read_text"];
 
 /// The only two uses under `src/agent/`: the one spawn of Hanger's own MCP child, and the login shell that is asked
 /// whether a provider key exists. Neither starts a vendor program.
@@ -174,4 +178,30 @@ fn the_two_allowances_are_the_only_ones_and_each_names_a_file_that_exists() {
         assert!(fs::read_to_string(&found[0]).unwrap().contains(word), "{file} no longer holds {word}: drop the allowance");
     }
     assert_eq!(AGENT_ALLOWED.len(), 2);
+}
+
+/// S2b --dev review, G1 and G2: the names S2.4's installer and record writer will have are in the list before they exist, so S2.4
+/// starts armed. Planted in copies of files that name none of them today, and each must be found. Like the guard itself this reads
+/// NAMES: an alias or a brace import (`use skill_source::{install as i}`) is a tripwire's blind spot, accepted in writing above.
+#[test]
+fn a_planted_installer_or_record_writer_name_in_a_copy_of_the_agent_fails_the_scan() {
+    for (file, line, word) in [
+        ("run.rs", "fn planted() { let _ = crate::skill_source::install::write; }", "skill_source::install"),
+        ("answer.rs", "fn planted() { let _ = crate::skill_source::records::write; }", "records::write"),
+        ("event.rs", "fn planted() { let _ = crate::skill_source::view::read_text; }", "view::read_text"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        for f in rs_under(&agent_dir()) {
+            let to = tmp.path().join(f.strip_prefix(agent_dir()).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(&f, &to).unwrap();
+        }
+        assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+        let path = tmp.path().join(file);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!("\n{line}\n"));
+        fs::write(&path, text).unwrap();
+        let found = mentions(tmp.path());
+        assert!(found.iter().any(|f| f.contains(file) && f.contains(word)), "{word} in {file}: {found:?}");
+    }
 }

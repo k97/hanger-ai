@@ -1,8 +1,10 @@
 import ListCard from "./ListCard";
+import SkillInstallCard, { type ReadInstallFile } from "./SkillInstallCard";
 import { miniBtnClass } from "./miniButton";
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from "./ui/confirmation";
 import { captionClass, sectionHeadClass } from "./typeRoles";
 import { MAX_WAITING, type Preview } from "../types/mcpProposals";
+import { readInstallFile } from "../utils/installFile";
 import { askLine, changeCopy } from "../utils/proposalCopy";
 
 /**
@@ -13,8 +15,11 @@ import { askLine, changeCopy } from "../utils/proposalCopy";
  * unreviewable. Every word comes from `proposalCopy`; a changed line or a
  * command is shown verbatim, in mono.
  *
- * The labels are props so the Design system page can pass sample ones (the
- * `SwitchNoticePill` split).
+ * An install is drawn by `SkillInstallCard` under its line: the files and their text, which the person reads before
+ * they approve.
+ *
+ * The labels and the install's file reader are props so the Design system page can pass sample ones (the
+ * `SwitchNoticePill` split). The reader defaults to the real command.
  */
 
 /** The outlined mini, dimmed while its decision runs (as `SwitchNoticePill`'s Undo). */
@@ -25,6 +30,7 @@ export default function ProposalBand({
   isBusy,
   approveLabel,
   declineLabel,
+  readFile = readInstallFile,
 }: {
   proposals: readonly Preview[];
   onDecide: (p: Preview, approve: boolean) => void;
@@ -32,6 +38,8 @@ export default function ProposalBand({
   isBusy: (id: string) => boolean;
   approveLabel: string;
   declineLabel: string;
+  /** Reads one file of an install for its card. */
+  readFile?: ReadInstallFile;
 }) {
   const shown = proposals.slice(0, MAX_WAITING);
   if (shown.length === 0) return null;
@@ -47,6 +55,7 @@ export default function ProposalBand({
                 <ConfirmationTitle className={`${sectionHeadClass} leading-body`}>{askLine(p)}</ConfirmationTitle>
                 <ConfirmationRequest>
                   <span className={captionClass}>{change.line}</span>
+                  {p.target.kind === "skill_install" && <SkillInstallCard preview={p} readFile={readFile} />}
                   {change.code.length > 0 && (
                     <pre className="font-mono text-small text-ink-1 leading-code whitespace-pre-wrap break-all bg-plane rounded-inner px-2 py-1.5">
                       {change.code.map((line, i) => (

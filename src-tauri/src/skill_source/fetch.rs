@@ -1,6 +1,6 @@
 //! Hanger's own HTTP path to GitHub's API and raw host, and the staging of what it fetches (plan 4.3,
-//! steps 5 and 6). The model never fetches. Nothing calls `pin` or `stage` yet: the host tool that
-//! will (S2.2) resolves a result id to a repository and a path itself, and these do the rest. Nothing
+//! steps 5 and 6). The model never fetches. The one caller is `agent::host_tools`' `propose_install_skill`, which
+//! resolves a result id to a repository and a path itself, and these do the rest. Nothing
 //! here carries a credential (Hanger holds no GitHub token), nothing logs, and every failure is a
 //! fixed code.
 //!
@@ -21,7 +21,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::flags::{self, FileFlags, SkillFacts};
-use super::pin::{Pinned, PinnedFile};
+use super::pin::{self, Pinned, PinnedFile};
 
 /// Plan 4.3 step 4 (R4): the caps on one skill folder.
 pub const MAX_FILES: usize = 200;
@@ -242,7 +242,7 @@ pub fn staging_name(source: &str, repo: &str, folder: &str, commit: &str, nonce:
 }
 
 /// A name `staging_name` could have made: 16 hex, a hyphen, a lower-case uuid.
-fn staging_name_ok(name: &str) -> bool {
+pub(crate) fn staging_name_ok(name: &str) -> bool {
     let Some((key, nonce)) = name.split_once('-') else { return false };
     key.len() == 16 && key.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) && nonce_ok(nonce)
 }
@@ -272,6 +272,8 @@ pub async fn stage(fetcher: &Fetcher, pinned: &Pinned, data_dir: &Path, nonce: &
     if !nonce_ok(nonce) {
         return Err(SourceError::WriteFailed);
     }
+    // Before any request: a `Pinned` that `pin` did not build is not trusted.
+    pin::revalidate(pinned)?;
     let fetched = tokio::time::timeout(deadline, fetch_all(fetcher, pinned)).await.map_err(|_| SourceError::Unreachable)??;
     let mut files = Vec::with_capacity(fetched.len());
     for (file, bytes) in pinned.files.iter().zip(&fetched) {

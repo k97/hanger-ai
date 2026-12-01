@@ -56,9 +56,13 @@ pub fn valid_run_id(s: &str) -> bool {
 }
 
 /// Each tool agent mode offers and the `Ask` verbs it may file: the one table
-/// the dispatch and the Q10 test both walk. Q10: on and off, undo, add and
-/// remove (by Registry id or an existing entry) and loading a profile; no
-/// restore, no skill or plugin install or update.
+/// the dispatch and the Q10 test both walk. Q10, amended 2026-12-01 by round 61
+/// answer 5: on and off, undo, add and remove (by Registry id or an existing
+/// entry), loading a profile, and the install of one skill as a proposal; no
+/// restore, no skill update, no plugin install or update. The install tool is
+/// not in this table: it runs in the app's process, beside the child
+/// (`agent::host_tools::HOST_TOOLS`, the second walk of the same test), and
+/// reaches this module only through `Agent::file_pinned`.
 pub const AGENT_TOOLS: &[(&str, &[&str])] = &[
     ("list_engines", &[]),
     ("engine_context", &["read"]),
@@ -196,6 +200,24 @@ impl Agent {
             return Err(Refusal::NotSaved);
         }
         Ok((value, id))
+    }
+
+    /// Whether this run may file another proposal: its own cap, then the queue's. A caller about to spend network calls
+    /// on a pin asks first, so a refusal costs none; `file_pinned` asks again under the lock.
+    pub fn has_room(&self, p: &ServerPlaces) -> Result<(), Refusal> {
+        if self.waiting_here(p) >= MAX_WAITING_PER_RUN {
+            return Err(Refusal::WaitingFull);
+        }
+        if proposals::waiting(&p.proposals, now_ms()).len() >= proposals::MAX_WAITING {
+            return Err(Refusal::QueueFull);
+        }
+        Ok(())
+    }
+
+    /// Files an install the Agent's host tool pinned and staged, through the same cap, queue and `filed` list as the
+    /// child's own propose tools. The ask holds only what Hanger resolved; this does no network.
+    pub fn file_pinned(&self, p: &ServerPlaces, ask: Ask) -> Result<Value, Refusal> {
+        self.write(p, || to_value(proposals::propose_install(p, ask, Some(proposals::AGENT_ASKER), now_ms())))
     }
 
     /// A propose tool: filed at once, with the note for a run.
