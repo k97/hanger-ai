@@ -400,7 +400,7 @@ export function AskBarView(props: AskBarViewProps) {
                     <AskSteps calls={calls} details={details} live={turnLive} answered={shown !== null} workedMs={t.workedMs} narration={narration} />
                     {shown && <AnswerBlocks answer={shown} host={props} caret={answer === null} />}
                     {answer?.shortened && <p className={captionClass}>{copy.ASK_SHORTENED_LINE}</p>}
-                    {actionable && <AskActions answer={answer} onRetry={props.onRetry} onCopied={props.onCopied} />}
+                    {actionable && <AskActions answer={answer} at={t.answeredAt} onRetry={props.onRetry} onCopied={props.onCopied} />}
                     {earlier && t.run.phase === "finished" && (
                       <p className={t.run.outcome.kind === "failed" ? warnClass : captionClass}>
                         {outcomeLine(t.run.outcome, t.run.turns, t.run.tokens, t.provider ?? setup?.selected ?? null)}

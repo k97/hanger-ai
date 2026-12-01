@@ -92,6 +92,8 @@ export interface ThreadTurn {
   outcome: Outcome;
   /** How long the run took (entry 68's `worked_ms`); absent for a turn stored before the backend kept it. */
   workedMs?: number;
+  /** When the run ended (entry 68's `ended_ms`, from the run's record); absent for a run that has none. */
+  endedMs?: number;
 }
 
 /** `get_agent_setup`'s `Err` when the store holding the preferences will not open. */
@@ -279,7 +281,8 @@ function parseThreadTurn(v: unknown): ThreadTurn | null {
   if (!outcome || (v.answer !== null && !answer)) return null;
   // `Option<u64>`: null and absent both mean the file has no time; anything else that is not a whole number spoils the thread.
   if (v.worked_ms !== undefined && v.worked_ms !== null && !isWhole(v.worked_ms)) return null;
-  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome, ...(isWhole(v.worked_ms) ? { workedMs: v.worked_ms } : {}) };
+  if (v.ended_ms !== undefined && v.ended_ms !== null && !isWhole(v.ended_ms)) return null;
+  return { runId: v.run_id, question: v.question, toolCalls: v.tool_calls, answer, outcome, ...(isWhole(v.worked_ms) ? { workedMs: v.worked_ms } : {}), ...(isWhole(v.ended_ms) ? { endedMs: v.ended_ms } : {}) };
 }
 
 /** `get_agent_thread`'s reply, whole or `null`: a turn dropped from the middle would show a conversation that

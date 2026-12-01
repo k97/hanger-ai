@@ -97,6 +97,9 @@ export interface Turn {
    *  arrives. Both are absent for a turn read back from disk and for a run that ended before it started. */
   startedAt?: number;
   workedMs?: number;
+  /** When the answer was produced: the moment the `answered` event arrived in the webview, or for a turn read back from
+   *  disk the backend's `ended_ms`. Absent for a run with no answer and for a stored turn whose run has no end time. */
+  answeredAt?: number;
 }
 
 type ThreadAction =
@@ -114,6 +117,7 @@ function reduceThread(turns: Turn[], action: ThreadAction): Turn[] {
         if (t.key !== action.key) return t;
         const run = reduceRun(t.run, action.action);
         if (action.action.kind === "started" && run !== t.run) return { ...t, run, startedAt: action.at };
+        if (action.action.kind === "answered" && run !== t.run) return { ...t, run, answeredAt: action.at };
         if (action.action.kind === "finished" && run !== t.run) {
           // The backend's own figure when it sends one; otherwise the span between the two events' arrivals.
           const worked = action.action.worked_ms ?? (t.startedAt !== undefined ? action.at - t.startedAt : undefined);
@@ -136,6 +140,7 @@ function persisted(t: ThreadTurn, key: string): Turn {
     question: t.question,
     provider: null,
     ...(t.workedMs !== undefined ? { workedMs: t.workedMs } : {}),
+    ...(t.endedMs !== undefined ? { answeredAt: t.endedMs } : {}),
     run: { phase: "finished", outcome: t.outcome, turns: null, tokens: null, toolCalls: t.toolCalls, filedProposalIds: [], answer: t.answer },
   };
 }

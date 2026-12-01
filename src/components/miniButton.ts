@@ -24,3 +24,7 @@ export const miniBtnTonalClass = `${base} text-ink-1 border border-transparent r
 
 /** A row of minis. */
 export const miniSetClass = "flex flex-wrap gap-1.5";
+
+/** The mini tier with only an icon: a 26px square on the same radius, quiet until hovered (the row under an Ask answer). */
+export const miniIconBtnClass =
+  "size-[26px] shrink-0 inline-flex items-center justify-center rounded-control text-ink-3 cursor-pointer transition-colors duration-hover ease-spring hover:bg-plane-2 hover:text-ink-1";

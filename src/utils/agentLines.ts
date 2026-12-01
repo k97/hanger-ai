@@ -76,3 +76,12 @@ export function threadTimeLabel(startedMs: number, now: number): string {
   const sameYear = new Date(startedMs).getFullYear() === new Date(now).getFullYear();
   return new Intl.DateTimeFormat("en", sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" }).format(startedMs);
 }
+
+/** The local clock under an answer, "2:14 pm". Built from parts: the locale's own spacing before "PM" is a narrow no-break space. */
+export function answerTimeLabel(ms: number): string {
+  const part = (type: string) => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).formatToParts(ms).find((p) => p.type === type)?.value ?? "";
+  return `${part("hour")}:${part("minute")} ${part("dayPeriod").toLowerCase()}`;
+}
+
+/** The same instant in full, local: "Wednesday, December 2, 2026 at 2:14:07 PM". */
+export const answerTimeTitle = (ms: number) => new Date(ms).toLocaleString("en-US", { dateStyle: "full", timeStyle: "medium" });
