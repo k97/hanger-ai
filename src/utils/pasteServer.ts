@@ -3,9 +3,12 @@
  * (docs/plans/2026-12-01-add-server-redesign.md, section 3).
  *
  * A reading is a proposal. The Rust judge (`check_new_server`) has the last word, and this reader holds no
- * secret rule for values: every literal env or header value, and the default of `${NAME:-default}`, is
- * dropped whether or not it looks secret, so a value never leaves this module. What it keeps is the
- * name of a variable, a header or a field. It never throws on a paste, and it never builds a link.
+ * secret rule for values: every literal env or header value, the default of `${NAME:-default}` and the
+ * value of a docker or podman `-e NAME=value` (in a command line, a CLI line or a JSON entry's args) is
+ * dropped whether or not it looks secret, so none of them leaves this module. What it keeps is the name of
+ * a variable, a header or a field. A secret passed some other way in an argument or a URL is not this
+ * reader's to find: it reaches the judge, which refuses a credential-shaped one. It never throws on a
+ * paste, and it never builds a link.
  */
 
 import type { EnvRef, HeaderRef, NewServer, UrlTransport } from "../types/newServer";
@@ -465,7 +468,7 @@ function readEntry(entry: unknown, key: NameFound | null, shape: PasteShape, acc
       acc.warnings.add("split_command");
     }
     refuseEditorText(cmd, ...args);
-    launch = { kind: "command", command: cmd, args };
+    launch = { kind: "command", command: cmd, args: dockerEnv(cmd, args, env, acc) };
   } else {
     refuseEditorText(url as string);
     launch = urlLaunch(url as string, explicit, acc);

@@ -519,7 +519,7 @@
   },
   {
    "id": "11d",
-   "input": "{\"command\": \"podman\", \"args\": [\"run\", \"-eDB_PASS=hunter2plain\", \"-e\", \"KEEP=\", \"img\"]}",
+   "input": "{\"command\": \"podman\", \"args\": [\"run\", \"-eDB_PASS=hunter2plain\", \"-e\", \"KEEP=${KEEP_IT}\", \"img\"]}",
    "expect": {
     "shape": "json",
     "nameFrom": "package",
