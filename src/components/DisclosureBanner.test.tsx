@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import DisclosureBanner from "./DisclosureBanner";
 
@@ -72,20 +72,20 @@ describe("DisclosureBanner", () => {
   // happy-dom lays nothing out, so this is a class-contract guard standing in for a screenshot: a one-line summary
   // is cut with an ellipsis, and a summary the person has to read in full wraps instead.
   it("cuts a long summary to one line by default", () => {
-    render(<DisclosureBanner variant="warning" summary="a long sentence">x</DisclosureBanner>);
-    expect(screen.getByText("a long sentence").className).toMatch(/\btruncate\b/);
+    const { container } = render(<DisclosureBanner variant="warning" summary="a long sentence">x</DisclosureBanner>);
+    expect(within(container).getByText("a long sentence").className).toMatch(/\btruncate\b/);
   });
 
   it("wraps a summary when asked, never cutting it", () => {
-    render(
+    const { container } = render(
       <DisclosureBanner variant="warning" summary="a long sentence" wrap>
         x
       </DisclosureBanner>,
     );
-    const summary = screen.getByText("a long sentence");
+    const summary = within(container).getByText("a long sentence");
     expect(summary.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|overflow-hidden/);
     expect(summary.className).toMatch(/break-words/);
     // The icons stay at the first line instead of floating to the middle of a wrapped one.
-    expect(screen.getByRole("button").className).toMatch(/items-start/);
+    expect(within(container).getByRole("button").className).toMatch(/items-start/);
   });
 });

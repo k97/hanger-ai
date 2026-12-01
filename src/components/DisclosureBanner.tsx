@@ -10,6 +10,8 @@ export interface DisclosureBannerProps {
   count?: number;
   children: React.ReactNode;
   defaultOpen?: boolean;
+  /** Wrap the summary instead of cutting it to one line: for a sentence the person has to read whole. */
+  wrap?: boolean;
 }
 
 export default function DisclosureBanner({
@@ -18,6 +20,7 @@ export default function DisclosureBanner({
   count,
   children,
   defaultOpen = false,
+  wrap = false,
 }: DisclosureBannerProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
@@ -71,7 +74,7 @@ export default function DisclosureBanner({
         type="button"
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center gap-2 p-3 font-sans font-medium text-left cursor-pointer focus:outline-none rounded-inner"
+        className={`w-full flex ${wrap ? "items-start" : "items-center"} gap-2 p-3 font-sans font-medium text-left cursor-pointer focus:outline-none rounded-inner`}
       >
         <ChevronRightIcon
           size={14}
@@ -80,7 +83,7 @@ export default function DisclosureBanner({
           }`}
         />
         {renderVariantIcon()}
-        <span className="truncate">{formattedSummary}</span>
+        <span className={wrap ? "min-w-0 break-words" : "truncate"}>{formattedSummary}</span>
       </button>
 
       {isOpen && (
