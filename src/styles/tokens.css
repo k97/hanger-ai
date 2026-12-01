@@ -56,6 +56,24 @@
   --gel-aqua: linear-gradient(180deg, #6fe3e0 0%, #00c3bf 55%, #00a19e 100%);
   --bar-track: rgba(0, 0, 0, 0.05);
 
+  /* The on/off switch's glass (`glass-switch`, `glass-switch-thumb`, index.css; Karthik, 2026-12-02: L5 "Inner
+   * light" with L1's glass-bead press, after docs/design-ref-prototypes/2026-12-02-liquid-glass-switch-variants.html).
+   * A translucent track with an aqua glow under the thumb, a white bead that turns to clear glass under the pointer.
+   * The demo's rim and bead rim are white; on --page that is invisible, so light's are dark hairlines and a
+   * darker tint stands in for the fill. Painted as background layers and borders: the guard forbids shadow utilities. */
+  --switch-glass-fill: rgba(0, 0, 0, 0.05);        /* the track's body over whatever the sheet shows through; light tints dark so it reads on --page */
+  --switch-glass-sheen: rgba(255, 255, 255, 0.7);  /* the lit top half of the track, fading out by 55% of its height */
+  --switch-glass-rim: rgba(0, 0, 0, 0.16);         /* the track's 1px edge when off; a dark hairline, since white vanishes on --page */
+  --switch-glow-core: rgba(120, 240, 236, 0.95);   /* the glow's bright centre, the point under the thumb */
+  --switch-glow-mid: rgba(0, 195, 191, 0.62);      /* the glow's body, --gel-aqua's brand hue at glass alpha */
+  --switch-glow-deep: rgba(0, 150, 147, 0.8);      /* the glow's outer falloff and the lit track's 1px edge */
+  --switch-thumb: rgba(255, 255, 255, 0.94);       /* the bead at rest: near-opaque white glass in both themes */
+  --switch-thumb-lens: rgba(255, 255, 255, 0.38);  /* the bead under the pointer: clear glass, the track shows through */
+  --switch-thumb-rim: rgba(0, 0, 0, 0.18);         /* the bead's 1px edge; a dark hairline in light, as for the track */
+  --switch-thumb-sheen: rgba(255, 255, 255, 0.9);  /* the soft top highlight on the bead, resting and pressed */
+  --switch-blur: 8px;                              /* the track's backdrop blur, a radius: the same in both themes */
+  --switch-lens-blur: 3px;                         /* the pressed bead's backdrop blur, a radius: the same in both themes */
+
   /* Overlay */
   --scrim: rgba(0, 0, 0, 0.55);
   /* The one elevation in the system, for surfaces that appear on request
@@ -266,6 +284,19 @@
   --gel-gloss: linear-gradient(180deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.10) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.20) 100%);
   --gel-aqua: linear-gradient(180deg, #3ee6e2 0%, #12b3af 55%, #0b8a87 100%);
   --bar-track: rgba(255, 255, 255, 0.07);
+
+  /* The on/off switch's glass, dark (see light above). Here the white rims and the bright glow read as the demo
+   * drew them, so the track is a pale tint and its rim a lit edge. */
+  --switch-glass-fill: rgba(255, 255, 255, 0.12);  /* the track's body: a pale tint over the dark sheet */
+  --switch-glass-sheen: rgba(255, 255, 255, 0.14); /* the lit top half of the track; lower than light's so it does not wash the body */
+  --switch-glass-rim: rgba(255, 255, 255, 0.42);   /* the track's 1px edge when off, the lit edge of a glass pane */
+  --switch-glow-core: rgba(120, 240, 236, 0.95);   /* the glow's bright centre; the demo draws it the same in both themes */
+  --switch-glow-mid: rgba(18, 179, 175, 0.7);      /* the glow's body, --gel-aqua's dark stops at glass alpha */
+  --switch-glow-deep: rgba(11, 138, 135, 0.85);    /* the glow's outer falloff and the lit track's 1px edge */
+  --switch-thumb: rgba(255, 255, 255, 0.94);       /* the bead at rest: near-opaque white glass, as in light */
+  --switch-thumb-lens: rgba(255, 255, 255, 0.38);  /* the bead under the pointer: clear glass, the track shows through */
+  --switch-thumb-rim: rgba(255, 255, 255, 0.42);   /* the bead's 1px edge: the lit rim the demo draws in dark */
+  --switch-thumb-sheen: rgba(255, 255, 255, 0.9);  /* the soft top highlight on the bead, resting and pressed */
 
   --scrim: rgba(0, 0, 0, 0.8);
   /* Same geometry, ~3x the weight: on a dark ground the shadow is the only

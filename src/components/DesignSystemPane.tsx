@@ -546,6 +546,10 @@ function LayerSwitchSpecimen() {
         Sample switch
         <LayerSwitch on={on} />
       </button>
+      <button type="button" aria-pressed disabled className={`${sampleSwitchRowClass} disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent`}>
+        Sample switch, disabled
+        <LayerSwitch on disabled />
+      </button>
     </div>
   );
 }
@@ -1197,7 +1201,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="Switch"
             file="ui/switch.tsx"
-            note="Base UI's Switch in Hanger's tokens, for every on/off setting: a role=switch with aria-checked, named by its row's label, Space toggles it. On is the aqua gel under its gloss, as in GelMeter, with the thumb moved right; off is the meter's recessed --bar-track with a --line-2 edge. State is position and tint, never words. Off, on, and off with its label"
+            note="Base UI's Switch in Hanger's tokens, for every on/off setting. It is a role=switch with aria-checked, named by its row's label, and Space toggles it. The track is glass with an aqua glow under the thumb that moves with it. The thumb is a white bead that stretches and turns clear while pressed. State is position and glow, never words. Off, on, off with its label, and disabled, which goes grayscale and dims."
           >
             <div className="flex items-center gap-4">
               <Switch aria-label="Sample off" />
@@ -1206,6 +1210,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 Sample setting
               </label>
               <Switch id="ds-switch-labelled" />
+              <Switch aria-label="Sample disabled" disabled />
             </div>
           </Specimen>
 
@@ -1328,7 +1333,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="LayerSwitch" file="LayerSwitch.tsx" note="press it; the button is named for its subject and carries aria-pressed, the track only draws the state">
+          <Specimen name="LayerSwitch" file="LayerSwitch.tsx" note="press it; the button is named for its subject and carries aria-pressed, the track only draws the state. The second row cannot be toggled, so it goes grayscale">
             <LayerSwitchSpecimen />
           </Specimen>
 

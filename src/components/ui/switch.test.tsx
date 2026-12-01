@@ -206,7 +206,8 @@ describe("Switch: the stylesheet's two utilities", () => {
 
   it("answers the pointer-down (:active) on the track itself and on an enclosing enabled button, never a disabled one", () => {
     expect(track).toMatch(/&:active:not\(\[data-disabled\]\)/);
-    expect(track).toMatch(/button:active:not\(:disabled\) &/);
+    // :is() so the nested selector opens with a symbol (Safari before 17.2 drops one that opens with `button`).
+    expect(track).toMatch(/:is\(button:active:not\(:disabled\)\) &/);
     expect(track).toMatch(/--sw-press:\s*1/);
     expect(thumb).toMatch(/:active:not\(\[data-disabled\]\)/);
     expect(thumb).toMatch(/button:active:not\(:disabled\) \.glass-switch/);

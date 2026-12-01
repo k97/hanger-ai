@@ -7,14 +7,20 @@ import { cn } from "../../lib/utils";
    Base UI owns the behaviour: a focusable root with role "switch" and
    `aria-checked`, Space to toggle, and a hidden checkbox that takes the id, so
    a `<label htmlFor>` names it and a click on the label toggles it. Its state
-   rides on `data-checked` and `data-unchecked`.
+   rides on `data-checked`, `data-unchecked` and `data-disabled`.
 
-   The state is shown by position and tint, never by words: off is GelMeter's
-   recessed track (--bar-track, `gel-track`) with a --line-2 edge and an --ink-3
-   thumb at the left; on is the aqua gel under its gloss (`gel-fill`, the same
-   utility GelMeter's linked share uses) with the thumb in --on-fill, moved
-   16px right. The track is 36x20 with a 1px edge, so its content box is 34x18
-   and a 14px thumb sits 2px in from either end (ml-0.5, translate-x-4).
+   The look is the glass switch (Karthik, 2026-12-02: L5 "Inner light" with
+   L1's glass-bead press), drawn by two utilities in index.css that LayerSwitch
+   draws through too, so the two sizes cannot drift. The track is a translucent
+   glass with an aqua glow under the thumb that follows it; the thumb is a
+   white glass bead that stretches and turns clear while the pointer is down.
+   The state is position and glow, never words. The track is 36x20 with a 1px
+   edge, so its content box is 34x18; the 14px bead sits 2px in from either end
+   (ml-0.5) and travels 16px. Size and travel are the two variables below, and
+   the utilities do the rest from one number, `--sw-p`, which `data-checked`
+   sets to 1. A disabled switch (Base UI's `disabled`, "cannot be toggled")
+   goes grayscale and dims; it is not the pending state of a request in flight,
+   which has no Switch caller today.
    There is no focus-ring utility: the one global ring is unlayered and would
    outrank it (.claude/rules/invariants.md). `cn` is the local helper. */
 
@@ -23,14 +29,14 @@ function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
     <SwitchPrimitive.Root
       data-slot="switch"
       className={cn(
-        "inline-flex items-center shrink-0 w-9 h-5 rounded-pill border border-line-2 cursor-pointer transition-colors duration-hover ease-spring data-unchecked:gel-track data-checked:gel-fill data-checked:border-transparent",
+        "glass-switch inline-flex items-center shrink-0 w-9 h-5 rounded-pill border cursor-pointer [--sw-thumb:14px] [--sw-travel:16px] data-checked:[--sw-p:1] data-disabled:grayscale data-disabled:opacity-50 data-disabled:cursor-default",
         className,
       )}
       {...props}
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="block size-3.5 ml-0.5 rounded-pill transition-transform duration-hover ease-spring pointer-events-none data-unchecked:bg-ink-3 data-checked:bg-on-fill data-checked:translate-x-4"
+        className="glass-switch-thumb block ml-0.5 rounded-pill pointer-events-none"
       />
     </SwitchPrimitive.Root>
   );
