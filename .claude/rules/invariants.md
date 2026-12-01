@@ -122,15 +122,18 @@ Those are known limits, not covered cases. `KeychainStore` is built only in `age
 `lib.rs`, so no test touches the real Keychain (`agent_keystore_tests.rs`).
 The Add server screen also sends the person's pasted server entry over IPC,
 as a parsed `NewServer` (the launch command and arguments or URL, names and
-variable names; a literal env or header value never leaves the webview). That
-is configuration, not a stored secret, and it crosses once per check and once
-per engine written. The judge (`check_new_server`, `entry::check`,
-`launch_is_secret`) refuses token-shaped arguments, a URL's user name or
-password, any query or fragment, and token-shaped names, answering with a code
-(and the field, where `entry::check` refused it) and never the text, and its
-reply carries none of what it was sent; `src-tauri/tests/mcp_add_gate_tests.rs`
-plants a canary in each position and asserts that. `ai_key_leak_tests.rs` does
-not cover this path.
+variable names; a literal env or header value, and the value of a docker or
+podman `-e NAME=value`, never leave the webview). That is configuration, not a
+stored secret, and it crosses once per check and once per engine written. The
+judge (`check_new_server`, `entry::check`, `launch_is_secret`) refuses
+token-shaped arguments, a `NAME=value` after docker's or podman's `-e` or
+`--env`, a URL's user name or password, any query, fragment or `@` that
+`sanitise_url` cuts, and token-shaped names (a server's name included),
+answering with a code (and the field, where `entry::check` refused it) and
+never the text, and its reply carries none of what it was sent;
+`src-tauri/tests/mcp_add_gate_tests.rs` plants a canary in each position and
+asserts that. A secret that is not credential-shaped and sits in some other
+argument is not found. `ai_key_leak_tests.rs` does not cover this path.
 
 **Write transactions on `asset_search` open `BEGIN IMMEDIATE`, and the
 index writers set their own busy timeout.** The store runs a rollback
