@@ -3,6 +3,11 @@
 //! redacted before they are committed: ids, call ids and thinking signatures become numbered
 //! placeholders (`RESPONSE_ID`, `MODEL_VERSION`, `CALL_ID_1`, `SIGNATURE_1`), the same ones in a
 //! recording and in its golden file.
+//!
+//! The redaction (T2b.R) normalised the recordings' line endings: Gemini's stream is CRLF-framed and the
+//! committed files have LF only, so these replays do not exercise the reader on the provider's own bytes.
+//! CRLF, a lone CR and a CRLF split across two chunks are covered by the synthetic tests in `agent/sse.rs`
+//! (split at every byte). The recordings were not re-recorded for this.
 
 use std::fs;
 use std::path::{Path, PathBuf};
