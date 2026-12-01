@@ -83,6 +83,24 @@ pub fn name_is_refused(name: &str) -> bool {
     name.is_empty() || name.starts_with('-') || name.chars().any(char::is_control)
 }
 
+/// The pattern a server name must match when it is added: `[a-z0-9][a-z0-9_-]{0,63}`, an explicit ASCII
+/// class (never `\w`, which matches letters of other scripts), and not `constructor` or `prototype`.
+/// Adds only: `name_is_refused` stays as it is, because switching and removing act on servers that
+/// already exist under any name.
+pub const NAME_RULE: &str = "[a-z0-9][a-z0-9_-]{0,63}";
+
+/// Whether `name` breaks `NAME_RULE`. Stub: the rule lands with the next commit; until then it is
+/// `name_is_refused`'s.
+pub fn add_name_refused(name: &str) -> bool {
+    name_is_refused(name)
+}
+
+/// A name the add path accepts, made from `raw`, or `None` when nothing is left. Stub: the rule lands
+/// with the next commit; until then it hands `raw` back.
+pub fn normalise_name(raw: &str) -> Option<String> {
+    Some(raw.to_string())
+}
+
 /// A variable name Hanger will write or copy: a valid spelling that is not shaped like a credential.
 /// `AKIA` and sixteen capitals, or `ghp_` and 24 letters, is a legal spelling and a pasted token.
 fn var_name(v: &str) -> Result<(), EntryError> {
