@@ -412,3 +412,34 @@ describe("a construct that is open in a finished answer is drawn as the text it 
     expect(drawnText(container)).toBe("```ts\nlet x");
   });
 });
+
+describe("a fence's info string is drawn as a label above it", () => {
+  it("shows the whole info string as text in a label, and copies the fence's text only", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { container } = draw('```ts title="a.ts" HIDDENz\nlet x\n```');
+    const label = container.querySelector("[data-fence-language]")!;
+    expect(label.textContent).toBe('ts title="a.ts" HIDDENz');
+    expect(container.querySelector("pre code")!.textContent).toBe("let x");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: copy.ASK_COPY_CODE }));
+    });
+    expect(writeText).toHaveBeenCalledWith("let x");
+  });
+
+  it("draws no label for a fence without one", () => {
+    expect(draw("```\nlet x\n```").container.querySelector("[data-fence-language]")).toBeNull();
+  });
+
+  it("draws the label as a text node, whatever it holds, and without the invisible characters", () => {
+    const { container } = draw('```"><img src=x onerror=steal(1)>\u202E\nlet x\n```');
+    const label = container.querySelector("[data-fence-language]")!;
+    expect(label.textContent).toBe('"><img src=x onerror=steal(1)>');
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("is not added to a document drawn outside an answer", () => {
+    const { container } = render(<Blocks blocks={toBlocks("```ts\nlet x\n```")} />);
+    expect(container.querySelector("[data-fence-language]")).toBeNull();
+  });
+});
