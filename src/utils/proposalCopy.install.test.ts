@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { approvedLine, askLine, changeCopy, decideFailureLine, proposalUndoneLine } from "./proposalCopy";
+import { approvedLine, askLine, changeCopy, decideFailureLine, installUndoLine, proposalUndoneLine } from "./proposalCopy";
 import type { Change, Preview } from "../types/mcpProposals";
 
 const install = (over: Partial<Preview> = {}, change?: Change): Preview => ({
@@ -40,5 +40,35 @@ describe("proposalCopy names the install kind", () => {
     expect(decideFailureLine("install_unavailable", p)).toBe("Hanger can't write pdf-tools yet, so nothing was installed.");
     expect(decideFailureLine("expired", p)).toBe("This change expired. Ask the engine again.");
     expect(decideFailureLine("no_such_code", p)).not.toContain("no_such_code");
+  });
+});
+
+describe("installUndoLine: what Recent changes says after an install's Undo", () => {
+  const BACKUP = "~/Library/Application Support/com.rkarthik.hanger/backups/skills/00000000-0000-4000-8000-0000000000b1/pdf-tools";
+  const found = (over: Partial<{ already_gone: boolean; changed_since_install: boolean; links_removed: number; backup: string | null }> = {}) => ({
+    already_gone: false,
+    changed_since_install: false,
+    links_removed: 0,
+    backup: BACKUP,
+    ...over,
+  });
+
+  it("names where an unchanged folder was kept", () => {
+    expect(installUndoLine("pdf-tools", found())).toBe(`Took pdf-tools out of the global store. Hanger kept the folder at ${BACKUP}.`);
+  });
+
+  it("says a skill the person had changed was moved aside with their changes, and where", () => {
+    // Review of S2c, finding 2: a replaced or edited skill is moved aside too (R6), so the notice must say so and name the place.
+    expect(installUndoLine("pdf-tools", found({ changed_since_install: true }))).toBe(
+      `You'd changed pdf-tools. Hanger moved your version out of the global store, to ${BACKUP}.`
+    );
+  });
+
+  it("says a skill that was not there was already gone", () => {
+    expect(installUndoLine("pdf-tools", found({ already_gone: true, backup: null }))).toBe("pdf-tools was already gone.");
+  });
+
+  it("has no line for an Undo that reports nothing about an install", () => {
+    expect(installUndoLine("pdf", undefined)).toBeNull();
   });
 });

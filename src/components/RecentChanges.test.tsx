@@ -213,6 +213,28 @@ describe("Recent changes", () => {
     expect(invoke.mock.calls.filter(([c]) => c !== "get_recent_changes")).toEqual([]);
   });
 
+  it("an_install_row_undo_names_the_backup_when_the_skill_had_been_changed", async () => {
+    // Review of S2c, finding 2: the person replaced the installed skill with their own and pressed Undo. Undo never refuses, so
+    // their folder was moved aside; the row says so and says where.
+    const backup = "~/Library/Application Support/com.rkarthik.hanger/backups/skills/00000000-0000-4000-8000-0000000000b1/pdf-tools";
+    const install: RecentChange = { ...VENDOR_ROW, id: "cmd:00000000-0000-4000-8000-0000000000c2", engine_id: null, engine_name: null, name: "pdf-tools", verb: "install", undoable: true };
+    list = { changes: [install], count: 1 };
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_recent_changes") return list;
+      if (cmd === "undo_vendor_change") {
+        list = { changes: [{ ...install, undoable: false }], count: 1 };
+        return { receipt_id: null, install: { already_gone: false, changed_since_install: true, links_removed: 0, backup } };
+      }
+      return undefined;
+    });
+    render(<RecentChangesSheet />);
+    await screen.findByText(/pdf-tools/);
+    const row = screen.getAllByRole("listitem")[0];
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    const notice = await within(row).findByRole("status");
+    expect(notice.textContent).toBe(`You'd changed pdf-tools. Hanger moved your version out of the global store, to ${backup}.`);
+  });
+
   it("a_vendor_row_undoes_through_undo_vendor_change", async () => {
     list = { changes: [{ ...VENDOR_ROW, undoable: true }], count: 1 };
     const onChanged = vi.fn();
