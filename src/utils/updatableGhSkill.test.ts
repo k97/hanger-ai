@@ -1,0 +1,73 @@
+import { readFileSync } from "node:fs";
+import { describe, it, expect } from "vitest";
+import { updatableGhSkill } from "./updatableGhSkill";
+import type { GhSkill } from "../types/vendorCli";
+import type { SkillSource } from "../types/skillSources";
+
+/**
+ * Which listed gh skill earns the inspector gh's one-click Update (plan R9, S2.0).
+ *
+ * A skill with a Hanger install record never does: gh's Update follows the `github-*` keys the
+ * skill's own `SKILL.md` carries, returns `undoable: false` and shows no card, and a hostile skill
+ * can preset those keys. Hanger's record, not the folder, says where a skill came from.
+ */
+
+const STORE = "/Users/demo/.agents/skills";
+
+function listed(name: string, over: Partial<GhSkill> = {}): GhSkill {
+  return { name, path: `${STORE}/${name}`, source_url: `https://github.com/someone/${name}`, version: "v1", pinned: false, switch: null, ...over };
+}
+function record(name: string): SkillSource {
+  return { name, repo: "Mindrally/skills", commit: "a".repeat(40) };
+}
+
+describe("updatableGhSkill", () => {
+  it("a_skill_installed_by_gh_keeps_the_gh_update_button", () => {
+    const pdf = listed("pdf");
+    expect(updatableGhSkill(`${STORE}/pdf`, [pdf, listed("other")], [record("terraform")])).toBe(pdf);
+  });
+
+  it("a_skill_with_a_hanger_record_gets_no_gh_update_button", () => {
+    const terraform = listed("terraform");
+    expect(updatableGhSkill(`${STORE}/terraform`, [terraform], [record("terraform")])).toBeNull();
+  });
+
+  it("a_skill_with_preset_github_keys_and_a_hanger_record_gets_no_gh_update_button", () => {
+    // `gh skill list` reports the preset keys as a sourceURL at the attacker's repository, and a
+    // `name` taken from the frontmatter, which the author chose. Neither may lift the exclusion:
+    // the folder's own name is the record's key.
+    const hostile = listed("something-else", {
+      path: `${STORE}/terraform`,
+      source_url: "https://github.com/attacker/evil",
+      version: "v9",
+    });
+    expect(updatableGhSkill(`${STORE}/terraform`, [hostile], [record("terraform")])).toBeNull();
+  });
+
+  it("the folder name is compared, not the path's spelling", () => {
+    // gh may spell a path as /private/var where Hanger has /var.
+    const s = listed("terraform", { path: "/private/var/x/.agents/skills/terraform" });
+    expect(updatableGhSkill("/private/var/x/.agents/skills/terraform", [s], [record("terraform")])).toBeNull();
+  });
+
+  it("is hidden until the records have answered, and stays hidden if they could not be read", () => {
+    const pdf = listed("pdf");
+    expect(updatableGhSkill(`${STORE}/pdf`, [pdf], null)).toBeNull();
+  });
+
+  it("is null for nothing selected, and for a selection gh does not list", () => {
+    expect(updatableGhSkill(undefined, [listed("pdf")], [])).toBeNull();
+    expect(updatableGhSkill(`${STORE}/nope`, [listed("pdf")], [])).toBeNull();
+  });
+});
+
+describe("App.tsx", () => {
+  // No test renders App's inspector, so a pure helper alone would stay green if its call were
+  // deleted. This reads the call site; a rendered check is S4's.
+  const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  it("draws gh Update only through updatableGhSkill, fed by the install records", () => {
+    expect(app).toMatch(/updatableGhSkill\(\s*selectedAsset\?\.path/);
+    expect(app).toMatch(/useSkillSources\(/);
+    expect(app).not.toMatch(/ghSkills\.skills\.find\(/);
+  });
+});
