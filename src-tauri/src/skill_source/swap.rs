@@ -132,6 +132,12 @@ impl Default for Seams<'static> {
     }
 }
 
+/// The lock every writer of the store holds (`gh skill update`, an Undo or a Redo from Recent changes): an Update's approval and the app's
+/// Undo of an install take it through here, so `mcp_server` names no vendor module (`no_mcp_server_file_reaches_vendor_cli`).
+pub async fn hold_store_writes() -> tokio::sync::MutexGuard<'static, ()> {
+    crate::vendor_cli::hold_writes().await
+}
+
 // ---- the kill seam -------------------------------------------------------------------------------------------------------
 
 /// The points a test can stop Hanger at between two steps of a swap. The points inside every journal write are

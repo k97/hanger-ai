@@ -901,7 +901,7 @@ pub async fn decide(
         // or a Redo from Recent changes), before it reads the card again and until it has written. A new install adds a name and, as
         // before, does not.
         Ask::InstallSkill { update_of, .. } => {
-            let _writes = if update_of.is_some() { Some(crate::vendor_cli::hold_writes().await) } else { None };
+            let _writes = if update_of.is_some() { Some(skill_source::swap::hold_store_writes().await) } else { None };
             match shown_holds(p, &found).await {
                 Ok(()) => install_skill(p, &found, now_ms),
                 Err(code) => Err(code),
@@ -1098,9 +1098,9 @@ async fn take_back(p: &ServerPlaces, cli: &ClaudeCli, projects: &[PathBuf], ask:
             // A load taken back only in part is not taken back: the proposal stays applied.
             undone.failed.map_or(Ok(undone.load_id), |f| Err(f.code))
         }
-        // The same lock the vendor Undo of this receipt holds (`vendor_cli::undo`): an install's or an Update's Undo moves folders in the store.
+        // The same lock the vendor Undo of this receipt holds: an install's or an Update's Undo moves folders in the store.
         Ask::InstallSkill { name, .. } => {
-            let _writes = crate::vendor_cli::hold_writes().await;
+            let _writes = skill_source::swap::hold_store_writes().await;
             take_back_install(p, projects, name, receipt)
         }
         Ask::Undo { .. } | Ask::Read { .. } => Err(NOT_UNDOABLE.into()),
