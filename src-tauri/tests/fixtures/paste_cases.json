@@ -597,6 +597,12 @@
    "input": "npx -y \"@x/y"
   },
   {
+   "id": "14b",
+   "refusal": "unterminated_quote",
+   "input": "npx -y 'x",
+   "note": "a single quote that never closes"
+  },
+  {
    "id": "44",
    "input": "hello",
    "expect": {
@@ -1072,6 +1078,12 @@
    "id": "20h",
    "refusal": "url_unreadable",
    "input": "http://"
+  },
+  {
+   "id": "20i",
+   "refusal": "url_scheme",
+   "input": "javascript:alert(1) extra words",
+   "note": "any other scheme is url_scheme, even with more text after it"
   },
   {
    "id": "21",
@@ -1944,6 +1956,12 @@
    "note": "the last key wins, as JSON.parse does; the card shows what was parsed"
   },
   {
+   "id": "51b",
+   "refusal": "json_unreadable",
+   "input": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+   "note": "valid JSON, nested past the depth limit: refused by the guard, not by a parser error"
+  },
+  {
    "id": "json-bad",
    "refusal": "json_unreadable",
    "input": "{not json"
@@ -2370,6 +2388,39 @@
      "url_unconfirmed"
     ]
    }
+  },
+  {
+   "id": "40f",
+   "input": "cursor://anysphere.cursor-deeplink/mcp/install?name=x&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBrZ2E+YiJdfQ==",
+   "expect": {
+    "shape": "link",
+    "nameFrom": "argument",
+    "server": {
+     "name": "x",
+     "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+       "-y",
+       "pkga>b"
+      ]
+     },
+     "env": [],
+     "headers": []
+    },
+    "dropped": [],
+    "warnings": []
+   },
+   "rust": {
+    "check": "ok",
+    "engines": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "note": "base64 pasted raw: the + a query string turns into a space is put back"
   },
   {
    "id": "40d",

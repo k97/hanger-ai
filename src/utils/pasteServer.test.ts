@@ -76,7 +76,10 @@ describe("suggestName", () => {
 });
 
 describe("the size cap", () => {
-  beforeEach(() => vi.mocked(tokenize).mockClear());
+  beforeEach(() => {
+    // A block body: a returned function is run by vitest as a cleanup hook.
+    vi.mocked(tokenize).mockClear();
+  });
 
   it("refuses over 64 KiB before anything reads the text", () => {
     const parse = vi.spyOn(JSON, "parse");
