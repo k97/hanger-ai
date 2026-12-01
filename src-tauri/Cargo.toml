@@ -31,6 +31,9 @@ walkdir = "2"
 ignore = "0.4"
 glob = "0.3"
 sha2 = "0.10"
+# Git's blob id is SHA-1; skill_source::fetch compares a fetched file with it and nothing else. Every local
+# decision (the install record, the approval-time check, Undo) uses sha2.
+sha1 = "0.10"
 hex = "0.4"
 ureq = { version = "2", features = ["json"] }
 notify = "6.0"

@@ -6,6 +6,10 @@
 //! Everything a source returns is untrusted text from the internet. The adapter maps it into
 //! `RawHit` and no further: cleaning, clamping and fixed shapes are the host tool's job.
 
+pub mod fetch;
+pub mod flags;
+pub mod pin;
+pub mod records;
 pub mod sources;
 
 use std::future::Future;

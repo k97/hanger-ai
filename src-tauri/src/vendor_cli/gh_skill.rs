@@ -257,6 +257,16 @@ pub async fn update(gh: &Cli, places: &SkillPlaces, receipts: &Path, name: &str)
         p == folder || matches!((std::fs::canonicalize(p), std::fs::canonicalize(&folder)), (Ok(a), Ok(b)) if a == b)
     };
     let row = listed.skills.iter().find(|s| s.name == name && same(&s.path)).ok_or(VendorFailure::NotUndoable)?;
+    // `--dir` limits gh to the store, where a frontmatter `name:` can give two folders one listed name. gh would update
+    // whichever it finds first, so a second store row under this name is refused with a code of its own.
+    let in_store = |p: &str| {
+        let p = std::path::Path::new(p);
+        p.parent() == Some(places.store.as_path())
+            || matches!((p.parent().map(std::fs::canonicalize), std::fs::canonicalize(&places.store)), (Some(Ok(a)), Ok(b)) if a == b)
+    };
+    if listed.skills.iter().filter(|s| s.name == name && in_store(&s.path)).count() > 1 {
+        return Err(VendorFailure::AmbiguousName);
+    }
     if row.pinned || row.source_url.is_none() {
         return Err(VendorFailure::NotUndoable);
     }

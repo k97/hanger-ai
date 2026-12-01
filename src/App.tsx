@@ -118,6 +118,7 @@ import type { Preview } from "./types/mcpProposals";
 import { busyKeyOf, useMcpSwitch } from "./hooks/useMcpSwitch";
 import { keptSkillFor } from "./utils/keptSkillFor";
 import { useGhSkills } from "./hooks/useGhSkills";
+import { useUpdatableGhSkill } from "./hooks/useUpdatableGhSkill";
 import GhSkillFinder, { ghHitKey } from "./components/GhSkillFinder";
 import GhSkillPreview from "./components/GhSkillPreview";
 import GhSkillUpdate from "./components/GhSkillUpdate";
@@ -1458,6 +1459,8 @@ export default function App() {
     : profileCategory;
 
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
+  // The gh skill the inspector may update: never one Hanger installed itself, whose install record, not its own keys, says where it came from.
+  const ghSkillOfSelected = useUpdatableGhSkill(selectedAsset?.path, ghSkills.skills, lastScanAt);
   // A kept server in the inspector (T4 of
   // docs/plans/2026-11-25-ia-engines-into-global.md), by its `stash:` key. It
   // has no inventory asset, so it is a selection of its own, never set with
@@ -2136,9 +2139,6 @@ export default function App() {
    * with its own kind. */
   // The listed gh skill whose folder is the selected store skill's, which is
   // what earns the inspector an Update (or the line for why not).
-  const ghSkillOfSelected = selectedAsset
-    ? ghSkills.skills.find((s) => s.path === selectedAsset.path) ?? null
-    : null;
   const capAsset: InspectorCapAsset | null =
     selectedAsset && selectedAsset.category !== "Agents"
       ? { category: selectedAsset.category }

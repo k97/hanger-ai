@@ -360,6 +360,25 @@ async fn update_reads_the_stores_own_row_not_another_engines() {
 }
 
 #[tokio::test]
+async fn update_refuses_a_name_two_store_folders_answer_to() {
+    // Dev review finding 1: a folder `terraform` whose frontmatter says `name: pdf` is listed as `pdf` beside the real `pdf`.
+    // `gh skill update pdf --dir <store>` would answer to both, so Hanger refuses with a code of its own and spawns nothing.
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, places) = fake_writer(tmp.path(), "[]", true, "two");
+    seed_pdf(&places);
+    std::fs::create_dir_all(places.store.join("terraform")).unwrap();
+    let rows = format!("[{},{}]", row(&places.store.join("pdf"), false), row(&places.store.join("terraform"), false));
+    std::fs::write(tmp.path().join("list-out.json"), rows).unwrap();
+    assert_eq!(update(&gh, &places, &tmp.path().join("cmds"), "pdf").await.unwrap_err(), VendorFailure::AmbiguousName);
+    assert_eq!(VendorFailure::AmbiguousName.code(), "ambiguous_name");
+    assert!(!std::fs::read_to_string(tmp.path().join("args.log")).unwrap().contains("skill update"));
+    // A same-named copy in another engine's folder is outside `--dir`, so it is not an ambiguity (the existing test's case).
+    let other = tmp.path().join("home/.claude/skills/pdf");
+    std::fs::write(tmp.path().join("list-out.json"), format!("[{},{}]", row(&other, false), row(&places.store.join("pdf"), false))).unwrap();
+    assert!(update(&gh, &places, &tmp.path().join("cmds"), "pdf").await.is_ok());
+}
+
+#[tokio::test]
 async fn update_refuses_a_name_that_is_not_a_store_name_without_spawning() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, places) = fake_writer(tmp.path(), "[]", true, "");
