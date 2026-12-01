@@ -57,7 +57,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: false,
         header_refs: false,
         urls: false,
-        confirmed: "gemini 0.56.0, 2026-11-28; env_refs unproven (untrusted folder, server not started)",
+        confirmed: "gemini 0.56.0, 2026-11-28; env_refs unproven (mcp list starts servers only from a trusted folder); a user-scope server is listed disabled in an untrusted folder (0.71.1, 2026-12-02)",
     },
     EntryRow {
         host_id: "codex",
