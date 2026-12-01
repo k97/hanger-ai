@@ -37,7 +37,7 @@ const OPTIONS: BlocksOptions = { plainLinks: true, code: (text) => <FenceCopy te
  * typed; a single newline is a line break, as in a chat; nothing here makes a link, an image or a script. The block is parsed once per text, not once per render.
  */
 export function AskText({ text }: { text: string }) {
-  const blocks = useMemo(() => toBlocks(cleanAnswerText(text), { softBreaks: true }), [text]);
+  const blocks = useMemo(() => toBlocks(cleanAnswerText(text), { softBreaks: true, answer: true }), [text]);
   return (
     <div className="break-words [&>:last-child]:mb-0">
       <Blocks blocks={blocks} options={OPTIONS} />

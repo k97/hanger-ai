@@ -257,7 +257,7 @@ function toSpans(line: string): Span[] {
 }
 
 /** Joins a paragraph's lines with a space, or a hard break where a line asked for one. */
-function linesToSpans(lines: string[], soft: boolean): Span[] {
+function linesToSpans(lines: string[], o: ReadOpts): Span[] {
   const spans: Span[] = [];
   let pendingBreak = false;
   lines.forEach((raw, index) => {
@@ -272,7 +272,7 @@ function linesToSpans(lines: string[], soft: boolean): Span[] {
     }
     if (index > 0) push(spans, pendingBreak ? hardBreak() : { text: " " });
     for (const span of toSpans(text)) push(spans, span);
-    pendingBreak = hard || soft;
+    pendingBreak = hard || o.soft;
   });
   return spans;
 }
@@ -286,6 +286,15 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 const MARKER = /^( *)([-*+]|\d+[.)])( +)(.*)$/;
 const TASK = /^\[( |x|X)\](?:\s+(.*))?$/;
 const COMMENT_OPEN = /^\s*<!--/;
+/** How a document is read. The skill reader takes the defaults; an Ask answer turns `answer` on. */
+interface ReadOpts {
+  /** A single newline in a paragraph is a hard break. */
+  soft: boolean;
+  /** The text is a model's, not a file's: nothing in it is hidden from the person who is shown it. */
+  answer: boolean;
+}
+/** A comment that opens its line is for a file's editor, not its reader: hidden there, and drawn as text in an answer. */
+const opensComment = (line: string, o: ReadOpts) => !o.answer && COMMENT_OPEN.test(line);
 const TABLE_DIVIDER = /^\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?$/;
 
 function leading(line: string): number {
@@ -350,12 +359,12 @@ function readTable(lines: string[], start: number): { block: Block; next: number
   };
 }
 
-function toItem(content: string[], soft: boolean): ListItem {
+function toItem(content: string[], o: ReadOpts): ListItem {
   const task = TASK.exec(content[0]);
   const first = task ? (task[2] ?? "") : content[0];
   // The item's body is a document of its own: its first paragraph is the
   // item's text and anything after — a sub-list, a fence — its children.
-  const blocks = parseBlocks([first, ...content.slice(1)], soft);
+  const blocks = parseBlocks([first, ...content.slice(1)], o);
   const [head, ...rest] = blocks;
   const item: ListItem = head?.kind === "paragraph" ? { spans: head.spans } : { spans: [] };
   const children = head?.kind === "paragraph" ? rest : blocks;
@@ -364,7 +373,7 @@ function toItem(content: string[], soft: boolean): ListItem {
   return item;
 }
 
-function readList(lines: string[], start: number, soft: boolean): { block: Block; next: number } {
+function readList(lines: string[], start: number, o: ReadOpts): { block: Block; next: number } {
   const ordered = /^\d/.test(MARKER.exec(lines[start])![2]);
   const items: ListItem[] = [];
   let i = start;
@@ -401,19 +410,19 @@ function readList(lines: string[], start: number, soft: boolean): { block: Block
       content.push(line.trimStart());
       i++;
     }
-    items.push(toItem(content, soft));
+    items.push(toItem(content, o));
   }
 
   return { block: { kind: "list", ordered, items }, next: i };
 }
 
-function parseBlocks(lines: string[], soft: boolean): Block[] {
+function parseBlocks(lines: string[], o: ReadOpts): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
 
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
-    blocks.push({ kind: "paragraph", spans: linesToSpans(paragraph, soft) });
+    blocks.push({ kind: "paragraph", spans: linesToSpans(paragraph, o) });
     paragraph = [];
   };
 
@@ -421,9 +430,8 @@ function parseBlocks(lines: string[], soft: boolean): Block[] {
   while (i < lines.length) {
     const line = lines[i];
 
-    if (COMMENT_OPEN.test(line)) {
-      // A comment that opens its line is for the file's editor, not its
-      // reader; one inside a sentence or a code span stays text.
+    if (opensComment(line, o)) {
+      // One inside a sentence or a code span stays text either way.
       flushParagraph();
       while (i < lines.length && !lines[i].includes("-->")) i++;
       i++;
@@ -480,7 +488,7 @@ function parseBlocks(lines: string[], soft: boolean): Block[] {
         inner.push(lines[i]);
         i++;
       }
-      blocks.push({ kind: "quote", blocks: parseBlocks(inner, soft) });
+      blocks.push({ kind: "quote", blocks: parseBlocks(inner, o) });
       continue;
     }
 
@@ -496,7 +504,7 @@ function parseBlocks(lines: string[], soft: boolean): Block[] {
 
     if (MARKER.test(line)) {
       flushParagraph();
-      const list = readList(lines, i, soft);
+      const list = readList(lines, i, o);
       blocks.push(list.block);
       i = list.next;
       continue;
@@ -513,13 +521,15 @@ function parseBlocks(lines: string[], soft: boolean): Block[] {
 /**
  * Reads the document body into the block list the renderer walks. `softBreaks` draws a single newline inside a
  * paragraph as a line break, the way a chat does; the default is CommonMark's, a space, which the skill reader keeps.
- * A fence and inline code never take one, and a blank line ends the paragraph either way.
+ * A fence and inline code never take one, and a blank line ends the paragraph either way. `answer` reads a model's
+ * text for the person it is shown to: nothing in it is hidden (an HTML comment is drawn as the text it is), and the
+ * defaults, the skill reader's, stay byte-identical.
  */
-export function toBlocks(body: string, { softBreaks = false }: { softBreaks?: boolean } = {}): Block[] {
+export function toBlocks(body: string, { softBreaks = false, answer = false }: { softBreaks?: boolean; answer?: boolean } = {}): Block[] {
   // A leading tab indents like four spaces so nesting reads the same either way.
   const lines = body
     .replace(/\r\n/g, "\n")
     .replace(/^\t+/gm, (tabs) => "    ".repeat(tabs.length))
     .split("\n");
-  return parseBlocks(lines, softBreaks);
+  return parseBlocks(lines, { soft: softBreaks, answer });
 }

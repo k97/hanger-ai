@@ -291,6 +291,13 @@ describe("raw HTML in an answer is text, and what is drawn is what Copy answer c
     expect(shown).toBe(raw);
   });
 
+  it("keeps a comment line that follows a quote, a list item or a table row", () => {
+    for (const doc of ["> quoted\n<!-- c1 -->", "- item\n<!-- c2 -->", "| a |\n| --- |\n| b |\n<!-- c3 -->"]) {
+      expect(draw(doc).container.textContent).toMatch(/<!-- c\d -->/);
+      cleanup();
+    }
+  });
+
   it("still lets the skill reader hide a comment that opens a line", () => {
     expect(toBlocks("a\n\n<!-- hidden -->\n\nb")).toEqual([
       { kind: "paragraph", spans: [{ text: "a" }] },
