@@ -47,6 +47,7 @@ const INVENTORY = [
   "ReachCard",
   "OriginValue",
   "ScanStamp",
+  "OverlayThumb",
   "SearchPalette",
   "SwitchNotice",
   "AskBarView",

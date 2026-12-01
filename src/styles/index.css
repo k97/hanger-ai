@@ -260,41 +260,47 @@ mark { background: transparent; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Reserves an equal inline-edge gutter on both sides of a scroll container,
-   so content stays centred whether or not the platform draws a scrollbar.
-   macOS switches from overlay to classic, space-taking scrollbars when a
-   mouse is attached and "Show scroll bars" is left at its default
-   "Automatic" — the classic scrollbar then shrinks the container's content
-   box from one edge only, so a child's symmetric inset (e.g. `mx-[18px]`) is
-   symmetric on paper but renders wider on one side than the other (the
-   inspector body, found 2026-08-24: 18px left, 18px + scrollbar right).
-   `stable both-edges` reserves the gutter on both edges regardless of scroll
-   direction, so the box stays centred either way. Inert when scrollbars are
-   overlay — MDN: "the scrollbar-gutter property has no effect" in that case
-   — so a trackpad-only machine sees no change at all; this only ever moves
-   the classic-scrollbar case it exists for. Belongs on the bare scroll
-   container itself, not on the padded child inside it — see
-   ProfilePane.tsx's bordered list for the same inset-on-the-scroller shape
-   done from the start. */
-@utility scroll-gutter-stable {
-  scrollbar-gutter: stable both-edges;
+/* The inspector body's scrollbar, drawn over the content instead of beside it
+   (Karthik, 2026-12-02). This used to be scroll-gutter-stable plus scroll-thin:
+   a custom 6px ::-webkit-scrollbar, which WebKit always draws as a classic bar
+   that reserves its width, whichever "Show scroll bars" mode macOS is in, with
+   scrollbar-gutter: stable both-edges reserving the same on the opposite edge
+   to keep the content centred. Measured in the running app on 2026-12-02,
+   offsetWidth - clientWidth read 6 with that bar and 0 with the native bar
+   hidden; scrollbar-width: none and overflow-y: overlay both left the 6px in
+   place while the custom bar rule was there, and a negative margin only made
+   the box wider.
+   So the native bar is hidden in both engines (scrollbar-width for Blink,
+   ::-webkit-scrollbar for WebKit) and OverlayThumb draws the thumb as a
+   sticky, zero-height, absolutely positioned child. The 6px each side is plain
+   symmetric padding now, not a gutter: it is what keeps the sections' 12px
+   margin landing at the header's 18px (DESIGN.md, the inspector's side
+   rhythm), and the thumb sits in the right one, so the bar never moves
+   content and the content never moves for the bar. Belongs on the bare scroll
+   container itself, with <OverlayThumb /> as its first child. Scoped to the
+   class, never a bare ::-webkit-scrollbar rule: scroll-thin still draws the
+   classic 6px bar on the other scrollers, and nobody has ruled on those. */
+@utility scroll-overlay {
+  scrollbar-width: none;
+  padding-inline: 6px;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-/* A stock macOS scrollbar is a light-mode artefact in this dark mono UI —
-   pale, drawn in the platform's own chrome rather than the app's ink, and
-   ~15px wide against an inspector panel that has no spare 15px to give up.
+/* A stock macOS scrollbar is a light-mode artefact in this dark mono UI,
+   pale and drawn in the platform's own chrome rather than the app's ink.
    Styling ::-webkit-scrollbar with an explicit width switches WebKit from
    the platform's scrollbar to a *custom* one at that width, so declaring
-   6px both draws the thumb in the app's own ink and shrinks what
-   scroll-gutter-stable (above) has to reserve on each edge — the two
-   utilities are meant to be applied together. Track stays transparent: the
+   6px draws the thumb in the app's own ink. Track stays transparent: the
    scroller's own background already sits behind it, and painting a second
    surface there is a plane nobody asked for. The thumb takes --line-2, the
-   app's second-tier border ink — defined in both themes, and reads as
+   app's second-tier border ink, defined in both themes, which reads as
    structure rather than as a control the way a saturated colour would.
-   Scoped to the class, never a bare ::-webkit-scrollbar rule — see
-   scroll-gutter-stable's own note on why that would restyle every scroller
-   in the app, including ones nobody has looked at. */
+   This bar still takes its 6px of layout width (the inspector no longer
+   uses it: see scroll-overlay above). Scoped to the class, never a bare
+   ::-webkit-scrollbar rule, which would restyle every scroller in the app,
+   including ones nobody has looked at. */
 @utility scroll-thin {
   &::-webkit-scrollbar {
     width: 6px;

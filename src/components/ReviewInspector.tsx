@@ -1,4 +1,5 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import OverlayThumb from "./OverlayThumb";
 import { RevealInFileManagerIcon, Square2StackIcon, MousePointerClickIcon } from "./icons";
 import type { IssueKind, ReviewIssue } from "../utils/reviewIssues";
 import Tooltip from "./Tooltip";
@@ -162,7 +163,8 @@ export default function ReviewInspector({
         )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-gutter-stable scroll-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay">
+        <OverlayThumb />
         <div className="mx-[12px] mt-3.5 border border-line bg-card rounded-plane overflow-hidden [&>*+*]:border-t [&>*+*]:border-line">
           {pairs.map((pair, idx) => (
             <section key={`${pair.key}-${idx}`} className="px-3.5 py-2.5">

@@ -1570,12 +1570,17 @@ called the stack inconsistent; the values are a rule now rather than four
 independently chosen numbers. The body's own sections keep the same gutter
 by a different route, and the raw class misreads: they carry `mx-[12px]`
 (`AssetDetail.tsx:420` and its siblings), but they sit inside the scroller
-that pairs `scroll-gutter-stable` with `scroll-thin`, which reserves the
-custom scrollbar's 6px on each edge (`index.css`, both utilities' notes) —
-12 plus 6 is the header's 18. Measured on the same window: the card's border
+that carries `scroll-overlay`, whose 6px of side padding on each edge is the
+rest of the rhythm (`index.css`, its note) — 12 plus 6 is the header's 18.
+The scrollbar takes none of that: the native bar is hidden and
+`OverlayThumb.tsx` draws the thumb over the right-hand 6px, a sticky,
+zero-height host with an absolute thumb, so it adds no layout and the content
+never moves for it (Karthik, 2026-12-02). Measured on the running build,
+`offsetWidth - clientWidth` was 6 with the old custom classic bar and 0 with
+the native bar hidden. It takes no pointer, so it cannot be dragged. Measured on the same window: the card's border
 lands 19px from the panel's edge against the title's and the tab's ink at
 20px, the 1px being the border sitting outside the ink. Anything that
-changes the scrollbar width has to move that 12 with it.
+changes the side padding has to move that 12 with it.
 
 **The cap sheds the finding chip when it does not fit, and none of it runs
 under test.** After every render, one effect compares the row's own

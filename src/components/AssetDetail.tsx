@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import OverlayThumb from "./OverlayThumb";
 import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -431,7 +432,8 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
         />
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-gutter-stable scroll-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay">
+        <OverlayThumb />
         {kind !== "none" && tab === "content" && (
           <div role="tabpanel" id="panel-content" aria-labelledby="tab-content">
             {asset.category === "Skills" && body && (

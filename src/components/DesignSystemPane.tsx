@@ -50,6 +50,7 @@ import ReachCard from "./ReachCard";
 import ReviewPillActions from "./ReviewPillActions";
 import OriginValue from "./OriginValue";
 import ScanStamp from "./ScanStamp";
+import OverlayThumb from "./OverlayThumb";
 import NotLoadedGroup from "./NotLoadedGroup";
 import KeptSkillsGroup from "./KeptSkillsGroup";
 import GroupTicks, { groupHead, type TickGroup } from "./GroupTicks";
@@ -1852,6 +1853,19 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             <div className="flex items-center gap-6">
               <ScanStamp scannedAt={scannedAt} className="font-flex text-micro text-ink-3" />
               <ScanStamp scannedAt={null} className="font-flex text-micro text-ink-3" />
+            </div>
+          </Specimen>
+
+          <Specimen name="OverlayThumb" file="OverlayThumb.tsx" note="the inspector body's scrollbar, drawn over the content instead of beside it: the native bar is hidden and this thumb rides in the scroller's 6px side padding, so nothing moves. It shows while the pointer is over the box or the box is scrolling, and only where the content overflows; it takes no pointer, so it cannot be dragged. Sample lines">
+            <div className="max-w-[384px] h-32 flex flex-col border border-line rounded-plane">
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay">
+                <OverlayThumb />
+                {Array.from({ length: 12 }, (_, i) => (
+                  <div key={i} className={`mx-[12px] py-1 ${captionClass}`}>
+                    Sample line {i + 1}
+                  </div>
+                ))}
+              </div>
             </div>
           </Specimen>
 
