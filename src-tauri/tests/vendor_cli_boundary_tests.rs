@@ -53,3 +53,75 @@ fn the_guard_reads_real_files() {
         .collect();
     assert!(names.iter().any(|n| n == "tools.rs"), "tools.rs is not among {names:?}");
 }
+
+// ---- the Agent module (round 61 answer 5, plan 2026-12-01 S1.1) ----
+//
+// The Agent runs in the app process and will own host tools that search and install. It reaches
+// a vendor CLI through one seam, `skill_source`, which `lib.rs` hands in; it never names the
+// CLI code itself. So the same word list holds here as for the MCP server, with no allowance
+// for `gh_skill::search` or `::status`: a function nothing under `src/agent/` calls needs no
+// exception.
+
+/// Every `.rs` under `dir`, at any depth: `agent/wire/` is a subfolder.
+fn rs_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in fs::read_dir(&d).unwrap_or_else(|e| panic!("cannot read {}: {e}", d.display())).flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// One line per forbidden word a file under `dir` mentions.
+fn mentions(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in rs_under(dir) {
+        let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
+        found.extend(FORBIDDEN.iter().filter(|w| text.contains(**w)).map(|w| format!("{} mentions `{w}`", file.display())));
+    }
+    found
+}
+
+fn agent_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent")
+}
+
+#[test]
+fn no_agent_file_names_a_vendor_cli() {
+    let found = mentions(&agent_dir());
+    assert!(found.is_empty(), "the Agent reaches a vendor CLI directly; go through `skill_source`:\n{}", found.join("\n"));
+}
+
+#[test]
+fn the_agent_guard_reads_real_files_at_depth() {
+    let names: Vec<String> = rs_under(&agent_dir()).iter().filter_map(|p| p.strip_prefix(agent_dir()).ok().map(|r| r.to_string_lossy().into_owned())).collect();
+    assert!(names.iter().any(|n| n == "runner.rs"), "runner.rs is not among {names:?}");
+    assert!(names.iter().any(|n| n.starts_with("wire/")), "no file under agent/wire/ among {names:?}");
+}
+
+/// A detector that cannot fail is decoration (`verification.md`): copy `src/agent/` aside, plant a
+/// line naming the install in a copy of `runner.rs`, and the scan must name that file.
+#[test]
+fn a_planted_install_call_in_a_copy_of_the_agent_fails_the_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    for file in rs_under(&agent_dir()) {
+        let to = tmp.path().join(file.strip_prefix(agent_dir()).unwrap());
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(&file, &to).unwrap();
+    }
+    assert!(mentions(tmp.path()).is_empty(), "the copy should start clean");
+    let runner = tmp.path().join("runner.rs");
+    let mut text = fs::read_to_string(&runner).unwrap();
+    text.push_str("\nfn planted() { let _ = crate::vendor_cli::gh_skill::install; }\n");
+    fs::write(&runner, text).unwrap();
+    let found = mentions(tmp.path());
+    assert!(found.iter().any(|f| f.contains("runner.rs") && f.contains("gh_skill")), "{found:?}");
+}
