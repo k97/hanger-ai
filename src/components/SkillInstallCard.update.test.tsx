@@ -58,7 +58,7 @@ describe("SkillInstallCard for an Update", () => {
   });
 
   it("draws a removed file's hostile name as text, never as markup", () => {
-    const hostile = "<img src=x onerror=alert(1)>.md";
+    const hostile = "<img src=x onerror=x>.md";
     render(<SkillInstallCard preview={card([file("SKILL.md")], { type: "update", local_changes: false, changes: [{ path: "SKILL.md", status: "changed" }, { path: hostile, status: "removed" }] })} readFile={read} />);
     expect(screen.getByText(hostile)).toBeTruthy();
     expect(document.querySelector("img")).toBeNull();

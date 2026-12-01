@@ -35,7 +35,7 @@ describe("HangerSkillUpdate", () => {
   });
 
   it("draws a stranger's repository name as text, never as markup", () => {
-    render(<HangerSkillUpdate source={{ ...SOURCE, repo: "<img src=x onerror=alert(1)>" }} pending={false} line={null} onUpdate={vi.fn()} />);
+    render(<HangerSkillUpdate source={{ ...SOURCE, repo: "<img src=x onerror=x>" }} pending={false} line={null} onUpdate={vi.fn()} />);
     expect(document.querySelector("img")).toBeNull();
   });
 });

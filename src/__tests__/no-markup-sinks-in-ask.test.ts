@@ -20,6 +20,8 @@ const FILES = [
   // The install card draws a stranger's file names and file text (plan 2026-12-01 5.5), in the band that holds it.
   "components/ProposalBand.tsx",
   "components/SkillInstallCard.tsx",
+  // The inspector's Update line draws the install record's repository name, a stranger's, as a text node.
+  "components/HangerSkillUpdate.tsx",
   "components/ui/message.tsx",
   "components/ui/conversation.tsx",
   "components/ui/tool.tsx",
