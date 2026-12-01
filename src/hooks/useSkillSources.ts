@@ -12,6 +12,8 @@ export function useSkillSources(scannedAt: Date | number | null): SkillSource[] 
   const [sources, setSources] = useState<SkillSource[] | null>(null);
   useEffect(() => {
     let cancelled = false;
+    // Unknown while the read is in flight: the old list may lack a skill installed since the last scan.
+    setSources((held) => (held === null ? held : null));
     invoke<SkillSource[]>("get_skill_sources")
       .then((rows) => {
         if (!cancelled) setSources(Array.isArray(rows) ? rows : null);
