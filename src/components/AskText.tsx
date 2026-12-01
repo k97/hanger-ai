@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import { ActionButton, useCopy } from "./AskActions";
 import { CheckIcon, Square2StackIcon } from "./icons";
 import { Blocks, type BlocksOptions } from "./MarkdownDoc";
@@ -31,16 +31,38 @@ function FenceCopy({ text }: { text: string }) {
 
 const OPTIONS: BlocksOptions = { plainLinks: true, code: (text) => <FenceCopy text={text} /> };
 
+function Parsed({ text }: { text: string }) {
+  const blocks = useMemo(() => toBlocks(cleanAnswerText(text), { softBreaks: true, answer: true }), [text]);
+  return <Blocks blocks={blocks} options={OPTIONS} />;
+}
+
+/**
+ * Whatever goes wrong drawing one answer's text, the person still gets the text: the plain paragraph the Ask card drew
+ * before markdown. React has no hook for this; it is the one class here. It logs nothing, and `key={text}` below gives
+ * the next text a fresh try.
+ */
+class PlainOnError extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? <p className="whitespace-pre-wrap break-words">{cleanAnswerText(this.props.text)}</p> : this.props.children;
+  }
+}
+
 /**
  * One text block of a validated answer, read as markdown and drawn as React elements. The parser covers a document
- * subset and leaves anything else as text, so an unfinished `**`, an open fence or half a link shows as the characters
- * typed; a single newline is a line break, as in a chat; nothing here makes a link, an image or a script. The block is parsed once per text, not once per render.
+ * subset and leaves anything else as text, so an unfinished `**` or half a link shows as the characters
+ * typed; a single newline is a line break, as in a chat; nothing here makes a link, an image or a script. The block is
+ * parsed once per text, not once per render.
  */
 export function AskText({ text }: { text: string }) {
-  const blocks = useMemo(() => toBlocks(cleanAnswerText(text), { softBreaks: true, answer: true }), [text]);
   return (
     <div className="break-words [&>:last-child]:mb-0">
-      <Blocks blocks={blocks} options={OPTIONS} />
+      <PlainOnError key={text} text={text}>
+        <Parsed text={text} />
+      </PlainOnError>
     </div>
   );
 }
