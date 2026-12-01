@@ -1334,3 +1334,18 @@ The turns of one thread, for display, oldest first by `started_ms`. It reads `tu
 - `answer`: `{ blocks, shortened? } | null` (the validated answer of entry 57's `AgentEvent` schema, `shortened` included when it was `true`; `null` when the run gave none)
 - `outcome`: the `outcome` of entry 57's `AgentEvent` schema (`answered`, `tokens_reached`, `turns_reached`, `cancelled`, `timed_out` or `failed { code, detail? }`, the `detail` of a provider's failed reply kept as the run ended)
 - `worked_ms`: `number | null` (how long the run worked, the figure its `finished` event carried; `null` for a turn saved before the figure existed, and always present as a key, never undefined)
+
+---
+
+## 69. get_skill_sources
+
+The skills Hanger installed itself, and where each came from. It reads `<app data dir>/skill-installs/*.json`, Hanger's own install records (`skill_source::records`), and answers one row per skill: its newest record that is not undone. A file that does not parse, is a link, is over 1 MiB or names no folder is left out, so one damaged record hides no other. The webview draws no `gh skill update` for a skill listed here: gh's Update follows the `github-*` keys a skill's own `SKILL.md` carries, which its author chooses, and Hanger's record is what says where a skill came from (plan R2, R9). Nothing in a skill's files is read to answer this. Until an installer exists (S2.4) no record is written, so the answer is `[]`.
+
+- **Command Name:** `get_skill_sources`
+- **Arguments:** none.
+- **Response:** `SkillSource[]`, ordered by name. It has no `Err`: a missing or unreadable folder is `[]`, and the webview treats a failed call as "not known" and offers no gh Update (`useSkillSources`).
+
+### SkillSource Schema
+- `name`: `string` (the store folder's name)
+- `repo`: `string` (`owner/name`, as Hanger resolved it)
+- `commit`: `string` (40 hex, the commit Hanger staged)
