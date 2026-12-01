@@ -13,6 +13,17 @@ internal-refactor commits are omitted.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-01
+
+- **A model picker in the Ask bar** ([1329a326](https://github.com/k97/hanger-ai/commit/1329a326)): one menu with each keyed vendor's models.
+- **Loading, steps and actions in the answer** ([b2b198f5](https://github.com/k97/hanger-ai/commit/b2b198f5)): a shimmering
+  status, a "Worked for Ns" steps group, Copy answer and Try again.
+- **Gel switches in the MCP panel** ([b6b5c2e6](https://github.com/k97/hanger-ai/commit/b6b5c2e6)), with a distinct mixed state
+  and a hover lift ([ced2bb30](https://github.com/k97/hanger-ai/commit/ced2bb30)).
+- **The dark full-screen header** ([b0868b0d](https://github.com/k97/hanger-ai/commit/b0868b0d)) is one clean bar with a hairline.
+- **The overview legend counts each server once** ([5712cba0](https://github.com/k97/hanger-ai/commit/5712cba0)).
+- **The window opens on the saved theme** ([78dd1513](https://github.com/k97/hanger-ai/commit/78dd1513)), before the page loads.
+
 ## [0.9.2] - 2026-11-30
 
 - **The Agent runs on Anthropic, OpenAI or Gemini keys** ([f1e87428](https://github.com/k97/hanger-ai/commit/f1e87428), [dfe752f4](https://github.com/k97/hanger-ai/commit/dfe752f4)).
