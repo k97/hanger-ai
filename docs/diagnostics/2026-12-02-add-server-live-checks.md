@@ -13,7 +13,7 @@ server command is `/usr/bin/touch <file inside the throwaway>` and every URL is 
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Every `Ok` cell is listed by the engine; every `Limit` cell is as the engine behaves | **Ok cells: pass, 19 of 19** (Claude Code 7, Codex user 5, Gemini user 1, Antigravity 1, Codex repository 2, Gemini repository 3), and the verdict equals the write in all 84 cells. **Limit cells: partly.** Two disagreements (1, 2 below); the other Limit cells are conservative, not wrong. |
+| 1 | Every `Ok` cell is listed by the engine; every `Limit` cell is as the engine behaves | **Partial.** Ok cells: 19 of 19 are listed (Claude Code 7, Codex user 5, Gemini user 1, Antigravity 1, Codex repository 2, Gemini repository 3), but the Gemini user cell is listed enabled only from a folder Gemini trusts (disagreement 1), and the verdict equals the write in all 84 cells. Limit cells: two disagreements (1, 2 below); the other Limit cells are conservative, not wrong. |
 | 2 | Does `mcp list` or `mcp get` start a server | **Claude Code: yes** (`get <name>` starts that one server, `list` starts all). **Gemini: yes, `list` only, and only from a folder it trusts.** **Codex: no. Antigravity: no.** |
 | 3 | Names with a dot or a space | **Done.** Claude Code refuses both; Codex refuses the space and takes the dot (quoted in TOML); Gemini and Antigravity take both. |
 | 4 | A URL ending `/sse` | **Done.** Claude Code stores `type: sse`. Codex's own CLI takes `--url .../sse` and stores it as `streamable_http`; the refusal is Hanger's (disagreement 4). |
@@ -31,7 +31,7 @@ Each item has the evidence under it and a proposed fix. No production code was c
    `Project` row). Gemini printed, from an untrusted working directory with only user-level servers:
    `Warning: MCP servers are configured but disabled because this folder is untrusted. User-level servers
    are also suppressed in untrusted folders to prevent accidental side-effects.` and listed every one
-   as `Disabled`. So a Gemini user-scope "Added" is true of the file and false of "working" in every folder
+   as `Disabled`. (Measured with Gemini's defaults in a fresh `HOME`; whether a user's own `settings.json` can turn folder trust off was not checked.) So a Gemini user-scope "Added" is true of the file and false of "working" in every folder
    not in `trustedFolders.json`, which is most of them. The matrix and sentinel runs below trusted the
    throwaway working directory first (the harness wrote `trustedFolders.json`; Hanger never does) and
    record the untrusted listing beside it. **Fix:** copy only: the Gemini result row for a user-scope add
@@ -42,8 +42,11 @@ Each item has the evidence under it and a proposed fix. No production code was c
    spelled)` accepts a `[projects."<spelled>"]` key as well as the canonical one. Codex 0.172.0 ignored a
    project file when the only trusted key was the `/tmp/...` spelling of a repository whose canonical path
    is `/private/tmp/...` (`live_a4_trust_codex`, case `repo-trusted-other-spelling`: the function says
-   true, `codex mcp list` from the repository lists nothing). A process's working directory is always the
-   canonical path, so a key spelled another way cannot match. Hanger would write into a repository and
+   true, `codex mcp list` from the repository lists nothing). The harness runs Codex with a cleared environment, so
+   that case never had a `PWD`; it was repeated with a shell that `cd`s through the `/tmp` spelling (so `PWD` is
+   the symlink path): Codex still listed nothing, and listed the server when the key was the canonical path
+   (verbatim in the trust section). Codex resolves the working directory physically, so a key spelled another
+   way cannot match. Hanger would write into a repository and
    report it trusted while Codex ignored the file. **Fix:** drop the `spelled` alternative and match only
    `real`, with a unit test for the case; the other five Codex cases and all seven Gemini cases agree with
    the functions as written. `live_a4_trust_codex` is red until then, by design.
@@ -52,17 +55,23 @@ Each item has the evidence under it and a proposed fix. No production code was c
    <file>` and `$(touch <file>)` as an argument created nothing, in either. But the run found something the
    plan did not ask about: Claude Code replaces `${VAR}` in an argument from its own environment (bare
    `$VAR` reaches the server literally), and Gemini replaces both `$VAR` and `${VAR}` (its own `mcp list`
-   shows the expanded path). `input_reference` refuses only `${input:id}`, so an entry like
-   `args: ["--root", "${HOME}"]` passes the judge and the card's `Runs` row shows text the server will
-   never receive. Not a code-execution path; a "what you read is not what runs" one. **Fix:** a card
-   warning when a command or argument holds `$NAME` or `${NAME}` ("{engine} replaces this with the value
-   of a variable when it starts the server"), not a refusal. Whether Codex or Antigravity do the same, or
-   use a shell, is unmeasured.
-4. **Codex does not refuse an SSE URL; Hanger does.** The plan's check 4 reads "(refusal)" for Codex. `codex
-   mcp add lp-sse --url http://127.0.0.1:9/sse` exited 0 and `codex mcp get lp-sse --json` printed
-   `"type": "streamable_http"` with the `/sse` URL. `url_transport_unsupported` is Hanger's choice, resting
-   on Codex speaking streamable HTTP only, which this run cannot show (`codex mcp list` does not connect).
-   **Fix:** the line must not say Codex refuses or can't do SSE; say Hanger won't add an SSE server to it.
+   shows the expanded path). Reading the code (not running the judge on it): Rust's `has_input_reference`
+   matches only `${input:`, and the TypeScript `EDITOR_VARIABLE` is a fixed list (`workspaceFolder`,
+   `userHome`, `cwd`, ...) with no `HOME`, so an entry like `args: ["--root", "${HOME}"]` should pass both,
+   and the card's `Runs` row would show text the server never receives. Not a code-execution path; a "what
+   you read is not what runs" one. The second gap is in a comment and a table: `registry.rs` records that
+   Gemini's docs "say nothing on `args`", and `findings::bare_ref_name` reads only `env` and `headers`.
+   Measured here, Gemini expands bare `$VAR` in an argument and Claude Code does not, so a Gemini entry
+   copied to Claude Code changes meaning. **Fix:** a card warning when a command or argument holds `$NAME`
+   or `${NAME}` ("{engine} replaces this with the value of a variable when it starts the server"), not a
+   refusal; and correct the `expands_bare_ref` ruling to say it holds for `args` on Gemini. Whether Codex or
+   Antigravity do the same, or use a shell, is unmeasured.
+4. **Copy must not say Codex refuses an SSE URL; Hanger refuses it.** The plan's check 4 reads "(refusal)" for
+   Codex, most likely meaning Hanger's own `url_transport_unsupported`. Codex's CLI accepts it: `codex mcp add
+   lp-sse --url http://127.0.0.1:9/sse` exited 0 and `codex mcp get lp-sse --json` printed `"type":
+   "streamable_http"` with the `/sse` URL. The refusal rests on Codex speaking streamable HTTP only, which this
+   run cannot show (`codex mcp list` does not connect). **Fix:** the line says Hanger won't add an SSE server to
+   Codex, not that Codex can't or won't.
 5. **The name rule carries a cost the plan did not name: upper case.** All four engines accept `Ab`; the
    strict rule refuses it. Codex, Gemini and Antigravity accept `a.b` and `a/b` too; Claude Code refuses
    `.`, space and `/` ("Names can only contain letters, numbers, hyphens, and underscores"); Codex refuses
@@ -107,6 +116,11 @@ is `ok` in all seven reaching cells and `already_there` on a second add of the s
 - **Names**: that a 65-character name works at tool-call time; that Gemini or Antigravity name rules hold
   for a name the CLI stored without complaint.
 - **Other versions** of any engine.
+- **Items the plan lists as unproven until A4 that are not among its eight checks, so not addressed here:**
+  whether Tauri bounds an IPC payload's size; how pasted README text (curly quotes, smart dashes, a Windows
+  path) behaves beyond the table rows; whether `-e NAME=value` in docker arguments is a hole in
+  `launch_is_secret`; whether a copy's literal env keys can be token-shaped; and whether the Rust and
+  TypeScript name suggestions agree beyond the vector file.
 
 ## Rerunning
 
@@ -178,8 +192,8 @@ Before:
 After:
 
 ```text
-2026-12-02 00:31:41 (1796131901) size=215127  /Users/karthik/.claude.json
-2026-12-02 00:14:38 (1796130878) size=1504  /Users/karthik/.claude
+2026-12-02 00:48:38 (1796132918) size=215253  /Users/karthik/.claude.json
+2026-12-02 00:48:37 (1796132917) size=1504  /Users/karthik/.claude
 2026-12-02 00:08:09 (1796130489) size=2048  /Users/karthik/.codex
 2026-12-01 19:00:22 (1796112022) size=768  /Users/karthik/.gemini
 2026-12-01 10:50:50 (1796082650) size=17376  /Users/karthik/.agents/skills
@@ -207,15 +221,15 @@ After:
 /Users/karthik/.gemini/settings.json mtime=2026-12-01 10:51:22 throwaway_refs=0 name_refs=0
 /Users/karthik/.gemini/config/mcp_config.json mtime=2026-12-01 10:05:29 throwaway_refs=0 name_refs=0
 /Users/karthik/.gemini/trustedFolders.json mtime=2026-11-29 00:34:31 throwaway_refs=0 name_refs=0
-/Users/karthik/.claude.json mtime=2026-12-02 00:31:41 throwaway_refs=0 name_refs=0
+/Users/karthik/.claude.json mtime=2026-12-02 00:48:38 throwaway_refs=0 name_refs=0
 hanger.db rows mentioning throwaway (asset_search/assets abs_path): 0
 ```
 
 Reading it:
 
-- `~/.claude/` (00:14:38), `~/.codex/` (00:08:09), `~/.gemini/` (2026-12-01 19:00:22), `~/.agents/skills` and every specific file an escaped engine would have written (`~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.gemini/config/mcp_config.json`, `~/.gemini/trustedFolders.json`) have **the same mtime before and after**.
-- `~/.claude.json` **did move** (00:15:38 before, 00:31:41 after; the size went down, 215253 to 215127). It also moved between my two "before" reads (00:15:38, then 00:18:56), before any test of this run had started (only `--version` and `--help` calls in a throwaway had), and six other Claude Code processes are running on this machine (this session, the coordinator's and four older ones). It is the file those sessions rewrite. The count-only read found 0 references to the throwaway root and 0 to any server name this run used, before and after. That is the evidence it was not this run; the mtime alone cannot be.
-- `hanger.db` moved once (00:14:22 to 00:16:59), which I attribute to the running dev app (pid 34910, `target/debug/tauri-app`, started before this task; not verified). Its mtime did not move again across the thirty-odd minutes in which every engine command here ran, and the count of rows naming the throwaway is 0. No Hanger app, scan or Vite process was started by this task; the harness gave Hanger's own code a throwaway data directory.
+- `~/.codex/` (00:08:09), `~/.gemini/` (2026-12-01 19:00:22), `~/.agents/skills` and every specific file an escaped engine would have written (`~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.gemini/config/mcp_config.json`, `~/.gemini/trustedFolders.json`) have **the same mtime before and after**.
+- `~/.claude.json` and `~/.claude/` **did move** (`~/.claude.json` 00:15:38 before, 00:48:38 after; `~/.claude/` 00:14:38 before, 00:48:37 after). An interim reading at 00:34 showed `~/.claude/` unchanged and `~/.claude.json` at 00:31:41 (size 215127); it also moved between my two "before" reads (00:15:38, then 00:18:56), before any test of this run had started (only `--version` and `--help` calls in a throwaway had). The entries inside `~/.claude/` touched at 00:48 are `shell-snapshots`, `state`, `projects`, `ponytail-statusline.sh` and `.ponytail-active`, which looks like a Claude Code session starting up (the session-start hook writes the last two); six Claude Code processes are running on this machine, this session among them. I did not check which one wrote what. The count-only read found 0 references to the throwaway root and 0 to any server name this run used, in `~/.claude.json`, before and after. That is the evidence it was not this run; the mtime alone cannot be.
+- `hanger.db` moved once (00:14:22 to 00:16:59), which I attribute to the running dev app (pid 34910, `target/debug/tauri-app`, started before this task; not verified). Its mtime did not move again across the half hour in which every engine command here ran, and the count of rows naming the throwaway is 0. No Hanger app, scan or Vite process was started by this task; the harness gave Hanger's own code a throwaway data directory.
 
 
 ## Check 1: every cell of the 4.4 matrix, against the engine's own listing
@@ -230,7 +244,7 @@ Reading it:
 | claude-code | user | var | ok | ok | `c-var:` |
 | claude-code | user | renamed | ok | ok | `c-renamed:` |
 | claude-code | user | url | ok | ok | `c-url:` |
-| claude-code | user | sse | ok | ok | stored text holds "sse": true. `c-sse:` |
+| claude-code | user | sse | ok | ok | stored entry has `"type": "sse"`: true. `c-sse:` |
 | claude-code | user | url-header | ok | ok | `c-url-header:` |
 | claude-code | user | url-bearer | ok | ok | `c-url-bearer:` |
 | claude-code | user | secret-arg | secret_in_entry | secret_in_entry |  |
@@ -587,6 +601,25 @@ Codex 0.172.0 (`live_a4_trust_codex`, **failed on one case**):
 | codex | repo-trusted-other-spelling | true | false: `` |
 | codex | parent-trusted-repo-untrusted-level | false | false: `` |
 | codex | url-server | none (Hanger writes no URL here) | true: `trust-url-server  http://127.0.0.1:9/mcp  -                     enabled  Unknown` |
+
+The `PWD` variant, run by hand (a shell that `cd`s through the `/tmp` spelling, so `PWD` is the symlink path; a trusted canonical key as the control):
+
+```text
+# trust key spelled /tmp/..., shell cd'd through /tmp/... so PWD is the symlink spelling
+[projects."/tmp/hanger-a4-live.QoZJ2Q/r4/pwdcheck/repos/x"]
+trust_level = "trusted"
+$ cd <spelled>; echo PWD=$PWD; pwd -P; codex mcp list
+PWD=/tmp/hanger-a4-live.QoZJ2Q/r4/pwdcheck/repos/x
+/private/tmp/hanger-a4-live.QoZJ2Q/r4/pwdcheck/repos/x
+No MCP servers configured yet. Try `codex mcp add my-tool -- my-command`.
+
+# control: trust key is the canonical path, same shell, same cd
+[projects."/private/tmp/hanger-a4-live.QoZJ2Q/r4/pwdcheck/repos/x"]
+trust_level = "trusted"
+$ cd <spelled>; codex mcp list
+Name      Command         Args                                                    Env  Cwd  Status   Auth       
+pwd-case  /usr/bin/touch  /private/tmp/hanger-a4-live.QoZJ2Q/r4/pwdcheck/started  -    -    enabled  Unsupported
+```
 
 Codex output for the disagreeing case: with `[projects."/tmp/..."]` trusted and the repository at the canonical `/private/tmp/...` path (the process's working directory is always the canonical path), `codex mcp list` from the repository printed nothing, while `codex_trusts` was called with the `/tmp/...` spelling as the root's own spelling and answered true:
 
@@ -951,7 +984,7 @@ exit: Some(0)
 
 ## Check 5: several engines in one add, the second failing, then Undo of each
 
-The screen calls `add_mcp_server` once per engine, in `ADD_ENGINES` order (`src-tauri/src/lib.rs`), so this emulates the loop in the test, with the same functions the command calls (`ops::add_for_with`, `ops::undo_for_with`; the command's own probe closure is not used). The third engine, Gemini, already declared the name (added first by the test), so it refuses `already_there`; the other three add; every receipt is then undone. The harness uses a throwaway data directory for receipts and backups, so Hanger's real store is not involved (and the real `hanger.db` count above is 0).
+The loop lives in the webview: `src/hooks/useAddServer.ts` calls `add_mcp_server` (`lib.rs`, one engine per call) once per ticked engine, in the order the screen gives, one at a time, and a refusal never stops the rest and rolls nothing back; each Undo is its own `undo_mcp_switch` with that engine's receipt. This test emulates that loop in `ADD_ENGINES` order (the screen's order was not read) with the functions the commands wrap (`ops::add_for_with`, `ops::undo_for_with`; the commands' own probe closure, which may measure the server, is not used). The third engine, Gemini, already declared the name (added first by the test), so it refuses `already_there`; the other three add; every receipt is then undone. The harness uses a throwaway data directory for receipts and backups, so Hanger's real store is not involved (and the real `hanger.db` count above is 0).
 
 ```text
 pre-declared in gemini: None
@@ -995,16 +1028,19 @@ The tree is `d7435784` plus `src-tauri/tests/mcp_entry_live.rs` and this file; n
   the README counts files under `src-tauri/tests/`), so no README region moves.
 - `gitleaks detect --source . --no-git -c .gitleaks.toml`: no leaks found. The pure-refusal cells build their
   token-shaped fixtures at run time and write none to evidence.
-- `cargo test --no-fail-fast`, from `src-tauri/`: **not green in either full run, and I did not get a clean
-  one.** Run 1 (started in the background): exit 101, two failures, both in `engine_stream_tests`
-  (`the_tail_printed_after_sigint_is_delivered`: left `["ready"]`, right `["ready", "bye"]`;
-  `cancel_sends_sigint_then_kills_a_child_that_ignores_it`: `Os { code: 2, kind: NotFound }` on a spawn). Run 2
-  (foreground): exit 101, one failure in a different file, `agent_run_tests`
-  (`a_cancel_between_the_prose_and_the_call_leaves_no_answered_and_drops_the_pending_text`: a `text_delta`
-  between `turn_started` and `finished`). Both files, run alone three times in a row, passed every time
-  (81 and 15 tests). None of the three tests is in a file this change touches, and each is a timing assertion
-  on cancellation. Under `verification.md` a gate that goes red only under load is a finding, not a pass; this
-  is that finding, and it is separate from A4.
+- `gitleaks detect --source .` (git history, 2,757 commits scanned after the first commit of this work): no leaks
+  found.
+- `cargo test --no-fail-fast`, from `src-tauri/`, three full runs on this tree. **Run 1** (started in the
+  background): exit 101, two failures, both in `engine_stream_tests` (`the_tail_printed_after_sigint_is_delivered`:
+  left `["ready"]`, right `["ready", "bye"]`; `cancel_sends_sigint_then_kills_a_child_that_ignores_it`: `Os {
+  code: 2, kind: NotFound }` on a spawn). **Run 2** (foreground): exit 101, one failure in a different file,
+  `agent_run_tests` (`a_cancel_between_the_prose_and_the_call_leaves_no_answered_and_drops_the_pending_text`:
+  a `text_delta` between `turn_started` and `finished`). Both files, run alone three times in a row, passed every
+  time (81 and 15 tests). **Run 3** (foreground, after the last source edit): exit 0, 110 of 110 test binaries
+  `ok`, no failure. None of the three red tests is in a file this change touches, and each is a timing
+  assertion on cancellation; they went red under load twice and green once. Under `verification.md` a gate
+  that goes red only under load is a finding, not a pass, so this is reported as that finding (separate from
+  A4) with the green run beside it, not instead of it.
 
 ## Appendix: the wrapper
 

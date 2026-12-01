@@ -846,7 +846,7 @@ impl Live {
                 }
                 self.note(&format!("cells/{scope}-{label}-stored.txt"), &self.stored(engine, repo, &name));
                 if kind == "sse" {
-                    note.push_str(&format!("stored text holds \"sse\": {}. ", self.stored(engine, repo, &name).contains("sse")));
+                    note.push_str(&format!("stored entry has `\"type\": \"sse\"`: {}. ", self.stored(engine, repo, &name).contains("\"type\": \"sse\"")));
                 }
                 note.push_str(&format!("`{}`", line.replace('|', "/").chars().take(110).collect::<String>()));
             }
