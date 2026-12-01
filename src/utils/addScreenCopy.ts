@@ -142,6 +142,16 @@ export function wroteNothing(code: string): boolean {
   return Object.prototype.hasOwnProperty.call(ADD_LINES, code) && code !== "not_verified";
 }
 
+/**
+ * What an added row says beyond "Added", where the engine's own listing contradicts "working": Gemini CLI 0.71.1
+ * lists a user-scope server as Disabled from any folder it doesn't trust, and Hanger can't know the folder the
+ * person starts it in (docs/diagnostics/2026-12-02-add-server-live-checks.md, disagreement 1). A repository add
+ * already needed the engine's trust, so it carries no note. `null` for every other row.
+ */
+export function addedNote(engineId: string, engineName: string, inRepository: boolean): string | null {
+  return engineId === "gemini" && !inRepository ? `${engineName} lists this server as disabled in a folder it doesn't trust.` : null;
+}
+
 /** What was written and what was left alone, from the engines' names; `null` when no row is either. */
 export function resultLine(added: string[], untouched: string[]): string | null {
   if (added.length > 0 && untouched.length > 0) return `Added to ${joinNames(added)}. Nothing was changed in ${joinNames(untouched)}.`;
