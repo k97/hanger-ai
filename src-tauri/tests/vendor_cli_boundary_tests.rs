@@ -89,7 +89,35 @@ fn rs_under(dir: &Path) -> Vec<PathBuf> {
 
 /// Plus, from the S2b --dev review (G1, G2): the names S2.4's installer and record writer will have, and the staged-file reader the
 /// Agent has no business with, so S2.4 starts armed. None is in `src/agent/` today.
-const AGENT_EXTRA: &[&str] = &["Command::new", "run_capture", "mcp::switch::vendor", "skill_source::install", "records::write", "view::read_text"];
+///
+/// S2c --dev review, finding 3: and the names the installer's Undo, its recovery and the approval have (`approve::` is the whole
+/// module: the Agent files proposals and never decides them). The header above stands: these are NAMES, a tripwire.
+const AGENT_EXTRA: &[&str] = &[
+    "Command::new",
+    "run_capture",
+    "mcp::switch::vendor",
+    "skill_source::install",
+    "records::write",
+    "view::read_text",
+    "skill_source::undo",
+    "skill_source::recover",
+    "undo_install",
+    "approve::decide",
+    "approve::",
+];
+
+/// The `skill_source` modules the Agent never imports. A brace import (`use crate::skill_source::{pin, install}`) names none of the
+/// strings above, so it is read here, one item at a time: the first path segment of each item, aliased or not, over any number of lines.
+const INSTALLER_MODULES: &[&str] = &["install", "undo", "recover"];
+
+fn brace_imports(text: &str) -> Vec<String> {
+    let braces = regex::Regex::new(r"skill_source::\{([^}]*)\}").unwrap();
+    braces
+        .captures_iter(text)
+        .flat_map(|c| c[1].split(',').map(|item| item.trim().split(|ch: char| ch == ':' || ch.is_whitespace()).next().unwrap_or("").to_string()).collect::<Vec<_>>())
+        .filter(|item| INSTALLER_MODULES.contains(&item.as_str()))
+        .collect()
+}
 
 /// The only two uses under `src/agent/`: the one spawn of Hanger's own MCP child, and the login shell that is asked
 /// whether a provider key exists. Neither starts a vendor program.
@@ -103,6 +131,7 @@ fn mentions(dir: &Path) -> Vec<String> {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         let words = FORBIDDEN.iter().chain(AGENT_EXTRA.iter()).filter(|w| !AGENT_ALLOWED.contains(&(name, **w)));
         found.extend(words.filter(|w| text.contains(**w)).map(|w| format!("{} mentions `{w}`", file.display())));
+        found.extend(brace_imports(&text).into_iter().map(|m| format!("{} brace-imports `{m}` from skill_source", file.display())));
     }
     found
 }

@@ -423,7 +423,7 @@ pub async fn prepare_with(
 
 /// The fetcher a real run is prepared with: GitHub's. `start_agent_run` asks this and names no fetcher of its own; tests and the
 /// dev mock call `prepare_with_installer` with a fetcher on 127.0.0.1. A run with a fetcher is offered `propose_install_skill`,
-/// which approval, Undo and the start-up recovery now complete (`skill_source::{install, undo, recover}`).
+/// which approval, Undo and the start-up recovery now complete (the `install`, `undo` and `recover` modules of `skill_source`).
 pub fn production_fetcher() -> Option<Fetcher> {
     Some(Fetcher::github())
 }
