@@ -60,37 +60,31 @@ describe("the bar's surfaces: thin glass for the pill, thick glass for what is l
     }
   });
 
-  it("makes full screen's composer group and header thick glass", () => {
+  // Karthik's page feedback, 2026-12-02: "remove the glass effect on expanded view". Full screen drops the material from
+  // every surface; the header keeps its permanent hairline and the group its border and radius. The card's header is as it
+  // was. Class contract only: happy-dom paints nothing, so the look needs a real frame in light and dark.
+  it("puts no glass, thick or thin, and no materialize on anything under full screen's surface", () => {
     draw({ turns: [answered], expanded: true });
-    for (const el of [group(), header()]) {
-      expect(tokens(el)).toContain("ask-glass");
-      expect(tokens(el)).toContain("ask-glass-thick");
-    }
+    expect(surface().querySelectorAll(".ask-glass, .ask-glass-thick, .animate-materialize")).toHaveLength(0);
+    expect(tokens(surface())).not.toContain("ask-glass");
   });
 
-  // The depth is a 32px bottom shade, and the full-screen header is 40px tall:
-  // it read as a gradient that stepped to the page colour in one row (n02,
-  // n12, 2026-12-01). The header keeps the thick blur and drops the shade; its
-  // bottom edge is the scrolled hairline. Inline, so no utility order can lose.
-  it("gives full screen's header no bottom shade, while the composer group keeps it", () => {
+  it("gives full screen's header the page ground, a permanent hairline and no inline glass overrides, and leaves the card's header as it was", () => {
     draw({ turns: [answered], expanded: true });
-    expect(header().style.getPropertyValue("--glass-depth")).toBe("transparent");
-    expect(group().style.getPropertyValue("--glass-depth")).toBe("");
-  });
-
-  // The dark header was a flat bar at 13-14 against a page at 20 with no bottom line (d01, 2026-12-01): the dark
-  // --glass-fill is darker than --page, and the hairline was transparent until the list scrolled. In full screen the
-  // header takes the page-toned fill (token maths below) and a permanent hairline. Class contract only: happy-dom
-  // paints nothing, so the look needs a real frame.
-  it("gives full screen's header the page-toned fill and a permanent hairline, and leaves the card's header as it was", () => {
-    draw({ turns: [answered], expanded: true });
-    expect(header().style.getPropertyValue("--glass-fill")).toBe("var(--glass-fill-bar)");
+    expect(tokens(header())).toContain("bg-page");
+    expect(tokens(header())).toContain("border-b");
     expect(tokens(header())).toContain("border-line");
     expect(tokens(header())).not.toContain("border-transparent");
+    expect(header().getAttribute("style")).toBeNull();
     cleanup();
     draw({ turns: [answered] });
-    expect(header().style.getPropertyValue("--glass-fill")).toBe("");
+    expect(tokens(header())).not.toContain("bg-page");
     expect(tokens(header())).toContain("border-transparent");
+  });
+
+  it("keeps full screen's composer group bordered and rounded, on the page ground", () => {
+    draw({ turns: [answered], expanded: true });
+    for (const t of ["bg-page", "border-line", "rounded-plane"]) expect(tokens(group())).toContain(t);
   });
 
   it("does not stack glass on glass: the composer group inside the card is a plain plane step", () => {
@@ -100,13 +94,16 @@ describe("the bar's surfaces: thin glass for the pill, thick glass for what is l
     expect(tokens(group())).not.toContain("ask-glass-thick");
   });
 
-  it("puts the field under glass in every state, so the vibrancy rule reaches the placeholder", () => {
-    for (const over of [{ open: false }, {}, { turns: [answered] }, { turns: [answered], expanded: true }]) {
+  it("puts the field under glass in every floating state, so the vibrancy rule reaches the placeholder; full screen has none", () => {
+    for (const over of [{ open: false }, {}, { turns: [answered] }]) {
       draw(over);
       expect(field().closest(".ask-glass"), JSON.stringify(over)).not.toBeNull();
       expect(tokens(field())).toContain("placeholder:text-ink-3");
       cleanup();
     }
+    draw({ turns: [answered], expanded: true });
+    expect(field().closest(".ask-glass")).toBeNull();
+    expect(tokens(field())).toContain("placeholder:text-ink-3");
   });
 });
 
@@ -177,16 +174,6 @@ describe("the material's stylesheet contract", () => {
     expect(px("glass-blur-thin")).not.toBe(px("frost-blur"));
     expect(px("glass-blur-thick")).toBeGreaterThan(px("glass-blur-thin"));
     expect(Number(/--glass-saturate:\s*([\d.]+)/.exec(light)?.[1])).toBeGreaterThanOrEqual(1.8);
-  });
-
-  // The header sits over the sheet's page ground; its fill, composited over --page, must give --page back (within one
-  // level of rounding) so the bar has no luminance step against the page under it, in either theme.
-  it("makes the header fill read as the page: composited over --page it lands within one level of --page, in both themes", () => {
-    for (const src of [light, dark]) {
-      const page = hex(src, "page");
-      const out = over(rgba(src, "glass-fill-bar"), page);
-      out.forEach((c, i) => expect(Math.abs(c - page[i])).toBeLessThanOrEqual(1));
-    }
   });
 
   it("lays the fill clearly below the earlier pass's 88%, in both themes", () => {

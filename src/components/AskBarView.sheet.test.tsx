@@ -37,10 +37,10 @@ describe("AskBarView, full screen follows the sheet's corners", () => {
     for (const c of ["rounded-plane", "overflow-hidden", "border", "border-transparent"]) expect(root).toContain(c);
   });
 
-  it("leaves the glass header with no radius of its own, so the layer's clip is the only curve", () => {
+  it("leaves the header, now plain page ground, with no radius of its own, so the layer's clip is the only curve", () => {
     draw();
     const header = screen.getByRole("button", { name: "New chat" }).closest("div.h-10") as HTMLElement;
-    expect(tokens(header)).toContain("ask-glass");
+    expect(tokens(header)).not.toContain("ask-glass");
     expect(tokens(header).filter((c) => c.startsWith("rounded"))).toEqual([]);
   });
 

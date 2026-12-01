@@ -97,13 +97,9 @@
    * a ruling about those backdrops. The edge is the bright 1px top line of a lit pane,
    * drawn as a background layer inside the --line border; light's is white, so it shows
    * over darker content only. The blur is a radius and the saturate a factor: both read
-   * the same in either theme, and the thick surfaces (the open card, full screen) take
+   * the same in either theme, and the thick surface (the open card) takes
    * the larger blur and a deeper bottom shade than the idle pill. */
   --glass-fill: rgba(255, 255, 255, 0.76);
-  /* The full-screen header's fill: --page's own colour at the glass alpha, so the bar over the sheet's page ground
-   * reads as that ground (AskBarView.material.test.tsx composites it over --page) instead of stepping away from it.
-   * Dark's --glass-fill is near-black, darker than --page, which is what made the dark bar a flat strip. */
-  --glass-fill-bar: rgba(255, 255, 255, 0.76);
   --glass-edge: rgba(255, 255, 255, 1);
   /* The rest of the edge lighting (index.css `ask-glass`), each a background layer, brightest first: the rim down
    * the sides fades out by 70% of the height, the glow is a few pixels deep along the inside of the edge, the sheen
@@ -309,7 +305,6 @@
   --capsule-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 
   --glass-fill: rgba(12, 12, 12, 0.78);
-  --glass-fill-bar: rgba(20, 20, 20, 0.78);
   --glass-edge: rgba(255, 255, 255, 0.3);
   --glass-edge-side: rgba(255, 255, 255, 0.16);
   --glass-glow: rgba(255, 255, 255, 0.06);
