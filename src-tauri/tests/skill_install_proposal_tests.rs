@@ -6,7 +6,6 @@
 mod github_stub;
 
 use std::fs;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use github_stub::{file, folder, plain, route, world, world_with, File, Reply, Stub, World, COMMIT, FOLDER, REPO, RUN, SKILL_MD, TREE};

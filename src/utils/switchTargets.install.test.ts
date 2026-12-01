@@ -29,7 +29,7 @@ describe("proposalPlace for an install", () => {
     expect(proposalPlace(preview({}), where)).toEqual({ kind: "skill", name: "pdf-tools", path: "/Users/k/.agents/skills/pdf-tools", place: "global" });
     const install = preview({
       to: null,
-      target: { kind: "skill_install", name: "pdf-tools", repo: "o/r", commit_short: "c6c7ee0fccac", engines: [], replaces: false },
+      target: { kind: "skill_install", name: "pdf-tools", repo: "o/r", commit_short: "c6c7ee0fccac", engines: [] },
       change: { type: "install_skill", files: [], file_count: 0, total_bytes: 0, runs_code_count: 0, binary_count: 0, flags: [], query: null },
     });
     expect(proposalPlace(install, where)).toBeNull();

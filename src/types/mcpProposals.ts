@@ -26,8 +26,8 @@ export type PreviewTarget =
   | { kind: "read"; tool: "reach"; engine_id: null }
   /** One skill folder going into the global store (`approve.rs` `PreviewTarget::SkillInstall`). `repo` is `owner/name`,
    *  `commit_short` the first 12 characters of the commit Hanger resolved, `engines` the display names of the engines
-   *  that read that folder in place, `replaces` whether it takes the place of an install of Hanger's own. */
-  | { kind: "skill_install"; name: string; repo: string; commit_short: string; engines: string[]; replaces: boolean };
+   *  that read that folder in place. */
+  | { kind: "skill_install"; name: string; repo: string; commit_short: string; engines: string[] };
 
 /** One file of an install, as its card lists it (`skill_source::view::InstallFile`): computed by Hanger from the
  *  staged bytes and the tree's mode. A script is a shebang, an executable bit or a script extension. */

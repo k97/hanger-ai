@@ -355,7 +355,7 @@ export const SAMPLE_INSTALL_PROPOSAL: Preview = {
   asked_by: "Hanger's Agent",
   name: "pdf-forms",
   to: null,
-  target: { kind: "skill_install", name: "pdf-forms", repo: "sample-org/agent-skills", commit_short: "c6c7ee0fccac", engines: ["Codex", "Cursor", "Gemini CLI"], replaces: false },
+  target: { kind: "skill_install", name: "pdf-forms", repo: "sample-org/agent-skills", commit_short: "c6c7ee0fccac", engines: ["Codex", "Cursor", "Gemini CLI"] },
   change: {
     type: "install_skill",
     files: SAMPLE_INSTALL_FILES,

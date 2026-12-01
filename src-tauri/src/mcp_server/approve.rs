@@ -82,9 +82,8 @@ pub enum PreviewTarget {
     Profile { profile: String, change_count: usize, skipped_count: usize },
     /// `engine_id` is set for `engine_context` only.
     Read { tool: ReadTool, engine_id: Option<String> },
-    /// One skill folder going into the global store. `engines` are those that read that folder in place, by their display
-    /// names. `replaces` is whether it takes the place of an install of Hanger's own (an Update; never an Agent's).
-    SkillInstall { name: String, repo: String, commit_short: String, engines: Vec<String>, replaces: bool },
+    /// One skill folder going into the global store. `engines` are those that read that folder in place, by their display names.
+    SkillInstall { name: String, repo: String, commit_short: String, engines: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -333,14 +332,13 @@ const INSTALL_UNAVAILABLE: &str = "install_unavailable";
 /// The install card, built from the proposal and the staged folder on this disk: no network, so a poll stays fast and a
 /// flaky connection cannot read as a changed card. Anything it cannot read says so (`staging_changed`), and is never approved past.
 fn install_card(p: &ServerPlaces, ask: &Ask) -> Said {
-    let Ask::InstallSkill { repo, commit, staging, name, files, found_by, update_of, .. } = ask else { return unknown(NOT_UNDOABLE) };
+    let Ask::InstallSkill { repo, commit, staging, name, files, found_by, .. } = ask else { return unknown(NOT_UNDOABLE) };
     let one_line = |text: &str| clean_text(&text.replace('\n', " ")).trim().to_string();
     let target = PreviewTarget::SkillInstall {
         name: one_line(name),
         repo: one_line(repo),
         commit_short: one_line(&commit.chars().take(12).collect::<String>()),
         engines: agents_reading_shared_dir().iter().map(|c| c.name.to_string()).collect(),
-        replaces: update_of.is_some(),
     };
     let change = match view::view(&p.data_dir, staging, files) {
         Err(code) => unavailable(code),

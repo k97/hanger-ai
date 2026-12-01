@@ -56,8 +56,8 @@ async fn the_card_lists_every_file_with_size_mode_and_type() {
     let (w, _) = filed(files).await;
     let card = card(&w);
     assert_eq!((card.asked_by.as_deref(), card.name.as_str(), card.undo, card.to.is_none()), (Some("Hanger's Agent"), "pdf-tools", false, true));
-    let PreviewTarget::SkillInstall { name, repo, commit_short, engines, replaces } = &card.target else { panic!("{:?}", card.target) };
-    assert_eq!((name.as_str(), repo.as_str(), commit_short.as_str(), *replaces), ("pdf-tools", REPO, &COMMIT[..12], false));
+    let PreviewTarget::SkillInstall { name, repo, commit_short, engines } = &card.target else { panic!("{:?}", card.target) };
+    assert_eq!((name.as_str(), repo.as_str(), commit_short.as_str()), ("pdf-tools", REPO, &COMMIT[..12]));
     let readers: Vec<&str> = tauri_app_lib::agents::agents_reading_shared_dir().iter().map(|c| c.name).collect();
     assert!(!readers.is_empty());
     assert_eq!(engines.iter().map(String::as_str).collect::<Vec<_>>(), readers, "the engines that read the shared folder in place");
