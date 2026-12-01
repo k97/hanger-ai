@@ -199,7 +199,10 @@ export function AskHistoryList({ history, now = Date.now() }: { history: AskHist
   );
 }
 
-function AnswerBlocks({ answer, host }: { answer: Answer; host: Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending"> }) {
+/** The caret of a reply still arriving: drawn after the last word, hidden from a screen reader and from a copy. */
+const Caret = () => <span data-ask-caret aria-hidden="true" className="animate-caret ml-0.5 inline-block h-[1em] w-0.5 bg-ink-1 align-baseline" />;
+
+function AnswerBlocks({ answer, host, caret = false }: { answer: Answer; host: Pick<AskHost, "resolveAsset" | "resolveEngine" | "pending">; caret?: boolean }) {
   return (
     <Message from="assistant">
       <MessageContent data-testid="ask-answer">
@@ -207,6 +210,7 @@ function AnswerBlocks({ answer, host }: { answer: Answer; host: Pick<AskHost, "r
           b.kind === "text" ? (
             <p key={i} className="whitespace-pre-wrap break-words">
               {b.text}
+              {caret && i === answer.blocks.length - 1 && <Caret />}
             </p>
           ) : (
             <Reference key={i} block={b} host={host} />
@@ -226,6 +230,8 @@ export function AskBarView(props: AskBarViewProps) {
   const last = turns.length > 0 ? turns[turns.length - 1] : null;
   const run = last?.run ?? null;
   const live = run !== null && (run.phase === "starting" || run.phase === "running");
+  // Text is arriving and the answer is not in yet: the log is busy, so a screen reader waits for it instead of reading each word.
+  const streaming = run?.phase === "running" && run.answer === null && run.preview !== undefined && run.preview.text.trim() !== "";
   const noKey = !setupFailed && setup !== null && setup.selected === null;
   const ready = !setupFailed && setup !== null && !noKey;
   const tooLong = [...question].length > copy.QUESTION_CAP;
@@ -361,8 +367,9 @@ export function AskBarView(props: AskBarViewProps) {
           </div>
           <Conversation
             follow={false}
-            scrollButton={!live}
+            live={live}
             anchorKey={last?.key}
+            aria-busy={streaming || undefined}
             aria-label={copy.AGENT_LABEL}
             className={full ? "min-h-0 flex-1" : cn("flex-none", LIST_CLASS)}
             onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
@@ -371,6 +378,11 @@ export function AskBarView(props: AskBarViewProps) {
               {turns.map((t, i) => {
                 const calls = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolCalls : [];
                 const answer = t.run.phase === "running" || t.run.phase === "finished" ? t.run.answer : null;
+                const narration = t.run.phase === "running" || t.run.phase === "finished" ? t.run.narration : undefined;
+                // The reply still arriving, in the answer's own slot and element: the validated answer takes its place there, and
+                // a paragraph with the same words is the same node, so nothing is redrawn.
+                const previewText = t.run.phase === "running" && answer === null && t.run.preview && t.run.preview.text.trim() !== "" ? t.run.preview.text : null;
+                const shown: Answer | null = answer ?? (previewText !== null ? { blocks: [{ kind: "text", text: previewText }], shortened: false } : null);
                 const earlier = t.run.phase === "finished" && i < turns.length - 1 && t.run.outcome.kind !== "answered";
                 const turnLive = t.run.phase === "starting" || t.run.phase === "running";
                 const actionable = answer !== null && i === turns.length - 1 && t.run.phase === "finished" && t.run.outcome.kind === "answered";
@@ -381,8 +393,8 @@ export function AskBarView(props: AskBarViewProps) {
                         <p className="whitespace-pre-wrap break-words">{t.question}</p>
                       </MessageContent>
                     </Message>
-                    <AskSteps calls={calls} live={turnLive} answered={answer !== null} workedMs={t.workedMs} />
-                    {answer && <AnswerBlocks answer={answer} host={props} />}
+                    <AskSteps calls={calls} live={turnLive} answered={shown !== null} workedMs={t.workedMs} narration={narration} />
+                    {shown && <AnswerBlocks answer={shown} host={props} caret={answer === null} />}
                     {answer?.shortened && <p className={captionClass}>{copy.ASK_SHORTENED_LINE}</p>}
                     {actionable && <AskActions answer={answer} onRetry={props.onRetry} onCopied={props.onCopied} />}
                     {earlier && t.run.phase === "finished" && (
