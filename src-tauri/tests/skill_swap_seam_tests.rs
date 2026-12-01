@@ -90,7 +90,9 @@ fn the_point_guard_fails_on_a_point_that_is_not_listed() {
 /// The journal write's order, pinned by text because an fsync cannot be observed from a test (a process abort keeps the page cache, and a
 /// power cut cannot be made in CI; plan R7 and section 11 say so). The file is synced before it is renamed over `journal.json`, and the
 /// folder after, and the rename is not made until the whole file is written. A name-and-order tripwire: it proves the calls are there in
-/// that order, not that the disk obeyed.
+/// that order, not that the disk obeyed. It is text, and says so: what makes it fail is `sync_all()`, `fs::rename(&temp`, `keep::sync_folder(dir)`
+/// or `write_all(&bytes[half..])` going missing or out of order (reordering the sync and the rename is the case it is for). What it
+/// cannot see is a call that is still there and does nothing, or one commented out with its name kept (S2b re-check, finding 5).
 #[test]
 fn the_journal_write_syncs_the_file_before_it_renames_and_the_folder_after() {
     let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/skill_source/swap.rs")).unwrap();
