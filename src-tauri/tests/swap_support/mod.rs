@@ -10,6 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use tauri_app_lib::mcp_server::places::{server_places_in, ServerPlaces};
+use tauri_app_lib::preferences::{PreferencesStore, LAST_SCAN_KEY};
 use tauri_app_lib::skill_source::fetch::{blob_sha, staging_name};
 use tauri_app_lib::skill_source::install::{install, Installed, Request};
 use tauri_app_lib::skill_source::pin::PinnedFile;
@@ -67,6 +68,8 @@ impl Fx {
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&data).unwrap();
         let places = server_places_in(&home, Path::new("/"), &data);
+        // A filing asks the store whether a scan has finished (`scanned`).
+        PreferencesStore::new(&places.db_path).unwrap().set_preference(LAST_SCAN_KEY, "1764230000000").unwrap();
         Fx { _tmp: tmp, home, data, places }
     }
 
