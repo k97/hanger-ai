@@ -68,6 +68,12 @@ describe("ADD_LINES", () => {
       expect(addLine("unparseable", names(repo))).toMatch(/permission/i);
       expect(addLine("unparseable", names(repo))).not.toMatch(/editor/i);
     }
+    // `url_transport_unsupported` is Hanger's own rule: codex-cli 0.172.0 took `--url .../sse` and stored it as
+    // streamable HTTP (A4 disagreement 4), so no line says the engine refuses or can't read SSE.
+    for (const line of [addLine("url_transport_unsupported", names(false)), failureLine("url_transport_unsupported", names(false))]) {
+      expect(line).toMatch(/^Hanger won't add an SSE server to Engine X\./);
+      expect(line).not.toMatch(/Engine X (can't|won't|refuses|doesn't)/);
+    }
     // `would_not_come_back` and `not_verified` are Claude Code's own command's: neither says "left it on".
     expect(addLine("would_not_come_back", names(false))).not.toMatch(/left it on/i);
   });
