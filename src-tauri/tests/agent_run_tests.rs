@@ -1154,6 +1154,26 @@ async fn an_f_shaped_stream_previews_its_prose_then_the_validated_answer_carries
     assert_eq!(preview_of(&events).trim_end(), answer_text(&events).trim_end());
 }
 
+/// The F sentence rides on the request of a run that streams, and only of one that does (ruling 10); the same F-shaped
+/// stream then previews its prose and the validated answer carries it. The sentence is spelled out here on purpose.
+#[tokio::test]
+async fn a_streaming_run_sends_the_f_sentence_and_a_plain_run_does_not() {
+    const F_SENTENCE: &str = "Before you call submit_answer, write your whole answer in plain text, then call submit_answer with the references you used and put the same text in a text block.";
+    let system = |b: &Bench| b.mock.generation_body(0)["systemInstruction"]["parts"][0]["text"].as_str().unwrap().to_string();
+
+    let frames = vec![gemini_text("Codex is ", 5), gemini_text("set up.", 6), call(Some("Codex is set up.")), gemini_finish(9)];
+    let b = bench(gemini_bench(vec![Step::Sse(frames)])).await;
+    let (record, events) = go_streaming(&b, "q", SLOW_FLUSH).await;
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert!(system(&b).ends_with(F_SENTENCE), "{}", system(&b));
+    assert_eq!(preview_of(&events).trim_end(), answer_text(&events).trim_end(), "the F-shaped reply's preview is the answer");
+
+    let plain = bench(gemini_bench(vec![calls_for(Provider::Gemini, &[("call_submit", "submit_answer", good_answer())], 50)])).await;
+    let (_, record, _) = go(&plain, &Runs::default(), "q").await.unwrap();
+    assert_eq!(record.outcome, Some(Outcome::Answered));
+    assert!(!system(&plain).contains("write your whole answer in plain text"), "{}", system(&plain));
+}
+
 /// The model rephrased inside the call: the call's text is the answer, whatever streamed. Only `answered` carries it.
 #[tokio::test]
 async fn a_call_whose_text_differs_from_the_prose_is_the_answer_and_the_preview_stays_a_preview() {

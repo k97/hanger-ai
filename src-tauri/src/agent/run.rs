@@ -535,9 +535,10 @@ impl Prepared {
         let caps = Caps { wall: timeout, stream, ..Caps::default() };
         // A child that would not start ends the run with its own code (`mcp_start`, `mcp_timeout`, ...).
         let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
-            Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None },
+            Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None, ended: None },
             Ok(mut child) => {
-                let system = if host.is_some() { format!("{}\n{AGENT_SKILL_SEARCH_NOTE}", system_prompt()) } else { system_prompt() };
+                let base = system_prompt(caps.stream);
+                let system = if host.is_some() { format!("{base}\n{AGENT_SKILL_SEARCH_NOTE}") } else { base };
                 let mut to_loop = |ev| drop(tx.send(ev));
                 let mut working = pin!(drive_with(wire(provider), &base_url, &model, &key, &mut child, host.as_mut(), &system, &question, &prior, &caps, &cancel, &mut to_loop));
                 loop {

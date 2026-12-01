@@ -27,7 +27,7 @@ use tauri_app_lib::agent::answer::{validate, Block};
 use tauri_app_lib::agent::event::{AgentEvent, Outcome, ProviderDetail};
 use tauri_app_lib::agent::keystore::{KeyStore, MemoryStore, Provider, SecretKey};
 use tauri_app_lib::agent::mcp_client::McpChild;
-use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, PriorTurn, RunResult};
+use tauri_app_lib::agent::runner::{drive, system_prompt, Caps, Ended, PriorTurn, RunResult};
 use tauri_app_lib::agent::wire::wire;
 use tauri_app_lib::engine_status::stream::CancelToken;
 use tauri_app_lib::mcp_server::agent::{scope_path, Scope};
@@ -37,7 +37,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 mod common;
-use common::{gemini_call, gemini_error, gemini_finish, gemini_text, write_sse, Frame};
+use common::{gemini_call, gemini_error, gemini_finish, gemini_stopped_by, gemini_text, sse_frame, write_sse, Frame};
 
 const BUILT: &str = env!("CARGO_BIN_EXE_tauri-app");
 const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000005";
@@ -426,7 +426,7 @@ async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel:
 async fn go_after(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken, prior: &[PriorTurn]) -> Ran {
     let mut events = Vec::new();
     let began = Instant::now();
-    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(), QUESTION, prior, caps, cancel, &mut |e| events.push(e)).await;
+    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(false), QUESTION, prior, caps, cancel, &mut |e| events.push(e)).await;
     Ran { result, events, elapsed: began.elapsed() }
 }
 
@@ -1132,6 +1132,94 @@ async fn a_stream_of_more_than_the_body_cap_is_a_provider_error_not_an_answer() 
     assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::TextDelta { .. } | AgentEvent::TurnEnded { .. })), "{:?}", ran.events);
 }
 
+/// The F sentence, spelled out here so a change to the constant is a change to a test. It is `PLAIN_THEN_BOTH` from the
+/// K1 and K2 probes (`agent_live_gemini_stream.rs`), the wording contract F was observed with.
+const F_SENTENCE: &str = "Before you call submit_answer, write your whole answer in plain text, then call submit_answer with the references you used and put the same text in a text block.";
+
+/// A run that does not stream keeps today's prompt to the byte: the F sentence belongs to a provider that streams (ruling 10).
+#[test]
+fn the_prompt_of_a_run_that_does_not_stream_is_byte_for_byte_what_it_was() {
+    let today = format!("{}\nEnd by calling submit_answer with your answer. Plain text isn't an answer.", tauri_app_lib::agent::runner::AGENT_SYSTEM_PROMPT);
+    assert_eq!(system_prompt(false), today);
+    assert!(!system_prompt(false).contains("write your whole answer in plain text"));
+}
+
+#[test]
+fn the_prompt_of_a_streaming_run_is_todays_and_then_the_f_sentence_last() {
+    let streaming = system_prompt(true);
+    assert!(streaming.starts_with(&system_prompt(false)), "the streaming prompt is the plain one with something after it");
+    assert!(streaming.ends_with(F_SENTENCE), "{streaming}");
+    assert_eq!(streaming, format!("{}\n{F_SENTENCE}", system_prompt(false)), "one sentence, on its own line, nothing else added");
+}
+
+// ---- which internal path ended a run (`RunResult::ended`) ---------------------------------------------------------------
+//
+// Several of these end a run with the same code, `provider_error`, and some with the same detail. The keyed test prints the
+// class so a failed live run says which one it was. Frames are written by hand: they prove the classification, nothing about
+// what Gemini sends.
+
+/// One scripted stream, the class that must end it, and the caps to run it under.
+async fn ended_by(script: Vec<Step>, caps: &Caps) -> Ran {
+    let (_, ran) = run_fake(Provider::Gemini, script, caps).await;
+    ran
+}
+
+#[tokio::test]
+async fn every_way_a_stream_can_fail_names_its_own_class() {
+    let padding = |n: usize| Frame::now(format!(": {}\n\n", "x".repeat(n)).into_bytes());
+    let mut too_long: Vec<Frame> = (0..5).map(|_| padding(1024 * 1024)).collect();
+    too_long.push(gemini_finish(9));
+    let blocked = Frame::now(sse_frame(None, &json!({"promptFeedback": {"blockReason": "SAFETY"}, "usageMetadata": {"totalTokenCount": 3}}).to_string()));
+    let cases: Vec<(&str, Vec<Step>, Caps, Ended)> = vec![
+        ("an error object after a delta", vec![Step::Sse(vec![gemini_text("Partial", 5), gemini_error("overloaded")])], streaming(), Ended::StreamErrorFrame),
+        ("a frame that is not JSON", vec![Step::Sse(vec![gemini_text("Partial", 5), Frame::now(sse_frame(None, "not json"))])], streaming(), Ended::StreamFrameRefused),
+        ("a stream with no finish event", vec![Step::Sse(vec![gemini_text("Half an ans", 5)])], streaming(), Ended::StreamNoFinish),
+        ("bytes that are not UTF-8", vec![Step::Sse(vec![Frame::now(b"data: \xff\xfe\n\n".to_vec())])], streaming(), Ended::StreamNotUtf8),
+        ("more than the body cap", vec![Step::Sse(too_long)], streaming(), Ended::StreamTooLong),
+        ("a stream gone quiet after a delta", vec![Step::Sse(vec![gemini_text("I am", 5), Frame::stall(AN_HOUR)])], quiet_after_idle(), Ended::StreamIdle),
+        ("a refusal", vec![Step::Sse(vec![blocked])], streaming(), Ended::Refused),
+        (
+            "a tool that was not offered",
+            vec![Step::Sse(vec![gemini_text("Let me.", 5), gemini_call("call_b", "shell_exec", json!({"cmd": "id"}), 12), gemini_finish(12)])],
+            streaming(),
+            Ended::UnexpectedTool,
+        ),
+        (
+            "two replies with no submit_answer",
+            vec![Step::Sse(vec![gemini_text("One.", 5), gemini_finish(6)]), Step::Sse(vec![gemini_text("Two.", 5), gemini_finish(6)])],
+            streaming(),
+            Ended::NoAnswer,
+        ),
+    ];
+    for (what, script, caps, want) in cases {
+        let ran = ended_by(script, &caps).await;
+        assert_eq!(ran.result.ended, Some(want), "{what}: {:?}", ran.result.outcome);
+    }
+}
+
+/// Eleven text events and then a closing event with a finish reason that is not a stop: the run fails `provider_error` with
+/// the stream's own HTTP 200 and the finish reason as its detail status, and the class says the wire refused the reply.
+/// This is the shape of a keyed run that streamed 11 text events and ended with no validated block.
+#[tokio::test]
+async fn eleven_text_events_then_a_finish_that_is_not_a_stop_is_a_rejected_reply_with_http_200() {
+    for reason in ["MALFORMED_FUNCTION_CALL", "MAX_TOKENS", "OTHER"] {
+        let mut frames: Vec<Frame> = (1..=11).map(|i| gemini_text(&format!("word{i} "), 5 + i)).collect();
+        frames.push(gemini_stopped_by(reason, 20));
+        let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Sse(frames)], &streaming()).await;
+        assert_eq!(ran.events.iter().filter(|e| matches!(e, AgentEvent::TextDelta { .. })).count(), 11, "{reason}");
+        let Outcome::Failed { code, detail: Some(detail) } = &ran.result.outcome else { panic!("{reason}: {:?}", ran.result.outcome) };
+        assert_eq!((code.as_str(), detail.http_status, detail.status.as_deref()), ("provider_error", 200, Some(reason)), "{reason}");
+        assert_eq!((ran.result.ended, ran.result.answer_raw.clone(), mock.count()), (Some(Ended::ReplyRejected), None, 1), "{reason}: a failure after a delta is not retried");
+    }
+}
+
+/// A run that answered, was cancelled or ended on a cap has no class: it did not end on a reply.
+#[tokio::test]
+async fn a_run_that_answers_has_no_class() {
+    let (_, ran) = run_fake(Provider::Gemini, vec![f_reply(&["Codex is set up."], "Codex is set up.")], &streaming()).await;
+    assert_eq!((ran.result.outcome, ran.result.ended), (Outcome::Answered, None));
+}
+
 macro_rules! every_provider {
     ($($name:ident),* $(,)?) => {
         mod anthropic { use super::*; $( #[tokio::test] async fn $name() { super::$name(Provider::Anthropic).await } )* }
@@ -1234,7 +1322,7 @@ mod host {
     async fn go_host(p: Provider, mock: &Mock, child: &mut McpChild, host: Option<&mut HostTools>, cancel: &CancelToken) -> Ran {
         let mut events = Vec::new();
         let began = Instant::now();
-        let result = drive_with(wire(p), &mock.base, MODEL, &key(), child, host, &system_prompt(), QUESTION, &[], &caps(), cancel, &mut |e| events.push(e)).await;
+        let result = drive_with(wire(p), &mock.base, MODEL, &key(), child, host, &system_prompt(false), QUESTION, &[], &caps(), cancel, &mut |e| events.push(e)).await;
         Ran { result, events, elapsed: began.elapsed() }
     }
 
