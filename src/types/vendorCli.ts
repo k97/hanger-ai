@@ -21,7 +21,8 @@ export type VendorFailureCode =
   | "not_undoable"
   | "not_user_scope"
   | "marketplace_in_use"
-  | "ambiguous_name";
+  | "ambiguous_name"
+  | "not_recorded";
 
 export interface GhSkill {
   name: string;

@@ -32,8 +32,9 @@ pub enum UndoError {
     ChangedSinceKept,
     OtherVolume,
     WriteFailed,
-    /// Redo: the skill is back at its place, but the record could not be marked installed. Not "nothing changed"; the next start
-    /// marks it (`recover::redone_unrecorded`) when the folder is the one that was installed.
+    /// The move finished and the record could not be marked. Redo: the skill is back at its place; Undo: it is out of the store.
+    /// Not "nothing changed". The next start marks the record (`recover::redone_unrecorded` for a Redo, `recover::backups` for an
+    /// Undo), the Redo's when the folder is the one that was installed.
     NotRecorded,
 }
 
@@ -142,7 +143,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
     record.undone = true;
     record.moved_aside = Some(switched.id);
     // A failure here leaves the skill aside and the record saying installed; the start-up pass completes it.
-    marked(&record)?;
+    records::write(&dir, &record).map_err(|_| UndoError::NotRecorded)?;
     Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links, backup: Some(backup) })
 }
 

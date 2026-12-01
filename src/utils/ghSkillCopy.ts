@@ -17,7 +17,8 @@ export const GH_STATUS_LINES: Record<GhStatus, string | null> = {
 export const GH_PREVIEW_WARNING =
   "Skills from GitHub aren't checked by GitHub or by Hanger. Read it before you install it.";
 
-const FAILURE_LINES: Record<VendorFailureCode, (name: string) => string> = {
+// `not_recorded` is an install Undo's code (`installUndoNotRecordedLine`); gh never answers it.
+const FAILURE_LINES: Record<Exclude<VendorFailureCode, "not_recorded">, (name: string) => string> = {
   not_installed: () => "Hanger couldn't find gh on this machine.",
   refused_value: () =>
     "Hanger won't pass that to gh. Use letters, numbers, dots, dashes and underscores, and don't start with a dash.",
@@ -37,7 +38,7 @@ const FAILURE_LINES: Record<VendorFailureCode, (name: string) => string> = {
  *  Error carries paths and stderr) gets `cli_refused`'s line, never its text. */
 export function ghFailureLine(code: unknown, name = ""): string {
   const known = typeof code === "string" && Object.prototype.hasOwnProperty.call(FAILURE_LINES, code);
-  return FAILURE_LINES[known ? (code as VendorFailureCode) : "cli_refused"](name);
+  return FAILURE_LINES[known ? (code as keyof typeof FAILURE_LINES) : "cli_refused"](name);
 }
 
 export const ghInstalledInStoreLine = (name: string) => `${name} is installed in the global store.`;

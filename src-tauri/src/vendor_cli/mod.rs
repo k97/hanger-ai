@@ -40,6 +40,8 @@ pub enum VendorFailure {
     MarketplaceInUse,
     /// Two store folders answer to one listed name, so `gh skill update <name>` would not say which it changed.
     AmbiguousName,
+    /// An install's Undo moved the folder and could not save the record of it.
+    NotRecorded,
 }
 
 impl VendorFailure {
@@ -55,6 +57,7 @@ impl VendorFailure {
             VendorFailure::NotUserScope => "not_user_scope",
             VendorFailure::MarketplaceInUse => "marketplace_in_use",
             VendorFailure::AmbiguousName => "ambiguous_name",
+            VendorFailure::NotRecorded => "not_recorded",
         }
     }
 }
@@ -172,6 +175,7 @@ pub async fn undo(receipt: &CommandReceipt, ctx: &UndoContext) -> Result<UndoRep
             match undo_install(&ctx.places, data_dir, &ctx.projects, id) {
                 Ok(undone) => Ok(UndoReply { receipt_id: None, install: Some(undone) }),
                 Err(UndoError::AlreadyThere) => Err(VendorFailure::AlreadyThere),
+                Err(UndoError::NotRecorded) => Err(VendorFailure::NotRecorded),
                 Err(_) => Err(VendorFailure::NotUndoable),
             }
         }

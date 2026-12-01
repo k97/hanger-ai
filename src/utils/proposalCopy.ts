@@ -161,7 +161,11 @@ const INSTALL_FAILURE_LINES: Record<string, (name: string) => string> = {
   not_undoable: (n) => `Hanger can't install ${n} from this change. Nothing was installed.`,
 };
 
+/** An install's Undo moved the folder and could not save the record of it, so it is not "nothing was changed". */
+export const installUndoNotRecordedLine = (name: string) => `${name} is out of the global store, but Hanger couldn't save its record.`;
+
 function installFailureLine(code: string, name: string, undo: boolean): string {
+  if (undo && code === "not_recorded") return installUndoNotRecordedLine(name);
   if (undo || !Object.prototype.hasOwnProperty.call(INSTALL_FAILURE_LINES, code)) return skillFailureLine(code, name);
   return INSTALL_FAILURE_LINES[code](name);
 }
