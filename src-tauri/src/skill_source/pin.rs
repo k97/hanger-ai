@@ -60,7 +60,7 @@ fn target(repo: &str, skill_path: &str) -> Result<(String, String), SourceError>
     Ok((folder.to_string(), name.to_string()))
 }
 
-/// `repo` and `skill_path` will be a search result's, shaped by `host_tools` (S2.2 wires the call); they are checked again here.
+/// `repo` and `skill_path` are a search result's, shaped by `host_tools`, which makes the one call; they are checked again here.
 /// `precheck` runs after those checks and before the first request: the caller's own caps (a full queue) refuse here,
 /// so a refused proposal costs none of the 60 unauthenticated API calls an hour. `deadline` covers all three calls.
 pub async fn pin(

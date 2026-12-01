@@ -1,6 +1,6 @@
 //! Hanger's own HTTP path to GitHub's API and raw host, and the staging of what it fetches (plan 4.3,
-//! steps 5 and 6). The model never fetches. Nothing calls `pin` or `stage` yet: the host tool that
-//! will (S2.2) resolves a result id to a repository and a path itself, and these do the rest. Nothing
+//! steps 5 and 6). The model never fetches. The one caller is `agent::host_tools`' `propose_install_skill`, which
+//! resolves a result id to a repository and a path itself, and these do the rest. Nothing
 //! here carries a credential (Hanger holds no GitHub token), nothing logs, and every failure is a
 //! fixed code.
 //!

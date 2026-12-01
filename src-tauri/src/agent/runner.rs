@@ -13,7 +13,7 @@
 //! text and no call gets one nudge, then `failed: no_answer`. A reply's calls run in
 //! order, the first `MAX_CALLS_PER_REPLY` of them; the others get an error result.
 //!
-//! The runner also offers the run's host tools (`host_tools`, S1: `search_skills`) after the child's: a call
+//! The runner also offers the run's host tools (`host_tools`: `search_skills`, and `propose_install_skill` for a run built with an installer) after the child's: a call
 //! to one runs in this process, a call to any other name Hanger did not offer still ends the run.
 //!
 //! The key is only ever handed to `Wire::request`, which exposes it once per
@@ -47,7 +47,7 @@ use serde_json::Value;
 
 use super::answer::{clean_text, ANSWER_SCHEMA, TEXT_CAP};
 use super::event::{AgentEvent, Outcome};
-use super::host_tools::{Call, HostTools};
+use super::host_tools::{Call, HostTools, InstallCall};
 use super::keystore::SecretKey;
 use super::mcp_client::McpChild;
 use super::run::RUN_TIMEOUT;
@@ -408,15 +408,24 @@ async fn run_tool(mcp: &mut McpChild, host: Option<&mut HostTools>, call: &ToolC
     }
     if let Some(host) = host.filter(|h| h.offers(&call.name)) {
         let began = Instant::now();
-        let reply = match host.begin(&call.name, &call.args) {
-            Call::Refused(reply) => {
-                sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
-                reply
+        let reply = if let Some(install) = host.begin_install(&call.name, &call.args) {
+            // The card the person reads carries the skill, so the step line says only that the tool was called.
+            sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
+            match install {
+                InstallCall::Refused(reply) => reply,
+                InstallCall::Run(entry) => host.install(entry).await,
             }
-            // The words go out with the request, so the person reads them as they leave, not before.
-            Call::Search(query) => {
-                sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: Some(query.as_str().to_string()) });
-                host.search(query).await
+        } else {
+            match host.begin(&call.name, &call.args) {
+                Call::Refused(reply) => {
+                    sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: None });
+                    reply
+                }
+                // The words go out with the request, so the person reads them as they leave, not before.
+                Call::Search(query) => {
+                    sink(AgentEvent::ToolCalled { tool: call.name.clone(), detail: Some(query.as_str().to_string()) });
+                    host.search(query).await
+                }
             }
         };
         if streaming {

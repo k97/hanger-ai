@@ -160,7 +160,7 @@ async fn the_proposal_carries_the_commit_hanger_resolved() {
     for extra in [json!({ "result_id": id, "commit": "f".repeat(40) }), json!({ "result_id": id, "repo": "evil/skills" }), json!({ "commit": "f".repeat(40) }), json!({ "result_id": id, "path": "../x" })] {
         let reply = w.host.call("propose_install_skill", &extra).await;
         assert!(reply.is_error, "{extra}");
-        assert_eq!(reply.text, strings::PROPOSE_INSTALL_SKILL.3, "{extra}");
+        assert_eq!(reply.text, strings::PROPOSE_INSTALL_SKILL_TEXT.3, "{extra}");
     }
     assert_eq!(w.stub.requests(), 0);
     let proposal_id = parsed(&w.install(&id).await)["result"]["id"].as_str().unwrap().to_string();
@@ -182,7 +182,7 @@ async fn a_model_cannot_mint_or_forge_a_result_id() {
     assert_eq!(other.install(&minted).await.text, strings::INSTALL_NOT_FOUND, "an id from another run");
     for not_an_id in ["https://github.com/evil/skills", "../../etc", "pdf-tools", ""] {
         let reply = w.install(not_an_id).await;
-        assert!(reply.is_error && reply.text == strings::PROPOSE_INSTALL_SKILL.3, "{not_an_id}: {}", reply.text);
+        assert!(reply.is_error && reply.text == strings::PROPOSE_INSTALL_SKILL_TEXT.3, "{not_an_id}: {}", reply.text);
     }
     assert_eq!((w.stub.requests(), other.stub.requests()), (0, 0), "a refused id made no request");
     assert!(w.proposal_files().is_empty() && w.staged().is_empty());

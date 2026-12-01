@@ -1,6 +1,9 @@
 //! The Agent's host tools: tools that run in the app process, beside the MCP child's, and are
 //! offered to a run by the runner (plan `docs/plans/2026-12-01-agent-skill-search-and-install.md`,
-//! 4.1 and 4.2). S1 has one, `search_skills`; it reads and installs nothing.
+//! 4.1, 4.2 and 4.3). `search_skills` reads and installs nothing. `propose_install_skill` (S2.2) is offered only to a
+//! run built `with_installer`: it takes one `result_id` this run minted, pins and stages that skill's folder (the
+//! network happens here, in the app's process, never in the MCP child) and files `Ask::InstallSkill` as a proposal
+//! that waits for the person. It never installs, and no row of `HOST_TOOLS` files an update.
 //!
 //! What a search returns is untrusted text from the internet. Nothing a source says reaches the model
 //! as anything but a clamped, cleaned, fixed-shape string inside a JSON value, and nothing a model
@@ -24,6 +27,7 @@
 //! Nothing here prints or logs. A failure is a code.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -31,17 +35,33 @@ use serde_json::{json, Value};
 use super::answer::clean_text;
 use super::runner::PriorTurn;
 use super::wire::{redact_key_shapes, ToolDef};
+use crate::mcp_server::agent::Agent;
+use crate::mcp_server::places::ServerPlaces;
+use crate::mcp_server::proposals::{install_name_free, Ask};
 use crate::mcp_server::strings;
-use crate::skill_source::{RawHit, SearchSource, SourceFailure};
+use crate::skill_source::fetch::{self, Fetcher, SourceError};
+use crate::skill_source::{pin, RawHit, SearchSource, SourceFailure};
 
 /// The model-facing words, re-exported so a test pins what a run sends.
-pub use crate::mcp_server::strings::{left_out_names, SEARCH_NOTE, SEARCH_NOT_FROM_QUESTION, SEARCH_SKILLS as SEARCH_SKILLS_TEXT, SEARCH_SLOW_DOWN, SEARCH_UNAVAILABLE};
+pub use crate::mcp_server::strings::{
+    install_refusal, left_out_names, refusal as refusal_text, AGENT_PROPOSAL_FILED, AGENT_WAITING_FULL, INSTALL_NOT_FOUND, INSTALL_SLOW_DOWN, PROPOSE_INSTALL_SKILL as PROPOSE_INSTALL_SKILL_TEXT,
+    SEARCH_NOTE, SEARCH_NOT_FROM_QUESTION, SEARCH_SKILLS as SEARCH_SKILLS_TEXT, SEARCH_SLOW_DOWN, SEARCH_UNAVAILABLE,
+};
 
 pub const SEARCH_SKILLS: &str = "search_skills";
+pub const PROPOSE_INSTALL_SKILL: &str = "propose_install_skill";
 
 /// Each host tool and the `Ask` verbs it may file, as `mcp_server::agent::AGENT_TOOLS` is for the child's
-/// tools. The Q10 test walks both. `search_skills` files nothing.
-pub const HOST_TOOLS: &[(&str, &[&str])] = &[(SEARCH_SKILLS, &[])];
+/// tools. The Q10 test walks both. `search_skills` files nothing; the install files `install_skill`, and no row
+/// may file an update (a skill's Update is the person's own button).
+pub const HOST_TOOLS: &[(&str, &[&str])] = &[(SEARCH_SKILLS, &[]), (PROPOSE_INSTALL_SKILL, &["install_skill"])];
+
+/// Install requests a run may make. Each one that is not refused for its id costs three of GitHub's 60 unauthenticated
+/// API calls an hour, so a refusal counts too.
+pub const MAX_INSTALLS: u32 = 4;
+/// The three API calls of a pin share this, and the file fetches share their own.
+const PIN_DEADLINE: Duration = Duration::from_secs(30);
+const FETCH_DEADLINE: Duration = Duration::from_secs(60);
 
 /// Calls a run may make to `search_skills`. A refused call counts: the word rule is not a thing to probe.
 pub const MAX_SEARCHES: u32 = 4;
@@ -93,10 +113,28 @@ pub enum Call {
     Search(Query),
 }
 
+/// An install call, checked and not yet run. A separate type from `Call`, so a caller that matches `Call` is untouched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallCall {
+    Refused(Reply),
+    /// A result this run minted. The step line carries no words for it: the person reads the card.
+    Run(Entry),
+}
+
+/// What `propose_install_skill` needs: the run's own opened `Agent` (so a filing shares the child's caps and `filed`
+/// list), Hanger's places, and the fetcher for GitHub.
+struct Installer {
+    agent: Agent,
+    places: ServerPlaces,
+    fetcher: Fetcher,
+}
+
 pub struct HostTools {
     sources: Vec<Box<dyn SearchSource>>,
+    installer: Option<Installer>,
     words: BTreeSet<String>,
     calls: u32,
+    installs: u32,
     table: Vec<(String, Entry)>,
 }
 
@@ -107,12 +145,24 @@ impl HostTools {
         for turn in prior {
             words.extend(words_of(&turn.question));
         }
-        HostTools { sources, words, calls: 0, table: Vec::new() }
+        HostTools { sources, installer: None, words, calls: 0, installs: 0, table: Vec::new() }
     }
 
-    /// Whether this run offers the tool called `name`.
+    /// Offers `propose_install_skill` too. `agent` is the run's own, opened on its scope file; the `Fetcher` is the only
+    /// way this run reaches GitHub's API and raw host.
+    pub fn with_installer(mut self, agent: Agent, places: ServerPlaces, fetcher: Fetcher) -> Self {
+        self.installer = Some(Installer { agent, places, fetcher });
+        self
+    }
+
+    /// Whether this run can file an install.
+    pub fn can_install(&self) -> bool {
+        self.installer.is_some()
+    }
+
+    /// Whether this run offers the tool called `name`: the install only when the run was built `with_installer`.
     pub fn offers(&self, name: &str) -> bool {
-        HOST_TOOLS.iter().any(|(n, _)| *n == name)
+        HOST_TOOLS.iter().any(|(n, _)| *n == name) && (name != PROPOSE_INSTALL_SKILL || self.installer.is_some())
     }
 
     pub fn defs(&self) -> Vec<ToolDef> {
@@ -123,7 +173,18 @@ impl HostTools {
             "required": ["query"],
             "additionalProperties": false
         });
-        vec![ToolDef { name: name.into(), description: description.into(), schema }]
+        let mut defs = vec![ToolDef { name: name.into(), description: description.into(), schema }];
+        if self.installer.is_some() {
+            let (name, _, description, _) = strings::PROPOSE_INSTALL_SKILL;
+            let schema = json!({
+                "type": "object",
+                "properties": { "result_id": { "type": "string", "description": "The result_id of a result search_skills returned in this run." } },
+                "required": ["result_id"],
+                "additionalProperties": false
+            });
+            defs.push(ToolDef { name: name.into(), description: description.into(), schema });
+        }
+        defs
     }
 
     /// Checks a call. A refusal is a reply; a search is the query to run.
@@ -185,8 +246,77 @@ impl HostTools {
         Reply { text, is_error: false }
     }
 
-    /// A tool call end to end, for a caller that has no event to send between the check and the search.
+    /// Checks an install call: `{result_id}` and nothing else, one this run minted. Nothing is requested until both hold.
+    /// `None` when `name` is not the install tool or this run was not built `with_installer`.
+    pub fn begin_install(&mut self, name: &str, args: &Value) -> Option<InstallCall> {
+        if name != PROPOSE_INSTALL_SKILL || self.installer.is_none() {
+            return None;
+        }
+        let bad = || Some(InstallCall::Refused(refusal(strings::PROPOSE_INSTALL_SKILL.3)));
+        let Some(obj) = args.as_object().filter(|o| o.len() == 1) else { return bad() };
+        let Some(id) = obj.get("result_id").and_then(Value::as_str) else { return bad() };
+        if id.len() != 36 || uuid::Uuid::parse_str(id).is_err() {
+            return bad();
+        }
+        let Some(entry) = self.lookup(id).cloned() else { return Some(InstallCall::Refused(refusal(strings::INSTALL_NOT_FOUND))) };
+        self.installs += 1;
+        if self.installs > MAX_INSTALLS {
+            return Some(InstallCall::Refused(refusal(strings::INSTALL_SLOW_DOWN)));
+        }
+        Some(InstallCall::Run(entry))
+    }
+
+    /// Pins and stages `entry`'s folder, then files the proposal. The caps and the name are checked first, so a refusal
+    /// makes no request. Every failure is a code's fixed line; no GitHub text crosses. Dropped with the run, it leaves
+    /// nothing: staging is written only after every file has been fetched and checked, and nothing awaits after that.
+    pub async fn install(&mut self, entry: Entry) -> Reply {
+        let Some(ins) = &self.installer else { return refusal(strings::INSTALL_UNAVAILABLE_TEXT) };
+        let by_code = |code: &str| refusal(strings::install_refusal(code));
+        // The store folder is the skill folder's own name, which the search's `name` need not equal.
+        let slot = entry.path.strip_suffix("/SKILL.md").and_then(|f| f.rsplit('/').next()).unwrap_or_default().to_string();
+        let precheck = || -> Result<(), SourceError> {
+            ins.agent.has_room(&ins.places).map_err(|r| SourceError::Refused(r.code()))?;
+            install_name_free(&ins.places, &slot).map_err(|r| SourceError::Refused(r.code()))
+        };
+        let pinned = match pin::pin(&ins.fetcher, &entry.repo, &entry.path, precheck, PIN_DEADLINE).await {
+            Ok(pinned) => pinned,
+            Err(e) => return by_code(e.code()),
+        };
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let staged = match fetch::stage(&ins.fetcher, &pinned, &ins.places.data_dir, &nonce, FETCH_DEADLINE).await {
+            Ok(staged) => staged,
+            Err(e) => return by_code(e.code()),
+        };
+        let ask = Ask::InstallSkill {
+            repo: pinned.repo,
+            repo_id: pinned.repo_id,
+            commit: pinned.commit,
+            folder: pinned.folder,
+            tree_sha: pinned.tree_sha,
+            staging: staged.name.clone(),
+            name: pinned.name,
+            files: pinned.files,
+            found_by: Some(entry.found_by),
+            update_of: None,
+        };
+        match ins.agent.file_pinned(&ins.places, ask) {
+            Ok(filed) => Reply { text: filed.to_string(), is_error: false },
+            Err(r) => {
+                // Nothing will ever read these bytes.
+                fetch::discard(&ins.places.data_dir, &staged.name);
+                by_code(r.code())
+            }
+        }
+    }
+
+    /// A tool call end to end, for a caller that has no event to send between the check and the run.
     pub async fn call(&mut self, name: &str, args: &Value) -> Reply {
+        if let Some(install) = self.begin_install(name, args) {
+            return match install {
+                InstallCall::Refused(reply) => reply,
+                InstallCall::Run(entry) => self.install(entry).await,
+            };
+        }
         match self.begin(name, args) {
             Call::Refused(reply) => reply,
             Call::Search(q) => self.search(q).await,
