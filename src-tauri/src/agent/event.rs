@@ -23,8 +23,8 @@ pub enum Outcome {
 
 /// What a provider's failed reply said, made safe to show: `wire::provider_detail` removes the
 /// run's key and anything shaped like one, and cuts each text to 200 characters. It is the only
-/// provider text an outcome carries, and only on `failed`; model text still reaches an event
-/// only as a validated answer.
+/// provider text an outcome carries, and only on `failed`. Model text reaches an event in two
+/// places: a validated answer, and a search's words in `ToolCalled`'s `detail`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProviderDetail {
     pub http_status: u16,
@@ -47,15 +47,23 @@ pub enum AgentEvent {
     /// Preview text of `turn`: model text, so it has passed `answer::clean_text` and the `TEXT_CAP` running
     /// count of that turn. A preview only: the validated `Answered` replaces it. Frames of at most 4 KB.
     TextDelta { turn: u32, text: String },
-    /// The tool is now running on the MCP child (Hanger's tool names only).
-    ToolCalled { tool: String },
-    /// The tool's result is back: whether it was not an error, and how long the child took. No result text.
+    /// The tool is now running, on the MCP child or in the app (a host tool). `detail` is the words of a
+    /// `search_skills` call, as Hanger sent them. They are model text, but Hanger checked them first: every
+    /// word is one the person used in their questions, and the characters are a fixed class (`agent::host_tools`).
+    /// A call that was refused sent nothing, so it has none; neither has a call to the child's tools.
+    ToolCalled {
+        tool: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
+    /// The tool's result is back: whether it was not an error, and how long it took. No result text.
     ToolFinished { tool: String, ok: bool, ms: u64 },
     /// The reply of `turn` is complete. `calls` is the Hanger tool calls in it that will run, never
     /// `submit_answer`: 0 for the reply that carries `submit_answer` or has no call at all.
     TurnEnded { turn: u32, calls: u32 },
     ProposalFiled { proposal_id: String },
-    /// Model text, and only after `answer::validate`. With `TextDelta`, the only events that carry any.
+    /// Model text, and only after `answer::validate`. With `TextDelta`, the only events that carry prose; a
+    /// search's words in `ToolCalled` are the one other model text, made of words the person used.
     Answered { answer: Answer },
     /// `tokens` is what the provider said the run used, `None` if it never said. `ttft_ms` is from `Started`
     /// to the first `TextDelta` of the last turn, `None` when that turn streamed nothing; `worked_ms` is

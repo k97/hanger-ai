@@ -116,6 +116,9 @@ pub struct GhSearchHit {
     pub repo: String,
     pub description: String,
     pub stars: u64,
+    /// The `SKILL.md`'s path in `repo`. Not sent to the webview: the Agent's search keeps it, `get_gh_skills`' reader never had it.
+    #[serde(skip)]
+    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -133,6 +136,8 @@ struct SearchRow {
     description: Option<String>,
     #[serde(default)]
     stars: u64,
+    #[serde(default)]
+    path: String,
 }
 
 pub async fn search(gh: &Cli, query: &str) -> Result<GhSearch, VendorFailure> {
@@ -141,14 +146,31 @@ pub async fn search(gh: &Cli, query: &str) -> Result<GhSearch, VendorFailure> {
 
 #[doc(hidden)]
 pub async fn search_with(gh: &Cli, query: &str, timeout: Duration) -> Result<GhSearch, VendorFailure> {
+    run_search(gh, query, None, timeout).await
+}
+
+/// `search` asking `gh` for at most `limit` results (`--limit`), for a caller that shows only a few.
+pub async fn search_limited(gh: &Cli, query: &str, limit: u32) -> Result<GhSearch, VendorFailure> {
+    run_search(gh, query, Some(limit), TIMEOUT).await
+}
+
+async fn run_search(gh: &Cli, query: &str, limit: Option<u32>, timeout: Duration) -> Result<GhSearch, VendorFailure> {
     if !safe_arg(query) {
         return Err(VendorFailure::RefusedValue);
     }
-    let out = run(gh, &["skill", "search", "--json", "skillName,repo,description,stars", query], timeout).await?;
+    let limit = limit.map(|n| n.to_string());
+    // `path` is asked for only by a caller that limits its results (the Agent's), so the Skills screen's search keeps the
+    // four fields it always sent and a `gh` without `path` cannot break it.
+    let mut args = vec!["skill", "search", "--json", if limit.is_some() { "skillName,repo,description,stars,path" } else { "skillName,repo,description,stars" }];
+    if let Some(n) = limit.as_deref() {
+        args.extend(["--limit", n]);
+    }
+    args.push(query);
+    let out = run(gh, &args, timeout).await?;
     let rows: Vec<SearchRow> = serde_json::from_str(&out).map_err(|_| VendorFailure::Unparseable)?;
     let hits: Vec<GhSearchHit> = rows
         .into_iter()
-        .map(|r| GhSearchHit { name: r.name, repo: r.repo, description: r.description.unwrap_or_default(), stars: r.stars })
+        .map(|r| GhSearchHit { name: r.name, repo: r.repo, description: r.description.unwrap_or_default(), stars: r.stars, path: r.path })
         .collect();
     Ok(GhSearch { count: hits.len(), hits })
 }

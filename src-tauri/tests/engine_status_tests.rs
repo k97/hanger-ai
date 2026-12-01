@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tauri_app_lib::engine_status::resolve::{
     cached_shell_path, login_shell, merge_paths, path_from_shell, resolve_in,
 };
-use tauri_app_lib::engine_status::run::run_capture;
+use tauri_app_lib::engine_status::run::run_capture_inheriting;
 use tokio::sync::OnceCell;
 
 /// Long enough for a script that answers at once on a busy machine, short
@@ -337,7 +337,7 @@ fn the_shell_is_shell_env_only_when_it_is_an_absolute_existing_file() {
     assert_eq!(login_shell(Some(&tmp.path().display().to_string())), fallback);
 }
 
-// --- run_capture ---
+// --- run_capture_inheriting ---
 
 #[tokio::test]
 async fn a_hung_command_times_out_and_reports_nothing() {
@@ -347,7 +347,7 @@ async fn a_hung_command_times_out_and_reports_nothing() {
     let hung = script(tmp.path(), "claude", "echo $$ > \"$1\"\nexec /bin/sleep 30");
 
     let started = Instant::now();
-    let got = run_capture(
+    let got = run_capture_inheriting(
         &hung,
         &[pid_file.to_str().unwrap()],
         None,
@@ -363,7 +363,7 @@ async fn a_hung_command_times_out_and_reports_nothing() {
 
     let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
     assert!(pid > 1);
-    assert!(!is_alive(pid), "the child must be gone, and reaped, once run_capture returns");
+    assert!(!is_alive(pid), "the child must be gone, and reaped, once run_capture_inheriting returns");
 }
 
 #[tokio::test]
@@ -371,7 +371,7 @@ async fn stdin_reaches_the_child() {
     let tmp = tempfile::tempdir().unwrap();
     let echo = script(tmp.path(), "claude", "exec /bin/cat");
 
-    let got = run_capture(&echo, &[], Some(b"{\"command\":\"npx\"}"), &[], QUICK)
+    let got = run_capture_inheriting(&echo, &[], Some(b"{\"command\":\"npx\"}"), &[], QUICK)
         .await
         .expect("the script runs");
 
@@ -387,7 +387,7 @@ async fn stdin_larger_than_a_pipe_buffer_round_trips() {
     // reads the child's output would block forever on this.
     let big = "0123456789abcdef".repeat(64 * 1024);
 
-    let got = run_capture(&echo, &[], Some(big.as_bytes()), &[], QUICK)
+    let got = run_capture_inheriting(&echo, &[], Some(big.as_bytes()), &[], QUICK)
         .await
         .expect("the script runs");
 
@@ -401,7 +401,7 @@ async fn a_child_that_ignores_stdin_still_reports() {
     let deaf = script(tmp.path(), "claude", "echo done");
     let big = "x".repeat(1024 * 1024);
 
-    let got = run_capture(&deaf, &[], Some(big.as_bytes()), &[], QUICK)
+    let got = run_capture_inheriting(&deaf, &[], Some(big.as_bytes()), &[], QUICK)
         .await
         .expect("a closed input pipe is not a failure to run");
 
@@ -414,7 +414,7 @@ async fn a_non_zero_exit_is_not_ok_and_keeps_its_stdout() {
     let tmp = tempfile::tempdir().unwrap();
     let refuses = script(tmp.path(), "claude", "echo 'No MCP server found'\nexit 1");
 
-    let got = run_capture(&refuses, &[], None, &[], QUICK)
+    let got = run_capture_inheriting(&refuses, &[], None, &[], QUICK)
         .await
         .expect("a command that ran and refused is still a result");
 
@@ -427,7 +427,7 @@ async fn a_zero_exit_is_ok() {
     let tmp = tempfile::tempdir().unwrap();
     let fine = script(tmp.path(), "claude", "echo 2.1.330");
 
-    let got = run_capture(&fine, &[], None, &[], QUICK).await.expect("the script runs");
+    let got = run_capture_inheriting(&fine, &[], None, &[], QUICK).await.expect("the script runs");
 
     assert!(got.ok);
     assert_eq!(got.stdout, "2.1.330\n");
@@ -442,7 +442,7 @@ async fn stderr_never_appears_in_stdout() {
         "echo on-stdout\necho 'signed in as someone@example.invalid' >&2",
     );
 
-    let got = run_capture(&noisy, &[], None, &[], QUICK).await.expect("the script runs");
+    let got = run_capture_inheriting(&noisy, &[], None, &[], QUICK).await.expect("the script runs");
 
     assert_eq!(got.stdout, "on-stdout\n");
     assert!(!got.stdout.contains("example.invalid"));
@@ -455,7 +455,7 @@ async fn args_reach_the_child_as_given_with_no_shell_in_between() {
     let argv = script(tmp.path(), "claude", "for a in \"$@\"; do printf '[%s]' \"$a\"; done");
     let hostile = format!("x; touch '{}'", marker.display());
 
-    let got = run_capture(&argv, &["mcp", "remove", &hostile, "$HOME"], None, &[], QUICK)
+    let got = run_capture_inheriting(&argv, &["mcp", "remove", &hostile, "$HOME"], None, &[], QUICK)
         .await
         .expect("the script runs");
 
@@ -467,7 +467,7 @@ async fn args_reach_the_child_as_given_with_no_shell_in_between() {
 async fn a_relative_program_is_not_run() {
     // `sh` is on every PATH this suite runs with, so a spawn that accepted a
     // bare name would run it and print.
-    let got = run_capture(Path::new("sh"), &["-c", "echo ran"], None, &[], QUICK).await;
+    let got = run_capture_inheriting(Path::new("sh"), &["-c", "echo ran"], None, &[], QUICK).await;
 
     assert!(got.is_none());
 }
@@ -476,7 +476,7 @@ async fn a_relative_program_is_not_run() {
 async fn a_missing_program_is_none() {
     let tmp = tempfile::tempdir().unwrap();
 
-    let got = run_capture(&tmp.path().join("claude"), &["--version"], None, &[], QUICK).await;
+    let got = run_capture_inheriting(&tmp.path().join("claude"), &["--version"], None, &[], QUICK).await;
 
     assert!(got.is_none());
 }
@@ -495,7 +495,7 @@ async fn envs_are_added_to_the_inherited_environment() {
         "printf '%s|%s|%s' \"$CLAUDE_CONFIG_DIR\" \"$HANGER_FAKE_SECOND\" \"$CARGO_PKG_NAME\"",
     );
 
-    let got = run_capture(
+    let got = run_capture_inheriting(
         &prints,
         &[],
         None,
@@ -513,7 +513,7 @@ async fn stdout_that_is_not_utf8_is_converted_not_dropped() {
     let tmp = tempfile::tempdir().unwrap();
     let binary = script(tmp.path(), "claude", "printf 'a\\377b'");
 
-    let got = run_capture(&binary, &[], None, &[], QUICK).await.expect("the script runs");
+    let got = run_capture_inheriting(&binary, &[], None, &[], QUICK).await.expect("the script runs");
 
     assert_eq!(got.stdout, "a\u{fffd}b");
 }

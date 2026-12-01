@@ -58,6 +58,10 @@ function frameOf(kind: string, body: string): Record<string, unknown> {
     frame.answer = { blocks: [] };
     rest = rest.replace(answer[0], "");
   }
+  if (kind === "tool_called") {
+    // A search's `detail` is skipped when `None`, as `outcome`'s is: Rust writes the key only for a search that went out.
+    rest = rest.replace(/,?\s*detail: None/, "");
+  }
   for (const part of rest.split(/,\s*(?=\w+:)/).map((p) => p.trim()).filter(Boolean)) {
     const [name, ...value] = part.split(":");
     frame[name.trim()] = literal(value.join(":"));

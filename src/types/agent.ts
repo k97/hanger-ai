@@ -61,8 +61,9 @@ export type AgentEvent =
   | { kind: "turn_started"; turn: number }
   /** Preview text of that turn, coalesced and already cleaned in Rust. Never the answer: only `answered` is. */
   | { kind: "text_delta"; turn: number; text: string }
-  /** Hanger's own tool name, never the model's text. The tool is now running. */
-  | { kind: "tool_called"; tool: string }
+  /** Hanger's own tool name. The tool is now running. `detail` is a search's words as Hanger sent them: model text, but only
+   *  words the person used, checked in Rust (docs/ipc.md entry 57). Draw it as text. */
+  | { kind: "tool_called"; tool: string; detail?: string }
   /** The tool's result is back: `ok` is "it did not error", and no result text ever crosses. */
   | { kind: "tool_finished"; tool: string; ok: boolean; ms: number }
   /** The reply is complete. `calls` is the Hanger tools that reply ran, not counting `submit_answer`: above 0 the turn's text
@@ -207,7 +208,9 @@ export function parseAgentEvent(v: unknown): AgentEvent | null {
     case "text_delta":
       return isTurn(v.turn) && isStr(v.text) ? { kind: "text_delta", turn: v.turn, text: v.text } : null;
     case "tool_called":
-      return isStr(v.tool) ? { kind: "tool_called", tool: v.tool } : null;
+      if (!isStr(v.tool)) return null;
+      // Rust sends at most 80 characters; a longer or non-text detail is not one it built, so only the call is kept.
+      return isStr(v.detail) && v.detail.length <= 200 ? { kind: "tool_called", tool: v.tool, detail: v.detail } : { kind: "tool_called", tool: v.tool };
     case "tool_finished":
       return isStr(v.tool) && typeof v.ok === "boolean" && isWhole(v.ms) ? { kind: "tool_finished", tool: v.tool, ok: v.ok, ms: v.ms } : null;
     case "turn_ended":

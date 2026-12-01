@@ -30,11 +30,12 @@ use tokio::sync::mpsc;
 
 use super::answer::{validate_in, with_leading_text};
 use super::event::{AgentEvent, Outcome};
+use super::host_tools::HostTools;
 use super::key::{key_status, resolve_key, store_key, KeySource};
 use super::keystore::{KeyStore, Provider, SecretKey};
 use super::mcp_client::McpChild;
 use super::models::{choose_provider, resolve_model, PROVIDER_PREF};
-use super::runner::{drive, from_mcp, system_prompt, Caps, PriorTurn, RunResult};
+use super::runner::{drive_with, from_mcp, system_prompt, Caps, PriorTurn, RunResult};
 use super::thread::{self, TurnFile};
 use super::wire::wire;
 use crate::annotations::asset_annotations_on;
@@ -44,9 +45,11 @@ use crate::mcp::registry::host_by_engine_key;
 use crate::mcp::switch::ops::context_for;
 use crate::mcp_server::agent::{filed_path, scope_path, Scope};
 use crate::mcp_server::places::ServerPlaces;
+use crate::mcp_server::strings::AGENT_SKILL_SEARCH_NOTE;
 use crate::mcp_server::tools;
 use crate::preferences::PreferencesStore;
 use crate::scanner::get_engine_key;
+use crate::skill_source::SearchSource;
 
 pub const QUESTION_CAP: usize = 2000;
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(600);
@@ -284,6 +287,9 @@ pub struct Prepared {
     asked: String,
     /// The thread's earlier turns, replayed before `question`.
     prior: Vec<PriorTurn>,
+    /// The run's own tools, when it was given sources to search. Built from the question as asked and the
+    /// earlier turns' questions, never the subject line.
+    host: Option<HostTools>,
     places: ServerPlaces,
     cancel: CancelToken,
     timeout: Duration,
@@ -395,8 +401,22 @@ fn save_record(dir: &Path, record: &RunRecord) -> std::io::Result<()> {
 /// `settings_unreadable`, `busy`, a scope code, `no_key`, a model-list code
 /// (`authentication_failed`, `rate_limited`, `provider_error`, `unreachable`),
 /// `no_model`, `bad_thread` (a `thread_id` that is not a uuid) or `not_saved`. The provider is the stored pick if it has a key,
-/// else the first that has one (`models::choose_provider`).
+/// else the first that has one (`models::choose_provider`). Offers no skill search; kept with no production caller on
+/// purpose, since the app calls `prepare_with` and the tests that call this need no edit.
 pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &str, thread_id: Option<&str>) -> Result<Prepared, String> {
+    prepare_with(cfg, runs, subject, question, thread_id, Vec::new()).await
+}
+
+/// `prepare`, offering `search_skills` over `sources` when there are any. `lib.rs` builds the sources, so this
+/// module holds only the trait and never names a vendor CLI.
+pub async fn prepare_with(
+    cfg: &RunConfig,
+    runs: &Runs,
+    subject: Subject,
+    question: &str,
+    thread_id: Option<&str>,
+    sources: Vec<Box<dyn SearchSource>>,
+) -> Result<Prepared, String> {
     if question.trim().is_empty() {
         return Err("empty_question".into());
     }
@@ -450,6 +470,7 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         let _ = fs::remove_dir_all(&dir);
         "not_saved".to_string()
     })?;
+    let host = (!sources.is_empty()).then(|| HostTools::new(sources, question, &prior));
     Ok(Prepared {
         filed: filed_path(&cfg.places.agent_runs, &run_id),
         run_id,
@@ -465,6 +486,7 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
         question: format!("{line}\n\n{question}"),
         asked: question.to_string(),
         prior,
+        host,
         places: cfg.places.clone(),
         cancel,
         timeout: cfg.timeout,
@@ -474,7 +496,7 @@ pub async fn prepare(cfg: &RunConfig, runs: &Runs, subject: Subject, question: &
 }
 
 fn forward(record: &mut RunRecord, sink: &mut impl FnMut(AgentEvent), ev: AgentEvent) {
-    if let AgentEvent::ToolCalled { tool } = &ev {
+    if let AgentEvent::ToolCalled { tool, .. } = &ev {
         record.tools_called.push(tool.clone());
     }
     sink(ev);
@@ -502,7 +524,7 @@ impl Prepared {
         let began = Instant::now();
         let mut first_text: Option<(u32, u64)> = None;
         let mut batch = TextBatch::default();
-        let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, asked, prior, places, cancel, timeout, scope, _slot } =
+        let Prepared { run_id, dir, filed, mut record, provider, base_url, model, key, app_exe, path_env, real_home, question, asked, prior, mut host, places, cancel, timeout, scope, _slot } =
             self;
         sink(AgentEvent::Started { run_id: run_id.clone() });
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -515,9 +537,9 @@ impl Prepared {
         let result = match McpChild::start(&app_exe, &run_id, &real_home, &path_env, &cancel).await {
             Err(code) => RunResult { outcome: from_mcp(code), turns: 0, tokens: None, answer_raw: None, answer_text: None },
             Ok(mut child) => {
-                let system = system_prompt();
+                let system = if host.is_some() { format!("{}\n{AGENT_SKILL_SEARCH_NOTE}", system_prompt()) } else { system_prompt() };
                 let mut to_loop = |ev| drop(tx.send(ev));
-                let mut working = pin!(drive(wire(provider), &base_url, &model, &key, &mut child, &system, &question, &prior, &caps, &cancel, &mut to_loop));
+                let mut working = pin!(drive_with(wire(provider), &base_url, &model, &key, &mut child, host.as_mut(), &system, &question, &prior, &caps, &cancel, &mut to_loop));
                 loop {
                     tokio::select! {
                         r = &mut working => break r,

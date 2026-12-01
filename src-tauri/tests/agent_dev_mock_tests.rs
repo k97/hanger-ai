@@ -145,7 +145,7 @@ async fn a_question_reaches_an_answer_on_every_provider() {
         let ran = ask(&script, provider, "Which engines are on this Mac?").await;
         assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
         // One tool call, `list_engines`, then `submit_answer` on the second request.
-        assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into() }], "{provider:?}");
+        assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None }], "{provider:?}");
         assert_eq!(ran.result.turns, 2, "{provider:?}");
         let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
         let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
@@ -260,4 +260,85 @@ async fn a_request_with_no_key_is_a_401_each_wire_reads_as_authentication_failed
     // The model list says the same for a provider whose list has its own path.
     let gemini = client.get(format!("{}/v1beta/models?pageSize=1000", script.base)).send().await.unwrap();
     assert_eq!(gemini.status().as_u16(), 401);
+}
+
+// ---- skills mode (plan 2026-12-01 S1.5) -------------------------------------------------------------
+
+/// "find a skill ...": the script calls `search_skills` with the word after `for`, and answers from what came back.
+/// The search is the real GitHub adapter over a fake `gh` that prints the recorded `gh skill search pdf`.
+mod skills {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use tauri_app_lib::agent::host_tools::HostTools;
+    use tauri_app_lib::agent::runner::drive_with;
+    use tauri_app_lib::skill_source::sources::Github;
+    use tauri_app_lib::vendor_cli::Cli;
+
+    const LINE: &str = "This question is about the whole machine.";
+
+    /// A fake `gh` that prints the recording for `skill search`, and exits `auth_exit` for `auth status`.
+    fn fake_gh(dir: &Path, auth_exit: i32) -> Cli {
+        let recording = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/skill_sources/gh_search_pdf.json");
+        let body = format!("#!/bin/sh\ncase \"$1 $2\" in\n\"skill --help\") exit 0;;\n\"auth status\") exit {auth_exit};;\n\"skill search\") cat \"{}\";;\nesac\n", recording.display());
+        let program = dir.join("gh");
+        fs::write(&program, body).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Cli { program: Some(program), path_env: PATH_ENV.into() }
+    }
+
+    async fn ask_with_search(script: &Script, provider: Provider, question: &str, auth_exit: i32) -> Ran {
+        let (fx, gh_dir) = (fixture(), tempfile::tempdir().unwrap());
+        let cancel = CancelToken::new();
+        let mut child = McpChild::start(&fx.exe, RUN, &fx.home, PATH_ENV, &cancel).await.unwrap();
+        let listed = list_models(provider, &script.base, &key()).await.expect("the script lists models");
+        let model = default_model(provider, &listed).expect("a default model");
+        let mut host = HostTools::new(vec![Box::new(Github::new(fake_gh(gh_dir.path(), auth_exit)))], question, &[]);
+        let asked = format!("{LINE}\n\n{question}");
+        let mut events = Vec::new();
+        let result = drive_with(wire(provider), &script.base, &model, &key(), &mut child, Some(&mut host), &system_prompt(), &asked, &[], &Caps::default(), &cancel, &mut |e| events.push(e)).await;
+        Ran { result, events }
+    }
+
+    fn said(ran: &Ran) -> String {
+        let scope = Scope { machine: true, engine_ids: BTreeSet::new(), asset_ids: BTreeSet::new() };
+        let answer = validate(ran.result.answer_raw.as_ref().expect("an answer"), &scope, &[]).expect("the answer validates");
+        match &answer.blocks[0] {
+            Block::Text { text } => text.clone(),
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_find_a_skill_question_searches_with_the_persons_word_and_answers_from_the_recording() {
+        let Some(script) = start() else { return };
+        for provider in Provider::ALL {
+            let ran = ask_with_search(&script, provider, "Find a skill for pdf", 0).await;
+            assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
+            assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "search_skills".into(), detail: Some("pdf".into()) }], "{provider:?}");
+            assert_eq!(ran.result.turns, 2, "{provider:?}");
+            assert_eq!(said(&ran), "This is a mock answer. The search found 3 skills.", "{provider:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_script_says_so_when_gh_is_not_signed_in() {
+        let Some(script) = start() else { return };
+        for provider in Provider::ALL {
+            let ran = ask_with_search(&script, provider, "Find a skill for pdf", 1).await;
+            assert_eq!(ran.result.outcome, Outcome::Answered, "{provider:?}");
+            assert_eq!(said(&ran), "This is a mock answer. Searching for skills wasn't available (not_signed_in).", "{provider:?}");
+        }
+    }
+
+    /// The mode is for asking to find one. A question that only mentions skills still reads the engines.
+    #[tokio::test]
+    async fn a_question_that_only_mentions_skills_does_not_search() {
+        let Some(script) = start() else { return };
+        for provider in Provider::ALL {
+            for question in ["Which skills are broken?", "Which engines read this skill?", "Is a skill missing for pdf?", "Find out which engines are on this Mac."] {
+                let ran = ask_with_search(&script, provider, question, 0).await;
+                assert_eq!(ran.events, [AgentEvent::ToolCalled { tool: "list_engines".into(), detail: None }], "{provider:?}: {question}");
+            }
+        }
+    }
 }

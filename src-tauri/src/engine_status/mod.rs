@@ -8,7 +8,7 @@
 //! - `resolve` answers "which file would the user's terminal run for this
 //!   name?" (`resolve::search_path`, `resolve::resolve_in`).
 //! - `run` runs that file once and hands back what it printed
-//!   (`run::run_capture`).
+//!   (`run::run_capture_inheriting`).
 //! - `stream` runs a file and hands back each stdout line as it prints
 //!   (`stream::run_streaming`), with cancel by SIGINT and a timeout.
 //! - `clis` tables the five engine CLIs (`clis::ENGINE_CLIS`: binary, where
@@ -29,7 +29,7 @@
 //!   check asks npm about.
 //!
 //! Callers outside the module: `mcp::switch::vendor` runs `claude` through
-//! `run::run_capture`, and `lib.rs` finds `claude` through `resolve` for the
+//! `run::run_capture_inheriting`, and `lib.rs` finds `claude` through `resolve` for the
 //! commands that switch a Claude Code server.
 
 pub mod auth;

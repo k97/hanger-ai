@@ -702,3 +702,32 @@ fn a_machine_scope_does_not_answer_an_id_two_assets_share() {
     let none = s.call("reach", json!({ "asset_id": "~/.agents/skills/nope" }));
     assert_eq!(none["result"]["isError"], true, "{none}");
 }
+
+// ---- the host tools (plan 2026-12-01 S1.3) ----
+
+/// The tools the Agent runs in the app process hold to the same verbs as the child's: the second walk of Q10.
+fn outside_q10(table: &[(&str, &[&str])]) -> Vec<String> {
+    table.iter().flat_map(|(name, verbs)| verbs.iter().filter(|v| !Q10.contains(v)).map(move |v| format!("{name} may file `{v}`"))).collect()
+}
+
+#[test]
+fn host_tools_hold_only_what_q10_allows() {
+    let found = outside_q10(tauri_app_lib::agent::host_tools::HOST_TOOLS);
+    assert!(found.is_empty(), "{found:?}");
+    assert!(!tauri_app_lib::agent::host_tools::HOST_TOOLS.is_empty(), "the walk saw no host tool");
+}
+
+/// A walk that cannot fail is decoration: a table with a verb outside Q10 must be named by it.
+#[test]
+fn a_planted_verb_outside_q10_in_a_host_tool_table_fails_the_walk() {
+    let planted: &[(&str, &[&str])] = &[("search_skills", &[]), ("update_a_skill", &["update_skill"]), ("install", &["install_skill", "skill"])];
+    assert_eq!(outside_q10(planted), ["update_a_skill may file `update_skill`", "install may file `install_skill`"]);
+}
+
+/// The runner offers the child's tools and the host's in one list, so no name may be both.
+#[test]
+fn no_host_tool_shares_a_name_with_one_the_child_offers() {
+    for (name, _) in tauri_app_lib::agent::host_tools::HOST_TOOLS {
+        assert!(!AGENT_TOOLS.iter().any(|(n, _)| n == name), "{name} is in both tables");
+    }
+}

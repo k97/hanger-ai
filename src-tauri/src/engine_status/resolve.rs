@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use tokio::sync::OnceCell;
 
-use super::run::run_capture;
+use super::run::run_capture_inheriting;
 
 /// How long `search_path` waits for the shell before it falls back.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -79,7 +79,7 @@ pub fn login_shell(shell_env: Option<&str>) -> PathBuf {
 
 /// Ask one shell for its PATH. Testable: the shell is a parameter.
 ///
-/// Runs `<shell> -l -i -c <script>` through `run::run_capture`, so stdin is
+/// Runs `<shell> -l -i -c <script>` through `run::run_capture_inheriting`, so stdin is
 /// `/dev/null` and stderr is discarded. Login **and** interactive: on macOS a
 /// PATH entry is commonly added in `.zshrc`, which a login shell that is not
 /// interactive never reads.
@@ -91,7 +91,7 @@ pub fn login_shell(shell_env: Option<&str>) -> PathBuf {
 /// `None` when the shell does not finish within `timeout`, exits non-zero,
 /// prints no pair of markers, or reports an empty PATH.
 pub async fn path_from_shell(shell: &Path, timeout: Duration) -> Option<String> {
-    let captured = run_capture(shell, &["-l", "-i", "-c", PATH_SCRIPT], None, &[], timeout).await?;
+    let captured = run_capture_inheriting(shell, &["-l", "-i", "-c", PATH_SCRIPT], None, &[], timeout).await?;
     if !captured.ok {
         return None;
     }

@@ -1,0 +1,58 @@
+[
+  {
+    "description": "Guide for using git according to my preferences. Use it when you're asked to commit someth",
+    "path": "git/SKILL.md",
+    "repo": "maragudk/skills",
+    "skillName": "git",
+    "stars": 49
+  },
+  {
+    "description": "Best practices for git usage, commits, and workflow",
+    "path": "git/SKILL.md",
+    "repo": "rot256/skills",
+    "skillName": "git",
+    "stars": 5
+  },
+  {
+    "description": "Guide for using git. You MUST load this skill when performing standard git operations.",
+    "path": "git/SKILL.md",
+    "repo": "Cogni-AI-OU/cogni-ai-agent-skills",
+    "skillName": "git",
+    "stars": 4
+  },
+  {
+    "description": "Crée une Pull Request GitHub standard avec workflow complet : QA, commits, assignation mil",
+    "path": "git/skills/git-pr/SKILL.md",
+    "repo": "atournayre/claude-marketplace",
+    "skillName": "git-pr",
+    "stars": 9
+  },
+  {
+    "description": "Skill interne fournissant les scripts communs pour la création de Pull Requests. Ne pas ap",
+    "path": "git/skills/git-pr-core/SKILL.md",
+    "repo": "atournayre/claude-marketplace",
+    "skillName": "git-pr-core",
+    "stars": 9
+  },
+  {
+    "description": "Commit all working-tree changes (modified + untracked) and push to remote. Use this skill ",
+    "path": "git/skills/git-sync/SKILL.md",
+    "repo": "jaqg/daimon",
+    "skillName": "git-sync",
+    "stars": 0
+  },
+  {
+    "description": "Crée une Pull Request en mode Continuous Delivery avec workflow complet : QA, labels versi",
+    "path": "git/skills/git-cd-pr/SKILL.md",
+    "repo": "atournayre/claude-marketplace",
+    "skillName": "git-cd-pr",
+    "stars": 9
+  },
+  {
+    "description": "Writes and groups commits in plain technical English, each standing alone and passing a li",
+    "path": "git/skills/git-commit/SKILL.md",
+    "repo": "abgregs/skills",
+    "skillName": "git-commit",
+    "stars": 0
+  }
+]

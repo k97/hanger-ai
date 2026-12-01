@@ -377,6 +377,7 @@ export function AskBarView(props: AskBarViewProps) {
             <ConversationContent className={cn("gap-3 px-4 pb-2 pt-3", full && COLUMN_CLASS)}>
               {turns.map((t, i) => {
                 const calls = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolCalls : [];
+                const details = t.run.phase === "running" || t.run.phase === "finished" ? t.run.toolDetails : undefined;
                 const answer = t.run.phase === "running" || t.run.phase === "finished" ? t.run.answer : null;
                 const narration = t.run.phase === "running" || t.run.phase === "finished" ? t.run.narration : undefined;
                 // The reply still arriving, in the answer's own slot and element: the validated answer takes its place there, and
@@ -393,7 +394,7 @@ export function AskBarView(props: AskBarViewProps) {
                         <p className="whitespace-pre-wrap break-words">{t.question}</p>
                       </MessageContent>
                     </Message>
-                    <AskSteps calls={calls} live={turnLive} answered={shown !== null} workedMs={t.workedMs} narration={narration} />
+                    <AskSteps calls={calls} details={details} live={turnLive} answered={shown !== null} workedMs={t.workedMs} narration={narration} />
                     {shown && <AnswerBlocks answer={shown} host={props} caret={answer === null} />}
                     {answer?.shortened && <p className={captionClass}>{copy.ASK_SHORTENED_LINE}</p>}
                     {actionable && <AskActions answer={answer} onRetry={props.onRetry} onCopied={props.onCopied} />}
