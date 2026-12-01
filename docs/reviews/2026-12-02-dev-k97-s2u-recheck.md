@@ -5,27 +5,32 @@
 - **Reviewer path:** independent. A fresh worker session that did not write the code or the first review, no subagents. Gates ran in `/tmp/s2u-recheck` (detached at the tip, never edited); plants ran in `/tmp/s2u-recheck-mut` (same commit, a shared `CARGO_TARGET_DIR`), each reverted by inverse edit with `git status` read clean afterwards. The probe test I wrote there was deleted.
 - **Date:** 2026-12-02. Machine load was not quiet: one-minute average 17.3 at the start, 4.9 to 44 during the gates (below).
 
-## Verdict: **Ship**
+## Verdict: **Trim first**
 
-The blocking finding is closed: the reviewer's two plants and one of mine are now caught by three guards, and the fourth plant (an alias through a `pub use`) passes, which is the tripwire caveat the guards state about themselves. The lock is real, the order is `DECIDING` then `WRITES` everywhere, nothing that holds `WRITES` can take `DECIDING`, and the approval makes no request. The merge is clean. Every gate is green on the tip.
+The first review's blocking finding is closed: its two plants and one of mine are now caught by three guards, and a fourth plant (an alias through a `pub use`) passes, which is the tripwire caveat the guards state about themselves. The lock is real, the order is `DECIDING` then `WRITES` everywhere, nothing that holds `WRITES` can take `DECIDING`, and the approval makes no request. The merge is clean. Every gate is green on the tip.
 
-Five findings, none blocking (finding 1 also carries a copy line that is not literally true). The first one is something the fixes opened: an Undo of an Update whose store folder is gone now refuses, and nothing in Hanger clears the record afterwards. No data is lost, and the author recorded the refusal in T53, but T53's "or the person updates it away" is false, and the Agent can no longer install that name.
+One finding blocks, and the fixes opened it: an Undo of an Update whose store folder is gone now refuses, and **no control in Hanger clears the record afterwards**. At `7a05c90e` two Undos cleared it (I ran that state, below). Now the Update's Undo refuses, the replaced install's Undo refuses, Update refuses `not_in_store`, the Agent can never install that name, and the band's refusal says "Hanger can't update pdf-tools from this change" to a person who pressed Undo. No data is lost and the author recorded part of it in T53, but T53 and `docs/TODO.md:1700` both state it falsely, and the bar the first review blocked on (a guard hole with no live reach) is lower than a reachable stuck state with a wrong line. Four non-blocking findings follow.
 
 ## Findings, most dangerous first
 
-### 1. A refused Undo strands the Update's record, and the name with it (does not block)
+### 1. A refused Undo strands the Update's record and its name, behind a wrong line (blocks push)
 
 ```
-File: src-tauri/src/skill_source/swap.rs:439 (undo_update, the NotFound arm); docs/TODO.md T53 (the "removed by hand" bullet)
+File: src-tauri/src/skill_source/swap.rs:439 (undo_update, the NotFound arm); src/utils/proposalCopy.ts:150 and :189 (the band's refusal line); docs/TODO.md:1700 and T53
 Lens: Verification
-Guideline: verification.md, "a fix is checked for what it opens"; ui-copy.md, "copy must be literally true".
-Why: with the store folder removed by hand, every way out answers a refusal. I ran a probe in the mutation worktree (Update lands, store folder removed):
+Guideline: ui-copy.md, "copy must be literally true of the code"; the first review's own bar, a defect whose reach is live.
+Why: with the store folder removed by hand after an Update, every way out answers a refusal. Probe in the mutation worktree, current tip (Update lands, store folder removed):
   undo of the update:               Err(NotUndoable)
   undo of the install it replaced:  Err(NotUndoable)      (not current while the Update stands: undo_install reads current_records)
   records::update_target:           Err(NotInStore)
   proposals::install_name_free:     Err(AlreadyThere)     (any non-undone record blocks the name, whatever is on disk)
-So the row keeps an Undo that cannot succeed, Update says "isn't in the global store", and the Agent can never install that name again. Before the fix, by reading and not run: Undo marked the Update undone, the install became current again, and the install's own Undo ("already gone", `undo.rs:146-151`) cleared it in a second step. T53 says the Undo "cannot succeed until the folder is back or the person updates it away". Update refuses `not_in_store` with the folder gone, so "updates it away" cannot happen. The old folder is safe in its swap folder, but neither refusal line says where: the Recent changes row says "Hanger can't take this one back now. Nothing was changed." (true), and the band's Undo says "This can't be undone now. The skill has moved since." (`switchCopy.ts:593`), which is not literally true of a folder that was deleted.
-Suggested action: correct T53 (the sentence and the name block), and decide with the person's words between: restore the old folder into the empty store path (Undo's purpose, and the same swap), or mark the Update undone with a line that says the old folder is still at {path}. Do not leave the refusal as the only exit.
+The same probe with the old arm re-planted (the code at 7a05c90e), run, not reasoned:
+  undo of the update:               Ok(already_gone)
+  name free after that:             Err(AlreadyThere)
+  undo of the install:              Ok(already_gone)
+  name free after the second undo:  Ok(())
+So the range removed the only in-app exit. Three things now say otherwise than the code: `docs/TODO.md:1700` ("a live record whose folder the person deleted by hand blocks that name for the Agent (`already_there`) until Undo in Recent changes marks it already gone") is false for an Update's record; T53 says the Undo "cannot succeed until the folder is back or the person updates it away", and Update refuses `not_in_store` with the folder gone, so the second half cannot happen; and the band's Undo path (`useMcpSwitch.ts:803-808` calls `undoFailureLine(code, p)` with `p` the approved Update's own preview, `undo: false`) lands in `installFailureLine(.., undo=false, update=true)` and says "Hanger can't update pdf-tools from this change. Nothing was changed." (I ran `undoFailureLine("not_undoable", <an Update preview>)` and read that line.) The person pressed Undo and is told Hanger can't update. The Recent changes row's own line, "Hanger can't take this one back now. Nothing was changed.", is true, and says nothing about where the old folder is; that folder is safe in the Update's swap folder.
+Suggested action: pick the exit with the person's words, and test it. Either put the old folder back into the empty store path (what Undo is for, the same swap), or mark the Update undone with a line that says the old folder is at {path}. Correct T53 and TODO.md:1700 either way. Give the band's Undo of an Update its own `not_undoable` line.
 ```
 
 ### 2. Nothing renders Hanger's Update in `App` (does not block)
@@ -34,7 +39,7 @@ Suggested action: correct T53 (the sentence and the name block), and decide with
 File: src/__tests__/gh_update_wiring.test.tsx:136-147; src/App.tsx (skillUpdate prop, the hanger.source branch)
 Lens: Verification
 Guideline: verification.md, "a wiring that drops the control leaves every piece's own test green" (the file's own header says so for gh).
-Why: the only App-level test with a record asserts the ⋮ has no Update. Planting `null ? (<HangerSkillUpdate .../>)` in App leaves every test green (plant P2), and so does `ghLine: null` in the hook (P4). The hook tests do render the real hook and the real header menu (planting `[]` for the records turns 6 tests red, one of them the App test, plant P1), but they draw `HangerSkillUpdate` in isolation, never through App. The fixture also gives the App test a record with no `path`, so Hanger's control could not appear there either way.
+Why: the only App-level test with a record asserts the ⋮ has no Update. Planting `null ? (<HangerSkillUpdate .../>)` in App leaves every test green (plant P2), and so does `ghLine: null` in the hook (P4). The hook tests do render the real hook and the real header menu (planting `[]` for the records turns 6 tests red, one of them the App test, plant P1), but they draw `HangerSkillUpdate` in isolation, never through App. The fixture also gives the App test a record with no `path`; `hangerSourceOf` matches by the exact store-folder path (`s.path === folder`, `hangerSkillOf.ts`), so Hanger's control could not appear there whatever App does, which is why P2 stays green.
 Suggested action: give the App test's record a `path` the row matches and assert the button "Update" is in the document for the record skill and absent for the gh skill.
 ```
 
@@ -83,10 +88,25 @@ Suggested action: none needed beyond its own caveat; if it is tightened, match t
 | 2c loop admits `failed` | `5bbd66b1`: `swaps_failed == 0` and every journal `Done` | plant c (row 1 off): both loop tests red, plus the dedicated one | **Yes** for row 1; row 4 as before |
 | 3 merge conflicts | `a74efd3a`, `c4507741`, `f51dda48` | `git diff main k97/s2u --stat` is 58 files, all s2u's own; README figures regenerate with no diff; IPC 73 follows main's 72 | **Yes** |
 | 4a `not_in_store` says switched off | `07056a44` | copy below | **Yes** (ipc.md gloss: finding 4) |
-| 4b "Took the update back" when nothing moved | `a96d2c6f`, `a944641a` | red test; plant U1 red | **Yes**, and it opened finding 1 |
+| 4b "Took the update back" when nothing moved | `a96d2c6f`, `a944641a` | red test; plant U1 red | **Partly**: the false line is gone; it opened finding 1 |
 | 4c "Undo puts it back" | `07056a44` | copy below | **Yes** |
 | 4d telemetry | `c4e95925` | `pin.rs` `resolve`: unchanged `HEAD` returns after the commit request, a recorded `tree_sha` returns after the folder-tree request | **Yes** |
 | 5 approval not under the lock | `c242f3cd` red, `d5cb2213`, `0aa64cff` | lock tests; plants L1, L2 red | **Yes** (below) |
+
+## Undo of an Update with the folder gone, against the tests (item 4)
+
+- At `7a05c90e` no test pinned the old "already gone" result for an Update's Undo (a `git grep` of the swap, recovery and recent-changes tests there finds `already_gone` only for installs, and `backup_gone` for Updates), so no test needed changing; `a96d2c6f` is a new red test, then `a944641a` the fix, each its own commit with the cause in the body.
+- `9dcaf500` is the forced copy-test edit (three tests that pinned the two old lines), committed separately from the copy fix `07056a44`, with its cause and "no assertion is loosened" in the body.
+- The install's Undo of a gone folder is `already_gone`, marks the record undone, and is pinned by `skill_install_undo_tests.rs:258`. The Update's differs on purpose and is consistent with `backup_gone` in being a refusal that changes nothing; it differs from it in that `backup_gone` clears when the folder is put back, and this one clears only if the person copies the old folder out of the swap folder by hand (finding 1).
+
+## Which Update the inspector draws (item 6)
+
+`useInspectorSkillUpdate` takes gh's answer from `useUpdatableGhSkill` (App calls it, `f78ea74b`) and the records from `useHangerSkillUpdate`; both read `get_skill_sources`.
+
+- **A skill with a record:** `hangerSourceOf` matches the selection to a record by the exact store-folder path (`s.path === folder`, trailing slashes cut), not by name. `updatableGhSkill` excludes gh's Update by name (the record's name equals the folder's or gh's listed name, and any gh skill that shares a listed name with one), so gh's menu row cannot show for it. Hanger's control and gh's are exclusive by construction: `ghMenu` and `ghLine` read `gh`, which is `null` for a record's skill, and `ghLine` is also `null` whenever `hanger.source` is set. The hook's own comment says "never a skill with a Hanger record" for `ghMenu`, but the hook does not enforce it; it relies on `useUpdatableGhSkill`. Both read the records independently, so for one render in which only one has answered the two can disagree; the first-render test pins that neither Update is offered before the records answer.
+- **A name that is ambiguous:** a project's or an engine's skill with the same folder name as a Hanger-installed global skill gets neither Update: gh's is excluded by name, Hanger's needs the exact store path (`hangerSkillOf.test.ts` third case pins three such paths). That is fail-closed. Hanger's Update cannot act on the global store folder from a project skill's selection.
+- **A skill in the keep (switched off):** the selection keeps the store path (the header switch leaves `selectedAsset` as it was), so Hanger's control still shows, and pressing Update answers `not_in_store` ("isn't in the global store. If you switched it off, switch it on and try again."), which is what the hedge in that line is for. gh's menu row needs `switch !== null` (`ghUpdateOffered`), so none shows; for a keep skill with no record the explanatory line is `GhSkillUpdate`'s. I read this from the code and `useHangerSkillUpdate.test.tsx`'s `not_in_store` case; no rendered test selects a switched-off skill through `App`.
+- **Tests:** the hook tests render the real hooks (`useBoth` composes `useUpdatableGhSkill` and `useInspectorSkillUpdate` as App does) and the real header menu. Planting `[]` for the records (P1) turns 6 tests red across 3 files, including the App-level `gh_update_wiring` record case. They are not source-text matches. What is not covered is finding 2.
 
 ## The guards: the four plants (item 1)
 
@@ -122,7 +142,7 @@ Every string the fixes changed. All need Karthik's word; none is signed (`ui-cop
 | telemetry paragraph: "(an unchanged commit stops there), then the folder's tree (a newer commit whose folder has the recorded tree stops there, before any file is asked for)", and the removed duplicate sentence | `docs/telemetry.md` | yes, against `pin.rs` `resolve` | one clause ("The names come from the install record, not from a search; otherwise what goes out is...") has no antecedent for "otherwise" |
 | "…so Undo can put it back." | `.claude/DESIGN.md` (the replaces line) | follows the string | n/a |
 | "Hanger can't take this one back now. Nothing was changed." | `switchCopy.ts:610`, the Recent changes row's line for an Update's Undo with the folder gone | yes: nothing moves, the record is unchanged | not new; says nothing about where the old folder is (finding 1) |
-| "This can't be undone now. The skill has moved since." | `switchCopy.ts:593`, the band's line for the same refusal (`installFailureLine` with `undo`, then `skillFailureLine`) | **no** when the folder was deleted: nothing moved it | not new, but newly reachable for this case |
+| "Hanger can't update {n} from this change. Nothing was changed." | `proposalCopy.ts:181` (`UPDATE_FAILURE_LINES.not_undoable`), what the band's Undo of an Update shows for the same refusal: `useMcpSwitch.ts:808` → `undoFailureLine` → `switchLine` → `installFailureLine(.., undo=false, update=true)`, because the preview is the Update's own, not an engine's Undo proposal | **no**: the person pressed Undo, and the line says Update (I ran it) | not new text, but newly reachable by the gone-folder refusal (finding 1) |
 
 Unchanged and still true: "Took the update to {n} back." now appears only when the Undo moved a folder.
 
@@ -155,7 +175,7 @@ No failure, so no rerun. The full `cargo test` finished at load 4.9 to 8.8; the 
 | L1 | remove the lock from `decide` (`if false`) | red, `approving_an_update_waits_for_another_vendor_write` |
 | L2 | remove the lock from `take_back` | red, `the_apps_undo_of_an_update_waits_for_another_vendor_write` |
 | L3 | hold `WRITES` across `update::propose` (the fetch) | **green** (6 test files) |
-| U1 | Undo of an Update succeeds with the folder gone (the old arm restored) | red, the red test of `a96d2c6f` |
+| U1 | Undo of an Update succeeds with the folder gone (the old arm restored) | red, the red test of `a96d2c6f`; with a probe added, the old arm gives Undo(update) Ok, Undo(install) Ok, and the name free (finding 1) |
 | U2 | `take_back_install` swallows `NotUndoable` for an Update's record | **green** (6 test files) |
 | U3 | `vendor_cli::undo` maps `NotUndoable` to `Ok` | red, 2 install tests (not this case) |
 | P1 | `[]` passed as the records to `updatableGhSkill` | red, 6 tests across 3 files, one of them the App test |
@@ -184,10 +204,10 @@ A real GitHub Update; the card and the band on screen (no screenshot; Karthik's 
 
 | # | Finding | Lens | Blocks push? |
 |---|---|---|---|
-| 1 | A refused Undo strands the Update's record and its name; T53 is false | Verification | No |
+| 1 | A refused Undo strands the Update's record and its name behind a wrong band line; TODO.md:1700 and T53 are false | Verification | **Yes** |
 | 2 | No test renders Hanger's Update through `App` (P2, P4 green) | Verification | No |
 | 3 | The Undo's refusal is pinned at the swap layer only (U2 green) | Verification | No |
 | 4 | `docs/ipc.md:1435` still has the old `not_in_store` gloss | Verification | No |
 | 5 | The fsync order test is a text tripwire (b1 green) | Verification | No |
 
-**Verdict: Ship.** The first review's blocking finding and all four of its copy and lock findings are closed with evidence; nothing blocks. Repeat offender for the hygiene pass: a fix that changes which exit a state has (finding 1) without a test of what remains reachable.
+**Verdict: Trim first.** Blocking: finding 1 (a reachable stuck state with no in-app exit, a wrong band line, and two false doc claims). The first review's blocking finding and the lock, copy and merge findings are closed with evidence. Repeat offender for the hygiene pass: a fix that changes which exit a state has, without a test of what remains reachable and what the person is told.
