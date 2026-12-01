@@ -1400,7 +1400,7 @@ One file of a waiting install, for its card (`mcp_server::approve::install_file`
 
 ## 72. redo_vendor_change
 
-Puts an install back that its Undo moved aside (`skill_source::undo::redo_install`), by the same `cmd:<uuid>` receipt id the Recent changes row holds. The receipt must be an install's (`program` `skill_install`, one `install:<record id>` reverse); anything else, an id that names no receipt, an install that is not undone and one whose set-aside folder is gone is `not_undoable` and nothing moves. It is the skill switch's own `switch_on` on the backups entry: the folder comes back with `rename_no_replace`, each link Undo removed is put back with its own text, and the entry is removed. It takes the same lock as every other vendor write, so it cannot overlap an Undo. It reads and writes only Hanger's data folder and the store, makes no network request and runs no program.
+Puts an install back that its Undo moved aside (`skill_source::undo::redo_install`), by the same `cmd:<uuid>` receipt id the Recent changes row holds. The receipt must be an install's (`program` `skill_install`, one `install:<record id>` reverse); anything else, an id that names no receipt, an install that is not undone and one whose set-aside folder is gone is `not_undoable` and nothing moves. It is the skill switch's own `switch_on` on the backups entry: the folder comes back with `rename_no_replace`, each link Undo removed is put back with its own text, and the entry is removed. It takes the same lock as every other vendor write, so it cannot overlap an Undo. It reads and writes Hanger's data folder, the store and the links Undo removed (each put back with `symlink`, in an engine's skills folder or a linked project, where its own folder still exists), makes no network request and runs no program.
 
 - **Command Name:** `redo_vendor_change`
 - **Arguments:**
@@ -1412,7 +1412,9 @@ Puts an install back that its Undo moved aside (`skill_source::undo::redo_instal
 - `links_not_restored`: `number` (links whose own folder is gone, so they could not be put back)
 
 ### Failure Codes
-`not_undoable`; `already_there` (something is at the skill's place again: the set-aside folder is kept and nothing is overwritten); `changed_since_read` (a link changed while Hanger worked; nothing moved); `changed_since_kept` (the folder in the backups is no longer what was put there; nothing moved); `other_volume`; `write_failed`; and `not_recorded`: the skill **is** back, and its record could not be marked installed. The next start repairs the record (`skill_source::recover`) when the folder is the one that was installed; a Redo of a folder the person had edited before the Undo is not found that way, and its record stays undone.
+`not_undoable`; `already_there` (something is at the skill's place again: the set-aside folder is kept and nothing is overwritten); `changed_since_kept` (the folder in the backups is no longer what was put there; nothing moved); `other_volume`; `write_failed`; and `not_recorded`: the skill **is** back, and its record could not be marked installed. The next start repairs the record (`skill_source::recover`) when the folder is the one that was installed; a Redo of a folder the person had edited before the Undo is not found that way, and its record stays undone.
+
+`changed_since_read` is not a Redo code: the switch it runs never answers it (the webview's line for it is unreachable and harmless). `not_undoable` also covers a link's place taken by something else (nothing moved) and a folder that came back but did not verify (it is back, so the row's "Nothing was changed" is then false: a known limit, recorded in the plan).
 
 ### Request Example
 ```json
