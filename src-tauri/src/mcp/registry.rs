@@ -40,7 +40,7 @@ pub struct EntryRow {
 /// Each bool is true only where that engine's live check showed it; the
 /// evidence lives in the gitignored `docs/evidence`.
 pub const ENTRY_WRITES: &[EntryRow] = &[
-    EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "claude 2.1.332, 2026-11-28" },
+    EntryRow { host_id: "claude-code", tier: ScopeTier::User, file: None, env_refs: true, header_refs: true, urls: true, confirmed: "claude 2.1.333, 2026-12-02" },
     EntryRow {
         host_id: "codex",
         tier: ScopeTier::Global,
@@ -48,7 +48,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: true,
         header_refs: true,
         urls: true,
-        confirmed: "codex-cli 0.172.0, 2026-11-28",
+        confirmed: "codex-cli 0.172.0, 2026-12-02",
     },
     EntryRow {
         host_id: "gemini",
@@ -57,7 +57,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: false,
         header_refs: false,
         urls: false,
-        confirmed: "gemini 0.56.0, 2026-11-28; env_refs unproven (mcp list starts servers only from a trusted folder); a user-scope server is listed disabled in an untrusted folder (0.71.1, 2026-12-02)",
+        confirmed: "gemini 0.71.1, 2026-12-02; env_refs unproven (mcp list starts servers only from a trusted folder); a user-scope server is listed disabled in an untrusted folder",
     },
     EntryRow {
         host_id: "codex",
@@ -66,7 +66,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: true,
         header_refs: false,
         urls: false,
-        confirmed: "codex-cli 0.172.0, 2026-11-28; repository scope, trusted repo",
+        confirmed: "codex-cli 0.172.0, 2026-12-02; repository scope, trusted repo",
     },
     EntryRow {
         host_id: "gemini",
@@ -75,7 +75,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: true,
         header_refs: false,
         urls: false,
-        confirmed: "gemini 0.56.0, 2026-11-28; repository scope, trusted folder; reference expanded",
+        confirmed: "gemini 0.71.1, 2026-12-02; repository scope, trusted folder, listed; reference expansion last shown on 0.56.0, 2026-11-28",
     },
     EntryRow {
         host_id: "antigravity",
@@ -84,7 +84,7 @@ pub const ENTRY_WRITES: &[EntryRow] = &[
         env_refs: false,
         header_refs: false,
         urls: false,
-        confirmed: "agy 1.5.18, 2026-11-28; env_refs unproven (mcp list does not start servers)",
+        confirmed: "agy 1.5.21, 2026-12-02; env_refs unproven (mcp list does not start servers)",
     },
 ];
 

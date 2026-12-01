@@ -142,7 +142,8 @@ pub fn codex_trusts(config: Option<&str>, real: &Path) -> bool {
 /// folder and below, `TRUST_PARENT` its parent and below, `DO_NOT_TRUST` its
 /// folder and below.
 ///
-/// shortcut: measured only by `gemini mcp list` on gemini 0.56.0, 2026-11-28
+/// shortcut: measured only by `gemini mcp list`, on gemini 0.56.0 (2026-11-28) and
+/// again on 0.71.1 (2026-12-02, `live_a4_trust_gemini`: all seven cases agree)
 /// (no file reads untrusted, every server Disabled); that a trusted folder's
 /// settings are honoured is confirmed by the live check. A missing or
 /// unreadable file, an unknown value or a relative path reads as untrusted.
