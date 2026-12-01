@@ -242,7 +242,7 @@ describe("an add of several engines, announced as one group", () => {
     expect(calls("undo_mcp_switch").map((a) => (a as { engineId: string }).engineId)).toEqual(["gemini", "claude-code"]);
     expect(result.current.notice).toEqual({
       kind: "failed",
-      line: addLine("not_undoable", { engine: "Claude Code", server: "alpha", inRepository: true }),
+      line: `${addLine("not_undoable", { engine: "Claude Code", server: "alpha", inRepository: true })} Hanger had already removed alpha from Gemini.`,
     });
     expect((result.current.notice as { line: string }).line).toContain("Claude Code");
     // What was taken back changed the lists, so one rescan; nothing is offered again.
@@ -251,6 +251,31 @@ describe("an add of several engines, announced as one group", () => {
       await result.current.undo();
     });
     expect(calls("undo_mcp_switch")).toHaveLength(2);
+  });
+
+  it("a partial Undo names every engine already removed, in the order they were taken back", async () => {
+    undoBackend({ codex: "not_undoable" });
+    const { result } = setup();
+    act(() => result.current.announceEntries(GROUP(["codex", "claude-code", "gemini"], "/work/repo")));
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect((result.current.notice as { line: string }).line).toBe(
+      `${addLine("not_undoable", { engine: "Codex", server: "alpha", inRepository: true })} Hanger had already removed alpha from Gemini and Claude Code.`
+    );
+  });
+
+  it("an Undo that fails on its first engine says nothing was removed, so no earlier engine is named", async () => {
+    undoBackend({ gemini: "not_undoable" });
+    const { result } = setup();
+    act(() => result.current.announceEntries(GROUP(["codex", "claude-code", "gemini"], "/work/repo")));
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.notice).toEqual({
+      kind: "failed",
+      line: addLine("not_undoable", { engine: "Gemini", server: "alpha", inRepository: true }),
+    });
   });
 
   it("an Undo that fails on its first engine changes nothing and asks for no rescan", async () => {
