@@ -236,7 +236,17 @@ async fn turns(
                     Streamed::Failed(outcome) => return (outcome, None),
                 }
             }
-            let body = match read_body(res).await {
+            // The stream client has no total timeout, so a body read whole (a 2xx that is not an event stream, or an error
+            // reply) is bounded here by `Caps::request`, as the plain client bounds it. Elapsed is `timed_out`, as `transport` says.
+            let read = if streaming {
+                match tokio::time::timeout(caps.request, read_body(res)).await {
+                    Ok(read) => read,
+                    Err(_) => return (Outcome::TimedOut, None),
+                }
+            } else {
+                read_body(res).await
+            };
+            let body = match read {
                 Ok(body) => body,
                 Err(BodyError::TooLong) => return (failed("provider_error"), None),
                 Err(BodyError::Read(e)) => return (transport(&e), None),

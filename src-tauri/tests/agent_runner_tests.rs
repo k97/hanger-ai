@@ -67,6 +67,8 @@ enum Step {
     After(u16, Value, &'static str),
     /// Answer 200 `text/event-stream` and write these frames, each after its delay (`common::write_sse`).
     Sse(Vec<Frame>),
+    /// Send this status and the head of a JSON body, promise more, and never send it.
+    Stall(u16),
 }
 
 struct Seen {
@@ -188,6 +190,12 @@ async fn serve(mut stream: TcpStream, p: Provider, script: &[Step], log: &Mutex<
         (Step::Unsized(v), true) => {
             length = false;
             (200, v.to_string())
+        }
+        (Step::Stall(status), true) => {
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n{{\"candidates\":");
+            let _ = stream.write_all(head.as_bytes()).await;
+            std::future::pending::<()>().await;
+            return;
         }
         (Step::Sse(frames), true) => {
             let gone = write_sse(&mut stream, frames).await;
@@ -1090,6 +1098,22 @@ async fn a_streamed_tool_block_that_was_not_offered_emits_no_tool_event_and_ends
     assert!(!ran.events.iter().any(|e| matches!(e, AgentEvent::ToolCalled { .. } | AgentEvent::ToolFinished { .. })), "a tool was reported: {:?}", ran.events);
     assert_eq!(calls_logged(&log), 0, "the child was called");
     assert_eq!(mock.count(), 1);
+}
+
+/// The stream client has no total timeout, so a body that is not an event stream (a 2xx a gateway answered whole, or any
+/// error reply) is bounded by `Caps::request` where the plain client had it built in. A mock that sends the head of a
+/// body and stalls must end the run `timed_out` inside that bound, not at the wall clock. The wall is 5 s here and the
+/// request bound 300 ms, so a missing bound ends the run `timed_out` too, but only at 5 s; the test asserts the
+/// request count and that the run took under 3 s, which a stalled read cannot do.
+#[tokio::test]
+async fn a_body_that_stalls_after_its_headers_is_cut_at_the_request_bound_on_the_stream_path() {
+    for status in [200, 503, 401] {
+        let short = Caps { request: Duration::from_millis(300), wall: Duration::from_secs(5), ..streaming() };
+        let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Stall(status)], &short).await;
+        assert_eq!(ran.result.outcome, Outcome::TimedOut, "{status}");
+        assert!(ran.elapsed < Duration::from_secs(3), "{status}: the run waited {:?}", ran.elapsed);
+        assert_eq!(mock.count(), 1, "{status}: a stalled body is not retried");
+    }
 }
 
 macro_rules! every_provider {
