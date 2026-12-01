@@ -42,7 +42,7 @@ fn the_judge_answers_each_server_the_parser_is_expected_to_make() {
         }
         seen += 1;
     }
-    assert!(seen >= 60, "only {seen} rows carry a server: the table must not be emptied");
+    assert!(seen >= 72, "only {seen} rows carry a server: the table must not be emptied");
 }
 
 #[test]

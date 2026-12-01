@@ -611,7 +611,7 @@ fn the_name_vectors_hold_for_the_rule_and_the_suggester() {
     let file: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/name_vectors.json")).expect("name_vectors.json is JSON");
     let cases = file["cases"].as_array().expect("cases");
-    assert!(cases.len() >= 30, "the vector file must not be emptied");
+    assert!(cases.len() >= 35, "the vector file must not be emptied");
     // The rule is also stated as a pattern; the function and the pattern agree on every vector.
     let pattern = regex::Regex::new(&format!("^{NAME_RULE}$")).unwrap();
     for case in cases {
