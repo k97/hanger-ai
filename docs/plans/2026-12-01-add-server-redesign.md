@@ -617,6 +617,13 @@ home. No product code runs `claude mcp list`, `codex mcp list` or `gemini mcp li
   `.mcp.json` or `.codex/config.toml` shadow each other, and so do the same name in two engines; the
   gate does not look across scopes. Left as it is; recorded here so nobody reads `already_there` as
   "no server of this name exists anywhere".
+- **Known limits of the name check** (A1 re-check, R4). A server name is judged by the detector's own
+  shapes (`VALUE_PATTERNS`), no more: an `sk-` name is refused only with nine or more characters after
+  the hyphen, so `sk-learn-docs` and `sk-mcp-server` are **false positives** (refused as
+  `secret_in_entry`) and stay so; a 40-hex name is accepted (no detector has that shape); an `AKIA` name is
+  uppercase, so the name rule refuses it, but its lowercased suggestion is not what the case-sensitive
+  detector sees. The reader applies no credential rule to a name by design, so Add is not disabled before
+  the judge answers. "Token-shaped" in the documents means those shapes.
 - An engine that cannot confirm says nothing it cannot back. No "restart to pick it up" line ships:
   the research doc quotes add-mcp ("some agents require a restart") and Codex's app ("select
   Restart"), none of which this tree has verified for the four engines.
@@ -864,6 +871,13 @@ and the Switch-or-checkbox ruling before (c) lands.
 (button label). Guards: `no-launch-args-in-ipc`, `design-system-coverage`, `ipc_boundary_tests`.
 Docs: `ipc.md` 52, 53, 55; `DESIGN.md`; `docs/telemetry.md`; README `ipc` and `tests` regions
 (regenerate, never hand-edit). Types: `AddEngine`, `AddTarget` in `src/types/engineContext.ts`.
+
+**A3 owes two field lines** (A1 re-check, R4 and R6). A token-shaped server name is `secret_in_entry` on
+the field `name`; `ADD_LINES.secret_in_entry` ("These settings include what looks like a secret ... move
+the secret into a shell variable") does not fit a name, so the card needs its own line for that field.
+And `unparseable` also comes back for a copy source's unreadable file, where "{engine}'s config" would
+name the wrong engine: the copy's `Err` carries no engine, so the card must name the source's engine
+itself (its `Names` carries one) or say "the server being copied".
 
 ### A4: live checks, run by the coordinator · size M
 
