@@ -16,9 +16,16 @@ const FILES = [
   "components/AskBarView.tsx",
   "components/AskSteps.tsx",
   "components/AskActions.tsx",
+  // Model text is read as markdown here and in the renderer it uses (plan 2026-12-01, P4): both draw elements from data.
+  "components/AskText.tsx",
+  "components/MarkdownDoc.tsx",
   "components/AgentReference.tsx",
   // The install card draws a stranger's file names and file text (plan 2026-12-01 5.5), in the band that holds it.
   "components/ProposalBand.tsx",
+  // Every other file that draws a document through MarkdownDoc: a stranger's skill file is model-grade untrusted text too.
+  "components/AssetDetail.tsx",
+  "components/McpServerDetail.tsx",
+  "components/DesignSystemPane.tsx",
   "components/SkillInstallCard.tsx",
   // The inspector's Update line draws the install record's repository name, a stranger's, as a text node.
   "components/HangerSkillUpdate.tsx",
@@ -48,5 +55,24 @@ describe("No markup sinks where the Ask bar draws an answer", () => {
         });
     }
     expect(violations, `Markup sinks found:\n${violations.join("\n")}`).toEqual([]);
+  });
+
+  // FILES is a hand list: a new file that draws an answer would pass unscanned until someone added it. This walks the
+  // tree for the two ways a file comes to draw an answer's text, and fails on one that FILES does not name.
+  it("names every Ask component and every file that imports MarkdownDoc", () => {
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) return e.name === "__tests__" ? [] : walk(full);
+        return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [full] : [];
+      });
+    const all = walk(SRC_ROOT).map((f) => path.relative(SRC_ROOT, f).split(path.sep).join("/"));
+    const draws = all.filter(
+      (rel) =>
+        /^components\/Ask[^/]*\.tsx$/.test(rel) ||
+        (rel !== "components/MarkdownDoc.tsx" && /["']\.{1,2}\/(?:[\w.-]+\/)*MarkdownDoc["']/.test(fs.readFileSync(path.join(SRC_ROOT, rel), "utf-8"))),
+    );
+    expect(draws.length, "the walk found nothing to check").toBeGreaterThan(4);
+    expect(draws.filter((rel) => !FILES.includes(rel)), "add these to FILES").toEqual([]);
   });
 });
