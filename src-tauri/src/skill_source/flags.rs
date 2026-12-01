@@ -60,7 +60,8 @@ const MAX_NAME_CHARS: usize = 100;
 /// A `github-*` key where YAML reads a key on one line: at the start of a line (after indentation, a list dash and a quote),
 /// or in a one-line flow map after `{` or `,`. A line match, not a YAML parse: a hostile block could expand an alias into a
 /// very large value, and nothing the person is protected by depends on this flag (the gh Update exclusion is keyed on
-/// Hanger's own record). A key split over lines in a flow map is missed, and a comma in prose can read as a key start.
+/// Hanger's own record). Known limit (S2b --dev review): it misses a YAML-escaped key (`"github\x2drepo"`), an explicit `? key`, an alias-spelled
+/// key and a flow map split over lines, and a comma in prose can read as a key start; the card says "a line match found" for that reason.
 static PRESET_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r#"(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?(github-[A-Za-z0-9_-]*)["']?[ \t]*:"#).expect("static pattern")
 });

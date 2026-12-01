@@ -306,7 +306,7 @@ export function installFileFailureLine(code: string): string {
 export function installFlagLine(flag: InstallFlag, folderName: string): string {
   switch (flag.type) {
     case "preset_keys":
-      return "This skill ships its own github-* settings. Hanger ignores them.";
+      return "A line match found github-* settings in this skill. Hanger ignores them.";
     case "name_differs":
       return `Its SKILL.md names it "${flag.name}", not "${folderName}".`;
     case "name_taken":
