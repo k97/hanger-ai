@@ -1154,12 +1154,6 @@ fn get_mcp_server_entry(app: AppHandle, from_key: String) -> Result<mcp::switch:
     mcp::switch::ops::entry_fill_for_key(&switch_places(&app), &from_key).map_err(|failure| failure.code().to_string())
 }
 
-/// What a filled-in form would raise in Needs review, before it is written.
-#[tauri::command]
-fn check_mcp_server_entry(server: mcp::switch::entry::NewServer) -> Vec<mcp::findings::ConfigFinding> {
-    mcp::switch::ops::check_entry(&server)
-}
-
 /// Judge a parsed server entry before it is written, for each first-cut engine at one scope: each field
 /// the judge refuses, what Needs review would say, and per engine whether the writer would take it or
 /// what stops it. `project` is as for `add_mcp_server` (an unlinked path is `"not_found"`); `copy_from`
@@ -3052,7 +3046,6 @@ pub fn run() {
             search_mcp_registry,
             get_mcp_registry_entry,
             get_mcp_server_entry,
-            check_mcp_server_entry,
             check_new_server,
             add_mcp_server,
             remove_mcp_server,
