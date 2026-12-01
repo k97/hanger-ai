@@ -280,6 +280,19 @@ describe("AskBarView, Auto", () => {
     expect(radios()[0].textContent).toBe("AutoUses model-a");
   });
 
+  it("names the stored model on the Auto row when the vendor still lists it, though the cached list's own selection is older", () => {
+    // The host keeps each list for the session; a model picked since is stored, and a run keeps a stored model its vendor lists.
+    draw({ setup: { ...AUTO, providers: [{ ...AUTO.providers[0], model: "model-a2" }, AUTO.providers[1], NONE[2]] } });
+    open("Run with Auto");
+    expect(radios()[0].textContent).toBe("AutoUses model-a2");
+  });
+
+  it("falls back to the list's own selection on the Auto row when the stored model is no longer listed", () => {
+    draw({ setup: { ...AUTO, providers: [{ ...AUTO.providers[0], model: "model-gone" }, AUTO.providers[1], NONE[2]] } });
+    open("Run with Auto");
+    expect(radios()[0].textContent).toBe("AutoUses model-a");
+  });
+
   it("names no model on the Auto row while that vendor's list loads or has failed", () => {
     draw({ setup: AUTO, models: { anthropic: "loading", openai: LISTS.openai } });
     open("Run with Auto");
