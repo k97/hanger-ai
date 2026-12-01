@@ -1706,3 +1706,9 @@ tables for S2.2 or S2.4, or is a nit from the S2c review; none is S2.6 or S2.7 w
 
 **Done when:** each is fixed with its own red test or recorded as accepted in writing.
 
+
+## T58 — An Ask answer's stored text can hold a literal backslash-n
+
+Found 2026-12-02 by a capture of the dev app, traced by the `polish2` worker. A stored answer drew `\n` as two visible characters. The stored text itself holds the backslash and the letter n, with no real newline and one level of JSON, so the provider wrote the escape inside the text it put in `submit_answer`; Hanger did not double-escape it. Which provider produced it is not known (the thread file does not record it for that turn; only Gemini has had keyed runs).
+
+Finish line: reproduce it with a keyed run that prints counts only (how often an answer's text blocks contain a literal backslash-n outside a code fence), then decide between a prompt line, a normalisation in `answer::clean_text` that turns a literal `\n` outside code into a line break, or leaving it. A blanket replace is wrong: an answer can legitimately show code containing `\n`. Not started; no code changed.
