@@ -74,6 +74,17 @@
   --switch-blur: 8px;                              /* the track's backdrop blur, a radius: the same in both themes */
   --switch-lens-blur: 3px;                         /* the pressed bead's backdrop blur, a radius: the same in both themes */
 
+  /* The Ask bar's send button, the full gel (`gel-send`, index.css; Karthik, 2026-12-02: G1 "Accent gel" of
+   * docs/design-ref-prototypes/2026-12-02-model-picker-variants.html). Four values and nothing else, so the owner's
+   * fallback is an edit here, not a hunt: G3 "Neutral ink gel" is --send-fill: var(--fill); --send-edge: var(--fill);
+   * --send-arrow: var(--on-fill); --send-glow: transparent. G1's white arrow on the aqua misses 3:1 (1.95 centre in
+   * light, see the build report); a dark arrow is --send-arrow: var(--ink-1). Declared in both themes, like --accent,
+   * so a scoped theme (the Design page draws both) resolves the aliases against its own gel. */
+  --send-fill: var(--gel-aqua);          /* the disc: the meter's gel, the gloss laid over it */
+  --send-edge: var(--switch-glow-deep);  /* the 1px lit edge, the Switch's */
+  --send-arrow: var(--switch-thumb);     /* the arrow and the stop square: the Switch bead's white */
+  --send-glow: var(--switch-glow-mid);   /* the blurred underglow shape */
+
   /* Overlay */
   --scrim: rgba(0, 0, 0, 0.55);
   /* The one elevation in the system, for surfaces that appear on request
@@ -293,6 +304,11 @@
   --switch-thumb-lens: rgba(255, 255, 255, 0.38);  /* the bead under the pointer: clear glass, the track shows through */
   --switch-thumb-rim: rgba(255, 255, 255, 0.42);   /* the bead's 1px edge: the lit rim the demo draws in dark */
   --switch-thumb-sheen: rgba(255, 255, 255, 0.9);  /* the soft top highlight on the bead, resting and pressed */
+
+  --send-fill: var(--gel-aqua);          /* as light: the aliases resolve against dark's own gel */
+  --send-edge: var(--switch-glow-deep);
+  --send-arrow: var(--switch-thumb);
+  --send-glow: var(--switch-glow-mid);
 
   --scrim: rgba(0, 0, 0, 0.8);
   /* Same geometry, ~3x the weight: on a dark ground the shadow is the only

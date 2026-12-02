@@ -92,7 +92,7 @@ describe("AskBarView, the composer's two rows", () => {
     const send = screen.getByRole("button", { name: "Send" });
     expect(group.contains(chip)).toBe(true);
     expect(group.contains(send)).toBe(true);
-    const inOrder = Array.from(group.querySelectorAll("button"));
+    const inOrder = Array.from(group.querySelectorAll<HTMLElement>("button"));
     expect(inOrder.indexOf(send)).toBe(inOrder.indexOf(chip) + 1);
   });
 

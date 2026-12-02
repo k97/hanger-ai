@@ -113,6 +113,9 @@ export interface AskBarViewProps extends Pick<AskHost, "resolveAsset" | "resolve
   onCheckAgain: () => void;
 }
 
+/** Send and Stop: one 28px round button in the full gel (`gel-send`, index.css), whose fill and arrow are tokens (tokens.css, --send-*). */
+export const sendButtonClass = "gel-send size-7 shrink-0 inline-flex items-center justify-center rounded-pill cursor-pointer";
+
 /** An icon-only button with its tooltip; the label is also its accessible name. */
 function IconButton({ label, hint, children, className, submit, ...rest }: { label: string; hint?: string; children: ReactNode; className?: string; submit?: boolean } & Omit<ComponentProps<"button">, "aria-label" | "children" | "className">) {
   return (
@@ -299,21 +302,21 @@ export function AskBarView(props: AskBarViewProps) {
   const stopButton = (
     <IconButton
       label={copy.ASK_STOP_LABEL}
-      className="size-8 shrink-0 inline-flex items-center justify-center rounded-pill bg-fill text-on-fill cursor-pointer transition-colors duration-hover aria-disabled:cursor-default aria-disabled:opacity-50"
+      className={sendButtonClass}
       aria-disabled={run?.phase !== "running" ? true : undefined}
       onClick={() => run?.phase === "running" && props.onStop()}
     >
-      <StopIcon size={14} aria-hidden="true" />
+      <StopIcon size={12} aria-hidden="true" />
     </IconButton>
   );
   const sendButton = (
     <IconButton
       label={copy.ASK_SEND_LABEL}
-      className="size-8 shrink-0 inline-flex items-center justify-center rounded-pill bg-fill text-on-fill cursor-pointer transition-colors duration-hover disabled:cursor-default disabled:opacity-50"
+      className={sendButtonClass}
       disabled={!canSend}
       submit
     >
-      <ArrowUpIcon size={16} aria-hidden="true" />
+      <ArrowUpIcon size={14} aria-hidden="true" />
     </IconButton>
   );
 
@@ -513,8 +516,11 @@ export function AskBarView(props: AskBarViewProps) {
           </PromptInputBody>
           {open ? (
             <PromptInputFooter>
-              {picker}
-              <span className="ml-auto inline-flex">{live ? stopButton : sendButton}</span>
+              {/* The chip and the button sit together at the right edge, the chip immediately left of the button. */}
+              <span className="ml-auto inline-flex items-center gap-1">
+                {picker}
+                {live ? stopButton : sendButton}
+              </span>
             </PromptInputFooter>
           ) : (
             <kbd className="inline-flex h-5 shrink-0 items-center rounded-pill border border-line px-1.5 font-sans text-micro text-ink-3">{copy.ASK_OPEN_KEY}</kbd>

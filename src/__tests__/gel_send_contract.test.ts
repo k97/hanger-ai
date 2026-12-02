@@ -11,7 +11,8 @@ import path from "path";
  */
 const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, "..", rel), "utf8");
 const css = read("styles/index.css");
-const tokens = read("styles/tokens.css");
+// Comments carry the G3 swap as prose, so declarations are read with them stripped.
+const tokens = read("styles/tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The body of `@utility gel-send { ... }`, braces balanced. */
 function utility(): string {
@@ -52,8 +53,8 @@ describe("the send button's gel", () => {
   });
 
   it("greys out disabled and aria-disabled alike (Stop uses the attribute), and never lifts or presses a disabled one", () => {
-    expect(body).toContain(":disabled");
-    expect(body).toContain('[aria-disabled="true"]');
+    // The rule that greys it, not just a mention: `:not(...)` on hover and press names both selectors without greying anything.
+    expect(body).toMatch(/&:is\(:disabled, \[aria-disabled="true"\]\)\s*\{[^}]*grayscale\(1\)/);
     const rules = body.match(/&:(hover|active)[^{]*\{/g) ?? [];
     expect(rules.length).toBeGreaterThanOrEqual(2);
     for (const r of rules) expect(r, r).toMatch(/:not\(:is\(:disabled, \[aria-disabled="true"\]\)\)|:not\(:disabled\)/);

@@ -352,6 +352,63 @@ mark { background: transparent; }
     }
   }
 }
+/* The Ask bar's send button, once: the whole disc is the meter's gel (`--gel-gloss` over the fill), with the Switch's lit
+   edge, an inner rim light in the glass edge, and a soft underglow, a blurred shape and not a cast shade (the guard
+   forbids those). Send and Stop both draw through it (`sendButtonClass`, AskBarView.tsx); the size and the glyph are the
+   caller's. The fill, edge, arrow and underglow are four tokens (tokens.css, `--send-*`), so G3's ink gel or a dark arrow
+   is an edit there. It shares the Switch's tokens and timings (`--dur-hover`, `--dur-press`, `--spring`) but not its
+   glass utilities: `gel-fill` is a two-layer image with no room for the rim in front of it, and the Switch's track is a
+   backdrop blur that this opaque disc does not need. Hover lifts, pressed dims, disabled (the attribute or the
+   `aria-disabled` Stop uses) goes grey at half strength and answers neither. Reduced motion is the file's global rule. */
+@utility gel-send {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--send-edge);
+  color: var(--send-arrow);
+  background:
+    radial-gradient(circle closest-side, transparent calc(100% - 2px), var(--glass-edge-side) 100%),
+    var(--gel-gloss),
+    var(--send-fill);
+  background-origin: border-box;
+  transition:
+    filter var(--dur-hover) var(--spring),
+    color var(--dur-press) var(--spring);
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: 14%;
+    right: 14%;
+    bottom: -5px;
+    height: 10px;
+    border-radius: 9999px;
+    background: var(--send-glow);
+    filter: blur(4px);
+    opacity: 0.8;
+    pointer-events: none;
+    transition: opacity var(--dur-press) var(--spring);
+  }
+  &:hover:not(:is(:disabled, [aria-disabled="true"])) {
+    filter: brightness(1.08);
+    &::after {
+      opacity: 1;
+    }
+  }
+  &:active:not(:is(:disabled, [aria-disabled="true"])) {
+    filter: brightness(0.92);
+    &::after {
+      opacity: 0.35;
+    }
+  }
+  &:is(:disabled, [aria-disabled="true"]) {
+    filter: grayscale(1);
+    opacity: 0.5;
+    cursor: default;
+    &::after {
+      display: none;
+    }
+  }
+}
 @utility tabular {
   font-variant-numeric: tabular-nums;
 }
