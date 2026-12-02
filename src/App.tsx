@@ -2210,7 +2210,10 @@ export default function App() {
      material with no ground of its own — so open or collapsed, the first
      white column is <main>, and it draws the left edge and the 16px corner;
      when <main> is `hidden` behind an expanded inspector, the inspector
-     does. One column, never two, and never none. (The source list used to
+     does. The inspector beside <main> also leads (Karthik, 2026-12-02: "fix
+     A for the lines"): its top and bottom hairlines began flat just past
+     <main>'s curved corner, so the two sheets now read as matching cards on
+     the seam. Never none. (The source list used to
      be handed the corner when open; its outline curved on the grey while
      the white began square — Karthik's frame, 2026-11-30.) */
   /* The screens with no source list: the link map, Recent changes and
@@ -2218,7 +2221,7 @@ export default function App() {
      docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
   const noSourceList = SHEET_SCREENS.has(selectedSidebarItem);
   const mainLeads = true;
-  const asideLeads = inspectorExpanded;
+  const asideLeads = true;
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
      <main>. Never the source list; a content column always follows it. */

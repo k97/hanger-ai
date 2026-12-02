@@ -144,12 +144,12 @@ describe("The content sheet", () => {
     expect(classes(aside())).not.toContain("bg-page");
     expect(classes(aside())).toContain("bg-sidebar");
     expect(classes(aside())).toContain("isolate");
-    // Beside <main>, the inspector's sheet starts one pixel in and keeps a
-    // square corner; the column draws no border of its own (see "The
-    // inspector's divider" below).
+    // Beside <main>, the inspector's sheet starts one pixel in and, since
+    // Fix A (Karthik, 2026-12-02), rounds its leading corners like <main>'s;
+    // the column itself draws no border (see "The inspector's divider" below).
     expect(classes(aside())).not.toContain("border-l");
     expect(classes(sheetOf(aside()))).toContain("left-px");
-    expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");
+    expect(classes(sheetOf(aside()))).toContain("rounded-tl-plane");
 
     fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
     expect(classes(main())).toContain("hidden");
@@ -213,9 +213,9 @@ describe("The content sheet", () => {
     // white sheet ends at <main>'s right edge and closes it with the corner.
     expect(classes(sheetOf(main()))).toContain("rounded-tr-plane");
     expect(classes(sheetOf(main()))).toContain("border-r");
-    // Beside an open source list the inspector's left corner stays square,
-    // so its sheet carries the right corner alone.
-    expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");
+    // Fix A (Karthik, 2026-12-02): beside <main> the inspector's left corner
+    // is rounded too, so the two sheets match across the seam.
+    expect(classes(sheetOf(aside()))).toContain("rounded-tl-plane");
 
     fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
     expect(classes(main())).toContain("hidden");
