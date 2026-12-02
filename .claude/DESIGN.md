@@ -688,10 +688,13 @@ and the rows it drew are the hero's band now (Panes, below).
 "machine" | "linkmap" | "review" | "recent" | "presets" | "plugins" | "settings" | "design"`,
 `needsReviewCount: number`, `onSelectMachine`, `onSelectLinkMap`,
 `onSelectReview`, `onSelectRecent`, `onSelectPresets`, `onSelectPlugins`,
-`onSelectDesign?`, `onSelectSettings`. The rail once carried a Search button
-beneath the mark and an Agent entry after Plugins; both went with the Ask
-bar (0.9.2): ⌘K opens the palette, and the Ask
-bar replaces the Agent screen. Recent changes sits below Needs review in
+`onOpenSearch`, `onSelectDesign?`, `onSelectSettings`. A Search button sits
+beneath the mark's divider and above the places, followed by its own divider
+(`MagnifyingGlassIcon`, 16, tooltip "Search  ⌘K"): an action over the whole
+machine, so it fires `onOpenSearch` and never takes `aria-current`
+(Karthik's ruling, 2026-08-28). It left with the Agent entry in 0.9.2, when the
+Ask bar replaced both, and came back on 2026-12-02 alone; the Agent entry stays
+gone, the Ask bar replacing its screen. Recent changes sits below Needs review in
 the same group, with the clock mark (round 50, 2026-11-28): Needs review is
 what is wrong, Recent changes is what Hanger changed. Discovery, which sat
 beside the link map, was removed whole in the same round (its pane, sidebar,
@@ -724,8 +727,8 @@ drift apart on sizing (`:18-21`).
 **`Sidebar`** (`Sidebar.tsx:12-27`) — `width`, `setWidth`, `collapsed`,
 `setCollapsed`, `selectedItem`, `setSelectedItem`, `inventory`, `assetCounts`,
 `detectedEngines`, `linkedRepos`, `loadLinkedRepos`, `onRefreshGlobalCounts?`,
-`setError`. It carries no Search row: ⌘K is the one way into the palette (the row and its
-`onOpenSearch` prop were removed).
+`setError`. It carries no Search row: the palette opens from ⌘K and from the icon rail's
+Search button (the row and its `onOpenSearch` prop were removed).
 
 **`ReviewSidebar`** (`ReviewSidebar.tsx:4`) — the review view's second column.
 
@@ -2699,11 +2702,12 @@ global ring (CSS Cascade 5), so the input's `className` carries no focus
 utility at all (`:144`); a comment at the input row explains why
 (`:132-137`; see §3 "Focus" for the same exception).
 It opens from ⌘K, the second branch of the shell's keydown effect
-(`App.tsx`), and from nowhere else. The rail's Search button, which sat beneath
-the mark from 2026-08-28 until the Ask bar (0.9.2), is gone, and so is the
-sidebar's Search row that sat above the Scope group; the route test that
-remains is `icon_rail.test.tsx`'s "⌘K opens the palette and Escape closes it",
-and `sidebar_search_row.test.tsx` pins the row's absence.
+(`App.tsx`), and from the icon rail's Search button, which sat beneath the mark
+from 2026-08-28 until the Ask bar (0.9.2) and returned on 2026-12-02. The
+sidebar's Search row that sat above the Scope group is still gone; the route
+tests are `icon_rail.test.tsx`'s "⌘K opens the palette and Escape closes it"
+and its Search-button test, and `sidebar_search_row.test.tsx` pins the row's
+absence.
 Rows sit under a heading per kind rather than leading with a glyph
 (Karthik's ruling, 2026-08-28, superseding "glyph rows, no headings"):
 `GROUP_ORDER` fixes both the five headings' text and their order — Skills,
