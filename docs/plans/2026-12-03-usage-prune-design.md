@@ -1,6 +1,6 @@
 # Usage and pruning: design (for approval before the plan)
 
-2026-12-03. Wireframe: `docs/design-ref-prototypes/2026-12-03-usage-ia-wireframe.html` (placement only; names invented). Background: the research report `docs/plans/research/2026-12-03-invocation-usage-telemetry.md` (not committed yet) and a read of CodeBurn at `c69d5973` (MIT, AgentSeal).
+2026-12-03. Wireframe: `docs/design-ref-prototypes/2026-12-03-usage-ia-wireframe.html` (placement only; names invented). Background: the research report `docs/plans/research/2026-12-03-invocation-usage-telemetry.md` (its measured names replaced with placeholders) and a read of CodeBurn at `c69d5973` (MIT, AgentSeal).
 
 ## Goal
 
