@@ -7,7 +7,8 @@ Undo behind each switch, added server and skill install. It walks the
 directories your engines read from, records what it finds in a local SQLite
 store, and adds two facts nothing on disk keeps — which engines reach each
 asset and through which path, and how far past your global store it has
-spread. A model can propose a change. Nothing a model proposes applies until you approve it.
+spread. A model can propose a change, and nothing it proposes applies until
+you approve it.
 
 Why the harness needs an interface: [Hanger](https://www.rkarthik.co/work/hanger).
 How this app models it: [docs/harness.md](docs/harness.md).
@@ -191,10 +192,10 @@ fails the build rather than leaving a comment for someone to notice.
 
 ## Design decisions
 
-Seven choices a change could break without any test obviously failing. The
-first six, each with the code that makes it true, are in
-[.claude/rules/invariants.md](.claude/rules/invariants.md); the seventh is
-pinned by the tests it names.
+Seven choices a change could break without any test obviously failing. Six of
+them are set out, each with the code that makes it true, in
+[.claude/rules/invariants.md](.claude/rules/invariants.md). "The model
+proposes; only you apply" is not, and is pinned by the tests it names.
 
 > **Counts come from the backend.** One function, `count_assets`, is the
 > source for every count on screen. A `.length` over a filtered array in the
