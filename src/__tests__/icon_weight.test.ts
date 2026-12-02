@@ -78,25 +78,9 @@ describe("shell marks are 16px boxes (I2)", () => {
       const svg = screen.getByLabelText(label).querySelector("svg");
       expect(svg?.getAttribute("width"), label).toBe(width);
     }
-  });
-
-  it("the rail's Search mark takes the one stroke rule for its box", () => {
-    render(
-      React.createElement(IconRail, {
-        active: "machine",
-        needsReviewCount: 0,
-        onSelectMachine: () => {},
-        onSelectLinkMap: () => {},
-        onSelectReview: () => {},
-        onSelectRecent: () => {},
-        onSelectPresets: () => {},
-        onSelectPlugins: () => {},
-        onOpenSearch: () => {},
-        onSelectSettings: () => {},
-      })
-    );
-    const svg = screen.getByLabelText("Search").querySelector("svg");
-    expect(svg?.getAttribute("stroke-width")).toBe(String(strokeFor(16)));
+    // The Search mark takes the one stroke rule for its box, like the rest.
+    const search = screen.getByLabelText("Search").querySelector("svg");
+    expect(search?.getAttribute("stroke-width")).toBe(String(strokeFor(16)));
   });
 
   it("Sidebar's folder mark is a plain 16px box, the Global globe is 16 × its 1.09 factor, and a watched repo's tree mark is a plain 16px box", () => {

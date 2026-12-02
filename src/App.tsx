@@ -2416,6 +2416,7 @@ export default function App() {
             openSheet("presets");
           }}
           onSelectPlugins={() => openSheet("plugins")}
+          onOpenSearch={() => setSearchOpen(true)}
           onSelectDesign={
             designSystemAvailable
               ? () => {
