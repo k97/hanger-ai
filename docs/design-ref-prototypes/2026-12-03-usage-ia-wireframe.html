@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hanger usage: IA wireframe</title>
+<style>
+  /* Low fidelity on purpose: placement only, not Hanger's tokens or final copy. All names are invented. */
+  :root { --ink:#1c1c1e; --mute:#6e6e73; --line:#d8d8dc; --fill:#f4f4f5; --new:#0a66c2; --newbg:#eaf3fd; --warn:#8a5a10; }
+  body { font:13px/1.45 -apple-system,system-ui,sans-serif; color:var(--ink); background:#fff; margin:0; padding:28px; max-width:1120px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:34px 0 8px; } p { margin:4px 0; } .mute { color:var(--mute); }
+  .win { border:1px solid var(--line); border-radius:14px; overflow:hidden; display:flex; height:430px; background:var(--fill); }
+  .rail { width:44px; border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center; gap:10px; padding-top:12px; }
+  .dot { width:22px; height:22px; border:1px solid var(--line); border-radius:6px; background:#fff; font-size:10px; display:grid; place-items:center; color:var(--mute); }
+  .col { background:#fff; margin:8px 0 8px 8px; border:1px solid var(--line); border-radius:12px; padding:12px; overflow:hidden; }
+  .src { width:150px; background:transparent; } .main { flex:1; } .insp { width:310px; margin-right:8px; }
+  .row { display:flex; justify-content:space-between; gap:12px; padding:8px 4px; border-bottom:1px solid var(--line); }
+  .row b { font-weight:600; } .num { color:var(--mute); white-space:nowrap; }
+  .tabs span { display:inline-block; padding:3px 10px; border:1px solid var(--line); border-radius:99px; margin-right:4px; font-size:12px; }
+  .new { background:var(--newbg); border:1px solid var(--new); border-radius:10px; padding:8px 10px; margin:8px 0; }
+  .tag { color:var(--new); font-size:11px; font-weight:600; }
+  .kv { display:flex; justify-content:space-between; padding:3px 0; }
+  .btn { display:inline-block; border:1px solid var(--ink); border-radius:99px; padding:2px 12px; margin-top:6px; font-size:12px; background:#fff; }
+  .sel { background:var(--fill); border-radius:8px; }
+  table { border-collapse:collapse; width:100%; } td,th { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); font-weight:400; } th { color:var(--mute); font-size:11px; }
+  .ladder td:first-child { font-weight:600; white-space:nowrap; }
+</style>
+</head>
+<body>
+<h1>Where usage lives in Hanger</h1>
+<p class="mute">Draft for discussion. Blue boxes are new; everything else exists today. No new screen on the rail. Names and figures are invented.</p>
+
+<h2>The one idea: cost beside use, ending in a switch you can undo</h2>
+<table class="ladder">
+  <tr><th>Level</th><th>Where it appears</th><th>Question it answers</th></tr>
+  <tr><td>System</td><td>Global list rows · Engines panel · Needs review</td><td>What am I carrying on every engine and never using?</td></tr>
+  <tr><td>Repository</td><td>The repository's list and its panel</td><td>What does this project actually call?</td></tr>
+  <tr><td>One asset</td><td>A Usage card in the inspector, under Context</td><td>Is this worth its cost? Where is it used?</td></tr>
+  <tr><td>Control</td><td>Settings, Data</td><td>May Hanger read session files at all?</td></tr>
+</table>
+
+<h2>1. System: Global list and one skill selected</h2>
+<div class="win">
+  <div class="rail"><div class="dot">H</div><div class="dot">⌕</div><div class="dot">⌂</div><div class="dot">⇆</div><div class="dot">!</div><div class="dot">↺</div></div>
+  <div class="col main">
+    <div class="tabs"><span>All</span><span>Skills</span><span>MCP servers</span><span>Subagents</span></div>
+    <div class="new" style="display:flex;justify-content:space-between"><span class="tag">NEW sort</span><span>Sort: Least used ▾ · last 30 days</span></div>
+    <div class="row sel"><span><b>changelog-formatter</b><br><span class="mute">Format a changelog into dated sections.</span></span><span class="num">engine marks<br><span class="tag">42 calls · today</span></span></div>
+    <div class="row"><span><b>docs-search</b><br><span class="mute">MCP server</span></span><span class="num">engine marks<br><span class="tag">3 of 18 tools used · 2 d ago</span></span></div>
+    <div class="row"><span><b>meeting-summary</b><br><span class="mute">Summarise a meeting into decisions.</span></span><span class="num">engine marks<br><span class="tag">No calls in 30 days</span></span></div>
+    <div class="row"><span><b>schema-diff</b><br><span class="mute">MCP server, Gemini CLI</span></span><span class="num">engine marks<br><span class="tag">Not counted for this engine</span></span></div>
+  </div>
+  <div class="col insp">
+    <b>changelog-formatter</b> <span class="mute">· On</span>
+    <p class="mute">Content · <b style="color:var(--ink)">Details</b></p>
+    <p><b>Context</b> <span class="mute">(exists)</span></p>
+    <div class="kv"><span>Every session</span><span>≈ 39 tokens</span></div>
+    <div class="new">
+      <span class="tag">NEW Usage · last 30 days</span>
+      <div class="kv"><span>Calls</span><span>42 (30 by a model, 12 typed)</span></div>
+      <div class="kv"><span>Sessions</span><span>17</span></div>
+      <div class="kv"><span>Last used</span><span>today, in ledger-web</span></div>
+      <div class="kv"><span>Claude Code</span><span>42</span></div>
+      <div class="kv"><span>Codex</span><span>not counted</span></div>
+      <div class="kv mute"><span>Counting since</span><span>3 Dec</span></div>
+    </div>
+    <p><b>Reach</b> <span class="mute">(exists)</span></p>
+    <p class="mute">Through a symlink · Read directly · Not linked</p>
+  </div>
+</div>
+
+<h2>2. System: nothing selected (the Engines panel)</h2>
+<div class="win" style="height:260px">
+  <div class="rail"><div class="dot">H</div><div class="dot">⌂</div></div>
+  <div class="col main"><p class="mute">Global list, as above.</p></div>
+  <div class="col insp">
+    <p><b>Engines</b> <span class="mute">(exists: tokens every session)</span></p>
+    <div class="kv"><span>Claude Code</span><span>≈ 14.0k</span></div>
+    <div class="new"><span class="tag">NEW under each engine</span><div class="kv"><span>Unused in 30 days</span><span>11 skills, 2 servers</span></div><div class="kv"><span>Their share</span><span>≈ 3.1k tokens</span></div><span class="btn">Show them</span></div>
+    <div class="kv"><span>Codex</span><span>≈ 2.7k</span></div>
+    <div class="kv mute"><span></span><span>servers counted, skills not</span></div>
+  </div>
+</div>
+
+<h2>3. Repository view</h2>
+<div class="win" style="height:300px">
+  <div class="rail"><div class="dot">H</div><div class="dot">⌂</div></div>
+  <div class="col src"><p class="mute">Scope</p><p>Global</p><p class="mute">Repositories</p><p class="sel" style="padding:3px">ledger-web</p><p>orchard-api</p></div>
+  <div class="col main">
+    <div class="row"><span><b>file-renamer</b><br><span class="mute">Copy in this repository</span></span><span class="num"><span class="tag">6 calls here · yesterday</span></span></div>
+    <div class="row"><span><b>schema-diff</b><br><span class="mute">MCP server in .mcp.json</span></span><span class="num"><span class="tag">No calls here in 30 days</span></span></div>
+  </div>
+  <div class="col insp">
+    <div class="new"><span class="tag">NEW this repository, 30 days</span><div class="kv"><span>Most used</span><span>changelog-formatter</span></div><div class="kv"><span>Called but not set up here</span><span>2</span></div><div class="kv"><span>Set up but never called</span><span>3</span></div></div>
+    <p class="mute">"Here" means sessions whose working folder is inside this repository.</p>
+  </div>
+</div>
+
+<h2>4. Needs review gets one new kind</h2>
+<div class="win" style="height:250px">
+  <div class="rail"><div class="dot">H</div><div class="dot">!</div></div>
+  <div class="col main">
+    <table><tr><th>ASSET</th><th>PROBLEM</th><th>WHERE</th></tr>
+      <tr><td>repo-index</td><td>npx runs a package with no exact version</td><td>Global</td></tr>
+      <tr class="sel"><td>meeting-summary</td><td><span class="tag">NEW</span> No calls in 30 days</td><td>Global</td></tr>
+    </table>
+  </div>
+  <div class="col insp"><div class="new"><span class="tag">NEW Unused</span><p>No engine Hanger can count has called this since 3 Nov. Codex skills aren't counted.</p><span class="btn">Switch off</span> <span class="btn">Keep</span><p class="mute">Switch off uses today's switch, with Undo. Nothing is deleted.</p></div></div>
+</div>
+
+<h2>5. Control: Settings, Permissions (new section)</h2>
+<div class="win" style="height:430px">
+  <div class="col src" style="width:170px"><p class="mute">Settings</p><p>General</p><p>AI keys</p><p>Data</p><p class="sel" style="padding:3px"><span class="tag">NEW</span> Permissions</p><p>About</p></div>
+  <div class="col main" style="margin-right:8px">
+    <p><b>Reading</b></p>
+    <div class="new">
+      <div class="kv"><span><b>Session files</b><br><span class="mute">Counts which skills and servers are used</span></span><span class="btn">Reading ✓</span></div>
+      <div class="kv"><span><b>Engine folders</b><br><span class="mute">Skills, rules, subagents and server configs</span></span><span class="btn">Reading ✓</span></div>
+    </div>
+    <p><b>Only if you use them</b></p>
+    <div class="new">
+      <div class="kv"><span><b>Repositories in Documents</b><br><span style="color:var(--warn)">macOS blocked access</span></span><span class="btn">System Settings</span></div>
+      <div class="kv"><span><b>Repositories on the Desktop</b><br><span class="mute">Not checked yet</span></span><span class="mute">–</span></div>
+      <div class="kv"><span><b>Keychain</b><br><span class="mute">Keys for Ask</span></span><span class="btn">AI keys</span></div>
+    </div>
+    <p class="mute">Hanger does not ask for Full Disk Access. A blocked source reads "not counted", never zero.</p>
+  </div>
+</div>
+
+<h2>6. First run and updates: counting is on, and says so once</h2>
+<div class="new" style="max-width:640px"><span class="tag">NEW one-time notice</span><p>Hanger now counts which skills and servers your engines use. It reads session files and keeps only names, ids and times, on this machine.</p><span class="btn">OK</span> <span class="btn">Turn off</span></div>
+
+<h2>7. Control: Settings, Data</h2>
+<div class="new" style="max-width:640px"><div class="kv"><span>Count usage from session files</span><span>On ●</span></div><div class="kv"><span>Counted: Claude Code (skills, servers, subagents), Codex (servers)</span><span class="btn">Clear usage history</span></div></div>
+
+<h2>Left out on purpose</h2>
+<p>A Usage screen on the rail, cost and spend charts, model comparisons, a menu bar figure. CodeBurn already does these.</p>
+</body>
+</html>
