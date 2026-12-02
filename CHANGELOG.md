@@ -13,6 +13,34 @@ internal-refactor commits are omitted.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-02
+
+- **Add server starts from a paste** ([50259279](https://github.com/k97/hanger-ai/commit/50259279), [dc0e940a](https://github.com/k97/hanger-ai/commit/dc0e940a)): a launch command, URL, JSON entry,
+  `mcp add` line or install link is read back as a card, and the old form is gone.
+- **Each engine's limit shows before Add** ([f77ed613](https://github.com/k97/hanger-ai/commit/f77ed613), [389151c7](https://github.com/k97/hanger-ai/commit/389151c7), [92432c64](https://github.com/k97/hanger-ai/commit/92432c64)), with "Save in" and
+  "Add to" ticks.
+- **One add can reach several engines** ([1d03cdd1](https://github.com/k97/hanger-ai/commit/1d03cdd1), [bc477ec8](https://github.com/k97/hanger-ai/commit/bc477ec8)): a result row and an Undo for each,
+  one notice and one Undo for the group. The judge refuses secret-shaped entries ([b71ecbda](https://github.com/k97/hanger-ai/commit/b71ecbda)).
+  A `mcp_server_added` event with fixed values, behind usage consent ([3436db25](https://github.com/k97/hanger-ai/commit/3436db25)).
+- **The Agent searches GitHub for skills, read only** ([48ce422c](https://github.com/k97/hanger-ai/commit/48ce422c)), and files an install as a
+  proposal ([8a407643](https://github.com/k97/hanger-ai/commit/8a407643), [2833ec4a](https://github.com/k97/hanger-ai/commit/2833ec4a)). The card lists every file ([7a85851b](https://github.com/k97/hanger-ai/commit/7a85851b)). Hanger pins the folder to
+  a commit and checks each file's hash ([10167422](https://github.com/k97/hanger-ai/commit/10167422)). Undo and Redo ([5e461ccd](https://github.com/k97/hanger-ai/commit/5e461ccd), [567a5a0d](https://github.com/k97/hanger-ai/commit/567a5a0d)). Checked
+  against recorded replies and mock providers only; not yet against a live model or real GitHub.
+- **A "Which skills could I add?" chip** ([5c905e7c](https://github.com/k97/hanger-ai/commit/5c905e7c)).
+- **The Find on GitHub row is removed from the Skills list** ([63db2430](https://github.com/k97/hanger-ai/commit/63db2430)). Update and Switch on stay.
+- **Update for a skill Hanger installed** ([79baea54](https://github.com/k97/hanger-ai/commit/79baea54), [a87a74ef](https://github.com/k97/hanger-ai/commit/a87a74ef), [fba5941d](https://github.com/k97/hanger-ai/commit/fba5941d)): a card marks each file
+  against the install record, with Undo.
+- **The Ask model picker starts at Auto** ([df78fd9b](https://github.com/k97/hanger-ai/commit/df78fd9b)).
+- **Answers draw markdown, with Copy code on a code block** ([645daf3d](https://github.com/k97/hanger-ai/commit/645daf3d)); **icon actions and the time of
+  each answer** ([ebde312d](https://github.com/k97/hanger-ai/commit/ebde312d)).
+- **The expanded Ask view is solid** ([1f6350f0](https://github.com/k97/hanger-ai/commit/1f6350f0)), and **a rail click collapses it** ([718459c2](https://github.com/k97/hanger-ai/commit/718459c2)).
+- **The inspector header has an Open split button, and Update, Link, Copy path move into the ⋮**
+  ([c63be975](https://github.com/k97/hanger-ai/commit/c63be975)). **Copy contents on the file card** ([ba0aec80](https://github.com/k97/hanger-ai/commit/ba0aec80)). **The scrollbar overlays the
+  content** ([c6f0a6c6](https://github.com/k97/hanger-ai/commit/c6f0a6c6)).
+- **Switches with an inner light and a glass-bead press** ([c57f8a8e](https://github.com/k97/hanger-ai/commit/c57f8a8e)); **a quiet tint on the selected
+  row** ([6ef67f54](https://github.com/k97/hanger-ai/commit/6ef67f54)).
+- **`gh` and `claude` children get an allowlisted environment** ([a746fd68](https://github.com/k97/hanger-ai/commit/a746fd68)).
+
 ## [0.9.4] - 2026-12-01
 
 - **The link map fills the whole sheet, with the legend on top** ([a667a67c](https://github.com/k97/hanger-ai/commit/a667a67c)),
