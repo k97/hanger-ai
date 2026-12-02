@@ -1,5 +1,4 @@
-import { useState, type HTMLAttributes, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
-import type { ComponentProps } from "react";
+import { useState, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 export const menuLabelClass =
@@ -32,12 +31,8 @@ export interface OverflowMenuProps {
   className?: string;
   /** Which side of the trigger the panel opens on; the model picker opens upward from the Ask bar. */
   side?: "top" | "bottom";
-  /** Space kept between the panel and the window's edges (Base UI's default is 5 all round); it sets how tall the panel may grow. */
-  collisionPadding?: ComponentProps<typeof DropdownMenuContent>["collisionPadding"];
   /** Told on every open and close, so a caller can load what the panel shows on the first open. */
   onOpenChange?: (open: boolean) => void;
-  /** Where focus goes when the panel closes; Base UI's default is the trigger. */
-  finalFocus?: RefObject<HTMLElement | null>;
   "data-testid"?: string;
 }
 
@@ -57,9 +52,7 @@ export default function OverflowMenu({
   children,
   className,
   side,
-  collisionPadding,
   onOpenChange,
-  finalFocus,
   "data-testid": dataTestId,
 }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
@@ -79,8 +72,6 @@ export default function OverflowMenu({
         <DropdownMenuContent
           align={align === "left" ? "start" : "end"}
           side={side}
-          collisionPadding={collisionPadding}
-          finalFocus={finalFocus}
           sideOffset={6}
           aria-label={ariaLabel}
           data-testid={dataTestId}
