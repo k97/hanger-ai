@@ -732,14 +732,14 @@ describe("AskBar, the model picker", () => {
     fireEvent.click(chip("Run with OpenAI"));
     await flush();
     expect(calls("list_ai_models").map(([, a]) => (a as { provider: string }).provider).sort()).toEqual(["anthropic", "openai"]);
-    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["AutoUses model-a", "model-a", "model-a2", "model-b", "model-b2"]);
+    expect(screen.getAllByRole("option").map((r) => r.textContent)).toEqual(["AutoUses model-a", "model-a", "model-a2", "model-b", "model-b2"]);
   });
 
   it("keeps the lists: a second open asks nothing more", async () => {
     wire();
     await mount();
     await openMenu();
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
     await flush();
     fireEvent.click(chip("Run with OpenAI"));
     await flush();
@@ -751,7 +751,7 @@ describe("AskBar, the model picker", () => {
     await mount();
     await openMenu();
     const before = calls("get_agent_setup").length;
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a2" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-a2" }));
     await flush();
     const order = invoke.mock.calls.map(([c]) => c).filter((c) => ["set_agent_provider", "set_ai_model", "get_agent_setup"].includes(c));
     expect(order.slice(before)).toEqual(["set_agent_provider", "get_agent_setup", "set_ai_model", "get_agent_setup"]);
@@ -764,13 +764,13 @@ describe("AskBar, the model picker", () => {
     wire();
     await mount();
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-b2" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-b2" }));
     await flush();
     expect(calls("set_agent_provider")).toHaveLength(0);
     expect(calls("set_ai_model")).toEqual([["set_ai_model", { provider: "openai", model: "model-b2" }]]);
     fireEvent.click(chip("Run with OpenAI"));
     await flush();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-a" }));
     await flush();
     expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
     expect(calls("set_ai_model")).toHaveLength(1);
@@ -781,7 +781,7 @@ describe("AskBar, the model picker", () => {
     await mount();
     await openMenu("Run with Auto");
     expect(chip("Run with Auto").textContent).toBe("Auto");
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a2" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-a2" }));
     await flush();
     expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
     expect(calls("set_ai_model")).toEqual([["set_ai_model", { provider: "anthropic", model: "model-a2" }]]);
@@ -794,7 +794,7 @@ describe("AskBar, the model picker", () => {
     wire(true);
     await mount();
     await openMenu("Run with Auto");
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-a" }));
     await flush();
     expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "anthropic" }]]);
     expect(calls("set_ai_model")).toHaveLength(0);
@@ -806,7 +806,7 @@ describe("AskBar, the model picker", () => {
     await mount();
     await openMenu();
     const before = calls("get_agent_setup").length;
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^Auto/ }));
     await flush();
     expect(calls("set_agent_provider")).toEqual([["set_agent_provider", { provider: "auto" }]]);
     expect(calls("set_ai_model")).toHaveLength(0);
@@ -814,7 +814,7 @@ describe("AskBar, the model picker", () => {
     expect(chip("Run with Auto").textContent).toBe("Auto");
     fireEvent.click(chip("Run with Auto"));
     await flush();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^Auto/ }));
     await flush();
     expect(calls("set_agent_provider")).toHaveLength(1);
   });
@@ -828,7 +828,7 @@ describe("AskBar, the model picker", () => {
       return ok(cmd, args);
     });
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^Auto/ }));
     await flush();
     expect(screen.getByText("Hanger couldn't save that choice.")).toBeTruthy();
   });
@@ -845,13 +845,13 @@ describe("AskBar, the model picker", () => {
     await openMenu();
     const group = screen.getByRole("group", { name: "Anthropic" });
     expect(within(group).getByText("Hanger couldn't load Anthropic's models.")).toBeTruthy();
-    expect(within(group).getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a"]);
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(within(group).getAllByRole("option").map((r) => r.textContent)).toEqual(["model-a"]);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
     await flush();
     anthropicFails = false;
     fireEvent.click(chip("Run with OpenAI"));
     await flush();
-    expect(within(screen.getByRole("group", { name: "Anthropic" })).getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["model-a", "model-a2"]);
+    expect(within(screen.getByRole("group", { name: "Anthropic" })).getAllByRole("option").map((r) => r.textContent)).toEqual(["model-a", "model-a2"]);
   });
 
   it("reads a reply that is not a list as a failed one", async () => {
@@ -872,8 +872,41 @@ describe("AskBar, the model picker", () => {
     });
     await mount();
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-b2" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-b2" }));
     await flush();
     expect(screen.getByRole("status").textContent).toContain(copy.PICK_FAILED_LINE);
+  });
+  // The popover is a dialog, not a menu, and the bar's own Esc and press-outside rules know menus by role. It marks itself.
+  it("leaves Esc to the picker that is open: it closes and the card stays", async () => {
+    wire();
+    await mount();
+    await openMenu();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    await flush();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(card()).not.toBeNull();
+  });
+
+  it("leaves Esc to the no-key picker too, which has no search field", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_agent_setup" ? { providers: [NONE[0], NONE[1], NONE[2]], selected: null, auto: true, busy: false } : cmd === "list_agent_threads" ? [] : null));
+    await mount();
+    field().focus();
+    await flush();
+    fireEvent.click(chip("Select model"));
+    await flush();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Open Settings" }), { key: "Escape" });
+    await flush();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(card()).not.toBeNull();
+  });
+
+  it("does not collapse on a press inside the picker's portal", async () => {
+    wire();
+    await mount();
+    await openMenu();
+    fireEvent.pointerDown(screen.getByRole("dialog"));
+    expect(card()).not.toBeNull();
+    fireEvent.pointerDown(document.body);
+    expect(card()).toBeNull();
   });
 });

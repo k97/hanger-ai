@@ -6,8 +6,8 @@ import { AskBarView, type AskBarViewProps } from "./AskBarView";
 import type { Turn } from "../hooks/useAgentRun";
 import type { AgentSetup } from "../types/agent";
 
-// The composer's structure: one group, the field above, one toolbar row below holding the provider at the left and
-// Send (Stop while live) last. happy-dom lays nothing out, so this pins the DOM contract only. Alignment, spacing,
+// The composer's structure: one group, the field above, one toolbar row below holding the provider chip and Send (Stop
+// while live) together at the right edge, the chip immediately left of the button. happy-dom lays nothing out, so this pins the DOM contract only. Alignment, spacing,
 // the toolbar's single line and the bar's clearance of the pane's foot line are NOT proven here; they need a
 // screenshot of the real app.
 
@@ -80,6 +80,27 @@ describe("AskBarView, the composer's two rows", () => {
     expect(toolbar().contains(provider)).toBe(true);
     expect(field().parentElement!.contains(provider)).toBe(false);
     expect(provider.compareDocumentPosition(lastControl(toolbar())) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("holds the provider chip and Send together at the right edge, the chip immediately before the button", () => {
+    draw({ setup: TWO });
+    const bar = toolbar();
+    expect(bar.children).toHaveLength(1);
+    const group = bar.firstElementChild as HTMLElement;
+    expect(group.className.split(/\s+/)).toContain("ml-auto");
+    const chip = screen.getByTestId("ask-provider");
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(group.contains(chip)).toBe(true);
+    expect(group.contains(send)).toBe(true);
+    const inOrder = Array.from(group.querySelectorAll("button"));
+    expect(inOrder.indexOf(send)).toBe(inOrder.indexOf(chip) + 1);
+  });
+
+  it("keeps the chip beside Stop while a run is live (disabled, still in place)", () => {
+    draw({ setup: TWO, turns: [running] });
+    const group = toolbar().firstElementChild as HTMLElement;
+    const inOrder = Array.from(group.querySelectorAll("button"));
+    expect(inOrder.map((b) => b.getAttribute("aria-label"))).toEqual(["Run with OpenAI", "Stop"]);
   });
 
   it("puts the provider menu's trigger first in the toolbar and Send last, for two keys", () => {
@@ -338,7 +359,8 @@ describe("AskBarView, the provider chip", () => {
     expect(chip.textContent).toContain("model-a");
     expect(chip.querySelector("svg[data-brand='claude_ai']")).not.toBeNull();
     expect(chip.querySelectorAll("svg")).toHaveLength(2);
-    for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    for (const c of ["h-8", "rounded-control", "text-base-app", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    expect(cls(chip)).not.toContain("h-7");
     expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
   });
 
@@ -361,7 +383,8 @@ describe("AskBarView, the provider chip", () => {
     const chip = screen.getByRole("button", { name: "Run with OpenAI" });
     expect(chip.textContent).toContain("model-b");
     expect(chip.querySelectorAll("svg")).toHaveLength(2);
-    for (const c of ["h-7", "rounded-control", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    for (const c of ["h-8", "rounded-control", "text-base-app", "text-ink-2", "inline-flex"]) expect(cls(chip)).toContain(c);
+    expect(cls(chip)).not.toContain("h-7");
     expect(cls(chip).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
   });
 
@@ -407,5 +430,38 @@ describe("AskBarView, the chips row's bordered controls", () => {
   it("keeps the header's history button as it was: the border is the chips row's", () => {
     draw({ turns: [answered], threads: THREADS });
     expect(tokens(screen.getByRole("button", { name: "Recent chats" })).some((c) => c === "border" || c.startsWith("border-"))).toBe(false);
+  });
+});
+
+// Send and Stop are one material, the full gel: the `gel-send` utility (index.css), whose fill and arrow are two
+// tokens. 28px, an arrow at 14 and a stop square at 12. happy-dom paints nothing: the gel, its glow and its states are for
+// a screenshot.
+describe("AskBarView, the send button's material", () => {
+  const cls = (el: Element) => el.className.toString().split(/\s+/);
+
+  it("is the gel at 28px, not the flat fill, with the arrow at 14", () => {
+    draw({ question: "hello" });
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(cls(send)).toContain("gel-send");
+    expect(cls(send)).toContain("size-7");
+    expect(cls(send)).not.toContain("bg-fill");
+    expect(send.querySelector("svg")?.getAttribute("width")).toBe("14");
+  });
+
+  it("is disabled on an empty field, and enabled with text", () => {
+    draw();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    draw({ question: "hello" });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("is the same material while running, with the stop square at 12", () => {
+    draw({ turns: [running] });
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(cls(stop)).toContain("gel-send");
+    expect(cls(stop)).toContain("size-7");
+    expect(cls(stop)).not.toContain("bg-fill");
+    expect(stop.querySelector("svg")?.getAttribute("width")).toBe("12");
   });
 });
