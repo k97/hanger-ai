@@ -727,8 +727,8 @@ drift apart on sizing (`:18-21`).
 **`Sidebar`** (`Sidebar.tsx:12-27`) — `width`, `setWidth`, `collapsed`,
 `setCollapsed`, `selectedItem`, `setSelectedItem`, `inventory`, `assetCounts`,
 `detectedEngines`, `linkedRepos`, `loadLinkedRepos`, `onRefreshGlobalCounts?`,
-`setError`. It carries no Search row: ⌘K is the one way into the palette (the row and its
-`onOpenSearch` prop were removed).
+`setError`. It carries no Search row: the palette opens from ⌘K and from the icon rail's
+Search button (the row and its `onOpenSearch` prop were removed).
 
 **`ReviewSidebar`** (`ReviewSidebar.tsx:4`) — the review view's second column.
 
