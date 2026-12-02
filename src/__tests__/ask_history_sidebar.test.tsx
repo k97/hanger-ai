@@ -143,8 +143,8 @@ describe("Full-screen Ask holds its history in the sidebar", () => {
     fireEvent.keyDown(window, { key: "j", metaKey: true });
     await flush();
     // With no chats yet the card has no menu to load one from, so a question starts the thread that Expand needs.
-    fireEvent.change(screen.getByRole("textbox", { name: "Ask about your setup" }), { target: { value: "What reads this?" } });
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Ask about your setup" }), { key: "Enter" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }), { target: { value: "What reads this?" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }), { key: "Enter" });
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     const list = await screen.findByTestId("ask-history");

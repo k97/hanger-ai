@@ -83,7 +83,7 @@ const draw = (over: Partial<AskBarViewProps> = {}) => {
   render(<AskBarView {...p} />);
   return p;
 };
-const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }) as HTMLTextAreaElement;
 const THREADS = [
   { threadId: "t1", title: "Which skills are broken", startedMs: new Date(2026, 10, 30, 8).getTime() },
   { threadId: "t2", title: "Servers on Codex", startedMs: new Date(2026, 10, 29, 20).getTime() },

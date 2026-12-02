@@ -53,7 +53,7 @@ const start = (item = "profile") => {
   });
 };
 const flush = () => act(async () => {});
-const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }) as HTMLTextAreaElement;
 // A sent question is a live turn, and a turn is what gives the card its Expand button. `started` puts it in `running`,
 // the only phase an unmount would cancel; the mock never answers, so it stays there.
 const openFullScreenWithLiveRun = async (item = "profile") => {

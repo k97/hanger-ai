@@ -54,7 +54,7 @@ const start = (item: string, inspector = "false") => {
   });
 };
 const bar = () => screen.queryByTestId("ask-bar");
-const field = () => screen.getByRole("textbox", { name: "Ask about your setup" });
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" });
 const scanned = async () => {
   await waitFor(() => expect(listeners["scan://complete"]).toBeDefined());
   await act(async () => {

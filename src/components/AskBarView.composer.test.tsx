@@ -53,7 +53,7 @@ const draw = (over: Partial<AskBarViewProps> = {}) => {
   const r = render(<AskBarView {...p} />);
   return { p, ...r };
 };
-const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }) as HTMLTextAreaElement;
 const toolbar = () => document.querySelector('[data-align="block-end"]') as HTMLElement;
 const controls = (el: HTMLElement) => within(el).getAllByRole("button");
 const lastControl = (el: HTMLElement) => controls(el)[controls(el).length - 1];
