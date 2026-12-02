@@ -3103,7 +3103,8 @@ grouped, each group headed by that provider's mark and name in the quiet label v
 provider, or once the rail has narrowed to one); a narrowed or searched list drops the headings it no longer needs.
 The check is on the one row that runs: the stored model for the selected provider, or Auto while nothing is picked and
 on no model row then. cmdk spends `aria-selected` on the highlighted row, so the check is `aria-checked`; the highlight
-(`bg-tint`, `data-selected`) opens on the checked row, follows the pointer, moves with the arrow keys and lands on the
+(`bg-tint`, `data-selected`) opens on the checked row, follows the pointer, moves with the arrow keys (wrapping from the last
+row to the first and back, `loop`) and lands on the
 first match as the text changes, and Enter picks it. A search nothing matches says the search palette's own line
 (`noMatchesLine`, `agentCopy.ts`, shared with `SearchPalette`).
 A row of another provider sets the provider, then the model (`AskBar.tsx`, `set_agent_provider`

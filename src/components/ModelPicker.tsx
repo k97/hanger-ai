@@ -148,7 +148,7 @@ function Panel({
 
   // cmdk names its input by the root's `label` (aria-labelledby), so the root carries the field's name and the list its own.
   return (
-    <Command label={SEARCH_MODELS_LABEL} shouldFilter={false} value={highlight} onValueChange={setHighlight} className="flex min-h-0 w-full">
+    <Command label={SEARCH_MODELS_LABEL} shouldFilter={false} loop value={highlight} onValueChange={setHighlight} className="flex min-h-0 w-full">
       {keyed.length > 1 && (
         <div className="flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line bg-plane p-1">
           {rail(ALL_VENDORS_LABEL, ALL_VENDORS_LABEL, ALL_VENDORS_LABEL)}
