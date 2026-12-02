@@ -35,3 +35,16 @@ Restore, by reading `git show 6fae34b9 -- src/components/IconRail.tsx src/App.ts
 - Tests, red first: the rail assertions that went with the removal (`src/components/IconRail.test.tsx`, `src/__tests__/icon_weight.test.ts`, `shell_first_gap.test.tsx`, `ask_bar_shell.test.tsx`, `src/components/HangerMark.test.tsx`) must say the button is present, labelled, calls the handler, never reads as current, and keeps the icon stroke rule (`strokeFor`). Where a test pinned the rail's vertical rhythm, say what moved.
 - `.claude/DESIGN.md`: move any paragraph that describes the rail without the button, in the same commit.
 - Report that the rail's spacing and the tooltip are geometry claims happy-dom cannot check; the coordinator captures the running app.
+
+## Task 4: the picker's review findings F1 to F6
+
+From `docs/reviews/2026-12-02-dev-ask-composer-gel.md` (read it: file:line evidence is there). Run this task FIRST, before Tasks 1, 3 and 2: it touches the picker the placeholder and rail tasks do not, and the README figures are regenerated last.
+
+- **F1 (should-fix):** the checked row must be scrolled to the middle on open (`block: "center"`), and the test must fail without it. The review planted a removal of the picker's own `reveal` and all 51 tests stayed green, because cmdk scrolls the highlighted row itself with `block: "nearest"`; the owner's screenshot shows the checked row at the bottom edge of the list, so the centring is not happening either. Red first: assert a `scrollIntoView` call with `block: "center"` on the checked row; then make the code do it.
+- **F2 (should-fix):** a test that fails when the visible check mark is removed (assert an `svg` inside the checked option, none inside the others), for both the model rows and the Auto row.
+- **F3 (should-fix):** run `/humanizer` on "Search models" and "All", and on the Design-page prose the diff added (the specimen note, "Rest", "Empty field: disabled", "Running: Stop"). Change a string only where the pass finds a reason; report each decision. Any string that changes updates every test that pins it.
+- **F4 (should-fix):** arrow keys wrap again (the old menu looped; cmdk needs `loop`). Red first: ArrowDown on the last row lands on the first, ArrowUp on the first lands on the last.
+- **F5 (nit):** remove `OverflowMenu`'s `collisionPadding` and `finalFocus` props and `DropdownMenuContent`'s `collisionPadding` pass-through only after `grep` shows no caller; keep any that something else uses, and say which.
+- **F6 (nit):** give the rail's state sentinel its own constant, not the "All" copy string (`ALL_VENDORS_LABEL`); fix the doc comment in the picker commit that states the chip's later move in the present tense, if the text still says so.
+
+Gates as in the global constraints. Each fix is its own commit, tests first. The picker's popover size, opening direction and rail layout stay screenshot claims: say so.
