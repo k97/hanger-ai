@@ -382,6 +382,18 @@ describe("AskBarView, the keys", () => {
     expect(highlighted()).toEqual(["model-a2"]);
   });
 
+  it("wraps: ArrowDown on the last row lands on the first, ArrowUp on the first lands on the last", () => {
+    draw();
+    open();
+    // Auto, model-a, model-a2, model-b (checked), model-b2.
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(highlighted()).toEqual(["model-b2"]);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(highlighted()).toEqual(["AutoUses model-a"]);
+    fireEvent.keyDown(search(), { key: "ArrowUp" });
+    expect(highlighted()).toEqual(["model-b2"]);
+  });
+
   it("picks the highlighted row on Enter, and closes", () => {
     const p = draw();
     open();
