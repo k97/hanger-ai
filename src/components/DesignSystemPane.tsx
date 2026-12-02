@@ -66,7 +66,7 @@ import { ProfilePreview } from "./ProfilePreview";
 import ProposalPill from "./ProposalPill";
 import ProposalBand from "./ProposalBand";
 import SkillInstallCard from "./SkillInstallCard";
-import { AskBarView } from "./AskBarView";
+import { AskBarView, sendButtonClass } from "./AskBarView";
 import { AskActions } from "./AskActions";
 import { AskText } from "./AskText";
 import { AskSteps } from "./AskSteps";
@@ -2078,8 +2078,27 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="ModelPicker" file="ModelPicker.tsx" unclipped note="the Ask bar's model chip and its menu: the vendor's mark and the stored model, and on a click one list that opens upward, a quiet heading per keyed vendor with its models under it and a check on the one that runs; with one keyed vendor there is no heading. A vendor's list shows placeholder rows while it loads and its existing failure line, with the stored model still pickable, when it fails. Sample names; nothing is asked and a pick does nothing">
+          <Specimen name="ModelPicker" file="ModelPicker.tsx" unclipped note="the Ask bar's model chip and its popover: the vendor's mark and the stored model in a borderless 13px chip, and on a click a 420px popover that opens upward from the chip's right edge: a rail (All, then a mark per keyed vendor) that filters the list, a search field, then Auto and each vendor's models, grouped under a quiet heading in All, with a check on the one that runs. With one keyed vendor there is no rail and no heading. A vendor's list shows placeholder rows while it loads and its existing failure line, with the stored model still pickable, when it fails; a search with no hit says so. Sample names; nothing is asked and a pick does nothing">
             <ModelPickerSpecimen />
+          </Specimen>
+
+          <Specimen name="SendButton · gel-send" file="AskBarView.tsx" note="the Ask bar's Send and Stop, the full gel: the meter's gel under its gloss, the Switch's lit edge and a soft underglow, the arrow in the Switch bead's white (the --send-* tokens, tokens.css, are the one place to swap it for the ink gel or a dark arrow). Rest, the empty field (grey at half strength), and running (the stop square, the same material). Hover lifts it and a press dims it: both are the pointer's, so try them here. Sample buttons; nothing sends">
+            <div data-testid="send-button-specimen" className="flex flex-wrap items-end gap-x-8 gap-y-4">
+              {(
+                [
+                  ["Rest", "Send", false, false],
+                  ["Empty field: disabled", "Send", true, false],
+                  ["Running: Stop", "Stop", false, true],
+                ] as const
+              ).map(([label, name, disabled, stop]) => (
+                <div key={label} className="flex flex-col items-start gap-2">
+                  <span className="font-flex text-micro text-ink-3">{label}</span>
+                  <button type="button" aria-label={name} disabled={disabled} className={sendButtonClass}>
+                    {stop ? <Icons.StopIcon size={12} aria-hidden="true" /> : <Icons.ArrowUpIcon size={14} aria-hidden="true" />}
+                  </button>
+                </div>
+              ))}
+            </div>
           </Specimen>
 
           <Specimen name="AgentReference" file="AgentReference.tsx" note="what an answer's asset, engine and proposal blocks draw as: the asset as a list row, the engine by its mark and name, a proposal by the ask line the approval band uses. The blocks carry ids and the names are the backend's, so an id the backend no longer knows reads as unavailable (the last row). Sample ids; nothing is a link">

@@ -51,6 +51,7 @@ const INVENTORY = [
   "SearchPalette",
   "SwitchNotice",
   "AskBarView",
+  "SendButton · gel-send",
   "AgentReference",
 ];
 

@@ -53,6 +53,7 @@ light palette declares eleven neutral roles (`tokens.css:5-16`):
 | `--switch-thumb-rim` | `rgba(0,0,0,.18)` | `rgba(255,255,255,.42)` | the bead's 1px edge |
 | `--switch-thumb-sheen` | `rgba(255,255,255,.9)` | the same | the soft top highlight on the bead |
 | `--switch-blur`, `--switch-lens-blur` | `8px`, `3px` | the same | radii, not colours: the track's backdrop blur and the pressed bead's |
+| `--send-fill`, `--send-edge`, `--send-arrow`, `--send-glow` | `var(--gel-aqua)`, `var(--switch-glow-deep)`, `var(--switch-thumb)`, `var(--switch-glow-mid)` | the same | the Ask bar's send button, the full gel (`gel-send`, `index.css`; §Ask bar). Aliases, declared in both themes so a scoped theme resolves them against its own gel; the owner's fallback, the ink gel, is `var(--fill)`, `var(--fill)`, `var(--on-fill)`, `transparent` |
 
 Light values are at `tokens.css:5-25`; dark at `tokens.css:172-203`.
 
@@ -3074,36 +3075,60 @@ and `aria-disabled`, not `disabled`, because WKWebView sends no click to a disab
 person could never open the card; the click and the Enter that follow open the card and send
 nothing. Open, the field is `ui/prompt-input.tsx`'s `PromptInput`: one bordered group inset in the
 card (`px-3 pb-3`, no rule above it, in every state), the field on top (`p-3`, `flex-none` so it sizes from the height the layout effect writes,
-growing to `max-h-36`; the pill's field is `flex-1` in its row) and one `PromptInputFooter` toolbar row beneath, the provider at its left and **Send**
-(the arrow pill, a submit button, `ml-auto`) at its right, **Stop** in its place while a run is
-live. The provider is a chip of the suggestion chips' family (`h-7`, borderless, `text-ink-2`):
+growing to `max-h-36`; the pill's field is `flex-1` in its row) and one `PromptInputFooter` toolbar row beneath, holding one `ml-auto` group at its right edge: the provider chip, then **Send**
+(the round gel button, a submit button), **Stop** in its place while a run is
+live. The provider is a chip (`h-8`, borderless, `rowProseClass`: the 13px body role in `text-ink-2`, a row taller than the suggestion chips for the hit target):
 the provider's mark (the sprite's Claude and Gemini marks; OpenAI has none there, so a neutral
-`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored. Before
+`CpuChipIcon`), then the stored model's name, or the provider's own name when none is stored, then a chevron. Before
 the person picks (`AgentSetup.auto`) it reads "Auto" with no mark, and with no key saved "Select
 model" with no mark. A
 run can replace a stored model that is no longer listed, so the label is the stored one, not a
 promise of what runs. It is the model picker's trigger (`ModelPicker.tsx`): a button named
 "Run with {provider}" ("Run with Auto", or "Select model") with a chevron, disabled while live, for
-one keyed provider as much as for several. It opens one menu upward from the bar (`OverflowMenu` with
-`side="top"`; Esc returns focus to the field). With no key it holds the no-key line and an Open
-Settings item. Otherwise it opens on an **Auto** radio row, with a second line naming the model Auto
-runs (the first keyed provider's, once its list is in), then a group per keyed provider, headed by that
-provider's mark
-and name in the quiet label voice (no heading with a single keyed provider), its models under it as
-radio rows with the check on the one stored for the selected provider, the only check in the menu
-(on Auto while nothing is picked, and on no model row then).
+one keyed provider as much as for several. It opens one popover upward from the bar (`ui/popover.tsx`'s
+`PopoverContent`, `side="top"` and `align="end"`, hanging from the chip's right edge; variant A of
+`docs/design-ref-prototypes/2026-12-02-model-picker-variants.html`), a dialog named "Run with", 420px wide
+and at most 360px high or the room Base UI reports, whichever is less
+(`max-h-[min(360px,var(--available-height))]`), stopping a gap short of the 36px title band. Focus goes to its search field and, on close, back
+to the bar's field. It marks itself `data-model-picker`, which `AskBar.tsx` reads (`KEEP_OPEN`, `OWNS_ESC`) so a press
+or an Esc inside it is not the bar's own: Esc closes the popover and the card stays. With no key it is a narrow
+`w-72` panel holding the no-key line and an **Open Settings** button, with no search and no rail. Otherwise it is a
+cmdk `Command` (`shouldFilter={false}`: the rows are filtered in `Panel`, in the order the lists came): a left
+**rail** (44px, `bg-plane`, only with two or more keyed providers, since one would filter nothing) of an **All** slot and one
+mark per keyed provider, each a pressed-state button that narrows the list to that provider; a **search field**
+("Search models", 36px, the field keeps focus; a press on the rail does not take it) that keeps the rows whose id or
+provider name contains the text, in any case; and one list, **Auto** first, with a second line naming the model Auto
+runs (the first keyed provider's, once its list is in), then each keyed provider's models. In All the models are
+grouped, each group headed by that provider's mark and name in the quiet label voice (no heading with a single keyed
+provider, or once the rail has narrowed to one); a narrowed or searched list drops the headings it no longer needs.
+The check is on the one row that runs: the stored model for the selected provider, or Auto while nothing is picked and
+on no model row then. cmdk spends `aria-selected` on the highlighted row, so the check is `aria-checked`; the highlight
+(`bg-tint`, `data-selected`) opens on the checked row, follows the pointer, moves with the arrow keys and lands on the
+first match as the text changes, and Enter picks it. A search nothing matches says the search palette's own line
+(`noMatchesLine`, `agentCopy.ts`, shared with `SearchPalette`).
 A row of another provider sets the provider, then the model (`AskBar.tsx`, `set_agent_provider`
 then `set_ai_model`, each only when it changes; while Auto is chosen the provider is written even
 when it did not change, since that write is the pick), then the setup is asked again, so the chip
 follows. The Auto row writes `set_agent_provider("auto")`.
-The lists come from `list_ai_models`, one call per keyed provider in parallel when the menu first
+The lists come from `list_ai_models`, one call per keyed provider in parallel when the popover first
 opens, kept for the session (a failed one is asked again on the next open). While a list loads its
-group shows three `bg-tint` placeholder rows pulsing under `motion-safe`, aria-hidden and not menu
-items; a failed list shows Settings' own failure line with the stored model as the group's one row;
+group shows three `bg-tint` placeholder rows pulsing under `motion-safe`, aria-hidden and not options;
+a failed list shows Settings' own failure line with the stored model as the group's one row;
 an empty one shows Settings' empty line. Settings' model dropdown writes the same preference
 (`agent_model_{provider}`) and reads it fresh each time that pane mounts. `happy-dom` lays nothing
-out: `AskBarView.models.test.tsx` pins names, roles, checks and calls, and says the upward opening,
-the scroll past the panel's height, the row tint and the pulse need a screenshot of the real bar. At rest the same form, group borderless and unpadded, is the pill's one
+out: `AskBarView.models.test.tsx` pins names, roles, checks, keys and calls, and says the upward opening, the 420px width,
+the scroll past the popover's height, the rail's reach, the row tint and the pulse need a screenshot of the real bar.
+**Send** and **Stop** are one material, the full gel (`gel-send`, `index.css`, `sendButtonClass` in `AskBarView.tsx`; Karthik,
+2026-12-02, "G1 Accent gel" of the same prototype): 28px (`size-7`), the meter's gel (`--gel-gloss` over `--gel-aqua`) with the
+Switch's lit edge, an inner rim in `--glass-edge-side`, a blurred underglow shape (no cast shade) and an arrow at 14 (the stop
+square at 12) in the Switch bead's white. The fill, edge, arrow and underglow are four tokens, `--send-fill`, `--send-edge`,
+`--send-arrow` and `--send-glow` (`tokens.css`, both themes), so the owner's fallback (G3, the ink gel: `var(--fill)`,
+`var(--fill)`, `var(--on-fill)`, `transparent`) or a dark arrow is an edit there. Hover is `brightness(1.08)` with the
+underglow at full strength, pressed `brightness(0.92)` with it dimmed, disabled (the attribute, or the `aria-disabled` Stop
+carries when no run is live) grayscale at half strength and answering neither; the timings are the Switch's
+(`--dur-hover`, `--dur-press`, `--spring`). **Known limit:** the white arrow on the aqua is 1.95:1 at the disc's centre in light and
+2.28:1 in dark (1.39 and 1.66 at the worst point of the arrow's span), below the 3:1 a graphic needs; the owner chose it
+knowing so (build report `docs/reviews/2026-12-02-ask-composer-gel-build-report.md`). At rest the same form, group borderless and unpadded, is the pill's one
 line: the field and `⌘J`, no toolbar. The textarea keeps one place in the tree across both, so
 focus survives opening. There is no attach button: the bar takes text only.
 
@@ -3196,8 +3221,8 @@ and focuses it when open but unfocused. ⌘N is a new chat, and while a run is l
 the bar and focuses the field. On a Mac only Command counts, because Ctrl+J and Ctrl+N move the
 caret in a field; elsewhere Control does (`isMac`, `utils/platform.ts`). Esc steps full screen back to the card, then collapses the card,
 and is taken in the capture phase, `preventDefault`ed, so the inspector's own Esc, which skips a
-handled event, does not also fire; an open menu (`[role="menu"]`) or the palette (`[cmdk-root]`)
-keeps its Esc. A press outside the surface collapses the card, except inside a menu's portal or the
+handled event, does not also fire; an open menu (`[role="menu"]`), the model picker's popover (`[data-model-picker]`) or the palette (`[cmdk-root]`)
+keeps its Esc. A press outside the surface collapses the card, except inside a menu's portal, the model picker's popover or the
 approval band, and never while full screen. A change of screen collapses it and never stops a run. The palette's "Ask about
 {name}" selects the asset by the existing route and then ticks `focusRequest`, which opens the bar
 on its field; "Ask about my machine" closes the palette and ticks it with no navigation. The shell
