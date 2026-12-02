@@ -58,12 +58,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Source list open, inspector open", () => {
-  it("exactly one sheet carries the leading corner and the left edge: <main>'s", async () => {
+  // Karthik, 2026-12-02 ("fix A for the lines"): beside <main> the inspector's sheet leads too, so the two read as matching
+  // cards on the seam. Before this, the inspector's top and bottom hairlines began flat just past <main>'s curved corner.
+  it("<main>'s sheet and the inspector's sheet both carry the leading corner and the left edge, source list open", async () => {
     render(<App />);
     await screen.findByRole("button", { name: /toggle sidebar/i });
     expect(document.querySelector("[data-testid='sidebar'], [data-testid='review-sidebar']")).not.toBeNull();
-    expect(carrying("rounded-tl-plane")).toEqual([main().querySelector(":scope > [data-testid='content-sheet']")]);
-    expect(carrying("border-l")).toEqual([main().querySelector(":scope > [data-testid='content-sheet']")]);
+    const both = [main().querySelector(":scope > [data-testid='content-sheet']"), aside().querySelector(":scope > [data-testid='inspector-sheet']")];
+    for (const c of ["rounded-tl-plane", "rounded-bl-plane", "border-l"]) expect(carrying(c), c).toEqual(both);
   });
 
   it("the inspector's sheet carries the trailing corner and the right edge at the window", async () => {
@@ -113,7 +115,8 @@ describe("The gutter", () => {
     for (const s of sheets()) {
       for (const c of ["border-b", "border-line"]) expect(classes(s), `a sheet is missing ${c}`).toContain(c);
     }
-    expect(carrying("rounded-bl-plane")).toEqual([own(main())]);
+    // Fix A (Karthik, 2026-12-02): the inspector beside <main> rounds its leading corners too.
+    expect(carrying("rounded-bl-plane")).toEqual([own(main()), own(aside())]);
     expect(carrying("rounded-br-plane")).toContain(own(aside()));
   });
 

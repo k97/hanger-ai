@@ -3407,10 +3407,14 @@ rail, and the renderer's cost per toggle measured ~51ms. The drag mark
 ease during a drag went with it; `src/__tests__/sidebar_resize_motion.test.tsx`
 pins that no width transition exists to fight.
 
-Exactly one column after the icon rail draws the sheet's left edge and its
+The first column after the icon rail draws the sheet's left edge and its
 16px top-left corner (`border-l rounded-tl-plane`): `<main>` (`mainLeads`,
-`App.tsx`), whether the source list is open or collapsed, and the inspector
-when `<main>` is `hidden` behind an expanded inspector (`asideLeads`). The
+`App.tsx`), whether the source list is open or collapsed. The inspector
+leads too (`asideLeads`, always true since 2026-12-02: Karthik, "fix A for the
+lines"). Beside `<main>` its top and bottom hairlines used to begin flat just
+past `<main>`'s curved right corner, which read as a gap; both sheets now
+round their facing corners and the one-pixel seam sits between the two
+outlines. Expanded over a hidden `<main>`, it is the only leading column. The
 sheet is the white `--page` surface and the source list is a card on the
 shell's material with no ground of its own (`SourceListShell`: `border-t
 border-l rounded-tl-plane`, no fill), so with it open the first white column
@@ -3418,8 +3422,9 @@ is `<main>`. Until 2026-11-30 the corner was handed to the source list when
 open: its outline curved on the grey while the white began square at
 `<main>`'s edge — Karthik circled it on a Global frame. The source list's own
 outline is unchanged. `src/__tests__/window_chrome_sheet.test.tsx` and
-`sheet_corners.test.tsx` pin the class contract (exactly one leading column,
-exactly one trailing, no pane or host layer painting a ground over them) and
+`sheet_corners.test.tsx` pin the class contract (`<main>` and the inspector
+both lead beside each other, one trailing at the window, no pane or host layer
+painting a ground over them) and
 that no column tints twice; that the corner meets the source list is a
 screenshot claim, `happy-dom` lays nothing out.
 
