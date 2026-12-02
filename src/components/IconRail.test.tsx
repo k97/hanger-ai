@@ -2,7 +2,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import IconRail from "./IconRail";
-import { HomeIcon } from "./icons";
+import { HomeIcon, MagnifyingGlassIcon } from "./icons";
 
 const base = {
   needsReviewCount: 0,
@@ -12,6 +12,7 @@ const base = {
   onSelectRecent: vi.fn(),
   onSelectPresets: vi.fn(),
   onSelectPlugins: vi.fn(),
+  onOpenSearch: vi.fn(),
   onSelectSettings: vi.fn(),
 };
 
@@ -66,11 +67,45 @@ describe("IconRail Plugins entry", () => {
   });
 });
 
-describe("IconRail entries that went with the Ask bar", () => {
-  it("draws no Agent or Search button: the bar and ⌘K replace them", () => {
+describe("IconRail Search button", () => {
+  const buttons = () => Array.from(screen.getByTestId("icon-rail").querySelectorAll("button"));
+
+  it("sits beneath the mark and above the places", () => {
+    render(<IconRail {...base} active="machine" />);
+    const labels = buttons().map((b) => b.getAttribute("aria-label"));
+    expect(labels.slice(0, 3)).toEqual(["Hanger", "Search", "My machine"]);
+  });
+
+  it("is an action, not a place: never current, whatever is active", () => {
+    const { rerender } = render(<IconRail {...base} active="machine" />);
+    expect(screen.getByLabelText("Search").getAttribute("aria-current")).toBeNull();
+    rerender(<IconRail {...base} active="review" />);
+    expect(screen.getByLabelText("Search").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("calls its handler on click", () => {
+    const onOpenSearch = vi.fn();
+    render(<IconRail {...base} onOpenSearch={onOpenSearch} active="machine" />);
+    fireEvent.click(screen.getByLabelText("Search"));
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("is followed by the same divider the mark has", () => {
+    render(<IconRail {...base} active="machine" />);
+    const nav = screen.getByTestId("icon-rail");
+    const dividers = Array.from(nav.querySelectorAll("div.h-px"));
+    // The Tooltip wraps each button, so compare document order, not siblings.
+    const search = screen.getByLabelText("Search");
+    const machine = screen.getByLabelText("My machine");
+    const between = dividers.filter(
+      (d) => search.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING && d.compareDocumentPosition(machine) & Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    expect(between).toHaveLength(1);
+  });
+
+  it("the Agent entry stays gone: the Ask bar replaced it", () => {
     render(<IconRail {...base} active="machine" />);
     expect(screen.queryByLabelText("Agent")).toBeNull();
-    expect(screen.queryByLabelText("Search")).toBeNull();
   });
 });
 
@@ -78,10 +113,13 @@ describe("IconRail glyphs", () => {
   const glyph = (label: string) => screen.getByLabelText(label).querySelector("svg")!.innerHTML;
   const drawn = (el: React.ReactElement) => render(el).container.querySelector("svg")!.innerHTML;
 
-  it("My machine draws the home glyph", () => {
+  it("My machine draws the home glyph and Search draws the magnifying glass", () => {
     render(<IconRail {...base} active="machine" />);
     const machine = glyph("My machine");
+    const search = glyph("Search");
     cleanup();
     expect(machine).toBe(drawn(<HomeIcon size={16} aria-hidden="true" />));
+    cleanup();
+    expect(search).toBe(drawn(<MagnifyingGlassIcon size={16} aria-hidden="true" />));
   });
 });

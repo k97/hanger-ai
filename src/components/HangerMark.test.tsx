@@ -72,6 +72,7 @@ describe("the rail's brand mark", () => {
         onSelectRecent={() => {}}
         onSelectPresets={() => {}}
         onSelectPlugins={() => {}}
+        onOpenSearch={() => {}}
         onSelectSettings={() => {}}
       />
     );
@@ -88,10 +89,10 @@ describe("the rail's brand mark", () => {
   it("is the home button, and the only target the mark adds", () => {
     // Reversed by ruling (Karthik, 2026-08-15): the mark went from inert to
     // home — it fires the same handler as the machine button, so the two can
-    // never disagree about where home is. 8 = the mark, My machine, Link map,
-    // Plugins, Needs review, Recent changes, Presets and Settings (the Search
-    // button and the Agent entry left with the Ask bar; the Design system
-    // button is dev-only and not passed here); the pin should move again only
+    // never disagree about where home is. 9 = the mark, Search, My machine,
+    // Link map, Plugins, Needs review, Recent changes, Presets and Settings
+    // (the Agent entry left with the Ask bar; the Design system button is
+    // dev-only and not passed here); the pin should move again only
     // for a new section or action.
     const onSelectMachine = vi.fn();
     render(
@@ -104,10 +105,11 @@ describe("the rail's brand mark", () => {
         onSelectRecent={() => {}}
         onSelectPresets={() => {}}
         onSelectPlugins={() => {}}
+        onOpenSearch={() => {}}
         onSelectSettings={() => {}}
       />
     );
-    expect(screen.getAllByRole("button")).toHaveLength(8);
+    expect(screen.getAllByRole("button")).toHaveLength(9);
 
     fireEvent.click(screen.getByLabelText("Hanger"));
     expect(onSelectMachine).toHaveBeenCalledTimes(1);

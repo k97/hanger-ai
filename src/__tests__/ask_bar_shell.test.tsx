@@ -3,7 +3,7 @@
  *  `agent` screen becomes. A unit-level mock of the Tauri API: logic, not UI evidence; where the bar sits and how it
  *  looks are for a screenshot of the running app. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
 import App from "../App";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -104,6 +104,16 @@ describe("The Ask bar in the shell", () => {
     expect(bar()).toBeNull();
     fireEvent.click(screen.getByLabelText("My machine"));
     await waitFor(() => expect(bar()).not.toBeNull());
+  });
+
+  it("the rail's Search button opens the palette and leaves the bar where it was", async () => {
+    start("profile");
+    render(<App />);
+    await waitFor(() => expect(bar()).not.toBeNull());
+    fireEvent.click(within(screen.getByTestId("icon-rail")).getByLabelText("Search"));
+    expect(await screen.findByRole("dialog", { name: "Search" })).toBeTruthy();
+    expect(bar()).not.toBeNull();
+    expect(screen.queryByLabelText("Agent")).toBeNull();
   });
 
   it("keeps a thread through a visit to Settings", async () => {

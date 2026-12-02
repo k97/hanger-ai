@@ -294,12 +294,17 @@ describe("Icon rail", () => {
     unmount();
   });
 
-  it("has no Search button: the mark leads straight into the places, and ⌘K is the way in", async () => {
+  it("carries a Search button beneath the mark, above the places, that opens the palette", async () => {
     const { unmount } = render(<App />);
     const rail = await screen.findByTestId("icon-rail");
     const buttons = Array.from(rail.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
-    expect(buttons.slice(0, 2)).toEqual(["Hanger", "My machine"]);
-    expect(within(rail).queryByLabelText("Search")).toBeNull();
+    expect(buttons.slice(0, 3)).toEqual(["Hanger", "Search", "My machine"]);
+    // Scoped to the rail: the palette's dialog carries the same name once open.
+    const search = within(rail).getByLabelText("Search");
+    // An action, not a place: never current.
+    expect(search.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(search);
+    expect(await screen.findByRole("dialog", { name: "Search" })).toBeTruthy();
     unmount();
   });
 
