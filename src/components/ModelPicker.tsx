@@ -35,6 +35,8 @@ const GAP = 8;
 const COLLISION_PADDING = { top: BAND + GAP, right: 5, bottom: 5, left: 5 };
 
 const AUTO = "auto";
+/** The rail's "every vendor" state. It is state, not copy: the slot's label is `ALL_VENDORS_LABEL`, which may be reworded. */
+const ALL = "all";
 const rowClass =
   "flex min-h-7 w-full cursor-pointer select-none items-center gap-2 rounded-soft px-1.5 font-flex text-small text-ink-1 transition-colors duration-hover data-[selected=true]:bg-tint";
 const railButtonClass =
@@ -83,7 +85,7 @@ function Panel({
 }) {
   const { selected, auto } = setup;
   const keyed = keyedOf(setup);
-  const [vendor, setVendor] = useState<AiProvider | typeof ALL_VENDORS_LABEL>(ALL_VENDORS_LABEL);
+  const [vendor, setVendor] = useState<AiProvider | typeof ALL>(ALL);
   const [query, setQuery] = useState("");
 
   // A long list opens at its top; the checked row is brought to the middle once the popup has been sized (the next frame).
@@ -106,7 +108,7 @@ function Panel({
     const q = text.trim().toLowerCase();
     const showAuto = q === "" || AUTO.includes(q);
     const sections = keyed
-      .filter((provider) => which === ALL_VENDORS_LABEL || provider === which)
+      .filter((provider) => which === ALL || provider === which)
       .map((provider) => {
         const list = models[provider] ?? "loading";
         const own = storedOf(setup, provider);
@@ -119,8 +121,8 @@ function Panel({
     return { showAuto, sections, empty: !showAuto && sections.every((s) => !s.loading && !s.line && s.ids.length === 0), first };
   };
   const { showAuto, sections, empty } = layout(query, vendor);
-  const headed = keyed.length > 1 && vendor === ALL_VENDORS_LABEL;
-  const [highlight, setHighlight] = useState<string>(() => checked ?? layout("", ALL_VENDORS_LABEL).first ?? AUTO);
+  const headed = keyed.length > 1 && vendor === ALL;
+  const [highlight, setHighlight] = useState<string>(() => checked ?? layout("", ALL).first ?? AUTO);
 
   const pick = (value: string) => {
     if (value === AUTO) return onAuto();
@@ -136,7 +138,7 @@ function Panel({
       key={which}
       type="button"
       aria-pressed={vendor === which}
-      aria-label={which === ALL_VENDORS_LABEL ? undefined : name}
+      aria-label={which === ALL ? undefined : name}
       className={railButtonClass}
       // Keep the caret in the search field: a press on the rail must not take focus from it.
       onMouseDown={(e) => e.preventDefault()}
@@ -151,7 +153,7 @@ function Panel({
     <Command label={SEARCH_MODELS_LABEL} shouldFilter={false} loop value={highlight} onValueChange={setHighlight} className="flex min-h-0 w-full">
       {keyed.length > 1 && (
         <div className="flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line bg-plane p-1">
-          {rail(ALL_VENDORS_LABEL, ALL_VENDORS_LABEL, ALL_VENDORS_LABEL)}
+          {rail(ALL, ALL_VENDORS_LABEL, ALL_VENDORS_LABEL)}
           {keyed.map((provider) => rail(provider, providerName(provider), <ProviderMark provider={provider} size={16} />))}
         </div>
       )}
