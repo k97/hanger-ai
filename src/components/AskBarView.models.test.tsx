@@ -589,7 +589,8 @@ describe("AskBarView, the model popover's height", () => {
           .map((args, i) => ({ row: scroll.mock.contexts[i] as HTMLElement, block: (args[0] as ScrollIntoViewOptions | undefined)?.block }))
           .filter(({ row }) => row.isConnected && row.getAttribute("aria-checked") === "true");
       await waitFor(() => expect(ofChecked().some((c) => c.block === "center")).toBe(true));
-      const last = ofChecked().at(-1)!;
+      const seen = ofChecked();
+      const last = seen[seen.length - 1];
       expect(last.block).toBe("center");
       expect(last.row.textContent).toBe("model-b");
     } finally {
