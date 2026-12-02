@@ -103,6 +103,13 @@ describe("IconRail Search button", () => {
     expect(between).toHaveLength(1);
   });
 
+  it("names its shortcut in the tooltip, two spaces between name and key", async () => {
+    render(<IconRail {...base} active="machine" />);
+    fireEvent.focus(screen.getByLabelText("Search"));
+    // The tip's own text, not the button's aria-label: the tip is aria-hidden.
+    expect((await screen.findByTestId("tooltip")).textContent).toBe("Search  ⌘K");
+  });
+
   it("the Agent entry stays gone: the Ask bar replaced it", () => {
     render(<IconRail {...base} active="machine" />);
     expect(screen.queryByLabelText("Agent")).toBeNull();
