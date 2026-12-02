@@ -38,10 +38,11 @@ export interface AskBarProps extends Omit<AskHost, "subjectName"> {
   onHistoryChange?: (history: AskHistory | null) => void;
 }
 
-// A press inside any of these is not a press outside the bar: a menu's portal, and the approval band wherever it is drawn.
-const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-testid="proposal-band"]';
-// An open menu or the search palette answers Esc itself; the bar must not take it first.
-const OWNS_ESC = '[role="menu"], [cmdk-root]';
+// A press inside any of these is not a press outside the bar: a menu's portal, the model picker's popover (a dialog, so no
+// role names it; it marks itself), and the approval band wherever it is drawn.
+const KEEP_OPEN = '[data-radix-popper-content-wrapper], [role="menu"], [data-model-picker], [data-testid="proposal-band"]';
+// An open menu, the model picker or the search palette answers Esc itself; the bar must not take it first.
+const OWNS_ESC = '[role="menu"], [data-model-picker], [cmdk-root]';
 // Full screen leaves the icon rail beside it. A click on a rail button resolves the surface even when it lands on the
 // screen the person is already on, where no change of `navKey` would.
 const RAIL = '[data-testid="icon-rail"] button';

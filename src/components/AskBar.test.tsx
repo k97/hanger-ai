@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import AskBar from "./AskBar";
 import type { AgentSetup, Subject } from "../types/agent";
@@ -877,12 +877,23 @@ describe("AskBar, the model picker", () => {
     expect(screen.getByRole("status").textContent).toContain(copy.PICK_FAILED_LINE);
   });
   // The popover is a dialog, not a menu, and the bar's own Esc and press-outside rules know menus by role. It marks itself.
+  // That the card stays proves nothing for Esc: closing the popover hands focus back to the field, and a focus opens the card.
+  // What proves it is that the bar did not take the Esc (it `preventDefault`s the one it takes), read past its capture listener.
+  const watchEsc = () => {
+    const seen: boolean[] = [];
+    const on = (e: KeyboardEvent) => e.key === "Escape" && seen.push(e.defaultPrevented);
+    document.addEventListener("keydown", on, true);
+    onTestFinished(() => document.removeEventListener("keydown", on, true));
+    return () => seen;
+  };
   it("leaves Esc to the picker that is open: it closes and the card stays", async () => {
     wire();
     await mount();
     await openMenu();
+    const seen = watchEsc();
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
     await flush();
+    expect(seen()).toEqual([false]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(card()).not.toBeNull();
   });
@@ -894,8 +905,10 @@ describe("AskBar, the model picker", () => {
     await flush();
     fireEvent.click(chip("Select model"));
     await flush();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Open Settings" }), { key: "Escape" });
+    const seen = watchEsc();
+    fireEvent.keyDown(within(screen.getByRole("dialog")).getByRole("button", { name: "Open Settings" }), { key: "Escape" });
     await flush();
+    expect(seen()).toEqual([false]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(card()).not.toBeNull();
   });

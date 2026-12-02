@@ -18,6 +18,8 @@ import { cn } from "../../lib/utils";
      with nothing moving.
    - `anchor` is passed through to the positioner, so a popover can hang
      from a control that is not its trigger.
+   - `collisionPadding` is passed through too, so a popover that opens upward
+     can stop short of the title band (the model picker).
    - `PopoverHeader`, `PopoverTitle` and `PopoverDescription` are left out
      until something has a heading to give one. */
 
@@ -34,9 +36,10 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   anchor,
+  collisionPadding,
   ...props
 }: PopoverPrimitive.Popup.Props &
-  Pick<PopoverPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "anchor">) {
+  Pick<PopoverPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionPadding">) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -45,6 +48,7 @@ function PopoverContent({
         side={side}
         sideOffset={sideOffset}
         anchor={anchor}
+        collisionPadding={collisionPadding}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup

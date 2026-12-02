@@ -177,7 +177,7 @@ describe("AskBarView, focused with nothing sent", () => {
   it("makes the provider a model menu for two keys, and a pick reaches the host with both names", () => {
     const p = draw({ setup: TWO, models: { anthropic: { models: ["model-a", "model-a2"], selected: "model-a" }, openai: { models: ["model-b"], selected: "model-b" } } });
     fireEvent.click(screen.getByRole("button", { name: "Run with OpenAI" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "model-a" }));
+    fireEvent.click(screen.getByRole("option", { name: "model-a" }));
     expect(p.onPick).toHaveBeenCalledWith("anthropic", "model-a");
   });
 });

@@ -26,6 +26,12 @@ export const AGENT_PICKER_LABEL = "Run with";
 export const AUTO_LABEL = "Auto";
 /** The chip with no key saved: the menu behind it holds the way to add one. */
 export const SELECT_MODEL_LABEL = "Select model";
+/** The picker's search field: its placeholder and its name. First-time label, owner sign-off pending (2026-12-02). */
+export const SEARCH_MODELS_LABEL = "Search models";
+/** The picker's rail slot that lists every vendor's models; a vendor's own button filters to that vendor. */
+export const ALL_VENDORS_LABEL = "All";
+/** The search palette's no-match line, also the picker's: one string, so the two cannot drift. */
+export const noMatchesLine = (query: string) => `Nothing matches \u201C${query}\u201D.`;
 /** The Auto row's second line: the model Auto runs now. */
 export const autoUsesLine = (model: string) => `Uses ${model}`;
 

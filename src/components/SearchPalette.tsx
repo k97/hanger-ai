@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { MagnifyingGlassIcon } from "./icons";
 import { groupLabelClass, captionClass } from "./typeRoles";
 import { REVIEW_WAITING_ACTION } from "../utils/proposalCopy";
+import { noMatchesLine } from "../utils/agentCopy";
 
 export type SearchKind = "skill" | "rule" | "subagent" | "server" | "mcp_tool";
 
@@ -350,7 +351,7 @@ export function SearchPalettePanel({
             // answer to show, so both get the hint rather than an asserted absence.
             <p className={`py-8 px-4 text-center ${captionClass}`}>Type to search names and what's inside.</p>
           ) : answeredEmpty ? (
-            <p className={`py-8 px-4 text-center ${captionClass}`}>Nothing matches “{q}”.</p>
+            <p className={`py-8 px-4 text-center ${captionClass}`}>{noMatchesLine(q)}</p>
           ) : null}
           {leadHit && hitGroup("lead", "MCP servers", [leadHit], true)}
           {actionsLead && switchGroup}
