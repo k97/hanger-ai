@@ -66,7 +66,7 @@ const mount = async (over: Partial<Props> = {}) => {
   await flush();
   return { ...view, again: async (next: Partial<Props>) => { view.rerender(<AskBar {...base} {...over} {...next} />); await flush(); } };
 };
-const field = () => screen.getByRole("textbox", { name: "Ask about your setup" }) as HTMLTextAreaElement;
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }) as HTMLTextAreaElement;
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
 const submit = async (text: string) => {
   type(text);

@@ -40,7 +40,7 @@ function draw(over: Partial<AskBarViewProps> = {}) {
 }
 const tokens = (el: Element) => el.className.toString().split(/\s+/).filter(Boolean);
 const surface = () => screen.getByTestId("ask-surface");
-const field = () => screen.getByRole("textbox", { name: "Ask about your setup" });
+const field = () => screen.getByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" });
 const group = () => field().closest('[role="group"]') as HTMLElement;
 const header = () => screen.getByRole("button", { name: "New chat" }).closest("div.h-10") as HTMLElement;
 

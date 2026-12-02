@@ -77,7 +77,7 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])("a %s reached throug
     fireEvent.change(await screen.findByLabelText("Search assets"), { target: { value: "pdf" } });
     fireEvent.click(await screen.findByText("Ask about pdf-forms"));
     // The pick selects the asset and focuses the Ask bar's field; there is no Agent tab to land on.
-    const field = await screen.findByRole("textbox", { name: "Ask about your setup" });
+    const field = await screen.findByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" });
     await waitFor(() => expect(document.activeElement).toBe(field));
     expect(screen.queryByRole("tab", { name: "Agent" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));

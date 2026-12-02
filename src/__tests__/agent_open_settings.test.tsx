@@ -61,7 +61,7 @@ describe("Ask bar, no key: Open Settings", () => {
 
   it("opens Settings on the AI keys section, and saves both choices", async () => {
     render(<App />);
-    fireEvent.click(await screen.findByRole("textbox", { name: "Ask about your setup" }));
+    fireEvent.click(await screen.findByRole("textbox", { name: "Ask about your setup, or ask Hanger to change it" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Settings" }));
     await waitFor(() => expect(screen.getByLabelText("Settings").getAttribute("aria-current")).toBe("true"));
     expect(screen.getByText("AI keys", { selector: "b" }).parentElement?.textContent).toBe("My machine›Settings›AI keys");

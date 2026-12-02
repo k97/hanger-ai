@@ -180,7 +180,7 @@ export const askQEngineBroken = (engine: string) => `What's broken for ${engine}
 export const askQRepoUnparsed = (repo: string) => `Which files in ${repo} couldn't Hanger parse?`;
 
 // The Ask bar (AskBarView.tsx). The placeholder is the same at rest and with a thread open.
-export const ASK_PLACEHOLDER = "Ask about your setup";
+export const ASK_PLACEHOLDER = "Ask about your setup, or ask Hanger to change it";
 /** The field while a run is live: it stays editable, and Enter and Send wait for the run to end. */
 export const ASK_LIVE_PLACEHOLDER = "Type your next question while this answers";
 export const ASK_SEND_LABEL = "Send";
