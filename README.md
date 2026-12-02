@@ -2,11 +2,12 @@
 
 An interface for the agent harness — the skills, rules, subagents and MCP
 servers that decide what your engines can actually do. Hanger is a local-first
-macOS app that inventories, monitors and deploys them: it walks the
+macOS app that shows what each engine loads and lets you change it, with an
+Undo behind each switch, added server and skill install. It walks the
 directories your engines read from, records what it finds in a local SQLite
 store, and adds two facts nothing on disk keeps — which engines reach each
 asset and through which path, and how far past your global store it has
-spread.
+spread. A model can propose a change. Nothing applies until you approve it.
 
 Why the harness needs an interface: [Hanger](https://www.rkarthik.co/work/hanger).
 How this app models it: [docs/harness.md](docs/harness.md).
@@ -63,6 +64,15 @@ The `links` table has a `mechanism` column and no `state` column. Whether a
 link is linked, drifted or dangling is recomputed from the filesystem each
 time it is read, so a file you change outside Hanger is never reported from a
 cache.
+
+Hanger changes things too, and each change can be undone: a switch, Add server
+and a skill install. An engine's config file is backed up first, replaced in
+one step and read back. Claude Code's servers change through its own `claude`
+command, a skill switch is a rename, and an install ends in one. A model can
+propose a change through Hanger's own MCP server, and so can Hanger's Agent,
+but neither applies it: approving is a command only the webview calls. What
+that server answers and files is in
+[docs/mcp-server.md](docs/mcp-server.md).
 
 The model this encodes — ownership is exclusive, reach is not — is
 [docs/harness.md](docs/harness.md). The walk itself, including what it refuses
@@ -181,7 +191,7 @@ fails the build rather than leaving a comment for someone to notice.
 
 ## Design decisions
 
-Six choices a change could break without any test obviously failing. The full
+Seven choices a change could break without any test obviously failing. The full
 set, each with the code that makes it true, is
 [.claude/rules/invariants.md](.claude/rules/invariants.md).
 
@@ -200,6 +210,12 @@ set, each with the code that makes it true, is
 
 > **No blocking webview dialogs.** Native dialogs are allowed, and aliased at
 > the import so call sites stay distinguishable.
+
+> **The model proposes; only you apply.** A model, Hanger's own Agent
+> included, can file a proposal and no more. Approving one is a command only
+> the webview calls, and the Agent's code may not name it
+> (`vendor_cli_boundary_tests.rs`). The verbs the Agent may file are an
+> allow-list that `src-tauri/tests/agent_mode_tests.rs` pins.
 
 > **Asset reaping is off by default.** It caused data loss twice, when
 > transient unmounts and interrupted walks made live assets look stale.
