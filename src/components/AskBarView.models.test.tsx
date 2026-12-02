@@ -165,6 +165,22 @@ describe("AskBarView, the model popover", () => {
     expect(names(checked())).toEqual(["model-b"]);
   });
 
+  it("draws the check mark on the checked model row, and on no other row", () => {
+    draw();
+    open();
+    const withMark = options().filter((r) => r.querySelector("svg") !== null);
+    expect(names(withMark)).toEqual(["model-b"]);
+    expect(withMark[0].getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("draws the check mark on the Auto row while Auto is chosen, and on no model row", () => {
+    draw({ setup: AUTO });
+    open("Run with Auto");
+    const withMark = options().filter((r) => r.querySelector("svg") !== null);
+    expect(names(withMark)).toEqual(["AutoUses model-a"]);
+    expect(withMark[0].getAttribute("aria-checked")).toBe("true");
+  });
+
   it("falls back to the list's own selection when the setup has no stored model yet", () => {
     draw({ setup: { ...TWO, providers: [TWO.providers[0], { ...TWO.providers[1], model: null }, NONE[2]] } });
     open();
