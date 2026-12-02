@@ -23,3 +23,15 @@ Edit `README.md` prose only. Keep the eight `##` headings exactly (`src/__tests_
 2. **How it works:** after the existing read-time paragraph add one short paragraph on changing things: switches, Add server and skill install are each backed up, written in one step and read back, and can be undone; the Agent only files proposals and the approve path is reachable only from the webview. Link `docs/mcp-server.md`; do not restate its tool list.
 3. **Design decisions:** add a seventh quoted item, "The model proposes; only you apply", and change "Six choices" to "Seven choices". The allow-list of what the Agent may file is pinned by `src-tauri/tests/agent_mode_tests.rs`; name it.
 4. Nothing in the README that a `docs/` file already carries (grep before adding). Cite by name, not line range. Every relative link resolves (`readme-sync`). `readme-sync` and the full suite stay green.
+
+## Task 3: the Search button returns to the icon rail
+
+Karthik, 2026-12-02: "queue up the adding back the search icon in sidebar". `6fae34b9` (2026-11-30) removed it, with the Agent entry, because the Ask bar and the palette's ⌘K replaced both. Only Search comes back; the Agent entry stays removed.
+
+Restore, by reading `git show 6fae34b9 -- src/components/IconRail.tsx src/App.tsx` and `git show a4c62a70` and applying the reverse for Search alone (do not `git revert`: the commit also removed the Agent entry and edited eight files):
+
+- `src/components/IconRail.tsx`: an `onOpenSearch: () => void` prop, a `MagnifyingGlassIcon` button with `aria-label="Search"` inside `<Tooltip label="Search  ⌘K">`, beneath the mark's divider and above the places, followed by the same divider (Karthik's ruling of 2026-08-28: an action over the whole machine, so never `aria-current`). The strings are the old ones, not new labels.
+- `src/App.tsx`: pass `onOpenSearch={() => setSearchOpen(true)}` (the palette is `SearchPalette`, opened by ⌘K at the keydown handler).
+- Tests, red first: the rail assertions that went with the removal (`src/components/IconRail.test.tsx`, `src/__tests__/icon_weight.test.ts`, `shell_first_gap.test.tsx`, `ask_bar_shell.test.tsx`, `src/components/HangerMark.test.tsx`) must say the button is present, labelled, calls the handler, never reads as current, and keeps the icon stroke rule (`strokeFor`). Where a test pinned the rail's vertical rhythm, say what moved.
+- `.claude/DESIGN.md`: move any paragraph that describes the rail without the button, in the same commit.
+- Report that the rail's spacing and the tooltip are geometry claims happy-dom cannot check; the coordinator captures the running app.
