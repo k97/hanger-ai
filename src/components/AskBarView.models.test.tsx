@@ -546,17 +546,24 @@ describe("AskBarView, the model popover's height", () => {
     expect(open().hasAttribute("data-model-picker")).toBe(true);
   });
 
-  it("scrolls the checked row into view when the popover opens", async () => {
+  it("scrolls the checked row to the middle of the list when the popover opens, after cmdk's own nearest-edge scroll", async () => {
     const scroll = vi.fn();
     const had = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
     Element.prototype.scrollIntoView = scroll;
     try {
       draw();
       open();
-      // A frame left over from an earlier test's popover may land here too; it names a row that is gone.
-      const drawn = () => (scroll.mock.contexts as HTMLElement[]).filter((row) => row.isConnected && row.getAttribute("aria-checked") === "true");
-      await waitFor(() => expect(drawn()).toHaveLength(1));
-      expect(drawn()[0].textContent).toBe("model-b");
+      // cmdk scrolls the highlighted row itself with `block: "nearest"` (the highlight opens on the checked row), so a bare
+      // "was it scrolled" passes with the picker's own call gone. The row must end on `center`, and last. A frame left over
+      // from an earlier test's popover may land here too; it names a row that is gone.
+      const ofChecked = () =>
+        scroll.mock.calls
+          .map((args, i) => ({ row: scroll.mock.contexts[i] as HTMLElement, block: (args[0] as ScrollIntoViewOptions | undefined)?.block }))
+          .filter(({ row }) => row.isConnected && row.getAttribute("aria-checked") === "true");
+      await waitFor(() => expect(ofChecked().some((c) => c.block === "center")).toBe(true));
+      const last = ofChecked().at(-1)!;
+      expect(last.block).toBe("center");
+      expect(last.row.textContent).toBe("model-b");
     } finally {
       if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
       else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
