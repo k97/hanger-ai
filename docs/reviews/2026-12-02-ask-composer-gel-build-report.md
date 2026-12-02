@@ -27,7 +27,7 @@ Check attribute: a cmdk row is `role="option"` and cmdk spends `aria-selected` o
 | `gitleaks detect --source . --no-git -c .gitleaks.toml` | exit 0, no leaks found |
 | `cargo test` | not run: no `src-tauri` change |
 
-No load-only flake appeared in either full run. README tests figure regenerated (`readmeCounts.ts`) in `5d3d3c47`, the one commit that added a test file.
+Two full runs before the report commit were green. A third full run, after it, went red in two Design-page tests, `icon_rail.test.tsx` ("a dev-build entry beside Settings") and `window_chrome_sheet.test.tsx` ("design: the sheet leads with the corner"), 2 failed of 3691. Both files alone: exit 0, 37 passed. The full suite rerun on the same tree: exit 0, 324 files, 3691 tests. That is the known load-only flake the brief names, but this branch adds a specimen to that page, so watch whether it fires more often; I did not measure a rate. README tests figure regenerated (`readmeCounts.ts`) in `5d3d3c47`, the one commit that added a test file.
 
 ### Planted-mutation checks (reverted by inverse edit, files verified restored)
 
