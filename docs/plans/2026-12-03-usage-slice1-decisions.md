@@ -132,3 +132,20 @@ Work happens in its own worktree. Nothing is pushed, and merging into main stays
 
 Recommended: Yes, start
 :::
+
+## Answers, 2026-12-03
+
+Plannotator decision on this sheet: `annotated`, 8 of 9 answered. The plan and the design carry them.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Where the counts are stored | The main database, as the plan had it (not the recommendation) |
+| 2 | Calls made while counting was off | Counted, and Settings says so |
+| 3 | A scrambled id per session | Yes |
+| 4 | When reading may start | Only after OK |
+| 5 | Claude Desktop's session folder | Count it too (not the recommendation) |
+| 6 | Keychain row with no saved key | No saved key found |
+| 7 | Data switch name | Count calls from session files, with "Clear call history" |
+| 8 | Any string worded differently | Unanswered: the strings are not signed off |
+| 9 | Start building | No, show me the updated plan first |
+

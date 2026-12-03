@@ -92,3 +92,13 @@ A Usage rail screen, spend charts, model comparisons, a menu bar figure, hooks o
 ## Approval (2026-12-03)
 
 Plannotator decision on this page: `approved`, 0 annotations. Read as: the design stands as written and every open point takes its recommendation (P1 reading waits for the one-time notice to have been shown; P2 Permissions is a Settings section; P3 compressed Codex history is skipped in v1; P4 the window is fixed at 30 days; P5 a server's Remove is today's remove with Undo). An empty approval gives no label sign-off beyond the words on this page, and no go-ahead to build: that follows the plan.
+
+## Amendments (2026-12-03, slice 1 decisions)
+
+Answers to `2026-12-03-usage-slice1-decisions.md`. Where they differ from the text above, these hold.
+
+- **Claude Desktop joins the counted engines**, for tasks that ran on this Mac: skills, MCP calls and subagents. Not its chats, and not cloud tasks. This replaces "any engine beyond Claude Code and Codex" under Not in scope. Because it is counted only in part, its missing calls never make an asset "unused"; it stays among the engines the card names as not fully counted. Re-asked in the second decision sheet, with the facts that came to light after the first answer.
+- **The usage tables live in the main database** (migration 9), accepting that an installed older release refuses an upgraded store until it is updated.
+- **Calls made while counting was off are counted** when it is turned back on. Cleared calls stay cleared.
+- **Reading starts only on OK** on the notice (tightens P1).
+
