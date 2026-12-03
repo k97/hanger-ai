@@ -6,7 +6,8 @@ import SettingsSection from "../SettingsSection";
 import SettingsGroup from "../SettingsGroup";
 import SettingsRow from "../SettingsRow";
 import { miniBtnClass } from "../miniButton";
-import { captionClass, monoLabelClass } from "../typeRoles";
+import { monoLabelClass } from "../typeRoles";
+import { CheckIcon, ClockIcon, ExclamationTriangleIcon, MinusCircleIcon } from "../icons";
 import { liveAiKeysApi } from "../../utils/aiKeysClient";
 import type { PermissionRow, PermissionState } from "../../types/usage";
 import { AI_KEYS_SECTION, type SettingsSectionProps } from "./types";
@@ -14,25 +15,41 @@ import { AI_KEYS_SECTION, type SettingsSectionProps } from "./types";
 const POLL_MS = 2_000;
 const POLL_FOR_MS = 30_000;
 
-const STATE_TEXT: Record<PermissionState, string> = {
-  reading: "Reading",
-  turned_off: "Turned off",
-  blocked_by_macos: "Blocked by macOS",
-  blocked: "Blocked",
-  not_readable: "Not readable",
-  allowed: "Allowed",
-  not_checked_yet: "Not checked yet",
-  nothing_to_read: "Nothing to read",
+// 11px medium, the type scale's badge size (DESIGN.md §2); typeRoles.ts has no badge role yet.
+const pillClass = "inline-flex items-center gap-1 h-[22px] px-2 rounded-pill text-micro font-medium whitespace-nowrap";
+const SUCCESS = { tone: "bg-success-tint text-success-text-on-tint", Icon: CheckIcon };
+const WARNING = { tone: "bg-warning-tint text-warning-text-on-tint", Icon: ExclamationTriangleIcon };
+const WAITING = { tone: "bg-plane-2 text-ink-2", Icon: ClockIcon };
+const NEUTRAL = { tone: "bg-plane-2 text-ink-2", Icon: MinusCircleIcon };
+type Pill = { text: string } & typeof SUCCESS;
+
+// Colours and icons: docs/plans/2026-12-03-usage-slice1-decisions-3.md, "Pill colours".
+const STATE_PILL: Record<PermissionState, Pill> = {
+  reading: { text: "Allowed", ...SUCCESS },
+  turned_off: { text: "Turned off", ...NEUTRAL },
+  blocked_by_macos: { text: "Blocked by macOS", ...WARNING },
+  blocked: { text: "Blocked", ...WARNING },
+  not_readable: { text: "Not readable", ...WARNING },
+  allowed: { text: "Allowed", ...SUCCESS },
+  not_checked_yet: { text: "Not checked yet", ...WAITING },
+  nothing_to_read: { text: "Nothing to read", ...NEUTRAL },
 };
+const KEY_SAVED: Pill = { text: "Key saved", ...SUCCESS };
+const NO_KEY: Pill = { text: "No saved key found", ...NEUTRAL };
 
 const BANNER_STATES: PermissionState[] = ["blocked_by_macos", "blocked", "not_readable"];
 
 type Action = { label: string; run: () => void } | null;
 
-function Control({ text, action }: { text: string | null; action: Action }) {
+function Control({ pill, action }: { pill: Pill | null; action: Action }) {
   return (
     <div className="flex items-center gap-2.5">
-      {text && <span className={captionClass}>{text}</span>}
+      {pill && (
+        <span className={`${pillClass} ${pill.tone}`}>
+          <pill.Icon size={12} aria-hidden="true" />
+          {pill.text}
+        </span>
+      )}
       {action && (
         <button type="button" className={miniBtnClass} onClick={action.run}>
           {action.label}
@@ -118,7 +135,7 @@ export default function PermissionsSection({
     const row = report.find((r) => r.id === id);
     return (
       <SettingsRow label={label} description={description}>
-        <Control text={row?.state ? STATE_TEXT[row.state] : null} action={actionFor(row)} />
+        <Control pill={row?.state ? STATE_PILL[row.state] : null} action={actionFor(row)} />
       </SettingsRow>
     );
   };
@@ -150,7 +167,7 @@ export default function PermissionsSection({
         {reportRow("repositories", "Repositories in protected folders", "Documents, Desktop and Downloads.")}
         <SettingsRow label="Keychain" description="Keys for Ask.">
           <Control
-            text={keySaved === null ? null : keySaved ? "Key saved" : "No saved key found"}
+            pill={keySaved === null ? null : keySaved ? KEY_SAVED : NO_KEY}
             action={keySaved === false ? { label: "Open AI keys", run: () => onSection(AI_KEYS_SECTION) } : null}
           />
         </SettingsRow>

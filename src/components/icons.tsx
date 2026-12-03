@@ -65,6 +65,7 @@ import {
   LinkIcon as HeroLink,
   MagnifyingGlassIcon as HeroMagnifyingGlass,
   MapIcon as HeroMap,
+  MinusCircleIcon as HeroMinusCircle,
   MinusIcon as HeroMinus,
   MoonIcon as HeroMoon,
   PencilSquareIcon as HeroPencilSquare,
@@ -183,6 +184,7 @@ export const KeyIcon = sized(HeroKey);
 export const LinkIcon = sized(HeroLink);
 export const MagnifyingGlassIcon = sized(HeroMagnifyingGlass);
 export const MapIcon = sized(HeroMap);
+export const MinusCircleIcon = sized(HeroMinusCircle);
 export const MinusIcon = sized(HeroMinus, 0.93);
 export const MoonIcon = sized(HeroMoon, 0.96);
 export const PencilSquareIcon = sized(HeroPencilSquare);

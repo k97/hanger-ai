@@ -1389,17 +1389,26 @@ Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
 `docs/plans/2026-12-03-usage-slice1-count.md`, "Strings") says what Hanger reads and what is
 blocked. Two titled `SettingsGroup`s: "From your engines" (Session files, Engine folders) and
 "Only if you use them" (Repositories in protected folders, Keychain), the second carrying the
-footer "Hanger does not ask for Full Disk Access." Each `SettingsRow`'s control is the state in
-`captionClass` and at most one `miniBtnClass` action: Turned off has Turn on (`usage_counting`,
+footer "Hanger does not ask for Full Disk Access." Each `SettingsRow`'s control is the state as a
+pill and at most one `miniBtnClass` action. The pill (`pillClass`, a local constant) is 22px tall,
+`rounded-pill`, `text-micro font-medium` (the 11px badge size; `typeRoles.ts` has no badge role),
+with a 12px icon before the word; its tone follows "Pill colours" in
+`docs/plans/2026-12-03-usage-slice1-decisions-3.md`: Allowed (the label for both `reading` and
+`allowed`) and Key saved are `bg-success-tint text-success-text-on-tint` with `CheckIcon`; Not
+readable, Blocked and Blocked by macOS are `bg-warning-tint text-warning-text-on-tint` with
+`ExclamationTriangleIcon`; Not checked yet is `bg-plane-2 text-ink-2` with `ClockIcon`; Turned off,
+Nothing to read and No saved key found are `bg-plane-2 text-ink-2` with `MinusCircleIcon`. The
+classes are pinned by `PermissionsSection.test.tsx`; how the pill looks is a screenshot's to show.
+Actions: Turned off has Turn on (`usage_counting`,
 written before App changes its own flag, so the refetch reads the stored value), either blocked
 state has System Settings (`open_privacy_settings`, no argument), Not readable has Reveal when
-the row names a path, and the rest have none. A row with a `null` state prints nothing. The
+the row names a path, and the rest have none. A row with a `null` state draws no pill. The
 three report rows are `get_permission_report`'s, asked on mount, when counting changes, when
 a scan finishes (`scannedAt`) and on window focus; while counting is on and a row's state is `null`, also every 2 s for at most 30 s
 after any of those but focus.
-The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): "Key
-saved" when any provider's key is in the Keychain, else "No saved key found" with Open AI keys;
-a pending or failed reply prints nothing. When a row is blocked or not readable, one `warning`
+The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): a "Key
+saved" pill when any provider's key is in the Keychain, else a "No saved key found" pill with
+Open AI keys; a pending or failed reply draws no pill. When a row is blocked or not readable, one `warning`
 `DisclosureBanner`, closed, sits above the groups and lists those rows' paths (no list when
 they name none), which go to no analytics. Pinned by `PermissionsSection.test.tsx`. The Design system page has no specimen of
 its own for it: it shows inside the `SettingsPane` specimen once chosen, and asks live commands

@@ -6,7 +6,8 @@ import { render, screen, fireEvent, cleanup, act, within } from "@testing-librar
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
-import { cloneElement } from "react";
+import { cloneElement, type ReactElement } from "react";
+import { CheckIcon, ClockIcon, ExclamationTriangleIcon, MinusCircleIcon } from "../icons";
 import App from "../../App";
 import PermissionsSection from "./PermissionsSection";
 import type { PermissionRow, PermissionState } from "../../types/usage";
@@ -68,6 +69,27 @@ const LABELS = {
 /** A settings row: its label's column, then the line holding that and the control. */
 const rowOf = (label: string) => screen.getByText(label).parentElement!.parentElement!;
 const buttonsIn = (el: HTMLElement) => within(el).queryAllByRole("button").map((b) => b.textContent);
+
+type Tone = "success" | "warning" | "neutral";
+type IconLike = (p: { size?: number }) => ReactElement;
+const TONES: Record<Tone, string[]> = {
+  success: ["bg-success-tint", "text-success-text-on-tint"],
+  warning: ["bg-warning-tint", "text-warning-text-on-tint"],
+  neutral: ["bg-plane-2", "text-ink-2"],
+};
+const ALL_TONE_CLASSES = Object.values(TONES).flat();
+const pathsOf = (svg: Element | null) => [...(svg?.querySelectorAll("path") ?? [])].map((p) => p.getAttribute("d"));
+/** The pill holding `word`: its tone's two classes and no other tone's, and the icon drawn at 12. A class
+ *  contract only: happy-dom lays nothing out, so how the pill looks is a screenshot's to show. */
+const expectPill = (word: HTMLElement, tone: Tone, Icon: IconLike) => {
+  const classes = word.className.split(/\s+/);
+  expect(ALL_TONE_CLASSES.filter((c) => classes.includes(c))).toEqual(TONES[tone]);
+  for (const c of ["inline-flex", "items-center", "h-[22px]", "rounded-pill", "text-micro", "font-medium"]) expect(classes).toContain(c);
+  const svg = word.querySelector("svg");
+  const expected = render(<Icon size={12} />, { container: document.createElement("div") }).container.querySelector("svg");
+  expect(svg?.getAttribute("width")).toBe(expected?.getAttribute("width"));
+  expect(pathsOf(svg)).toEqual(pathsOf(expected));
+};
 const press = async (el: HTMLElement) => {
   await act(async () => {
     fireEvent.click(el);
@@ -133,18 +155,19 @@ describe("Settings › Permissions: what each row says", () => {
     expect(screen.getByText("Hanger does not ask for Full Disk Access.")).toBeTruthy();
   });
 
-  const STATES: [PermissionState, string, string | null][] = [
-    ["reading", "Reading", null],
-    ["turned_off", "Turned off", "Turn on"],
-    ["blocked_by_macos", "Blocked by macOS", "System Settings"],
-    ["blocked", "Blocked", "System Settings"],
-    ["not_readable", "Not readable", "Reveal"],
-    ["allowed", "Allowed", null],
-    ["not_checked_yet", "Not checked yet", null],
-    ["nothing_to_read", "Nothing to read", null],
+  // Decisions round 3, "Pill colours" (docs/plans/2026-12-03-usage-slice1-decisions-3.md).
+  const STATES: [PermissionState, string, string | null, Tone, IconLike][] = [
+    ["reading", "Allowed", null, "success", CheckIcon],
+    ["turned_off", "Turned off", "Turn on", "neutral", MinusCircleIcon],
+    ["blocked_by_macos", "Blocked by macOS", "System Settings", "warning", ExclamationTriangleIcon],
+    ["blocked", "Blocked", "System Settings", "warning", ExclamationTriangleIcon],
+    ["not_readable", "Not readable", "Reveal", "warning", ExclamationTriangleIcon],
+    ["allowed", "Allowed", null, "success", CheckIcon],
+    ["not_checked_yet", "Not checked yet", null, "neutral", ClockIcon],
+    ["nothing_to_read", "Nothing to read", null, "neutral", MinusCircleIcon],
   ];
   const TABLE = (Object.keys(LABELS) as PermissionRow["id"][]).flatMap((id) =>
-    STATES.map(([state, text, button]) => ({ id, state, text, button })),
+    STATES.map(([state, text, button, tone, icon]) => ({ id, state, text, button, tone, icon })),
   );
 
   it.each(TABLE)("$id $state reads $text, with its one action or none", async ({ id, state, text, button }) => {
@@ -155,6 +178,12 @@ describe("Settings › Permissions: what each row says", () => {
     expect(buttonsIn(el)).toEqual(button ? [button] : []);
   });
 
+  it.each(TABLE)("$id $state is a $tone pill with its icon", async ({ id, state, text, tone, icon }) => {
+    report = [row(id, state, { paths: ["/p"], reveal: "/p" })];
+    await draw();
+    expectPill(within(rowOf(LABELS[id])).getByText(text), tone, icon);
+  });
+
   it.each(Object.keys(LABELS) as PermissionRow["id"][])("%s with a null state claims nothing", async (id) => {
     report = [row(id, null)];
     await draw();
@@ -163,6 +192,9 @@ describe("Settings › Permissions: what each row says", () => {
     expect(el.lastElementChild!.textContent).toBe("");
     expect(el.textContent).not.toMatch(/Reading|Allowed/);
     expect(buttonsIn(el)).toEqual([]);
+    // No pill: no icon and no tinted ground.
+    expect(el.lastElementChild!.querySelector("svg")).toBeNull();
+    expect(el.lastElementChild!.querySelector('[class*="bg-"]')).toBeNull();
   });
 
   it("a path outside home, with nothing to reveal, offers no Reveal", async () => {
@@ -233,6 +265,7 @@ describe("Settings › Permissions: the Keychain row", () => {
     await draw();
     const el = rowOf("Keychain");
     expect(within(el).getByText("Key saved")).toBeTruthy();
+    expectPill(within(el).getByText("Key saved"), "success", CheckIcon);
     expect(buttonsIn(el)).toEqual([]);
   });
 
@@ -242,6 +275,7 @@ describe("Settings › Permissions: the Keychain row", () => {
     await draw();
     const el = rowOf("Keychain");
     expect(within(el).getByText("No saved key found")).toBeTruthy();
+    expectPill(within(el).getByText("No saved key found"), "neutral", MinusCircleIcon);
     await press(within(el).getByRole("button", { name: "Open AI keys" }));
     expect(onSection.mock.calls).toEqual([["ai-keys"]]);
   });
@@ -250,6 +284,7 @@ describe("Settings › Permissions: the Keychain row", () => {
     keys = null;
     await draw();
     expect(rowOf("Keychain").lastElementChild!.textContent).toBe("");
+    expect(rowOf("Keychain").lastElementChild!.querySelector("svg")).toBeNull();
   });
 
   it("the key status is asked once across a focus refetch", async () => {
@@ -292,7 +327,7 @@ describe("Settings › Permissions: when the report is asked again", () => {
     report = healthy();
     await wait(30_000);
     expect(calls("get_permission_report")).toHaveLength(2);
-    expect(within(rowOf(LABELS.sessions)).getByText("Reading")).toBeTruthy();
+    expect(within(rowOf(LABELS.sessions)).getByText("Allowed")).toBeTruthy();
   });
 
   it.each([
@@ -309,7 +344,7 @@ describe("Settings › Permissions: when the report is asked again", () => {
     report = healthy();
     await wait(2_000);
     expect(calls("get_permission_report")).toHaveLength(asked + 2);
-    expect(within(rowOf(LABELS.sessions)).getByText("Reading")).toBeTruthy();
+    expect(within(rowOf(LABELS.sessions)).getByText("Allowed")).toBeTruthy();
   });
 
   it("in the shell, a finished scan asks for the report again", async () => {
@@ -321,7 +356,7 @@ describe("Settings › Permissions: when the report is asked again", () => {
     });
     vi.mocked(listen).mockClear();
     render(<App />);
-    await screen.findAllByText("Reading");
+    await screen.findAllByText("Allowed");
     await act(async () => {});
     const asked = calls("get_permission_report").length;
     const scanDone = vi.mocked(listen).mock.calls.find((c) => c[0] === "scan://complete")![1];
@@ -353,6 +388,6 @@ describe("Settings › Permissions: when the report is asked again", () => {
     report = healthy();
     await act(async () => release());
     expect(calls("get_permission_report")).toHaveLength(asked + 1);
-    expect(within(rowOf(LABELS.sessions)).getByText("Reading")).toBeTruthy();
+    expect(within(rowOf(LABELS.sessions)).getByText("Allowed")).toBeTruthy();
   });
 });
