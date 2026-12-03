@@ -22,7 +22,8 @@ export interface SettingsSectionProps {
   onConsentUsage: (on: boolean) => void;
   /** After an import lands: the store changed under every pane, so rescan. */
   onImported: () => void;
-  usageCounting: boolean;
+  /** Null while unknown: until `get_usage_state` answers, and if it fails. */
+  usageCounting: boolean | null;
   onUsageCounting: (on: boolean) => void;
   /** Moves the screen to another section. */
   onSection: (id: string) => void;

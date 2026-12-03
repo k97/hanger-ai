@@ -1284,7 +1284,13 @@ and Usage analytics in a group titled Privacy: all three on/off rows are `Switch
 named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2, and
 `resolveSettingsSection` maps a saved `privacy` to `general`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
-slot, never a blocking dialog), `AboutSection` (the version, drawn only once
+slot, never a blocking dialog; under them an untitled second group with the "Count calls from
+session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`) and "Clear
+call history", whose Clear… opens the same kind of inline confirm before `clear_usage_history`,
+the result said in the section's notice or error box and never the backend's code. While
+`usageCounting` is `null`, unread or failed, that switch is disabled, carries no `aria-checked`
+and rests its bead mid-track (`--sw-p` 0.5), so it never reads as off; pinned by
+`settings/DataSection.test.tsx`), `AboutSection` (the version, drawn only once
 `getVersion()` resolves to a non-empty string), `AiKeysSection` and `PermissionsSection`
 (below). `SettingsPane` hands every section its own `onSection` too. Only the chosen
 section is mounted, so a section's own state, a pending import, is dropped when the
@@ -1339,7 +1345,8 @@ travels `--sw-travel` (16px), both set on the track. **The press is on pointer-d
 the track; the bead's fill drops to `--switch-thumb-lens`, clear glass with a `--switch-lens-blur` backdrop blur
 (the only moment the bead blurs). The bead is white glass in both themes, not the old `on-fill` and `ink-3`
 thumbs: state is position and glow only. Disabled (Base UI's `disabled`, `data-disabled`) goes `grayscale`
-and `opacity-50`, in both themes; it is not the pending state, which no `Switch` has. Reduced transparency
+and `opacity-50`, in both themes; it is not the pending state of a write
+in flight, which no `Switch` has (a setting not yet known is disabled too: `DataSection`, above). Reduced transparency
 drops the blurs and fills the track with `--plane-2` (the pressed bead keeps its rest fill); reduced motion is
 the global rule at the foot of `index.css`, which sets every transition to none. The cost: every track is a
 compositor layer with a backdrop blur that re-renders as the sheet scrolls under it, and the MCP lists hold

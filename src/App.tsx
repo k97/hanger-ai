@@ -2774,7 +2774,7 @@ export default function App() {
                 void invoke("set_preference", { key: "consent_usage", value: val ? "true" : "false" });
               }}
               onImported={triggerScan}
-              usageCounting={usage?.counting ?? false}
+              usageCounting={usage?.counting ?? null}
               onUsageCounting={(on) => void chooseUsageCounting(on)}
               section={settingsSection}
               onSection={(id) => {
