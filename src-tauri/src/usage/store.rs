@@ -140,6 +140,8 @@ pub fn commit_batch(
 /// keeps a session that replays its history into a new file from bringing cleared calls back. The cutoff never moves
 /// back, so a clock set back cannot let a cleared call in; one that does not parse is replaced.
 pub fn clear_history(conn: &mut Connection, now_ms: i64) -> rusqlite::Result<()> {
+    // Without this a delete only marks the pages free, and the cleared names stay readable in the file.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute("DELETE FROM usage_event", [])?;
     let cutoff = cleared_ms(&tx).ok().flatten().map_or(now_ms, |c| c.max(now_ms));

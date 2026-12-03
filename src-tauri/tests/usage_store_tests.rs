@@ -179,6 +179,28 @@ fn clear_keeps_offsets_and_cleared_calls_stay_cleared() {
 }
 
 #[test]
+fn clear_leaves_no_bytes_of_a_cleared_name_in_the_store_files() {
+    const NAME: &str = "zebra-quince-lantern-server";
+    let (dir, db) = answered_store();
+    let mut conn = open_writer(&db).unwrap();
+    commit(&mut conn, "first", "s1", &[Call { name: NAME.to_string(), ..call("c1", 1000) }]);
+    // The database file, and any journal or wal left beside it.
+    let holding = || -> Vec<String> {
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| std::fs::read(path).unwrap().windows(NAME.len()).any(|w| w == NAME.as_bytes()))
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    };
+    assert_eq!(holding(), [db.file_name().unwrap().to_string_lossy()]);
+
+    clear_history(&mut conn, 2000).unwrap();
+
+    assert_eq!(holding(), Vec::<String>::new());
+}
+
+#[test]
 fn clear_never_moves_the_cutoff_back() {
     let (_dir, db) = answered_store();
     let mut conn = open_writer(&db).unwrap();
