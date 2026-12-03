@@ -1,6 +1,7 @@
 //! The thread that counts. It sweeps the session folders when it is woken, when a file under one changes and when a
 //! minute passes without either, and keeps what the last sweep saw of each folder.
 
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -68,10 +69,15 @@ impl Handle {
 
 /// Starts the thread. Its first sweep waits for a wake or a minute.
 pub fn spawn(db: PathBuf, roots: Vec<Root>) -> Handle {
+    spawn_with(db, roots, tick)
+}
+
+/// `spawn` with the sweep passed in, for the test that makes one panic.
+fn spawn_with(db: PathBuf, roots: Vec<Root>, sweep: impl Fn(&Path, &[Root], &Mutex<Observed>) -> bool + Send + 'static) -> Handle {
     let (tx, rx) = mpsc::channel();
     let handle = Handle { tx: tx.clone(), observed: Arc::default() };
     let observed = handle.observed.clone();
-    thread::spawn(move || run(&db, &roots, &observed, &tx, &rx));
+    thread::spawn(move || run(&db, &roots, &observed, &tx, &rx, sweep));
     handle
 }
 
@@ -79,7 +85,14 @@ pub fn spawn(db: PathBuf, roots: Vec<Root>) -> Handle {
 type Watch = (RecommendedWatcher, Vec<PathBuf>);
 
 /// The thread's loop. It keeps a sender of its own for the watcher, so the channel never closes.
-fn run(db: &Path, roots: &[Root], observed: &Mutex<Observed>, tx: &Sender<Signal>, rx: &Receiver<Signal>) {
+fn run(
+    db: &Path,
+    roots: &[Root],
+    observed: &Mutex<Observed>,
+    tx: &Sender<Signal>,
+    rx: &Receiver<Signal>,
+    sweep: impl Fn(&Path, &[Root], &Mutex<Observed>) -> bool,
+) {
     let mut watch: Option<Watch> = None;
     let mut last: Option<Instant> = None;
     loop {
@@ -91,7 +104,12 @@ fn run(db: &Path, roots: &[Root], observed: &Mutex<Observed>, tx: &Sender<Signal
         }
         // The sweep below answers everything signalled so far.
         while rx.try_recv().is_ok() {}
-        let open = tick(db, roots, observed);
+        let open = panic::catch_unwind(AssertUnwindSafe(|| sweep(db, roots, observed))).unwrap_or_else(|_| {
+            // What a panic leaves unfinished is unknown, as on a sweep error. The payload is not read: it could quote
+            // a session line.
+            *lock(observed) = Observed::default();
+            false
+        });
         last = Some(Instant::now());
         if !open {
             watch = None;
@@ -120,4 +138,41 @@ fn add_watches(watch: &mut Option<Watch>, roots: &[Root], tx: &Sender<Signal>) -
         }
     }
     held.len() > before
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::usage::tail::SourceState;
+    use crate::usage::Engine;
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < until, "not within 10 s: {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    // Here and not in tests/: no input is known to make a sweep panic, so one that does is passed in.
+    #[test]
+    fn a_panicking_sweep_forgets_what_was_seen_and_leaves_the_thread_running() {
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let counted = ticks.clone();
+        let handle = spawn_with(PathBuf::new(), Vec::new(), move |_, _, _| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("a planted panic");
+            }
+            false
+        });
+        let seen = RootReport { engine: Engine::ClaudeCode, dir: "/r".into(), state: SourceState::Readable, blocked: None };
+        *lock(&handle.observed) = Observed(vec![seen]);
+
+        handle.wake();
+        wait_until("the earlier sweep's states are gone", || handle.observed() == Observed::default());
+        handle.wake();
+        wait_until("a second sweep", || ticks.load(Ordering::SeqCst) == 2);
+    }
 }
