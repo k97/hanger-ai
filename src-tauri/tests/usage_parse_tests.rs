@@ -121,6 +121,19 @@ fn a_typed_command_is_a_separate_kind() {
 }
 
 #[test]
+fn a_typed_name_may_hold_an_underscore() {
+    // A skill named with "_", and an MCP prompt, which Claude Code names `mcp__<server>__<prompt>`.
+    for name in ["my_skill", "mcp__demo__pr_review"] {
+        let call = only(parsed(&fx::typed_line(&format!("<command-name>/{name}</command-name>"))));
+        assert_eq!(named(&call), (Kind::Typed, name, None));
+    }
+    for pasted in ["a pasted sentence", "pasted;text"] {
+        let p = parsed(&fx::typed_line(&format!("<command-name>{pasted}</command-name>")));
+        assert_eq!((p.calls.len(), p.rejected), (0, 1), "{pasted}");
+    }
+}
+
+#[test]
 fn names_with_spaces_are_kept_outside_typed_commands() {
     let agent = only(tool("Agent", json!({"subagent_type": " Code Reviewer "})));
     assert_eq!(named(&agent), (Kind::Agent, "Code Reviewer", None));

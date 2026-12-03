@@ -177,7 +177,8 @@ fn counts(engine: Engine, of: Of) -> bool {
 /// What a call must say to stand for the asset: "One matching rule".
 enum Matcher {
     Skill(Vec<String>),
-    Subagent(String),
+    /// The stored name, the name the file gives now and the file's stem: each matched exactly.
+    Subagent(Vec<String>),
     Server { known: Vec<KnownServer>, at: usize },
 }
 
@@ -187,17 +188,26 @@ impl Matcher {
             Matcher::Skill(aliases) => {
                 (kind == Kind::Skill.id() || kind == Kind::Typed.id()) && names::skill_match(name, aliases)
             }
-            Matcher::Subagent(own) => kind == Kind::Agent.id() && name == own,
-            Matcher::Server { known, at } => kind == Kind::Mcp.id() && server_hits(engine, name, tool, known).contains(at),
+            Matcher::Subagent(names) => kind == Kind::Agent.id() && names.iter().any(|n| n == name),
+            Matcher::Server { known, at } => server_hits(engine, kind, name, tool, known).contains(at),
         }
     }
 }
 
-/// The indexes in `known` of the servers an MCP call by `engine` stands for.
-fn server_hits(engine: Engine, name: &str, tool: Option<&str>, known: &[KnownServer]) -> Vec<usize> {
+/// The indexes in `known` of the servers a call by `engine` stands for: an MCP tool call, or a typed MCP prompt
+/// (`/mcp__<server>__<prompt>`, recorded as a typed command), which is split the way a tool call is.
+fn server_hits(engine: Engine, kind: &str, name: &str, tool: Option<&str>, known: &[KnownServer]) -> Vec<usize> {
+    let split = if kind == Kind::Mcp.id() {
+        Some((name, tool.unwrap_or("")))
+    } else if kind == Kind::Typed.id() {
+        name.strip_prefix("mcp__").and_then(|n| n.split_once("__"))
+    } else {
+        None
+    };
+    let Some((server, tool)) = split else { return Vec::new() };
     match engine {
-        Engine::ClaudeCode => names::claude_mcp_servers(name, tool.unwrap_or(""), known),
-        Engine::Codex => names::codex_mcp_servers(name, known),
+        Engine::ClaudeCode => names::claude_mcp_servers(server, tool, known),
+        Engine::Codex => names::codex_mcp_servers(server, known),
     }
 }
 
@@ -305,28 +315,49 @@ fn subject(conn: &Connection, input: &ShowInput, target: &UsageTarget) -> rusqli
 }
 
 /// The engines that load a skill or subagent, from every row of its path: "Loaders of a global asset", then the
-/// two kinds of project asset.
+/// two kinds of project asset. A global row a project walk moved under a repository's root gets both: loaders are
+/// only ever added.
 fn loaders_of(input: &ShowInput, path: &str, rows: &[AssetRow], engines: &HashMap<i64, Named>) -> Vec<Named> {
     let engine = |id: Option<i64>| id.and_then(|id| engines.get(&id)).cloned();
-    if rows[0].root_kind != "project" {
+    let under_project = rows[0].root_kind == "project";
+    let mut loaders: Vec<Named> = Vec::new();
+    if !under_project || rows.iter().any(|r| r.scope == "global") {
         let reached = input.annotations.iter().filter(|a| a.asset_path == path).flat_map(|a| &a.reach).filter(|r| r.reached);
         let own = rows.iter().flat_map(|r| [engine(r.engine_id), engine(r.root_engine_id)]).flatten();
-        reached.map(|r| (r.engine_key.clone(), r.engine_name.clone())).chain(own).collect()
-    } else if Path::new(path).components().any(|c| c.as_os_str() == ".agents") {
-        crate::agents::agents_reading_shared_dir()
-            .into_iter()
-            .filter_map(|c| get_engine_key(c.id).map(|key| (key.to_string(), c.name.to_string())))
-            .collect()
-    } else {
-        rows.iter().filter_map(|r| engine(r.engine_id).or_else(|| engine(r.root_engine_id))).collect()
+        loaders.extend(reached.map(|r| (r.engine_key.clone(), r.engine_name.clone())).chain(own));
     }
+    if under_project {
+        if Path::new(path).components().any(|c| c.as_os_str() == ".agents") {
+            loaders.extend(
+                crate::agents::agents_reading_shared_dir()
+                    .into_iter()
+                    .filter_map(|c| get_engine_key(c.id).map(|key| (key.to_string(), c.name.to_string()))),
+            );
+        } else {
+            loaders.extend(rows.iter().filter_map(|r| engine(r.engine_id).or_else(|| engine(r.root_engine_id))));
+        }
+    }
+    loaders
 }
 
-/// A skill's matcher: its name, its folder's name and the names of the links that reach it.
+/// The `name` its file gives now: the stored name is the one first seen, and stays after a rename or a repair.
+fn current_name(file: &Path) -> Option<String> {
+    fs::read_to_string(file).ok().as_deref().and_then(names::frontmatter_name)
+}
+
+/// A skill's matcher: its stored name, its folder's name, its `SKILL.md`'s name now and the names of the links that
+/// reach it.
 fn skill_matcher(name: &str, path: &str, links: &HashMap<PathBuf, Vec<String>>) -> Matcher {
     // A row stored under a linked folder is looked up by its resolved path too: that can only add aliases.
-    let own = links.get(Path::new(path)).or_else(|| fs::canonicalize(path).ok().and_then(|c| links.get(&c)));
-    Matcher::Skill(names::skill_aliases(name, Path::new(path), own.map_or(&[][..], Vec::as_slice)))
+    let linked = links.get(Path::new(path)).or_else(|| fs::canonicalize(path).ok().and_then(|c| links.get(&c)));
+    let mut more: Vec<String> = linked.cloned().unwrap_or_default();
+    more.extend(current_name(&Path::new(path).join("SKILL.md")));
+    Matcher::Skill(names::skill_aliases(name, Path::new(path), &more))
+}
+
+fn subagent_matcher(name: &str, path: &str) -> Matcher {
+    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned());
+    Matcher::Subagent(std::iter::once(name.to_string()).chain(current_name(Path::new(path))).chain(stem).collect())
 }
 
 fn asset_subject(
@@ -347,7 +378,7 @@ fn asset_subject(
     let loaders = loaders_of(input, path, &rows, engines);
     let matcher = match of {
         Of::Skill => skill_matcher(&first.name, path, &link_names(conn, input.home)?),
-        _ => Matcher::Subagent(first.name.clone()),
+        _ => subagent_matcher(&first.name, path),
     };
     Ok(Some((of, matcher, loaders)))
 }
@@ -648,7 +679,7 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
         let (of, file, matcher) = if first.category == "skill" {
             (Of::Skill, Path::new(path).join("SKILL.md"), skill_matcher(&first.name, path, &links))
         } else {
-            (Of::Subagent, PathBuf::from(path), Matcher::Subagent(first.name.clone()))
+            (Of::Subagent, PathBuf::from(path), subagent_matcher(&first.name, path))
         };
         // Reaping is off, so a row can outlive its file.
         let Some(meta) = fs::metadata(&file).ok().filter(|m| m.is_file()) else { continue };
@@ -674,11 +705,8 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
     }
 
     let known = known_servers(conn, input.registrations)?;
-    let used: HashSet<usize> = calls
-        .iter()
-        .filter(|(_, kind, ..)| kind == Kind::Mcp.id())
-        .flat_map(|(e, _, name, tool)| server_hits(*e, name, tool.as_deref(), &known))
-        .collect();
+    let used: HashSet<usize> =
+        calls.iter().flat_map(|(e, kind, name, tool)| server_hits(*e, kind, name, tool.as_deref(), &known)).collect();
     let servers: Vec<(String, i64)> = conn
         .prepare(
             "SELECT name, MIN(first_seen) FROM assets WHERE category = 'tool' AND scope = 'global' AND parse_status = 'ok'

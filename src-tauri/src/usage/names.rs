@@ -50,14 +50,23 @@ fn matching(known: &[KnownServer], is_match: impl Fn(&KnownServer) -> bool) -> V
     known.iter().enumerate().filter(|(_, k)| is_match(k)).map(|(i, _)| i).collect()
 }
 
-/// The `skills` field of a subagent file's frontmatter, written as a list or as one comma-separated string.
-pub fn preloaded_skills(content: &str) -> Vec<String> {
+fn frontmatter(content: &str) -> Option<serde_yaml::Value> {
     let trimmed = content.trim();
     let parts: Vec<&str> = trimmed.split("---").collect();
     if !trimmed.starts_with("---") || parts.len() < 3 {
-        return Vec::new();
+        return None;
     }
-    let Ok(yaml) = serde_yaml::from_str::<serde_yaml::Value>(parts[1]) else { return Vec::new() };
+    serde_yaml::from_str(parts[1]).ok()
+}
+
+/// The `name` field of a file's frontmatter as it reads now: the store keeps the name it first saw.
+pub fn frontmatter_name(content: &str) -> Option<String> {
+    frontmatter(content)?.get("name")?.as_str().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
+}
+
+/// The `skills` field of a subagent file's frontmatter, written as a list or as one comma-separated string.
+pub fn preloaded_skills(content: &str) -> Vec<String> {
+    let Some(yaml) = frontmatter(content) else { return Vec::new() };
     let names: Vec<&str> = match yaml.get("skills") {
         Some(serde_yaml::Value::Sequence(items)) => items.iter().filter_map(|i| i.as_str()).collect(),
         Some(serde_yaml::Value::String(line)) => line.split(',').collect(),

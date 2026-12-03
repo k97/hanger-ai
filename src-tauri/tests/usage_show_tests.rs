@@ -3,6 +3,9 @@
 //! The store is a temp `PreferencesStore`; inventory rows go in by SQL, and every `usage_event` row through
 //! `store::commit_batch`. Annotations are built by hand: `annotations::asset_annotations_on` reads the real home.
 
+mod common;
+use common::usage as fx;
+
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -23,7 +26,7 @@ use tauri_app_lib::usage::show::{
 use tauri_app_lib::usage::store::{clear_history, commit_batch, SourceRow, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{RootReport, SourceState};
 use tauri_app_lib::usage::worker::Observed;
-use tauri_app_lib::usage::{Call, Engine, Kind};
+use tauri_app_lib::usage::{claude, Call, Engine, Kind};
 
 const DAY: i64 = 86_400_000;
 const NOW: i64 = 1_800_000_000_000;
@@ -879,4 +882,158 @@ fn a_link_to_a_skill_stored_under_a_linked_folder_keeps_it_off_the_list() {
     let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
 
     assert_eq!(r.paths, [quiet]);
+}
+
+// Fix round 1: a name the store froze at first sight, a typed MCP prompt, Reach under a linked repository, the JSON.
+
+/// A file under the temp home's `.claude/agents`, returned as a path.
+fn agent_file(s: &S, file: &str, body: &str) -> String {
+    let path = s.home.join(".claude/agents").join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, body).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+fn agent_call(name: &str, ts_ms: i64) -> Call {
+    call(Kind::Agent, name, None, ts_ms, None)
+}
+
+#[test]
+fn a_renamed_or_repaired_asset_answers_to_its_current_names() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    // A skill renamed since first sight: the row keeps its first name, SKILL.md says the new one.
+    let renamed_skill = s.home.join(".claude/skills/folder-z");
+    s.skill(root, Some(claude), &renamed_skill, "old-skill");
+    fs::write(renamed_skill.join("SKILL.md"), "---\nname: new-skill\n---\n").unwrap();
+    // A subagent first seen broken, so stored under its file name, then repaired: the scanner's upsert keeps the name.
+    let repaired = agent_file(&s, "helper.md", "---\nname: reviewer\n---\n");
+    let prefs = PreferencesStore::new(&s.db).unwrap();
+    prefs.upsert_asset(root, Some(claude), "subagent", "global", "helper.md", &repaired, None, None, "failed", Some("bad"), 0, 0).unwrap();
+    prefs.upsert_asset(root, Some(claude), "subagent", "global", "reviewer", &repaired, None, None, "ok", None, 0, 0).unwrap();
+    let stored: String = s.conn.query_row("SELECT name FROM assets WHERE abs_path = ?1", [&repaired], |r| r.get(0)).unwrap();
+    assert_eq!(stored, "helper.md", "the store keeps the name it first wrote");
+    // A subagent whose name: was edited, and one called by its file's stem.
+    let renamed = agent_file(&s, "agent-r.md", "---\nname: after\n---\n");
+    s.asset(root, Some(claude), "subagent", "before", &renamed);
+    let by_stem = agent_file(&s, "stem-agent.md", "---\nname: elsewise\n---\n");
+    s.asset(root, Some(claude), "subagent", "stored-other", &by_stem);
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(
+        Engine::ClaudeCode,
+        "a",
+        &[skill_call("new-skill", now - DAY), agent_call("reviewer", now - DAY), agent_call("after", now - DAY), agent_call("stem-agent", now - DAY)],
+    );
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet]);
+}
+
+#[test]
+fn details_count_a_call_by_a_subagents_current_name() {
+    let mut s = store();
+    let (claude, root) = s.claude_root();
+    let renamed = agent_file(&s, "agent-r.md", "---\nname: after\n---\n");
+    s.asset(root, Some(claude), "subagent", "before", &renamed);
+    s.held(Engine::ClaudeCode, "a", &[agent_call("after", NOW - DAY)]);
+
+    let c = counted(s.usage(&input(&s, &readable(), &[], &[]), &asset(&renamed), None));
+
+    assert_eq!((c.f().total, c.line("claude_code").calls), (1, Some(1)));
+}
+
+#[test]
+fn a_typed_mcp_prompt_keeps_its_server_off_the_list() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "github");
+    s.server_row(root, "quiet-srv");
+    let regs = server_registrations(&[claude_only("github"), claude_only("quiet-srv")]);
+    s.history(Engine::ClaudeCode, 40, now);
+    // `/mcp__github__pr_review`, as the recorder stores it: a typed command named without its "/".
+    s.held(Engine::ClaudeCode, "a", &[call(Kind::Typed, "mcp__github__pr_review", None, now - DAY, None)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!(r.server_names, ["quiet-srv"]);
+}
+
+#[test]
+fn a_typed_mcp_prompt_read_from_a_session_line_keeps_its_server_off_the_list() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "github");
+    s.server_row(root, "quiet-srv");
+    let regs = server_registrations(&[claude_only("github"), claude_only("quiet-srv")]);
+    s.history(Engine::ClaudeCode, 40, now);
+    let line = fx::typed_line("<command-name>/mcp__github__pr_review</command-name>");
+    let mut calls = claude::calls_in_line(line.as_bytes(), false).expect("a readable line").calls;
+    // The parser keeps the line's own time; only the time moves, into the window.
+    calls.iter_mut().for_each(|c| c.ts_ms = now - DAY);
+    s.held(Engine::ClaudeCode, "a", &calls);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!((calls.len(), r.server_names.as_slice()), (1, &["quiet-srv".to_string()][..]));
+}
+
+#[test]
+fn a_typed_mcp_prompt_counts_for_its_server_but_is_no_tool() {
+    let mut s = store();
+    s.held(Engine::ClaudeCode, "a", &[mcp_call("github", "search", NOW - 2 * DAY)]);
+    s.held(Engine::ClaudeCode, "b", &[call(Kind::Typed, "mcp__github__pr_review", None, NOW - DAY, None)]);
+    let regs = server_registrations(&[claude_only("github")]);
+
+    let c = counted(s.usage(&input(&s, &readable(), &[], &regs), &server("github"), None));
+    let f = c.f();
+
+    assert_eq!((f.total, f.typed, f.sessions, f.tools_called), (2, 1, 2, Some(1)));
+    assert_eq!((f.last.as_ref().unwrap().ts_ms, c.line("claude_code").calls), (NOW - DAY, Some(2)));
+}
+
+#[test]
+fn a_global_skill_under_a_linked_repository_keeps_its_reach() {
+    // A project walk re-parents a global row to the repository that holds its real path; Reach still names Gemini.
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    let repo = s.base.join("repo");
+    let project = s.root("project", &repo, None, "repo");
+    let shared = s.skill_md(project, Some(claude), &repo.join("skills/shared"), "shared");
+    let annotations = [AssetAnnotation {
+        asset_path: shared.clone(),
+        mechanism: "none".to_string(),
+        reach: vec![reach("gemini", "Gemini CLI", true)],
+        beyond: None,
+    }];
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &annotations, &[], now)));
+    assert_eq!((r.paths, r.not_shown.uncounted), (vec![quiet], 1));
+
+    let c = counted(s.usage(&at(&s, &readable(), &annotations, &[], now), &asset(&shared), None));
+    assert!(c.engines.iter().any(|l| l.engine_key == "gemini" && !l.counts_kind), "Details name Gemini as a loader");
+}
+
+#[test]
+fn the_reply_is_flat_json_as_ipc_md_entry_79_says() {
+    let r = UnusedReady { since_ms: 1, counted_engines: vec!["Claude Code".to_string()], ..Default::default() };
+    let v = serde_json::to_value(UnusedAssets::Ready(r)).unwrap();
+    let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+
+    assert_eq!(keys(&v), ["counted_engines", "figures", "not_shown", "paths", "registrations", "server_names", "since_ms", "state"]);
+    assert_eq!((&v["state"], &v["since_ms"], &v["counted_engines"][0]), (&serde_json::json!("ready"), &serde_json::json!(1), &serde_json::json!("Claude Code")));
+    assert_eq!(keys(&v["figures"]), ["registrations", "servers", "skills", "subagents", "total"]);
+    assert_eq!(keys(&v["not_shown"]), ["newer", "uncounted", "waiting"]);
+    assert_eq!(
+        serde_json::to_value(UnusedAssets::ShortHistory { held_since_ms: None }).unwrap(),
+        serde_json::json!({ "state": "short_history", "held_since_ms": null })
+    );
+    assert_eq!(serde_json::to_value(UnusedAssets::Pending).unwrap(), serde_json::json!({ "state": "pending" }));
 }
