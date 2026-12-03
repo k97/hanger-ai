@@ -667,11 +667,8 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
 
     let rows = asset_rows(conn, "WHERE a.category IN ('skill', 'subagent') ORDER BY a.abs_path, a.id", [])?;
     for group in rows.chunk_by(|a, b| a.abs_path == b.abs_path) {
-        let first = &group[0];
-        // A failed row is named by its file, which no call can match.
-        if !group.iter().any(|r| r.scope == "global" && r.parse_status == "ok") {
-            continue;
-        }
+        // A failed row is named by its file, which no call can match: the name comes from an ok row, as on the card.
+        let Some(first) = group.iter().find(|r| r.scope == "global" && r.parse_status == "ok") else { continue };
         let path = &first.abs_path;
         let (of, file, matcher) = if first.category == "skill" {
             (Of::Skill, Path::new(path).join("SKILL.md"), skill_matcher(&first.name, path, &links))

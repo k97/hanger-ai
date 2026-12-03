@@ -596,6 +596,33 @@ fn a_quiet_old_claude_only_skill_is_listed_and_a_called_one_is_not() {
 }
 
 #[test]
+fn the_list_names_a_skill_by_its_ok_global_row_as_the_card_does() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    // A failed row first, under another name; the folder and the file name neither of the two.
+    let dir = s.home.join(".claude/skills/folder-name");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("SKILL.md"), "---\nname: front-name\n---\n").unwrap();
+    let path = dir.to_string_lossy().into_owned();
+    s.conn
+        .execute(
+            "INSERT INTO assets (root_id, engine_id, category, scope, name, abs_path, parse_status, first_seen, last_seen)
+             VALUES (?1, ?2, 'skill', 'global', 'early-name', ?3, 'failed', 0, 0)",
+            params![root, claude, path],
+        )
+        .unwrap();
+    s.asset(root, Some(claude), "skill", "stored-name", &path);
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::ClaudeCode, "a", &[skill_call("stored-name", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet], "a call by the ok row's name keeps the skill off");
+}
+
+#[test]
 fn a_call_by_folder_name_link_name_or_qualified_name_keeps_a_skill_off_the_list() {
     let mut s = store();
     let now = later();
