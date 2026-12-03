@@ -23,15 +23,15 @@ fn test_v1_5_0_migration_clean_and_no_data_loss() {
 
     let conn = store.connect().expect("Failed to connect via store");
 
-    // 1. Verify PRAGMA user_version == 8 (v1 schema + v2 engine-root purge +
+    // 1. Verify PRAGMA user_version == 9 (v1 schema + v2 engine-root purge +
     //    v3 root-path canonicalisation + v4 links constraints and backfill +
     //    v5 .agents/ misattribution clear and re-attribution unstick + v6
     //    persisted verification's probe_results table + v7 freshness
-    //    columns on probe_results + v8 search index)
+    //    columns on probe_results + v8 search index + v9 usage tables)
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("PRAGMA user_version query should succeed");
-    assert_eq!(version, 8, "PRAGMA user_version must be 8 after migration");
+    assert_eq!(version, 9, "PRAGMA user_version must be 9 after migration");
 
     // 2. Verify 'engines' table exists and has correct columns
     let mut stmt = conn.prepare("PRAGMA table_info(engines)").unwrap();
@@ -218,7 +218,7 @@ fn test_v1_5_0_migration_idempotency() {
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 8, "User version must remain 8 after second migration");
+    assert_eq!(version, 9, "User version must remain 9 after second migration");
 
     let root_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM roots", [], |row| row.get(0))
@@ -408,7 +408,7 @@ fn test_v2_migration_purges_engine_root_project_rows() {
     let conn = store.connect().unwrap();
 
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 8, "user_version must be 8 after v2 replay, v3, v4, v5, v6, v7 and v8");
+    assert_eq!(version, 9, "user_version must be 9 after v2 replay, v3, v4, v5, v6, v7, v8 and v9");
 
     let stale: i64 = conn
         .query_row(
@@ -484,7 +484,7 @@ fn v5_clears_agents_dir_misattribution_and_unsticks_reattribution() {
     let conn = store.connect().unwrap();
 
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 8, "user_version must be 8 after the agent-detection migration");
+    assert_eq!(version, 9, "user_version must be 9 after the agent-detection migration");
 
     let engine_id: Option<i64> = conn
         .query_row("SELECT engine_id FROM assets WHERE abs_path = ?1", [abs_path], |r| r.get(0))
@@ -589,7 +589,7 @@ fn v6_adds_probe_results_table_keyed_by_launch_hash_without_data_loss() {
     let conn = store.connect().unwrap();
 
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 8, "user_version must be 8 after the persisted-verification migration and v7/v8 behind it");
+    assert_eq!(version, 9, "user_version must be 9 after the persisted-verification migration and v7/v8/v9 behind it");
 
     // 'probe_results' exists, keyed by launch_hash, with the columns a probe
     // result needs to reproduce what Flyout.tsx's session-lived mcpVerified
@@ -686,7 +686,7 @@ fn v7_adds_probe_results_freshness_columns_without_data_loss() {
     let conn = store.connect().unwrap();
 
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 8, "user_version must be 8 after the freshness-columns migration");
+    assert_eq!(version, 9, "user_version must be 9 after the freshness-columns migration");
 
     // The three new columns exist, all additive, and launch_hash is still
     // present.
@@ -814,7 +814,7 @@ fn v8_creates_the_asset_search_index_on_a_v7_store() {
     let conn = store.connect().unwrap();
 
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 8, "user_version must be 8 after the search-index migration");
+    assert_eq!(version, 9, "user_version must be 9 after the search-index migration");
 
     // The virtual table exists and accepts an FTS5 MATCH — a plain table of
     // the same name would fail the MATCH, so this pins the module too.

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 /// `store_read`, which refuses a store at any other version rather than
 /// migrating it. The migration steps keep their own literals: the v8 step
 /// reading this constant would make a v9 bump write 9 there and skip v9.
-pub const STORE_VERSION: i32 = 8;
+pub const STORE_VERSION: i32 = 9;
 
 /// The preference `lib.rs` → `finish_scan` writes when a scan completes:
 /// milliseconds since the epoch. Absent until the first scan finishes.
@@ -705,6 +705,34 @@ impl PreferencesStore {
                     tokenize = 'porter unicode61'
                 );
                 PRAGMA user_version = 8;",
+            )
+            .map_err(|_| SanitisedError("Database migration failed".to_string()))?;
+
+            tx.commit().map_err(|_| {
+                SanitisedError("Failed to commit database migration transaction".to_string())
+            })?;
+        }
+
+        // v9: usage counting (`usage::store`). One row per call, and one per session file saying how far
+        // it has been read. Names only: no message text, and no transcript path.
+        if current_version < 9 {
+            let tx = conn.transaction().map_err(|_| {
+                SanitisedError("Failed to start database migration transaction".to_string())
+            })?;
+
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS usage_event (
+                    engine TEXT NOT NULL, call_id TEXT NOT NULL, ts INTEGER NOT NULL,   -- unix ms
+                    kind TEXT NOT NULL, name TEXT NOT NULL, tool TEXT,
+                    in_subagent INTEGER NOT NULL, folder TEXT,   -- session cwd; never opened or stat'ed
+                    session_ref TEXT NOT NULL,                   -- O1
+                    PRIMARY KEY (engine, call_id)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS usage_source (
+                    engine TEXT NOT NULL, path_hash TEXT NOT NULL,   -- blake3 of the path: no transcript path is stored
+                    dev INTEGER NOT NULL, inode INTEGER NOT NULL, offset INTEGER NOT NULL,
+                    size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, skipped INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (engine, path_hash)) WITHOUT ROWID;
+                PRAGMA user_version = 9;",
             )
             .map_err(|_| SanitisedError("Database migration failed".to_string()))?;
 
