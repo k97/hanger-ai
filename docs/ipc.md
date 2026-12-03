@@ -1445,7 +1445,7 @@ It is the person's command and never the Agent's: no row of `HOST_TOOLS` files a
 
 ## 74. get_usage_state
 
-Whether Hanger counts calls from session files (`usage::store::usage_state`). The setting is written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on). Nothing is read from a session file with counting off, or until `onboarding_complete` is `"true"`. A write that changes either key wakes the counting thread (`usage::worker`).
+Whether Hanger counts calls from session files (`usage::store::usage_state`). The setting is written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on). A write that changes it wakes the counting thread (`usage::worker`). Nothing is read from a session file with counting off, or until `onboarding_complete` is `"true"`.
 
 - **Command Name:** `get_usage_state`
 - **Arguments:** none

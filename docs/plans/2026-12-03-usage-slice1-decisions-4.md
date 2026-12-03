@@ -30,13 +30,17 @@ releasing are not covered.
 
 Round 3 made the counting switch the only gate on reading. Reading now also
 needs the `onboarding_complete` preference to be `"true"`
-(`src-tauri/src/usage/store.rs` → `reading_allowed`), and writing that key
-wakes the counting thread. Counting is still on unless it is stored off.
+(`src-tauri/src/usage/store.rs` → `reading_allowed`). Counting is still on
+unless it is stored off.
 
 An install that finished onboarding on an earlier version needs nothing: at
 launch the app skips onboarding only when that value is `"true"` (`src/App.tsx`,
 `onboardingFinished`), and Import settings does not touch preferences.
 
-On a new install the first read of the whole history now starts as the first
-scan starts. Before, the counting thread held it until the scan had finished or
-a minute had passed.
+Writing that key does not wake the counting thread: the answer asked only that
+reading wait. A new install is first read when the first scan finishes, which
+wakes the thread, or when the thread's idle minute next runs out, whichever
+comes first. The read therefore overlaps a first scan that is still running at
+that point, and a scan longer than a minute always is. A wake on the write was
+built and then taken out (`docs/reviews/2026-12-03-dev-k97-usage-count-round4.md`,
+finding 1): it started the first read as the first scan started.

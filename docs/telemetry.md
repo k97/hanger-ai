@@ -271,9 +271,9 @@ Hanger reads Claude Code and Codex session files and records which skills, MCP t
 
 ### When it reads
 
-- Nothing is read from a session file until onboarding is finished (`onboarding_complete` is `"true"`), or while counting is off. Counting is on unless it is stored off, so a new install's first read comes when onboarding is finished. An install that finished onboarding on a version without counting is read on the new version with no further step.
+- Nothing is read from a session file until onboarding is finished (`onboarding_complete` is `"true"`), or while counting is off. Counting is on unless it is stored off, so a new install is first read after onboarding is finished, when the first scan finishes or within a minute, whichever comes first. An install updating from a version without counting is read on the new version with no further step if it had finished onboarding.
 - The switch is Settings → Data → "Count calls from session files"; the line under it says what is kept. Once it is off no further batch of calls is written, and what was already counted stays. Turning it on again also counts the calls made while it was off, as long as the session files are still there.
-- A background thread reads what is still on disk, then follows new bytes. It sweeps when the app's background scan finishes, when `usage_counting` below or `onboarding_complete` changes, when a file under a session folder changes, and after a minute with none of these, with at least 5 seconds between sweeps.
+- A background thread reads what is still on disk, then follows new bytes. It sweeps when the app's background scan finishes, when `usage_counting` below changes, when a file under a session folder changes, and after a minute with none of these, with at least 5 seconds between sweeps.
 - Which folders are read, and how: [scanning.md](scanning.md), "Session Files and the Access Record".
 
 ### What is counted
