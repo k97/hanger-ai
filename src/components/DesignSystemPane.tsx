@@ -1576,7 +1576,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
 
           <Specimen name="OverviewCard · All engines" file="OverviewCard.tsx" note="no engine picked: the second section is the global store with its total and the link-state meter and legend, whose toggles filter the list (round 14 q2)">
             <div>
-              <OverviewCard {...overview} />
+              <OverviewCard {...overview} unused={{ total: 6, onOpen: () => {} }} />
             </div>
           </Specimen>
 

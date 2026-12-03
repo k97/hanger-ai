@@ -1034,9 +1034,10 @@ Unused can be chosen only when `get_unused_assets` (`docs/ipc.md` entry 79)
 answers `ready`; otherwise it is disabled with a `captionClass` reason under
 its label, and with none before the first reply or after a failed one
 (`usageCopy.ts` → `unusedDisabledReason`). The filter is the pane's own
-state, kept nowhere, and strict: turning it on clears the link-state filter,
-the picked engine and the review pill's filter, and choosing any of those,
-or a reply that is no longer `ready`, turns it off. While on, the list holds
+state, kept nowhere (the overview card's "Review unused assets" row turns it
+on too, on the All tab), and strict: turning it on clears the link-state
+filter, the picked engine and the review pill's filter, and choosing any of
+those, or a reply that is no longer `ready`, turns it off. While on, the list holds
 what the reply names (skills and subagents by stored path, MCP servers by
 name, or by registration key in that view); rules, both Switched off groups
 and config problem rows are not drawn; and each head's figure is the reply's.
@@ -2209,7 +2210,8 @@ anatomy since Task 2 of `docs/plans/2026-11-26-global-list.md`, after
 `ThreadDetailsCard.tsx`, `ThreadDetailsSection.tsx` and
 `threadDetailsPanelStyles.ts`): `engines`, `selectedEngineId`,
 `onSelectEngine`, `storeTotal`, `linkLegend`, `engineFigures`, `review` and
-`scan`, and `presetMenu`, which Global alone passes: `PresetMenu`, drawn
+`scan`; `unused`, which Global alone passes (the Actions bullet below); and
+`presetMenu`, which Global alone passes: `PresetMenu`, drawn
 right-aligned in a footer (`flex justify-end px-2.5 pt-2`) under the picked
 engine's kinds, never on a repository's card (`engineCounts` mode), per the
 card-layout round's item 6 and Gate L2 of
@@ -2302,9 +2304,14 @@ size at normal weight.
   list.
 - **Actions**: "Needs review" with its count, drawn only when `review` has
   lines. It opens the same `FindingPopover` the strip's pill opens, from
-  the same `StripReview`, clamped to the card. Then Rescan, or "Scanning"
-  and disabled while a scan runs, with `useScanStampText`'s age at the
-  right. Both are 32px `rounded-control` rows that press to 0.97.
+  the same `StripReview`, clamped to the card. Then, given `unused`, "Review
+  unused assets · {n}" behind the View control's sliders mark, one string
+  (`usageCopy.ts` → `usageReviewUnused`) whose `n` is `get_unused_assets`'
+  `figures.total`: ProfilePane passes it only for a `ready` reply with a total
+  above zero, and a press selects the All tab and turns Global's unused filter
+  on, leaving the popover open. Then Rescan, or "Scanning" and disabled while
+  a scan runs, with `useScanStampText`'s age at the right. All are 32px `rounded-control` rows that press to 0.97. The unused
+  row in the docked card and in the popover is unverified in the running app.
 
 Nothing in it opens or closes with an animation. No figure is counted:
 `rankEngines` sorts, and a bar is a ratio. Names truncate and values never

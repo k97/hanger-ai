@@ -4,7 +4,7 @@ import BrandIcon from "./BrandIcon";
 import FindingPopover from "./FindingPopover";
 import { LinkStateLegend, type StripReview } from "./SummaryStrip";
 import { useScanStampText } from "./ScanStamp";
-import { ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
 import { captionClass, monoLabelClass, quietLineClass } from "./typeRoles";
 import { miniBtnClass } from "./miniButton";
 import type { EngineContext } from "../types/engineContext";
@@ -47,6 +47,7 @@ import {
   SKILLS_OVER_CAP_NOTE,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
+import { usageReviewUnused } from "../utils/usageCopy";
 
 /** One kind's share of an engine's budget: a button that opens that kind's
  *  tab. Every string arrives formatted from the caller (`switchCopy`). A
@@ -127,6 +128,9 @@ export interface OverviewCardProps {
   /** `get_skill_budgets`; one engine has an entry today. */
   skillBudgets?: SkillBudget[];
   review: StripReview | null;
+  /** The row that opens "Unused in 30 days". Global passes it only with a ready reply that names something; a
+   *  repository's card never does. */
+  unused?: { total: number; onOpen(): void };
   /** `scannedAt` in epoch ms, `null` before the first scan. */
   scan: { scannedAt: number | null; scanning: boolean; onRescan: () => void };
   /** `get_engine_status`' engines; `null` before the first answer, which
@@ -198,12 +202,12 @@ function KindBar({ label, value }: { label: string; value: number | null }) {
 /**
  * The overview card (docs/plans/2026-11-26-overview-card.md, Task 3): every
  * engine ranked by its tokens every session, then the chosen engine by kind
- * or, with All engines, the store's link state, then Needs review and
- * Rescan. Purely presentational — it calls nothing. Global's one summary
- * since Task 7: ProfilePane docks it at the list's top right when there is
- * room, or draws it into `OverviewPopover` from the window bar. It draws its
- * own frame, T3's: 280px, the plane radius, frosted (the page token at 86%
- * over a backdrop blur) with a --line border. The popover adds the overlay
+ * or, with All engines, the store's link state, then Needs review, the
+ * unused row and Rescan. Purely presentational — it calls nothing. Global's
+ * one summary since Task 7: ProfilePane docks it at the list's top right
+ * when there is room, or draws it into `OverviewPopover` from the window
+ * bar. It draws its own frame, T3's: 280px, the plane radius, frosted (the
+ * page token at 86% over a backdrop blur) with a --line border. The popover adds the overlay
  * elevation; docked, it has none.
  */
 export default function OverviewCard({
@@ -221,6 +225,7 @@ export default function OverviewCard({
   engineFigures,
   skillBudgets,
   review,
+  unused,
   scan,
   statuses = null,
   checksOn = true,
@@ -348,8 +353,9 @@ export default function OverviewCard({
       {notice && <div className="px-2 py-2 border-t border-line">{notice}</div>}
 
       {/* Actions. Needs review opens the same FindingPopover the strip's
-          pill does, from the same `review`; Rescan carries the scan's age
-          where the strip kept it in a tooltip. */}
+          pill does, from the same `review`; the unused row is Global's way into
+          its filter; Rescan carries the scan's age where the strip kept it in
+          a tooltip. */}
       <div className="px-2 py-2 border-t border-line">
         {review && review.count > 0 && (
           <span ref={reviewRef} className="relative block">
@@ -377,6 +383,12 @@ export default function OverviewCard({
               ariaLabel={`Needs review ${review.count}`}
             />
           </span>
+        )}
+        {unused && (
+          <button type="button" onClick={unused.onOpen} className={ACTION_ROW}>
+            <AdjustmentsHorizontalIcon size={14} aria-hidden="true" className="text-ink-2 shrink-0" />
+            <span className="tabular">{usageReviewUnused(unused.total)}</span>
+          </button>
         )}
         <button type="button" onClick={scan.onRescan} disabled={scan.scanning} className={ACTION_ROW}>
           <RotateCcwIcon size={14} active={scan.scanning} className="text-ink-2 shrink-0" />

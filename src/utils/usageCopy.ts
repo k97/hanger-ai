@@ -72,6 +72,8 @@ export function usageUncounted(engines: string[], noun: UsageNoun): string {
 
 /* The "Unused in 30 days" filter on Global. The chip's words are signed off; the rest are drafts. */
 export const USAGE_UNUSED = "Unused in 30 days";
+/** The overview card's action row, signed off by the owner on 2026-12-03. `total` is the backend's figure. */
+export const usageReviewUnused = (total: number) => `Review unused assets · ${total}`;
 export const USAGE_SHOW = "Show";
 export const USAGE_EVERYTHING = "Everything";
 export const USAGE_SHOW_EVERYTHING = "Show everything";

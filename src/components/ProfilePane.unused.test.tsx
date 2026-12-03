@@ -417,6 +417,89 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(within(document.getElementById("group-skills")!).getByRole("button", { name: "View" })).toBeTruthy();
   });
 
+  const overviewRow = () => screen.queryByRole("button", { name: /^Review unused assets/ });
+  const withCapSlot = (): Props => {
+    capSlot = document.body.appendChild(document.createElement("div"));
+    return { overviewSlots: { cap: capSlot } };
+  };
+
+  it("draws the Engines panel row only for a ready reply with a total above 0", async () => {
+    const none = { ...ready, paths: [], server_names: [], registrations: [], figures: { total: 0, skills: 0, servers: 0, registrations: 0, subagents: 0 } };
+    const silent: (UnusedAssets | Error)[] = [
+      { state: "off" },
+      { state: "pending" },
+      { state: "blocked" },
+      { state: "short_history", held_since_ms: null },
+      new Error("usage_query_failed"),
+      none,
+    ];
+    const slot = withCapSlot();
+    for (const answer of silent) {
+      reply = answer;
+      render(pane({ ...slot, forceDock: true }));
+      expect(screen.getByRole("button", { name: /^Rescan/ })).toBeTruthy();
+      await act(async () => {});
+      expect(overviewRow()).toBeNull();
+      cleanup();
+    }
+    reply = ready;
+    render(pane({ ...slot, forceDock: true }));
+    await waitFor(() => expect(overviewRow()?.textContent).toBe("Review unused assets · 15"));
+  });
+
+  it("lands on All with the filter on after one press, from a tab, an engine and a link-state filter", async () => {
+    const slot = withCapSlot();
+    function Owner({ docked }: { docked: boolean }) {
+      const [filter, setFilter] = useState<StateFilter>(null);
+      const [engine, setEngine] = useState<string | null>(null);
+      return (
+        <>
+          <button onClick={() => (setFilter("drifted"), setEngine("codex"))}>narrow</button>
+          <output>{`${filter} ${engine}`}</output>
+          {pane({ ...slot, forceDock: docked, stateFilter: filter, onStateFilterChange: setFilter, selectedEngine: engine, onSelectEngine: setEngine })}
+        </>
+      );
+    }
+    const tab = (name: RegExp) => screen.getByRole("tab", { name });
+    for (const docked of [true, false]) {
+      render(<Owner docked={docked} />);
+      fireEvent.click(tab(/^Skills/));
+      fireEvent.click(screen.getByText("narrow"));
+      if (!docked) fireEvent.click(screen.getByLabelText("Show overview ⌘E"));
+      await waitFor(() => expect(overviewRow()).toBeTruthy());
+      fireEvent.click(overviewRow()!);
+      expect(chipClose()).toBeTruthy();
+      expect(tab(/^All/).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByRole("status").textContent).toBe("null null");
+      expect(rows("group-skills")).toEqual([expect.stringContaining("old-linter")]);
+      // The popover stays up, as it does for Needs review; and a second press from another tab leaves the filter on.
+      if (!docked) expect(screen.getByRole("dialog", { name: "Overview" })).toBeTruthy();
+      fireEvent.click(tab(/^Subagents/));
+      // A press outside closes the popover.
+      if (!overviewRow()) fireEvent.click(screen.getByLabelText("Show overview ⌘E"));
+      fireEvent.click(overviewRow()!);
+      expect(chipClose()).toBeTruthy();
+      expect(tab(/^All/).getAttribute("aria-selected")).toBe("true");
+      cleanup();
+    }
+  });
+
+  it("hands the tab back to a route that named one, and clears the review pill's filter", async () => {
+    const slot = withCapSlot();
+    function Route() {
+      const [category, setCategory] = useState<Props["selectedCategory"]>("Tools");
+      return pane({ ...slot, forceDock: true, engines: [], selectedCategory: category, onCategoryChange: setCategory });
+    }
+    render(<Route />);
+    fireEvent.click(within(screen.getByTestId("overview-dock")).getByRole("button", { name: /^Needs review/ }));
+    fireEvent.click(screen.getByText("Show disagreeing servers"));
+    await waitFor(() => expect(overviewRow()).toBeTruthy());
+    fireEvent.click(overviewRow()!);
+    expect(chipClose()).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /^All/ }).getAttribute("aria-selected")).toBe("true");
+    expect(rows("group-tools")).toEqual([expect.stringContaining("ticket-board")]);
+  });
+
   it("words the line for any mix of the three left-out parts, and for none", () => {
     const lead = "Hanger counted no call to these from Claude Code in 30 days.";
     const a = "4 loaded where Hanger does not count these calls";

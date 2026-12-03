@@ -223,6 +223,26 @@ describe("OverviewCard · actions", () => {
     expect(within(pop).getByText("Target is gone")).toBeTruthy();
   });
 
+  // Task 6 of docs/plans/2026-12-03-usage-slice2-show.md.
+  it("draws the signed row with the backend's total and opens the filter", () => {
+    const onOpen = vi.fn();
+    render(<OverviewCard {...props({ unused: { total: 6, onOpen } })} />);
+    const row = screen.getByRole("button", { name: "Review unused assets · 6" });
+    // Under Needs review, above Rescan.
+    const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(screen.getByRole("button", { name: /^Needs review/ }), row)).toBe(true);
+    expect(after(row, screen.getByRole("button", { name: /^Rescan/ }))).toBe(true);
+    // The card's one action row, as Needs review and Rescan draw it.
+    expect(row.className).toBe(screen.getByRole("button", { name: /^Rescan/ }).className);
+    fireEvent.click(row);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no row without the prop", () => {
+    render(<OverviewCard {...props()} />);
+    expect(screen.queryByRole("button", { name: /^Review unused assets/ })).toBeNull();
+  });
+
   it("draws no Needs review row with nothing to review", () => {
     render(<OverviewCard {...props({ review: null })} />);
     expect(screen.queryByRole("button", { name: /^Needs review/ })).toBeNull();

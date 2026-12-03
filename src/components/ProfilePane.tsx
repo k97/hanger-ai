@@ -1425,6 +1425,17 @@ export default function ProfilePane({
       }
       skillBudgets={skillBudgets}
       review={(mcpMode ? mcpReview : assetReview) ?? null}
+      unused={
+        unusedReady && unusedReady.figures.total > 0
+          ? {
+              total: unusedReady.figures.total,
+              onOpen: () => {
+                setSelectedCategory(null);
+                showUnused(true);
+              },
+            }
+          : undefined
+      }
       scan={{ scannedAt: scannedAt ? scannedAt.getTime() : null, scanning: loading, onRescan: () => onRescan?.() }}
       statuses={engineStatus?.engines ?? null}
       checksOn={engineStatus?.checks_on}
