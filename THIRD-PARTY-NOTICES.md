@@ -282,7 +282,8 @@ from [CodeBurn](https://github.com/getagentseal/codeburn) by AgentSeal, at
 commit `c69d597355e250accf6f4f94bdee428c2c82198a`: the Claude Code recognisers
 (`src-tauri/src/usage/claude.rs`, from `src/parser.ts` and `src/optimize.ts`)
 and the Codex one (`src-tauri/src/usage/codex.rs`, from
-`src/providers/codex.ts` and `src/codex-fork-replay.ts`). Each of those files names the CodeBurn source it
+`src/providers/codex.ts` and `src/codex-fork-replay.ts`), and the walk that finds session and subagent files
+(`src-tauri/src/usage/tail.rs`, from `src/parser.ts`). Each of those files names the CodeBurn source it
 follows. They are written in Rust for Hanger; no CodeBurn code is bundled or
 run. CodeBurn's zstd reader (`scanZstdFrames`) is not ported.
 

@@ -4,6 +4,7 @@
 pub mod claude;
 pub mod codex;
 pub mod store;
+pub mod tail;
 
 use crate::provenance::parse_iso_ms;
 

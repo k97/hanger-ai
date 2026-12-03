@@ -1,0 +1,499 @@
+//! The sweep over session folders: offsets, the line cap, the read gate, what a blocked folder reports, and that
+//! nothing but names, ids, times, a subagent flag and a folder reaches the store.
+//!
+//! Every root is built by hand over a temp directory. Nothing here calls `tail::roots`, so `CLAUDE_CONFIG_DIR` and
+//! `CODEX_HOME` cannot point a test at a real session folder.
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use serde_json::json;
+use tauri_app_lib::preferences::PreferencesStore;
+use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY, NOTICE_KEY};
+use tauri_app_lib::usage::tail::{self, Root, RootReport, SourceState, MAX_LINE};
+use tauri_app_lib::usage::Engine;
+
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/usage/home");
+
+struct Setup {
+    _tmp: tempfile::TempDir,
+    home: PathBuf,
+    db_dir: PathBuf,
+    db: PathBuf,
+}
+
+/// A store with the notice answered, and an empty home beside it.
+fn setup() -> Setup {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let db_dir = tmp.path().join("store");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&db_dir).unwrap();
+    let db = db_dir.join("hanger.db");
+    PreferencesStore::new(&db).unwrap().set_preference(NOTICE_KEY, "true").unwrap();
+    Setup { _tmp: tmp, home, db_dir, db }
+}
+
+fn copy_fixture(home: &Path) {
+    for entry in walkdir::WalkDir::new(FIXTURE) {
+        let entry = entry.unwrap();
+        let to = home.join(entry.path().strip_prefix(FIXTURE).unwrap());
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&to).unwrap();
+        } else {
+            fs::copy(entry.path(), &to).unwrap();
+        }
+    }
+}
+
+fn roots(home: &Path) -> Vec<Root> {
+    vec![
+        Root { engine: Engine::ClaudeCode, dir: home.join(".claude/projects") },
+        Root { engine: Engine::Codex, dir: home.join(".codex/sessions") },
+        Root { engine: Engine::Codex, dir: home.join(".codex/archived_sessions") },
+    ]
+}
+
+fn claude_root(home: &Path) -> Vec<Root> {
+    vec![Root { engine: Engine::ClaudeCode, dir: home.join(".claude/projects") }]
+}
+
+fn sweep(db: &Path, roots: &[Root]) -> (Commit, Vec<RootReport>) {
+    let mut reports = Vec::new();
+    let commit = tail::sweep(db, roots, &mut |r| reports.push(r)).unwrap();
+    (commit, reports)
+}
+
+/// The last report each root gave.
+fn last_reports(reports: &[RootReport]) -> Vec<RootReport> {
+    let mut last: Vec<RootReport> = Vec::new();
+    for r in reports {
+        last.retain(|l| l.dir != r.dir);
+        last.push(r.clone());
+    }
+    last
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    call_id: String,
+    kind: String,
+    name: String,
+    in_subagent: bool,
+    folder: Option<String>,
+    session_ref: String,
+}
+
+fn rows(db: &Path) -> Vec<Row> {
+    let conn = Connection::open(db).unwrap();
+    let mut stmt =
+        conn.prepare("SELECT call_id, kind, name, in_subagent, folder, session_ref FROM usage_event ORDER BY call_id").unwrap();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(Row {
+                call_id: r.get(0)?,
+                kind: r.get(1)?,
+                name: r.get(2)?,
+                in_subagent: r.get(3)?,
+                folder: r.get(4)?,
+                session_ref: r.get(5)?,
+            })
+        })
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+fn row<'a>(rows: &'a [Row], id: &str) -> &'a Row {
+    rows.iter().find(|r| r.call_id == id).unwrap_or_else(|| panic!("no row {id} in {rows:?}"))
+}
+
+fn ids(db: &Path) -> Vec<String> {
+    rows(db).into_iter().map(|r| r.call_id).collect()
+}
+
+fn source_rows(db: &Path) -> Vec<SourceRow> {
+    let mut all: Vec<SourceRow> = sources(&Connection::open(db).unwrap()).unwrap().into_values().collect();
+    all.sort_by_key(|r| (r.dev, r.inode));
+    all
+}
+
+fn count(db: &Path, table: &str) -> i64 {
+    Connection::open(db).unwrap().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+}
+
+fn call_line(id: &str, ts: &str) -> String {
+    json!({"type":"assistant","timestamp":ts,"cwd":"/work/demo","message":{"role":"assistant",
+           "content":[{"type":"tool_use","id":id,"name":"mcp__demo__search","input":{"q":"x"}}]}})
+    .to_string()
+}
+
+/// A call line padded to exactly `len` bytes, newline not included.
+fn padded_call_line(id: &str, len: usize) -> String {
+    let bare = json!({"type":"assistant","timestamp":"2026-11-01T10:00:00.000Z","message":{"content":[
+        {"type":"tool_use","id":id,"name":"mcp__demo__search","input":{"pad":""}}]}})
+    .to_string();
+    let line = bare.replace(r#""pad":"""#, &format!(r#""pad":"{}""#, "a".repeat(len - bare.len())));
+    assert_eq!(line.len(), len);
+    line
+}
+
+fn session_file(home: &Path, name: &str) -> PathBuf {
+    let dir = home.join(".claude/projects/-work-demo");
+    fs::create_dir_all(&dir).unwrap();
+    dir.join(name)
+}
+
+fn append(path: &Path, bytes: &[u8]) {
+    fs::OpenOptions::new().create(true).append(true).open(path).unwrap().write_all(bytes).unwrap();
+}
+
+#[test]
+fn the_fixture_home_counts_each_call_once() {
+    let s = setup();
+    copy_fixture(&s.home);
+
+    let (commit, reports) = sweep(&s.db, &roots(&s.home));
+
+    assert_eq!(commit, Commit::Written);
+    let rows = rows(&s.db);
+    let kinds = |k: &str| rows.iter().filter(|r| r.kind == k).count();
+    assert_eq!((kinds("skill"), kinds("typed"), kinds("mcp"), kinds("agent")), (1, 1, 4, 1), "{rows:?}");
+    let mut mcp: Vec<&str> = rows.iter().filter(|r| r.kind == "mcp").map(|r| r.call_id.as_str()).collect();
+    mcp.sort();
+    assert_eq!(mcp, ["c1", "c2", "t2", "t4"]);
+    assert!(row(&rows, "t4").in_subagent);
+    assert!(!row(&rows, "t2").in_subagent, "the session's own copy is read before its subagent's");
+    assert_eq!(row(&rows, "t1").session_ref, row(&rows, "t4").session_ref);
+    assert_ne!(row(&rows, "t1").session_ref, row(&rows, "c1").session_ref);
+    assert_ne!(row(&rows, "c1").session_ref, row(&rows, "c2").session_ref);
+    assert_eq!(row(&rows, "c1").folder.as_deref(), Some("/work/codex-demo"));
+    assert_eq!(row(&rows, "t1").folder.as_deref(), Some("/work/demo"));
+
+    let states: Vec<SourceState> = last_reports(&reports).into_iter().map(|r| r.state).collect();
+    assert_eq!(states, [SourceState::Readable, SourceState::Readable, SourceState::Missing]);
+    assert!(reports.iter().all(|r| r.blocked.is_none()));
+}
+
+#[test]
+fn a_second_sweep_adds_nothing() {
+    let s = setup();
+    copy_fixture(&s.home);
+    sweep(&s.db, &roots(&s.home));
+    let (events, files) = (rows(&s.db), source_rows(&s.db));
+    assert_eq!(files.len(), 4);
+    // An unchanged file is not opened, so taking away read access changes nothing.
+    let session = s.home.join(".claude/projects/-work-demo/s1.jsonl");
+    let _restore = Restore(session.clone(), 0o644);
+    fs::set_permissions(&session, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let (commit, reports) = sweep(&s.db, &roots(&s.home));
+
+    assert_eq!(commit, Commit::Written);
+    assert!(reports.iter().all(|r| r.blocked.is_none()), "{reports:?}");
+    assert_eq!(rows(&s.db), events);
+    assert_eq!(source_rows(&s.db), files);
+}
+
+#[test]
+fn a_partial_last_line_waits_for_its_newline() {
+    let s = setup();
+    let file = session_file(&s.home, "s.jsonl");
+    let first = json!({"type":"user","timestamp":"2026-11-01T10:00:00.000Z","message":{"content":"hello"}}).to_string() + "\n";
+    let call = call_line("t1", "2026-11-01T10:00:01.000Z") + "\n";
+    let (head, tail) = call.split_at(call.len() / 2);
+    append(&file, first.as_bytes());
+    append(&file, head.as_bytes());
+
+    sweep(&s.db, &claude_root(&s.home));
+
+    assert_eq!(count(&s.db, "usage_event"), 0);
+    let read = source_rows(&s.db);
+    assert_eq!((read[0].offset, read[0].skipped), (first.len() as u64, 0));
+
+    append(&file, tail.as_bytes());
+    sweep(&s.db, &claude_root(&s.home));
+
+    assert_eq!(ids(&s.db), ["t1"]);
+    let read = source_rows(&s.db);
+    assert_eq!((read[0].offset, read[0].skipped), ((first.len() + call.len()) as u64, 0));
+}
+
+#[test]
+fn truncation_and_a_new_inode_reread_from_zero_without_double_counting() {
+    let s = setup();
+    let file = session_file(&s.home, "s.jsonl");
+    let lines = |ls: &[String]| ls.iter().map(|l| format!("{l}\n")).collect::<String>();
+    fs::write(&file, lines(&[call_line("t1", "2026-11-01T10:00:00.000Z"), call_line("t2", "2026-11-01T10:00:01.000Z")])).unwrap();
+    sweep(&s.db, &claude_root(&s.home));
+    assert_eq!(ids(&s.db), ["t1", "t2"]);
+
+    // Truncated in place, shorter than what was read: read again from 0.
+    let shorter = lines(&[call_line("t3", "2026-11-01T10:00:02.000Z")]);
+    assert!((shorter.len() as u64) < source_rows(&s.db)[0].offset);
+    fs::write(&file, &shorter).unwrap();
+    sweep(&s.db, &claude_root(&s.home));
+    assert_eq!(ids(&s.db), ["t1", "t2", "t3"]);
+    assert_eq!(source_rows(&s.db)[0].offset, shorter.len() as u64);
+
+    // Replaced by a new file at least as long as what was read: a new inode is read from 0 too.
+    let offset = source_rows(&s.db)[0].offset as usize;
+    let replacement = format!(
+        "{}\n{}{}",
+        padded_call_line("t5", offset + 100),
+        lines(&[call_line("t1", "2026-11-01T10:00:00.000Z")]),
+        lines(&[call_line("t4", "2026-11-01T10:00:03.000Z")])
+    );
+    let staged = file.with_extension("new");
+    fs::write(&staged, &replacement).unwrap();
+    fs::rename(&staged, &file).unwrap();
+    sweep(&s.db, &claude_root(&s.home));
+
+    assert_eq!(ids(&s.db), ["t1", "t2", "t3", "t4", "t5"]);
+    let read = source_rows(&s.db);
+    assert_eq!((read.len(), read[0].offset, read[0].skipped), (1, replacement.len() as u64, 0));
+}
+
+#[test]
+fn an_oversized_line_is_skipped_and_the_next_one_counts() {
+    let s = setup();
+    let file = session_file(&s.home, "s.jsonl");
+    // Exactly at the cap is read; one byte over is not buffered.
+    append(&file, format!("{}\n", padded_call_line("t-at-cap", MAX_LINE)).as_bytes());
+    append(&file, format!("{}\n", padded_call_line("t-over", MAX_LINE + 1)).as_bytes());
+    append(&file, format!("{}\n", call_line("t1", "2026-11-01T10:00:00.000Z")).as_bytes());
+
+    sweep(&s.db, &claude_root(&s.home));
+
+    assert_eq!(ids(&s.db), ["t-at-cap", "t1"]);
+    let read = source_rows(&s.db);
+    assert_eq!((read[0].skipped, read[0].offset), (1, fs::metadata(&file).unwrap().len()));
+
+    // An oversized line still being written waits before it, and is not counted as skipped yet.
+    let before = read[0].offset;
+    append(&file, padded_call_line("t-growing", MAX_LINE + 1).as_bytes());
+    sweep(&s.db, &claude_root(&s.home));
+    let read = source_rows(&s.db);
+    assert_eq!((read[0].skipped, read[0].offset), (1, before));
+
+    append(&file, format!("\n{}\n", call_line("t2", "2026-11-01T10:00:01.000Z")).as_bytes());
+    sweep(&s.db, &claude_root(&s.home));
+    assert_eq!(ids(&s.db), ["t-at-cap", "t1", "t2"]);
+    assert_eq!(source_rows(&s.db)[0].skipped, 2);
+}
+
+#[test]
+fn without_the_notice_the_sweep_walks_and_stores_nothing() {
+    for (notice, counting) in [(None, None), (Some("true"), Some("false"))] {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        copy_fixture(&home);
+        let db = tmp.path().join("hanger.db");
+        let store = PreferencesStore::new(&db).unwrap();
+        if let Some(v) = notice {
+            store.set_preference(NOTICE_KEY, v).unwrap();
+        }
+        if let Some(v) = counting {
+            store.set_preference(COUNTING_KEY, v).unwrap();
+        }
+
+        let (commit, reports) = sweep(&db, &roots(&home));
+
+        assert_eq!(commit, Commit::Refused);
+        assert!(reports.is_empty(), "{reports:?}");
+        assert_eq!((count(&db, "usage_event"), count(&db, "usage_source")), (0, 0));
+    }
+}
+
+#[test]
+fn a_store_that_cannot_answer_is_an_error_and_walks_nothing() {
+    let s = setup();
+    copy_fixture(&s.home);
+    Connection::open(&s.db).unwrap().execute_batch("DROP TABLE preferences").unwrap();
+    let mut reports = Vec::new();
+
+    let result = tail::sweep(&s.db, &roots(&s.home), &mut |r| reports.push(r));
+
+    assert!(result.is_err(), "{result:?}");
+    assert!(reports.is_empty());
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+#[test]
+fn turning_off_between_files_stops_the_sweep() {
+    let s = setup();
+    copy_fixture(&s.home);
+    // Opening this file would be reported, so a sweep that opened it before asking again would fire twice.
+    let session = s.home.join(".claude/projects/-work-demo/s1.jsonl");
+    let _restore = Restore(session.clone(), 0o644);
+    fs::set_permissions(&session, fs::Permissions::from_mode(0o000)).unwrap();
+    let db = s.db.clone();
+    let mut fired = 0;
+
+    let commit = tail::sweep(&s.db, &roots(&s.home), &mut |_| {
+        fired += 1;
+        PreferencesStore::new(&db).unwrap().set_preference(COUNTING_KEY, "false").unwrap();
+    })
+    .unwrap();
+
+    assert_eq!((commit, fired), (Commit::Refused, 1));
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+/// Puts a folder's mode back even when the test fails.
+struct Restore(PathBuf, u32);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
+    }
+}
+
+#[test]
+fn an_unreadable_folder_is_reported_not_readable() {
+    let s = setup();
+    copy_fixture(&s.home);
+    let project = s.home.join(".claude/projects/-work-demo");
+    let _restore = Restore(project.clone(), 0o755);
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let (_, reports) = sweep(&s.db, &roots(&s.home));
+
+    let claude = last_reports(&reports).into_iter().find(|r| r.engine == Engine::ClaudeCode).unwrap();
+    assert_eq!((claude.state, claude.blocked), (SourceState::NotReadable, Some(project.clone())));
+    assert_eq!(rows(&s.db).iter().filter(|r| r.call_id.starts_with('c')).count(), 2, "Codex is still read");
+
+    // EPERM is what macOS answers for a protected folder; it cannot be staged with chmod.
+    assert_eq!(tail::state_for_error(Some(&std::io::Error::from_raw_os_error(1))), SourceState::BlockedByMacos);
+    assert_eq!(tail::state_for_error(Some(&std::io::Error::from_raw_os_error(13))), SourceState::NotReadable);
+    assert_eq!(tail::state_for_error(Some(&std::io::Error::from_raw_os_error(5))), SourceState::NotReadable);
+    assert_eq!(tail::state_for_error(Some(&std::io::Error::from_raw_os_error(2))), SourceState::Missing);
+    assert_eq!(tail::state_for_error(None), SourceState::Readable);
+}
+
+#[test]
+fn a_file_refused_after_the_listing_reports_the_root_again() {
+    let s = setup();
+    let file = session_file(&s.home, "s.jsonl");
+    fs::write(&file, format!("{}\n", call_line("t1", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let _restore = Restore(file.clone(), 0o644);
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let (_, reports) = sweep(&s.db, &claude_root(&s.home));
+
+    let states: Vec<(SourceState, Option<PathBuf>)> = reports.into_iter().map(|r| (r.state, r.blocked)).collect();
+    assert_eq!(states, [(SourceState::Readable, None), (SourceState::NotReadable, Some(file))]);
+}
+
+#[test]
+fn a_forked_rollout_read_in_two_sweeps_still_skips_its_replay() {
+    let s = setup();
+    let dir = s.home.join(".codex/sessions/2026/11/01");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rollout-fork.jsonl");
+    let line = |ts: &str, kind: &str, payload: serde_json::Value| json!({"timestamp":ts,"type":kind,"payload":payload}).to_string() + "\n";
+    let mcp = |id: &str| json!({"type":"mcp_tool_call_end","call_id":id,"invocation":{"server":"demo","tool":"go"}});
+    append(&file, line("2026-11-01T10:00:00.000Z", "session_meta", json!({"cwd":"/work/fork","forked_from_id":"parent"})).as_bytes());
+    append(&file, line("2026-11-01T10:00:00.500Z", "event_msg", json!({"type":"user_message","message":"hi"})).as_bytes());
+    let codex = [Root { engine: Engine::Codex, dir: s.home.join(".codex/sessions") }];
+    sweep(&s.db, &codex);
+    assert!(source_rows(&s.db)[0].offset > 0);
+
+    // The second sweep resumes past the session_meta line, which still bounds the replay.
+    append(&file, line("2026-11-01T10:00:02.000Z", "event_msg", mcp("c-replayed")).as_bytes());
+    append(&file, line("2026-11-01T10:00:10.000Z", "event_msg", mcp("c-new")).as_bytes());
+    sweep(&s.db, &codex);
+
+    let rows = rows(&s.db);
+    assert_eq!(rows.iter().map(|r| r.call_id.as_str()).collect::<Vec<_>>(), ["c-new"]);
+    assert_eq!(rows[0].folder.as_deref(), Some("/work/fork"));
+}
+
+#[test]
+fn a_marker_in_any_other_field_never_reaches_the_store() {
+    const M: &str = "ZZCANARY";
+    let s = setup();
+    let project = s.home.join(format!(".claude/projects/-work-{M}"));
+    let sub = project.join(format!("{M}-session/subagents"));
+    fs::create_dir_all(&sub).unwrap();
+    let common = |kind: &str| {
+        json!({"type":kind,"timestamp":"2026-11-01T10:00:00.000Z","cwd":"/work/demo","sessionId":M,"uuid":M,
+               "gitBranch":M,"version":M})
+    };
+    let with = |kind: &str, message: serde_json::Value| {
+        let mut l = common(kind);
+        l["message"] = message;
+        l.to_string() + "\n"
+    };
+    let mut claude = String::new();
+    claude += &with("assistant", json!({"model":M,"role":"assistant","content":[
+        {"type":"text","text":M},
+        {"type":"thinking","thinking":M,"signature":M},
+        {"type":"tool_use","id":"k1","name":"Skill","input":{"skill":"demo-skill","args":M}},
+        {"type":"tool_use","id":"k2","name":"Agent","input":{"subagent_type":"explorer","description":M,"prompt":M}},
+        {"type":"tool_use","id":"k3","name":"mcp__demo__search","input":{"q":M}}]}));
+    claude += &with("user", json!({"role":"user","content":format!("{M} wrote this prose")}));
+    claude += &with("user", json!({"role":"user","content":format!(
+        "<command-message>{M}</command-message>\n<command-name>/demo-skill</command-name>\n<command-args>{M}</command-args>")}));
+    claude += &with("user", json!({"role":"user","content":format!("<command-name>{M} text</command-name>")}));
+    let mut result = common("user");
+    result["message"] = json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"k3","content":M}]});
+    result["toolUseResult"] = json!({"stdout":M,"file":{"content":M}});
+    claude += &(result.to_string() + "\n");
+    // Each of these carries a prefilter token, so it reaches the parser or the cap.
+    claude += &format!("{{\"type\":\"assistant\",\"tool_use\" {M}\n");
+    claude += &(json!({"type":"assistant","timestamp":7,"message":{"content":[{"type":"tool_use","id":M,"name":"Skill","input":{"skill":M}}]}}).to_string() + "\n");
+    claude += &format!("{{\"type\":\"assistant\",\"tool_use\":\"{M}{}\"}}\n", "x".repeat(MAX_LINE));
+    fs::write(project.join(format!("{M}-session.jsonl")), &claude).unwrap();
+    fs::write(sub.join(format!("agent-{M}.jsonl")), with("assistant", json!({"content":[
+        {"type":"tool_use","id":"k4","name":"mcp__demo__fetch","input":{"url":M}}]}))).unwrap();
+
+    let codex_dir = s.home.join(".codex/sessions/2026/11/01");
+    fs::create_dir_all(&codex_dir).unwrap();
+    let codex = [
+        json!({"timestamp":"2026-11-01T10:00:00.000Z","type":"session_meta","payload":{"id":M,"cwd":"/work/codex",
+               "base_instructions":{"text":M},"git":{"branch":M,"commit_hash":M,"repository_url":M},"instructions":M}}),
+        json!({"timestamp":"2026-11-01T10:00:10.000Z","type":"event_msg","payload":{"type":"mcp_tool_call_end","call_id":"k5",
+               "invocation":{"server":"demo","tool":"search","arguments":{"q":M}},"result":{"Ok":{"content":[{"type":"text","text":M}]}}}}),
+        json!({"timestamp":"2026-11-01T10:00:11.000Z","type":"event_msg","payload":{"type":"item_completed","item":{
+               "type":"McpToolCall","id":"k6","server":"demo","tool":"search","arguments":{"q":M},"result":M}}}),
+    ];
+    let codex: String = codex.iter().map(|l| l.to_string() + "\n").collect();
+    fs::write(codex_dir.join(format!("rollout-{M}.jsonl")), codex).unwrap();
+
+    sweep(&s.db, &roots(&s.home));
+
+    let mut found = ids(&s.db);
+    found.sort();
+    assert_eq!(found, ["k1", "k2", "k3", "k4", "k5", "k6", "typed:1793527200000:demo-skill"]);
+    let skipped: u64 = source_rows(&s.db).iter().map(|r| r.skipped).sum();
+    assert!(skipped >= 3, "skipped {skipped}");
+    let mut checked = 0;
+    for entry in fs::read_dir(&s.db_dir).unwrap() {
+        let path = entry.unwrap().path();
+        let bytes = fs::read(&path).unwrap();
+        assert!(!bytes.windows(M.len()).any(|w| w == M.as_bytes()), "{} holds the marker", path.display());
+        checked += 1;
+    }
+    assert!(checked >= 1);
+}
+
+#[test]
+fn the_usage_module_sends_nothing_anywhere() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usage");
+    let mut files: Vec<String> = Vec::new();
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        for word in ["log::", "tracing", "print!", "println!", "eprint!", "eprintln!", "dbg!", "sentry", "track_event"] {
+            assert!(!text.contains(word), "{} contains {word}", path.display());
+        }
+        files.push(path.file_name().unwrap().to_string_lossy().into_owned());
+    }
+    files.sort();
+    for expected in ["claude.rs", "codex.rs", "mod.rs", "store.rs", "tail.rs"] {
+        assert!(files.iter().any(|f| f == expected), "{expected} not read: {files:?}");
+    }
+}

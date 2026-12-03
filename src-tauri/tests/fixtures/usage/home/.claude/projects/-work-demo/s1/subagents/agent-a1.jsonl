@@ -1,0 +1,2 @@
+{"type":"assistant","timestamp":"2026-11-01T10:00:05.000Z","cwd":"/work/demo","sessionId":"s1","isSidechain":true,"message":{"id":"msg_4","role":"assistant","content":[{"type":"tool_use","id":"t4","name":"mcp__demo__fetch","input":{"url":"x"}}]}}
+{"type":"assistant","timestamp":"2026-11-01T10:00:01.000Z","cwd":"/work/demo","sessionId":"s1","isSidechain":true,"message":{"id":"msg_2","role":"assistant","content":[{"type":"tool_use","id":"t2","name":"mcp__demo__search","input":{"q":"x"}}]}}
