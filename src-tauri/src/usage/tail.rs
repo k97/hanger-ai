@@ -3,14 +3,18 @@
 //!
 //! Ported from CodeBurn (MIT, Copyright (c) 2026 AgentSeal; THIRD-PARTY-NOTICES.md),
 //! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (recursive session and subagent discovery).
+//! Differs: its `collectJsonlFiles` takes a project folder's own `.jsonl` files and those under `subagents/` (the
+//! project's and each session folder's), symlinked files and session folders included. This walk takes every `.jsonl`
+//! at any depth under a root and follows no link below the root.
 //!
-//! Nothing here keeps a path: files are known by the blake3 of theirs, and sessions by a blake3 of their key.
+//! Nothing here stores a path: the store knows a file by the blake3 of its path and a session by a blake3 of its key.
+//! A root's report does hand paths to the caller.
 
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use regex::bytes::Regex;
@@ -70,23 +74,21 @@ pub struct RootReport {
     pub engine: Engine,
     pub dir: PathBuf,
     pub state: SourceState,
-    /// The first folder or file that refused.
+    /// The first folder or file that refused as `state` says: a macOS refusal replaces a plain one found before it.
     pub blocked: Option<PathBuf>,
 }
 
 impl RootReport {
-    /// Keeps the worse state; returns whether the report changed.
+    /// Keeps the worse state, with the path that gave it when it is a refusal; returns whether the report changed.
     fn note(&mut self, state: SourceState, path: &Path) -> bool {
-        let refused = state.rank() >= SourceState::NotReadable.rank();
-        let first_refusal = refused && self.blocked.is_none();
-        if first_refusal {
-            self.blocked = Some(path.to_path_buf());
-        }
         let worse = state.rank() > self.state.rank();
         if worse {
             self.state = state;
+            if state.rank() >= SourceState::NotReadable.rank() {
+                self.blocked = Some(path.to_path_buf());
+            }
         }
-        first_refusal || worse
+        worse
     }
 }
 
@@ -103,7 +105,7 @@ pub fn state_for_error(e: Option<&io::Error>) -> SourceState {
 }
 
 /// Reads every root once, committing as it goes. `Refused` (the notice is unanswered or counting is off, asked
-/// before the walk and before each file is opened) ends the sweep; an `Err` is the store's. A file that cannot be
+/// before each root is listed and before each file is opened) ends the sweep; an `Err` is the store's. A file that cannot be
 /// read is reported through `on_root`, which fires once a root is listed and again when one of its files refuses.
 pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> rusqlite::Result<Commit> {
     let mut conn = store::open_writer(db)?;
@@ -115,6 +117,9 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
     let codex_lines = Regex::new("McpToolCall|mcp_tool_call_end").expect("a fixed pattern");
     let mut line = Vec::new();
     for root in roots {
+        if !store::reading_allowed(&conn)? {
+            return Ok(Commit::Refused);
+        }
         let (files, mut report) = list(root);
         on_root(report.clone());
         let prefilter = match root.engine {
@@ -250,8 +255,18 @@ struct Source<'a> {
 
 impl Source<'_> {
     fn read(&self, conn: &mut Connection, line: &mut Vec<u8>) -> Result<Commit, Failed> {
-        let file = File::open(self.path)?;
+        // The listing saw a regular file. One swapped since for a link is not followed, a FIFO is not waited on, and
+        // whatever is not a regular file is skipped, as the walk skips it.
+        // shortcut: a parent folder swapped for a link is still followed; refusing links in every part of the path
+        // (`O_NOFOLLOW_ANY`) would refuse a linked root too.
+        let file = match File::options().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(self.path) {
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Ok(Commit::Written),
+            opened => opened?,
+        };
         let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Ok(Commit::Written);
+        }
         let (dev, inode, size, mtime_ns) = (meta.dev(), meta.ino(), meta.size(), mtime_ns(&meta));
         // shortcut: a file rewritten in place (same inode, not shorter than the offset) is read as an append, so
         // changed bytes before the offset are never seen; compare a hash of those bytes if real files show it.
@@ -332,4 +347,22 @@ fn session_ref(engine: Engine, rel: &Path) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(engine.id().as_bytes()).update(b"\0").update(&key);
     hasher.finalize().to_hex().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Here and not in tests/: EPERM, macOS's own refusal, cannot be staged on disk.
+    #[test]
+    fn the_blocked_path_is_the_one_that_gave_the_root_its_state() {
+        use SourceState::{BlockedByMacos, NotReadable, Readable};
+        let mut report = RootReport { engine: Engine::ClaudeCode, dir: "/r".into(), state: Readable, blocked: None };
+        let changed: Vec<bool> = [(NotReadable, "/r/a"), (NotReadable, "/r/b"), (BlockedByMacos, "/r/c"), (BlockedByMacos, "/r/d"), (NotReadable, "/r/e"), (Readable, "/r")]
+            .into_iter()
+            .map(|(state, path)| report.note(state, Path::new(path)))
+            .collect();
+        assert_eq!(changed, [true, false, true, false, false, false]);
+        assert_eq!((report.state, report.blocked), (BlockedByMacos, Some("/r/c".into())));
+    }
 }

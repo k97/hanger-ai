@@ -6,8 +6,10 @@
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde_json::json;
@@ -340,6 +342,73 @@ fn turning_off_between_files_stops_the_sweep() {
 
     assert_eq!((commit, fired), (Commit::Refused, 1));
     assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+#[test]
+fn turning_off_while_every_file_is_unchanged_lists_no_later_folder() {
+    let s = setup();
+    copy_fixture(&s.home);
+    sweep(&s.db, &roots(&s.home));
+    let db = s.db.clone();
+    let mut listed = Vec::new();
+
+    let commit = tail::sweep(&s.db, &roots(&s.home), &mut |r| {
+        listed.push(r.dir);
+        PreferencesStore::new(&db).unwrap().set_preference(COUNTING_KEY, "false").unwrap();
+    })
+    .unwrap();
+
+    assert_eq!((commit, listed), (Commit::Refused, vec![s.home.join(".claude/projects")]));
+}
+
+/// Sweeps two session files, swapping the first for something else after it is listed and before it is opened. Run on
+/// its own thread, so an open that blocks fails the test instead of hanging it.
+fn sweep_with_a_swapped_file(s: &Setup, swap: fn(&Path, &Path)) -> (Commit, Vec<RootReport>) {
+    let first = session_file(&s.home, "a.jsonl");
+    fs::write(&first, format!("{}\n", call_line("t1", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let second = session_file(&s.home, "b.jsonl");
+    fs::write(&second, format!("{}\n", call_line("t2", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let outside = s.home.join("outside.jsonl");
+    fs::write(&outside, format!("{}\n", call_line("t3", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let (db, roots) = (s.db.clone(), claude_root(&s.home));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reports = Vec::new();
+        let commit = tail::sweep(&db, &roots, &mut |r| {
+            if reports.is_empty() {
+                fs::remove_file(&first).unwrap();
+                swap(&first, &outside);
+            }
+            reports.push(r);
+        });
+        tx.send((commit.unwrap(), reports)).unwrap();
+    });
+    rx.recv_timeout(Duration::from_secs(10)).expect("the sweep is still opening the swapped file")
+}
+
+#[test]
+fn a_file_swapped_for_a_link_after_the_listing_is_not_followed() {
+    let s = setup();
+
+    let (commit, reports) = sweep_with_a_swapped_file(&s, |file, outside| std::os::unix::fs::symlink(outside, file).unwrap());
+
+    assert_eq!((commit, ids(&s.db)), (Commit::Written, vec!["t2".to_string()]));
+    // Skipped as a listed link is: not a refusal.
+    assert_eq!(reports.iter().map(|r| r.state).collect::<Vec<_>>(), [SourceState::Readable]);
+}
+
+#[test]
+fn a_file_swapped_for_a_fifo_after_the_listing_does_not_block_the_sweep() {
+    let s = setup();
+
+    let (commit, reports) = sweep_with_a_swapped_file(&s, |file, _| {
+        let path = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    });
+
+    assert_eq!((commit, ids(&s.db)), (Commit::Written, vec!["t2".to_string()]));
+    assert_eq!(reports.iter().map(|r| r.state).collect::<Vec<_>>(), [SourceState::Readable]);
 }
 
 /// Puts a folder's mode back even when the test fails.
