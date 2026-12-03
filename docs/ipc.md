@@ -1520,11 +1520,11 @@ One asset's Usage section (`usage::show::asset_usage`): how often the calls Hang
 ### EngineLine Schema
 - `engine_key`: `string` (the `engines.key` form, `claude_code`)
 - `name`: `string`
-- `calls`: `number | null` (`null`: no figure: Hanger does not count this kind in this engine, cannot read it now and holds no matching call, or holds nothing from it)
+- `calls`: `number | null` (`null`: no figure: Hanger does not count this kind in this engine, cannot read it now and holds no matching call, or holds nothing from it. Before a launch's first sweep ends, and after a sweep that failed, no engine counts as read now)
 - `counts_kind`: `boolean`
 - `since_ms`: `number | null` (only when this engine's count starts later than the section's)
 - `nothing_held`: `boolean` (read and counted now, never recorded a call, no Clear)
-- `unread`: `boolean` (a figure from an engine Hanger cannot read now)
+- `unread`: `boolean` (a figure from an engine Hanger cannot read now, which includes every engine before a launch's first sweep ends and after a sweep that failed)
 
 ---
 
@@ -1567,7 +1567,7 @@ A repository card's "Its assets, called here" (`usage::show::repo_usage`): the r
 - `since_ms`: `number` (the earliest start among the shown rows' counted loaders and the engines of their calls: 30 days ago, or an engine's first held call or Clear when later)
 - `later`: `{ "name": string, "since_ms": number }[]` (engines whose own start is later than `since_ms`)
 - `nothing_held`: `string[]` (engines among those that are read now and hold no call and no Clear)
-- `unread`: `string[]` (engines among the shown rows' counted loaders and the engines of their calls that Hanger does not read now: the last sweep found no readable session folder for it, or met a blocked or unreadable one; empty before a launch's first sweep)
+- `unread`: `string[]` (engines among the shown rows' counted loaders and the engines of their calls that Hanger does not read now: the last sweep found no readable session folder for it, or met a blocked or unreadable one; every such engine before a launch's first sweep ends, and after a sweep that failed, since nothing is observed then)
 - `rows`: `{ "name": string, "calls": number }[]` (at most four, most calls first, then by name)
 - `also`: `{ "engines": string[], "names": string[] } | null` (engines that load a shown row and that Hanger does not count for its kind, and those rows' names)
 - `nested`: `boolean` (another linked repository's path is inside this one's; its calls are counted there, not here)

@@ -315,6 +315,23 @@ fn a_blocked_engines_held_call_is_still_shown() {
 }
 
 #[test]
+fn before_the_first_sweep_no_engine_is_read_now() {
+    let mut s = store();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    let called = s.skill(root, Some(claude), &s.home.join(".claude/skills/called"), "called");
+    s.held(Engine::ClaudeCode, "a", &[skill_call("unrelated", NOW - 40 * DAY), skill_call("called", NOW - DAY)]);
+    let nothing_seen = Observed::default();
+    let i = input(&s, &nothing_seen, &[], &[]);
+
+    // The folder may be blocked since the last launch: no 0, which would read "No calls from Claude Code".
+    let line = counted(s.usage(&i, &asset(&quiet), None)).line("claude_code").clone();
+    assert_eq!((line.calls, line.nothing_held, line.unread), (None, false, false));
+    let line = counted(s.usage(&i, &asset(&called), None)).line("claude_code").clone();
+    assert_eq!((line.calls, line.unread), (Some(1), true));
+}
+
+#[test]
 fn a_server_declared_only_in_a_repository_counts_its_calls() {
     let mut s = store();
     let repo = s.base.join("repo");
@@ -1270,18 +1287,21 @@ fn a_blocked_loader_holding_nothing_is_named_as_not_read_now() {
 }
 
 #[test]
-fn every_engine_read_now_or_not_yet_swept_names_none_as_not_read() {
+fn every_engine_read_now_names_none_as_not_read_and_before_the_first_sweep_each_is() {
     let mut s = store();
     let claude = s.claude();
     let (repo, root) = s.repo("r/web");
     s.repo_skill(root, Some(claude), &repo, "fmt");
+    s.repo_skill(root, Some(claude), &repo, "quiet");
     s.held(Engine::ClaudeCode, "a", &[here(Kind::Skill, "fmt", None, NOW - DAY, &repo)]);
-    let before_the_first_sweep = Observed(Vec::new());
 
-    for observed in [readable(), before_the_first_sweep] {
-        let card = s.card(&input(&s, &observed, &[], &[]), &repo).expect("a section");
-        assert_eq!((card.rows, card.unread), (vec![row("fmt", 1)], Vec::<String>::new()));
-    }
+    let card = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+    assert_eq!((card.rows, card.unread), (vec![row("fmt", 1), row("quiet", 0)], Vec::<String>::new()));
+
+    // Nothing observed yet: the folder may be blocked since the last launch, so no "No calls" row.
+    let before_the_first_sweep = Observed(Vec::new());
+    let card = s.card(&input(&s, &before_the_first_sweep, &[], &[]), &repo).expect("a section");
+    assert_eq!((card.rows, card.unread), (vec![row("fmt", 1)], vec!["Claude Code".to_string()]));
 }
 
 #[test]

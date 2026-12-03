@@ -35,11 +35,9 @@ fn display_name(engine: Engine) -> String {
     host_by_id(engine.id()).map_or(engine.id(), |h| h.display_name).to_string()
 }
 
-/// The engines whose session folders the last sweep read without a refusal. With nothing observed yet, both.
+/// The engines whose session folders the last sweep read without a refusal. With nothing observed (before a launch's
+/// first sweep, or after one that failed), none: a folder blocked since the last launch must not read as "No calls".
 pub fn counted_now(observed: &Observed) -> Vec<Engine> {
-    if observed.0.is_empty() {
-        return ENGINES.to_vec();
-    }
     ENGINES
         .into_iter()
         .filter(|&engine| {
