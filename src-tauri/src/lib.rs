@@ -85,6 +85,15 @@ pub fn before_send_sanitised(mut event: sentry::protocol::Event<'static>) -> Opt
         return None;
     }
 
+    // A panic on the counting thread can quote the session line it was reading, which no sanitiser can recognise.
+    // This hook runs on the thread that panicked: the type and the stack go, what it said does not.
+    if std::thread::current().name() == Some(usage::worker::THREAD_NAME) {
+        event.message = None;
+        for exception in event.exception.values.iter_mut() {
+            exception.value = None;
+        }
+    }
+
     if let Some(ref mut msg) = event.message {
         *msg = preferences::sanitise_msg(msg);
     }

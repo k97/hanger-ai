@@ -13,6 +13,8 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use super::store::{self, Commit};
 use super::tail::{self, Root, RootReport};
 
+/// The counting thread's name. It alone reads session lines, so crash reporting drops what a panic on it says.
+pub const THREAD_NAME: &str = "usage-count";
 /// The longest wait for a signal. Watch events only wake the thread: whatever one drops, or misses while the Mac
 /// sleeps, a later sweep finds.
 const IDLE: Duration = Duration::from_secs(60);
@@ -77,7 +79,10 @@ fn spawn_with(db: PathBuf, roots: Vec<Root>, sweep: impl Fn(&Path, &[Root], &Mut
     let (tx, rx) = mpsc::channel();
     let handle = Handle { tx: tx.clone(), observed: Arc::default() };
     let observed = handle.observed.clone();
-    thread::spawn(move || run(&db, &roots, &observed, &tx, &rx, sweep));
+    thread::Builder::new()
+        .name(THREAD_NAME.to_owned())
+        .spawn(move || run(&db, &roots, &observed, &tx, &rx, sweep))
+        .expect("the counting thread starts");
     handle
 }
 
@@ -174,5 +179,18 @@ mod tests {
         wait_until("the earlier sweep's states are gone", || handle.observed() == Observed::default());
         handle.wake();
         wait_until("a second sweep", || ticks.load(Ordering::SeqCst) == 2);
+    }
+
+    #[test]
+    fn the_sweep_runs_on_a_thread_of_that_name() {
+        let named = Arc::new(Mutex::new(None));
+        let seen = named.clone();
+        let handle = spawn_with(PathBuf::new(), Vec::new(), move |_, _, _| {
+            *seen.lock().unwrap() = Some(thread::current().name().map(str::to_owned));
+            false
+        });
+        handle.wake();
+        wait_until("a sweep", || named.lock().unwrap().is_some());
+        assert_eq!(named.lock().unwrap().take().unwrap().as_deref(), Some(THREAD_NAME));
     }
 }
