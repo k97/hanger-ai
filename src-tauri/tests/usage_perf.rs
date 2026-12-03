@@ -15,13 +15,17 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection};
 use serde_json::json;
-use tauri_app_lib::annotations::{AssetAnnotation, EngineReach};
+use tauri_app_lib::annotations::{asset_annotations_on, AssetAnnotation, EngineReach};
 use tauri_app_lib::mcp::dialect::McpServer;
-use tauri_app_lib::mcp::discover::Registration;
+use tauri_app_lib::mcp::discover::{discover_machine, Registration};
 use tauri_app_lib::mcp::registry::ScopeTier;
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::scanner::get_engine_key;
-use tauri_app_lib::usage::show::{server_registrations, unused_assets, ShowInput, UnusedAssets};
+use tauri_app_lib::usage::show::{
+    asset_usage, repo_usage, server_registrations, unused_assets, AssetUsage, ServerRegistration, ShowInput, UnusedAssets,
+    UsageTarget,
+};
+use tauri_app_lib::{asset_usage_at, usage_query_at};
 use tauri_app_lib::usage::store::{commit_batch, Commit, SourceRow, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{self, RootReport, Root, SourceState, MAX_LINE};
 use tauri_app_lib::usage::worker::Observed;
@@ -207,11 +211,29 @@ fn registration(engine: Engine, name: &str) -> Registration {
     Registration { server, host_id: engine.id(), tier: ScopeTier::Global, config_path: format!("/h/{}.json", engine.id()) }
 }
 
-/// 300 skills, 30 subagents and 60 servers, some of each called, among 200,000 calls over 60 days from 2,000 skill
-/// names, the 60 servers' 1,200 tools and 30 subagents; the list is timed alone.
-#[test]
-#[ignore = "timing, release build"]
-fn the_unused_list_over_200k_calls() {
+/// The store the timed queries share: 300 skills, 30 subagents and 60 servers, some of each called, among 200,000
+/// calls over 60 days from 2,000 skill names, the 60 servers' 1,200 tools and 30 subagents. Every call is made in one
+/// linked repository, which has its own 10 skills, 3 subagents and a `.mcp.json` of 3 servers.
+struct Big {
+    _tmp: tempfile::TempDir,
+    home: PathBuf,
+    db: PathBuf,
+    conn: Connection,
+    /// The linked repository's `roots.abs_path`.
+    repo: String,
+    annotations: Vec<AssetAnnotation>,
+    regs: Vec<ServerRegistration>,
+    observed: Observed,
+    now: i64,
+}
+
+impl Big {
+    fn input(&self) -> ShowInput<'_> {
+        ShowInput { observed: &self.observed, annotations: &self.annotations, registrations: &self.regs, home: &self.home, now_ms: self.now }
+    }
+}
+
+fn big() -> Big {
     let tmp = tempfile::tempdir().unwrap();
     let base = fs::canonicalize(tmp.path()).unwrap();
     let home = base.join("home");
@@ -230,21 +252,36 @@ fn the_unused_list_over_200k_calls() {
     )
     .unwrap();
     let root = conn.last_insert_rowid();
-    let asset = |conn: &Connection, category: &str, name: &str, path: &str| {
+    let repo = base.join("work/demo");
+    fs::create_dir_all(&repo).unwrap();
+    conn.execute(
+        "INSERT INTO roots (kind, abs_path, engine_id, label, added_at) VALUES ('project', ?1, NULL, 'demo', 0)",
+        [repo.to_string_lossy()],
+    )
+    .unwrap();
+    let project = conn.last_insert_rowid();
+    let asset = |conn: &Connection, root: i64, engine: Option<i64>, scope: &str, category: &str, name: &str, path: &str| {
         conn.execute(
             "INSERT INTO assets (root_id, engine_id, category, scope, name, abs_path, parse_status, first_seen, last_seen)
-             VALUES (?1, ?2, ?3, 'global', ?4, ?5, 'ok', 0, 0)",
-            params![root, claude, category, name, path],
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'ok', 0, 0)",
+            params![root, engine, category, scope, name, path],
         )
         .unwrap();
     };
+    let skill_file = |dir: &Path| {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("SKILL.md"), "---\nname: x\n---\n").unwrap();
+        dir.to_string_lossy().into_owned()
+    };
+    let agent_file = |file: &Path| {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "---\nname: x\n---\n").unwrap();
+        file.to_string_lossy().into_owned()
+    };
     let mut annotations = Vec::new();
     for i in 0..300 {
-        let dir = home.join(format!(".claude/skills/skill-{i}"));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("SKILL.md"), "---\nname: x\n---\n").unwrap();
-        let path = dir.to_string_lossy().into_owned();
-        asset(&conn, "skill", &format!("skill-{i}"), &path);
+        let path = skill_file(&home.join(format!(".claude/skills/skill-{i}")));
+        asset(&conn, root, Some(claude), "global", "skill", &format!("skill-{i}"), &path);
         let reach = EngineReach {
             engine_id: claude,
             engine_key: key.to_string(),
@@ -257,21 +294,36 @@ fn the_unused_list_over_200k_calls() {
         annotations.push(AssetAnnotation { asset_path: path, mechanism: "none".to_string(), reach: vec![reach], beyond: None });
     }
     for i in 0..30 {
-        let file = home.join(format!(".claude/agents/agent-{i}.md"));
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, "---\nname: x\n---\n").unwrap();
-        asset(&conn, "subagent", &format!("agent-{i}"), &file.to_string_lossy());
+        let path = agent_file(&home.join(format!(".claude/agents/agent-{i}.md")));
+        asset(&conn, root, Some(claude), "global", "subagent", &format!("agent-{i}"), &path);
     }
     let mut found = Vec::new();
     for i in 0..60 {
         let (engine, name) = (if i % 2 == 0 { Engine::ClaudeCode } else { Engine::Codex }, format!("server-{i}"));
-        asset(&conn, "tool", &name, &format!("/h/{}.json:{name}", engine.id()));
+        asset(&conn, root, None, "global", "tool", &name, &format!("/h/{}.json:{name}", engine.id()));
         found.push(registration(engine, &name));
     }
     let regs = server_registrations(&found);
 
-    // Some of each kind are called (12 servers, the skills whose number ends in 0 to 3, three subagents); every
-    // other name is noise that matches nothing.
+    // The repository's own: skill-300 to 303, agent-4 and agent-9 are called there, skill-304 to 309 and agent-5 are
+    // not; of its servers, server-8 and server-10 are called and repo-only is not.
+    for i in 300..310 {
+        let path = skill_file(&repo.join(format!(".claude/skills/skill-{i}")));
+        asset(&conn, project, Some(claude), "project", "skill", &format!("skill-{i}"), &path);
+    }
+    for i in [4, 5, 9] {
+        let path = agent_file(&repo.join(format!(".claude/agents/agent-{i}.md")));
+        asset(&conn, project, Some(claude), "project", "subagent", &format!("agent-{i}"), &path);
+    }
+    let mcp = repo.join(".mcp.json");
+    fs::write(&mcp, r#"{"mcpServers":{"server-8":{"command":"demo"},"server-10":{"command":"demo"},"repo-only":{"command":"demo"}}}"#).unwrap();
+    for name in ["server-8", "server-10", "repo-only"] {
+        asset(&conn, project, None, "project", "tool", name, &format!("{}:{name}", mcp.display()));
+    }
+
+    // Some of each kind are called (12 servers from server-8 up, the skills whose number ends in 0 to 3, agent-4, 9
+    // and 14); every other name is noise that matches nothing.
+    let folder = repo.to_string_lossy().into_owned();
     let mut n = 0;
     let mut next = |i: usize| {
         n += 1;
@@ -282,7 +334,7 @@ fn the_unused_list_over_200k_calls() {
             8 => (Kind::Typed, format!("cmd-{}", i % 500), None),
             _ => (Kind::Agent, format!("agent-{}", i % 15), None),
         };
-        Call { call_id: format!("c{n}"), ts_ms: ts, kind, name, tool, in_subagent: false, folder: Some("/work/demo".to_string()) }
+        Call { call_id: format!("c{n}"), ts_ms: ts, kind, name, tool, in_subagent: false, folder: Some(folder.clone()) }
     };
     let row = SourceRow { dev: 1, inode: 2, offset: 3, size: 4, mtime_ns: 5, skipped: 0 };
     for batch in 0..200 {
@@ -295,20 +347,100 @@ fn the_unused_list_over_200k_calls() {
         RootReport { engine: Engine::ClaudeCode, dir: PathBuf::from("/s"), state: SourceState::Readable, blocked: None },
         RootReport { engine: Engine::Codex, dir: PathBuf::from("/s"), state: SourceState::Readable, blocked: None },
     ]);
-    let input = ShowInput { observed: &observed, annotations: &annotations, registrations: &regs, home: &home, now_ms: now };
+    Big { _tmp: tmp, home, db, conn, repo: folder, annotations, regs, observed, now }
+}
+
+/// The list is timed alone.
+#[test]
+#[ignore = "timing, release build"]
+fn the_unused_list_over_200k_calls() {
+    let b = big();
 
     let start = Instant::now();
-    let answer = unused_assets(&conn, &input).unwrap();
+    let answer = unused_assets(&b.conn, &b.input()).unwrap();
     let elapsed = start.elapsed();
 
     let UnusedAssets::Ready(r) = answer else { panic!("not ready: {answer:?}") };
     println!(
         "unused list over {} calls: {elapsed:?}; {} skills, {} subagents, {} servers listed",
-        rows(&db),
+        rows(&b.db),
         r.figures.skills,
         r.figures.subagents,
         r.figures.servers
     );
     assert!(r.figures.skills > 0 && r.figures.subagents > 0 && r.figures.servers > 0, "the list was not read: {:?}", r.figures);
     assert!(elapsed < Duration::from_millis(300), "the unused list took {elapsed:?}");
+}
+
+/// Details for a server, timed alone: every call in the window is matched against the known servers.
+#[test]
+#[ignore = "timing, release build"]
+fn server_details_over_200k_calls() {
+    let b = big();
+
+    let start = Instant::now();
+    let answer = asset_usage(&b.conn, &b.input(), &UsageTarget::Server { name: "server-8".to_string() }, Some(20)).unwrap();
+    let elapsed = start.elapsed();
+
+    let Some(AssetUsage::Counted { calls: Some(f), .. }) = answer else { panic!("no figures: {answer:?}") };
+    println!("server details over {} calls: {elapsed:?}; {} calls, {} tools called", rows(&b.db), f.total, f.tools_called.unwrap_or(0));
+    assert!(f.total > 0, "the server's calls were not counted");
+    assert!(elapsed < Duration::from_millis(300), "server details took {elapsed:?}");
+}
+
+/// The repository card, timed alone.
+#[test]
+#[ignore = "timing, release build"]
+fn the_repository_card_over_200k_calls() {
+    let b = big();
+
+    let start = Instant::now();
+    let answer = repo_usage(&b.conn, &b.input(), &b.repo).unwrap();
+    let elapsed = start.elapsed();
+
+    let card = answer.expect("a section");
+    println!("repository card over {} calls: {elapsed:?}; rows {:?}", rows(&b.db), card.rows.iter().map(|r| (&r.name, r.calls)).collect::<Vec<_>>());
+    assert!(card.rows.iter().any(|r| r.calls > 0), "no row has a call: {:?}", card.rows);
+    assert!(elapsed < Duration::from_millis(300), "the repository card took {elapsed:?}");
+}
+
+/// Each command's whole path: discovery over a home holding the servers' config files, the annotations over the
+/// store, then the query, as the commands run it (`usage_query_at`, `asset_usage_at`).
+#[test]
+#[ignore = "timing, release build"]
+fn each_commands_whole_path_over_200k_calls() {
+    let b = big();
+    let claude: Vec<String> = (0..60).step_by(2).map(|i| format!(r#""server-{i}":{{"command":"demo"}}"#)).collect();
+    fs::write(b.home.join(".claude.json"), format!(r#"{{"mcpServers":{{{}}}}}"#, claude.join(","))).unwrap();
+    let codex: String = (1..60).step_by(2).map(|i| format!("[mcp_servers.server-{i}]\ncommand = \"demo\"\n\n")).collect();
+    fs::create_dir_all(b.home.join(".codex")).unwrap();
+    fs::write(b.home.join(".codex/config.toml"), codex).unwrap();
+    // The annotations read the home folder through this variable, in this process only; nothing else here runs.
+    std::env::set_var("HANGER_TEST_HOME", &b.home);
+    let found = discover_machine(&b.home).registrations.len();
+    let annotated = asset_annotations_on(&b.conn).unwrap().len();
+    assert!(found >= 60 && annotated > 0, "discovery found {found} registrations, the annotations {annotated} assets");
+
+    let timed = |what: &str, run: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        let ok = run();
+        let elapsed = start.elapsed();
+        println!("{what}, whole path, over {} calls: {elapsed:?}", rows(&b.db));
+        assert!(ok, "{what} answered nothing to time");
+        elapsed
+    };
+    let list = timed("unused list", &|| {
+        matches!(usage_query_at(&b.db, &b.home, &b.observed, b.now, |c, i, _| unused_assets(c, i)), Ok(UnusedAssets::Ready(_)))
+    });
+    let server = UsageTarget::Server { name: "server-8".to_string() };
+    let details = timed("server details", &|| {
+        matches!(asset_usage_at(&b.db, &b.home, &b.observed, b.now, &server), Ok(AssetUsage::Counted { calls: Some(_), .. }))
+    });
+    let card = timed("repository card", &|| {
+        matches!(usage_query_at(&b.db, &b.home, &b.observed, b.now, |c, i, _| repo_usage(c, i, &b.repo)), Ok(Some(_)))
+    });
+    std::env::remove_var("HANGER_TEST_HOME");
+    for (what, took) in [("unused list", list), ("server details", details), ("repository card", card)] {
+        assert!(took < Duration::from_millis(300), "{what}'s whole path took {took:?}");
+    }
 }
