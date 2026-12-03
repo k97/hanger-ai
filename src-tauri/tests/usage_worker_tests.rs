@@ -174,6 +174,23 @@ fn a_woken_thread_with_counting_unset_counts_and_follows_appends() {
 }
 
 #[test]
+fn the_thread_counts_nothing_until_onboarding_is_finished_and_it_is_woken() {
+    let s = setup();
+    set(&s.db, "onboarding_complete", "false");
+    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects));
+
+    handle.wake();
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+    assert_eq!(handle.observed(), Observed::default());
+
+    // What `set_preference` does when onboarding finishes. Well inside the idle minute.
+    set(&s.db, "onboarding_complete", "true");
+    handle.wake();
+    wait_for_calls(&s.db, 1, 15);
+}
+
+#[test]
 fn the_screens_are_told_what_the_store_holds() {
     let s = setup();
     assert_eq!(serde_json::to_value(usage_state(&s.db).unwrap()).unwrap(), json!({"counting": true}));

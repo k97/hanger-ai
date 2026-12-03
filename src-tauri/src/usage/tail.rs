@@ -118,7 +118,7 @@ pub fn state_for_error(e: Option<&io::Error>) -> SourceState {
     }
 }
 
-/// Reads every root once, committing as it goes. `Refused` (counting is off, asked
+/// Reads every root once, committing as it goes. `Refused` (`store::reading_allowed` says no, asked
 /// before each root is listed, before each file is opened and every `GATE_BYTES` within one) ends the sweep; an `Err`
 /// is the store's. A file that cannot be
 /// read is reported through `on_root`, which fires once a root is listed and again when one of its files refuses.

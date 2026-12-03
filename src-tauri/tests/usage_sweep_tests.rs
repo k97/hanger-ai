@@ -313,6 +313,24 @@ fn with_counting_unset_the_sweep_reads() {
 }
 
 #[test]
+fn before_onboarding_is_finished_the_sweep_walks_and_stores_nothing() {
+    let s = setup();
+    copy_fixture(&s.home);
+    Connection::open(&s.db).unwrap().execute("DELETE FROM preferences WHERE key = 'onboarding_complete'", []).unwrap();
+
+    let (commit, reports) = sweep(&s.db, &roots(&s.home));
+
+    assert_eq!(commit, Commit::Refused);
+    assert!(reports.is_empty(), "{reports:?}");
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+
+    // The same folders are read once it is finished.
+    PreferencesStore::new(&s.db).unwrap().set_preference("onboarding_complete", "true").unwrap();
+    assert_eq!(sweep(&s.db, &roots(&s.home)).0, Commit::Written);
+    assert!(count(&s.db, "usage_event") > 0);
+}
+
+#[test]
 fn a_store_that_cannot_answer_is_an_error_and_walks_nothing() {
     let s = setup();
     copy_fixture(&s.home);

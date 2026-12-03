@@ -2429,8 +2429,8 @@ fn start_scan(
         // `run()` manages `McpLaunches` unconditionally, so `state` cannot
         // miss it here.
         finish_scan(&app_clone.state::<McpLaunches>(), &get_db_path(&app_clone), &combined_inventory);
-        // The counting thread holds its first sweep for a wake like this one, or a minute, so the backfill does not
-        // compete with the startup scan.
+        // The counting thread holds its first sweep for a wake like this one, or a minute, so a launch's backfill does
+        // not compete with the startup scan. On a new install finishing onboarding wakes it as the first scan starts.
         wake_usage(&app_clone);
 
         {
@@ -2835,7 +2835,8 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     store.set_preference(&key, &value).map_err(|e| e.to_string())?;
 
     if has_changed {
-        if key == usage::store::COUNTING_KEY {
+        // Either one can open the gate on reading session files.
+        if key == usage::store::COUNTING_KEY || key == usage::store::ONBOARDING_KEY {
             wake_usage(&app);
         }
 
@@ -3116,7 +3117,7 @@ pub fn run() {
                 init_sentry_client(crash);
             }
 
-            // Counts calls from session files in the background, from the first launch, until counting is turned off.
+            // Counts calls from session files in the background once onboarding is finished, until counting is turned off.
             app.manage(usage::worker::spawn(get_db_path(handle), usage::tail::roots(&scanner::get_home_dir())));
 
             let next = std::panic::take_hook();

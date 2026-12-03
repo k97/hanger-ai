@@ -9,11 +9,18 @@ use tauri_app_lib::usage::store::{
 };
 use tauri_app_lib::usage::{Call, Engine, Kind};
 
-/// A store with onboarding finished and nothing else stored.
-fn fresh_store() -> (tempfile::TempDir, PathBuf) {
+/// A store with nothing stored, as on a first launch.
+fn bare_store() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("hanger.db");
-    PreferencesStore::new(&db).unwrap().set_preference("onboarding_complete", "true").unwrap();
+    PreferencesStore::new(&db).unwrap();
+    (dir, db)
+}
+
+/// A store with onboarding finished and nothing else stored.
+fn fresh_store() -> (tempfile::TempDir, PathBuf) {
+    let (dir, db) = bare_store();
+    pref(&db, "onboarding_complete", "true");
     (dir, db)
 }
 
@@ -122,6 +129,26 @@ fn nothing_is_written_with_counting_off() {
         assert_eq!(commit(&mut conn, "p", "s", &[call("c1", 1000)]), expected, "counting={counting:?}");
         let rows = i64::from(wrote);
         assert_eq!((count(&conn, "usage_event"), count(&conn, "usage_source")), (rows, rows));
+    }
+}
+
+#[test]
+fn nothing_is_written_before_onboarding_is_finished() {
+    // (onboarding_complete, usage_counting)
+    for (onboarding, counting) in [(None, None), (None, Some("true")), (Some("false"), None)] {
+        let (_dir, db) = bare_store();
+        if let Some(v) = onboarding {
+            pref(&db, "onboarding_complete", v);
+        }
+        if let Some(v) = counting {
+            pref(&db, COUNTING_KEY, v);
+        }
+        let mut conn = open_writer(&db).unwrap();
+        let case = format!("onboarding={onboarding:?} counting={counting:?}");
+
+        assert!(!may_read(&conn), "may_read: {case}");
+        assert_eq!(commit(&mut conn, "p", "s", &[call("c1", 1000)]), Commit::Refused, "{case}");
+        assert_eq!((count(&conn, "usage_event"), count(&conn, "usage_source")), (0, 0), "{case}");
     }
 }
 
