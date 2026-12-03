@@ -1018,8 +1018,8 @@ column headers, no header-click sorting. A group head is T3's shelf header,
 `h-8 px-2.5 text-small font-medium text-ink-3`: the label, a 1px rule
 (`ui/separator`, `flex-1`, `--line`), the backend's figure in `font-normal
 tabular` (none with an engine picked), and the View control at the end of
-the first head on screen (a repository: while the MCP servers rows are
-drawn). Heads after
+the first head on screen on Global; a repository draws no View control.
+Heads after
 the first take `mt-2.5`. **No head is sticky** (Task 3, Review Focus 3): the
 MCP servers head (`data-testid="section-header-tools"`) was, and once the
 list scrolled past its rows it sat over the Subagent rows with a stale
@@ -4199,7 +4199,7 @@ engine, a proposal and an unknown asset; and `ui/conversation` shown a second ti
 bar's mode (`follow={false}`), with a list tall enough to overflow. The history menu opens
 on a click, so its empty state is a thread with no earlier chats and a note to click the
 clock; the scroll-to-bottom pill is measured, so it draws only in the app. Composites holds
-49 specimens, counted from the page. Nothing on it is a picture, so nothing on it can drift from the
+58 specimens, counted from the page. Nothing on it is a picture, so nothing on it can drift from the
 app; after a pull, one page shows every component in the current theme.
 
 **Every component is on the page, or says why not — enforced.** From

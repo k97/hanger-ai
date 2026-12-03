@@ -1514,7 +1514,7 @@ One asset's Usage section (`usage::show::asset_usage`): how often the calls Hang
 ### CallFigures Schema
 - `total`, `by_model` (calls not typed as a command), `typed`, `sessions` (distinct sessions): `number`
 - `tools_called`: `number | null` (servers only: distinct tools called)
-- `tool_count`: `number | null` (servers only, from the probe cache; never 0: an empty cached list, a failed probe's included, gives `null`)
+- `tool_count`: `number | null` (a `server` target only, from the probe cache; never 0: an empty cached list, a failed probe's included, gives `null`. An `asset` target gets `null`, a server row's included)
 - `last`: `{ "ts_ms": number, "repo": string | null } | null` (`repo`: the label of the deepest linked repository that holds the call's working folder)
 
 ### EngineLine Schema
@@ -1538,7 +1538,7 @@ The global skills, MCP servers and subagents that the engines Hanger counts did 
 
 ### UnusedAssets Schema
 - `{ "state": "off" }`: counting is stored off
-- `{ "state": "pending" }`: the counting thread has not finished a sweep since launch, or none has ever finished with counting on
+- `{ "state": "pending" }`: the counting thread has not finished a sweep since launch, none has ever finished with counting on, or the last sweep failed or was refused (counting turned off during it, a store error, a panic), which empties what it saw
 - `{ "state": "blocked" }`: no engine is read now, and macOS or the file system refused a session folder
 - `{ "state": "short_history", "held_since_ms": number | null }`: no engine read now holds 30 days of history. `held_since_ms` is the earliest start of history among the engines read now; `null` when none has one, or when an engine not read now holds older calls
 - `{ "state": "ready", "since_ms": number, "counted_engines": string[], "paths": string[], "server_names": string[], "registrations": string[], "figures": UnusedFigures, "not_shown": NotShown }`: `since_ms` is 30 days before now; `counted_engines` are the display names of the engines read now that hold 30 days; `paths` are listed skills' and subagents' `abs_path`s, `server_names` listed servers' names and `registrations` their `{config_path}:{name}` keys
@@ -1576,7 +1576,7 @@ A repository card's "Its assets, called here" (`usage::show::repo_usage`): the r
 
 ## 81. get_usage_progress
 
-How far the counting thread's sweep has got through the session files, as a share of bytes (`usage::worker::usage_progress`). A sweep lists every session folder before it reads any file. On a first read (no sweep has finished with counting on yet), the total is every listed session file's whole size, and the count starts from what earlier sweeps stored as read, so a read stopped halfway resumes near 50. On a later read, the total is the bytes added since, and the count starts from 0. A file that cannot be read counts as read; bytes written after the listing are not counted in the figure. The figure moves after every megabyte read within a file and after each file. The counting thread emits `usage-progress` with a `UsageProgress` whenever the reply differs from the last one it sent: once a sweep is past its first second and as it moves on, and when the sweep ends, however it ended (`percent` back to `null`), which it also sends when it equals the last one if the sweep was past its first second with bytes to read. The reply names no file and holds no file count and no time estimate.
+How far the counting thread's sweep has got through the session files, as a share of bytes (`usage::worker::usage_progress`). A sweep lists every session folder before it reads any file. On a first read (no sweep has finished with counting on yet), the total is every listed session file's whole size, and the count starts from what earlier sweeps stored as read, so a read stopped halfway resumes near 50. On a later read, the total is the bytes added since, and the count starts from 0. A file that cannot be read counts as read; bytes written after the listing are not counted in the figure. The figure moves after every megabyte read within a file and after each file. The counting thread emits `usage-progress` with a `UsageProgress` whenever the reply differs from the last one it sent: once a sweep is past its first second and as it moves on, and when the sweep ends, however it ended (`percent` back to `null`), which it also sends when it equals the last one if the sweep was past its first second with a total above zero. The reply names no file and holds no file count and no time estimate.
 
 - **Command Name:** `get_usage_progress`
 - **Arguments:** none
@@ -1584,4 +1584,4 @@ How far the counting thread's sweep has got through the session files, as a shar
 
 ### UsageProgress Schema
 - `first_read_done`: `boolean` (while a sweep runs, whether a sweep had finished with counting on before this one began; between sweeps, whether one has: the `usage_first_read_done` preference)
-- `percent`: `number | null` (0 to 99, never 100 while a sweep runs; `null` between sweeps, in a sweep's first second, and when the sweep has nothing to read)
+- `percent`: `number | null` (0 to 99, never 100 while a sweep runs; `null` between sweeps, in a sweep's first second, and when the sweep's total is zero. A first read whose bytes were all read by earlier sweeps answers 99 once past its first second)

@@ -727,7 +727,7 @@ fn an_engine_with_five_days_of_history_waits_while_another_has_forty() {
 
 #[test]
 fn an_asset_nothing_loads_is_neither_listed_nor_counted() {
-    // Provisional, pending the owner's answer to "An asset nothing loads".
+    // Decided: an asset no engine loads is left off the unused list (docs/plans/2026-12-03-usage-slice2-decisions.md, round 5).
     let mut s = store();
     let now = later();
     let (claude, root) = s.claude_root();
