@@ -30,6 +30,10 @@ use crate::scanner::{classify_denial, Denial};
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
 const BATCH_CALLS: usize = 1_000;
 const BATCH_BYTES: u64 = 16 * 1024 * 1024;
+/// How much of one file is read between two questions of the gate, so Turn off does not wait for a batch to fill.
+// shortcut: asked between lines, so a line already begun is read to its end first; ask inside `next_line` if lines
+// over `MAX_LINE` turn up long enough to matter.
+const GATE_BYTES: u64 = 1024 * 1024;
 
 /// One folder an engine writes session files under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +109,8 @@ pub fn state_for_error(e: Option<&io::Error>) -> SourceState {
 }
 
 /// Reads every root once, committing as it goes. `Refused` (the notice is unanswered or counting is off, asked
-/// before each root is listed and before each file is opened) ends the sweep; an `Err` is the store's. A file that cannot be
+/// before each root is listed, before each file is opened and every `GATE_BYTES` within one) ends the sweep; an `Err`
+/// is the store's. A file that cannot be
 /// read is reported through `on_root`, which fires once a root is listed and again when one of its files refuses.
 pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> rusqlite::Result<Commit> {
     let mut conn = store::open_writer(db)?;
@@ -135,7 +140,7 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
             if !store::reading_allowed(&conn)? {
                 return Ok(Commit::Refused);
             }
-            let file = Source { root, path: &path, path_hash: &path_hash, prior, prefilter };
+            let file = Source { root, path: &path, path_hash: &path_hash, prior, prefilter, gate: store::reading_allowed };
             match file.read(&mut conn, &mut line) {
                 Ok(Commit::Written) => {}
                 Ok(Commit::Refused) => return Ok(Commit::Refused),
@@ -251,6 +256,8 @@ struct Source<'a> {
     path_hash: &'a str,
     prior: Option<&'a SourceRow>,
     prefilter: &'a Regex,
+    /// What is asked while the file is read: `store::reading_allowed`, passed in so a test can shut it mid-file.
+    gate: fn(&Connection) -> rusqlite::Result<bool>,
 }
 
 impl Source<'_> {
@@ -291,6 +298,7 @@ impl Source<'_> {
         let mut src = reader.take(size - offset);
         let mut calls: Vec<Call> = Vec::new();
         let mut unsaved = 0;
+        let mut unasked = 0;
         loop {
             let (ended, n) = next_line(&mut src, line)?;
             match ended {
@@ -313,6 +321,14 @@ impl Source<'_> {
             }
             offset += n;
             unsaved += n;
+            unasked += n;
+            if unasked >= GATE_BYTES {
+                // Nothing is committed on the way out, so what was read since the last batch is read again.
+                if !(self.gate)(conn)? {
+                    return Ok(Commit::Refused);
+                }
+                unasked = 0;
+            }
             if calls.len() >= BATCH_CALLS || unsaved >= BATCH_BYTES {
                 // Mid-file: size -1 never matches a stat, so the next sweep opens the file again.
                 let row = SourceRow { dev, inode, offset, size: -1, mtime_ns, skipped };
@@ -364,5 +380,41 @@ mod tests {
             .collect();
         assert_eq!(changed, [true, false, true, false, false, false]);
         assert_eq!((report.state, report.blocked), (BlockedByMacos, Some("/r/c".into())));
+    }
+
+    // Here and not in tests/: nothing read after Turn off is ever stored, so only the read loop's own question shows
+    // that it stops. The store's gate stays open, so a loop that read on to the end would commit.
+    #[test]
+    fn a_gate_that_shuts_mid_file_stops_the_read_with_nothing_marked_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("hanger.db");
+        crate::preferences::PreferencesStore::new(&db).unwrap().set_preference(store::NOTICE_KEY, "true").unwrap();
+        let path = tmp.path().join("s.jsonl");
+        let call = r#"{"type":"assistant","timestamp":"2026-11-01T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__demo__look","input":{}}]}}"#;
+        let prose = format!("{}\n", "p".repeat(4095));
+        std::fs::write(&path, format!("{call}\n{}", prose.repeat(600))).unwrap();
+        let root = Root { engine: Engine::ClaudeCode, dir: tmp.path().to_path_buf() };
+        let prefilter = Regex::new("tool_use").unwrap();
+        let mut conn = store::open_writer(&db).unwrap();
+        let mut read = |gate| {
+            let file = Source { root: &root, path: &path, path_hash: "h", prior: None, prefilter: &prefilter, gate };
+            let ended = file.read(&mut conn, &mut Vec::new());
+            let stored: (i64, i64) = conn
+                .query_row("SELECT (SELECT count(*) FROM usage_event), (SELECT count(*) FROM usage_source)", [], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap();
+            (ended, stored)
+        };
+
+        let (shut, stored) = read(|_| Ok(false));
+        assert!(matches!(shut, Ok(Commit::Refused)), "a shut gate is not read past");
+        assert_eq!(stored, (0, 0));
+
+        let (unreadable, stored) = read(|_| Err(rusqlite::Error::QueryReturnedNoRows));
+        assert!(matches!(unreadable, Err(Failed::Store(_))), "a gate that cannot answer is not read past");
+        assert_eq!(stored, (0, 0));
+
+        let (open, stored) = read(store::reading_allowed);
+        assert!(matches!(open, Ok(Commit::Written)));
+        assert_eq!(stored, (1, 1));
     }
 }

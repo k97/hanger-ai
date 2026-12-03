@@ -345,6 +345,31 @@ fn turning_off_between_files_stops_the_sweep() {
 }
 
 #[test]
+fn turning_off_mid_file_leaves_the_unstored_calls_to_be_read_again() {
+    let s = setup();
+    let calls: String = (0..1200).map(|i| format!("{}\n", call_line(&format!("t{i}"), "2026-11-01T10:00:00.000Z"))).collect();
+    fs::write(session_file(&s.home, "s.jsonl"), calls).unwrap();
+    // Turns counting off as the first batch lands, with the rest of the file still to read.
+    Connection::open(&s.db)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER turn_off AFTER INSERT ON usage_source BEGIN
+                 INSERT OR REPLACE INTO preferences (key, value) VALUES ('{COUNTING_KEY}', 'false');
+             END"
+        ))
+        .unwrap();
+
+    assert_eq!(sweep(&s.db, &claude_root(&s.home)).0, Commit::Refused);
+    assert_eq!(count(&s.db, "usage_event"), 1000);
+
+    Connection::open(&s.db).unwrap().execute_batch("DROP TRIGGER turn_off").unwrap();
+    PreferencesStore::new(&s.db).unwrap().set_preference(COUNTING_KEY, "true").unwrap();
+
+    assert_eq!(sweep(&s.db, &claude_root(&s.home)).0, Commit::Written);
+    assert_eq!(count(&s.db, "usage_event"), 1200);
+}
+
+#[test]
 fn turning_off_while_every_file_is_unchanged_lists_no_later_folder() {
     let s = setup();
     copy_fixture(&s.home);
