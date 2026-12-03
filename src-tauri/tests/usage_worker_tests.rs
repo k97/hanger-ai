@@ -174,20 +174,20 @@ fn a_woken_thread_with_counting_unset_counts_and_follows_appends() {
 }
 
 #[test]
-fn the_thread_counts_nothing_until_onboarding_is_finished_and_it_is_woken() {
+fn a_tick_counts_nothing_until_onboarding_is_finished() {
     let s = setup();
     set(&s.db, "onboarding_complete", "false");
-    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects));
+    let roots = claude_root(&s.projects);
+    let observed = seen_before(&s.projects);
 
-    handle.wake();
-    thread::sleep(Duration::from_secs(2));
+    assert!(!tick(&s.db, &roots, &observed));
+    assert_eq!(observed.lock().unwrap().0, []);
     assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
-    assert_eq!(handle.observed(), Observed::default());
 
-    // What `set_preference` does when onboarding finishes. Well inside the idle minute.
+    // The next tick reads, with nothing restarted.
     set(&s.db, "onboarding_complete", "true");
-    handle.wake();
-    wait_for_calls(&s.db, 1, 15);
+    assert!(tick(&s.db, &roots, &observed));
+    assert_eq!(count(&s.db, "usage_event"), 1);
 }
 
 #[test]
