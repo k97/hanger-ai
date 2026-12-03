@@ -120,38 +120,70 @@ pub fn state_for_error(e: Option<&io::Error>) -> SourceState {
 
 /// Reads every root once, committing as it goes. `Refused` (`store::reading_allowed` says no, asked
 /// before each root is listed, before each file is opened and every `GATE_BYTES` within one) ends the sweep; an `Err`
-/// is the store's. A file that cannot be
+/// is the store's. Every root is listed before any file is read. A file that cannot be
 /// read is reported through `on_root`, which fires once a root is listed and again when one of its files refuses.
 pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> rusqlite::Result<Commit> {
+    sweep_with_progress(db, roots, on_root, &mut |_, _| {})
+}
+
+/// `sweep`, telling `on_bytes` (done, total) once every root is listed, every `GATE_BYTES` within a file and after each
+/// file. A first read (`store::FIRST_READ_KEY` unset) totals every listed file's size and starts from the bytes earlier
+/// sweeps read; a later one totals the bytes pending and starts from 0. A file that refuses counts as read, and bytes
+/// written after the listing wait for the next sweep.
+pub fn sweep_with_progress(
+    db: &Path,
+    roots: &[Root],
+    on_root: &mut dyn FnMut(RootReport),
+    on_bytes: &mut dyn FnMut(u64, u64),
+) -> rusqlite::Result<Commit> {
     let mut conn = store::open_writer(db)?;
     if !store::reading_allowed(&conn)? {
         return Ok(Commit::Refused);
     }
     let known = store::sources(&conn)?;
+    let first_read = store::pref(&conn, store::FIRST_READ_KEY)?.is_none();
     let claude_lines = Regex::new(r#""tool_use"|<command-name>"#).expect("a fixed pattern");
     let codex_lines = Regex::new("McpToolCall|mcp_tool_call_end").expect("a fixed pattern");
     let mut line = Vec::new();
+    let (mut done, mut total) = (0, 0);
+    let mut listed = Vec::with_capacity(roots.len());
     for root in roots {
         if !store::reading_allowed(&conn)? {
             return Ok(Commit::Refused);
         }
-        let (files, mut report) = list(root);
+        let (files, report) = list(root);
         on_root(report.clone());
+        let mut to_read = Vec::new();
+        for (path, meta) in files {
+            let path_hash = blake3::hash(path.as_os_str().as_bytes()).to_hex().to_string();
+            let prior = known.get(&(root.engine.id().to_string(), path_hash.clone()));
+            let size = meta.size();
+            let skip = prior.is_some_and(|row| unchanged(row, &meta));
+            let read = if skip { size } else { prior.filter(|row| resumes(row, &meta)).map_or(0, |row| row.offset) };
+            if first_read {
+                (done, total) = (done + read, total + size);
+            } else {
+                total += size - read;
+            }
+            if !skip {
+                to_read.push((path, path_hash, prior, size - read));
+            }
+        }
+        listed.push((root, to_read, report));
+    }
+    on_bytes(done, total);
+    for (root, files, mut report) in listed {
         let prefilter = match root.engine {
             Engine::ClaudeCode => &claude_lines,
             Engine::Codex => &codex_lines,
         };
-        for (path, meta) in files {
-            let path_hash = blake3::hash(path.as_os_str().as_bytes()).to_hex().to_string();
-            let prior = known.get(&(root.engine.id().to_string(), path_hash.clone()));
-            if prior.is_some_and(|row| unchanged(row, &meta)) {
-                continue;
-            }
+        for (path, path_hash, prior, pending) in files {
             if !store::reading_allowed(&conn)? {
                 return Ok(Commit::Refused);
             }
             let file = Source { root, path: &path, path_hash: &path_hash, prior, prefilter, gate: store::reading_allowed };
-            match file.read(&mut conn, &mut line) {
+            let start = done;
+            match file.read(&mut conn, &mut line, &mut |read| on_bytes(start + read.min(pending), total)) {
                 Ok(Commit::Written) => {}
                 Ok(Commit::Refused) => return Ok(Commit::Refused),
                 Err(Failed::Store(e)) => return Err(e),
@@ -161,6 +193,9 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
                     }
                 }
             }
+            // Read, refused or grown since the listing: what the listing saw is done.
+            done = start + pending;
+            on_bytes(done, total);
         }
     }
     Ok(Commit::Written)
@@ -207,6 +242,11 @@ fn mtime_ns(meta: &Metadata) -> i64 {
 
 fn unchanged(row: &SourceRow, meta: &Metadata) -> bool {
     (row.dev, row.inode, row.size, row.mtime_ns) == (meta.dev(), meta.ino(), meta.size() as i64, mtime_ns(meta))
+}
+
+/// Whether a read of this file goes on from the row's offset: the same file, not shorter than what was read.
+fn resumes(row: &SourceRow, meta: &Metadata) -> bool {
+    (row.dev, row.inode) == (meta.dev(), meta.ino()) && row.offset <= meta.size()
 }
 
 enum Failed {
@@ -271,7 +311,8 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-    fn read(&self, conn: &mut Connection, line: &mut Vec<u8>) -> Result<Commit, Failed> {
+    /// `progress` is told the bytes read past the starting offset every `GATE_BYTES`.
+    fn read(&self, conn: &mut Connection, line: &mut Vec<u8>, progress: &mut dyn FnMut(u64)) -> Result<Commit, Failed> {
         // The listing saw a regular file. One swapped since for a link is not followed, a FIFO is not waited on, and
         // whatever is not a regular file is skipped, as the walk skips it.
         // shortcut: a parent folder swapped for a link is still followed; refusing links in every part of the path
@@ -288,9 +329,10 @@ impl Source<'_> {
         // shortcut: a file rewritten in place (same inode, not shorter than the offset) is read as an append, so
         // changed bytes before the offset are never seen; compare a hash of those bytes if real files show it.
         let (mut offset, mut skipped) = match self.prior {
-            Some(row) if (row.dev, row.inode) == (dev, inode) && row.offset <= size => (row.offset, row.skipped),
+            Some(row) if resumes(row, &meta) => (row.offset, row.skipped),
             _ => (0, 0),
         };
+        let start = offset;
         let rel = self.path.strip_prefix(&self.root.dir).unwrap_or(self.path);
         let session_ref = session_ref(self.root.engine, rel);
         let in_subagent_file = rel.components().any(|c| c.as_os_str() == "subagents");
@@ -333,6 +375,7 @@ impl Source<'_> {
             unsaved += n;
             unasked += n;
             if unasked >= GATE_BYTES {
+                progress(offset - start);
                 // Nothing is committed on the way out, so what was read since the last batch is read again.
                 if !(self.gate)(conn)? {
                     return Ok(Commit::Refused);
@@ -408,7 +451,7 @@ mod tests {
         let mut conn = store::open_writer(&db).unwrap();
         let mut read = |gate| {
             let file = Source { root: &root, path: &path, path_hash: "h", prior: None, prefilter: &prefilter, gate };
-            let ended = file.read(&mut conn, &mut Vec::new());
+            let ended = file.read(&mut conn, &mut Vec::new(), &mut |_| {});
             let stored: (i64, i64) = conn
                 .query_row("SELECT (SELECT count(*) FROM usage_event), (SELECT count(*) FROM usage_source)", [], |r| Ok((r.get(0)?, r.get(1)?)))
                 .unwrap();

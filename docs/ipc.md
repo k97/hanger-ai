@@ -1571,3 +1571,17 @@ A repository card's "Its assets, called here" (`usage::show::repo_usage`): the r
 - `rows`: `{ "name": string, "calls": number }[]` (at most four, most calls first, then by name)
 - `also`: `{ "engines": string[], "names": string[] } | null` (engines that load a shown row and that Hanger does not count for its kind, and those rows' names)
 - `nested`: `boolean` (another linked repository's path is inside this one's; its calls are counted there, not here)
+
+---
+
+## 81. get_usage_progress
+
+How far the counting thread's sweep has got through the session files, as a share of bytes (`usage::worker::usage_progress`). A sweep lists every session folder before it reads any file. On a first read (no sweep has finished with counting on yet), the total is every listed session file's whole size, and the count starts from what earlier sweeps stored as read, so a read stopped halfway resumes near 50. On a later read, the total is the bytes added since, and the count starts from 0. A file that cannot be read counts as read; bytes written after the listing wait for the next sweep. The figure moves after every megabyte read within a file and after each file. The counting thread emits `usage-progress` with a `UsageProgress` whenever the reply differs from the last one it sent: once a sweep is past its first second and as it moves on, and when the sweep ends, however it ended (`percent` back to `null`). The reply names no file and holds no file count and no time estimate.
+
+- **Command Name:** `get_usage_progress`
+- **Arguments:** none
+- **Response:** `UsageProgress` or `string` (`usage_progress_failed`: the store could not be read)
+
+### UsageProgress Schema
+- `first_read_done`: `boolean` (while a sweep runs, whether a sweep had finished with counting on before this one began; between sweeps, whether one has: the `usage_first_read_done` preference)
+- `percent`: `number | null` (0 to 99, never 100 while a sweep runs; `null` between sweeps, in a sweep's first second, and when the sweep has nothing to read)

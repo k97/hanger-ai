@@ -2901,6 +2901,14 @@ fn get_usage_state(app: AppHandle) -> Result<usage::store::UsageState, String> {
     usage::store::usage_state(&get_db_path(&app)).map_err(|_| "usage_state_failed".to_string())
 }
 
+/// How far a read of session files has got (`usage::worker::UsageProgress`). `(async)`: reads the store, which a
+/// writer can hold.
+#[tauri::command(async)]
+fn get_usage_progress(app: AppHandle) -> Result<usage::worker::UsageProgress, String> {
+    let worker = app.try_state::<usage::worker::Handle>();
+    usage::worker::usage_progress(worker.as_deref(), &get_db_path(&app)).map_err(|_| "usage_progress_failed".to_string())
+}
+
 /// Clear waits for the store's write lock, so it runs off the async workers.
 #[tauri::command]
 async fn clear_usage_history(app: AppHandle) -> Result<(), String> {
@@ -3186,10 +3194,17 @@ pub fn run() {
             }
 
             // Counts calls from session files in the background once onboarding is finished, until counting is turned off.
-            let announcer = handle.clone();
-            app.manage(usage::worker::spawn(get_db_path(handle), usage::tail::roots(&scanner::get_home_dir()), move || {
-                let _ = announcer.emit("usage-changed", ());
-            }));
+            let (announcer, reporter) = (handle.clone(), handle.clone());
+            app.manage(usage::worker::spawn(
+                get_db_path(handle),
+                usage::tail::roots(&scanner::get_home_dir()),
+                move || {
+                    let _ = announcer.emit("usage-changed", ());
+                },
+                move |progress| {
+                    let _ = reporter.emit("usage-progress", progress);
+                },
+            ));
 
             let next = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
@@ -3287,6 +3302,7 @@ pub fn run() {
             get_preference,
             set_preference,
             get_usage_state,
+            get_usage_progress,
             clear_usage_history,
             get_permission_report,
             open_privacy_settings,

@@ -14,7 +14,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
-use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY};
+use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{self, Root, RootReport, SourceState, MAX_LINE};
 use tauri_app_lib::usage::worker::Observed;
 use tauri_app_lib::usage::{permissions, Engine};
@@ -363,6 +363,122 @@ fn turning_off_between_files_stops_the_sweep() {
 
     assert_eq!((commit, fired), (Commit::Refused, 1));
     assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+/// One root, so nothing is listed after it: only the check before a file is opened can stop this sweep. The test above
+/// lists more roots, and the check before the next root's listing stops it first.
+#[test]
+fn turning_off_before_a_file_is_opened_stops_the_sweep() {
+    let s = setup();
+    copy_fixture(&s.home);
+    // Opening this file would be reported, so a sweep that opened it before asking again would fire twice.
+    let session = s.home.join(".claude/projects/-work-demo/s1.jsonl");
+    let _restore = Restore(session.clone(), 0o644);
+    fs::set_permissions(&session, fs::Permissions::from_mode(0o000)).unwrap();
+    let db = s.db.clone();
+    let mut fired = 0;
+
+    let commit = tail::sweep(&s.db, &claude_root(&s.home), &mut |_| {
+        fired += 1;
+        PreferencesStore::new(&db).unwrap().set_preference(COUNTING_KEY, "false").unwrap();
+    })
+    .unwrap();
+
+    assert_eq!((commit, fired), (Commit::Refused, 1));
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+/// Sweeps with progress, keeping every (done, total) it was told.
+fn sweep_told(db: &Path, roots: &[Root]) -> Vec<(u64, u64)> {
+    let mut told = Vec::new();
+    tail::sweep_with_progress(db, roots, &mut |_| {}, &mut |done, total| told.push((done, total))).unwrap();
+    told
+}
+
+fn size(path: &Path) -> u64 {
+    fs::metadata(path).unwrap().len()
+}
+
+#[test]
+fn a_first_read_sizes_every_root_before_it_starts() {
+    let s = setup();
+    copy_fixture(&s.home);
+    let roots = roots(&s.home);
+    let by_root: Vec<u64> = roots
+        .iter()
+        .map(|r| walkdir::WalkDir::new(&r.dir).into_iter().filter_map(Result::ok).filter(|e| e.path().extension() == Some("jsonl".as_ref())).map(|e| size(e.path())).sum())
+        .collect();
+    assert!(by_root[0] > 0 && by_root[1] > 0, "two roots hold files: {by_root:?}");
+    let db = s.db.clone();
+    let mut first = None;
+
+    tail::sweep_with_progress(&s.db, &roots, &mut |_| {}, &mut |done, total| {
+        // Told before anything is stored: every root listed, no file read.
+        first.get_or_insert((done, total, count(&db, "usage_source")));
+    })
+    .unwrap();
+
+    assert_eq!(first, Some((0, by_root.iter().sum(), 0)));
+}
+
+#[test]
+fn a_resumed_first_read_starts_from_what_was_read_and_a_later_one_from_zero() {
+    let s = setup();
+    let line = |id: &str| format!("{}\n", call_line(id, "2026-11-01T10:00:00.000Z"));
+    let a = session_file(&s.home, "a.jsonl");
+    append(&a, line("t1").as_bytes());
+    // `tail::sweep` leaves the first-read key unset: only the counting thread writes it.
+    sweep(&s.db, &claude_root(&s.home));
+    let read = size(&a);
+    append(&a, line("t2").as_bytes());
+    let b = session_file(&s.home, "b.jsonl");
+    append(&b, line("t3").as_bytes());
+    let total = size(&a) + size(&b);
+
+    let told = sweep_told(&s.db, &claude_root(&s.home));
+
+    assert_eq!((told.first(), told.last()), (Some(&(read, total)), Some(&(total, total))));
+
+    PreferencesStore::new(&s.db).unwrap().set_preference(FIRST_READ_KEY, "true").unwrap();
+    let t4 = line("t4");
+    append(&a, t4.as_bytes());
+    let pending = t4.len() as u64;
+
+    let told = sweep_told(&s.db, &claude_root(&s.home));
+
+    assert_eq!((told.first(), told.last()), (Some(&(0, pending)), Some(&(pending, pending))));
+    assert_eq!(ids(&s.db), ["t1", "t2", "t3", "t4"]);
+}
+
+#[test]
+fn a_long_file_is_told_as_it_is_read() {
+    let s = setup();
+    let a = session_file(&s.home, "a.jsonl");
+    fs::write(&a, format!("{}\n", "p".repeat(4095)).repeat(768)).unwrap();
+    let total = size(&a);
+
+    let told = sweep_told(&s.db, &claude_root(&s.home));
+
+    let within: Vec<u64> = told.iter().filter(|(done, _)| (1..total).contains(done)).map(|(done, _)| *done).collect();
+    assert_eq!(within, [1 << 20, 2 << 20], "told every megabyte of three");
+    assert_eq!((told.first(), told.last()), (Some(&(0, total)), Some(&(total, total))));
+}
+
+#[test]
+fn a_refused_file_still_reaches_the_total() {
+    let s = setup();
+    let a = session_file(&s.home, "a.jsonl");
+    fs::write(&a, format!("{}\n", call_line("t1", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let b = session_file(&s.home, "b.jsonl");
+    fs::write(&b, format!("{}\n", call_line("t2", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let _restore = Restore(a.clone(), 0o644);
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o000)).unwrap();
+    let total = size(&a) + size(&b);
+
+    let told = sweep_told(&s.db, &claude_root(&s.home));
+
+    assert_eq!((told.first(), told.last()), (Some(&(0, total)), Some(&(total, total))));
+    assert_eq!(ids(&s.db), ["t2"]);
 }
 
 #[test]

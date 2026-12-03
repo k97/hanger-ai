@@ -7,6 +7,7 @@ mod common;
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +19,7 @@ use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::usage::store::{usage_state, CLEARED_KEY, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{Root, RootReport, SourceState};
-use tauri_app_lib::usage::worker::{self, tick, Observed};
+use tauri_app_lib::usage::worker::{self, percent, tick, Observed, UsageProgress};
 use tauri_app_lib::usage::Engine;
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/usage/home");
@@ -159,7 +160,7 @@ fn wait_for_calls(db: &Path, calls: i64, seconds: u64) {
 #[test]
 fn a_woken_thread_with_counting_unset_counts_and_follows_appends() {
     let s = setup();
-    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects), || {});
+    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects), || {}, |_| {});
 
     handle.wake();
     wait_for_calls(&s.db, 1, 10);
@@ -238,9 +239,14 @@ fn a_change_is_announced_for_something_new_only() {
     let s = setup();
     let told = Arc::new(AtomicUsize::new(0));
     let counter = told.clone();
-    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects), move || {
-        counter.fetch_add(1, Ordering::SeqCst);
-    });
+    let handle = worker::spawn(
+        s.db.clone(),
+        claude_root(&s.projects),
+        move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        },
+        |_| {},
+    );
 
     handle.wake();
     wait_for_announcements(&told, 1, 10);
@@ -258,4 +264,39 @@ fn a_change_is_announced_for_something_new_only() {
     let after_append = told.load(Ordering::SeqCst);
 
     assert_eq!((after_first, after_unchanged, after_append), (1, 1, 2));
+}
+
+#[test]
+fn percent_waits_a_second_and_stops_at_99() {
+    assert_eq!(percent(50, 100, Duration::from_millis(999)), None);
+    assert_eq!(percent(50, 100, Duration::from_secs(1)), Some(50));
+    assert_eq!(percent(100, 100, Duration::from_secs(2)), Some(99));
+    assert_eq!(percent(0, 0, Duration::from_secs(2)), None);
+}
+
+#[test]
+fn the_progress_reply_holds_a_flag_and_a_percent_only() {
+    let reading = UsageProgress { first_read_done: false, percent: Some(42) };
+    assert_eq!(serde_json::to_value(reading).unwrap(), json!({"first_read_done": false, "percent": 42}));
+    let idle = UsageProgress { first_read_done: true, percent: None };
+    assert_eq!(serde_json::to_value(idle).unwrap(), json!({"first_read_done": true, "percent": null}));
+}
+
+/// Every root is listed before any file is read, so a root reports again after the later roots' first reports. It keeps
+/// its place: Settings → Permissions names and reveals the refused folders in this order.
+#[test]
+fn a_root_whose_file_refuses_keeps_its_place() {
+    let s = setup();
+    let codex = s.projects.parent().unwrap().join("sessions");
+    fs::create_dir_all(&codex).unwrap();
+    fs::set_permissions(&s.session, fs::Permissions::from_mode(0o000)).unwrap();
+    let roots = vec![Root { engine: Engine::ClaudeCode, dir: s.projects.clone() }, Root { engine: Engine::Codex, dir: codex.clone() }];
+    let observed = Mutex::new(Observed::default());
+
+    let open = tick(&s.db, &roots, &observed);
+    fs::set_permissions(&s.session, fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert!(open);
+    let seen: Vec<(PathBuf, SourceState)> = observed.lock().unwrap().0.iter().map(|r| (r.dir.clone(), r.state)).collect();
+    assert_eq!(seen, [(s.projects.clone(), SourceState::NotReadable), (codex, SourceState::Readable)]);
 }
