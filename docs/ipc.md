@@ -1469,7 +1469,7 @@ Deletes every counted call (`usage::store::clear_history`) and records the time,
 
 ## 76. get_permission_report
 
-What Settings → Permissions draws: whether session files, engine folders and repositories in `~/Documents`, `~/Desktop` and `~/Downloads` could be read (`usage::permissions::report`). No folder is listed or read for the answer; the linked repository paths and those three folders are only resolved. The session files row is what the counting thread's last sweep saw. The other two rows come from the last completed scan, which stores what it could not read in the `scan_access` preference before `scan://complete` is sent; a cancelled scan stores nothing. A row whose source could not be read has no state.
+What Settings → Permissions draws: whether session files, engine folders and repositories in `~/Documents`, `~/Desktop` and `~/Downloads` could be read (`usage::permissions::report`). No folder is listed or read for the answer; the linked repository paths and those three folders are only resolved. The session files row is what the counting thread's last sweep saw. The other two rows come from the last completed scan, which stores what it could not read in the `scan_access` preference; `start_scan` stores it before it sends `scan://complete`, and the scans inside `get_inventory` and `get_mcp_processes` store it without an event. A cancelled scan stores nothing. A row whose source could not be read has no state.
 
 - **Command Name:** `get_permission_report`
 - **Arguments:** none

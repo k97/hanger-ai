@@ -273,7 +273,7 @@ Hanger reads Claude Code and Codex session files and records which skills, MCP t
 
 - Nothing is read from a session file until a button on the one-time notice has been pressed and counting is on. **OK** starts reading. **Turn off** stores counting as off.
 - The switch afterwards is Settings → Data → "Count calls from session files". Once it is off no further batch of calls is written, and what was already counted stays. Turning it on again also counts the calls made while it was off, as long as the session files are still there.
-- A background thread reads what is still on disk, then follows new bytes. It sweeps when the app's scan finishes, when either counting key below changes, when a file under a session folder changes, and after a minute with none of these, with at least 5 seconds between sweeps.
+- A background thread reads what is still on disk, then follows new bytes. It sweeps when the app's background scan finishes, when either counting key below changes, when a file under a session folder changes, and after a minute with none of these, with at least 5 seconds between sweeps.
 - Which folders are read, and how: [scanning.md](scanning.md), "Session Files and the Access Record".
 
 ### What is counted

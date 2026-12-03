@@ -178,7 +178,7 @@ What is taken from a line and stored: [telemetry.md](telemetry.md), "Local usage
 
 ### The access record (`scan_access`)
 
-A scan that runs to the end stores what it could not read in the `scan_access` preference, before `scan://complete` is sent. Settings → Permissions draws its engine folder and repository rows from it. A cancelled or failed scan stores nothing, and if the write fails the previous record stays.
+Every scan that runs to the end stores what it could not read in the `scan_access` preference. The app's background scan (`start_scan`) stores it before it sends `scan://complete`. `get_inventory`, and `get_mcp_processes` when it has to scan, store it too and send no event. Settings → Permissions draws its engine folder and repository rows from it. A cancelled or failed scan stores nothing, and if the write fails the previous record stays.
 
 The value is JSON:
 
