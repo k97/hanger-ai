@@ -1,6 +1,7 @@
-//! What Settings → Permissions shows: whether session files, engine folders and repositories could be read. Nothing
-//! here probes a folder for it. Session files are what the counting thread's last sweep saw; the other two are what
-//! the last completed scan met, which it records as [`ScanAccess`].
+//! What Settings → Permissions shows: whether session files, engine folders and repositories could be read. The report
+//! lists and reads no folder for it; its repositories row only resolves paths, the linked repositories' and those of
+//! the protected folders under home. Session files are what the counting thread's last sweep saw; the other two are
+//! what the last completed scan met, which it records as [`ScanAccess`].
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,7 +27,8 @@ const PROTECTED: [&str; 3] = ["Documents", "Desktop", "Downloads"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScanAccess {
-    /// The machine pass's refusals: its warnings that are one, and the reads it was refused without warning.
+    /// The machine pass's refusals: its warnings that are one, and the reads it was refused without warning. A line
+    /// for the latter names the nearest of the path and the folders above it that answers an `lstat`.
     pub engine_denials: Vec<String>,
     /// Every scanned repository, and whether its own walk met a refusal.
     pub repos: BTreeMap<String, bool>,

@@ -318,7 +318,7 @@ Rows stay until history is cleared. Deleting a session file does not remove what
 
 ### Clear call history
 
-Settings → Data → "Clear call history" deletes every counted call and stores the time in `usage_cleared_ms` (it keeps the earlier value if that one is later). A call stamped before that time is not written again. The `usage_source` rows are kept, so how far each file was read is not lost and nothing already read is read again. Session files are not changed. If the stored time cannot be parsed, no calls are written until history is cleared again, which replaces it.
+Settings → Data → "Clear call history" deletes every counted call and stores the time in `usage_cleared_ms` (it keeps the earlier value if that one is later). The delete runs with SQLite's `secure_delete` on, which overwrites what it deletes with zeroes in the database file. A call stamped before that time is not written again. The `usage_source` rows are kept, so how far each file was read is not lost and nothing already read is read again. Session files are not changed. If the stored time cannot be parsed, no calls are written until history is cleared again, which replaces it.
 
 ### Forked Codex sessions
 

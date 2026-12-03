@@ -182,7 +182,7 @@ Every scan that runs to the end stores what it could not read in the `scan_acces
 
 The value is JSON:
 
-- `engine_denials`: lines for the permission refusals the machine-wide pass met, both those the scan warns about and reads it was refused without a warning.
+- `engine_denials`: lines for the permission refusals the machine-wide pass met, both those the scan warns about and reads it was refused without a warning. A line for the latter names the refused path or, when that path cannot itself be looked up because a folder above it refuses, the nearest folder above it that can (`scanner.rs` → `note_unread`: an `lstat` of the path and its ancestors, made only after a refusal). Identical lines are listed once. A path that is simply absent is not a refusal.
 - `repos`: each scanned repository's path, with `true` if a permission refusal was met in it.
 
 Both can hold full paths, and stay in the local database. The record adds nothing to the inventory or to the scan's warnings. The session files row on the same screen does not come from it: it is what the counting thread's last sweep saw, held in memory.
