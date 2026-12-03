@@ -725,7 +725,7 @@ impl PreferencesStore {
                     engine TEXT NOT NULL, call_id TEXT NOT NULL, ts INTEGER NOT NULL,   -- unix ms
                     kind TEXT NOT NULL, name TEXT NOT NULL, tool TEXT,
                     in_subagent INTEGER NOT NULL, folder TEXT,   -- session cwd; never opened or stat'ed
-                    session_ref TEXT NOT NULL,                   -- O1
+                    session_ref TEXT NOT NULL,
                     PRIMARY KEY (engine, call_id)) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS usage_source (
                     engine TEXT NOT NULL, path_hash TEXT NOT NULL,   -- blake3 of the path: no transcript path is stored

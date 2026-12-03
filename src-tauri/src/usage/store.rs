@@ -64,6 +64,13 @@ pub fn sources(conn: &Connection) -> rusqlite::Result<HashMap<(String, String), 
     rows.collect()
 }
 
+/// The Clear cutoff. A value that does not parse is an error: reading it as 0 would bring cleared calls back.
+fn cleared_ms(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    pref(conn, CLEARED_KEY)?
+        .map(|v| v.parse().map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))))
+        .transpose()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Commit {
     Written,
@@ -84,7 +91,7 @@ pub fn commit_batch(
     if !may_read(&tx) {
         return Ok(Commit::Refused);
     }
-    let cutoff: i64 = pref(&tx, CLEARED_KEY)?.and_then(|v| v.parse().ok()).unwrap_or(0);
+    let cutoff = cleared_ms(&tx)?.unwrap_or(0);
     {
         // OR IGNORE: the first file to claim a call id keeps it.
         let mut insert = tx.prepare_cached(
@@ -108,10 +115,12 @@ pub fn commit_batch(
 }
 
 /// Deletes every counted call. The file rows stay, so nothing already read is read again, and the cutoff
-/// keeps a session that replays its history into a new file from bringing cleared calls back.
+/// keeps a session that replays its history into a new file from bringing cleared calls back. The cutoff never moves
+/// back, so a clock set back cannot let a cleared call in; one that does not parse is replaced.
 pub fn clear_history(conn: &mut Connection, now_ms: i64) -> rusqlite::Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute("DELETE FROM usage_event", [])?;
-    tx.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES (?1, ?2)", params![CLEARED_KEY, now_ms.to_string()])?;
+    let cutoff = cleared_ms(&tx).ok().flatten().map_or(now_ms, |c| c.max(now_ms));
+    tx.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES (?1, ?2)", params![CLEARED_KEY, cutoff.to_string()])?;
     tx.commit()
 }

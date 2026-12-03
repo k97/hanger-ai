@@ -833,7 +833,7 @@ fn v8_creates_the_asset_search_index_on_a_v7_store() {
         .unwrap();
     assert_eq!(hits, 1, "asset_search must be an FTS5 table that answers MATCH");
 
-    // Replaying init_db against a v8 store must be a no-op.
+    // Replaying init_db against the migrated store must be a no-op.
     drop(conn);
     let _again = PreferencesStore::new(&db_path).unwrap();
 }

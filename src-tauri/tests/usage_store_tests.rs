@@ -177,3 +177,64 @@ fn clear_keeps_offsets_and_cleared_calls_stay_cleared() {
     commit(&mut conn, "resumed", "s2", &[call("c2", 3000)]);
     assert_eq!(count(&conn, "usage_event"), 1);
 }
+
+#[test]
+fn clear_never_moves_the_cutoff_back() {
+    let (_dir, db) = answered_store();
+    let mut conn = open_writer(&db).unwrap();
+    clear_history(&mut conn, 2000).unwrap();
+
+    // The clock was set back before the second Clear.
+    clear_history(&mut conn, 1500).unwrap();
+
+    let store = PreferencesStore::new(&db).unwrap();
+    assert_eq!(store.get_preference(CLEARED_KEY).unwrap().as_deref(), Some("2000"));
+    assert_eq!(commit(&mut conn, "resumed", "s", &[call("c1", 1800)]), Commit::Written);
+    assert_eq!(count(&conn, "usage_event"), 0);
+}
+
+#[test]
+fn a_cutoff_that_does_not_parse_writes_nothing() {
+    let (_dir, db) = answered_store();
+    pref(&db, CLEARED_KEY, "not a number");
+    let mut conn = open_writer(&db).unwrap();
+
+    assert!(commit_batch(&mut conn, Engine::ClaudeCode, "p", "s", &[call("c1", 1000)], &ROW).is_err());
+    assert_eq!((count(&conn, "usage_event"), count(&conn, "usage_source")), (0, 0));
+
+    // Clear replaces it, so the store can be put right from Settings.
+    clear_history(&mut conn, 2000).unwrap();
+    assert_eq!(PreferencesStore::new(&db).unwrap().get_preference(CLEARED_KEY).unwrap().as_deref(), Some("2000"));
+}
+
+#[test]
+fn turn_off_committed_while_a_batch_waits_for_the_lock_refuses_it() {
+    let (_dir, db) = answered_store();
+    let mut other = Connection::open(&db).unwrap();
+    let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    tx.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES (?1, 'false')", [COUNTING_KEY]).unwrap();
+
+    let writer_db = db.clone();
+    let batch = std::thread::spawn(move || {
+        let mut conn = open_writer(&writer_db).unwrap();
+        commit_batch(&mut conn, Engine::ClaudeCode, "p", "s", &[call("c1", 1000)], &ROW).unwrap()
+    });
+    // Long enough for the batch to be waiting on the lock before Turn off commits.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    tx.commit().unwrap();
+
+    assert_eq!(batch.join().unwrap(), Commit::Refused);
+    let conn = Connection::open(&db).unwrap();
+    assert_eq!((count(&conn, "usage_event"), count(&conn, "usage_source")), (0, 0));
+}
+
+#[test]
+fn a_device_or_inode_above_i64_max_reads_back_unchanged() {
+    let (_dir, db) = answered_store();
+    let mut conn = open_writer(&db).unwrap();
+    let row = SourceRow { dev: u64::MAX, inode: i64::MAX as u64 + 1, ..ROW };
+
+    commit_batch(&mut conn, Engine::Codex, "p", "s", &[], &row).unwrap();
+
+    assert_eq!(sources(&conn).unwrap().get(&("codex".to_string(), "p".to_string())), Some(&row));
+}
