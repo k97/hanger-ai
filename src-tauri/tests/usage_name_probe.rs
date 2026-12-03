@@ -5,6 +5,9 @@
 //!
 //! The assets planted for that run are rebuilt here from their invented names, and each is asked for through
 //! `show::asset_usage`, so the app's own matching decides. Only call kinds and names are ever printed.
+//!
+//! It proves names only: that each recorded call matches its asset. Which repository a call is counted in
+//! (`show::repo_of`) is not tested here, since every call of the run is made in one throwaway project.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
