@@ -208,8 +208,8 @@ fn run(
         let reading_first = first_read_done(&before.1);
         // Before the first sweep, the screens hold what they asked for themselves.
         told.get_or_insert(UsageProgress { first_read_done: reading_first, percent: None });
-        let mut tell = |reply: UsageProgress| {
-            if told.replace(reply) != Some(reply) {
+        let mut tell = |reply: UsageProgress, again: bool| {
+            if told.replace(reply) != Some(reply) || again {
                 on_progress(reply);
             }
         };
@@ -217,7 +217,7 @@ fn run(
         let open = panic::catch_unwind(AssertUnwindSafe(|| {
             sweep(db, roots, observed, &mut |done, total| {
                 let reply = lock(reading).insert(Reading { done, total, began, first_read_done: reading_first }).reply();
-                tell(reply);
+                tell(reply, false);
             })
         }))
         .unwrap_or_else(|_| {
@@ -226,11 +226,13 @@ fn run(
             *lock(observed) = Observed::default();
             false
         });
-        // However the sweep ended, before anything is told, so no screen reads it as still under way.
-        *lock(reading) = None;
+        // However the sweep ended, before anything is told, so no screen reads it as still under way. A screen that asked
+        // after the first second may hold a percent no event carried (`total` is fixed and time only grows, so one that
+        // could have been answered is still answerable now): its end is told even when it is what was last sent.
+        let answered = lock(reading).take().is_some_and(|reading| reading.percent().is_some());
         last = Some(Instant::now());
         let after = snapshot(db, observed);
-        tell(UsageProgress { first_read_done: first_read_done(&after.1), percent: None });
+        tell(UsageProgress { first_read_done: first_read_done(&after.1), percent: None }, answered);
         if after != before {
             on_changed();
         }
@@ -333,6 +335,38 @@ mod tests {
         let idle = UsageProgress { first_read_done: false, percent: None };
         assert_eq!(*told.lock().unwrap(), [reading, idle]);
         assert_eq!(handle.progress(), None);
+    }
+
+    /// What a sweep that reports once in its first second and runs on past it sends, checking on the way that a screen
+    /// asking in that stretch is answered with a percent.
+    fn told_after_a_slow_sweep(db: PathBuf, panics: bool) -> Vec<UsageProgress> {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = told.clone();
+        let handle = spawn_with(db.clone(), Vec::new(), move |_, _, _, on_bytes: &mut dyn FnMut(u64, u64)| {
+            on_bytes(50, 100);
+            thread::sleep(Duration::from_millis(1600));
+            assert!(!panics, "a planted panic");
+            true
+        }, || {}, move |reply| heard.lock().unwrap().push(reply));
+
+        handle.wake();
+        wait_until("a screen that asks is told a percent", || usage_progress(Some(&handle), &db).is_ok_and(|r| r.percent == Some(50)));
+        wait_until("the end is told", || !told.lock().unwrap().is_empty());
+        thread::sleep(Duration::from_millis(200));
+        let told = told.lock().unwrap().clone();
+        told
+    }
+
+    // No report after the first second carried a percent, so the end reply equals the last one sent; it is sent anyway.
+    #[test]
+    fn a_read_that_could_have_shown_a_percent_is_told_when_it_ends() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("hanger.db");
+        crate::preferences::PreferencesStore::new(&db).unwrap().set_preference(store::FIRST_READ_KEY, "true").unwrap();
+        assert_eq!(told_after_a_slow_sweep(db, false), [UsageProgress { first_read_done: true, percent: None }], "a later read");
+
+        // A first read that panics writes no key: its end is the same reply as its start.
+        assert_eq!(told_after_a_slow_sweep(PathBuf::new(), true), [UsageProgress { first_read_done: false, percent: None }], "a first read that panics");
     }
 
     // The counting thread writes the first-read key at the end of the sweep, while the sweep is still under way.

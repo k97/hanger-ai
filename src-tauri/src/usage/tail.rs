@@ -129,7 +129,7 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
 /// `sweep`, telling `on_bytes` (done, total) once every root is listed, every `GATE_BYTES` within a file and after each
 /// file. A first read (`store::FIRST_READ_KEY` unset) totals every listed file's size and starts from the bytes earlier
 /// sweeps read; a later one totals the bytes pending and starts from 0. A file that refuses counts as read, and bytes
-/// written after the listing wait for the next sweep.
+/// written after the listing are not counted.
 pub fn sweep_with_progress(
     db: &Path,
     roots: &[Root],
