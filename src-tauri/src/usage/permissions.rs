@@ -134,7 +134,9 @@ fn sessions(counting: bool, seen: &Observed) -> PermissionRow {
     } else {
         Some(NothingToRead)
     };
-    let blocked = seen.0.iter().filter_map(|r| r.blocked.as_deref()).map(|p| p.to_string_lossy().into_owned()).collect();
+    let mut blocked: Vec<String> = seen.0.iter().filter_map(|r| r.blocked.as_deref()).map(|p| p.to_string_lossy().into_owned()).collect();
+    // Codex's two roots sit side by side, so one refusing folder above them is named by both.
+    blocked.dedup();
     folder_row(RowId::Sessions, state, blocked)
 }
 

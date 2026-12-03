@@ -24,7 +24,7 @@ use walkdir::WalkDir;
 use super::store::{self, Commit, SourceRow};
 use super::{claude, codex, BadLine, Call, Engine, Parsed};
 use crate::agents::engine_base;
-use crate::scanner::{classify_denial, Denial};
+use crate::scanner::{classify_denial, nearest_that_answers, Denial};
 
 /// A longer line is not buffered: it is read past and counted as skipped.
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -78,7 +78,8 @@ pub struct RootReport {
     pub engine: Engine,
     pub dir: PathBuf,
     pub state: SourceState,
-    /// The first folder or file that refused as `state` says: a macOS refusal replaces a plain one found before it.
+    /// The first folder or file that refused as `state` says, or the nearest folder above it that can be looked up: a
+    /// macOS refusal replaces a plain one found before it.
     pub blocked: Option<PathBuf>,
 }
 
@@ -146,7 +147,7 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
                 Ok(Commit::Refused) => return Ok(Commit::Refused),
                 Err(Failed::Store(e)) => return Err(e),
                 Err(Failed::File(e)) => {
-                    if report.note(state_for_error(Some(&e)), &path) {
+                    if report.note(state_for_error(Some(&e)), nearest_that_answers(&path)) {
                         on_root(report.clone());
                     }
                 }
@@ -164,7 +165,7 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
-                report.note(walk_state(&e), e.path().unwrap_or(&root.dir));
+                report.note(walk_state(&e), nearest_that_answers(e.path().unwrap_or(&root.dir)));
                 continue;
             }
         };
@@ -178,7 +179,7 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
         match entry.metadata() {
             Ok(meta) => files.push((entry.depth(), entry.into_path(), meta)),
             Err(e) => {
-                report.note(walk_state(&e), entry.path());
+                report.note(walk_state(&e), nearest_that_answers(entry.path()));
             }
         }
     }

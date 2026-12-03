@@ -16,7 +16,8 @@ use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY, NOTICE_KEY};
 use tauri_app_lib::usage::tail::{self, Root, RootReport, SourceState, MAX_LINE};
-use tauri_app_lib::usage::Engine;
+use tauri_app_lib::usage::worker::Observed;
+use tauri_app_lib::usage::{permissions, Engine};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/usage/home");
 
@@ -465,6 +466,27 @@ fn an_unreadable_folder_is_reported_not_readable() {
     assert_eq!(tail::state_for_error(Some(&std::io::Error::from_raw_os_error(5))), SourceState::NotReadable);
     assert_eq!(tail::state_for_error(Some(&std::io::Error::from_raw_os_error(2))), SourceState::Missing);
     assert_eq!(tail::state_for_error(None), SourceState::Readable);
+}
+
+#[test]
+fn a_refusal_above_a_root_names_the_nearest_folder_that_can_be_looked_up() {
+    let s = setup();
+    copy_fixture(&s.home);
+    let (claude, codex) = (s.home.join(".claude"), s.home.join(".codex"));
+    let _restore = (Restore(claude.clone(), 0o755), Restore(codex.clone(), 0o755));
+    for dir in [&claude, &codex] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
+    let (_, reports) = sweep(&s.db, &roots(&s.home));
+
+    let seen = last_reports(&reports);
+    let blocked: Vec<Option<&Path>> = seen.iter().map(|r| r.blocked.as_deref()).collect();
+    assert_eq!(blocked, [Some(claude.as_path()), Some(codex.as_path()), Some(codex.as_path())]);
+    // Both Codex roots sit under the one folder: the row lists it once, and Reveal gets a path Finder can show.
+    let row = permissions::rows(true, &Observed(seen), None, &[], &s.home).remove(0);
+    let named = [&claude, &codex].map(|p| p.to_string_lossy().into_owned());
+    assert_eq!((row.paths, row.reveal), (named.to_vec(), Some(named[0].clone())));
 }
 
 #[test]

@@ -386,12 +386,16 @@ pub(crate) fn denial_warning(denial: Denial, path: &str) -> String {
     }
 }
 
-/// Keeps the refusal behind a read the scan would otherwise drop, for the access record alone. Nothing below a
-/// folder that refuses can be asked about, there or not, so what is named is the nearest of the path and the folders
-/// above it that answers an `lstat`.
+/// What a refused path is named by. Nothing below a folder that refuses can be asked about, there or not, so this is
+/// the nearest of the path and the folders above it that answers an `lstat`. Asked only after a refusal.
+pub(crate) fn nearest_that_answers(path: &Path) -> &Path {
+    path.ancestors().find(|p| fs::symlink_metadata(p).is_ok()).unwrap_or(path)
+}
+
+/// Keeps the refusal behind a read the scan would otherwise drop, for the access record alone.
 fn note_unread(unread: &mut Vec<String>, error: &std::io::Error, path: &Path) {
     if let Some(denial) = classify_denial(Some(error)) {
-        let named = path.ancestors().find(|p| fs::symlink_metadata(p).is_ok()).unwrap_or(path);
+        let named = nearest_that_answers(path);
         unread.push(denial_warning(denial, &named.to_string_lossy()));
     }
 }
