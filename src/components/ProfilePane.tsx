@@ -1331,6 +1331,15 @@ export default function ProfilePane({
 
   // The unused filter with no row to draw. Rules have a line of their own: they are never listed.
   const unusedEmpty = unused !== null && selectedCategory !== "Rules" && (isCategoryEmpty || isAllEmpty);
+  // The reply can name something no row draws (row keys late or failed, a stored row the inventory lacks).
+  // While its figure for this tab is above zero, any empty state would be false.
+  const unusedFigureByTab: Partial<Record<string, number>> = {
+    All: unused?.figures.total,
+    Skills: unused?.figures.skills,
+    Tools: unused?.figures.servers,
+    Subagents: unused?.figures.subagents,
+  };
+  const unusedNamed = (unusedFigureByTab[selectedCategory ?? "All"] ?? 0) > 0;
 
   const sortedAgents: AssetItem[] = sortAssetItems(
     filteredAgents.map((agent) => {
@@ -1548,7 +1557,7 @@ export default function ProfilePane({
               : "Rescan when you're ready."
           }
         />
-      ) : emptyState && selectedCategory !== "Tools" ? (
+      ) : unusedEmpty && unusedNamed ? null : emptyState && selectedCategory !== "Tools" ? (
         /* Tools is excluded here even though a fully empty store makes this
            condition true too: A.1 and A.2 below are Tools' own, more precise
            readings of exactly this state (engines with nothing configured;

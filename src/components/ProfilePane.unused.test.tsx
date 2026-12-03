@@ -254,7 +254,8 @@ describe("ProfilePane, unused in 30 days", () => {
   });
 
   it("says there is nothing to review only once no scan is running", async () => {
-    reply = { ...ready, paths: [] };
+    // Nothing listed for the tab, as the producer says it: no path and a zero figure.
+    reply = { ...ready, paths: [], figures: { ...ready.figures, subagents: 0 } };
     const { rerender } = render(pane({ selectedCategory: "Subagents" }));
     await turnOn();
     expect(screen.getByText("Nothing to review.")).toBeTruthy();
@@ -265,9 +266,44 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(screen.queryByText("Nothing to review.")).toBeNull();
     expect(screen.getByTestId("scan-pending")).toBeTruthy();
     // The All tab, with nothing at all listed.
-    reply = { ...ready, paths: [], server_names: [], registrations: [] };
+    reply = { ...ready, paths: [], server_names: [], registrations: [], figures: { total: 0, skills: 0, servers: 0, registrations: 0, subagents: 0 } };
     rerender(pane({ inventory: makeInventory() }));
     await waitFor(() => expect(screen.getByText("Nothing to review.")).toBeTruthy());
+  });
+
+  it("claims no absence while the reply names something the pane has no row for", async () => {
+    const unmatched = { ...ready, paths: [`${home}/gone`], server_names: ["gone"], registrations: [`${home}/gone:gone`] };
+    // Every empty state, whatever its words, is this plane; the zero-figure cases below prove the selector finds it.
+    const plane = () => document.querySelector(".border-dashed.rounded-plane");
+    const none = { total: 0, byCategory: {} };
+    const cases: [Props, string][] = [
+      [{}, "total"],
+      [{ selectedCategory: "Skills" }, "skills"],
+      [{ selectedCategory: "Tools" }, "servers"],
+      [{ selectedCategory: "Subagents" }, "subagents"],
+    ];
+    for (const [props, figure] of cases) {
+      reply = unmatched;
+      render(pane(props));
+      await turnOn();
+      expect(screen.queryByText("Nothing to review.")).toBeNull();
+      expect(plane()).toBeNull();
+      expect(screen.getByText(/^Hanger counted no call/)).toBeTruthy();
+      cleanup();
+      // Only the shown tab's figure at zero: the others still name something.
+      reply = { ...unmatched, figures: { ...ready.figures, [figure]: 0 } };
+      render(pane(props));
+      await turnOn();
+      expect(screen.getByText("Nothing to review.")).toBeTruthy();
+      expect(plane()).toBeTruthy();
+      cleanup();
+    }
+    // Counts that read the store as empty must not speak over the reply either.
+    reply = unmatched;
+    const { rerender } = render(pane());
+    await turnOn();
+    rerender(pane({ assetCounts: none }));
+    expect(plane()).toBeNull();
   });
 
   it("is exclusive with a link-state filter, an engine and the review pill", async () => {
