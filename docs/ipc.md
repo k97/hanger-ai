@@ -1514,7 +1514,7 @@ One asset's Usage section (`usage::show::asset_usage`): how often the calls Hang
 ### CallFigures Schema
 - `total`, `by_model` (calls not typed as a command), `typed`, `sessions` (distinct sessions): `number`
 - `tools_called`: `number | null` (servers only: distinct tools called)
-- `tool_count`: `number | null` (servers only, from the probe cache; `null` when the cached probe failed)
+- `tool_count`: `number | null` (servers only, from the probe cache; never 0: an empty cached list, a failed probe's included, gives `null`)
 - `last`: `{ "ts_ms": number, "repo": string | null } | null` (`repo`: the label of the deepest linked repository that holds the call's working folder)
 
 ### EngineLine Schema

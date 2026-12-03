@@ -2933,11 +2933,11 @@ async fn get_permission_report(app: AppHandle) -> Result<Vec<usage::permissions:
         .map_err(|_| "permission_report_failed".to_string())
 }
 
-/// The tool count the Usage section gets for one launch, from the probe cache. A failed probe gives none: its empty list
-/// is not one the server sent. (`mcp::switch::ops::measured` counts that probe as zero, which is a context measure.)
+/// The tool count the Usage section gets for one launch, from the probe cache. An empty list gives none: a failed probe
+/// and a `tools/list` that brought no list are both stored empty, so a zero cannot be told from no answer.
 fn listed_tool_count(db: &std::path::Path, launch_key: &str) -> Option<usize> {
     let cached = preferences::get_probe_result(db, launch_key).ok().flatten()?;
-    cached.result.error.is_none().then_some(cached.result.tools.len())
+    Some(cached.result.tools.len()).filter(|&n| n > 0)
 }
 
 /// One asset's Usage section (`usage::show::asset_usage`). Every error is one of two fixed codes: no store text crosses.
@@ -3729,20 +3729,21 @@ mod listed_tool_count_tests {
     use crate::mcp::probe::{ProbeResult, ProbedTool};
 
     #[test]
-    fn a_failed_probe_gives_no_count_and_an_answered_one_gives_what_it_listed() {
+    fn an_empty_list_gives_no_count_and_a_listed_one_gives_its_length() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("hanger.db");
         let put = |key: &str, result: ProbeResult| {
             preferences::put_probe_result(&db, key, &result, None, None, None).unwrap()
         };
         let tool = |name: &str| ProbedTool { name: name.to_string(), description: None };
-        // The body of the producer's private `ProbeResult::failed`: an error over the default, so an empty tool list.
+        // "failed" is the body of the private `ProbeResult::failed`. "no list" is what the producer stores when `tools/list`
+        // is answered with no `result.tools`: no error, no tools.
         put("failed", ProbeResult { error: Some("The server closed its output before answering".into()), ..Default::default() });
-        put("none", ProbeResult::default());
+        put("no list", ProbeResult::default());
         put("two", ProbeResult { tools: vec![tool("a"), tool("b")], ..Default::default() });
 
         assert_eq!(listed_tool_count(&db, "failed"), None);
-        assert_eq!(listed_tool_count(&db, "none"), Some(0));
+        assert_eq!(listed_tool_count(&db, "no list"), None);
         assert_eq!(listed_tool_count(&db, "two"), Some(2));
         assert_eq!(listed_tool_count(&db, "never asked"), None);
     }
