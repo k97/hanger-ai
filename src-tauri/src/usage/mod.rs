@@ -3,6 +3,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod permissions;
 pub mod store;
 pub mod tail;
 pub mod worker;

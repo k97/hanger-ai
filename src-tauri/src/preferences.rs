@@ -989,7 +989,10 @@ impl PreferencesStore {
     }
 
     pub fn set_preference(&self, key: &str, value: &str) -> Result<(), SanitisedError> {
-        let conn = self.connect()?;
+        Self::set_preference_on(&self.connect()?, key, value)
+    }
+
+    pub fn set_preference_on(conn: &Connection, key: &str, value: &str) -> Result<(), SanitisedError> {
         conn.execute(
             "INSERT OR REPLACE INTO preferences (key, value) VALUES (?1, ?2)",
             params![key, value],

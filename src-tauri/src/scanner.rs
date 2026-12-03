@@ -1121,6 +1121,19 @@ where
     let mut scan_paths = std::collections::HashSet::new();
     combined.project_scans.retain(|p| scan_paths.insert(p.path.clone()));
 
+    // What this scan could not read, for Settings → Permissions. A cancelled scan stopped part way and records
+    // nothing. The machine's warnings are taken from the machine pass: with no linked repository no `ProjectScan`
+    // carries them.
+    if !scanner.cancellation_token.load(Ordering::SeqCst) {
+        if let Some(store) = &global.store_opt {
+            let access = crate::usage::permissions::scan_access(&global.parse_warnings, &combined.project_scans);
+            if let Ok(json) = serde_json::to_string(&access) {
+                // A write that fails leaves the previous scan's record, as the scan's other writes leave their rows.
+                let _ = store.set_preference(crate::usage::permissions::SCAN_ACCESS_KEY, &json);
+            }
+        }
+    }
+
     Ok(combined)
 }
 
@@ -1162,6 +1175,10 @@ impl ScanStore {
     fn open(db_path: &Path) -> Option<Self> {
         let conn = Prefs::new(db_path).ok()?.connect_for_scan().ok()?;
         Some(ScanStore { conn })
+    }
+
+    fn set_preference(&self, key: &str, value: &str) -> Result<(), crate::preferences::SanitisedError> {
+        Prefs::set_preference_on(&self.conn, key, value)
     }
 
     fn get_all_deploy_checksums(&self) -> Result<Vec<(String, String, String)>, crate::preferences::SanitisedError> {

@@ -2907,6 +2907,23 @@ async fn clear_usage_history(app: AppHandle) -> Result<(), String> {
     }
 }
 
+/// Resolving a linked repository's path can wait on a macOS prompt, so this runs off the async workers.
+#[tauri::command]
+async fn get_permission_report(app: AppHandle) -> Result<Vec<usage::permissions::PermissionRow>, String> {
+    let seen = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    let db = get_db_path(&app);
+    tauri::async_runtime::spawn_blocking(move || usage::permissions::report(&db, &seen, &scanner::get_home_dir()))
+        .await
+        .map_err(|_| "permission_report_failed".to_string())
+}
+
+/// Opens System Settings at Files and Folders. The webview sends no argument, so it cannot choose what is opened.
+#[tauri::command]
+fn open_privacy_settings() -> Result<(), String> {
+    tauri_plugin_opener::open_url(usage::permissions::PRIVACY_SETTINGS_URL, None::<&str>)
+        .map_err(|_| "open_privacy_settings_failed".to_string())
+}
+
 #[tauri::command]
 fn get_inventory(app: AppHandle) -> Result<Inventory, String> {
     run_scan(app)
@@ -3189,6 +3206,8 @@ pub fn run() {
             set_preference,
             get_usage_state,
             clear_usage_history,
+            get_permission_report,
+            open_privacy_settings,
             editors::detect_editors,
             editors::known_editor_names,
             editors::open_in_editor,

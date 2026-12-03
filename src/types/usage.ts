@@ -1,4 +1,4 @@
-// Replies of the usage commands. The Rust side lands on this branch.
+// Replies of the usage commands (`usage::store`, `usage::permissions`).
 export interface UsageState {
   counting: boolean;
   notice_due: boolean;

@@ -1464,3 +1464,29 @@ Deletes every counted call (`usage::store::clear_history`) and records the time,
 - **Command Name:** `clear_usage_history`
 - **Arguments:** none
 - **Response:** `null` or `string` (`usage_clear_failed`)
+
+---
+
+## 76. get_permission_report
+
+What Settings → Permissions draws: whether session files, engine folders and repositories in `~/Documents`, `~/Desktop` and `~/Downloads` could be read (`usage::permissions::report`). No folder is probed for the answer. The session files row is what the counting thread's last sweep saw. The other two rows come from the last completed scan, which stores what it could not read in the `scan_access` preference before `scan://complete` is sent; a cancelled scan stores nothing. A row whose source could not be read has no state.
+
+- **Command Name:** `get_permission_report`
+- **Arguments:** none
+- **Response:** `PermissionRow[]` (sessions, engines, repositories, in that order) or `string` (`permission_report_failed`)
+
+### PermissionRow Schema
+- `id`: `"sessions" | "engines" | "repositories"`
+- `state`: `"reading" | "turned_off" | "blocked_by_macos" | "blocked" | "not_readable" | "allowed" | "not_checked_yet" | "nothing_to_read" | null` (`null`: not known)
+- `paths`: `string[]` (the folders that refused; for `engines`, the scan's warning lines)
+- `reveal`: `string | null` (the first of them as an absolute path; `null` when there is none or the scan kept only its name)
+
+---
+
+## 77. open_privacy_settings
+
+Opens System Settings at Privacy & Security → Files and Folders. The address is a constant in Rust (`usage::permissions::PRIVACY_SETTINGS_URL`); the webview sends nothing.
+
+- **Command Name:** `open_privacy_settings`
+- **Arguments:** none
+- **Response:** `null` or `string` (`open_privacy_settings_failed`: the address could not be handed to macOS; success does not say which pane opened)
