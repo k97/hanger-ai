@@ -134,3 +134,13 @@ export function usageAlsoLoads(engines: string[], names: string[]): string {
   const who = engines.length === 1 ? `${engines[0]} also loads` : `${joinNames(engines)} also load`;
   return `${who} ${which}. Hanger does not count those calls.`;
 }
+
+/* A long read of the session files, in the foot line, Settings → Data and the Usage section (docs/ipc.md entry 81).
+ * Drafts, awaiting sign-off. */
+export const USAGE_READING = "Reading session files";
+export const USAGE_FIRST_READ_NOTE = "Figures appear when the first read finishes.";
+export const usagePercent = (percent: number) => `${percent}%`;
+export const usageReadingNewer = (percent: number) => `Reading newer session files · ${usagePercent(percent)}`;
+/** The foot line's one line: a first read, or a later one. */
+export const usageReadingLine = (percent: number, firstReadDone: boolean) =>
+  firstReadDone ? usageReadingNewer(percent) : `${USAGE_READING} · ${usagePercent(percent)}`;

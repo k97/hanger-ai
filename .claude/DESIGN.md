@@ -1317,7 +1317,9 @@ slot, never a blocking dialog, both its buttons disabled while the import runs a
 confirm left up if it fails; under them an untitled second group with the "Count calls from
 session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`, and in the same
 row's `below` slot one `captionClass` line, from the same file, saying what counting keeps and that
-none of it is sent) and "Clear call history", whose Clear… opens the same kind of inline confirm
+none of it is sent, and under that line, only while `useUsageProgress` has a percent and `usageCounting`
+is not `false`, `ReadingProgress` (below): `Reading session files`, the percent and the bar, the same for
+a first read and a later one) and "Clear call history", whose Clear… opens the same kind of inline confirm
 before `clear_usage_history`,
 the result said in the section's notice or error box and never the backend's code. While
 `usageCounting` is `null`, unread or failed, that switch is disabled, carries no `aria-checked`
@@ -1436,7 +1438,8 @@ state has System Settings (`open_privacy_settings`, no argument), Not readable h
 the row names a path, and the rest have none. A row with a `null` state draws no pill. The
 three report rows are `get_permission_report`'s, asked on mount, when counting changes, when
 a scan finishes (`scannedAt`) and on window focus; while counting is on and a row's state is `null`, also every 2 s for at most 30 s
-after any of those but focus.
+after any of those but focus. It is also asked once when a read's percent goes back to `null`
+(`useUsageProgress`): a first read can outlast the 30 s and leave the Session files row blank.
 The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): a "Key
 saved" pill when any provider's key is in the Keychain, else a "No saved key found" pill with
 Open AI keys; a pending or failed reply draws no pill. When a row is blocked or not readable, one `warning`
@@ -1916,7 +1919,7 @@ eyebrows.
   aligned launch diff for the latter (`:1073-1118`).
 
 **`UsageSection`** (`UsageSection.tsx`, props `usage: AssetUsage | null`,
-`noun`) — what `get_asset_usage` answered for one asset (docs/ipc.md entry
+`noun`, `progress?`) — what `get_asset_usage` answered for one asset (docs/ipc.md entry
 78), every string from `usageCopy.ts`. A `Usage` head in `sectionHeadClass`
 with `since {date}` in `captionClass` when the reply dates it, over one
 `ListCard`. With calls: Calls (under it the model and typed split, the
@@ -1930,7 +1933,14 @@ engine: `BrandIcon` at 14, the name, and its figure (`tabular`; its own date
 when it starts later, `, not read now` when unread) or, in `--ink-3`,
 `Not counted` or `Nothing held yet`. A preloaded skill says so in a caption
 under the card. Counting off, an unfinished first read and nothing held are
-one row each, with no figure. No reply, an error, or a reply with neither an
+one row each, with no figure. A long read (`useUsageProgress`, or `progress`
+given in its place, which the Design system page does) shows only while it has
+a percent. Unfinished first read: the row is `ReadingProgress` with `row`, over
+the caption `Figures appear when the first read finishes.` Later read: figures
+or the nothing-held row stay, with `Reading newer session files · {p}%` in a
+caption under the card, after the preload line. Counting off says nothing of a
+read. A `not_read_yet` reply beside a progress that says the first read has
+finished is older than that read's end and draws nothing until it is replaced. No reply, an error, or a reply with neither an
 engine nor a figure draws nothing. The query is `useUsageQuery`
 (`useUsage.ts`): `AssetDetail` and `McpServerDetail` ask only while Details
 is up, again on window focus and `usage-changed`, and never show one asset's
@@ -2187,7 +2197,8 @@ gradients, not cast — `--overlay-shadow` belongs to the map's overlays and
 `--capsule-shadow` (§3) to the segmented track's capsule; neither elevation
 belongs to a bar.
 
-Two props since 2026-11-26, for the overview card. `tone?: "gel" | "line"`:
+Two props since 2026-11-26, for the overview card, and a third, `progress`, for
+a long read of the session files. `tone?: "gel" | "line"`:
 `gel` is the default above; `line` is T3 Code's usage meter
 (`ThreadDetailsUsage.tsx`), drawn for the card's kind rows by Task 2 of
 `docs/plans/2026-11-26-global-list.md`: a 3px `rounded-pill` track in
@@ -2201,7 +2212,18 @@ engine rows; those lost their bars in Task 2, matched to `approved-HI.png`.
 (`width`, capped at 100%) instead of sharing it by `flex`. That is a width
 ratio, not a count. An empty `segments` list draws the bare track, with no
 tick, which is how a figure Hanger has not measured reads (round 14 q1 chose
-that over a dashed track). Pinned by `GelMeter.test.tsx`.
+that over a dashed track).
+`progress?: boolean`, the line tone only: the track is a `progressbar` in place
+of an `img`, with `aria-valuemin` 0, `aria-valuemax` 100 and `aria-valuenow`
+the first segment's value, 0 for none, so its caller passes a percent with
+`max={100}`. Pinned by `GelMeter.test.tsx`.
+
+**`ReadingProgress`** (`ReadingProgress.tsx`, props `percent`, `row?`) — a long
+read of the session files: `Reading session files` and `{p}%` (`tabular`) over
+a line-tone progress `GelMeter`, whose accessible name is the same words. The
+label is `captionClass` under a setting (`DataSection`) and `rowValueClass`
+with `row`, as the Usage section's card draws it. Neither is a live region. Its
+look is unverified in the running app.
 
 **`OverviewCard`** (`OverviewCard.tsx`) — Global's overview
 (`docs/plans/2026-11-26-overview-card.md`, Task 3, after layout F of
@@ -2777,7 +2799,7 @@ from a pane's review pill.
 **`ScanStamp`** (`ScanStamp.tsx`) — how old the figure beside it is;
 stays an age during a scan rather than restating that one is running
 (`:28-38`). Two callers: the foot line's scan slot, where it fills in while
-nothing is running (`ScanStatusIndicator.tsx:30-33`), and the map cap,
+nothing is running (`ScanStatusIndicator`), and the map cap,
 beside Rescan, since the map view's toolbar slot holds Rescan in place of an
 inspector toggle (`App.tsx:1517`). It left the summary strip's headline on
 2026-08-29 (Karthik's ruling). The wording and the 30s tick that keeps the
@@ -3793,11 +3815,14 @@ Then the
 foot, `h-[30px] shrink-0 px-[18px] flex items-center gap-4 font-flex
 text-small text-ink-3` with the scan status pushed right by `ml-auto`
 (`ProfilePane` and `RepoPane`'s last child). That right-hand slot holds one
-fact at a time: `ScanStatusIndicator` draws live progress while a scan runs,
-and since 2026-08-29 falls back to the `ScanStamp` both panes now pass it —
+fact at a time: `ScanStatusIndicator` draws live progress while a scan runs
+(scanning, then resolving), with none running a long read of the session files
+while `useUsageProgress` has a percent (`Reading session files · {p}%`, later
+reads `Reading newer session files · {p}%`; same dot, not a live region; pinned
+by `ScanStatusIndicator.progress.test.tsx`), and since 2026-08-29 falls back to the `ScanStamp` both panes now pass it —
 how old the figure in the hero above is, which is where that stamp moved
-from (`ScanStatusIndicator.tsx:7-12`, `:27-33`). `NeedsReviewPane` passes no
-`scannedAt` and its slot stays empty while idle, the shape it already had:
+from (`ScanStatusIndicator`). `NeedsReviewPane` passes no
+`scannedAt` and its slot stays empty while idle and no read shows, the shape it already had:
 `undefined` is "this caller keeps no stamp", distinct from `null`, "nothing
 has been scanned yet", which has its own wording to print.
 
@@ -4140,7 +4165,7 @@ component on the page is the real one, imported and rendered with sample
 props from `src/data/designSystemFixtures.ts`: `GelMeter`, `MechanismGlyph`,
 `EngineReachTiles`, `EngineLabel`/`BrandIcon`, `CategoryFilterCards`,
 `DisclosureBanner`, `Tooltip`, `ui/hover-card`, `LinkStateLegend`,
-`ScanStatusIndicator`, `HangerMark`, `EmptyState`; and, since 2026-08-28,
+`ScanStatusIndicator`, `ReadingProgress`, `HangerMark`, `EmptyState`; and, since 2026-08-28,
 the twelve that had landed after the page without a specimen —
 `SegmentedTrack` (its specimen became `ui/tabs`'s on 2026-11-26), `UnderlineTabs`, `ViewControl`, `OverflowMenu`,
 `InfoPopover`, `FindingChip` under Controls, with the mini button tier

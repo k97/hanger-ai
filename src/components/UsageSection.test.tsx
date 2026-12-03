@@ -219,6 +219,66 @@ describe("UsageSection", () => {
     expect(screen.getByText("6 tools called")).toBeTruthy();
   });
 
+  const READ_NOTE = "Figures appear when the first read finishes.";
+  const bar = () => screen.queryByRole("progressbar", { name: "Reading session files" });
+  const first = (percent: number | null) => ({ first_read_done: false, percent });
+  const later = (percent: number | null) => ({ first_read_done: true, percent });
+
+  it("Usage shows the bar and caption on a first read, and keeps figures on a later one", () => {
+    const unread: AssetUsage = { state: "not_read_yet" };
+    const { rerender } = render(<UsageSection usage={unread} noun="skill" progress={first(38)} />);
+    expect(section()).toBe(`UsageReading session files38%${READ_NOTE}`);
+    expect(bar()!.getAttribute("aria-valuenow")).toBe("38");
+
+    // No percent: a read under 1 s, stopped, or not running.
+    for (const none of [first(null), null]) {
+      rerender(<UsageSection usage={unread} noun="skill" progress={none} />);
+      expect(section()).toBe("UsageSession files not read yet");
+      expect(bar()).toBeNull();
+    }
+
+    rerender(<UsageSection usage={counted()} noun="skill" progress={later(60)} />);
+    expect(screen.getByText("Calls")).toBeTruthy();
+    expect(rows()).toEqual(["Claude Code42", "Gemini CLINot counted"]);
+    expect(screen.getByText("Reading newer session files · 60%")).toBeTruthy();
+    expect(bar()).toBeNull();
+    expect(section()).not.toContain(READ_NOTE);
+
+    rerender(<UsageSection usage={counted({ preloaded: true })} noun="skill" progress={later(0)} />);
+    expect(screen.getByText("Reading newer session files · 0%")).toBeTruthy();
+    expect(screen.getByText("A subagent preloads this skill, so it is not listed as unused.")).toBeTruthy();
+
+    rerender(<UsageSection usage={{ state: "no_calls_held", engines: ["Codex"] }} noun="server" progress={later(60)} />);
+    expect(screen.getByText("Hanger holds no calls from Codex yet.")).toBeTruthy();
+    expect(screen.getByText("Reading newer session files · 60%")).toBeTruthy();
+
+    rerender(<UsageSection usage={counted()} noun="skill" progress={later(null)} />);
+    expect(section()).not.toContain("Reading");
+  });
+
+  it("says nothing of a read while counting is off, before a reply, or beside figures a first read has not finished", () => {
+    const { container, rerender } = render(<UsageSection usage={{ state: "off" }} noun="skill" progress={first(38)} />);
+    expect(section()).toBe("UsageCounting is offTurn it on in Settings → Data.");
+    rerender(<UsageSection usage={null} noun="skill" progress={first(38)} />);
+    expect(container.textContent).toBe("");
+    // The first-read key is written before the sweep ends, so a counted reply can run ahead of the progress.
+    rerender(<UsageSection usage={counted()} noun="skill" progress={first(99)} />);
+    expect(section()).not.toContain("Reading");
+  });
+
+  it("draws nothing while an unread reply is older than the read that has since finished", () => {
+    const { container, rerender } = render(<UsageSection usage={{ state: "not_read_yet" }} noun="skill" progress={later(null)} />);
+    expect(container.textContent).toBe("");
+    rerender(<UsageSection usage={{ state: "not_read_yet" }} noun="skill" progress={later(5)} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("asks for the progress itself when none is given", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_usage_progress" ? first(7) : null));
+    render(<UsageSection usage={{ state: "not_read_yet" }} noun="skill" />);
+    await waitFor(() => expect(section()).toBe(`UsageReading session files7%${READ_NOTE}`));
+  });
+
   it("draws nothing for no reply, an empty count or a reply it does not know", () => {
     const { container, rerender } = render(<UsageSection usage={null} noun="skill" />);
     expect(container.textContent).toBe("");

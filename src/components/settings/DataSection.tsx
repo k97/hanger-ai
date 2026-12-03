@@ -6,6 +6,8 @@ import SettingsGroup from "../SettingsGroup";
 import SettingsRow from "../SettingsRow";
 import { miniBtnClass } from "../miniButton";
 import { Switch } from "../ui/switch";
+import ReadingProgress from "../ReadingProgress";
+import { useUsageProgress } from "../../hooks/useUsage";
 import { captionClass } from "../typeRoles";
 import { USAGE_KEEPS_LINE, USAGE_SWITCH_DESCRIPTION } from "../../utils/usageCopy";
 import type { SettingsSectionProps } from "./types";
@@ -28,6 +30,7 @@ export default function DataSection({ onImported, usageCounting, onUsageCounting
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [importing, setImporting] = useState(false);
   const countId = useId();
+  const percent = useUsageProgress()?.percent;
 
   return (
     <SettingsSection title="Data">
@@ -146,7 +149,17 @@ export default function DataSection({ onImported, usageCounting, onUsageCounting
           label="Count calls from session files"
           description={USAGE_SWITCH_DESCRIPTION}
           htmlFor={countId}
-          below={<p className={captionClass}>{USAGE_KEEPS_LINE}</p>}
+          below={
+            <>
+              <p className={captionClass}>{USAGE_KEEPS_LINE}</p>
+              {/* Turned off, the last percent heard is not a read any more. */}
+              {usageCounting !== false && typeof percent === "number" && (
+                <div className="mt-3">
+                  <ReadingProgress percent={percent} />
+                </div>
+              )}
+            </>
+          }
         >
           <Switch
             id={countId}

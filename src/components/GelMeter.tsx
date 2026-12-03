@@ -31,6 +31,9 @@ interface GelMeterProps {
    *  sharing the track with the others: the line tone's figure over its
    *  whole. A width ratio, not a count. */
   max?: number;
+  /** The line tone only: the meter is a progressbar whose value is the first segment's, a percent, so pass
+   *  `max={100}` with it. */
+  progress?: boolean;
 }
 
 /**
@@ -43,14 +46,19 @@ interface GelMeterProps {
  * has exactly one elevation and this is not it. The line tone is the one
  * meter that is not glass: a thin bar in flat ink.
  */
-export default function GelMeter({ segments, label, tone = "gel", max }: GelMeterProps) {
+export default function GelMeter({ segments, label, tone = "gel", max, progress }: GelMeterProps) {
   const widthOf = (value: number) =>
     max !== undefined && max > 0 ? `${Math.min(100, (value / max) * 100)}%` : undefined;
   if (tone === "line") {
     const seg = segments.find((s) => s.value > 0);
     const width = seg ? widthOf(seg.value) ?? "100%" : null;
     return (
-      <div role="img" aria-label={label} className="relative h-[3px] rounded-pill bg-line-2">
+      <div
+        role={progress ? "progressbar" : "img"}
+        aria-label={label}
+        {...(progress && { "aria-valuenow": seg?.value ?? 0, "aria-valuemin": 0, "aria-valuemax": 100 })}
+        className="relative h-[3px] rounded-pill bg-line-2"
+      >
         {width !== null && (
           <>
             <span data-meter-fill className="absolute inset-y-0 left-0 rounded-pill bg-ink-1" style={{ width }} />

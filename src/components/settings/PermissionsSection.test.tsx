@@ -305,6 +305,29 @@ describe("Settings › Permissions: when the report is asked again", () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
 
+  it("Permissions asks again when progress ends", async () => {
+    vi.useFakeTimers();
+    report = [row("sessions", null)];
+    vi.mocked(listen).mockClear();
+    await draw();
+    const handler = vi.mocked(listen).mock.calls.find((c) => c[0] === "usage-progress")?.[1];
+    const tell = (percent: number | null) =>
+      act(async () => void handler?.({ payload: { first_read_done: false, percent } } as never));
+    // The read outlasts the 30 s of polling.
+    await wait(40_000);
+    const asked = calls("get_permission_report").length;
+    await tell(38);
+    await tell(39);
+    expect(calls("get_permission_report")).toHaveLength(asked);
+    report = healthy();
+    await tell(null);
+    expect(calls("get_permission_report")).toHaveLength(asked + 1);
+    expect(within(rowOf(LABELS.sessions)).getByText("Allowed")).toBeTruthy();
+    await tell(null);
+    await wait(10_000);
+    expect(calls("get_permission_report")).toHaveLength(asked + 1);
+  });
+
   it("polling stops after 30 s and never runs while counting is off", async () => {
     vi.useFakeTimers();
     report = [row("engines", null)];

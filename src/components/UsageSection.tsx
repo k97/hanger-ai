@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import BrandIcon from "./BrandIcon";
 import ListCard, { ListCardRow } from "./ListCard";
+import ReadingProgress from "./ReadingProgress";
 import { captionClass, rowValueClass, sectionHeadClass } from "./typeRoles";
-import type { AssetUsage, CallFigures, EngineLine } from "../types/usage";
+import { useUsageProgress } from "../hooks/useUsage";
+import type { AssetUsage, CallFigures, EngineLine, UsageProgress } from "../types/usage";
 import * as copy from "../utils/usageCopy";
 
 type CountedUsage = Extract<AssetUsage, { state: "counted" }>;
@@ -77,11 +79,18 @@ function EngineRow({ line }: { line: EngineLine }) {
   );
 }
 
-function Counted({ usage, noun }: { usage: CountedUsage; noun: copy.UsageNoun }) {
+const footLine = (text: string) => <p className={`mt-2 ${captionClass}`}>{text}</p>;
+
+function Counted({ usage, noun, newer }: { usage: CountedUsage; noun: copy.UsageNoun; newer: ReactNode }) {
   return (
     <Frame
       since={usage.since_ms}
-      foot={usage.preloaded && <p className={`mt-2 ${captionClass}`}>{copy.USAGE_PRELOADED}</p>}
+      foot={
+        <>
+          {usage.preloaded && footLine(copy.USAGE_PRELOADED)}
+          {newer}
+        </>
+      }
     >
       <Summary usage={usage} noun={noun} />
       {usage.engines.map((line) => (
@@ -106,9 +115,23 @@ function Frame({ since = null, foot, children }: { since?: number | null; foot?:
 
 /**
  * One asset's Usage section, first in the inspector's Details tab. Every figure is the backend's
- * (`get_asset_usage`); nothing is drawn without a reply, or for one that has neither an engine nor a figure.
+ * (`get_asset_usage`, and a long read's percent from `useUsageProgress`, or `progress` given in its place);
+ * nothing is drawn without a reply, or for one that has neither an engine nor a figure.
  */
-export default function UsageSection({ usage, noun }: { usage: AssetUsage | null; noun: copy.UsageNoun }) {
+export default function UsageSection({
+  usage,
+  noun,
+  progress: given,
+}: {
+  usage: AssetUsage | null;
+  noun: copy.UsageNoun;
+  progress?: UsageProgress | null;
+}) {
+  const live = useUsageProgress();
+  const progress = given === undefined ? live : given;
+  const percent = progress?.percent;
+  // Under figures already held, a later read says that it is under way.
+  const newer = progress?.first_read_done && typeof percent === "number" && footLine(copy.usageReadingNewer(percent));
   switch (usage?.state) {
     case "off":
       return (
@@ -117,19 +140,30 @@ export default function UsageSection({ usage, noun }: { usage: AssetUsage | null
         </Frame>
       );
     case "not_read_yet":
+      // The read has finished since this reply, which is being asked for again: neither of its lines is true now.
+      if (progress?.first_read_done) return null;
       return (
         <Frame>
-          <ListCardRow label={<Stack main={copy.USAGE_NOT_READ_YET} />} />
+          {typeof percent === "number" ? (
+            <div className="flex flex-col gap-1.5 px-3 py-[9px]">
+              <ReadingProgress percent={percent} row />
+              <p className={captionClass}>{copy.USAGE_FIRST_READ_NOTE}</p>
+            </div>
+          ) : (
+            <ListCardRow label={<Stack main={copy.USAGE_NOT_READ_YET} />} />
+          )}
         </Frame>
       );
     case "no_calls_held":
       return (
-        <Frame>
+        <Frame foot={newer}>
           <ListCardRow label={<Stack main={copy.usageNothingHeld(usage.engines)} />} />
         </Frame>
       );
     case "counted":
-      return usage.engines.length === 0 && usage.calls === null ? null : <Counted usage={usage} noun={noun} />;
+      return usage.engines.length === 0 && usage.calls === null ? null : (
+        <Counted usage={usage} noun={noun} newer={newer} />
+      );
     default:
       return null;
   }

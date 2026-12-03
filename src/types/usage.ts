@@ -20,6 +20,13 @@ export interface PermissionRow {
   reveal: string | null;
 }
 
+/** `usage::worker::UsageProgress`: what `get_usage_progress` answers and the `usage-progress` event carries (docs/ipc.md
+ *  entry 81). `percent` is null between sweeps and in a sweep's first second. */
+export interface UsageProgress {
+  first_read_done: boolean;
+  percent: number | null;
+}
+
 /** `usage::show::UsageTarget`: what `get_asset_usage` is asked about (docs/ipc.md entry 78). */
 export type UsageTarget = { kind: "asset"; path: string } | { kind: "server"; name: string };
 

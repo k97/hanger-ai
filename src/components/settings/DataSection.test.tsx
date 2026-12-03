@@ -11,7 +11,15 @@ vi.mock("@tauri-apps/plugin-log", () => ({
   warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), trace: vi.fn(),
   attachConsole: vi.fn(() => Promise.resolve(() => {})),
 }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+/** The section's own `usage-progress` handler, so a test can move the read on. */
+let tellProgress: (e: { payload: unknown }) => void;
+let progressReply: unknown;
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, handler: (e: { payload: unknown }) => void) => {
+    if (name === "usage-progress") tellProgress = handler;
+    return () => {};
+  }),
+}));
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn(async () => "0.10.0") }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -39,6 +47,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       if (usageReply === undefined) throw "store_busy";
       return usageReply;
     }
+    if (cmd === "get_usage_progress") return progressReply;
     if (cmd === "get_linked_directories") return [];
     if (cmd === "start_scan") return "mock-scan-id";
     return null;
@@ -83,6 +92,7 @@ beforeEach(() => {
   clearFails = false;
   onboarded = "true";
   usageReply = undefined;
+  progressReply = null;
 });
 afterEach(cleanup);
 
@@ -158,6 +168,45 @@ describe("Settings › Data: the count switch", () => {
     expect(calls("get_usage_state")).toHaveLength(0);
     await press("Continue");
     await waitFor(() => expect(calls("get_usage_state")).toHaveLength(1));
+  });
+});
+
+describe("Settings › Data: a long read", () => {
+  const KEEPS =
+    "Hanger keeps the name and time of each call and the session's folder, not what was said. None of it is sent anywhere.";
+  const below = () =>
+    countSwitch().closest('[data-slot="settings-row-control"]')!.parentElement!.parentElement!.querySelector(
+      '[data-slot="settings-row-below"]',
+    )!;
+  const tell = (first_read_done: boolean, percent: number | null) =>
+    act(async () => tellProgress({ payload: { first_read_done, percent } }));
+  const bar = () => screen.queryByRole("progressbar", { name: "Reading session files" });
+
+  it("Data draws the bar under the keeps line only while a percent is given", async () => {
+    progressReply = { first_read_done: false, percent: null };
+    render(section(true));
+    await act(async () => {});
+    expect(below().textContent).toBe(KEEPS);
+    expect(bar()).toBeNull();
+    await tell(false, 38);
+    expect(below().textContent).toBe(`${KEEPS}Reading session files38%`);
+    expect(bar()!.getAttribute("aria-valuenow")).toBe("38");
+    // A later read carries the same label here.
+    await tell(true, 0);
+    expect(below().textContent).toBe(`${KEEPS}Reading session files0%`);
+    await tell(true, null);
+    expect(below().textContent).toBe(KEEPS);
+    expect(bar()).toBeNull();
+  });
+
+  it("draws no bar while counting is off, whatever the last percent said", async () => {
+    progressReply = { first_read_done: false, percent: 38 };
+    const view = render(section(true));
+    await act(async () => {});
+    expect(bar()).toBeTruthy();
+    view.rerender(section(false));
+    expect(bar()).toBeNull();
+    expect(below().textContent).toBe(KEEPS);
   });
 });
 

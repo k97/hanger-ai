@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import GelMeter from "./GelMeter";
+import ReadingProgress from "./ReadingProgress";
 import MechanismGlyph, { type MechanismWord } from "./MechanismGlyph";
 import EngineReachTiles from "./EngineReachTiles";
 import EngineLabel from "./EngineLabel";
@@ -146,6 +147,7 @@ import {
   SAMPLE_ORIGIN_BLOCKED,
   SAMPLE_REACH,
   SAMPLE_USAGE,
+  SAMPLE_USAGE_PROGRESS,
   sampleTileSwitch,
   SAMPLE_REVIEW,
   SAMPLE_REVIEW_ISSUE,
@@ -1786,8 +1788,18 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="ScanStatusIndicator" file="ScanStatusIndicator.tsx" note="the foot line's live progress">
-            <ScanStatusIndicator status={SAMPLE_SCAN_STATUS} />
+          <Specimen name="ScanStatusIndicator" file="ScanStatusIndicator.tsx" note="the foot line's live progress: a scan, and with none running a long read of the session files">
+            <div className="flex items-center gap-6 flex-wrap">
+              <ScanStatusIndicator status={SAMPLE_SCAN_STATUS} progress={null} />
+              <ScanStatusIndicator status={{ phase: "idle", activeRootLabel: null, queued: 0 }} progress={SAMPLE_USAGE_PROGRESS} />
+            </div>
+          </Specimen>
+
+          <Specimen name="ReadingProgress" file="ReadingProgress.tsx" note="a long read of the session files, a percent over the line-tone progress meter: under a setting in Settings → Data, and as the Usage section's row">
+            <div className="max-w-[384px] flex flex-col gap-4">
+              <ReadingProgress percent={SAMPLE_USAGE_PROGRESS.percent!} />
+              <ReadingProgress percent={SAMPLE_USAGE_PROGRESS.percent!} row />
+            </div>
           </Specimen>
 
           <Specimen name="HangerMark" file="HangerMark.tsx" note="--brand, currentColor, three sizes" sample={false}>
@@ -1875,10 +1887,10 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="UsageSection" file="UsageSection.tsx" note="the first section of an inspector's Details tab: a skill's calls beside a loader Hanger does not count, a skill with none that a subagent preloads, a server with an engine it cannot read now, and counting off">
+          <Specimen name="UsageSection" file="UsageSection.tsx" note="the first section of an inspector's Details tab: a skill's calls beside a loader Hanger does not count, under a later read, a skill with none that a subagent preloads, a server with an engine it cannot read now, counting off, and a first read under way">
             <div className="max-w-[384px]">
               {SAMPLE_USAGE.map((s, i) => (
-                <UsageSection key={i} usage={s.usage} noun={s.noun} />
+                <UsageSection key={i} usage={s.usage} noun={s.noun} progress={s.progress ?? null} />
               ))}
             </div>
           </Specimen>

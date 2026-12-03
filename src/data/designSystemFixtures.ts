@@ -7,7 +7,7 @@
  * is never mistaken for the store. Do not import from anywhere else.
  */
 import type { AssetItem } from "../utils/listRowCopy";
-import type { AssetUsage, RepoUsage } from "../types/usage";
+import type { AssetUsage, RepoUsage, UsageProgress } from "../types/usage";
 import type { EngineReachInfo, TileSwitch } from "../components/EngineReachTiles";
 import type { StateCounts } from "../utils/linkStateCounts";
 import type { ScanStatus } from "../hooks/useScanStatus";
@@ -141,6 +141,9 @@ export const SAMPLE_SCAN_STATUS: ScanStatus = {
   queued: 2,
 };
 
+/** A first read of the session files under way, as the foot line and a Usage section hear it. */
+export const SAMPLE_USAGE_PROGRESS: UsageProgress = { first_read_done: false, percent: 38 };
+
 /** Category chip counts — a mixed set so the empty-chip rule (zero hides) shows. */
 export const SAMPLE_CATEGORY_COUNTS = {
   allCount: 142,
@@ -216,7 +219,7 @@ const SAMPLE_LINE = { counts_kind: true, since_ms: null, nothing_held: false, un
 
 /** The Usage section's replies: a skill with calls and an uncounted loader, one with none, a server's, and counting
  *  off. The figures are the backend's to give; these are literals. */
-export const SAMPLE_USAGE: { noun: "skill" | "server"; usage: AssetUsage }[] = [
+export const SAMPLE_USAGE: { noun: "skill" | "server"; usage: AssetUsage; progress?: UsageProgress }[] = [
   {
     noun: "skill",
     usage: {
@@ -229,6 +232,7 @@ export const SAMPLE_USAGE: { noun: "skill" | "server"; usage: AssetUsage }[] = [
       ],
       preloaded: false,
     },
+    progress: { first_read_done: true, percent: 60 },
   },
   {
     noun: "skill",
@@ -257,6 +261,7 @@ export const SAMPLE_USAGE: { noun: "skill" | "server"; usage: AssetUsage }[] = [
     },
   },
   { noun: "skill", usage: { state: "off" } },
+  { noun: "skill", usage: { state: "not_read_yet" }, progress: SAMPLE_USAGE_PROGRESS },
 ];
 
 /** One engine's context, part-way measured: six servers on, five of them

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import DisclosureBanner from "../DisclosureBanner";
@@ -10,6 +10,7 @@ import { monoLabelClass } from "../typeRoles";
 import { CheckIcon, ClockIcon, ExclamationTriangleIcon, MinusCircleIcon } from "../icons";
 import { liveAiKeysApi } from "../../utils/aiKeysClient";
 import type { PermissionRow, PermissionState } from "../../types/usage";
+import { useUsageProgress } from "../../hooks/useUsage";
 import { AI_KEYS_SECTION, type SettingsSectionProps } from "./types";
 
 const POLL_MS = 2_000;
@@ -70,6 +71,8 @@ export default function PermissionsSection({
   const [report, setReport] = useState<PermissionRow[]>([]);
   const [keySaved, setKeySaved] = useState<boolean | null>(null);
 
+  const askAgain = useRef(() => {});
+
   // Asked on mount, when counting changes, when a scan finishes and when the window regains
   // focus; while counting is on and a row has no state yet, also every 2 s for 30 s after any
   // of those but focus.
@@ -83,6 +86,7 @@ export default function PermissionsSection({
         })
         .catch(() => {});
     };
+    askAgain.current = read;
     read();
     window.addEventListener("focus", read);
     const until = Date.now() + POLL_FOR_MS;
@@ -98,6 +102,15 @@ export default function PermissionsSection({
       window.clearInterval(poll);
     };
   }, [usageCounting, scannedAt]);
+
+  // A first read can outlast that polling and leave the session files row blank: asked once more when a read's
+  // progress ends.
+  const reading = typeof useUsageProgress()?.percent === "number";
+  const wasReading = useRef(false);
+  useEffect(() => {
+    if (wasReading.current && !reading) askAgain.current();
+    wasReading.current = reading;
+  }, [reading]);
 
   // Once per mount: each call starts an interactive login shell. A failed or unreadable
   // reply leaves the row without a state, never "No saved key found".
