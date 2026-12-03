@@ -5,6 +5,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act, within } from "@testing-library/react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { listen } from "@tauri-apps/api/event";
+import { cloneElement } from "react";
 import App from "../../App";
 import PermissionsSection from "./PermissionsSection";
 import type { PermissionRow, PermissionState } from "../../types/usage";
@@ -173,6 +175,14 @@ describe("Settings › Permissions: what each row says", () => {
 describe("Settings › Permissions: the banner and the actions", () => {
   const BANNER = "Hanger could not read some of these.";
 
+  it("a banner row that names no folder draws no empty list", async () => {
+    report = [row("sessions", "blocked")];
+    await draw();
+    await press(screen.getByRole("button", { name: BANNER }));
+    expect(screen.getByRole("button", { name: BANNER }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
   it("a blocked row draws one banner, a healthy report none", async () => {
     await draw();
     expect(screen.queryByRole("button", { name: BANNER })).toBeNull();
@@ -283,6 +293,44 @@ describe("Settings › Permissions: when the report is asked again", () => {
     await wait(30_000);
     expect(calls("get_permission_report")).toHaveLength(2);
     expect(within(rowOf(LABELS.sessions)).getByText("Reading")).toBeTruthy();
+  });
+
+  it.each([
+    ["the notice is answered", { usageNoticeDue: true }, { usageNoticeDue: false }],
+    ["a scan finishes", { scannedAt: null }, { scannedAt: new Date(0) }],
+  ])("when %s after the window closed, the report is asked and polled again", async (_, before, after) => {
+    vi.useFakeTimers();
+    report = [row("sessions", null)];
+    const view = render(cloneElement(section(), before));
+    await wait(40_000);
+    const asked = calls("get_permission_report").length;
+    view.rerender(cloneElement(section(), after));
+    await wait(0);
+    expect(calls("get_permission_report")).toHaveLength(asked + 1);
+    report = healthy();
+    await wait(2_000);
+    expect(calls("get_permission_report")).toHaveLength(asked + 2);
+    expect(within(rowOf(LABELS.sessions)).getByText("Reading")).toBeTruthy();
+  });
+
+  it("in the shell, a finished scan asks for the report again", async () => {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    Object.assign(mockPreferences, {
+      onboarding_complete: "true",
+      selected_sidebar_item: "settings",
+      settings_section: "permissions",
+    });
+    vi.mocked(listen).mockClear();
+    render(<App />);
+    await screen.findAllByText("Reading");
+    await act(async () => {});
+    const asked = calls("get_permission_report").length;
+    const scanDone = vi.mocked(listen).mock.calls.find((c) => c[0] === "scan://complete")![1];
+    const inventory = { agents: [], skills: [], tools: [], rules: [], subagents: [], project_scans: [] };
+    await act(async () => {
+      void scanDone({ payload: { inventory } } as never);
+    });
+    expect(calls("get_permission_report")).toHaveLength(asked + 1);
   });
 
   it("in the shell, Turn on writes the preference and asks again only once it has landed", async () => {

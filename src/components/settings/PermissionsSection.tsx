@@ -44,12 +44,19 @@ function Control({ text, action }: { text: string | null; action: Action }) {
 
 /** What Hanger reads and what is blocked. Every state is the backend's; a row with none says
  *  nothing. The paths drawn here go to no analytics, and the section sends no event. */
-export default function PermissionsSection({ usageCounting, onUsageCounting, onSection }: SettingsSectionProps) {
+export default function PermissionsSection({
+  usageCounting,
+  onUsageCounting,
+  usageNoticeDue,
+  scannedAt,
+  onSection,
+}: SettingsSectionProps) {
   const [report, setReport] = useState<PermissionRow[]>([]);
   const [keySaved, setKeySaved] = useState<boolean | null>(null);
 
-  // Asked on mount, when counting changes and when the window regains focus; while counting
-  // is on and a row has no state yet, also every 2 s for the first 30 s.
+  // Asked on mount, when counting changes, when the notice is answered, when a scan finishes
+  // and when the window regains focus; while counting is on and a row has no state yet, also
+  // every 2 s for 30 s after any of those but focus.
   useEffect(() => {
     let live = true;
     let latest: PermissionRow[] = [];
@@ -74,7 +81,7 @@ export default function PermissionsSection({ usageCounting, onUsageCounting, onS
       window.removeEventListener("focus", read);
       window.clearInterval(poll);
     };
-  }, [usageCounting]);
+  }, [usageCounting, usageNoticeDue, scannedAt]);
 
   // Once per mount: each call starts an interactive login shell. A failed or unreadable
   // reply leaves the row without a state, never "No saved key found".
@@ -118,20 +125,21 @@ export default function PermissionsSection({ usageCounting, onUsageCounting, onS
   };
 
   const troubled = report.filter((r) => r.state && BANNER_STATES.includes(r.state));
+  const troubledPaths = troubled.flatMap((r) => r.paths);
 
   return (
     <SettingsSection title="Permissions">
       {troubled.length > 0 && (
         <DisclosureBanner variant="warning" wrap summary="Hanger could not read some of these.">
-          <ul className="flex flex-col gap-1">
-            {troubled
-              .flatMap((r) => r.paths)
-              .map((path, i) => (
+          {troubledPaths.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {troubledPaths.map((path, i) => (
                 <li key={i} className={`break-all ${monoLabelClass}`}>
                   {path}
                 </li>
               ))}
-          </ul>
+            </ul>
+          )}
         </DisclosureBanner>
       )}
 

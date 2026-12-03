@@ -836,14 +836,22 @@ export default function App() {
     if (onboardingComplete !== true) return;
     invoke<UsageState | null>("get_usage_state").then(setUsage).catch(() => {});
   }, [onboardingComplete]);
+  const [answeringNotice, setAnsweringNotice] = useState(false);
   const answerUsageNotice = async (turnOff: boolean) => {
+    setAnsweringNotice(true);
     try {
-      // Off must land first: the answer is what opens the reading gate.
-      if (turnOff) await invoke("set_preference", { key: "usage_counting", value: "false" });
+      // Off must land first: the answer is what opens the reading gate. Each write is shown
+      // as it lands, so a failure halfway leaves the screen saying what the store holds.
+      if (turnOff) {
+        await invoke("set_preference", { key: "usage_counting", value: "false" });
+        setUsage((u) => u && { ...u, counting: false });
+      }
       await invoke("set_preference", { key: "usage_notice_answered", value: "true" });
-      setUsage((u) => u && { counting: u.counting && !turnOff, notice_due: false });
+      setUsage((u) => u && { ...u, notice_due: false });
     } catch {
       // The notice stays up, so the answer can be given again.
+    } finally {
+      setAnsweringNotice(false);
     }
   };
   // Stored first, then shown: Settings asks for its report again when this changes.
@@ -2592,7 +2600,11 @@ export default function App() {
           {usage?.notice_due && (
             // Hidden under a full-screen Ask, which paints no ground of its own.
             <div className={`relative shrink-0 px-[18px] pb-3 ${askFull ? "invisible" : ""}`}>
-              <UsageNotice onKeep={() => void answerUsageNotice(false)} onTurnOff={() => void answerUsageNotice(true)} />
+              <UsageNotice
+                busy={answeringNotice}
+                onKeep={() => void answerUsageNotice(false)}
+                onTurnOff={() => void answerUsageNotice(true)}
+              />
             </div>
           )}
 
@@ -2776,6 +2788,8 @@ export default function App() {
               onImported={triggerScan}
               usageCounting={usage?.counting ?? null}
               onUsageCounting={(on) => void chooseUsageCounting(on)}
+              usageNoticeDue={usage?.notice_due}
+              scannedAt={lastScanAt}
               section={settingsSection}
               onSection={(id) => {
                 setSettingsSection(id);

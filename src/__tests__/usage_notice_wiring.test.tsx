@@ -113,6 +113,64 @@ describe("the usage notice in the shell", () => {
     expect(screen.getByText(SUMMARY)).toBeTruthy();
   });
 
+  it("a Turn off that fails halfway shows what landed, and OK keeps it", async () => {
+    Object.assign(mockPreferences, { selected_sidebar_item: "settings", settings_section: "data" });
+    writeGate.usage_notice_answered = Promise.reject(new Error("store busy"));
+    writeGate.usage_notice_answered.catch(() => {});
+    render(<App />);
+    const checked = () =>
+      screen.getByRole("switch", { name: "Count calls from session files" }).getAttribute("aria-checked");
+    await screen.findByText(SUMMARY);
+    await waitFor(() => expect(checked()).toBe("true"));
+    await press("Turn off");
+    expect(mockPreferences.usage_counting).toBe("false");
+    expect(checked()).toBe("false");
+    expect(screen.getByText(SUMMARY)).toBeTruthy();
+    delete writeGate.usage_notice_answered;
+    await press("OK");
+    await waitFor(() => expect(screen.queryByText(SUMMARY)).toBeNull());
+    expect(checked()).toBe("false");
+  });
+
+  const buttonDisabled = (name: string) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled;
+
+  it.each([
+    ["Turn off", "usage_counting"],
+    ["OK", "usage_notice_answered"],
+  ])("while %s is being written neither answer can be pressed", async (name, key) => {
+    let release!: () => void;
+    writeGate[key] = new Promise<void>((r) => (release = r));
+    render(<App />);
+    await press(name);
+    expect([buttonDisabled("OK"), buttonDisabled("Turn off")]).toEqual([true, true]);
+    const written = usageWrites();
+    await press("OK");
+    await press("Turn off");
+    expect(usageWrites()).toEqual(written);
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText(SUMMARY)).toBeNull());
+  });
+
+  it("a failed write hands both answers back", async () => {
+    let fail!: (e: Error) => void;
+    writeGate.usage_notice_answered = new Promise<void>((_, reject) => (fail = reject));
+    render(<App />);
+    await press("OK");
+    await act(async () => fail(new Error("store busy")));
+    expect([buttonDisabled("OK"), buttonDisabled("Turn off")]).toEqual([false, false]);
+  });
+
+  it("answering with Permissions open asks for the report again", async () => {
+    Object.assign(mockPreferences, { selected_sidebar_item: "settings", settings_section: "permissions" });
+    render(<App />);
+    await screen.findByText(SUMMARY);
+    await act(async () => {});
+    const asked = calls("get_permission_report").length;
+    expect(asked).toBeGreaterThan(0);
+    await press("OK");
+    await waitFor(() => expect(calls("get_permission_report")).toHaveLength(asked + 1));
+  });
+
   it("shows nothing when the state call answers null", async () => {
     usageReply = null;
     render(<App />);
