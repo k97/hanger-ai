@@ -24,7 +24,7 @@
 | System | Global list | A filter, "Unused in 30 days"; rows carry no figures (amended, slice 2) |
 | System | Engines panel | One row, "Review unused assets · N", that opens the filter (amended, slice 2) |
 | One asset | Inspector, Details tab | A Usage section, first: calls (by a model, typed), sessions, last call, per engine (amended, slice 2) |
-| Repository | Repository card | "Its assets, called here": up to four of its own assets, calls from sessions started inside it (amended, slice 2) |
+| Repository | Repository card | "Its assets, called here": up to four of its own assets, calls recorded with a working folder inside it, a nested linked repository keeping its own (amended, slice 2) |
 | Triage | Needs review | A new kind, "Unused": Switch off, Keep |
 | Control | Settings → **Permissions** (new section) | What Hanger reads, its state, and how to fix it |
 | Control | Settings → Data | Count usage on/off, Clear usage history |
