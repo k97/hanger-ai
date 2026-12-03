@@ -6,7 +6,8 @@ import SettingsGroup from "../SettingsGroup";
 import SettingsRow from "../SettingsRow";
 import { miniBtnClass } from "../miniButton";
 import { Switch } from "../ui/switch";
-import { USAGE_SWITCH_DESCRIPTION } from "../../utils/usageCopy";
+import { captionClass } from "../typeRoles";
+import { USAGE_KEEPS_LINE, USAGE_SWITCH_DESCRIPTION } from "../../utils/usageCopy";
 import type { SettingsSectionProps } from "./types";
 
 const confirmBoxClass =
@@ -141,7 +142,12 @@ export default function DataSection({ onImported, usageCounting, onUsageCounting
       </SettingsGroup>
 
       <SettingsGroup>
-        <SettingsRow label="Count calls from session files" description={USAGE_SWITCH_DESCRIPTION} htmlFor={countId}>
+        <SettingsRow
+          label="Count calls from session files"
+          description={USAGE_SWITCH_DESCRIPTION}
+          htmlFor={countId}
+          below={<p className={captionClass}>{USAGE_KEEPS_LINE}</p>}
+        >
           <Switch
             id={countId}
             checked={usageCounting ?? false}

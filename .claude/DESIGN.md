@@ -1286,8 +1286,10 @@ named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2,
 (export and import, with the pending-import inline confirm in the Import row's `below`
 slot, never a blocking dialog, both its buttons disabled while the import runs and the
 confirm left up if it fails; under them an untitled second group with the "Count calls from
-session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`) and "Clear
-call history", whose Clear… opens the same kind of inline confirm before `clear_usage_history`,
+session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`, and in the same
+row's `below` slot one `captionClass` line, from the same file, saying what counting keeps and that
+none of it is sent) and "Clear call history", whose Clear… opens the same kind of inline confirm
+before `clear_usage_history`,
 the result said in the section's notice or error box and never the backend's code. While
 `usageCounting` is `null`, unread or failed, that switch is disabled, carries no `aria-checked`
 and rests its bead mid-track (`--sw-p` 0.5), so it never reads as off; pinned by
