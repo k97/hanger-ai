@@ -2960,6 +2960,27 @@ fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<u
     }
 }
 
+/// What the counted engines never called in 30 days (`usage::show::unused_assets`). Every error is one fixed code: no
+/// store text crosses.
+#[tauri::command(async)]
+fn get_unused_assets(app: AppHandle) -> Result<usage::show::UnusedAssets, String> {
+    const FAILED: &str = "usage_query_failed";
+    let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    let home = scanner::get_home_dir();
+    let machine = machine_wide(&crate::mcp::discover::discover_machine(&home).registrations);
+    let conn = usage::store::open_writer(&get_db_path(&app)).map_err(|_| FAILED.to_string())?;
+    let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
+    let registrations = usage::show::server_registrations(&machine);
+    let input = usage::show::ShowInput {
+        observed: &observed,
+        annotations: &reach,
+        registrations: &registrations,
+        home: &home,
+        now_ms: now_ms(),
+    };
+    usage::show::unused_assets(&conn, &input).map_err(|_| FAILED.to_string())
+}
+
 /// Opens System Settings at Files and Folders. The webview sends no argument, so it cannot choose what is opened.
 #[tauri::command]
 fn open_privacy_settings() -> Result<(), String> {
@@ -3256,6 +3277,7 @@ pub fn run() {
             get_permission_report,
             open_privacy_settings,
             get_asset_usage,
+            get_unused_assets,
             editors::detect_editors,
             editors::known_editor_names,
             editors::open_in_editor,

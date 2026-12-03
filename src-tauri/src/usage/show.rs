@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ use super::tail::SourceState;
 use super::worker::Observed;
 use super::{Engine, Kind};
 use crate::annotations::AssetAnnotation;
+use crate::domain::RegistrationKey;
 use crate::mcp::registry::{host_by_id, SourceLocation, SOURCES};
 use crate::scanner::get_engine_key;
 
@@ -27,6 +29,10 @@ const PLUGIN_DIR: &str = "plugins/marketplaces/";
 /// `engines.key` for a recorded engine: the one mapping from `Engine::id()`.
 fn key_of(engine: Engine) -> &'static str {
     get_engine_key(engine.id()).unwrap_or(engine.id())
+}
+
+fn display_name(engine: Engine) -> String {
+    host_by_id(engine.id()).map_or(engine.id(), |h| h.display_name).to_string()
 }
 
 /// The engines whose session folders the last sweep read without a refusal. With nothing observed yet, both.
@@ -182,15 +188,16 @@ impl Matcher {
                 (kind == Kind::Skill.id() || kind == Kind::Typed.id()) && names::skill_match(name, aliases)
             }
             Matcher::Subagent(own) => kind == Kind::Agent.id() && name == own,
-            Matcher::Server { known, at } => {
-                kind == Kind::Mcp.id()
-                    && match engine {
-                        Engine::ClaudeCode => names::claude_mcp_servers(name, tool.unwrap_or(""), known),
-                        Engine::Codex => names::codex_mcp_servers(name, known),
-                    }
-                    .contains(at)
-            }
+            Matcher::Server { known, at } => kind == Kind::Mcp.id() && server_hits(engine, name, tool, known).contains(at),
         }
+    }
+}
+
+/// The indexes in `known` of the servers an MCP call by `engine` stands for.
+fn server_hits(engine: Engine, name: &str, tool: Option<&str>, known: &[KnownServer]) -> Vec<usize> {
+    match engine {
+        Engine::ClaudeCode => names::claude_mcp_servers(name, tool.unwrap_or(""), known),
+        Engine::Codex => names::codex_mcp_servers(name, known),
     }
 }
 
@@ -246,54 +253,62 @@ fn project_tool_loaders(conn: &Connection, server: &str, engines: &HashMap<i64, 
 }
 
 struct AssetRow {
+    abs_path: String,
     category: String,
     name: String,
     engine_id: Option<i64>,
     root_engine_id: Option<i64>,
     root_kind: String,
+    scope: String,
+    parse_status: String,
+    first_seen: i64,
+}
+
+/// Asset rows with their root, filtered and ordered by `tail`.
+fn asset_rows(conn: &Connection, tail: &str, args: impl rusqlite::Params) -> rusqlite::Result<Vec<AssetRow>> {
+    conn.prepare(&format!(
+        "SELECT a.abs_path, a.category, a.name, a.engine_id, r.engine_id, r.kind, a.scope, a.parse_status, a.first_seen
+         FROM assets a JOIN roots r ON r.id = a.root_id {tail}"
+    ))?
+    .query_map(args, |r| {
+        Ok(AssetRow {
+            abs_path: r.get(0)?,
+            category: r.get(1)?,
+            name: r.get(2)?,
+            engine_id: r.get(3)?,
+            root_engine_id: r.get(4)?,
+            root_kind: r.get(5)?,
+            scope: r.get(6)?,
+            parse_status: r.get(7)?,
+            first_seen: r.get(8)?,
+        })
+    })?
+    .collect()
 }
 
 /// An engine as a line names it: its `engines.key` and its display name.
 type Named = (String, String);
 
+fn engine_names(conn: &Connection) -> rusqlite::Result<HashMap<i64, Named>> {
+    conn.prepare("SELECT id, key, display_name FROM engines")?
+        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+        .collect()
+}
+
 /// What `target` is, how a call names it, and which engines load it. `None`: no such asset, or a rule.
 fn subject(conn: &Connection, input: &ShowInput, target: &UsageTarget) -> rusqlite::Result<Option<(Of, Matcher, Vec<Named>)>> {
-    let engines: HashMap<i64, Named> = conn
-        .prepare("SELECT id, key, display_name FROM engines")?
-        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
-        .collect::<rusqlite::Result<_>>()?;
+    let engines = engine_names(conn)?;
     match target {
         UsageTarget::Server { name } => server_subject(conn, input, name, &engines),
         UsageTarget::Asset { path } => asset_subject(conn, input, path, &engines),
     }
 }
 
-fn asset_subject(
-    conn: &Connection,
-    input: &ShowInput,
-    path: &str,
-    engines: &HashMap<i64, Named>,
-) -> rusqlite::Result<Option<(Of, Matcher, Vec<Named>)>> {
-    let rows: Vec<AssetRow> = conn
-        .prepare(
-            "SELECT a.category, a.name, a.engine_id, r.engine_id, r.kind FROM assets a JOIN roots r ON r.id = a.root_id
-             WHERE a.abs_path = ?1 ORDER BY a.id",
-        )?
-        .query_map([path], |r| {
-            Ok(AssetRow { category: r.get(0)?, name: r.get(1)?, engine_id: r.get(2)?, root_engine_id: r.get(3)?, root_kind: r.get(4)? })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let Some(first) = rows.first() else { return Ok(None) };
-    let of = match first.category.as_str() {
-        "skill" => Of::Skill,
-        "subagent" => Of::Subagent,
-        // A tool row stands for its server.
-        "tool" => return server_subject(conn, input, &first.name, engines),
-        _ => return Ok(None),
-    };
+/// The engines that load a skill or subagent, from every row of its path: "Loaders of a global asset", then the
+/// two kinds of project asset.
+fn loaders_of(input: &ShowInput, path: &str, rows: &[AssetRow], engines: &HashMap<i64, Named>) -> Vec<Named> {
     let engine = |id: Option<i64>| id.and_then(|id| engines.get(&id)).cloned();
-    // "Loaders of a global asset", then the two kinds of project asset.
-    let loaders: Vec<Named> = if first.root_kind != "project" {
+    if rows[0].root_kind != "project" {
         let reached = input.annotations.iter().filter(|a| a.asset_path == path).flat_map(|a| &a.reach).filter(|r| r.reached);
         let own = rows.iter().flat_map(|r| [engine(r.engine_id), engine(r.root_engine_id)]).flatten();
         reached.map(|r| (r.engine_key.clone(), r.engine_name.clone())).chain(own).collect()
@@ -304,13 +319,35 @@ fn asset_subject(
             .collect()
     } else {
         rows.iter().filter_map(|r| engine(r.engine_id).or_else(|| engine(r.root_engine_id))).collect()
+    }
+}
+
+/// A skill's matcher: its name, its folder's name and the names of the links that reach it.
+fn skill_matcher(name: &str, path: &str, links: &HashMap<PathBuf, Vec<String>>) -> Matcher {
+    // A row stored under a linked folder is looked up by its resolved path too: that can only add aliases.
+    let own = links.get(Path::new(path)).or_else(|| fs::canonicalize(path).ok().and_then(|c| links.get(&c)));
+    Matcher::Skill(names::skill_aliases(name, Path::new(path), own.map_or(&[][..], Vec::as_slice)))
+}
+
+fn asset_subject(
+    conn: &Connection,
+    input: &ShowInput,
+    path: &str,
+    engines: &HashMap<i64, Named>,
+) -> rusqlite::Result<Option<(Of, Matcher, Vec<Named>)>> {
+    let rows = asset_rows(conn, "WHERE a.abs_path = ?1 ORDER BY a.id", [path])?;
+    let Some(first) = rows.first() else { return Ok(None) };
+    let of = match first.category.as_str() {
+        "skill" => Of::Skill,
+        "subagent" => Of::Subagent,
+        // A tool row stands for its server.
+        "tool" => return server_subject(conn, input, &first.name, engines),
+        _ => return Ok(None),
     };
-    let matcher = if of == Of::Skill {
-        let links = link_names(conn, input.home)?;
-        let own = links.get(Path::new(path)).map_or(&[][..], Vec::as_slice);
-        Matcher::Skill(names::skill_aliases(&first.name, Path::new(path), own))
-    } else {
-        Matcher::Subagent(first.name.clone())
+    let loaders = loaders_of(input, path, &rows, engines);
+    let matcher = match of {
+        Of::Skill => skill_matcher(&first.name, path, &link_names(conn, input.home)?),
+        _ => Matcher::Subagent(first.name.clone()),
     };
     Ok(Some((of, matcher, loaders)))
 }
@@ -325,6 +362,11 @@ fn server_subject(
 ) -> rusqlite::Result<Option<(Of, Matcher, Vec<Named>)>> {
     let known = known_servers(conn, input.registrations)?;
     let Some(at) = known.iter().position(|k| k.name == server) else { return Ok(None) };
+    let loaders = server_loaders(conn, input, server, engines)?;
+    Ok(Some((Of::Server, Matcher::Server { known, at }, loaders)))
+}
+
+fn server_loaders(conn: &Connection, input: &ShowInput, server: &str, engines: &HashMap<i64, Named>) -> rusqlite::Result<Vec<Named>> {
     let mut loaders: Vec<Named> = input
         .registrations
         .iter()
@@ -332,7 +374,7 @@ fn server_subject(
         .map(|r| (r.engine_key.clone(), r.engine_name.clone()))
         .collect();
     loaders.extend(project_tool_loaders(conn, server, engines)?);
-    Ok(Some((Of::Server, Matcher::Server { known, at }, loaders)))
+    Ok(loaders)
 }
 
 /// An engine's `held_since`: the later of its oldest held call and the Clear; either alone; none without both.
@@ -388,11 +430,13 @@ fn tally(conn: &Connection, matcher: &Matcher, since: i64) -> rusqlite::Result<T
     Ok(t)
 }
 
-/// Whether a subagent file's `skills:` names this skill.
-fn preloaded(conn: &Connection, aliases: &[String]) -> rusqlite::Result<bool> {
-    Ok(column(conn, "SELECT abs_path FROM assets WHERE category = 'subagent'")?.iter().any(|path| {
-        fs::read_to_string(path).is_ok_and(|content| names::preloaded_skills(&content).iter().any(|s| names::skill_match(s, aliases)))
-    }))
+/// Every name a subagent file's `skills:` field preloads.
+fn preloads(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    Ok(column(conn, "SELECT abs_path FROM assets WHERE category = 'subagent'")?
+        .iter()
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .flat_map(|content| names::preloaded_skills(&content))
+        .collect())
 }
 
 /// One asset's Usage section. `tool_count` is the server's, from the probe cache. `None`: no such asset, or a rule.
@@ -417,7 +461,7 @@ pub fn asset_usage(
     // The loaders, then any engine with a matching call; one line per key.
     let mut keyed: Vec<Named> = Vec::new();
     let callers = ENGINES.into_iter().filter(|e| t.per_engine.contains_key(e.id()));
-    let callers = callers.map(|e| (key_of(e).to_string(), host_by_id(e.id()).map_or(e.id(), |h| h.display_name).to_string()));
+    let callers = callers.map(|e| (key_of(e).to_string(), display_name(e)));
     for (key, name) in loaders.into_iter().chain(callers) {
         if !keyed.iter().any(|(k, _)| *k == key) {
             keyed.push((key, name));
@@ -479,8 +523,191 @@ pub fn asset_usage(
         }),
     });
     let preloaded = match &matcher {
-        Matcher::Skill(aliases) => preloaded(conn, aliases)?,
+        Matcher::Skill(aliases) => preloads(conn)?.iter().any(|s| names::skill_match(s, aliases)),
         _ => false,
     };
     Ok(Some(AssetUsage::Counted { since_ms, calls, engines: lines, preloaded }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum UnusedAssets {
+    Off,
+    Pending,
+    Blocked,
+    ShortHistory { held_since_ms: Option<i64> },
+    Ready(UnusedReady),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct UnusedReady {
+    pub since_ms: i64,
+    pub counted_engines: Vec<String>,
+    pub paths: Vec<String>,
+    pub server_names: Vec<String>,
+    pub registrations: Vec<String>,
+    pub figures: UnusedFigures,
+    pub not_shown: NotShown,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct UnusedFigures {
+    pub total: i64,
+    pub skills: i64,
+    pub servers: i64,
+    pub registrations: i64,
+    pub subagents: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct NotShown {
+    pub uncounted: i64,
+    pub waiting: i64,
+    pub newer: i64,
+}
+
+/// An asset's date: its file's creation time where macOS gives one, else when Hanger first saw it.
+pub fn dated_ms(created: Option<SystemTime>, first_seen_ms: i64) -> i64 {
+    created.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(first_seen_ms, |d| d.as_millis() as i64)
+}
+
+/// Why an asset that exists, had no call and no preload, is or is not on the list. The first that applies wins.
+enum Verdict {
+    Listed,
+    Uncounted,
+    Unloaded,
+    Waiting,
+    Newer,
+}
+
+/// The global skills, MCP servers and subagents the counted engines never called in 30 days ("What 'unused' rests on").
+pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<UnusedAssets> {
+    if !counting_from_stored(pref(conn, COUNTING_KEY)?) {
+        return Ok(UnusedAssets::Off);
+    }
+    if input.observed.0.is_empty() || pref(conn, FIRST_READ_KEY)?.is_none() {
+        return Ok(UnusedAssets::Pending);
+    }
+    let now = counted_now(input.observed);
+    if now.is_empty() {
+        let refused = input.observed.0.iter().any(|r| matches!(r.state, SourceState::BlockedByMacos | SourceState::NotReadable));
+        return Ok(if refused { UnusedAssets::Blocked } else { UnusedAssets::ShortHistory { held_since_ms: None } });
+    }
+    let since = input.now_ms - WINDOW_MS;
+    let held = held_since(conn)?;
+    // Counted now and held 30 days: the only engines whose silence means anything.
+    let ready: Vec<Engine> = now.iter().copied().filter(|e| held.get(e.id()).is_some_and(|&s| s <= since)).collect();
+    if ready.is_empty() {
+        let earliest = now.iter().filter_map(|e| held.get(e.id())).min().copied();
+        // An engine read before and blocked now holds older calls: a date here would contradict Details.
+        let older_elsewhere =
+            ENGINES.iter().filter(|e| !now.contains(e)).filter_map(|e| held.get(e.id())).any(|&s| earliest.is_some_and(|m| s < m));
+        return Ok(UnusedAssets::ShortHistory { held_since_ms: earliest.filter(|_| !older_elsewhere) });
+    }
+
+    let verdict = |of: Of, loaders: &[Named], dated: i64| {
+        let engines: Vec<Option<Engine>> = loaders.iter().map(|(key, _)| ENGINES.into_iter().find(|&e| key_of(e) == key)).collect();
+        if engines.iter().any(|e| !e.is_some_and(|e| counts(e, of))) {
+            Verdict::Uncounted
+        } else if engines.is_empty() {
+            Verdict::Unloaded
+        } else if engines.iter().flatten().any(|e| !ready.contains(e)) {
+            Verdict::Waiting
+        } else if dated > since {
+            Verdict::Newer
+        } else {
+            Verdict::Listed
+        }
+    };
+    let mut r = UnusedReady { since_ms: since, counted_engines: ready.iter().map(|&e| display_name(e)).collect(), ..Default::default() };
+    let count_not_shown = |v: Verdict, r: &mut UnusedReady| match v {
+        Verdict::Listed | Verdict::Unloaded => {}
+        Verdict::Uncounted => r.not_shown.uncounted += 1,
+        Verdict::Waiting => r.not_shown.waiting += 1,
+        Verdict::Newer => r.not_shown.newer += 1,
+    };
+
+    // Every distinct call in the window, read once: what "One matching rule" is applied to.
+    let calls: Vec<(Engine, String, String, Option<String>)> = conn
+        .prepare("SELECT DISTINCT engine, kind, name, tool FROM usage_event WHERE ts >= ?1")?
+        .query_map([since], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .filter_map(|row| row.map(|(e, k, n, t)| ENGINES.into_iter().find(|x| x.id() == e).map(|e| (e, k, n, t))).transpose())
+        .collect::<rusqlite::Result<_>>()?;
+    let engines = engine_names(conn)?;
+    let links = link_names(conn, input.home)?;
+    let preloads = preloads(conn)?;
+
+    let rows = asset_rows(conn, "WHERE a.category IN ('skill', 'subagent') ORDER BY a.abs_path, a.id", [])?;
+    for group in rows.chunk_by(|a, b| a.abs_path == b.abs_path) {
+        let first = &group[0];
+        // A failed row is named by its file, which no call can match.
+        if !group.iter().any(|r| r.scope == "global" && r.parse_status == "ok") {
+            continue;
+        }
+        let path = &first.abs_path;
+        let (of, file, matcher) = if first.category == "skill" {
+            (Of::Skill, Path::new(path).join("SKILL.md"), skill_matcher(&first.name, path, &links))
+        } else {
+            (Of::Subagent, PathBuf::from(path), Matcher::Subagent(first.name.clone()))
+        };
+        // Reaping is off, so a row can outlive its file.
+        let Some(meta) = fs::metadata(&file).ok().filter(|m| m.is_file()) else { continue };
+        if calls.iter().any(|(e, kind, name, tool)| matcher.matches(*e, kind, name, tool.as_deref())) {
+            continue;
+        }
+        if let Matcher::Skill(aliases) = &matcher {
+            if preloads.iter().any(|s| names::skill_match(s, aliases)) {
+                continue;
+            }
+        }
+        let first_seen = group.iter().map(|r| r.first_seen).min().unwrap_or(first.first_seen);
+        let v = verdict(of, &loaders_of(input, path, group, &engines), dated_ms(meta.created().ok(), first_seen));
+        if matches!(v, Verdict::Listed) {
+            r.paths.push(path.clone());
+            if of == Of::Skill {
+                r.figures.skills += 1;
+            } else {
+                r.figures.subagents += 1;
+            }
+        }
+        count_not_shown(v, &mut r);
+    }
+
+    let known = known_servers(conn, input.registrations)?;
+    let used: HashSet<usize> = calls
+        .iter()
+        .filter(|(_, kind, ..)| kind == Kind::Mcp.id())
+        .flat_map(|(e, _, name, tool)| server_hits(*e, name, tool.as_deref(), &known))
+        .collect();
+    let servers: Vec<(String, i64)> = conn
+        .prepare(
+            "SELECT name, MIN(first_seen) FROM assets WHERE category = 'tool' AND scope = 'global' AND parse_status = 'ok'
+             GROUP BY name ORDER BY name",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (name, first_seen) in servers {
+        if !input.registrations.iter().any(|reg| reg.name == name) {
+            continue;
+        }
+        if known.iter().position(|k| k.name == name).is_some_and(|i| used.contains(&i)) {
+            continue;
+        }
+        let v = verdict(Of::Server, &server_loaders(conn, input, &name, &engines)?, first_seen);
+        if matches!(v, Verdict::Listed) {
+            for reg in input.registrations.iter().filter(|reg| reg.name == name) {
+                let key = RegistrationKey::new(&reg.config_path, &reg.name).as_str().to_string();
+                if !r.registrations.contains(&key) {
+                    r.registrations.push(key);
+                }
+            }
+            r.server_names.push(name);
+        }
+        count_not_shown(v, &mut r);
+    }
+
+    r.figures.servers = r.server_names.len() as i64;
+    r.figures.registrations = r.registrations.len() as i64;
+    r.figures.total = r.figures.skills + r.figures.servers + r.figures.subagents;
+    Ok(UnusedAssets::Ready(r))
 }

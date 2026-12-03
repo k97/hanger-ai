@@ -1525,3 +1525,29 @@ One asset's Usage section (`usage::show::asset_usage`): how often the calls Hang
 - `since_ms`: `number | null` (only when this engine's count starts later than the section's)
 - `nothing_held`: `boolean` (read and counted now, never recorded a call, no Clear)
 - `unread`: `boolean` (a figure from an engine Hanger cannot read now)
+
+---
+
+## 79. get_unused_assets
+
+The global skills, MCP servers and subagents that the engines Hanger counts did not call in the last 30 days (`usage::show::unused_assets`). Calls are matched by the same rules as entry 78. An asset is listed only when it still exists (a skill's `SKILL.md`, a subagent's file, a server's registration in a config file read now), no subagent's `skills:` names it (skills), every engine that loads it is counted for its kind, read now and holds 30 days of history, and it is older than 30 days (a skill's or subagent's file creation date where macOS gives one, else when Hanger first saw it; a server's earliest first sighting). Rules are never in the answer. Unlike entry 78, the reply carries paths: each listed skill's and subagent's `abs_path`, and each listed server's `{config_path}:{name}` registration keys.
+
+- **Command Name:** `get_unused_assets`
+- **Arguments:** none
+- **Response:** `UnusedAssets` or `string` (`usage_query_failed`: the store could not be read)
+
+### UnusedAssets Schema
+- `{ "state": "off" }`: counting is stored off
+- `{ "state": "pending" }`: the counting thread has not finished a sweep since launch, or none has ever finished with counting on
+- `{ "state": "blocked" }`: no engine is read now, and macOS or the file system refused a session folder
+- `{ "state": "short_history", "held_since_ms": number | null }`: no engine read now holds 30 days of history. `held_since_ms` is the earliest start of history among the engines read now; `null` when none has one, or when an engine not read now holds older calls
+- `{ "state": "ready", "since_ms": number, "counted_engines": string[], "paths": string[], "server_names": string[], "registrations": string[], "figures": UnusedFigures, "not_shown": NotShown }`: `since_ms` is 30 days before now; `counted_engines` are the display names of the engines read now that hold 30 days; `paths` are listed skills' and subagents' `abs_path`s, `server_names` listed servers' names and `registrations` their `{config_path}:{name}` keys
+
+### UnusedFigures Schema
+- `total` (`skills + servers + subagents`), `skills`, `servers`, `registrations`, `subagents`: `number`
+
+### NotShown Schema
+Of the assets that exist and had no call and no preload but are not listed, each in the first that applies (an asset nothing loads is in none):
+- `uncounted`: `number` (an engine that loads it is one Hanger does not count for its kind)
+- `waiting`: `number` (an engine that loads it is not read now, or holds under 30 days of history)
+- `newer`: `number` (younger than 30 days)

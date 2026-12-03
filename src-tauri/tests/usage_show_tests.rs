@@ -7,6 +7,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 use tauri_app_lib::annotations::{AssetAnnotation, EngineReach};
@@ -16,8 +17,8 @@ use tauri_app_lib::mcp::registry::ScopeTier;
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::scanner::get_engine_key;
 use tauri_app_lib::usage::show::{
-    asset_usage, repo_of, server_registrations, AssetUsage, CallFigures, EngineLine, ServerRegistration, ShowInput,
-    UsageTarget,
+    asset_usage, dated_ms, repo_of, server_registrations, unused_assets, AssetUsage, CallFigures, EngineLine, NotShown,
+    ServerRegistration, ShowInput, UnusedAssets, UnusedReady, UsageTarget,
 };
 use tauri_app_lib::usage::store::{clear_history, commit_batch, SourceRow, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{RootReport, SourceState};
@@ -490,4 +491,392 @@ fn a_rule_has_no_usage() {
 
     assert_eq!(asset_usage(&s.conn, &input(&s, &observed, &[], &[]), &asset(&rule_path), None).unwrap(), None);
     assert_eq!(asset_usage(&s.conn, &input(&s, &observed, &[], &[]), &asset("/nowhere"), None).unwrap(), None);
+}
+
+// The unused list. Its "older than 30 days" reads each file's birth time, so these tests run on the real clock:
+// `later()` is 40 days on, which ages every temp file without touching it; `real_now()` leaves a fresh file young.
+
+fn real_now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+fn later() -> i64 {
+    real_now() + 40 * DAY
+}
+
+fn at<'a>(s: &'a S, observed: &'a Observed, annotations: &'a [AssetAnnotation], regs: &'a [ServerRegistration], now: i64) -> ShowInput<'a> {
+    ShowInput { observed, annotations, registrations: regs, home: &s.home, now_ms: now }
+}
+
+impl S {
+    /// A skill folder with its `SKILL.md`, which is what makes it exist.
+    fn skill_md(&self, root_id: i64, engine_id: Option<i64>, dir: &Path, name: &str) -> String {
+        let path = self.skill(root_id, engine_id, dir, name);
+        fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\n---\n")).unwrap();
+        path
+    }
+
+    /// A subagent file and its row.
+    fn subagent(&self, root_id: i64, engine_id: Option<i64>, name: &str, body: &str) -> String {
+        let file = self.home.join(format!(".claude/agents/{name}.md"));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, body).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        self.asset(root_id, engine_id, "subagent", name, &path);
+        path
+    }
+
+    /// A server's global tool row, which makes it a candidate and dates it (first seen at 0).
+    fn server_row(&self, root_id: i64, name: &str) {
+        self.asset(root_id, None, "tool", name, &format!("/h/.claude.json:{name}"));
+    }
+
+    /// One held call `days` before `now`, so the engine's history starts there.
+    fn history(&mut self, engine: Engine, days: i64, now: i64) {
+        self.held(engine, &format!("history-{}", engine.id()), &[call(Kind::Typed, "history-only", None, now - days * DAY, None)]);
+    }
+
+    fn unused(&self, input: &ShowInput) -> UnusedAssets {
+        unused_assets(&self.conn, input).unwrap()
+    }
+}
+
+fn ready(u: UnusedAssets) -> UnusedReady {
+    match u {
+        UnusedAssets::Ready(r) => r,
+        other => panic!("not ready: {other:?}"),
+    }
+}
+
+fn claude_only(name: &str) -> Registration {
+    registration(Engine::ClaudeCode.id(), name, "/h/.claude.json")
+}
+
+fn none_hidden() -> NotShown {
+    NotShown { uncounted: 0, waiting: 0, newer: 0 }
+}
+
+#[test]
+fn a_quiet_old_claude_only_skill_is_listed_and_a_called_one_is_not() {
+    // The positive half fails if the engine ids are not mapped: no history is found and nothing is listed.
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/called"), "called");
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::ClaudeCode, "a", &[skill_call("called", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet]);
+    assert_eq!((r.figures.total, r.figures.skills, r.since_ms), (1, 1, now - 30 * DAY));
+    assert_eq!(r.counted_engines, ["Claude Code"]);
+}
+
+#[test]
+fn a_call_by_folder_name_link_name_or_qualified_name_keeps_a_skill_off_the_list() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let skills = s.home.join(".claude/skills");
+    let quiet = s.skill_md(root, Some(claude), &skills.join("quiet"), "quiet");
+    s.skill_md(root, Some(claude), &skills.join("by-folder"), "front-matter-name");
+    let linked = s.skill_md(root, Some(claude), &skills.join("linked-real"), "linked-real");
+    symlink(&linked, skills.join("by-link")).unwrap();
+    s.skill_md(root, Some(claude), &skills.join("deploy"), "deploy");
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(
+        Engine::ClaudeCode,
+        "a",
+        &[skill_call("by-folder", now - DAY), skill_call("by-link", now - DAY), call(Kind::Typed, "apps/web:deploy", None, now - DAY, None)],
+    );
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet]);
+}
+
+#[test]
+fn a_skill_a_subagent_preloads_is_not_listed() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/named"), "named");
+    s.subagent(root, Some(claude), "helper", "---\nname: helper\nskills: named\n---\nBody.\n");
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::ClaudeCode, "a", &[call(Kind::Agent, "helper", None, now - DAY, None)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!((r.paths, r.not_shown), (vec![quiet], none_hidden()));
+}
+
+#[test]
+fn before_the_first_sweep_of_a_launch_the_answer_is_pending() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/used-yesterday"), "used-yesterday");
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::ClaudeCode, "a", &[skill_call("used-yesterday", now - DAY)]);
+    let unread = store_with(false);
+
+    assert_eq!(s.unused(&at(&s, &Observed::default(), &[], &[], now)), UnusedAssets::Pending);
+    assert_eq!(unread.unused(&at(&unread, &readable(), &[], &[], now)), UnusedAssets::Pending);
+    PreferencesStore::new(&s.db).unwrap().set_preference(COUNTING_KEY, "false").unwrap();
+    assert_eq!(s.unused(&at(&s, &readable(), &[], &[], now)), UnusedAssets::Off);
+}
+
+#[test]
+fn with_no_engine_read_now_a_refusal_says_blocked_and_none_says_short() {
+    let mut s = store();
+    let now = later();
+    s.history(Engine::ClaudeCode, 40, now);
+    let refused = Observed(vec![report(Engine::ClaudeCode, SourceState::BlockedByMacos), report(Engine::Codex, SourceState::NotReadable)]);
+    let missing = Observed(vec![report(Engine::ClaudeCode, SourceState::Missing), report(Engine::Codex, SourceState::Missing)]);
+
+    assert_eq!(s.unused(&at(&s, &refused, &[], &[], now)), UnusedAssets::Blocked);
+    assert_eq!(s.unused(&at(&s, &missing, &[], &[], now)), UnusedAssets::ShortHistory { held_since_ms: None });
+}
+
+#[test]
+fn a_blocked_claude_folder_lists_no_claude_asset_and_counts_it_as_waiting() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.server_row(root, "codex-srv");
+    let regs = server_registrations(&[registration(Engine::Codex.id(), "codex-srv", "/h/.codex/config.toml")]);
+    s.history(Engine::ClaudeCode, 40, now);
+    s.history(Engine::Codex, 40, now);
+
+    let r = ready(s.unused(&at(&s, &claude_blocked(), &[], &regs, now)));
+
+    assert_eq!((r.paths.len(), r.server_names.clone()), (0, vec!["codex-srv".to_string()]));
+    assert_eq!((r.not_shown.uncounted, r.not_shown.waiting), (0, 1));
+    assert_eq!(r.counted_engines, ["Codex"]);
+}
+
+#[test]
+fn an_engine_with_five_days_of_history_waits_while_another_has_forty() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.server_row(root, "codex-only");
+    let found = [registration(Engine::Codex.id(), "codex-only", "/h/.codex/config.toml")];
+    let regs = server_registrations(&found);
+    s.history(Engine::ClaudeCode, 5, now);
+    s.history(Engine::Codex, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!((r.paths.len(), r.server_names.clone(), r.not_shown.waiting), (0, vec!["codex-only".to_string()], 1));
+    assert_eq!((r.registrations, r.figures.registrations), (vec!["/h/.codex/config.toml:codex-only".to_string()], 1));
+}
+
+#[test]
+fn an_asset_nothing_loads_is_neither_listed_nor_counted() {
+    // Provisional, pending the owner's answer to "An asset nothing loads".
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    let loose = s.base.join("loose");
+    let nobody = s.root("engine_global", &loose, None, "loose");
+    s.skill_md(nobody, None, &loose.join("orphan"), "orphan");
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!((r.paths, r.not_shown), (vec![quiet], none_hidden()));
+}
+
+#[test]
+fn two_servers_sharing_a_prefix_are_both_used_by_one_call() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    for name in ["github", "github__issues", "quiet-srv"] {
+        s.server_row(root, name);
+    }
+    let regs = server_registrations(&[claude_only("github"), claude_only("github__issues"), claude_only("quiet-srv")]);
+    s.history(Engine::ClaudeCode, 40, now);
+    // Recorded split at its first "__": `mcp__github__issues__list`.
+    s.held(Engine::ClaudeCode, "a", &[mcp_call("github", "issues__list", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!(r.server_names, ["quiet-srv"]);
+}
+
+#[test]
+fn a_connector_call_keeps_its_server_out_of_every_bucket() {
+    // A connector's claude_ai loader is never counted, so it is never listed either way; what the call changes is
+    // whether it adds to `uncounted`. Only the uncalled one does.
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "Claude Docs");
+    s.server_row(root, "Claude Notes");
+    let found = [registration("claude-ai", "Claude Docs", "claude.ai"), registration("claude-ai", "Claude Notes", "claude.ai")];
+    let regs = server_registrations(&found);
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::ClaudeCode, "a", &[mcp_call("claude_ai_Claude_Docs", "read", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!((r.server_names.len(), r.not_shown.uncounted), (0, 1));
+}
+
+#[test]
+fn a_plugin_call_keeps_its_server_off_the_list() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "ctx");
+    s.server_row(root, "quiet-plugin");
+    let plugins = "/h/.claude/plugins/marketplaces/demo/.mcp.json";
+    let regs = server_registrations(&[registration(Engine::ClaudeCode.id(), "ctx", plugins), registration(Engine::ClaudeCode.id(), "quiet-plugin", plugins)]);
+    s.history(Engine::ClaudeCode, 40, now);
+    // Recorded split at its first "__": `mcp__plugin_demo_ctx__search`.
+    s.held(Engine::ClaudeCode, "a", &[mcp_call("plugin_demo_ctx", "search", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!(r.server_names, ["quiet-plugin"]);
+}
+
+#[test]
+fn the_age_falls_back_to_first_seen_without_a_creation_date() {
+    assert_eq!(dated_ms(None, 5), 5);
+    assert_eq!(dated_ms(Some(UNIX_EPOCH + Duration::from_millis(9)), 5), 9);
+}
+
+#[test]
+fn a_deleted_skills_row_is_neither_listed_nor_counted() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    let gone = s.skill(root, Some(claude), &s.home.join(".claude/skills/gone"), "gone");
+    fs::remove_dir(&gone).unwrap();
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.figures.total, r.paths.len() as i64 + r.server_names.len() as i64);
+    assert!(!r.paths.contains(&gone));
+    assert_eq!((r.paths, r.not_shown), (vec![quiet], none_hidden()));
+}
+
+#[test]
+fn a_server_claude_desktop_or_an_unknown_engine_also_holds_is_not_listed() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    for name in ["desk", "odd", "plain"] {
+        s.server_row(root, name);
+    }
+    let found = [
+        claude_only("desk"),
+        registration("claude-desktop", "desk", "/h/Library/Application Support/Claude/claude_desktop_config.json"),
+        claude_only("odd"),
+        registration("mystery-host", "odd", "/h/.mystery.json"),
+        claude_only("plain"),
+    ];
+    let regs = server_registrations(&found);
+    s.history(Engine::ClaudeCode, 40, now);
+    s.history(Engine::Codex, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!((r.server_names, r.not_shown.uncounted), (vec!["plain".to_string()], 2));
+    assert_eq!(r.registrations, ["/h/.claude.json:plain"]);
+}
+
+#[test]
+fn history_under_30_days_waits_and_clear_restarts_the_wait() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.history(Engine::ClaudeCode, 10, now);
+    let observed = readable();
+
+    assert_eq!(s.unused(&at(&s, &observed, &[], &[], now)), UnusedAssets::ShortHistory { held_since_ms: Some(now - 10 * DAY) });
+    s.history(Engine::ClaudeCode, 40, now);
+    assert_eq!(ready(s.unused(&at(&s, &observed, &[], &[], now))).paths.len(), 1);
+    clear_history(&mut s.conn, now - 2 * DAY).unwrap();
+    assert_eq!(s.unused(&at(&s, &observed, &[], &[], now)), UnusedAssets::ShortHistory { held_since_ms: Some(now - 2 * DAY) });
+}
+
+#[test]
+fn a_blocked_engine_with_older_history_takes_the_date_out_of_the_menu() {
+    let mut s = store();
+    let now = later();
+    s.history(Engine::ClaudeCode, 40, now);
+    s.history(Engine::Codex, 5, now);
+
+    assert_eq!(s.unused(&at(&s, &claude_blocked(), &[], &[], now)), UnusedAssets::ShortHistory { held_since_ms: None });
+}
+
+#[test]
+fn an_asset_younger_than_30_days_counts_as_newer() {
+    // A fresh temp file: its birth time is now. The server's row was first seen 40 days ago, so it is listed.
+    let mut s = store();
+    let now = real_now();
+    let (claude, root) = s.claude_root();
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/fresh"), "fresh");
+    s.conn
+        .execute(
+            "INSERT INTO assets (root_id, category, scope, name, abs_path, parse_status, first_seen, last_seen)
+             VALUES (?1, 'tool', 'global', 'old-srv', '/h/.claude.json:old-srv', 'ok', ?2, ?2)",
+            params![root, now - 40 * DAY],
+        )
+        .unwrap();
+    let regs = server_registrations(&[claude_only("old-srv")]);
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert_eq!((r.paths.len(), r.server_names, r.not_shown.newer), (0, vec!["old-srv".to_string()], 1));
+}
+
+#[test]
+fn rules_are_nowhere_in_the_answer() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    let rule = s.home.join(".claude/CLAUDE.md");
+    fs::write(&rule, "# rules\n").unwrap();
+    s.asset(root, Some(claude), "rule", "CLAUDE.md", &rule.to_string_lossy());
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!((r.paths, r.not_shown, r.figures.total), (vec![quiet], none_hidden(), 1));
+}
+
+#[test]
+fn a_link_to_a_skill_stored_under_a_linked_folder_keeps_it_off_the_list() {
+    // The row holds the path through a linked folder; the per-skill link resolves to the real one.
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    let real = s.base.join("real");
+    fs::create_dir_all(real.join("probe")).unwrap();
+    symlink(&real, s.base.join("alias")).unwrap();
+    s.skill_md(root, Some(claude), &s.base.join("alias/probe"), "probe");
+    symlink(real.join("probe"), s.home.join(".claude/skills/probe-link")).unwrap();
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::ClaudeCode, "a", &[skill_call("probe-link", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet]);
 }
