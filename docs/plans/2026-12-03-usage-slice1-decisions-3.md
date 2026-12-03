@@ -4,6 +4,8 @@ Karthik's page feedback on the slice 1 dev build, and the four answers given
 through Plannotator the same day. This file is the record; the sheet itself
 was scratch.
 
+> **Superseded in part** by [decisions round 4](2026-12-03-usage-slice1-decisions-4.md): reading also waits until onboarding is finished.
+
 ## The feedback
 
 1. On the usage banner: "think this banner is not needed, no one is using the

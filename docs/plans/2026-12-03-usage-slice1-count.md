@@ -1,6 +1,6 @@
 # Usage counting (slice 1) Implementation Plan
 
-> **Superseded in part** by [decisions round 3](2026-12-03-usage-slice1-decisions-3.md): there is no usage notice, counting is on from first launch, and the Permissions state "Reading" is now "Allowed".
+> **Superseded in part** by [decisions round 3](2026-12-03-usage-slice1-decisions-3.md): there is no usage notice, counting is on without being asked for, and the Permissions state "Reading" is now "Allowed". And by [decisions round 4](2026-12-03-usage-slice1-decisions-4.md): nothing is read until onboarding is finished, and one line under the count switch says what is kept.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

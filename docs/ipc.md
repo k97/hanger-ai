@@ -1445,14 +1445,14 @@ It is the person's command and never the Agent's: no row of `HOST_TOOLS` files a
 
 ## 74. get_usage_state
 
-Whether Hanger counts calls from session files (`usage::store::usage_state`). The setting is written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on, so counting starts on the first launch). A write that changes it wakes the counting thread (`usage::worker`). With counting off, nothing is read from a session file.
+Whether Hanger counts calls from session files (`usage::store::usage_state`). The setting is written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on). Nothing is read from a session file with counting off, or until `onboarding_complete` is `"true"`. A write that changes either key wakes the counting thread (`usage::worker`).
 
 - **Command Name:** `get_usage_state`
 - **Arguments:** none
 - **Response:** `UsageState` or `string` (`usage_state_failed`: the store could not be read, which says nothing about whether counting is on)
 
 ### UsageState Schema
-- `counting`: `boolean`
+- `counting`: `boolean`, the switch alone: it is `true` before onboarding is finished, when nothing is read yet
 
 ---
 
