@@ -1042,6 +1042,15 @@ subagent's `skills:` list is lost, so a skill it preloads is not kept off the un
 through the same function, so the file's current `name` alias is lost too. Both err toward a false "unused". Found by the review of usage slice 2, Task 1;
 not fixed on `k97/usage-show`.
 
+## The unused list matches a skill by one stored name (2026-12-04, open; matters before slice 3 deletes)
+
+`usage::show::unused_assets` takes a skill's stored name from the first global row with `parse_status` ok among those
+at one path. The schema allows two ok rows at one path to hold different names. If the window's calls were recorded
+under the name that is not picked, and the file's folder, links and current `name` do not give it either, the skill
+is listed as unused while it was called. It errs toward a false "unused". Building the aliases from every ok row's
+name would close it. Found by the re-review of the slice's last fix round; whether the scanner writes such a pair was
+not traced.
+
 ## Usage slice 2: smaller items left open (2026-12-04, open)
 
 Each of these errs toward "used", or is cosmetic or a test-quality gap. Recorded from the slice's review ledger, which
@@ -1075,4 +1084,6 @@ is not tracked. Symbols are on `k97/usage-show`.
   production formatter; `usageResult` is reset at the end of a test, not in `beforeEach`; the Design system
   specimen lacks a subagent and the `not_read_yet` and `no_calls_held` states; `DataSection`'s test has a brittle
   `below()` helper; `agent_run_tests.rs` has a `202e` assertion that cannot catch what it names (older).
+- **Docs.** The refetch sentence for usage replies in `.claude/DESIGN.md` is loosely worded, and a few of the slice's
+  doc lines wrap unevenly.
 - **Code shape.** A failed snapshot reads `first_read_done` as false. `worker::run` takes nine arguments.
