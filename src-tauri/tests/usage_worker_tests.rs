@@ -147,6 +147,8 @@ fn turn_off_behind_the_last_check_leaves_nothing_observed() {
 
     assert_eq!(observed.lock().unwrap().0, []);
     assert_eq!(count(&s.db, "usage_event"), 1, "the sweep itself finished");
+    // The sweep answered Written, so only the check after it keeps the first read from being remembered.
+    assert_eq!(first_read(&s.db), None, "a sweep counting went off behind is not the first read");
 }
 
 fn wait_for_calls(db: &Path, calls: i64, seconds: u64) {
