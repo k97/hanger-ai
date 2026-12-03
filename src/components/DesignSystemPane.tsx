@@ -7,6 +7,7 @@ import EngineLabel from "./EngineLabel";
 import BrandIcon from "./BrandIcon";
 import CategoryFilterCards, { type CategoryType } from "./CategoryFilterCards";
 import DisclosureBanner from "./DisclosureBanner";
+import UsageNotice from "./UsageNotice";
 import Tooltip from "./Tooltip";
 import GroupHead from "./GroupHead";
 import { repoRowDetail, repoRowFigure } from "../utils/listRowCopy";
@@ -1446,7 +1447,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys section asks the live key and model commands when chosen, so leave General selected to stay off IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys and Permissions sections ask live commands when chosen, so leave General selected to stay off IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1463,6 +1464,8 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 consentUsage={false}
                 onConsentUsage={() => {}}
                 onImported={() => {}}
+                usageCounting={false}
+                onUsageCounting={() => {}}
                 section={settingsSection}
                 onSection={setSettingsSection}
               />
@@ -1724,6 +1727,10 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 <p className="text-small text-ink-2">A notice that is a sentence, not a tally. Sample text.</p>
               </DisclosureBanner>
             </div>
+          </Specimen>
+
+          <Specimen name="UsageNotice" file="UsageNotice.tsx" note="the one-time notice before usage counting reads anything; the buttons here do nothing">
+            <UsageNotice onKeep={() => {}} onTurnOff={() => {}} />
           </Specimen>
 
           <Specimen name="GroupHead · a repository's rows" file="GroupHead.tsx" note="a group's head on Global's list and a repository's, after T3's shelf head: the label, a 1px rule, the backend's figure. Under it, ListRows as a repository draws them: the Engine word on the left of line 2, the State word on the right, coloured for a drift or a file that won't parse. Select a row">

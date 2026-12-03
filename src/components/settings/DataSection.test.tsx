@@ -1,0 +1,171 @@
+// @vitest-environment happy-dom
+/** Settings › Data's usage rows over a mocked Tauri API: logic, not UI evidence.
+ *  `clear_usage_history` is built on another branch. */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import App from "../../App";
+import DataSection from "./DataSection";
+
+vi.mock("@tauri-apps/plugin-log", () => ({
+  warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), trace: vi.fn(),
+  attachConsole: vi.fn(() => Promise.resolve(() => {})),
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn(async () => "0.10.0") }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openPath: vi.fn(async () => {}),
+  openUrl: vi.fn(async () => {}),
+  revealItemInDir: vi.fn(async () => {}),
+}));
+
+let clearFails: boolean;
+vi.mock("@tauri-apps/api/core", () => ({
+  Channel: class {
+    onmessage: (raw: unknown) => void = () => {};
+  },
+  invoke: vi.fn(async (cmd: string, args?: any) => {
+    if (cmd === "clear_usage_history" && clearFails) throw "store_busy";
+    if (cmd === "get_preference") {
+      return { onboarding_complete: "true", selected_sidebar_item: "settings", settings_section: "data" }[args?.key as string] ?? null;
+    }
+    if (cmd === "get_usage_state") throw "store_busy";
+    if (cmd === "get_linked_directories") return [];
+    if (cmd === "start_scan") return "mock-scan-id";
+    return null;
+  }),
+}));
+
+const calls = (cmd: string) => vi.mocked(tauriInvoke).mock.calls.filter((c) => c[0] === cmd);
+const press = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+};
+const countSwitch = () => screen.getByRole("switch", { name: "Count calls from session files" });
+
+const onUsageCounting = vi.fn();
+const section = (usageCounting: boolean | null = true) => (
+  <DataSection
+    themePref="auto"
+    onTheme={vi.fn()}
+    detectedEditors={[]}
+    chosenEditor={null}
+    onChooseEditor={vi.fn()}
+    onChooseOtherApp={vi.fn()}
+    updateChecksOn
+    onUpdateChecks={vi.fn()}
+    consentCrash
+    onConsentCrash={vi.fn()}
+    consentUsage={false}
+    onConsentUsage={vi.fn()}
+    onImported={vi.fn()}
+    usageCounting={usageCounting}
+    onUsageCounting={onUsageCounting}
+    onSection={vi.fn()}
+  />
+);
+
+const CONFIRM = "Calls made before now will not be counted again.";
+
+beforeEach(() => {
+  vi.mocked(tauriInvoke).mockClear();
+  onUsageCounting.mockClear();
+  clearFails = false;
+});
+afterEach(cleanup);
+
+describe("Settings › Data: the count switch", () => {
+  it("the switch reflects usageCounting and calls onUsageCounting", () => {
+    const view = render(section(true));
+    expect(countSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen.getByText(
+        "Claude Code: skills, MCP servers and subagents. Codex: MCP servers. Other engines are not counted. If you turn this back on, calls made while it was off are counted too, as long as the session files are still there.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(countSwitch());
+    view.rerender(section(false));
+    expect(countSwitch().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(countSwitch());
+    expect(onUsageCounting.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("an unknown setting is disabled and claims neither on nor off", () => {
+    render(section(null));
+    expect(countSwitch().hasAttribute("data-disabled")).toBe(true);
+    expect(countSwitch().hasAttribute("aria-checked")).toBe(false);
+    // The bead rests mid-track, the glass switch's "neither" position.
+    expect(countSwitch().className).toContain("[--sw-p:0.5]");
+    fireEvent.click(countSwitch());
+    expect(onUsageCounting).not.toHaveBeenCalled();
+  });
+
+  it("a known setting is enabled and rests at an end", () => {
+    render(section(false));
+    expect(countSwitch().hasAttribute("data-disabled")).toBe(false);
+    expect(countSwitch().className).not.toContain("[--sw-p:0.5]");
+  });
+
+  it("in the shell, a failed get_usage_state leaves the switch unknown, not off", async () => {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    render(<App />);
+    await screen.findByRole("switch", { name: "Count calls from session files" });
+    await act(async () => {});
+    expect(calls("get_usage_state").length).toBeGreaterThan(0);
+    expect(countSwitch().hasAttribute("data-disabled")).toBe(true);
+    expect(countSwitch().hasAttribute("aria-checked")).toBe(false);
+  });
+});
+
+describe("Settings › Data: clearing call history", () => {
+  it("draws the row", () => {
+    render(section());
+    expect(screen.getByText("Clear call history")).toBeTruthy();
+    expect(screen.getByText("Removes what Hanger has counted. Your session files are not changed.")).toBeTruthy();
+    expect(screen.queryByText(CONFIRM)).toBeNull();
+  });
+
+  it("Clear… alone calls nothing", async () => {
+    render(section());
+    await press("Clear…");
+    expect(screen.getByText(CONFIRM)).toBeTruthy();
+    expect(calls("clear_usage_history")).toEqual([]);
+  });
+
+  it("Clear history calls clear_usage_history once and says Call history cleared.", async () => {
+    render(section());
+    await press("Clear…");
+    await press("Clear history");
+    expect(calls("clear_usage_history")).toEqual([["clear_usage_history"]]);
+    expect(screen.getByText("Call history cleared.")).toBeTruthy();
+    expect(screen.queryByText(CONFIRM)).toBeNull();
+  });
+
+  it("Cancel calls nothing", async () => {
+    render(section());
+    await press("Clear…");
+    await press("Cancel");
+    expect(screen.queryByText(CONFIRM)).toBeNull();
+    expect(calls("clear_usage_history")).toEqual([]);
+  });
+
+  it("a rejected call shows Call history could not be cleared. and not the raw code", async () => {
+    clearFails = true;
+    render(section());
+    await press("Clear…");
+    await press("Clear history");
+    expect(screen.getByText("Call history could not be cleared.")).toBeTruthy();
+    expect(screen.queryByText("Call history cleared.")).toBeNull();
+    expect(document.body.textContent).not.toContain("store_busy");
+  });
+
+  it("a second attempt drops the last result", async () => {
+    render(section());
+    await press("Clear…");
+    await press("Clear history");
+    await press("Clear…");
+    expect(screen.queryByText("Call history cleared.")).toBeNull();
+  });
+});

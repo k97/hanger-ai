@@ -1276,7 +1276,7 @@ list is read while the screen is selected, whichever section shows. `SettingsPan
 shell: a vertical `Tabs` root holding the section list (`SettingsNav`) and, beside it, a
 column that scrolls on its own (`max-w-[640px]`) with one `TabsContent` per section.
 The sections are the `SETTINGS_SECTIONS` registry in `src/components/settings/sections.tsx`
-(`{ id, label, icon, component }`: General, AI keys, Data, About); a new section is
+(`{ id, label, icon, component }`: General, AI keys, Data, Permissions, About); a new section is
 one entry, and the nav, the panels and the crumb all read it. Each `component` takes
 `SettingsSectionProps` (`settings/types.ts`) and uses the props it needs: `GeneralSection`
 (Theme and Editor in one group, Update checks in a group titled Engines, and Crash reports
@@ -1284,8 +1284,15 @@ and Usage analytics in a group titled Privacy: all three on/off rows are `Switch
 named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2, and
 `resolveSettingsSection` maps a saved `privacy` to `general`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
-slot, never a blocking dialog), `AboutSection` (the version, drawn only once
-`getVersion()` resolves to a non-empty string) and `AiKeysSection`. Only the chosen
+slot, never a blocking dialog; under them an untitled second group with the "Count calls from
+session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`) and "Clear
+call history", whose Clear… opens the same kind of inline confirm before `clear_usage_history`,
+the result said in the section's notice or error box and never the backend's code. While
+`usageCounting` is `null`, unread or failed, that switch is disabled, carries no `aria-checked`
+and rests its bead mid-track (`--sw-p` 0.5), so it never reads as off; pinned by
+`settings/DataSection.test.tsx`), `AboutSection` (the version, drawn only once
+`getVersion()` resolves to a non-empty string), `AiKeysSection` and `PermissionsSection`
+(below). `SettingsPane` hands every section its own `onSection` too. Only the chosen
 section is mounted, so a section's own state, a pending import, is dropped when the
 person moves to another one. The chosen section is `settingsSection` in `App`, restored
 from the `settings_section` preference with the others and written when the nav changes
@@ -1338,7 +1345,8 @@ travels `--sw-travel` (16px), both set on the track. **The press is on pointer-d
 the track; the bead's fill drops to `--switch-thumb-lens`, clear glass with a `--switch-lens-blur` backdrop blur
 (the only moment the bead blurs). The bead is white glass in both themes, not the old `on-fill` and `ink-3`
 thumbs: state is position and glow only. Disabled (Base UI's `disabled`, `data-disabled`) goes `grayscale`
-and `opacity-50`, in both themes; it is not the pending state, which no `Switch` has. Reduced transparency
+and `opacity-50`, in both themes; it is not the pending state of a write
+in flight, which no `Switch` has (a setting not yet known is disabled too: `DataSection`, above). Reduced transparency
 drops the blurs and fills the track with `--plane-2` (the pressed bead keeps its rest fill); reduced motion is
 the global rule at the foot of `index.css`, which sets every transition to none. The cost: every track is a
 compositor layer with a backdrop blur that re-renders as the sheet scrolls under it, and the MCP lists hold
@@ -1374,6 +1382,28 @@ leaves every key field usable. `AiKeysSection` is the registry entry (the live a
 system page's `AiKeysSection` specimen draws the View from `SAMPLE_AI_KEYS_API`. The coverage
 guard reads only `src/components/*.tsx`, so it cannot see this file; the specimen is by hand.
 Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
+
+**The Permissions section** (`PermissionsSection`,
+`src/components/settings/PermissionsSection.tsx`; strings signed 2026-12-03 in
+`docs/plans/2026-12-03-usage-slice1-count.md`, "Strings") says what Hanger reads and what is
+blocked. Two titled `SettingsGroup`s: "From your engines" (Session files, Engine folders) and
+"Only if you use them" (Repositories in protected folders, Keychain), the second carrying the
+footer "Hanger does not ask for Full Disk Access." Each `SettingsRow`'s control is the state in
+`captionClass` and at most one `miniBtnClass` action: Turned off has Turn on (`usage_counting`,
+written before App changes its own flag, so the refetch reads the stored value), either blocked
+state has System Settings (`open_privacy_settings`, no argument), Not readable has Reveal when
+the row names a path, and the rest have none. A row with a `null` state prints nothing. The
+three report rows are `get_permission_report`'s, asked on mount, when counting changes, when
+the usage notice is answered (`usageNoticeDue`), when a scan finishes (`scannedAt`) and on
+window focus; while counting is on and a row's state is `null`, also every 2 s for at most 30 s
+after any of those but focus.
+The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): "Key
+saved" when any provider's key is in the Keychain, else "No saved key found" with Open AI keys;
+a pending or failed reply prints nothing. When a row is blocked or not readable, one `warning`
+`DisclosureBanner`, closed, sits above the groups and lists those rows' paths (no list when
+they name none), which go to no analytics. Pinned by `PermissionsSection.test.tsx`. The Design system page has no specimen of
+its own for it: it shows inside the `SettingsPane` specimen once chosen, and asks live commands
+there.
 
 **The Agent has no screen and no inspector tab.** Both went in 0.9.2 with the Ask
 bar (plan R13): the rail has no Agent entry, `selectedSidebarItem` has no `agent`
@@ -3301,6 +3331,20 @@ neutral plane; only the text colour changes, because "the state carries the
 colour, not the ground" (`:21-32`). It pluralises its own summary from `count`
 (`:46-60`) and caps its open body at 240px of scroll (`:88-89`).
 
+**`UsageNotice`** (`UsageNotice.tsx`) — `onKeep`, `onTurnOff`, `busy?`. The one-time notice
+before usage counting reads anything: an `info` `DisclosureBanner`, open and with a
+wrapping summary, whose body is one `quietLineClass` paragraph and two
+`miniBtnClass` buttons, **OK** and **Turn off**. `App.tsx` draws it inside
+`<main>`, between the cap and the scroll column (`relative shrink-0 px-[18px]
+pb-3`), on every screen while `get_usage_state` answers `notice_due`; never a
+modal. It is not asked during onboarding, and it turns `invisible` under a
+full-screen Ask. Turn off writes `usage_counting` before
+`usage_notice_answered`; App shows each write as it lands, so a failed second write leaves the
+notice up with counting already off, and `busy` disables both buttons while an answer is being
+written. Pinned by
+`UsageNotice.test.tsx` and `usage_notice_wiring.test.tsx`; its place on the sheet
+is screenshot territory. Specimen on the Design system page.
+
 **`LinkPanel`** (`LinkPanel.tsx:18-29`), **`DiffChooser`** (`DiffChooser.tsx:9`),
 **`SidebarScanModal`** (`SidebarScanModal.tsx:5`), **`MarkdownDoc`**
 (`MarkdownDoc.tsx:175`, takes `blocks: Block[]`), **`ScanStatusIndicator`**,
@@ -3871,15 +3915,13 @@ link map has no banner strip and puts the same notices behind an alert
 control in the canvas, docked in `LinkMapPlacecard` (see `LinkMapPane`
 above). Nothing detects that either.
 
-**And since 2026-08-28 the rule has no production caller to govern.**
+**On 2026-08-28 the pane diagnostics left the banner.**
 `ProfilePane` lost its undeclared-processes banner and `RepoPane` its
 scan-warnings and nested-repos pair; those diagnostics are the review pill's
-popover lines and the overview card's own sections now (§5, Panes). The only
-`<DisclosureBanner>` left anywhere in `src/components/` is the design-system
-page's own specimen (`DesignSystemPane.tsx:859-871`), which renders in dev
-builds only. That is the fact recorded here; what follows from it is not
-settled here. Whether the pill's popover is a second stated exception, an
-instance of the rule, or grounds for retiring a rule nothing renders is
+popover lines and the overview card's own sections now (§5, Panes). Production
+callers today are `UsageNotice`, `PermissionsSection`, `ReadBackCard` and the editor
+notice in `App.tsx`. What follows for the rule is not settled here: whether the pill's
+popover is a second stated exception or an instance of the rule is
 `docs/findings.md`'s question and Karthik's answer.
 
 **There is no panel-height rule to point at.** `McpServerDetail` carries a
