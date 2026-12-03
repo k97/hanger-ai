@@ -1905,7 +1905,10 @@ one row each, with no figure. No reply, an error, or a reply with neither an
 engine nor a figure draws nothing. The query is `useUsageQuery`
 (`useUsage.ts`): `AssetDetail` and `McpServerDetail` ask only while Details
 is up, again on window focus and `usage-changed`, and never show one asset's
-reply under another. Pinned by `UsageSection.test.tsx`. Geometry and wrap at
+reply under another. A skill or subagent is also asked again for each new
+`inventory` (every scan), a server when its registration keys change, since a
+switch or a Remove is followed by neither. Pinned by `UsageSection.test.tsx`,
+`asset_detail.test.tsx` and `McpServerDetail.test.tsx`. Geometry and wrap at
 the inspector's width are unverified in the running app.
 
 **The Add server column** (`AddServerPane.tsx` over `AddServerScreen.tsx`; App's

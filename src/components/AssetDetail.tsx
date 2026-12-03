@@ -250,12 +250,14 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
   }, [asset.path, asset.category]);
 
   // A rule and an agent folder get no section. The backend matches the stored path, which the annotation carries
-  // and a row reached through a symlink does not. Asked only while Details is up.
+  // and a row reached through a symlink does not. Asked only while Details is up, and again for each new
+  // `inventory`: a switch changes who loads the asset and ends in a scan, with no focus or `usage-changed` after it.
   const usageNoun = USAGE_NOUNS[asset.category];
   const usageTarget: UsageTarget = { kind: "asset", path: annotation?.asset_path ?? asset.path };
   const usage = useUsageQuery<AssetUsage>(
     "get_asset_usage",
-    usageNoun && tab === "details" ? { target: usageTarget } : null
+    usageNoun && tab === "details" ? { target: usageTarget } : null,
+    inventory
   );
 
   const reach = annotation?.reach ?? [];

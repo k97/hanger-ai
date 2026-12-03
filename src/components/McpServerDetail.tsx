@@ -630,8 +630,14 @@ export default function McpServerDetail({
   };
 
   // Asked only while Details is up. The server form: an asset target on a tool row carries no tool count.
+  // Asked again when the registrations change (a Remove, a Copy to), which no focus or `usage-changed` follows.
+  // Keyed on their joined keys: `server` itself is rebuilt on every render.
   const usageTarget: UsageTarget = { kind: "server", name: server.name };
-  const usage = useUsageQuery<AssetUsage>("get_asset_usage", tab === "details" ? { target: usageTarget } : null);
+  const usage = useUsageQuery<AssetUsage>(
+    "get_asset_usage",
+    tab === "details" ? { target: usageTarget } : null,
+    server.registrations.map((r) => r.key).join("\n")
+  );
 
   // Whether the Identity Origin row's delivery-facts disclosure is open --
   // the same state `AssetDetail`'s own Origin row keeps, reset the same way:

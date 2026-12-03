@@ -66,6 +66,36 @@ const openDetails = () => fireEvent.click(screen.getByRole("tab", { name: "Detai
 const toolsHeading = () => screen.getByRole("heading", { name: "Tools" });
 
 describe("McpServerDetail", () => {
+  // A Remove or a Copy to ends in a rescan, which changes the registrations. Neither focus nor `usage-changed`
+  // follows it. The view object is rebuilt on every render, so it cannot be what the panel watches.
+  it("asks a server's usage again when its registrations change, and not when the view is only rebuilt", async () => {
+    let asks = 0;
+    mockIPC(
+      (cmd) => {
+        if (cmd !== "get_asset_usage") return undefined;
+        asks += 1;
+        return { state: "not_read_yet" };
+      },
+      { shouldMockEvents: true }
+    );
+    try {
+      const rebuilt = (registrations = base.registrations) => ({ ...base, registrations: registrations.map((r) => ({ ...r })) });
+      const { rerender } = render(<Harness server={rebuilt()} tab="details" />);
+      await screen.findByTestId("usage-section");
+      expect(asks).toBe(1);
+      await act(async () => rerender(<Harness server={rebuilt()} tab="details" />));
+      expect(asks).toBe(1);
+      const removed = base.registrations.slice(0, 2);
+      await act(async () => rerender(<Harness server={rebuilt(removed)} tab="details" />));
+      expect(asks).toBe(2);
+      await act(async () => rerender(<Harness server={rebuilt(removed)} tab="details" />));
+      expect(asks).toBe(2);
+      cleanup();
+    } finally {
+      clearMocks();
+    }
+  });
+
   it("puts Usage first in Details, asking by the server's name", async () => {
     const asked: unknown[] = [];
     // This test's own IPC: the file has no core mock, and every other test here runs without one.

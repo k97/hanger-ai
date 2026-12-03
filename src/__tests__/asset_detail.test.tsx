@@ -192,6 +192,23 @@ describe("Asset detail — the inspector's document screen", () => {
     usageResult = null;
   });
 
+  // A switch ends in a rescan, which hands the panel a new inventory. Neither focus nor `usage-changed` follows it.
+  it("asks a skill's usage again after a scan, and not on an ordinary render", async () => {
+    const asks = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "get_asset_usage").length;
+    const annotation = () => ({ asset_path: SOURCE, mechanism: "symlink" as const, reach: [], beyond: null });
+    const panel = (inv: Inventory) => <Harness asset={{ ...asset }} inventory={inv} annotation={annotation()} tab="details" />;
+    const { rerender } = render(panel(inventory));
+    await screen.findByText("Identity");
+    expect(asks()).toBe(1);
+    rerender(panel(inventory));
+    expect(asks()).toBe(1);
+    const rescanned = { ...inventory };
+    rerender(panel(rescanned));
+    expect(asks()).toBe(2);
+    rerender(panel(rescanned));
+    expect(asks()).toBe(2);
+  });
+
   it("reads the file through the backend, by path", async () => {
     render(<Harness asset={asset} inventory={inventory} />);
     await waitFor(() => {
