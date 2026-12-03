@@ -42,7 +42,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       mockPreferences[args.key] = String(args.value);
       return null;
     }
-    if (cmd === "get_usage_state") return { counting: mockPreferences.usage_counting !== "false", notice_due: false };
+    if (cmd === "get_usage_state") return { counting: mockPreferences.usage_counting !== "false" };
     if (cmd === "get_linked_directories") return [];
     if (cmd === "start_scan") return "mock-scan-id";
     return null;
@@ -296,7 +296,6 @@ describe("Settings › Permissions: when the report is asked again", () => {
   });
 
   it.each([
-    ["the notice is answered", { usageNoticeDue: true }, { usageNoticeDue: false }],
     ["a scan finishes", { scannedAt: null }, { scannedAt: new Date(0) }],
   ])("when %s after the window closed, the report is asked and polled again", async (_, before, after) => {
     vi.useFakeTimers();

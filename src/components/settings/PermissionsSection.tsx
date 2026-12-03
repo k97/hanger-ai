@@ -47,16 +47,15 @@ function Control({ text, action }: { text: string | null; action: Action }) {
 export default function PermissionsSection({
   usageCounting,
   onUsageCounting,
-  usageNoticeDue,
   scannedAt,
   onSection,
 }: SettingsSectionProps) {
   const [report, setReport] = useState<PermissionRow[]>([]);
   const [keySaved, setKeySaved] = useState<boolean | null>(null);
 
-  // Asked on mount, when counting changes, when the notice is answered, when a scan finishes
-  // and when the window regains focus; while counting is on and a row has no state yet, also
-  // every 2 s for 30 s after any of those but focus.
+  // Asked on mount, when counting changes, when a scan finishes and when the window regains
+  // focus; while counting is on and a row has no state yet, also every 2 s for 30 s after any
+  // of those but focus.
   useEffect(() => {
     let live = true;
     let latest: PermissionRow[] = [];
@@ -81,7 +80,7 @@ export default function PermissionsSection({
       window.removeEventListener("focus", read);
       window.clearInterval(poll);
     };
-  }, [usageCounting, usageNoticeDue, scannedAt]);
+  }, [usageCounting, scannedAt]);
 
   // Once per mount: each call starts an interactive login shell. A failed or unreadable
   // reply leaves the row without a state, never "No saved key found".

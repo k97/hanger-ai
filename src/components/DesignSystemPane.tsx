@@ -7,7 +7,6 @@ import EngineLabel from "./EngineLabel";
 import BrandIcon from "./BrandIcon";
 import CategoryFilterCards, { type CategoryType } from "./CategoryFilterCards";
 import DisclosureBanner from "./DisclosureBanner";
-import UsageNotice from "./UsageNotice";
 import Tooltip from "./Tooltip";
 import GroupHead from "./GroupHead";
 import { repoRowDetail, repoRowFigure } from "../utils/listRowCopy";
@@ -1727,10 +1726,6 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 <p className="text-small text-ink-2">A notice that is a sentence, not a tally. Sample text.</p>
               </DisclosureBanner>
             </div>
-          </Specimen>
-
-          <Specimen name="UsageNotice" file="UsageNotice.tsx" note="the one-time notice before usage counting reads anything; the buttons here do nothing">
-            <UsageNotice onKeep={() => {}} onTurnOff={() => {}} />
           </Specimen>
 
           <Specimen name="GroupHead · a repository's rows" file="GroupHead.tsx" note="a group's head on Global's list and a repository's, after T3's shelf head: the label, a 1px rule, the backend's figure. Under it, ListRows as a repository draws them: the Engine word on the left of line 2, the State word on the right, coloured for a drift or a file that won't parse. Select a row">

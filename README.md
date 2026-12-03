@@ -75,8 +75,8 @@ but neither applies it: approving is a command only the webview calls. What
 that server answers and files is in
 [docs/mcp-server.md](docs/mcp-server.md).
 
-Hanger also counts calls from Claude Code and Codex session files, once you
-press OK on the notice that says so. In its local database it keeps names, ids,
+Hanger also counts calls from Claude Code and Codex session files, from the
+first launch until you turn it off. In its local database it keeps names, ids,
 times, whether a subagent made the call and the folder the session ran in, and
 no message text, arguments or output. No screen shows the counts yet. Settings →
 Data turns counting off and clears the history. What is read, kept and left out:
@@ -180,7 +180,7 @@ gitleaks detect --source .      # and --no-git -c .gitleaks.toml
 
 <!-- hanger:tests:start -->
 
-328 frontend test files under `src/`, and 128 Rust integration test files under `src-tauri/tests/`.
+326 frontend test files under `src/`, and 128 Rust integration test files under `src-tauri/tests/`.
 
 <!-- hanger:tests:end -->
 

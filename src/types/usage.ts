@@ -1,7 +1,6 @@
 // Replies of the usage commands (`usage::store`, `usage::permissions`).
 export interface UsageState {
   counting: boolean;
-  notice_due: boolean;
 }
 
 export type PermissionState =

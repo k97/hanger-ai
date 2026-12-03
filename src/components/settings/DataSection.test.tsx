@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Settings › Data's usage rows over a mocked Tauri API: logic, not UI evidence. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { open as pickOpen } from "@tauri-apps/plugin-dialog";
 import App from "../../App";
@@ -21,6 +21,9 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
 }));
 
 let clearFails: boolean;
+let onboarded: string;
+/** What get_usage_state answers; undefined throws. */
+let usageReply: { counting: boolean } | null | undefined;
 let rejectImport: (reason: string) => void;
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
@@ -30,9 +33,12 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "clear_usage_history" && clearFails) throw "store_busy";
     if (cmd === "import_preferences") return new Promise((_, reject) => (rejectImport = reject));
     if (cmd === "get_preference") {
-      return { onboarding_complete: "true", selected_sidebar_item: "settings", settings_section: "data" }[args?.key as string] ?? null;
+      return { onboarding_complete: onboarded, selected_sidebar_item: "settings", settings_section: "data" }[args?.key as string] ?? null;
     }
-    if (cmd === "get_usage_state") throw "store_busy";
+    if (cmd === "get_usage_state") {
+      if (usageReply === undefined) throw "store_busy";
+      return usageReply;
+    }
     if (cmd === "get_linked_directories") return [];
     if (cmd === "start_scan") return "mock-scan-id";
     return null;
@@ -75,6 +81,8 @@ beforeEach(() => {
   vi.mocked(tauriInvoke).mockClear();
   onUsageCounting.mockClear();
   clearFails = false;
+  onboarded = "true";
+  usageReply = undefined;
 });
 afterEach(cleanup);
 
@@ -118,6 +126,29 @@ describe("Settings › Data: the count switch", () => {
     expect(calls("get_usage_state").length).toBeGreaterThan(0);
     expect(countSwitch().hasAttribute("data-disabled")).toBe(true);
     expect(countSwitch().hasAttribute("aria-checked")).toBe(false);
+  });
+
+  // Carried over from the retired usage notice's wiring test.
+  it("in the shell, a null get_usage_state leaves the switch unknown, not off", async () => {
+    usageReply = null;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    render(<App />);
+    await screen.findByRole("switch", { name: "Count calls from session files" });
+    await act(async () => {});
+    expect(calls("get_usage_state").length).toBeGreaterThan(0);
+    expect(countSwitch().hasAttribute("data-disabled")).toBe(true);
+    expect(countSwitch().hasAttribute("aria-checked")).toBe(false);
+  });
+
+  it("in the shell, get_usage_state is not asked during onboarding, and is asked once it ends", async () => {
+    onboarded = "false";
+    usageReply = { counting: true };
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    render(<App />);
+    fireEvent.click(await screen.findByText("Get started"));
+    expect(calls("get_usage_state")).toHaveLength(0);
+    await press("Continue");
+    await waitFor(() => expect(calls("get_usage_state")).toHaveLength(1));
   });
 });
 

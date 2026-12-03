@@ -25,9 +25,8 @@ export interface SettingsSectionProps {
   /** Null while unknown: until `get_usage_state` answers, and if it fails. */
   usageCounting: boolean | null;
   onUsageCounting: (on: boolean) => void;
-  /** Whether the usage notice is unanswered, and when the last scan finished: when either
-   *  changes, what Hanger reads may have, so Permissions asks again. */
-  usageNoticeDue?: boolean;
+  /** When the last scan finished: when it changes, what Hanger reads may have, so Permissions
+   *  asks again. */
   scannedAt?: Date | null;
   /** Moves the screen to another section. */
   onSection: (id: string) => void;

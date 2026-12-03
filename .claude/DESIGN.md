@@ -1395,8 +1395,7 @@ written before App changes its own flag, so the refetch reads the stored value),
 state has System Settings (`open_privacy_settings`, no argument), Not readable has Reveal when
 the row names a path, and the rest have none. A row with a `null` state prints nothing. The
 three report rows are `get_permission_report`'s, asked on mount, when counting changes, when
-the usage notice is answered (`usageNoticeDue`), when a scan finishes (`scannedAt`) and on
-window focus; while counting is on and a row's state is `null`, also every 2 s for at most 30 s
+a scan finishes (`scannedAt`) and on window focus; while counting is on and a row's state is `null`, also every 2 s for at most 30 s
 after any of those but focus.
 The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): "Key
 saved" when any provider's key is in the Keychain, else "No saved key found" with Open AI keys;
@@ -3332,20 +3331,6 @@ neutral plane; only the text colour changes, because "the state carries the
 colour, not the ground" (`:21-32`). It pluralises its own summary from `count`
 (`:46-60`) and caps its open body at 240px of scroll (`:88-89`).
 
-**`UsageNotice`** (`UsageNotice.tsx`) — `onKeep`, `onTurnOff`, `busy?`. The one-time notice
-before usage counting reads anything: an `info` `DisclosureBanner`, open and with a
-wrapping summary, whose body is one `quietLineClass` paragraph and two
-`miniBtnClass` buttons, **OK** and **Turn off**. `App.tsx` draws it inside
-`<main>`, between the cap and the scroll column (`relative shrink-0 px-[18px]
-pt-[18px] pb-3`, the sheet's 18px inset from its top rule), on every screen while `get_usage_state` answers `notice_due`; never a
-modal. It is not asked during onboarding, and it turns `invisible` under a
-full-screen Ask. Turn off writes `usage_counting` before
-`usage_notice_answered`; App shows each write as it lands, so a failed second write leaves the
-notice up with counting already off, and `busy` disables both buttons while an answer is being
-written. Pinned by
-`UsageNotice.test.tsx` and `usage_notice_wiring.test.tsx`; its place on the sheet
-is screenshot territory. Specimen on the Design system page.
-
 **`LinkPanel`** (`LinkPanel.tsx:18-29`), **`DiffChooser`** (`DiffChooser.tsx:9`),
 **`SidebarScanModal`** (`SidebarScanModal.tsx:5`), **`MarkdownDoc`**
 (`MarkdownDoc.tsx:175`, takes `blocks: Block[]`), **`ScanStatusIndicator`**,
@@ -3920,7 +3905,7 @@ above). Nothing detects that either.
 `ProfilePane` lost its undeclared-processes banner and `RepoPane` its
 scan-warnings and nested-repos pair; those diagnostics are the review pill's
 popover lines and the overview card's own sections now (§5, Panes). Production
-callers today are `UsageNotice`, `PermissionsSection`, `ReadBackCard` and the editor
+callers today are `PermissionsSection`, `ReadBackCard` and the editor
 notice in `App.tsx`. What follows for the rule is not settled here: whether the pill's
 popover is a second stated exception or an instance of the rule is
 `docs/findings.md`'s question and Karthik's answer.
