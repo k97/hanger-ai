@@ -1478,7 +1478,7 @@ What Settings → Permissions draws: whether session files, engine folders and r
 ### PermissionRow Schema
 - `id`: `"sessions" | "engines" | "repositories"`
 - `state`: `"reading" | "turned_off" | "blocked_by_macos" | "blocked" | "not_readable" | "allowed" | "not_checked_yet" | "nothing_to_read" | null` (`null`: not known)
-- `paths`: `string[]` (for `sessions`, the folders that refused; for `repositories`, the repositories whose walk met a refusal; for `engines`, the scan's refusal lines: its warnings that report one, and a line for each read it was refused without warning, naming what "The access record" in [scanning.md](scanning.md) says)
+- `paths`: `string[]` (for `sessions`, the folders that refused; for `repositories`, the repositories whose walk met a refusal; for `engines`, the scan's refusal lines, identical ones listed once: its warnings that report one, and for reads it was refused without warning, one line per distinct path named, which is the nearest path that can be looked up ([scanning.md](scanning.md), "The access record"))
 - `reveal`: `string | null` (the first of them as an absolute path; `null` when there is none or the scan kept only its name)
 
 ---
