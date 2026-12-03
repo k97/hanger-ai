@@ -76,6 +76,17 @@ describe("Source list open, inspector open", () => {
     }
   });
 
+  // Karthik, 2026-12-03: the same for the sidebar's top right. The class contract only: happy-dom lays nothing out.
+  it("the source list's top line runs on to <main>'s corner radius", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: /toggle sidebar/i });
+    const join = screen.getByTestId("list-top-join");
+    expect(join.parentElement).toBe(document.querySelector("[data-testid='review-sidebar']"));
+    for (const c of ["absolute", "-top-px", "left-full", "w-(--radius-plane)", "border-t", "border-line", "z-10", "pointer-events-none"]) {
+      expect(classes(join), c).toContain(c);
+    }
+  });
+
   it("expanded, the inspector alone leads and trails, and <main>'s sheet is gone from the count", async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));

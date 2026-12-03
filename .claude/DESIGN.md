@@ -3421,8 +3421,14 @@ no ground of its own (`SourceListShell`: `border-t border-l
 rounded-tl-plane`, no fill), so with it open the first white column is
 `<main>`. Until 2026-11-30 the corner was handed to the source list when
 open: its outline curved on the grey while the white began square at
-`<main>`'s edge — Karthik circled it on a Global frame. The source list's own
-outline is unchanged. `src/__tests__/window_chrome_sheet.test.tsx` and
+`<main>`'s edge — Karthik circled it on a Global frame. The source list keeps
+that outline, and since 2026-12-03 its top line also runs one corner radius
+past its right edge (`list-top-join` in `SourceListShell`), into `<main>`'s
+top-left corner, or the expanded inspector's. Karthik: "whatever you did for
+the inspector panel edge, do it for the top-right of the sidebar menu as
+well". It sits at `z-10` because the column it reaches into comes later in the
+DOM. The source list has no bottom line, so there is none to extend.
+`src/__tests__/window_chrome_sheet.test.tsx` and
 `sheet_corners.test.tsx` pin the class contract (one leading column, one
 trailing at the window, no pane or host layer painting a ground over them)
 and that no column tints twice; that the corner meets the source list is a

@@ -77,7 +77,7 @@ export default function SourceListShell({
 
   return (
     // The source list is a card on the shared plane: --line borders on top
-    // and left (the parent column's border-r closes the third side), a
+    // and left (the content column's left edge closes the third side), a
     // 16px radius on the top-left corner only, bleeding off the bottom
     // edge — the same treatment as the strip and the table.
     //
@@ -100,6 +100,14 @@ export default function SourceListShell({
       className="h-full flex flex-col border-t border-l border-line rounded-tl-plane relative select-none shrink-0 font-sans"
     >
       <div className="flex-1 overflow-y-auto px-2 pt-1.5 pb-3 min-h-0">{children}</div>
+
+      {/* The top line runs on to where the next column's corner starts to curve, as the inspector's lines do.
+          Above that column (z-10): it comes later in the DOM and would paint over this. */}
+      <div
+        data-testid="list-top-join"
+        aria-hidden="true"
+        className="absolute -top-px left-full w-(--radius-plane) border-t border-line pointer-events-none z-10"
+      />
 
       <div
         onMouseDown={handleMouseDown}
