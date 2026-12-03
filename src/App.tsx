@@ -127,6 +127,8 @@ import { openInEditor } from "./openInEditor";
 import type { EngineStatusReply } from "./types/engineStatus";
 import EditorPicker, { type DetectedEditor } from "./components/EditorPicker";
 import DisclosureBanner from "./components/DisclosureBanner";
+import UsageNotice from "./components/UsageNotice";
+import type { UsageState } from "./types/usage";
 import { captionClass } from "./components/typeRoles";
 import { Switch } from "./components/ui/switch";
 import { onCapMouseDown, onCapMouseUp } from "./windowDrag";
@@ -827,6 +829,23 @@ export default function App() {
     if (!sidebarRestored || onboardingComplete !== true) return;
     invoke("track_screen_view", { screen: screenNameFor(selectedSidebarItem) }).catch(() => {});
   }, [sidebarRestored, onboardingComplete, selectedSidebarItem]);
+
+  // The one-time usage notice, for new installs and updates alike. A null or failed reply draws none.
+  const [usage, setUsage] = useState<UsageState | null>(null);
+  useEffect(() => {
+    if (onboardingComplete !== true) return;
+    invoke<UsageState | null>("get_usage_state").then(setUsage).catch(() => {});
+  }, [onboardingComplete]);
+  const answerUsageNotice = async (turnOff: boolean) => {
+    try {
+      // Off must land first: the answer is what opens the reading gate.
+      if (turnOff) await invoke("set_preference", { key: "usage_counting", value: "false" });
+      await invoke("set_preference", { key: "usage_notice_answered", value: "true" });
+      setUsage((u) => u && { counting: u.counting && !turnOff, notice_due: false });
+    } catch {
+      // The notice stays up, so the answer can be given again.
+    }
+  };
 
   // Track the OS appearance for as long as the app runs, not just at startup, so
   // flipping macOS between light and dark repaints Auto without a relaunch.
@@ -2558,6 +2577,13 @@ export default function App() {
               >
                 <XMarkIcon size={14} />
               </button>
+            </div>
+          )}
+
+          {usage?.notice_due && (
+            // Hidden under a full-screen Ask, which paints no ground of its own.
+            <div className={`relative shrink-0 px-[18px] pb-3 ${askFull ? "invisible" : ""}`}>
+              <UsageNotice onKeep={() => void answerUsageNotice(false)} onTurnOff={() => void answerUsageNotice(true)} />
             </div>
           )}
 

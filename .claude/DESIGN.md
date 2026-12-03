@@ -3301,6 +3301,18 @@ neutral plane; only the text colour changes, because "the state carries the
 colour, not the ground" (`:21-32`). It pluralises its own summary from `count`
 (`:46-60`) and caps its open body at 240px of scroll (`:88-89`).
 
+**`UsageNotice`** (`UsageNotice.tsx`) — `onKeep`, `onTurnOff`. The one-time notice
+before usage counting reads anything: an `info` `DisclosureBanner`, open and with a
+wrapping summary, whose body is one `quietLineClass` paragraph and two
+`miniBtnClass` buttons, **OK** and **Turn off**. `App.tsx` draws it inside
+`<main>`, between the cap and the scroll column (`relative shrink-0 px-[18px]
+pb-3`), on every screen while `get_usage_state` answers `notice_due`; never a
+modal. It is not asked during onboarding, and it turns `invisible` under a
+full-screen Ask. Turn off writes `usage_counting` before
+`usage_notice_answered`; a failed write leaves the notice up. Pinned by
+`UsageNotice.test.tsx` and `usage_notice_wiring.test.tsx`; its place on the sheet
+is screenshot territory. Specimen on the Design system page.
+
 **`LinkPanel`** (`LinkPanel.tsx:18-29`), **`DiffChooser`** (`DiffChooser.tsx:9`),
 **`SidebarScanModal`** (`SidebarScanModal.tsx:5`), **`MarkdownDoc`**
 (`MarkdownDoc.tsx:175`, takes `blocks: Block[]`), **`ScanStatusIndicator`**,
@@ -3871,15 +3883,13 @@ link map has no banner strip and puts the same notices behind an alert
 control in the canvas, docked in `LinkMapPlacecard` (see `LinkMapPane`
 above). Nothing detects that either.
 
-**And since 2026-08-28 the rule has no production caller to govern.**
+**On 2026-08-28 the pane diagnostics left the banner.**
 `ProfilePane` lost its undeclared-processes banner and `RepoPane` its
 scan-warnings and nested-repos pair; those diagnostics are the review pill's
-popover lines and the overview card's own sections now (§5, Panes). The only
-`<DisclosureBanner>` left anywhere in `src/components/` is the design-system
-page's own specimen (`DesignSystemPane.tsx:859-871`), which renders in dev
-builds only. That is the fact recorded here; what follows from it is not
-settled here. Whether the pill's popover is a second stated exception, an
-instance of the rule, or grounds for retiring a rule nothing renders is
+popover lines and the overview card's own sections now (§5, Panes). Production
+callers today are `UsageNotice`, `ReadBackCard` and the editor notice in
+`App.tsx`. What follows for the rule is not settled here: whether the pill's
+popover is a second stated exception or an instance of the rule is
 `docs/findings.md`'s question and Karthik's answer.
 
 **There is no panel-height rule to point at.** `McpServerDetail` carries a
