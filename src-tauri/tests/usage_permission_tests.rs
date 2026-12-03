@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::Connection;
 use serde_json::json;
-use tauri_app_lib::domain::ProjectScan;
+use tauri_app_lib::domain::{Inventory, ProjectScan};
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::scanner::{scan_targets, DirectoryScanner};
 use tauri_app_lib::usage::permissions::{
@@ -65,7 +65,11 @@ impl Home {
 
     /// `chmod 000` until the home is dropped.
     fn lock(&mut self, path: &Path) {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+        self.chmod(path, 0o000);
+    }
+
+    fn chmod(&mut self, path: &Path, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
         self.locked.push(path.to_path_buf());
     }
 
@@ -74,18 +78,18 @@ impl Home {
     }
 
     /// The app's scan: the machine, then each repository, which is also linked in the store.
-    fn scan(&self, repos: &[&Path]) {
+    fn scan(&self, repos: &[&Path]) -> Inventory {
         self.scan_unless(repos, false)
     }
 
-    fn scan_unless(&self, repos: &[&Path], cancelled: bool) {
+    fn scan_unless(&self, repos: &[&Path], cancelled: bool) -> Inventory {
         let mut targets = vec![PathBuf::new()];
         for repo in repos {
             self.store().link_directory(&repo.to_string_lossy()).unwrap();
             targets.push(repo.to_path_buf());
         }
         let scanner = DirectoryScanner { db_path: self.db.clone(), cancellation_token: Arc::new(AtomicBool::new(cancelled)) };
-        scan_targets(&scanner, &targets, |_, _, _| {}).unwrap();
+        scan_targets(&scanner, &targets, |_, _, _| {}).unwrap()
     }
 
     fn record(&self) -> Option<ScanAccess> {
@@ -447,4 +451,164 @@ fn a_row_is_spelled_as_the_screen_reads_it() {
 fn the_settings_link_is_files_and_folders_not_full_disk_access() {
     assert!(PRIVACY_SETTINGS_URL.contains("Privacy_FilesAndFolders"));
     assert!(!PRIVACY_SETTINGS_URL.contains("AllFiles"));
+}
+
+const SKILL: &str = "---\nname: demo\ndescription: A demo.\n---\nBody.\n";
+const SUBAGENT: &str = "---\nname: helper\ndescription: Helps.\n---\nBody.\n";
+
+/// Scans the machine alone and asserts the engines row names `refused`, and only it.
+fn assert_engines_refused(h: &Home, refused: &Path) {
+    h.scan(&[]);
+    let out = h.report();
+    let line = format!("Permission denied: {}", refused.display());
+    assert_eq!(
+        found(row(&out, RowId::Engines)),
+        (Some(RowState::NotReadable), vec![line.as_str()], refused.to_str())
+    );
+}
+
+#[test]
+fn an_engine_folder_that_will_not_list_is_not_readable_and_names_only_itself() {
+    let mut h = Home::new();
+    h.file(".claude/CLAUDE.md", "Rules.\n");
+    let folder = h.home.join(".claude");
+    h.lock(&folder);
+    assert_engines_refused(&h, &folder);
+}
+
+#[test]
+fn an_engine_rule_file_that_cannot_be_read_is_reported() {
+    let mut h = Home::new();
+    let file = h.file(".claude/CLAUDE.md", "Rules.\n");
+    h.lock(&file);
+    assert_engines_refused(&h, &file);
+}
+
+#[test]
+fn an_engine_skill_file_that_cannot_be_read_is_reported() {
+    let mut h = Home::new();
+    let file = h.file(".claude/skills/demo/SKILL.md", SKILL);
+    h.lock(&file);
+    assert_engines_refused(&h, &file);
+}
+
+#[test]
+fn an_engine_subagent_file_that_cannot_be_read_is_reported() {
+    let mut h = Home::new();
+    let file = h.file(".claude/agents/helper.md", SUBAGENT);
+    h.lock(&file);
+    assert_engines_refused(&h, &file);
+}
+
+/// A skills or subagents folder linked to somewhere that refuses: the stat fails, so no walk ever meets it.
+fn assert_a_linked_folder_behind_a_refusal_is_reported(name: &str) {
+    let mut h = Home::new();
+    h.dir(".claude");
+    h.dir(&format!("vault/{name}"));
+    let link = h.home.join(".claude").join(name);
+    symlink(h.home.join("vault").join(name), &link).unwrap();
+    let vault = h.home.join("vault");
+    h.lock(&vault);
+    assert_engines_refused(&h, &link);
+}
+
+#[test]
+fn an_engine_skills_folder_that_cannot_be_reached_is_reported() {
+    assert_a_linked_folder_behind_a_refusal_is_reported("skills");
+}
+
+#[test]
+fn an_engine_subagents_folder_that_cannot_be_reached_is_reported() {
+    assert_a_linked_folder_behind_a_refusal_is_reported("agents");
+}
+
+/// Scans a repository under Documents holding one refused file and asserts it, and not the engines, is blocked.
+fn assert_a_refused_repo_file_blocks(rel: &str, body: &str) {
+    let mut h = Home::new();
+    let repo = h.dir("Documents/app");
+    let file = h.file(&format!("Documents/app/{rel}"), body);
+    h.lock(&file);
+    h.scan(&[&repo]);
+    let repo = repo.to_string_lossy().into_owned();
+    assert_eq!(h.record().unwrap().repos.get(&repo), Some(&true));
+    let out = h.report();
+    assert_eq!(found(row(&out, RowId::Repositories)), (Some(RowState::Blocked), vec![repo.as_str()], Some(repo.as_str())));
+    assert_eq!(found(row(&out, RowId::Engines)), (Some(RowState::Reading), vec![], None));
+}
+
+#[test]
+fn a_repository_rule_file_that_cannot_be_read_blocks_it() {
+    assert_a_refused_repo_file_blocks("CLAUDE.md", "Rules.\n");
+}
+
+#[test]
+fn a_repository_skill_file_that_cannot_be_read_blocks_it() {
+    assert_a_refused_repo_file_blocks("demo/SKILL.md", SKILL);
+}
+
+#[test]
+fn a_repository_subagent_file_that_cannot_be_read_blocks_it() {
+    assert_a_refused_repo_file_blocks(".claude/agents/helper.md", SUBAGENT);
+}
+
+/// What a refused file adds is for the access record alone: the scan's warnings, which are on screen, and what it
+/// stores of each kind are as they were before the record learned of these reads. Passed unchanged on the tree
+/// before that change.
+#[test]
+fn a_refused_file_changes_no_warning_and_no_count() {
+    let mut h = Home::new();
+    let repo = h.dir("Documents/app");
+    h.file(".claude.json", r#"{"mcpServers":{"one":{"command":"one-server"}}}"#);
+    h.file("Documents/app/.mcp.json", r#"{"mcpServers":{"two":{"command":"two-server"}}}"#);
+    h.file(".claude/skills/demo/SKILL.md", SKILL);
+    h.file(".claude/agents/helper.md", SUBAGENT);
+    h.file("Documents/app/AGENTS.md", "Rules.\n");
+    h.file(".codex/AGENTS.md", "Rules.\n");
+    // Two warnings the scan already makes, so that the list compared is not an empty one.
+    h.file(".claude/agents/broken.md", "No frontmatter.\n");
+    h.file("Documents/app/broken/SKILL.md", "No frontmatter.\n");
+    h.file("Documents/app/demo/SKILL.md", SKILL);
+    h.file("Documents/app/.claude/agents/helper.md", SUBAGENT);
+    for (rel, body) in [
+        (".claude/CLAUDE.md", "Rules.\n"),
+        (".claude/skills/no/SKILL.md", SKILL),
+        (".claude/agents/no.md", SUBAGENT),
+        ("Documents/app/CLAUDE.md", "Rules.\n"),
+        ("Documents/app/no/SKILL.md", SKILL),
+        ("Documents/app/.claude/agents/no.md", SUBAGENT),
+        (".codex/config.toml", ""),
+    ] {
+        let file = h.file(rel, body);
+        h.lock(&file);
+    }
+
+    let inventory = h.scan(&[&repo]);
+    let mut warnings = inventory.project_scans[0].parse_warnings.clone();
+    warnings.sort();
+    let conn = Connection::open(&h.db).unwrap();
+    let mut stored = conn
+        .prepare("select category, scope, count(*) from assets group by category, scope order by category, scope")
+        .unwrap();
+    let counts: Vec<(String, String, i64)> =
+        stored.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+    assert_eq!(
+        warnings,
+        [
+            "<sanitised>/config.toml: Permission denied (os error 13)",
+            "<sanitised>/config.toml: Permission denied (os error 13)",
+            "Failed to parse skill frontmatter at <sanitised>/SKILL.md: Missing frontmatter block delimiter '---'",
+            "Failed to parse subagent frontmatter at <sanitised>/broken.md: Missing frontmatter block delimiter '---'",
+        ]
+    );
+    let expected = [
+        ("rule", "global", 1),
+        ("rule", "project", 1),
+        ("skill", "global", 1),
+        ("skill", "project", 2),
+        ("subagent", "global", 2),
+        ("subagent", "project", 1),
+        ("tool", "global", 1),
+        ("tool", "project", 1),
+    ];
+    assert_eq!(counts, expected.map(|(kind, scope, n)| (kind.to_string(), scope.to_string(), n)));
 }

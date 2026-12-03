@@ -26,7 +26,7 @@ const PROTECTED: [&str; 3] = ["Documents", "Desktop", "Downloads"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScanAccess {
-    /// The machine pass's warnings that are refusals.
+    /// The machine pass's refusals: its warnings that are one, and the reads it was refused without warning.
     pub engine_denials: Vec<String>,
     /// Every scanned repository, and whether its own walk met a refusal.
     pub repos: BTreeMap<String, bool>,
