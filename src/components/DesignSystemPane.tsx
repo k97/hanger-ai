@@ -47,6 +47,7 @@ import InspectorCap from "./InspectorCap";
 import AssetActions from "./AssetActions";
 import ListCard, { ListCardRow } from "./ListCard";
 import ReachCard from "./ReachCard";
+import UsageSection from "./UsageSection";
 import ReviewPillActions from "./ReviewPillActions";
 import OriginValue from "./OriginValue";
 import ScanStamp from "./ScanStamp";
@@ -142,6 +143,7 @@ import {
   SAMPLE_ORIGIN,
   SAMPLE_ORIGIN_BLOCKED,
   SAMPLE_REACH,
+  SAMPLE_USAGE,
   sampleTileSwitch,
   SAMPLE_REVIEW,
   SAMPLE_REVIEW_ISSUE,
@@ -1865,6 +1867,14 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="ReachCard" file="ReachCard.tsx" note="the inspector's Reach section; press a plate, or arrow across them">
             <div className="max-w-[384px]">
               <ReachCard reach={SAMPLE_REACH} />
+            </div>
+          </Specimen>
+
+          <Specimen name="UsageSection" file="UsageSection.tsx" note="the first section of an inspector's Details tab: a skill's calls beside a loader Hanger does not count, a skill with none that a subagent preloads, a server with an engine it cannot read now, and counting off">
+            <div className="max-w-[384px]">
+              {SAMPLE_USAGE.map((s, i) => (
+                <UsageSection key={i} usage={s.usage} noun={s.noun} />
+              ))}
             </div>
           </Specimen>
 

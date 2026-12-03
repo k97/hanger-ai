@@ -19,3 +19,39 @@ export interface PermissionRow {
   paths: string[];
   reveal: string | null;
 }
+
+/** `usage::show::UsageTarget`: what `get_asset_usage` is asked about (docs/ipc.md entry 78). */
+export type UsageTarget = { kind: "asset"; path: string } | { kind: "server"; name: string };
+
+/** `usage::show::AssetUsage`, field for field. */
+export type AssetUsage =
+  | { state: "off" }
+  | { state: "not_read_yet" }
+  | { state: "no_calls_held"; engines: string[] }
+  | {
+      state: "counted";
+      since_ms: number | null;
+      calls: CallFigures | null;
+      engines: EngineLine[];
+      preloaded: boolean;
+    };
+
+export interface CallFigures {
+  total: number;
+  by_model: number;
+  typed: number;
+  sessions: number;
+  tools_called: number | null;
+  tool_count: number | null;
+  last: { ts_ms: number; repo: string | null } | null;
+}
+
+export interface EngineLine {
+  engine_key: string;
+  name: string;
+  calls: number | null;
+  counts_kind: boolean;
+  since_ms: number | null;
+  nothing_held: boolean;
+  unread: boolean;
+}

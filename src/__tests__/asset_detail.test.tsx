@@ -75,6 +75,9 @@ let dirResult: Array<{ name: string; kind: string; bytes: number | null; file_co
   { name: "scripts/", kind: "dir", bytes: null, file_count: 1 },
 ];
 
+/** What `get_asset_usage` answers: nothing, unless a test says otherwise. */
+let usageResult: unknown = null;
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string) => {
     if (cmd === "read_asset_body") {
@@ -88,6 +91,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       throw bodyResult.error;
     }
     if (cmd === "list_asset_dir") return dirResult;
+    if (cmd === "get_asset_usage") return usageResult;
     return null;
   }),
 }));
@@ -154,6 +158,39 @@ describe("Asset detail — the inspector's document screen", () => {
   // (the dot + "The source for N copies" statement) moved to the cap's kind
   // glyph. Successor: InspectorCap.test.tsx, "marks the kind glyph with a
   // state dot only when the chip has shed off the surface".
+
+  it("puts Usage first in a skill's Details, asking by the stored path", async () => {
+    usageResult = { state: "not_read_yet" };
+    const annotation = { asset_path: "/stored/agent-browser", mechanism: "symlink" as const, reach: [], beyond: null };
+    render(<Harness asset={asset} inventory={inventory} annotation={annotation} />);
+    await screen.findByRole("tab", { name: "Details" });
+    // Not asked while the Content tab is up.
+    expect(invoke).not.toHaveBeenCalledWith("get_asset_usage", expect.anything());
+    openDetails();
+    const usage = await screen.findByTestId("usage-section");
+    expect(screen.getByRole("tabpanel").querySelector("section")).toBe(usage);
+    expect(invoke).toHaveBeenCalledWith("get_asset_usage", {
+      target: { kind: "asset", path: "/stored/agent-browser" },
+    });
+    usageResult = null;
+  });
+
+  it("asks a subagent's usage by its own path, and a rule's never", async () => {
+    const { unmount } = render(
+      <Harness asset={{ ...asset, category: "Subagents", path: "/home/me/.claude/agents/r.md" }} inventory={inventory} tab="details" />
+    );
+    expect(invoke).toHaveBeenCalledWith("get_asset_usage", {
+      target: { kind: "asset", path: "/home/me/.claude/agents/r.md" },
+    });
+    unmount();
+    vi.mocked(invoke).mockClear();
+    usageResult = { state: "not_read_yet" };
+    render(<Harness asset={{ ...asset, category: "Rules" }} inventory={inventory} tab="details" />);
+    await screen.findByText("Identity");
+    expect(invoke).not.toHaveBeenCalledWith("get_asset_usage", expect.anything());
+    expect(screen.queryByTestId("usage-section")).toBeNull();
+    usageResult = null;
+  });
 
   it("reads the file through the backend, by path", async () => {
     render(<Harness asset={asset} inventory={inventory} />);

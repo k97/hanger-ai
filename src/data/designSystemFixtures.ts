@@ -7,6 +7,7 @@
  * is never mistaken for the store. Do not import from anywhere else.
  */
 import type { AssetItem } from "../utils/listRowCopy";
+import type { AssetUsage } from "../types/usage";
 import type { EngineReachInfo, TileSwitch } from "../components/EngineReachTiles";
 import type { StateCounts } from "../utils/linkStateCounts";
 import type { ScanStatus } from "../hooks/useScanStatus";
@@ -209,6 +210,53 @@ export const SAMPLE_ENGINES: EngineListEntry[] = [
   { engine_id: "codex", engine_name: "Codex" },
   { engine_id: "gemini", engine_name: "Gemini CLI" },
   { engine_id: "claude-desktop", engine_name: "Claude Desktop" },
+];
+
+const SAMPLE_LINE = { counts_kind: true, since_ms: null, nothing_held: false, unread: false };
+
+/** The Usage section's replies: a skill with calls and an uncounted loader, one with none, a server's, and counting
+ *  off. The figures are the backend's to give; these are literals. */
+export const SAMPLE_USAGE: { noun: "skill" | "server"; usage: AssetUsage }[] = [
+  {
+    noun: "skill",
+    usage: {
+      state: "counted",
+      since_ms: Date.now() - 30 * 86_400_000,
+      calls: { total: 42, by_model: 30, typed: 12, sessions: 17, tools_called: null, tool_count: null, last: { ts_ms: Date.now(), repo: "sample-repo" } },
+      engines: [
+        { ...SAMPLE_LINE, engine_key: "claude_code", name: "Claude Code", calls: 42 },
+        { ...SAMPLE_LINE, engine_key: "gemini", name: "Gemini CLI", calls: null, counts_kind: false },
+      ],
+      preloaded: false,
+    },
+  },
+  {
+    noun: "skill",
+    usage: {
+      state: "counted",
+      since_ms: Date.now() - 30 * 86_400_000,
+      calls: { total: 0, by_model: 0, typed: 0, sessions: 0, tools_called: null, tool_count: null, last: null },
+      engines: [
+        { ...SAMPLE_LINE, engine_key: "claude_code", name: "Claude Code", calls: 0 },
+        { ...SAMPLE_LINE, engine_key: "gemini", name: "Gemini CLI", calls: null, counts_kind: false },
+      ],
+      preloaded: true,
+    },
+  },
+  {
+    noun: "server",
+    usage: {
+      state: "counted",
+      since_ms: Date.now() - 30 * 86_400_000,
+      calls: { total: 112, by_model: 112, typed: 0, sessions: 9, tools_called: 6, tool_count: 18, last: { ts_ms: Date.now() - 86_400_000, repo: null } },
+      engines: [
+        { ...SAMPLE_LINE, engine_key: "claude_code", name: "Claude Code", calls: 104, since_ms: Date.now() - 5 * 86_400_000 },
+        { ...SAMPLE_LINE, engine_key: "codex", name: "Codex", calls: 8, unread: true },
+      ],
+      preloaded: false,
+    },
+  },
+  { noun: "skill", usage: { state: "off" } },
 ];
 
 /** One engine's context, part-way measured: six servers on, five of them

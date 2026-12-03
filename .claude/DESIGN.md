@@ -1744,6 +1744,10 @@ once, on open; a server's is paid on every request, hence the different
 eyebrows.
 
 **`AssetDetail` (`AssetDetail.tsx`), Details tab.**
+- **Usage** is first, for a skill and a subagent only (`UsageSection`, below).
+  A rule and an agent folder get none. The target is the annotation's stored
+  path where there is one (`annotation.asset_path`), else the row's own: the
+  backend matches the stored spelling.
 - **Identity** is conditional throughout: **every row except Path appears only
   when the fact it reports exists**, so the card never pads itself with a
   constant (Karthik's audit and rulings, 2026-08-28).
@@ -1829,6 +1833,7 @@ eyebrows.
   Context-per-request ledger above, not in the rows.
 
 **`McpServerDetail` (`McpServerDetail.tsx`), Details tab.**
+- **Usage** is first (`UsageSection`, below), asked for by the server's name.
 - **Identity & capabilities** is a `ListCard` of up to six rows: Server and
   Protocol only when the handshake returned them, Transport always,
   Tools/Resources/Prompts each `offered` or `not offered` from the server's
@@ -1880,6 +1885,28 @@ eyebrows.
   Pinned by `McpServerDetail.test.tsx`, `FlyoutMcpSwitch.test.tsx` and `FlyoutEntryActions.test.tsx`. Below the rows, a
   warning sentence per kind of disagreement — endpoints, launches — and the
   aligned launch diff for the latter (`:1073-1118`).
+
+**`UsageSection`** (`UsageSection.tsx`, props `usage: AssetUsage | null`,
+`noun`) — what `get_asset_usage` answered for one asset (docs/ipc.md entry
+78), every string from `usageCopy.ts`. A `Usage` head in `sectionHeadClass`
+with `since {date}` in `captionClass` when the reply dates it, over one
+`ListCard`. With calls: Calls (under it the model and typed split, the
+subagent line, or the server's tools called), Sessions, and Last call
+(`Today`, `Yesterday`, else day and short month; the repository under it).
+With none, one row, `No calls from {engines}`, naming the lines that read 0
+over the whole of those dates, takes their place. A loader Hanger does not
+count for the kind is explained under that row, or alone where there is no
+figure; beside calls only its line says `Not counted`. Then one row per
+engine: `BrandIcon` at 14, the name, and its figure (`tabular`; its own date
+when it starts later, `, not read now` when unread) or, in `--ink-3`,
+`Not counted` or `Nothing held yet`. A preloaded skill says so in a caption
+under the card. Counting off, an unfinished first read and nothing held are
+one row each, with no figure. No reply, an error, or a reply with neither an
+engine nor a figure draws nothing. The query is `useUsageQuery`
+(`useUsage.ts`): `AssetDetail` and `McpServerDetail` ask only while Details
+is up, again on window focus and `usage-changed`, and never show one asset's
+reply under another. Pinned by `UsageSection.test.tsx`. Geometry and wrap at
+the inspector's width are unverified in the running app.
 
 **The Add server column** (`AddServerPane.tsx` over `AddServerScreen.tsx`; App's
 `addPane`) — the paste design of `docs/plans/2026-12-01-add-server-redesign.md`

@@ -25,6 +25,10 @@ import MarkdownDoc from "./MarkdownDoc";
 import UnderlineTabs from "./UnderlineTabs";
 import ListCard, { ListCardRow } from "./ListCard";
 import ReachCard from "./ReachCard";
+import UsageSection from "./UsageSection";
+import { useUsageQuery } from "../hooks/useUsage";
+import type { UsageNoun } from "../utils/usageCopy";
+import type { AssetUsage, UsageTarget } from "../types/usage";
 import {
   sectionHeadClass,
   rowLabelClass,
@@ -132,6 +136,9 @@ interface AssetDetailProps {
 const CONTEXT_NOTE =
   "Token figures are bytes divided by four. Every engine tokenises differently, so " +
   "treat them as a size, not a count.";
+
+/** The categories whose file assets have calls to count. */
+const USAGE_NOUNS: Partial<Record<string, UsageNoun>> = { Skills: "skill", Subagents: "subagent" };
 
 interface IdentityRow {
   key: string;
@@ -241,6 +248,15 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
       cancelled = true;
     };
   }, [asset.path, asset.category]);
+
+  // A rule and an agent folder get no section. The backend matches the stored path, which the annotation carries
+  // and a row reached through a symlink does not. Asked only while Details is up.
+  const usageNoun = USAGE_NOUNS[asset.category];
+  const usageTarget: UsageTarget = { kind: "asset", path: annotation?.asset_path ?? asset.path };
+  const usage = useUsageQuery<AssetUsage>(
+    "get_asset_usage",
+    usageNoun && tab === "details" ? { target: usageTarget } : null
+  );
 
   const reach = annotation?.reach ?? [];
   /* One store for the card. `via_store` is keyed off the asset's own root in
@@ -566,6 +582,8 @@ export default function AssetDetail({ asset, inventory, onDocumentPath, annotati
             id={kind === "none" ? undefined : "panel-details"}
             aria-labelledby={kind === "none" ? undefined : "tab-details"}
           >
+            {usageNoun && <UsageSection usage={usage} noun={usageNoun} />}
+
             <section className="mx-[12px] my-3.5">
               <div className="flex items-baseline justify-between gap-2 mb-2">
                 <span className={sectionHeadClass}>Identity</span>

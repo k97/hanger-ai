@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { useState, type ComponentProps } from "react";
 import { render, screen, cleanup, fireEvent, within, act } from "@testing-library/react";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import McpServerDetail, { McpServerView } from "./McpServerDetail";
 import { probeAnswered, probeFailed } from "../__tests__/probeFixtures";
@@ -65,6 +66,30 @@ const openDetails = () => fireEvent.click(screen.getByRole("tab", { name: "Detai
 const toolsHeading = () => screen.getByRole("heading", { name: "Tools" });
 
 describe("McpServerDetail", () => {
+  it("puts Usage first in Details, asking by the server's name", async () => {
+    const asked: unknown[] = [];
+    // This test's own IPC: the file has no core mock, and every other test here runs without one.
+    mockIPC(
+      (cmd, args) => {
+        if (cmd !== "get_asset_usage") return undefined;
+        asked.push(args);
+        return { state: "not_read_yet" };
+      },
+      { shouldMockEvents: true }
+    );
+    try {
+      render(<Harness server={base} />);
+      expect(asked).toEqual([]);
+      openDetails();
+      const usage = await screen.findByTestId("usage-section");
+      expect(screen.getByRole("tabpanel").querySelector("section")).toBe(usage);
+      expect(asked).toEqual([{ target: { kind: "server", name: "spades-audio" } }]);
+      cleanup();
+    } finally {
+      clearMocks();
+    }
+  });
+
   // The tab follows the user, not the server: navigating a table of servers
   // with Details open used to snap back to Tools on every row.
   it("keeps the open tab when the inspector moves to another server", () => {

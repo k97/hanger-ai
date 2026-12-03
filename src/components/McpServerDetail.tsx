@@ -11,6 +11,9 @@ import Tooltip from "./Tooltip";
 import OriginValue from "./OriginValue";
 import UnderlineTabs from "./UnderlineTabs";
 import ListCard, { ListCardRow } from "./ListCard";
+import UsageSection from "./UsageSection";
+import { useUsageQuery } from "../hooks/useUsage";
+import type { AssetUsage, UsageTarget } from "../types/usage";
 import { Blocks } from "./MarkdownDoc";
 import { toBlocks } from "../utils/skillDocument";
 import { miniBtnClass, miniSetClass } from "./miniButton";
@@ -626,6 +629,10 @@ export default function McpServerDetail({
     onTabChange?.(next === "tools" ? "primary" : next);
   };
 
+  // Asked only while Details is up. The server form: an asset target on a tool row carries no tool count.
+  const usageTarget: UsageTarget = { kind: "server", name: server.name };
+  const usage = useUsageQuery<AssetUsage>("get_asset_usage", tab === "details" ? { target: usageTarget } : null);
+
   // Whether the Identity Origin row's delivery-facts disclosure is open --
   // the same state `AssetDetail`'s own Origin row keeps, reset the same way:
   // belongs to the server on screen, not carried to the next one. This panel
@@ -1209,6 +1216,7 @@ export default function McpServerDetail({
         </div>
       ) : tab === "details" ? (
         <div role="tabpanel" id="panel-details" aria-labelledby="tab-details">
+        <UsageSection usage={usage} noun="server" />
         <section className={SECTION}>
           <div className="flex items-baseline justify-between gap-2 mb-2">
             <h3 className={sectionHeadClass}>Identity & capabilities</h3>
