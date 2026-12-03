@@ -12,7 +12,7 @@
 
 **Each task:** read "Global Constraints" above the tasks, and any section its first line names, before starting.
 
-**Base:** this slice builds on the final tip of slice 1 (branch `k97/usage-count`). Slice 1 is not merged. The code described here was read at `8d3095ae`; the symbols named after the 2026-12-03 `--plan` review (`docs/reviews/2026-12-03-plan-usage-slice2.md`) were grepped at `bc5a99fb`.
+**Base:** this slice builds on slice 1 (branch `k97/usage-count`), merged into this branch at `3453ac69`; slice 1 is not in `main`. The code described here was first read at `8d3095ae`; the symbols named after the 2026-12-03 `--plan` review (`docs/reviews/2026-12-03-plan-usage-slice2.md`) were grepped at `bc5a99fb`, and those named after its re-check at `3453ac69`.
 
 ## Global Constraints
 
@@ -23,37 +23,41 @@
 - **Engine ids are spelled two ways.** `usage_event.engine` holds `Engine::id()` (`claude-code`, `codex`), and MCP host ids are hyphenated too. `engines.key`, `EngineReach.engine_key` and every `engine_key` field this slice adds hold the underscore form (`claude_code`, `codex`, `claude_ai`, `claude_desktop`). The one mapping from a recorded engine to its key is `scanner::get_engine_key(engine.id())`; a query binds `Engine::id()`, never a typed string. A registration's host id becomes a key through `mcp::registry::host_by_id(id)` and `McpHost::engine_key()`, because `get_engine_key` has no arm for `claude-desktop` or `claude-ai`.
 - **Test fixtures for `usage_event`** are written through `usage::store::commit_batch` (set the preference `onboarding_complete` to `"true"` first, as slice 1's tests do) or bind `Engine::id()`; the engine is never a typed literal. Engine rows in a fixture take their key from `get_engine_key`.
 - A doubtful match counts as used, and is counted: one matching rule serves the Usage section, the unused list and the repository card. A false "unused" is the expensive error, because slice 3 deletes.
-- An engine Hanger cannot read, or does not count, shows "Not counted", never 0.
+- An engine Hanger cannot read, or does not count, shows "Not counted", never 0. Calls already held from an engine Hanger cannot read now are still shown. A counted engine that has never recorded a call shows "Nothing held yet", never 0.
 - No on-screen string may be false in any state. A blocked folder is never worded as an engine Hanger does not count.
 - Two assets with one name are counted by name on every row.
-- Unused means all of: no counted call in 30 days; every counted engine that loads the asset has held at least 30 days of history (provisional, see "Data rules"); the asset is older than 30 days by kind (skills and subagents: the file's creation date where macOS gives one, else `assets.first_seen`; servers: earliest `first_seen` of the name's global rows). Keep is slice 3.
+- Unused means all of: no counted call in 30 days; every counted engine that loads the asset has held at least 30 days of history (provisional, see "Data rules"); the asset is older than 30 days by kind (skills and subagents: the file's creation date where macOS gives one, else `assets.first_seen`, provisional, see "Data rules"; servers: earliest `first_seen` of the name's global rows). Keep is slice 3.
 - Every on-screen string comes from "Strings" below, verbatim, through `src/utils/usageCopy.ts`. Two are signed off; the rest are drafts.
 - No migration. The store stays at the version `src-tauri/tests/store_migration_tests.rs` pins (9). `.claude/rules/invariants.md` still says 8; report that, do not fix it here.
 - Tokens only; text roles from `typeRoles.ts`; a new component gets a Design system specimen; a change to a component's shape moves its `.claude/DESIGN.md` paragraph in the same commit.
 - A new command gets a `docs/ipc.md` entry (78 onward; renumber if slice 1 adds one) and a regenerated README `ipc` region; a commit that adds a test file regenerates the `tests` region (`~/.bun/bin/bun run src/__tests__/readmeCounts.ts`).
 - Red first: each test is run and seen failing before the code exists. A forced edit to an existing test is named in the commit body with its cause.
 - Pinned gates, each in its own call: `npx vitest run` (repo root); `cargo test` (`src-tauri/`); `bunx tsc --noEmit` (repo root, report the exit code); `gitleaks detect --source .` and `gitleaks detect --source . --no-git -c .gitleaks.toml` (repo root). `export PATH="$HOME/.bun/bin:$PATH"` first.
-- **Before every `cargo test`**, in the same call: `[ -z "${CLAUDE_CONFIG_DIR+x}${CODEX_HOME+x}${HANGER_TEST_HOME+x}" ] || { echo "still set, not running"; exit 1; }`, then the pinned `cargo test` as written above. If it stops, report it.
-- **Launching the app** (every launch in Tasks 9 and 11, both builds of Task 9 Step 1 included). Never run `bun run tauri dev` from the session's own environment. Save this as `launch.sh` in scratch space:
+- **Before every `cargo test`**, in the same call: `[ -z "${CLAUDE_CONFIG_DIR+x}${CODEX_HOME+x}${COPILOT_HOME+x}${HANGER_TEST_HOME+x}" ] || { echo "still set, not running"; exit 1; }`, then the pinned `cargo test` as written above. If it stops, report it.
+- **Launching the app** (every launch in Tasks 9 and 11, both builds of Task 9 Step 3 included). Never run `bun run tauri dev` from the session's own environment. Only one dev app can run at a time (the port is pinned at 8397, `strictPort` in `vite.config.ts`): stop your previous launch first, and if the port is held by a process you did not start, report it and leave it. Save this as `launch.sh` in scratch space:
 
 ```sh
 #!/bin/sh
-# $1 is the real home. Run from the worktree root.
+# Run from the root of the tree to launch. HOME must be a folder made by mktemp for this launch.
 set -eu
 bad=$(env | cut -d= -f1 | grep -E '^(CLAUDE.*|CODEX_HOME|COPILOT_HOME|HANGER_TEST_HOME)$' || true)
 [ -z "$bad" ] || { echo "not launching, still set: $bad"; exit 1; }
-case "$HOME" in "$1"|"$1"/*) echo "not launching: HOME is not a throwaway"; exit 1;; esac
-[ -d "$HOME" ] || { echo "not launching: no HOME"; exit 1; }
+[ -n "${TMPDIR:-}" ] || { echo "not launching: no TMPDIR"; exit 1; }
+t=$(cd "$TMPDIR" && pwd -P) || { echo "not launching: no TMPDIR folder"; exit 1; }
+h=$(cd "$HOME" && pwd -P) || { echo "not launching: no HOME folder"; exit 1; }
+# Compared after resolving, so a symlink or a "/./" spelling of another folder does not pass.
+case "$h" in "$t"/hanger-home.*) ;; *) echo "not launching: HOME is not a mktemp throwaway"; exit 1;; esac
 exec bun run tauri dev
 ```
 
-  and start it with only these variables, `$H` being the throwaway folder (`env -i` drops every other one):
+  Make a new throwaway for every launch, and start `launch.sh` with only these variables (`env -i` drops every other one):
 
 ```sh
-env -i HOME="$H" TMPDIR="$TMPDIR" PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HANGER_DEV_NO_KEYCHAIN=1 sh <scratch>/launch.sh "$HOME"
+H=$(mktemp -d "$TMPDIR/hanger-home.XXXXXX") || exit 1
+env -i HOME="$H" TMPDIR="$TMPDIR" PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HANGER_DEV_NO_KEYCHAIN=1 sh <scratch>/launch.sh
 ```
 
-  After the window is up, and again after any relaunch, check the app's own environment. Use a new `$H` for each launch, so it picks this launch's app out from any other session's. Never print a whole environment. Save this as `check.sh` in scratch space and run `sh <scratch>/check.sh "$H"`:
+  After the window is up, and again after any relaunch, check the app's own environment; the new `$H` also picks this launch's app out from any other session's. Never print a whole environment. Save this as `check.sh` in scratch space and run `sh <scratch>/check.sh "$H"`:
 
 ```sh
 #!/bin/sh
@@ -61,10 +65,12 @@ env -i HOME="$H" TMPDIR="$TMPDIR" PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/usr/loc
 set -u
 mine=""; n=0
 for p in $(pgrep -f 'target/debug/tauri-app'); do
-  if ps eww -o command= -p "$p" | tr ' ' '\n' | grep -q -x "HOME=$1"; then mine=$p; n=$((n+1)); fi
+  # One read per process, used for both tests: a process that exits or relaunches between two reads cannot print "ok".
+  vars=$(ps eww -o command= -p "$p" | tr ' ' '\n')
+  if printf '%s\n' "$vars" | grep -q -x -F "HOME=$1"; then mine=$vars; n=$((n+1)); fi
 done
 [ "$n" -eq 1 ] || { echo "failed: $n apps run with this HOME, expected 1"; exit 1; }
-bad=$(ps eww -o command= -p "$mine" | tr ' ' '\n' | grep -E '^(CLAUDE[A-Z0-9_]*|CODEX_HOME|COPILOT_HOME|HANGER_TEST_HOME)=' | cut -d= -f1)
+bad=$(printf '%s\n' "$mine" | grep -E '^(CLAUDE[A-Z0-9_]*|CODEX_HOME|COPILOT_HOME|HANGER_TEST_HOME)=' | cut -d= -f1)
 [ -z "$bad" ] || { echo "failed, set in the app: $bad"; exit 1; }
 echo ok
 ```
@@ -76,7 +82,7 @@ echo ok
 
 1. A skill called by its folder name, a per-skill link's name or a qualified name (`apps/web:deploy`, `plugin:name`), or preloaded through a subagent's `skills:` field: never listed unused. (Tasks 1, 2, 4)
 2. A fresh launch before the first sweep ends, with a skill used yesterday: the filter says nothing yet, it does not list the skill. (Task 4)
-3. A session folder macOS blocks: that engine's assets are not listed unused, and Details says "Not counted". (Tasks 2, 4)
+3. A session folder macOS blocks: that engine's assets are not listed unused, and Details never prints 0 for it: "Not counted", or the calls already held. (Tasks 2, 4)
 4. A skill deleted from disk whose row stays in the store (reaping is off): not listed, and the row's figure matches the list. (Task 4)
 5. A server also registered in Claude Desktop, or in a host Hanger cannot place: not listed unused however Claude Code used it. (Task 4)
 
@@ -98,10 +104,14 @@ echo ok
 
 - **Counted now.** An engine is counted now when the last sweep saw at least one of its roots `Readable` and none `BlockedByMacos` or `NotReadable`. With nothing observed yet this launch, Details assumes both engines; the unused list waits.
 - **History, per engine** (provisional, pending owner). An engine's `held_since` is the later of its own `MIN(usage_event.ts)` and `usage_cleared_ms`; either alone if the other is missing; none if both are. An asset can be listed only when every counted engine that loads it has held at least 30 days. If the owner answers no: one `held_since` for all engines (`MIN(ts)` over every row), and only a blocked folder is left to put an asset in the `waiting` bucket for history reasons.
-- **Loaders of a global asset.** The union of engines `asset_annotations_on` reports as reached, the row's `engine_id`, and its root's `engine_id`. A project asset under `<repo>/.agents/`: `agents_reading_shared_dir()`. Another project asset: its own or its root's engine. A server: the hosts of its machine registrations, plus the engines of project tool rows of that name; a tool row with no known engine is an uncounted loader.
+- **Window, per engine.** Every figure (Details, the repository card) and the list's matching count the held calls with `ts >= now - 30 days`, from every engine: no held call in the window is left out. A line's start is `max(now - 30 days, that engine's held_since)`; no stored row is older than its engine's `held_since` (`store::clear_history` deletes every row and `store::commit_batch` drops calls from before a Clear), so the one cut is each engine's own window. The date a section shows is the earliest start among its engines with a figure; an engine that starts later says its own date, and a counted engine with no history says that nothing is held instead of printing 0.
+- **Loaders of a global asset.** The union of engines `asset_annotations_on` reports as reached, the row's `engine_id`, and its root's `engine_id`. A project asset under `<repo>/.agents/`: `agents_reading_shared_dir()`. Another project asset: its own or its root's engine. A server: the hosts of its machine registrations (`ShowInput.registrations`), plus the loaders of each project tool row of that name.
+- **Loaders of a project tool row.** The row's engine. A `<repo>/.mcp.json` row has none (`agents::engine_for_path` matches no engine root there): for such a row, take the hosts of the `mcp::discover::discover_repo(<the row's project root>)` registrations whose `RegistrationKey` (config path canonicalised, or as found if that fails) equals the row's `abs_path`. For `.mcp.json` that is Claude Code and VS Code (`mcp/registry.rs`). A row that gets neither is an uncounted loader; it has no name, so it adds no line.
+- **Known server names.** Names are matched against every registration in `ShowInput.registrations` and every `assets` row with `category = 'tool'` and `parse_status = 'ok'`. The registrations alone miss a server declared only in a repository: `discover_machine` reads no repository file.
+- **Age of a skill or subagent** (provisional, pending owner; the third such question). The file's creation date where macOS gives one, else `assets.first_seen`. The alternative: the later of the two, so a fresh Finder copy waits 30 days from when Hanger first saw it, and on a new install every skill waits 30 days after the first scan.
 - **Counted-only.** An asset can be listed unused only if it has at least one loader and every loader is counted for its kind, counted now and holds 30 days.
 - **An asset nothing loads is left off the list** (provisional, pending owner). If the owner answers that it belongs there: drop "has at least one loader", and it is listed once it is old enough and the list is ready.
-- **One matching rule.** A call matches a skill when `names::skill_match` says so against the skill's aliases (link names included), a subagent by its exact frontmatter name, a server through `claude_mcp_servers` or `codex_mcp_servers`. Details, the list and the repository card all use it, so none of them says "No calls" about an asset another treats as called. A preload by a subagent is not a call: the list leaves the skill out, and Details says why.
+- **One matching rule.** A call matches a skill when `names::skill_match` says so against the skill's aliases (link names included), a subagent by its exact frontmatter name, a server through `claude_mcp_servers` or `codex_mcp_servers` over "Known server names". Details, the list and the repository card all use it, so none of them says "No calls" about an asset another treats as called. A preload by a subagent is not a call: the list leaves the skill out, and Details says why.
 - **Link names.** The `links` table cannot supply them alone: its two writers are the project walk (`scanner::offer_walk_symlink` to `record_walk_symlink_on`) and deploys (`record_deploy_link`), so a link made by hand in `~/.claude/skills` is in neither. `usage::show::link_names` (Task 2) therefore reads the folders `skill_switch::links::link_places` already searches for such links, plus every `links.dest_path`.
 - **Which repository a call belongs to.** The deepest `roots.kind = 'project'` path that holds the call's `folder` (`usage::show::repo_of`, `Path::starts_with`, no canonicalising: that can raise a macOS prompt). Details' "in {repo}" and the repository card both use it.
 
@@ -125,8 +135,8 @@ Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` i
 | Under Calls, subagents | `Started as a subagent of this type` |
 | Under Calls, servers | `{c} of its {n} tools called`; without a tool count `{c} tools called` (`1 tool called`) |
 | Last call | `Today`, `Yesterday`, else `{d MMM}`; under it `in {repo}` |
-| Engine line | `{n}` or `Not counted` |
-| No calls | `No calls from {engines}` |
+| Engine line | `{n}`; `{n} since {date}` when the engine's count starts later than the head caption; `Nothing held yet` for a counted engine with no history; else `Not counted` |
+| No calls (in place of the three figures when the total is 0) | `No calls from {engines}`, naming the lines that read 0 and carry no date of their own |
 | Uncounted loader (only a loader not counted for the kind) | `{engine} loads this {noun}, and Hanger does not count {noun} calls in {engine}.`; several: `{a and b} load this {noun}, and Hanger does not count {noun} calls in them.` |
 | Preloaded skill | `A subagent preloads this skill, so it is not listed as unused.` |
 | Counting off | `Counting is off`, `Turn it on in Settings → Data.` |
@@ -138,7 +148,7 @@ Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` i
 | Line under the chip | `Hanger counted no call to these from {engines} in 30 days.` then `Not shown: {a} loaded where Hanger does not count these calls; {c} waiting on 30 days of calls or a readable session folder; {b} newer than 30 days.` Drop a part that is zero; with all three zero, drop the sentence. |
 | Filtered list empty | `Nothing to review.` |
 | Rules tab under the filter | `Hanger does not count rules.` |
-| Repository card | `Its assets, called here`; `since {date}`; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`, followed only when a linked repository sits inside this one by `Calls in a repository linked inside it are counted there.`; `{engine} also loads {names}. Hanger does not count those calls.` (more than two names: `some of these`) |
+| Repository card | `Its assets, called here`; `since {date}`; `Hanger holds {engine} calls only since {date}.`; the "Nothing held" sentence above; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`, followed only when a linked repository sits inside this one by `Calls in a repository linked inside it are counted there.`; `{engine} also loads {names}. Hanger does not count those calls.` (more than two names: `some of these`) |
 | Progress, foot line | `Reading session files · {p}%`; later reads `Reading newer session files · {p}%` (that one in Details too) |
 | Progress, Settings and Usage | `Reading session files`, `{p}%` |
 | Progress, Usage caption | `Figures appear when the first read finishes.` |
@@ -147,7 +157,7 @@ The signed row says "Review unused assets" beside the panel's "Needs review". Th
 
 ## What 'unused' rests on
 
-Say these in the task reports; none is fixable here. Calls in sessions Claude Code deleted before Hanger read them (with a `cleanupPeriodDays` under 30 Claude Code may never hold 30 days until Hanger has been counting that long). A Finder copy keeps the original's creation date, so a skill copied in yesterday can read as older than 30 days and be listed; the owner's dating rule stands. An engine that has never recorded a call, and no Clear since, has no history, so assets it loads are never listed. A per-skill link outside the folders `link_places` searches, and not in `links`, is not found, so a call by that link's own name is missed. A skill reached only through per-skill links, with no engine mounting the whole store, is not walked by the global pass, so it is in no list (read from the walker's settings, not tested). Runs with `--no-session-persistence`. Other Macs. `claude --agent X` sessions, which record no Agent call. Who loads an asset is what Reach says. During a later read the list uses what is already stored. Name matching is unproven until Task 8. On a machine with Gemini CLI, Antigravity CLI, Amp, Zed or Roo Code, the strict filter lists no skill from the shared `~/.agents` store.
+Say these in the task reports; none is fixable here. Calls in sessions Claude Code deleted before Hanger read them (with a `cleanupPeriodDays` under 30 Claude Code may never hold 30 days until Hanger has been counting that long). A Finder copy keeps the original's creation date, so a skill copied in yesterday can read as older than 30 days and be listed; the owner's dating rule stands until he answers "Age of a skill or subagent". A server declared only in a `.mcp.json` above a repository is in no list, Details names only the engines that called it, and such a file does not count as a loader of a server declared elsewhere too. An engine that has never recorded a call, and no Clear since, has no history, so assets it loads are never listed. A per-skill link outside the folders `link_places` searches, and not in `links`, is not found, so a call by that link's own name is missed. A skill reached only through per-skill links, with no engine mounting the whole store, is not walked by the global pass, so it is in no list (read from the walker's settings, not tested). Runs with `--no-session-persistence`. Other Macs. `claude --agent X` sessions, which record no Agent call. Who loads an asset is what Reach says. During a later read the list uses what is already stored. Name matching is unproven until Task 8. On a machine with Gemini CLI, Antigravity CLI, Amp, Zed or Roo Code, the strict filter lists no skill from the shared `~/.agents` store.
 
 Out of scope unless the owner asks: `McpServerDetail`'s `CONTEXT_NOTE` may overstate server costs under Claude Code's tool search, which loads only tool names and server instructions at session start (https://code.claude.com/docs/en/mcp, "Scale with MCP tool search"). Slice 3 (Keep, Remove, Needs review "Unused") and slice 4.
 
@@ -155,7 +165,7 @@ Out of scope unless the owner asks: `McpServerDetail`'s `CONTEXT_NOTE` may overs
 
 ### Task 0: Base and baselines (controller)
 
-- [ ] **Step 1:** `git merge k97/usage-count` in this worktree (committed work only; slice 1 is being finished at the same time). Expected: merges; this branch's own commits are docs only. Repeat the merge before Task 2, before Task 10 and before Task 9. A conflict in `worker::spawn`, `worker::tick` or `lib.rs`'s `setup` is stopped and reported, not resolved by hand.
+- [ ] **Step 1:** `git merge k97/usage-count` in this worktree (committed work only). First done: `3453ac69`. Repeat the merge before Task 2, before Task 10 and before Task 9 ("Already up to date" is a fine answer). A conflict in `worker::spawn`, `worker::tick` or `lib.rs`'s `setup` is stopped and reported, not resolved by hand.
 - [ ] **Step 2:** Run the four pinned gates on that tree and record the results as the baseline.
 
 ---
@@ -177,9 +187,9 @@ Out of scope unless the owner asks: `McpServerDetail`'s `CONTEXT_NOTE` may overs
   - `pub struct KnownServer { pub name: String, pub connector: bool, pub plugin: bool }`
   - `pub fn claude_mcp_servers(call_server: &str, call_tool: &str, known: &[KnownServer]) -> Vec<usize>` (indexes into `known`, ascending)
   - `pub fn codex_mcp_servers(call_server: &str, known: &[KnownServer]) -> Vec<usize>`
-  - `pub fn preloaded_skills(content: &str) -> Vec<String>`: the `skills` field of a subagent file's frontmatter, split as `scanner`'s `parse_subagent_frontmatter` splits it, as a list or a comma-separated string; empty for anything else.
+  - `pub fn preloaded_skills(content: &str) -> Vec<String>`: the `skills` field of a subagent file's frontmatter, as a list or a comma-separated string; empty for anything else. It does its own parsing: `scanner`'s `parse_subagent_frontmatter` is private and its `SubagentFrontmatter` has no `skills` field. Cut the block the same way (trimmed text starts with `---`, split on `---`, at least three parts), then read `skills` from that YAML with `serde_yaml`.
 
-Where the callers get the inputs: `link_names` is Task 2's `usage::show::link_names`. `KnownServer` is built in Task 2 from `ServerRegistration`: `connector` when `engine_key` is `claude_ai` (the Claude.ai connectors source in `mcp/registry.rs`); `plugin` when `engine_key` is `claude_code` and `config_path` holds `plugins/marketplaces/` (the registry source `.claude/plugins/marketplaces/*/.mcp.json`).
+Where the callers get the inputs: `link_names` is Task 2's `usage::show::link_names`. `KnownServer` is built in Task 2 from "Known server names" in "Data rules": `connector` when a registration's `engine_key` is `claude_ai` (the Claude.ai connectors source in `mcp/registry.rs`); `plugin` when `engine_key` is `claude_code` and `config_path` holds `plugins/marketplaces/` (the registry source `.claude/plugins/marketplaces/*/.mcp.json`).
 
 Rules, from Claude Code's docs as fetched 2026-12-03 and CodeBurn `src/optimize.ts` (`mcpNamespace`, `mcpServerOf`) at `c69d597355e250accf6f4f94bdee428c2c82198a`:
 
@@ -242,7 +252,7 @@ Dropped: Codex plugin-name forms, suffix matching for subagents, any fuzzy match
 - Test: `src-tauri/tests/usage_show_tests.rs`; forced edit to `usage_worker_tests.rs` and the in-module tests of `worker.rs` (the `spawn` signature)
 
 **Interfaces:**
-- Consumes: Task 1's `names`; `annotations::asset_annotations_on(&Connection)`; `worker::Observed`; `mcp::discover::discover_machine` with `lib.rs`'s `machine_wide`; `skill_switch::links::link_places(home, store, projects)`; `scanner::get_engine_key`; `mcp::registry::host_by_id`.
+- Consumes: Task 1's `names`; `annotations::asset_annotations_on(&Connection)`; `worker::Observed`; `mcp::discover::discover_machine` with `lib.rs`'s `machine_wide`; `skill_switch::links::link_places(home, store, projects)`; `scanner::get_engine_key`; `mcp::registry::host_by_id`; `mcp::discover::discover_repo` and `domain::RegistrationKey` ("Loaders of a project tool row").
 - Produces:
   - `store::FIRST_READ_KEY: &str = "usage_first_read_done"`; `worker::tick` stores `"true"` when a sweep answers `Written` with the gate open.
   - `worker::spawn(db: PathBuf, roots: Vec<Root>, on_changed: impl Fn() + Send + 'static) -> Handle`: `on_changed` runs after a tick when `Observed`, the number of `usage_event` rows or the first-read key differs from before it. `lib.rs` emits `"usage-changed"` (no payload).
@@ -255,16 +265,16 @@ Dropped: Codex plugin-name forms, suffix matching for subagents, any fuzzy match
     - `pub fn repo_of<'a>(folder: &str, repos: &'a [String]) -> Option<&'a str>`: "Which repository a call belongs to" in "Data rules"
     - `pub enum UsageTarget { Asset { path: String }, Server { name: String } }` (serde `tag = "kind"`, snake_case)
     - `pub enum AssetUsage` (serde `tag = "state"`, snake_case): `Off`, `NotReadYet`, `NoCallsHeld { engines: Vec<String> }`, `Counted { since_ms: Option<i64>, calls: Option<CallFigures>, engines: Vec<EngineLine>, preloaded: bool }`
-    - `pub struct CallFigures { total: i64, by_model: i64, typed: i64, sessions: i64, tools_called: Option<i64>, tool_count: Option<i64>, last: Option<LastCall> }`, `pub struct LastCall { ts_ms: i64, repo: Option<String> }`, `pub struct EngineLine { engine_key: String, name: String, calls: Option<i64>, counts_kind: bool }`
+    - `pub struct CallFigures { total: i64, by_model: i64, typed: i64, sessions: i64, tools_called: Option<i64>, tool_count: Option<i64>, last: Option<LastCall> }`, `pub struct LastCall { ts_ms: i64, repo: Option<String> }`, `pub struct EngineLine { engine_key: String, name: String, calls: Option<i64>, counts_kind: bool, since_ms: Option<i64>, nothing_held: bool }`
     - `pub fn asset_usage(conn: &Connection, input: &ShowInput, target: &UsageTarget, tool_count: Option<usize>) -> rusqlite::Result<Option<AssetUsage>>` (`None`: no such asset, or a rule)
   - Command `get_asset_usage(target: UsageTarget) -> Result<AssetUsage, String>`, `(async)`, errors `usage_unknown_asset`, `usage_query_failed`. `tool_count` comes from the matching `McpServerRow` (probe cache only).
 
-Behaviour: apply "Data rules" and the "Engine ids" constraint. `KnownServer` is built from the registrations: `connector` when `engine_key` is `claude_ai`; `plugin` when `engine_key` is `claude_code` and `config_path` holds `plugins/marketplaces/`. A skill's aliases include its entry in `link_names`.
+Behaviour: apply "Data rules" and the "Engine ids" constraint. `KnownServer` is built from "Known server names", one per distinct name: `connector` when a registration of the name has `engine_key` `claude_ai`; `plugin` when a `claude_code` registration's `config_path`, or a tool row's `abs_path`, holds `plugins/marketplaces/`. A server exists when a registration or a tool row holds its name. A skill's aliases include its entry in `link_names`.
 
-The reply's engine lines are the asset's loaders, plus any engine Hanger counts for the kind that has a matching call. Call a line "live" when Hanger counts the kind in it and the engine is counted now. State order: `Off` (counting stored off), `NotReadYet` (first-read key unset), `NoCallsHeld` (there are live lines and none has a `held_since`; `engines` are their display names), `Counted`. Window: `since_ms = max(now - 30 days, the latest held_since among live lines that have one)`, `None` when there is no live line; figures count `ts >= since_ms` from live lines, every match under "One matching rule". `sessions` is distinct `session_ref`. `repo` is the root label of `repo_of`, else null. `counts_kind` says whether Hanger counts this kind in that engine; `calls` is `None` on a line that is not live. `CallFigures` is `None` when no line is live. `preloaded`: the asset is a skill, and some entry of `preloaded_skills` for some subagent row's file satisfies `skill_match` against its aliases.
+The reply's engine lines are the asset's loaders, plus any engine with a matching call in the window. Call a line "live" when Hanger counts the kind in it and the engine is counted now; `counts_kind` says whether Hanger counts this kind in that engine. A line has a figure (`calls` is `Some`) when `counts_kind` holds and it either has a matching call in the window or is live with a `held_since`. `nothing_held` is true on a live line with no `held_since`. Every other line has `calls` `None` and `nothing_held` false. State order: `Off` (counting stored off), `NotReadYet` (first-read key unset), `NoCallsHeld` (no line has a figure and at least one is `nothing_held`; `engines` are those lines' display names), `Counted`. Dates ("Window, per engine"): `Counted.since_ms` is the earliest start among lines with a figure, `None` when there is none; a line's `since_ms` is `Some(its start)` only when it has a figure and starts later than that. Figures count every match under "One matching rule" with `ts >= now - 30 days`; `CallFigures` is `None` when no line has a figure. `sessions` is distinct `session_ref`. `repo` is the root label of `repo_of`, else null. `preloaded`: the asset is a skill, and some entry of `preloaded_skills` for some subagent row's file satisfies `skill_match` against its aliases.
 
 - [ ] **Step 0:** The controller re-merges `k97/usage-count` (Task 0, Step 1). A conflict in `worker::spawn`, `worker::tick` or `setup` is stopped and reported.
-- [ ] **Step 1: Write the failing tests** (`usage_show_tests.rs`: a temp store from `PreferencesStore::new`, a temp home with real skill folders, inventory rows inserted by SQL, every `usage_event` row written through `store::commit_batch` by one helper; `NOW` fixed. The two engine-id tests come first: they fail if the mapping is skipped.)
+- [ ] **Step 1: Write the failing tests** (`usage_show_tests.rs`: a temp store from `PreferencesStore::new`, a temp home with real skill folders, inventory rows inserted by SQL, `AssetAnnotation` and `EngineReach` values built by hand (`annotations::asset_annotations_on` reads the real home itself), every `usage_event` row written through `store::commit_batch` by one helper; `NOW` fixed. The two engine-id tests come first: they fail if the mapping is skipped.)
 
 ```rust
 #[test] fn a_call_the_recorder_wrote_reaches_its_engines_line() {
@@ -281,8 +291,22 @@ The reply's engine lines are the asset's loaders, plus any engine Hanger counts 
     // temp home: .agents/skills/probe-folder, and .claude/skills/probe-link -> it; no links row; the asset row holds the canonical path
     assert_eq!(f.total, 1);
 }
-#[test] fn each_engines_history_is_its_own() { // codex holds 40 days, claude 5; a server both load
-    assert_eq!(since_ms, Some(NOW - 5 * DAY));
+#[test] fn no_held_call_is_hidden_and_a_later_engine_says_its_own_date() {
+    // claude's oldest call is 5 days old, codex's 40; a server both load, called once, by codex, 20 days ago
+    assert_eq!((since_ms, f.total), (Some(NOW - 30 * DAY), 1));
+    assert_eq!((line("codex").calls, line("codex").since_ms), (Some(1), None));
+    assert_eq!((line("claude_code").calls, line("claude_code").since_ms), (Some(0), Some(NOW - 5 * DAY)));
+}
+#[test] fn an_engine_with_no_history_prints_no_zero() { // claude holds 40 days, codex nothing
+    assert_eq!((line("codex").calls, line("codex").nothing_held), (None, true));
+}
+#[test] fn a_blocked_engines_held_call_is_still_shown() { // claude blocked now; it holds a call to the skill, 3 days old
+    assert_eq!((f.total, line("claude_code").calls), (1, Some(1)));
+}
+#[test] fn a_server_declared_only_in_a_repository_counts_its_calls() {
+    // temp repo whose .mcp.json declares "repo-only"; a project root row; its tool row with engine NULL; no registrations; one mcp call
+    assert_eq!((f.total, line("claude_code").calls), (1, Some(1)));
+    assert_eq!(line("vscode").counts_kind, false);
 }
 #[test] fn a_preloaded_skill_says_so() { assert!(preloaded); }
 #[test] fn a_call_in_a_nested_repository_belongs_to_the_inner_one() {
@@ -303,7 +327,7 @@ The reply's engine lines are the asset's loaders, plus any engine Hanger counts 
 #[test] fn after_clear_since_is_the_clear_and_calls_are_zero() { // through store::clear_history
     assert_eq!((since_ms, f.total), (Some(NOW - 2 * DAY), 0));
 }
-#[test] fn an_uncounted_loader_and_a_blocked_folder_read_not_counted() {
+#[test] fn an_uncounted_loader_and_a_blocked_folder_read_not_counted() { // the blocked engine holds no call to this asset
     assert_eq!((line("gemini").calls, line("gemini").counts_kind), (None, false));
     assert_eq!((blocked("claude_code").calls, blocked("claude_code").counts_kind), (None, true));
     assert_eq!(blocked_figures, None);
@@ -336,7 +360,7 @@ Dropped: per-registration and per-model splits, subagent-session figures, cost, 
 
 ### Task 3: The Usage section in Details
 
-**Also read:** "Global Constraints", "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
+**Also read:** "Global Constraints", "Data rules", "Strings" and Task 2's "Interfaces" with the behaviour under them, in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Create: `src/hooks/useUsage.ts`, `src/components/UsageSection.tsx`, `src/components/UsageSection.test.tsx`
@@ -347,7 +371,7 @@ Dropped: per-registration and per-model splits, subagent-session figures, cost, 
 - Produces:
   - In `types/usage.ts`: `UsageTarget`, `AssetUsage`, `CallFigures`, `EngineLine`, mirroring Task 2 field for field (snake_case, `state`/`kind` tags).
   - `export function useUsageQuery<T>(command: string, args: Record<string, unknown> | null, scannedAt?: unknown): T | null`: invokes on mount and when `args` (compared by JSON) or `scannedAt` change, on window `focus` and on `usage-changed`; `args === null` asks nothing; a rejected or empty reply is `null`.
-  - `export default function UsageSection({ usage, noun }: { usage: AssetUsage | null; noun: "skill" | "subagent" | "server" })`; draws nothing for `null`, or for a `counted` reply with no `engines` and no `calls`. The caption is omitted when `since_ms` is null; "No calls from {engines}" names the lines whose `calls` is 0, and is not drawn when there is none; the uncounted-loader sentence names only lines with `counts_kind` false.
+  - `export default function UsageSection({ usage, noun }: { usage: AssetUsage | null; noun: "skill" | "subagent" | "server" })`; draws nothing for `null`, or for a `counted` reply with no `engines` and no `calls`. The caption is omitted when `since_ms` is null. A line reads `{n}`, or `{n} since {date}` when its own `since_ms` is set; with `calls` null it reads `Nothing held yet` when `nothing_held`, else `Not counted`. When `calls.total` is 0, "No calls from {engines}" takes the place of the three figures and names the lines whose `calls` is 0 and whose `since_ms` is null. The uncounted-loader sentence names only lines with `counts_kind` false.
 
 Layout: frames details-A, details-A-none, details-A-pending, details-agent, details-server. It is the first section of the Details tab for skills, subagents and servers. Rules and Agents get none.
 
@@ -358,6 +382,7 @@ it("prints the backend's figures and the split for a skill", ..)   // "42", "30 
 it("says Not counted for an uncounted loader, never 0", ..)        // the Gemini CLI row has "Not counted" and no "0"
 it("with no calls names the engine counted and the one not", ..)   // "No calls from Claude Code", "Gemini CLI loads this skill, and Hanger does not count skill calls in Gemini CLI."
 it("a blocked counted engine reads Not counted and gets no does-not-count sentence", ..) // calls null, counts_kind true
+it("gives a later engine its own date, and an engine with no history no zero", ..) // "0 since 29 Nov", "Nothing held yet"; "No calls from Codex" does not name Claude Code
 it("says a subagent preloads the skill", ..)                       // preloaded: true
 it("prints no figure while off, unread or empty", ..)              // each of the three strings; queryByText("Calls") null
 it("counts a server's tools, with and without a tool count", ..)   // "6 of its 18 tools called"; "6 tools called"
@@ -377,7 +402,7 @@ Dropped: a refresh button, a window picker, a Usage section for rules.
 
 ### Task 4: The unused list (backend)
 
-**Also read:** "Global Constraints", "Data rules" and "What 'unused' rests on" in `docs/plans/2026-12-03-usage-slice2-show.md`.
+**Also read:** "Global Constraints", "Data rules", "What 'unused' rests on" and Task 2's "Interfaces" with the behaviour under them, in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src-tauri/src/usage/show.rs`, `src-tauri/src/lib.rs`, `docs/ipc.md`, `README.md`
@@ -402,7 +427,7 @@ Of the assets that exist and had no call and no preload but are not listed, each
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
-// history and calls are written through store::commit_batch, as in Task 2
+// history and calls are written through store::commit_batch, and annotations built by hand, as in Task 2
 #[test] fn a_quiet_old_claude_only_skill_is_listed_and_a_called_one_is_not() {
     // the positive half fails if the engine ids are not mapped: no history is found and nothing is listed
     assert_eq!(r.paths, [quiet]);
@@ -529,7 +554,7 @@ Dropped: any per-engine figure, any row on a repository's card.
 
 ### Task 7: The repository card's list
 
-**Also read:** "Global Constraints", "Data rules" and "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
+**Also read:** "Global Constraints", "Data rules", "Strings" and Task 2's "Interfaces" with the behaviour under them, in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src-tauri/src/usage/show.rs`, `src-tauri/src/lib.rs`, `src/types/usage.ts`, `src/utils/usageCopy.ts`, `src/components/OverviewCard.tsx`, `src/components/RepoPane.tsx`, `docs/ipc.md`, `.claude/DESIGN.md`, `README.md`
@@ -538,12 +563,12 @@ Dropped: any per-engine figure, any row on a repository's card.
 **Interfaces:**
 - Consumes: Task 2's `ShowInput`, `repo_of`, `link_names`; "Data rules"; `useUsageQuery`.
 - Produces:
-  - `pub struct RepoUsage { since_ms: i64, rows: Vec<RepoRow>, also: Option<AlsoLoads>, nested: bool }` (`nested`: another linked repository's path is inside this one's), `pub struct RepoRow { name: String, calls: i64 }`, `pub struct AlsoLoads { engines: Vec<String>, names: Vec<String> }`
+  - `pub struct RepoUsage { since_ms: i64, later: Vec<EngineSince>, nothing_held: Vec<String>, rows: Vec<RepoRow>, also: Option<AlsoLoads>, nested: bool }` (`nested`: another linked repository's path is inside this one's), `pub struct EngineSince { name: String, since_ms: i64 }`, `pub struct RepoRow { name: String, calls: i64 }`, `pub struct AlsoLoads { engines: Vec<String>, names: Vec<String> }`
   - `pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite::Result<Option<RepoUsage>>`
   - Command `get_repo_usage(root: String) -> Result<Option<RepoUsage>, String>`, `(async)`.
   - `OverviewCardProps.calledHere?: RepoUsage`, filled by `RepoPane` through `useUsageQuery("get_repo_usage", { root }, scannedAt)`
 
-Behaviour (frame repo-A2): the rows are this repository's own skills, subagents and servers (not rules, not global assets) with at least one loader counted for the kind, where every such loader is counted now. A row's calls are the matches under "One matching rule", in the window, for which `repo_of(folder, repos)` is this repository, so a call in a nested linked repository belongs to the inner one only. `since_ms = max(now - 30 days, the latest held_since among those loaders that have one)`. At most four, most calls first, then name. `also` names the rows loaded by an engine Hanger does not count for that kind. `None` while counting is off, before the first read, with no such loader holding history, or with no eligible asset: the card then draws no section. Section between "By engine" and the link-state section. The note under the rows is the "Calls recorded with a working folder" line: Claude Code records a working folder on every line and Codex once per session, so the line says nothing about where a session started. With `nested`, the second sentence follows it, because a call in the inner repository was also recorded inside this one and is not in these figures.
+Behaviour (frame repo-A2): the rows are this repository's own skills, subagents and servers (not rules, not global assets) with at least one loader counted for the kind. A row's calls are every match under "One matching rule" with `ts >= now - 30 days`, from any engine, for which `repo_of(folder, repos)` is this repository, so a call in a nested linked repository belongs to the inner one only. A row is shown when it has such a call, or when all its loaders counted for the kind are counted now and at least one of them holds history (so "No calls" never speaks for a folder Hanger cannot read). Dates ("Window, per engine"), over the counted loaders of the shown rows and the engines of their calls: `since_ms` is the earliest start among those with a `held_since`; `later` names those that start after it; `nothing_held` names those counted now with no `held_since`. The card prints `since {date}` as its caption, then under the rows one "Hanger holds {engine} calls only since {date}." per `later` entry and the "Nothing held" sentence for `nothing_held`. At most four rows, most calls first, then name. `also` names the rows loaded by an engine Hanger does not count for that kind. `None` while counting is off, before the first read, or with no row to show: the card then draws no section. Section between "By engine" and the link-state section. The last note is the "Calls recorded with a working folder" line: Claude Code records a working folder on every line and Codex once per session, so the line says nothing about where a session started. With `nested`, the second sentence follows it, because a call in the inner repository was also recorded inside this one and is not in these figures.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -555,11 +580,22 @@ Behaviour (frame repo-A2): the rows are this repository's own skills, subagents 
 }
 #[test] fn four_rows_most_called_first_with_the_quiet_ones_at_zero() { .. }
 #[test] fn global_assets_and_rules_are_not_rows() { .. }
+#[test] fn the_card_hides_no_held_call_and_dates_the_later_engine() {
+    // a server in this repo's .mcp.json and .codex/config.toml; claude holds 5 days, codex 40; one codex call here, 20 days ago
+    assert_eq!((rows[0].calls, since_ms), (1, NOW - 30 * DAY));
+    assert_eq!(later, [EngineSince { name: "Claude Code".into(), since_ms: NOW - 5 * DAY }]);
+}
+#[test] fn a_server_declared_only_in_the_repository_is_a_row_with_its_call() {
+    // .mcp.json only, its tool row with engine NULL, no registrations, one claude mcp call in the repo
+    assert_eq!((rows[0].name.as_str(), rows[0].calls), ("repo-only", 1));
+    assert_eq!(also.unwrap().engines, ["VS Code"]);
+}
 ```
 
 ```tsx
 it("draws the section with calls, 1 call and No calls, and the note", ..)
 it("adds the linked-inside sentence only when nested", ..)
+it("says which engine's calls start later, and which has none held", ..)
 it("draws nothing without the reply", ..)
 ```
 
@@ -606,13 +642,14 @@ Dropped: a Codex probe, automating the owner's run.
 - Modify: `docs/telemetry.md` only if its "What is kept" no longer reads true.
 
 - [ ] **Step 0:** The controller re-merges `k97/usage-count` (Task 0, Step 1). A conflict in `worker::spawn`, `worker::tick` or `setup` is stopped and reported.
-- [ ] **Step 1:** Per-kind counts: scan a throwaway HOME holding all four kinds with the Task 0 commit and with the tip (`select category, scope, count(*) from assets group by category, scope`). Both builds are launched as "Launching the app" in Global Constraints says, with its check after launch. Expected: identical counts. (The rule asks for the real store; running this branch against the real HOME would read the owner's session files.)
-- [ ] **Step 2:** The four pinned gates on the final tree, and slice 1's speed tests plus `the_unused_list_over_200k_calls` in release (each `cargo test` run preceded as Global Constraints says).
-- [ ] **Step 3:** Captures from the dev app, launched and checked as "Launching the app" says, with synthetic session files dated over 30 days back, asset files back-dated with `touch -t` and checked with `stat -f %B`, and `first_seen` moved in the throwaway store. Read the real store's mtime before and after: unchanged. Frames, each in light and dark, named for the theme: Details for a called skill, a quiet skill with an uncounted loader, a subagent, a server; the View menu enabled and disabled; the filtered list at All, MCP per registration and Rules; the card row docked and in the popover; the repository card; the first launch before the first read.
-- [ ] **Step 4:** A fresh `--dev` review of this slice's commits (not slice 1's).
-- [ ] **Step 5:** Run `/humanizer` over every new string (`src/utils/usageCopy.ts` and the "Strings" tables), re-checking that each is still true of the code. Then put the draft strings, first-time labels first, to the owner for sign-off, and record his answer in `docs/plans/2026-12-03-usage-slice2-decisions.md`. A string he changes goes back through the tests.
+- [ ] **Step 1:** Naming brief, before any sign-off (`.claude/rules/ui-copy.md`): research how comparable apps name each first-time label in "Strings" (`Usage`, `Calls`, `Sessions`, `Last call`, `Not counted`, `Nothing held yet`, `Show`, `Everything`, `Show everything`, `Its assets, called here`, and any other label there that is new), citing what was read, with a recommendation and alternatives for each, in `docs/plans/2026-12-03-usage-slice2-naming.md`. `Review unused assets` and `Unused in 30 days` are settled and left out.
+- [ ] **Step 2:** Run `/humanizer` over every new string (`src/utils/usageCopy.ts` and the "Strings" tables), re-checking that each is still true of the code. Then put the draft strings, first-time labels first and with the brief, to the owner for sign-off, and record his answer in `docs/plans/2026-12-03-usage-slice2-decisions.md`. A string he changes goes back through the tests. Everything below runs on the tree that holds his strings. Any string changed after Step 5 means retaking every frame that shows it, rerunning the gates and a `--dev` review of the change.
+- [ ] **Step 3:** Per-kind counts: scan the same fixture holding all four kinds with the Task 0 build (`3453ac69`) and with the tip (`select category, scope, count(*) from assets group by category, scope`). The Task 0 build runs from its own checkout in scratch space (`git worktree add --detach <scratch>/task0 3453ac69`, then `ln -s <this worktree>/node_modules <scratch>/task0/node_modules`). Keep the fixture as plain files with no store and only relative links, and copy it into each launch's new `$H` (`cp -R <fixture>/. "$H"/`) before launching, with the same onboarding steps for both. One dev app at a time: read the first build's counts and stop it before starting the second. Both launches follow "Launching the app" in Global Constraints, with its check after launch. Expected: identical counts. (The rule asks for the real store; running this branch against the real HOME would read the owner's session files.)
+- [ ] **Step 4:** The four pinned gates on the final tree, and slice 1's speed tests plus `the_unused_list_over_200k_calls` in release (each `cargo test` run preceded as Global Constraints says).
+- [ ] **Step 5:** Captures from the dev app, launched and checked as "Launching the app" says, with synthetic session files dated over 30 days back, asset files back-dated with `touch -t` and checked with `stat -f %B`, and `first_seen` moved in the throwaway store. Read the real store's mtime before and after: unchanged. Frames, each in light and dark, named for the theme: Details for a called skill, a quiet skill with an uncounted loader, a subagent, a server, and a server whose two engines' counts start on different days; the View menu enabled and disabled; the filtered list at All, MCP per registration and Rules; the card row docked and in the popover; the repository card; the first launch before the first read.
+- [ ] **Step 6:** A fresh `--dev` review of this slice's commits (not slice 1's).
 
-**Merge conditions (owner, 2026-12-03):** a slice merges into local `main` only after its checks, review, screenshots, speed tests and the owner's probe have all passed. The permission probe is deferred until the other slices are done, so no slice merges before it. **Also, from `.claude/rules/ui-copy.md`:** a `/humanizer` pass over every new string, and the owner's sign-off on the first-time labels (Step 5, and again for Tasks 10 and 11). The two questions marked "provisional, pending owner" in "Data rules" are answered. Never push.
+**Merge conditions (owner, 2026-12-03):** a slice merges into local `main` only after its checks, review, screenshots, speed tests and the owner's probe have all passed. The permission probe is deferred until the other slices are done, so no slice merges before it. **Also, from `.claude/rules/ui-copy.md`:** the naming brief for the first-time labels, a `/humanizer` pass over every new string, and the owner's sign-off (Steps 1 and 2, and again in Task 11). The three questions marked "provisional, pending owner" in "Data rules" are answered. Never push.
 
 ---
 
@@ -620,7 +657,7 @@ Dropped: a Codex probe, automating the owner's run.
 
 **Also read:** "Global Constraints" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
-Do not start until the coordinator has compared slice 1's speed-test numbers with the 1 second threshold. The only evidence so far is an unverified synthetic figure (270 MB in 88 ms), so many first reads may finish before anything shows. The owner decided this indicator; it is not to be dropped without him.
+Do not start until the coordinator has compared slice 1's speed-test numbers with the 1 second threshold. Slice 1's speed test (`docs/spikes/2026-12-03-usage-speed.md`: one run, release build, generated files) has a first sweep of 270 MB in 45 files at 94 ms and of 1,600 files at 1.06 s, so many first reads may finish before anything shows. The owner decided this indicator; it is not to be dropped without him.
 
 **Files:**
 - Modify: `src-tauri/src/usage/{tail,worker}.rs`, `src-tauri/src/lib.rs`, `docs/ipc.md`, `README.md`
@@ -697,7 +734,9 @@ it("Permissions asks again when progress ends", ..)
 
 - [ ] **Step 2:** `npx vitest run` on those files: fail.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** All four pinned gates: pass. happy-dom cannot reach the bar's look, the Data row's layout or the cut-off foot line.
-- [ ] **Step 5:** Captures from the dev app, launched and checked as "Launching the app" in Global Constraints says (never any other way), over a synthetic first read large enough to pass 1 second: foot line, Settings, Usage first and later read, and the 1024 px cut-off, each in light and dark. Read the real store's mtime before and after: unchanged. Then a `/humanizer` pass over the progress strings and the owner's sign-off on them, recorded in `docs/plans/2026-12-03-usage-slice2-decisions.md`; no merge without both. Then a fresh `--dev` review of Tasks 10 and 11. Commit `feat(usage): show a long read in the foot line, Settings and Usage`.
+- [ ] **Step 4:** Add the progress labels to the naming brief (Task 9, Step 1), run `/humanizer` over the progress strings, and get the owner's sign-off on them, recorded in `docs/plans/2026-12-03-usage-slice2-decisions.md`.
+- [ ] **Step 5:** All four pinned gates, on the tree with the signed strings: pass. happy-dom cannot reach the bar's look, the Data row's layout or the cut-off foot line.
+- [ ] **Step 6:** Captures from the dev app, launched and checked as "Launching the app" in Global Constraints says (never any other way), over a synthetic first read large enough to pass 1 second: foot line, Settings, Usage first and later read, and the 1024 px cut-off, each in light and dark. Read the real store's mtime before and after: unchanged.
+- [ ] **Step 7:** A fresh `--dev` review of Tasks 10 and 11. Any string changed from here on means retaking its frames, rerunning the gates and reviewing the change. No merge without the sign-off and the review. Commit `feat(usage): show a long read in the foot line, Settings and Usage`.
 
 Dropped: a rail ring, spinner, toast or "done" message.

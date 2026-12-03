@@ -31,7 +31,7 @@
 
 ## The unused rule
 
-Flagged only when all hold: no counted call in 30 days; Hanger holds at least 30 days of history; the asset was added more than 30 days ago; the person has not pressed **Keep**. The card always names the engines that were not counted. An engine Hanger cannot read shows "not counted", never 0.
+Flagged only when all hold: no counted call in 30 days; Hanger holds at least 30 days of history; the asset was added more than 30 days ago; the person has not pressed **Keep**. The card always names the engines that were not counted. An engine Hanger cannot read shows "not counted", never 0; calls already held from it are still shown, and a counted engine with no history shows that nothing is held (amended, slice 2).
 
 ## What is counted
 
