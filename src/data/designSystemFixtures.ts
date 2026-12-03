@@ -302,6 +302,7 @@ export const SAMPLE_REPO_CALLED_HERE: RepoUsage = {
   since_ms: Date.UTC(2026, 10, 4),
   later: [{ name: "Codex", since_ms: Date.UTC(2026, 10, 20) }],
   nothing_held: [],
+  unread: [],
   rows: [
     { name: "changelog-formatter", calls: 31 },
     { name: "migration-notes", calls: 1 },

@@ -445,6 +445,7 @@ describe("OverviewCard · Its assets, called here", () => {
       since_ms: SINCE,
       later: [],
       nothing_held: [],
+      unread: [],
       rows: [
         { name: "changelog-formatter", calls: 31 },
         { name: "migration-notes", calls: 1 },
@@ -515,6 +516,26 @@ describe("OverviewCard · Its assets, called here", () => {
     const names = ["a", "b", "c"];
     render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ also: { engines: ["VS Code", "Cursor"], names } }) })} />);
     expect(within(section()).getByText("VS Code and Cursor also load some of these. Hanger does not count those calls.")).toBeTruthy();
+  });
+
+  it("says which engines' calls are not read now, after the nothing-held line and before also-loads", () => {
+    const also = { engines: ["VS Code"], names: ["migration-notes"] };
+    const notes = () => Array.from(section().querySelectorAll("p")).map((p) => p.textContent);
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ nothing_held: ["Codex"], unread: ["Claude Code"], also }) })} />);
+    expect(notes()).toEqual([
+      "Hanger holds no calls from Codex yet.",
+      "Calls from Claude Code are not read now.",
+      "VS Code also loads migration-notes. Hanger does not count those calls.",
+      NOTE,
+    ]);
+    cleanup();
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ unread: ["Claude Code", "Codex"] }) })} />);
+    expect(notes()).toEqual(["Calls from Claude Code and Codex are not read now.", NOTE]);
+  });
+
+  it("says nothing is unread when every engine is read now", () => {
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply() })} />);
+    expect(screen.queryByText(/are not read now/)).toBeNull();
   });
 
   it("draws nothing without the reply", () => {

@@ -745,6 +745,8 @@ pub struct RepoUsage {
     pub since_ms: i64,
     pub later: Vec<EngineSince>,
     pub nothing_held: Vec<String>,
+    /// Engines among the rows' counted loaders and callers that Hanger does not read now (`counted_now`).
+    pub unread: Vec<String>,
     pub rows: Vec<RepoRow>,
     pub also: Option<AlsoLoads>,
     /// Another linked repository's path is inside this one's.
@@ -888,6 +890,7 @@ pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite:
         since_ms,
         later,
         nothing_held,
+        unread: dated.iter().filter(|e| !now.contains(e)).map(|&e| display_name(e)).collect(),
         rows: shown.into_iter().map(|r| RepoRow { name: r.name, calls: r.calls }).collect(),
         also: (!also.names.is_empty()).then_some(also),
         nested: repos.iter().any(|r| r != root && Path::new(r).starts_with(root)),

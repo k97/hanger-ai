@@ -1240,6 +1240,51 @@ fn a_blocked_folder_shows_no_quiet_row_and_an_engine_holding_nothing_is_named() 
 }
 
 #[test]
+fn a_blocked_engine_holding_calls_is_named_as_not_read_now() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/web");
+    s.repo_skill(root, Some(claude), &repo, "fmt");
+    s.held(Engine::ClaudeCode, "a", &[here(Kind::Skill, "fmt", None, NOW - DAY, &repo), here(Kind::Skill, "fmt", None, NOW - DAY, &repo)]);
+
+    let card = s.card(&input(&s, &claude_blocked(), &[], &[]), &repo).expect("a held figure still draws");
+
+    assert_eq!((card.rows, card.unread), (vec![row("fmt", 2)], vec!["Claude Code".to_string()]));
+}
+
+#[test]
+fn a_blocked_loader_holding_nothing_is_named_as_not_read_now() {
+    let mut s = store();
+    let (repo, root) = s.repo("r/web");
+    s.repo_server(root, &repo.join(".mcp.json"), "srv");
+    s.repo_server(root, &repo.join(".codex/config.toml"), "srv");
+    s.history(Engine::Codex, 40, NOW);
+    s.held(Engine::Codex, "b", &[here(Kind::Mcp, "srv", Some("look"), NOW - DAY, &repo)]);
+
+    let card = s.card(&input(&s, &claude_blocked(), &[], &[]), &repo).expect("Codex's call draws the row");
+
+    assert_eq!(card.rows, [row("srv", 1)]);
+    // Claude Code holds nothing and is not read: neither "later" nor "nothing held" can name it.
+    assert_eq!((card.later, card.nothing_held), (Vec::new(), Vec::<String>::new()));
+    assert_eq!(card.unread, ["Claude Code"]);
+}
+
+#[test]
+fn every_engine_read_now_or_not_yet_swept_names_none_as_not_read() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/web");
+    s.repo_skill(root, Some(claude), &repo, "fmt");
+    s.held(Engine::ClaudeCode, "a", &[here(Kind::Skill, "fmt", None, NOW - DAY, &repo)]);
+    let before_the_first_sweep = Observed(Vec::new());
+
+    for observed in [readable(), before_the_first_sweep] {
+        let card = s.card(&input(&s, &observed, &[], &[]), &repo).expect("a section");
+        assert_eq!((card.rows, card.unread), (vec![row("fmt", 1)], Vec::<String>::new()));
+    }
+}
+
+#[test]
 fn counting_off_or_unread_or_nothing_to_show_draws_no_section() {
     let set_up = |first_read: bool| {
         let mut s = store_with(first_read);
@@ -1269,6 +1314,7 @@ fn the_repo_reply_is_flat_json_as_ipc_md_entry_80_says() {
         since_ms: 1,
         later: vec![EngineSince { name: "Claude Code".into(), since_ms: 2 }],
         nothing_held: vec!["Codex".into()],
+        unread: vec!["Claude Code".into()],
         rows: vec![row("fmt", 3)],
         also: None,
         nested: true,
@@ -1280,6 +1326,7 @@ fn the_repo_reply_is_flat_json_as_ipc_md_entry_80_says() {
             "since_ms": 1,
             "later": [{ "name": "Claude Code", "since_ms": 2 }],
             "nothing_held": ["Codex"],
+            "unread": ["Claude Code"],
             "rows": [{ "name": "fmt", "calls": 3 }],
             "also": null,
             "nested": true,

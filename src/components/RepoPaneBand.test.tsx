@@ -220,7 +220,7 @@ describe("RepoPane's Its assets, called here", () => {
         asked.push(root);
         // The second repository never answers: what it shows meanwhile is the test.
         if (root !== base.repoPath) return new Promise(() => {});
-        return { since_ms: 0, later: [], nothing_held: [], rows: [{ name: "proj-skill", calls: 2 }], also: null, nested: false };
+        return { since_ms: 0, later: [], nothing_held: [], unread: [], rows: [{ name: "proj-skill", calls: 2 }], also: null, nested: false };
       },
       { shouldMockEvents: true }
     );

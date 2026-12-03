@@ -56,6 +56,7 @@ import {
   usageCallsHere,
   usageHeldOnlySince,
   usageNothingHeld,
+  usageNotReadNow,
   usageReviewUnused,
   usageSince,
 } from "../utils/usageCopy";
@@ -425,6 +426,7 @@ function CalledHereSection({ headId, reply, divided }: { headId: string; reply: 
   const notes = [
     ...reply.later.map((e) => usageHeldOnlySince(e.name, e.since_ms)),
     ...(reply.nothing_held.length > 0 ? [usageNothingHeld(reply.nothing_held)] : []),
+    ...(reply.unread.length > 0 ? [usageNotReadNow(reply.unread)] : []),
     ...(reply.also ? [usageAlsoLoads(reply.also.engines, reply.also.names)] : []),
     USAGE_CALLED_HERE_NOTE,
     ...(reply.nested ? [USAGE_NESTED_NOTE] : []),

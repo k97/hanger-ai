@@ -126,6 +126,8 @@ export function usageCallsHere(calls: number): string {
 
 export const usageHeldOnlySince = (engine: string, ms: number) => `Hanger holds ${engine} calls only since ${usageDay(ms)}.`;
 
+export const usageNotReadNow = (engines: string[]) => `Calls from ${joinNames(engines)} are not read now.`;
+
 /** The table gives one engine's form; several take the plural verb, as the uncounted-loader line does. */
 export function usageAlsoLoads(engines: string[], names: string[]): string {
   const which = names.length > 2 ? "some of these" : joinNames(names);

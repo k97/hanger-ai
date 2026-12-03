@@ -94,6 +94,8 @@ export interface RepoUsage {
   later: { name: string; since_ms: number }[];
   /** Engines read and counted now that hold no call yet. */
   nothing_held: string[];
+  /** Engines among the rows' counted loaders and callers that Hanger does not read now. */
+  unread: string[];
   /** At most four, most calls first. */
   rows: { name: string; calls: number }[];
   /** Engines that load some of the rows and that Hanger does not count for their kind, and those rows' names. */
