@@ -1,0 +1,60 @@
+//! Which asset names a recorded call name stands for. A doubtful match counts: a false "unused" is the costly error.
+
+use std::path::Path;
+
+pub struct KnownServer {
+    pub name: String,
+    pub connector: bool,
+    pub plugin: bool,
+}
+
+pub fn skill_aliases(name: &str, dir: &Path, link_names: &[String]) -> Vec<String> {
+    let folder = dir.file_name().map(|f| f.to_string_lossy().into_owned());
+    std::iter::once(name.to_string()).chain(folder).chain(link_names.iter().cloned()).collect()
+}
+
+pub fn skill_match(call: &str, aliases: &[String]) -> bool {
+    // The ':' form covers `plugin:name` and a nested `apps/web:deploy`.
+    aliases.iter().any(|a| call.strip_suffix(a.as_str()).is_some_and(|rest| rest.is_empty() || rest.ends_with(':')))
+}
+
+/// A server name as it is spelled inside a tool call.
+pub fn namespace(server: &str) -> String {
+    server.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+pub fn claude_mcp_servers(call_server: &str, call_tool: &str, known: &[KnownServer]) -> Vec<usize> {
+    // The call was stored split at its first "__", which a namespace may itself hold.
+    let call = format!("{call_server}__{call_tool}");
+    matching(known, |k| {
+        let ns = namespace(&k.name);
+        call.starts_with(&format!("{ns}__"))
+            || (k.connector && call.starts_with(&format!("claude_ai_{ns}__")))
+            // shortcut: a plugin server whose namespace holds "__" is cut by the split and never matches here; match on `call` if one turns up.
+            || (k.plugin && call_server.starts_with("plugin_") && call_server.ends_with(&format!("_{ns}")))
+    })
+}
+
+pub fn codex_mcp_servers(call_server: &str, known: &[KnownServer]) -> Vec<usize> {
+    matching(known, |k| call_server == k.name || call_server == namespace(&k.name))
+}
+
+fn matching(known: &[KnownServer], is_match: impl Fn(&KnownServer) -> bool) -> Vec<usize> {
+    known.iter().enumerate().filter(|(_, k)| is_match(k)).map(|(i, _)| i).collect()
+}
+
+/// The `skills` field of a subagent file's frontmatter, written as a list or as one comma-separated string.
+pub fn preloaded_skills(content: &str) -> Vec<String> {
+    let trimmed = content.trim();
+    let parts: Vec<&str> = trimmed.split("---").collect();
+    if !trimmed.starts_with("---") || parts.len() < 3 {
+        return Vec::new();
+    }
+    let Ok(yaml) = serde_yaml::from_str::<serde_yaml::Value>(parts[1]) else { return Vec::new() };
+    let names: Vec<&str> = match yaml.get("skills") {
+        Some(serde_yaml::Value::Sequence(items)) => items.iter().filter_map(|i| i.as_str()).collect(),
+        Some(serde_yaml::Value::String(line)) => line.split(',').collect(),
+        _ => Vec::new(),
+    };
+    names.into_iter().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
+}
