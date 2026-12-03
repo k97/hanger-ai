@@ -23,10 +23,15 @@ fn pref(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM preferences WHERE key = ?1", [key], |r| r.get(0)).optional()
 }
 
-/// Whether session files may be read: the notice is answered and counting is on. A store that cannot be asked says no.
+/// Whether session files may be read: the notice is answered and counting is on. An error is a store that could not
+/// be asked, which is not the person saying no.
+pub fn reading_allowed(conn: &Connection) -> rusqlite::Result<bool> {
+    Ok(pref(conn, NOTICE_KEY)?.as_deref() == Some("true") && counting_from_stored(pref(conn, COUNTING_KEY)?))
+}
+
+/// `reading_allowed`, with a store that cannot be asked saying no.
 pub fn may_read(conn: &Connection) -> bool {
-    let answered = pref(conn, NOTICE_KEY).ok().flatten().as_deref() == Some("true");
-    answered && pref(conn, COUNTING_KEY).is_ok_and(counting_from_stored)
+    reading_allowed(conn).unwrap_or(false)
 }
 
 /// A connection for the usage writer, on a store `init_db` has already migrated.
@@ -88,7 +93,7 @@ pub fn commit_batch(
 ) -> rusqlite::Result<Commit> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Asked again inside the write lock, so Turn off wins over a batch already read.
-    if !may_read(&tx) {
+    if !reading_allowed(&tx)? {
         return Ok(Commit::Refused);
     }
     let cutoff = cleared_ms(&tx)?.unwrap_or(0);

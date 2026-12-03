@@ -238,3 +238,14 @@ fn a_device_or_inode_above_i64_max_reads_back_unchanged() {
 
     assert_eq!(sources(&conn).unwrap().get(&("codex".to_string(), "p".to_string())), Some(&row));
 }
+
+#[test]
+fn a_gate_the_store_cannot_read_is_an_error_not_a_refusal() {
+    let (_dir, db) = answered_store();
+    let mut conn = open_writer(&db).unwrap();
+    conn.execute_batch("DROP TABLE preferences").unwrap();
+
+    assert!(!may_read(&conn), "may_read still fails closed");
+    assert!(commit_batch(&mut conn, Engine::ClaudeCode, "p", "s", &[call("c1", 1000)], &ROW).is_err());
+    assert_eq!((count(&conn, "usage_event"), count(&conn, "usage_source")), (0, 0));
+}
