@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
-use tauri_app_lib::usage::store::{Commit, NOTICE_KEY};
+use tauri_app_lib::usage::store::Commit;
 use tauri_app_lib::usage::tail::{self, Root, MAX_LINE};
 use tauri_app_lib::usage::Engine;
 
@@ -26,7 +26,7 @@ const MB: usize = 1024 * 1024;
 fn store(dir: &Path) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     let db = dir.join("hanger.db");
-    PreferencesStore::new(&db).unwrap().set_preference(NOTICE_KEY, "true").unwrap();
+    PreferencesStore::new(&db).unwrap();
     db
 }
 

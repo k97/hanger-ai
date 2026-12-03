@@ -11,8 +11,6 @@ use super::{Call, Engine};
 
 /// "true" or "false"; unset is on.
 pub const COUNTING_KEY: &str = "usage_counting";
-/// "true" once a button on the notice has been pressed.
-pub const NOTICE_KEY: &str = "usage_notice_answered";
 /// When history was last cleared, in unix ms: no call older than this is written again.
 pub const CLEARED_KEY: &str = "usage_cleared_ms";
 
@@ -24,10 +22,10 @@ fn pref(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM preferences WHERE key = ?1", [key], |r| r.get(0)).optional()
 }
 
-/// Whether session files may be read: the notice is answered and counting is on. An error is a store that could not
-/// be asked, which is not the person saying no.
+/// Whether session files may be read: counting is on, which it is until it is stored off. An error is a store that
+/// could not be asked, which is not the person saying no.
 pub fn reading_allowed(conn: &Connection) -> rusqlite::Result<bool> {
-    Ok(pref(conn, NOTICE_KEY)?.as_deref() == Some("true") && counting_from_stored(pref(conn, COUNTING_KEY)?))
+    Ok(counting_from_stored(pref(conn, COUNTING_KEY)?))
 }
 
 /// `reading_allowed`, with a store that cannot be asked saying no.
@@ -42,20 +40,16 @@ pub fn open_writer(db: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-/// What the screens ask before they draw: whether counting is on, and whether the notice still waits for a button.
+/// What the screens ask before they draw: whether counting is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct UsageState {
     pub counting: bool,
-    pub notice_due: bool,
 }
 
 /// An error is a store that could not be asked: it must not read as counting turned off.
 pub fn usage_state(db: &Path) -> rusqlite::Result<UsageState> {
     let conn = open_writer(db)?;
-    Ok(UsageState {
-        counting: counting_from_stored(pref(&conn, COUNTING_KEY)?),
-        notice_due: pref(&conn, NOTICE_KEY)?.as_deref() != Some("true"),
-    })
+    Ok(UsageState { counting: counting_from_stored(pref(&conn, COUNTING_KEY)?) })
 }
 
 /// How far one session file has been read.

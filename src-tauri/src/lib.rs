@@ -2835,7 +2835,7 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     store.set_preference(&key, &value).map_err(|e| e.to_string())?;
 
     if has_changed {
-        if key == usage::store::COUNTING_KEY || key == usage::store::NOTICE_KEY {
+        if key == usage::store::COUNTING_KEY {
             wake_usage(&app);
         }
 
@@ -3116,7 +3116,7 @@ pub fn run() {
                 init_sentry_client(crash);
             }
 
-            // Counts calls from session files in the background, and reads none until the notice is answered.
+            // Counts calls from session files in the background, from the first launch, until counting is turned off.
             app.manage(usage::worker::spawn(get_db_path(handle), usage::tail::roots(&scanner::get_home_dir())));
 
             let next = std::panic::take_hook();

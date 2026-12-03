@@ -118,7 +118,7 @@ pub fn state_for_error(e: Option<&io::Error>) -> SourceState {
     }
 }
 
-/// Reads every root once, committing as it goes. `Refused` (the notice is unanswered or counting is off, asked
+/// Reads every root once, committing as it goes. `Refused` (counting is off, asked
 /// before each root is listed, before each file is opened and every `GATE_BYTES` within one) ends the sweep; an `Err`
 /// is the store's. A file that cannot be
 /// read is reported through `on_root`, which fires once a root is listed and again when one of its files refuses.
@@ -398,7 +398,7 @@ mod tests {
     fn a_gate_that_shuts_mid_file_stops_the_read_with_nothing_marked_read() {
         let tmp = tempfile::tempdir().unwrap();
         let db = tmp.path().join("hanger.db");
-        crate::preferences::PreferencesStore::new(&db).unwrap().set_preference(store::NOTICE_KEY, "true").unwrap();
+        crate::preferences::PreferencesStore::new(&db).unwrap();
         let path = tmp.path().join("s.jsonl");
         let call = r#"{"type":"assistant","timestamp":"2026-11-01T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__demo__look","input":{}}]}}"#;
         let prose = format!("{}\n", "p".repeat(4095));

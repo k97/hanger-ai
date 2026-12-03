@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
-use tauri_app_lib::usage::store::{usage_state, UsageState, CLEARED_KEY, COUNTING_KEY, NOTICE_KEY};
+use tauri_app_lib::usage::store::{usage_state, CLEARED_KEY, COUNTING_KEY};
 use tauri_app_lib::usage::tail::{Root, RootReport, SourceState};
 use tauri_app_lib::usage::worker::{self, tick, Observed};
 use tauri_app_lib::usage::Engine;
@@ -30,7 +30,7 @@ struct Setup {
     session: PathBuf,
 }
 
-/// A store with the notice unanswered.
+/// A store with nothing stored, so counting is on.
 fn setup() -> Setup {
     let tmp = tempfile::tempdir().unwrap();
     let db = tmp.path().join("store/hanger.db");
@@ -70,6 +70,7 @@ fn seen_before(dir: &Path) -> Mutex<Observed> {
 #[test]
 fn a_shut_gate_walks_nothing_and_forgets_what_it_saw() {
     let s = setup();
+    set(&s.db, COUNTING_KEY, "false");
     let observed = seen_before(&s.projects);
 
     assert!(!tick(&s.db, &claude_root(&s.projects), &observed));
@@ -81,7 +82,6 @@ fn a_shut_gate_walks_nothing_and_forgets_what_it_saw() {
 #[test]
 fn an_open_gate_sweeps_and_records_each_root() {
     let s = setup();
-    set(&s.db, NOTICE_KEY, "true");
     let home = Path::new(FIXTURE);
     let roots = vec![
         Root { engine: Engine::ClaudeCode, dir: home.join(".claude/projects") },
@@ -101,7 +101,6 @@ fn an_open_gate_sweeps_and_records_each_root() {
 #[test]
 fn calls_made_while_off_are_counted_when_turned_back_on() {
     let s = setup();
-    set(&s.db, NOTICE_KEY, "true");
     let roots = claude_root(&s.projects);
     let observed = Mutex::new(Observed::default());
     assert!(tick(&s.db, &roots, &observed));
@@ -119,7 +118,6 @@ fn calls_made_while_off_are_counted_when_turned_back_on() {
 #[test]
 fn a_sweep_that_errs_forgets_what_it_saw() {
     let s = setup();
-    set(&s.db, NOTICE_KEY, "true");
     // The root is listed and reported before the batch finds the cutoff unreadable.
     set(&s.db, CLEARED_KEY, "soon");
     let observed = seen_before(&s.projects);
@@ -132,7 +130,6 @@ fn a_sweep_that_errs_forgets_what_it_saw() {
 #[test]
 fn turn_off_behind_the_last_check_leaves_nothing_observed() {
     let s = setup();
-    set(&s.db, NOTICE_KEY, "true");
     // Counting goes off inside the last batch, after every check the sweep makes.
     Connection::open(&s.db)
         .unwrap()
@@ -159,11 +156,10 @@ fn wait_for_calls(db: &Path, calls: i64, seconds: u64) {
 }
 
 #[test]
-fn a_woken_thread_picks_up_an_answer_and_an_append() {
+fn a_woken_thread_with_nothing_stored_counts_and_follows_appends() {
     let s = setup();
     let handle = worker::spawn(s.db.clone(), claude_root(&s.projects));
 
-    set(&s.db, NOTICE_KEY, "true");
     handle.wake();
     wait_for_calls(&s.db, 1, 10);
 
@@ -180,12 +176,11 @@ fn a_woken_thread_picks_up_an_answer_and_an_append() {
 #[test]
 fn the_screens_are_told_what_the_store_holds() {
     let s = setup();
-    assert_eq!(usage_state(&s.db).unwrap(), UsageState { counting: true, notice_due: true });
+    assert_eq!(serde_json::to_value(usage_state(&s.db).unwrap()).unwrap(), json!({"counting": true}));
 
     set(&s.db, COUNTING_KEY, "false");
-    set(&s.db, NOTICE_KEY, "true");
     let told = usage_state(&s.db).unwrap();
-    assert_eq!(serde_json::to_value(told).unwrap(), json!({"counting": false, "notice_due": false}));
+    assert_eq!(serde_json::to_value(told).unwrap(), json!({"counting": false}));
 
     // A store that cannot be asked is an error, never "counting is off".
     Connection::open(&s.db).unwrap().execute_batch("DROP TABLE preferences").unwrap();

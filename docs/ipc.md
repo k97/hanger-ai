@@ -1445,7 +1445,7 @@ It is the person's command and never the Agent's: no row of `HOST_TOOLS` files a
 
 ## 74. get_usage_state
 
-Whether Hanger counts calls from session files, and whether the one-time notice still waits for an answer (`usage::store::usage_state`). Both are written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on) and `usage_notice_answered` (`"true"` once a button on the notice is pressed). A write that changes either one wakes the counting thread (`usage::worker`). Nothing is read from a session file until the notice is answered and counting is on.
+Whether Hanger counts calls from session files (`usage::store::usage_state`). The setting is written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on, so counting starts on the first launch). A write that changes it wakes the counting thread (`usage::worker`). With counting off, nothing is read from a session file.
 
 - **Command Name:** `get_usage_state`
 - **Arguments:** none
@@ -1453,7 +1453,6 @@ Whether Hanger counts calls from session files, and whether the one-time notice 
 
 ### UsageState Schema
 - `counting`: `boolean`
-- `notice_due`: `boolean` (`usage_notice_answered` is not `"true"`)
 
 ---
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use tauri_app_lib::preferences::{PreferencesStore, STORE_VERSION};
 use tauri_app_lib::usage::store::{
-    clear_history, commit_batch, may_read, open_writer, sources, Commit, SourceRow, CLEARED_KEY, COUNTING_KEY, NOTICE_KEY,
+    clear_history, commit_batch, may_read, open_writer, sources, Commit, SourceRow, CLEARED_KEY, COUNTING_KEY,
 };
 use tauri_app_lib::usage::{Call, Engine, Kind};
 
@@ -13,12 +13,6 @@ fn fresh_store() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("hanger.db");
     PreferencesStore::new(&db).unwrap();
-    (dir, db)
-}
-
-fn answered_store() -> (tempfile::TempDir, PathBuf) {
-    let (dir, db) = fresh_store();
-    pref(&db, NOTICE_KEY, "true");
     (dir, db)
 }
 
@@ -111,26 +105,20 @@ fn a_v8_store_migrates_without_losing_preferences() {
 }
 
 #[test]
-fn nothing_is_written_before_the_notice_is_answered() {
-    let cases: [(Option<&str>, Option<&str>, Commit); 4] = [
-        (None, None, Commit::Refused),
-        (Some("true"), None, Commit::Written),
-        (Some("true"), Some("false"), Commit::Refused),
-        (None, Some("false"), Commit::Refused),
-    ];
-    for (answered, counting, expected) in cases {
+fn nothing_is_written_with_counting_off() {
+    // Nothing stored is on: counting starts on first launch.
+    let cases: [(Option<&str>, Commit); 3] =
+        [(None, Commit::Written), (Some("true"), Commit::Written), (Some("false"), Commit::Refused)];
+    for (counting, expected) in cases {
         let (_dir, db) = fresh_store();
-        if let Some(v) = answered {
-            pref(&db, NOTICE_KEY, v);
-        }
         if let Some(v) = counting {
             pref(&db, COUNTING_KEY, v);
         }
         let mut conn = open_writer(&db).unwrap();
         let wrote = expected == Commit::Written;
 
-        assert_eq!(may_read(&conn), wrote, "may_read: answered={answered:?} counting={counting:?}");
-        assert_eq!(commit(&mut conn, "p", "s", &[call("c1", 1000)]), expected, "answered={answered:?} counting={counting:?}");
+        assert_eq!(may_read(&conn), wrote, "may_read: counting={counting:?}");
+        assert_eq!(commit(&mut conn, "p", "s", &[call("c1", 1000)]), expected, "counting={counting:?}");
         let rows = i64::from(wrote);
         assert_eq!((count(&conn, "usage_event"), count(&conn, "usage_source")), (rows, rows));
     }
@@ -138,7 +126,7 @@ fn nothing_is_written_before_the_notice_is_answered() {
 
 #[test]
 fn a_call_id_is_counted_once_across_files() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     let mut conn = open_writer(&db).unwrap();
 
     commit(&mut conn, "first", "s1", &[call("c1", 1000)]);
@@ -158,7 +146,7 @@ fn a_call_id_is_counted_once_across_files() {
 
 #[test]
 fn clear_keeps_offsets_and_cleared_calls_stay_cleared() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     let mut conn = open_writer(&db).unwrap();
     commit(&mut conn, "first", "s1", &[call("c1", 1000)]);
 
@@ -181,7 +169,7 @@ fn clear_keeps_offsets_and_cleared_calls_stay_cleared() {
 #[test]
 fn clear_leaves_no_bytes_of_a_cleared_name_in_the_store_files() {
     const NAME: &str = "zebra-quince-lantern-server";
-    let (dir, db) = answered_store();
+    let (dir, db) = fresh_store();
     let mut conn = open_writer(&db).unwrap();
     commit(&mut conn, "first", "s1", &[Call { name: NAME.to_string(), ..call("c1", 1000) }]);
     // The database file, and any journal or wal left beside it.
@@ -202,7 +190,7 @@ fn clear_leaves_no_bytes_of_a_cleared_name_in_the_store_files() {
 
 #[test]
 fn clear_never_moves_the_cutoff_back() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     let mut conn = open_writer(&db).unwrap();
     clear_history(&mut conn, 2000).unwrap();
 
@@ -217,7 +205,7 @@ fn clear_never_moves_the_cutoff_back() {
 
 #[test]
 fn a_cutoff_that_does_not_parse_writes_nothing() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     pref(&db, CLEARED_KEY, "not a number");
     let mut conn = open_writer(&db).unwrap();
 
@@ -231,7 +219,7 @@ fn a_cutoff_that_does_not_parse_writes_nothing() {
 
 #[test]
 fn turn_off_committed_while_a_batch_waits_for_the_lock_refuses_it() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     let mut other = Connection::open(&db).unwrap();
     let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
     tx.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES (?1, 'false')", [COUNTING_KEY]).unwrap();
@@ -252,7 +240,7 @@ fn turn_off_committed_while_a_batch_waits_for_the_lock_refuses_it() {
 
 #[test]
 fn a_device_or_inode_above_i64_max_reads_back_unchanged() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     let mut conn = open_writer(&db).unwrap();
     let row = SourceRow { dev: u64::MAX, inode: i64::MAX as u64 + 1, ..ROW };
 
@@ -263,7 +251,7 @@ fn a_device_or_inode_above_i64_max_reads_back_unchanged() {
 
 #[test]
 fn a_gate_the_store_cannot_read_is_an_error_not_a_refusal() {
-    let (_dir, db) = answered_store();
+    let (_dir, db) = fresh_store();
     let mut conn = open_writer(&db).unwrap();
     conn.execute_batch("DROP TABLE preferences").unwrap();
 

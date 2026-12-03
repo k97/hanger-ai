@@ -14,7 +14,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
-use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY, NOTICE_KEY};
+use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY};
 use tauri_app_lib::usage::tail::{self, Root, RootReport, SourceState, MAX_LINE};
 use tauri_app_lib::usage::worker::Observed;
 use tauri_app_lib::usage::{permissions, Engine};
@@ -28,7 +28,7 @@ struct Setup {
     db: PathBuf,
 }
 
-/// A store with the notice answered, and an empty home beside it.
+/// A store with nothing stored, so counting is on, and an empty home beside it.
 fn setup() -> Setup {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -36,7 +36,7 @@ fn setup() -> Setup {
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&db_dir).unwrap();
     let db = db_dir.join("hanger.db");
-    PreferencesStore::new(&db).unwrap().set_preference(NOTICE_KEY, "true").unwrap();
+    PreferencesStore::new(&db).unwrap();
     Setup { _tmp: tmp, home, db_dir, db }
 }
 
@@ -288,26 +288,28 @@ fn an_oversized_line_is_skipped_and_the_next_one_counts() {
 }
 
 #[test]
-fn without_the_notice_the_sweep_walks_and_stores_nothing() {
-    for (notice, counting) in [(None, None), (Some("true"), Some("false"))] {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join("home");
-        copy_fixture(&home);
-        let db = tmp.path().join("hanger.db");
-        let store = PreferencesStore::new(&db).unwrap();
-        if let Some(v) = notice {
-            store.set_preference(NOTICE_KEY, v).unwrap();
-        }
-        if let Some(v) = counting {
-            store.set_preference(COUNTING_KEY, v).unwrap();
-        }
+fn with_counting_off_the_sweep_walks_and_stores_nothing() {
+    let s = setup();
+    copy_fixture(&s.home);
+    PreferencesStore::new(&s.db).unwrap().set_preference(COUNTING_KEY, "false").unwrap();
 
-        let (commit, reports) = sweep(&db, &roots(&home));
+    let (commit, reports) = sweep(&s.db, &roots(&s.home));
 
-        assert_eq!(commit, Commit::Refused);
-        assert!(reports.is_empty(), "{reports:?}");
-        assert_eq!((count(&db, "usage_event"), count(&db, "usage_source")), (0, 0));
-    }
+    assert_eq!(commit, Commit::Refused);
+    assert!(reports.is_empty(), "{reports:?}");
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+#[test]
+fn with_nothing_stored_the_sweep_reads() {
+    let s = setup();
+    copy_fixture(&s.home);
+
+    let (commit, reports) = sweep(&s.db, &roots(&s.home));
+
+    assert_eq!(commit, Commit::Written);
+    assert!(!reports.is_empty());
+    assert!(count(&s.db, "usage_event") > 0);
 }
 
 #[test]
