@@ -1,5 +1,7 @@
 # Usage counting (slice 1) Implementation Plan
 
+> **Superseded in part** by [decisions round 3](2026-12-03-usage-slice1-decisions-3.md): there is no usage notice, counting is on from first launch, and the Permissions state "Reading" is now "Allowed".
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Hanger counts which skills, MCP servers and subagents Claude Code and Codex call, from their own session files, and shows in Settings what it reads and what is blocked.
