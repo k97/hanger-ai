@@ -30,12 +30,12 @@ struct Setup {
     session: PathBuf,
 }
 
-/// A store with nothing stored, so counting is on.
+/// A store with onboarding finished and nothing else stored, so counting is on.
 fn setup() -> Setup {
     let tmp = tempfile::tempdir().unwrap();
     let db = tmp.path().join("store/hanger.db");
     fs::create_dir_all(db.parent().unwrap()).unwrap();
-    PreferencesStore::new(&db).unwrap();
+    set(&db, "onboarding_complete", "true");
     let projects = tmp.path().join("projects");
     let session = projects.join("-work-demo/s.jsonl");
     fs::create_dir_all(session.parent().unwrap()).unwrap();
@@ -156,7 +156,7 @@ fn wait_for_calls(db: &Path, calls: i64, seconds: u64) {
 }
 
 #[test]
-fn a_woken_thread_with_nothing_stored_counts_and_follows_appends() {
+fn a_woken_thread_with_counting_unset_counts_and_follows_appends() {
     let s = setup();
     let handle = worker::spawn(s.db.clone(), claude_root(&s.projects));
 
@@ -171,6 +171,23 @@ fn a_woken_thread_with_nothing_stored_counts_and_follows_appends() {
     append_call(&s.session, "t3");
     wait_for_calls(&s.db, 3, 15);
     assert_eq!(handle.observed().0.iter().map(|r| r.state).collect::<Vec<_>>(), [SourceState::Readable]);
+}
+
+#[test]
+fn a_tick_counts_nothing_until_onboarding_is_finished() {
+    let s = setup();
+    set(&s.db, "onboarding_complete", "false");
+    let roots = claude_root(&s.projects);
+    let observed = seen_before(&s.projects);
+
+    assert!(!tick(&s.db, &roots, &observed));
+    assert_eq!(observed.lock().unwrap().0, []);
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+
+    // The next tick reads, with nothing restarted.
+    set(&s.db, "onboarding_complete", "true");
+    assert!(tick(&s.db, &roots, &observed));
+    assert_eq!(count(&s.db, "usage_event"), 1);
 }
 
 #[test]

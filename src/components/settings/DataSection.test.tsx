@@ -118,6 +118,15 @@ describe("Settings › Data: the count switch", () => {
     expect(countSwitch().className).not.toContain("[--sw-p:0.5]");
   });
 
+  it("says under the switch what counting keeps", () => {
+    render(section());
+    // The switch's own row: its control slot, the flex line, the row.
+    const row = countSwitch().closest('[data-slot="settings-row-control"]')!.parentElement!.parentElement!;
+    expect(row.querySelector('[data-slot="settings-row-below"]')?.textContent).toBe(
+      "Hanger keeps the name and time of each call and the session's folder, not what was said. None of it is sent anywhere.",
+    );
+  });
+
   it("in the shell, a failed get_usage_state leaves the switch unknown, not off", async () => {
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     render(<App />);

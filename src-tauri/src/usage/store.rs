@@ -13,6 +13,8 @@ use super::{Call, Engine};
 pub const COUNTING_KEY: &str = "usage_counting";
 /// When history was last cleared, in unix ms: no call older than this is written again.
 pub const CLEARED_KEY: &str = "usage_cleared_ms";
+/// "true" once onboarding is finished, written by the webview; anything else, unset included, is not finished.
+const ONBOARDING_KEY: &str = "onboarding_complete";
 
 pub fn counting_from_stored(stored: Option<String>) -> bool {
     stored.is_none_or(|v| v == "true")
@@ -22,10 +24,11 @@ fn pref(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM preferences WHERE key = ?1", [key], |r| r.get(0)).optional()
 }
 
-/// Whether session files may be read: counting is on, which it is until it is stored off. An error is a store that
-/// could not be asked, which is not the person saying no.
+/// Whether session files may be read: onboarding is finished, and counting is on, which it is until it is stored off.
+/// An error is a store that could not be asked, which is not the person saying no.
 pub fn reading_allowed(conn: &Connection) -> rusqlite::Result<bool> {
-    Ok(counting_from_stored(pref(conn, COUNTING_KEY)?))
+    let onboarded = pref(conn, ONBOARDING_KEY)?.as_deref() == Some("true");
+    Ok(onboarded && counting_from_stored(pref(conn, COUNTING_KEY)?))
 }
 
 /// `reading_allowed`, with a store that cannot be asked saying no.

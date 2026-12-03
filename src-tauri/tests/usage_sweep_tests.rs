@@ -28,7 +28,7 @@ struct Setup {
     db: PathBuf,
 }
 
-/// A store with nothing stored, so counting is on, and an empty home beside it.
+/// A store with onboarding finished and nothing else stored, so counting is on, and an empty home beside it.
 fn setup() -> Setup {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -36,7 +36,7 @@ fn setup() -> Setup {
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&db_dir).unwrap();
     let db = db_dir.join("hanger.db");
-    PreferencesStore::new(&db).unwrap();
+    PreferencesStore::new(&db).unwrap().set_preference("onboarding_complete", "true").unwrap();
     Setup { _tmp: tmp, home, db_dir, db }
 }
 
@@ -301,7 +301,7 @@ fn with_counting_off_the_sweep_walks_and_stores_nothing() {
 }
 
 #[test]
-fn with_nothing_stored_the_sweep_reads() {
+fn with_counting_unset_the_sweep_reads() {
     let s = setup();
     copy_fixture(&s.home);
 
@@ -309,6 +309,24 @@ fn with_nothing_stored_the_sweep_reads() {
 
     assert_eq!(commit, Commit::Written);
     assert!(!reports.is_empty());
+    assert!(count(&s.db, "usage_event") > 0);
+}
+
+#[test]
+fn before_onboarding_is_finished_the_sweep_walks_and_stores_nothing() {
+    let s = setup();
+    copy_fixture(&s.home);
+    Connection::open(&s.db).unwrap().execute("DELETE FROM preferences WHERE key = 'onboarding_complete'", []).unwrap();
+
+    let (commit, reports) = sweep(&s.db, &roots(&s.home));
+
+    assert_eq!(commit, Commit::Refused);
+    assert!(reports.is_empty(), "{reports:?}");
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+
+    // The same folders are read once it is finished.
+    PreferencesStore::new(&s.db).unwrap().set_preference("onboarding_complete", "true").unwrap();
+    assert_eq!(sweep(&s.db, &roots(&s.home)).0, Commit::Written);
     assert!(count(&s.db, "usage_event") > 0);
 }
 
