@@ -86,3 +86,18 @@ export interface NotShown {
   waiting: number;
   newer: number;
 }
+
+/** `usage::show::RepoUsage`: a repository card's "Its assets, called here" (docs/ipc.md entry 80). */
+export interface RepoUsage {
+  since_ms: number;
+  /** Engines whose held calls start after `since_ms`, with their own start. */
+  later: { name: string; since_ms: number }[];
+  /** Engines read and counted now that hold no call yet. */
+  nothing_held: string[];
+  /** At most four, most calls first. */
+  rows: { name: string; calls: number }[];
+  /** Engines that load some of the rows and that Hanger does not count for their kind, and those rows' names. */
+  also: { engines: string[]; names: string[] } | null;
+  /** Another linked repository sits inside this one. */
+  nested: boolean;
+}

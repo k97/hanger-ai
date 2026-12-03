@@ -11,6 +11,8 @@ import { compactTokens } from "../utils/overviewCopy";
 import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
 import fixture from "../__tests__/fixtures/engineStatusReply.json";
+import type { RepoUsage } from "../types/usage";
+import { usageDay } from "../utils/usageCopy";
 
 afterEach(cleanup);
 
@@ -431,6 +433,94 @@ describe("OverviewCard · T3's size and anatomy (Task 2)", () => {
       render(<OverviewCard {...props({ onSelectEngine: undefined })} />);
       fireEvent.click(screen.getByText("Codex"));
     });
+  });
+});
+
+// Task 7 of docs/plans/2026-12-03-usage-slice2-show.md: a repository's own assets and the calls made in it (frame repo-A2).
+describe("OverviewCard · Its assets, called here", () => {
+  const SINCE = Date.UTC(2026, 10, 3);
+  const BY_ENGINE = [{ key: "a", engineKey: "claude_code", engineName: "Claude Code", value: 5 }];
+  function reply(overrides: Partial<RepoUsage> = {}): RepoUsage {
+    return {
+      since_ms: SINCE,
+      later: [],
+      nothing_held: [],
+      rows: [
+        { name: "changelog-formatter", calls: 31 },
+        { name: "migration-notes", calls: 1 },
+        { name: "pr-checklist", calls: 0 },
+      ],
+      also: null,
+      nested: false,
+      ...overrides,
+    };
+  }
+  const NOTE = "Calls recorded with a working folder in this repository, on this Mac.";
+  const NESTED = "Calls in a repository linked inside it are counted there.";
+  const section = () => screen.getByText("Its assets, called here").closest("section")!;
+
+  it("draws the section with calls, 1 call and No calls, and the note", () => {
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, storeHead: "ledger-web", calledHere: reply() })} />);
+    const s = section();
+    expect(within(s).getByText(`since ${usageDay(SINCE)}`)).toBeTruthy();
+    const rows = Array.from(s.querySelectorAll<HTMLElement>("[data-row-name]"));
+    expect(rows.map((r) => [r.dataset.rowName, r.querySelector("[data-cell=value]")!.textContent])).toEqual([
+      ["changelog-formatter", "31 calls"],
+      ["migration-notes", "1 call"],
+      ["pr-checklist", "No calls"],
+    ]);
+    // Three cells, the name in the second, as on By engine; No calls recedes.
+    for (const r of rows) expect(r.children[1].getAttribute("data-cell")).toBe("name");
+    expect(within(s).getByText("No calls").className).toContain("text-ink-3");
+    expect(within(s).getByText("31 calls").className).toContain("text-ink-2");
+    expect(within(s).getByText(NOTE)).toBeTruthy();
+    expect(screen.queryByText(NESTED)).toBeNull();
+    // Between By engine and the link-state section.
+    const byEngine = screen.getByText("By engine");
+    const store = screen.getByText("ledger-web");
+    expect(byEngine.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(s.compareDocumentPosition(store) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(store.closest("section")!.className).toContain("border-t");
+  });
+
+  it("adds the linked-inside sentence only when nested", () => {
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ nested: true }) })} />);
+    const note = within(section()).getByText(NOTE);
+    const nested = within(section()).getByText(NESTED);
+    expect(note.compareDocumentPosition(nested) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says which engine's calls start later, and which has none held", () => {
+    const later = Date.UTC(2026, 10, 28);
+    render(
+      <OverviewCard
+        {...props({
+          engineCounts: BY_ENGINE,
+          calledHere: reply({
+            later: [{ name: "Claude Code", since_ms: later }],
+            nothing_held: ["Codex"],
+            also: { engines: ["VS Code"], names: ["migration-notes"] },
+          }),
+        })}
+      />
+    );
+    const lines = Array.from(section().querySelectorAll("p")).map((p) => p.textContent);
+    expect(lines).toEqual([
+      `Hanger holds Claude Code calls only since ${usageDay(later)}.`,
+      "Hanger holds no calls from Codex yet.",
+      "VS Code also loads migration-notes. Hanger does not count those calls.",
+      NOTE,
+    ]);
+    cleanup();
+    const names = ["a", "b", "c"];
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ also: { engines: ["VS Code", "Cursor"], names } }) })} />);
+    expect(within(section()).getByText("VS Code and Cursor also load some of these. Hanger does not count those calls.")).toBeTruthy();
+  });
+
+  it("draws nothing without the reply", () => {
+    render(<OverviewCard {...props({ engineCounts: BY_ENGINE, storeHead: "ledger-web" })} />);
+    expect(screen.queryByText("Its assets, called here")).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
   });
 });
 

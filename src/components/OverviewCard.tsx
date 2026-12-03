@@ -47,7 +47,18 @@ import {
   SKILLS_OVER_CAP_NOTE,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
-import { usageReviewUnused } from "../utils/usageCopy";
+import type { RepoUsage } from "../types/usage";
+import {
+  USAGE_CALLED_HERE,
+  USAGE_CALLED_HERE_NOTE,
+  USAGE_NESTED_NOTE,
+  usageAlsoLoads,
+  usageCallsHere,
+  usageHeldOnlySince,
+  usageNothingHeld,
+  usageReviewUnused,
+  usageSince,
+} from "../utils/usageCopy";
 
 /** One kind's share of an engine's budget: a button that opens that kind's
  *  tab. Every string arrives formatted from the caller (`switchCopy`). A
@@ -131,6 +142,9 @@ export interface OverviewCardProps {
   /** The row that opens "Unused in 30 days". Global passes it only with a ready reply that names something; a
    *  repository's card never does. */
   unused?: { total: number; onOpen(): void };
+  /** A repository's own assets and the calls made in it (`get_repo_usage`, docs/ipc.md entry 80), drawn after By
+   *  engine. Absent, or a `null` reply, draws no section. */
+  calledHere?: RepoUsage | null;
   /** `scannedAt` in epoch ms, `null` before the first scan. */
   scan: { scannedAt: number | null; scanning: boolean; onRescan: () => void };
   /** `get_engine_status`' engines; `null` before the first answer, which
@@ -226,6 +240,7 @@ export default function OverviewCard({
   skillBudgets,
   review,
   unused,
+  calledHere,
   scan,
   statuses = null,
   checksOn = true,
@@ -238,6 +253,7 @@ export default function OverviewCard({
   const [reviewOpen, setReviewOpen] = useState(false);
   const enginesHeadId = useId();
   const secondHeadId = useId();
+  const calledHereHeadId = useId();
   const measureCaptionId = useId();
   const stampText = useScanStampText(scan.scannedAt === null ? null : new Date(scan.scannedAt));
 
@@ -325,6 +341,8 @@ export default function OverviewCard({
         </section>
       )}
 
+      {calledHere && <CalledHereSection headId={calledHereHeadId} reply={calledHere} divided={hasEngines} />}
+
       {showEngine ? (
         <EngineSection
           headId={secondHeadId}
@@ -342,7 +360,7 @@ export default function OverviewCard({
           onOpenSettings={onOpenSettings}
         />
       ) : (
-        <section aria-labelledby={secondHeadId} className={`${SECTION} ${hasEngines ? "border-t border-line" : ""}`}>
+        <section aria-labelledby={secondHeadId} className={`${SECTION} ${hasEngines || calledHere ? "border-t border-line" : ""}`}>
           <SectionHead id={secondHeadId} name={storeHead} caption={pending ? undefined : (storeCaption ?? storeAssetsLabel(storeTotal))} />
           <div className="px-2.5 pt-1.5">
             <LinkStateLegend counts={linkLegend.counts} active={linkLegend.active} onFilter={linkLegend.onFilter} />
@@ -397,6 +415,42 @@ export default function OverviewCard({
         </button>
       </div>
     </div>
+  );
+}
+
+/** A repository's own skills, subagents and servers with the calls made in it (frame repo-A2 of
+ *  docs/design-ref-prototypes/2026-12-03-usage-show.html): By engine's row with an empty mark cell, the backend's
+ *  figure, and the notes that say what the figures cannot. */
+function CalledHereSection({ headId, reply, divided }: { headId: string; reply: RepoUsage; divided: boolean }) {
+  const notes = [
+    ...reply.later.map((e) => usageHeldOnlySince(e.name, e.since_ms)),
+    ...(reply.nothing_held.length > 0 ? [usageNothingHeld(reply.nothing_held)] : []),
+    ...(reply.also ? [usageAlsoLoads(reply.also.engines, reply.also.names)] : []),
+    USAGE_CALLED_HERE_NOTE,
+    ...(reply.nested ? [USAGE_NESTED_NOTE] : []),
+  ];
+  return (
+    <section aria-labelledby={headId} className={`${SECTION} ${divided ? "border-t border-line" : ""}`}>
+      <SectionHead id={headId} name={USAGE_CALLED_HERE} caption={usageSince(reply.since_ms)} />
+      <div role="group" aria-labelledby={headId}>
+        {reply.rows.map((row) => (
+          <div key={row.name} data-row-name={row.name} className={`${ROW} ${ENGINE_GRID}`}>
+            <span />
+            <span data-cell="name" className="truncate text-ink-1">
+              {row.name}
+            </span>
+            <span data-cell="value" className={`${VALUE} ${row.calls === 0 ? "text-ink-3" : "text-ink-2"}`}>
+              {usageCallsHere(row.calls)}
+            </span>
+          </div>
+        ))}
+      </div>
+      {notes.map((note) => (
+        <p key={note} className={`px-2.5 pt-1 ${captionClass}`}>
+          {note}
+        </p>
+      ))}
+    </section>
   );
 }
 

@@ -244,22 +244,21 @@ fn project_tool_loaders(conn: &Connection, server: &str, engines: &HashMap<i64, 
         )?
         .query_map([server], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let mut loaders = Vec::new();
-    for (engine_id, abs_path) in rows {
-        if let Some(engine) = engine_id.and_then(|id| engines.get(&id)) {
-            loaders.push(engine.clone());
-            continue;
-        }
-        let config = abs_path.split_once(':').map_or(abs_path.as_str(), |(path, _)| path);
-        loaders.extend(
-            SOURCES
-                .iter()
-                .filter(|s| s.location == SourceLocation::RepoRelative && config.ends_with(&format!("/{}", s.path)))
-                .filter_map(|s| host_by_id(s.host_id))
-                .map(|h| (h.engine_key(), h.display_name.to_string())),
-        );
+    Ok(rows.iter().flat_map(|(engine_id, abs_path)| tool_row_loaders(*engine_id, abs_path, engines)).collect())
+}
+
+/// One tool row's loaders: its engine, else the hosts that read a repository file of its config file's name.
+fn tool_row_loaders(engine_id: Option<i64>, abs_path: &str, engines: &HashMap<i64, Named>) -> Vec<Named> {
+    if let Some(engine) = engine_id.and_then(|id| engines.get(&id)) {
+        return vec![engine.clone()];
     }
-    Ok(loaders)
+    let config = abs_path.split_once(':').map_or(abs_path, |(path, _)| path);
+    SOURCES
+        .iter()
+        .filter(|s| s.location == SourceLocation::RepoRelative && config.ends_with(&format!("/{}", s.path)))
+        .filter_map(|s| host_by_id(s.host_id))
+        .map(|h| (h.engine_key(), h.display_name.to_string()))
+        .collect()
 }
 
 struct AssetRow {
@@ -738,4 +737,159 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
     r.figures.registrations = r.registrations.len() as i64;
     r.figures.total = r.figures.skills + r.figures.servers + r.figures.subagents;
     Ok(UnusedAssets::Ready(r))
+}
+
+/// A repository card's "Its assets, called here" section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RepoUsage {
+    pub since_ms: i64,
+    pub later: Vec<EngineSince>,
+    pub nothing_held: Vec<String>,
+    pub rows: Vec<RepoRow>,
+    pub also: Option<AlsoLoads>,
+    /// Another linked repository's path is inside this one's.
+    pub nested: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EngineSince {
+    pub name: String,
+    pub since_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RepoRow {
+    pub name: String,
+    pub calls: i64,
+}
+
+/// Engines Hanger does not count for a row's kind, and the rows they load.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AlsoLoads {
+    pub engines: Vec<String>,
+    pub names: Vec<String>,
+}
+
+/// One row the card can show, before the cut to four.
+struct HereRow {
+    name: String,
+    calls: i64,
+    /// Its loaders Hanger counts for the kind, and the engines of its calls here.
+    engines: Vec<Engine>,
+    /// Its loaders Hanger does not count for the kind, by display name.
+    uncounted: Vec<String>,
+}
+
+/// The repository card's section: `root`'s own skills, subagents and servers, and the calls made in it in 30 days.
+/// An asset is its own when `repo_of` its file's folder is `root`, whatever its root or scope. `None`: counting is off,
+/// the first read is unfinished, or there is no row to show.
+pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite::Result<Option<RepoUsage>> {
+    if !counting_from_stored(pref(conn, COUNTING_KEY)?) || pref(conn, FIRST_READ_KEY)?.is_none() {
+        return Ok(None);
+    }
+    let repos = column(conn, "SELECT abs_path FROM roots WHERE kind = 'project'")?;
+    let ours = |file: &Path| file.parent().is_some_and(|f| repo_of(&f.to_string_lossy(), &repos) == Some(root));
+    let window = input.now_ms - WINDOW_MS;
+    // The window's calls whose working folder is in this repository and in no repository linked inside it.
+    let mut calls: Vec<(Engine, String, String, Option<String>)> = Vec::new();
+    let mut stmt = conn.prepare("SELECT engine, kind, name, tool, folder FROM usage_event WHERE ts >= ?1 AND folder IS NOT NULL")?;
+    let mut rows = stmt.query([window])?;
+    while let Some(r) = rows.next()? {
+        let (engine, folder): (String, String) = (r.get(0)?, r.get(4)?);
+        let Some(engine) = ENGINES.into_iter().find(|e| e.id() == engine) else { continue };
+        if repo_of(&folder, &repos) == Some(root) {
+            calls.push((engine, r.get(1)?, r.get(2)?, r.get(3)?));
+        }
+    }
+    let engines = engine_names(conn)?;
+    let now = counted_now(input.observed);
+    let held = held_since(conn)?;
+
+    let here_row = |of: Of, name: &str, loaders: &[Named], callers: Vec<Engine>| {
+        let mut row = HereRow { name: name.to_string(), calls: callers.len() as i64, engines: Vec::new(), uncounted: Vec::new() };
+        for (key, display) in loaders {
+            match ENGINES.into_iter().find(|&e| key_of(e) == key).filter(|&e| counts(e, of)) {
+                Some(e) => row.engines.push(e),
+                None => row.uncounted.push(display.clone()),
+            }
+        }
+        let counted = row.engines.clone();
+        row.engines.extend(callers);
+        // "No calls" only where every counted loader is read now and one holds history.
+        let shown = row.calls > 0
+            || (counted.iter().all(|e| now.contains(e)) && counted.iter().any(|e| held.contains_key(e.id())));
+        (!counted.is_empty() && shown).then_some(row)
+    };
+    let mut shown: Vec<HereRow> = Vec::new();
+
+    let links = link_names(conn, input.home)?;
+    let assets = asset_rows(conn, "WHERE a.category IN ('skill', 'subagent') ORDER BY a.abs_path, a.id", [])?;
+    for group in assets.chunk_by(|a, b| a.abs_path == b.abs_path) {
+        let Some(first) = group.iter().find(|r| r.parse_status == "ok") else { continue };
+        let path = &first.abs_path;
+        let (of, file, matcher) = if first.category == "skill" {
+            (Of::Skill, Path::new(path).join("SKILL.md"), skill_matcher(&first.name, path, &links))
+        } else {
+            (Of::Subagent, PathBuf::from(path), subagent_matcher(&first.name, path))
+        };
+        if !ours(&file) || !file.is_file() {
+            continue;
+        }
+        let callers = calls.iter().filter(|(e, k, n, t)| matcher.matches(*e, k, n, t.as_deref())).map(|c| c.0).collect();
+        shown.extend(here_row(of, &first.name, &loaders_of(input, path, group, &engines), callers));
+    }
+
+    // A server is one row however many of this repository's files declare it; its loaders are those files' hosts.
+    let known = known_servers(conn, input.registrations)?;
+    let hits: Vec<Vec<usize>> = calls.iter().map(|(e, k, n, t)| server_hits(*e, k, n, t.as_deref(), &known)).collect();
+    let tools = asset_rows(conn, "WHERE a.category = 'tool' AND a.parse_status = 'ok' ORDER BY a.name, a.id", [])?;
+    for group in tools.chunk_by(|a, b| a.name == b.name) {
+        let name = &group[0].name;
+        let loaders: Vec<Named> = group
+            .iter()
+            .filter(|r| {
+                let file = r.abs_path.strip_suffix(&format!(":{name}")).unwrap_or(&r.abs_path);
+                ours(Path::new(file)) && Path::new(file).is_file()
+            })
+            .flat_map(|r| tool_row_loaders(r.engine_id, &r.abs_path, &engines))
+            .collect();
+        // No file of this repository declares it: no loader, so `here_row` shows nothing.
+        let Some(at) = known.iter().position(|k| &k.name == name) else { continue };
+        let callers = calls.iter().zip(&hits).filter(|(_, h)| h.contains(&at)).map(|(c, _)| c.0).collect();
+        shown.extend(here_row(Of::Server, name, &loaders, callers));
+    }
+
+    shown.sort_by(|a, b| b.calls.cmp(&a.calls).then_with(|| a.name.cmp(&b.name)));
+    shown.truncate(4);
+    if shown.is_empty() {
+        return Ok(None);
+    }
+
+    // Dates, over the four rows' counted loaders and the engines of their calls ("Window, per engine").
+    let dated: Vec<Engine> = ENGINES.into_iter().filter(|e| shown.iter().any(|r| r.engines.contains(e))).collect();
+    let starts: Vec<(Engine, i64)> =
+        dated.iter().filter_map(|&e| held.get(e.id()).map(|&s| (e, s.max(window)))).collect();
+    let since_ms = starts.iter().map(|&(_, s)| s).min().unwrap_or(window);
+    let later = starts.iter().filter(|&&(_, s)| s > since_ms).map(|&(e, s)| EngineSince { name: display_name(e), since_ms: s }).collect();
+    let nothing_held =
+        dated.iter().filter(|e| now.contains(e) && !held.contains_key(e.id())).map(|&e| display_name(e)).collect();
+
+    let mut also = AlsoLoads { engines: Vec::new(), names: Vec::new() };
+    for row in shown.iter().filter(|r| !r.uncounted.is_empty()) {
+        also.names.push(row.name.clone());
+        for engine in &row.uncounted {
+            if !also.engines.contains(engine) {
+                also.engines.push(engine.clone());
+            }
+        }
+    }
+
+    Ok(Some(RepoUsage {
+        since_ms,
+        later,
+        nothing_held,
+        rows: shown.into_iter().map(|r| RepoRow { name: r.name, calls: r.calls }).collect(),
+        also: (!also.names.is_empty()).then_some(also),
+        nested: repos.iter().any(|r| r != root && Path::new(r).starts_with(root)),
+    }))
 }

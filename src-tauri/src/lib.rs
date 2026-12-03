@@ -2960,15 +2960,17 @@ fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<u
     }
 }
 
-/// What the counted engines never called in 30 days (`usage::show::unused_assets`). Every error is one fixed code: no
-/// store text crosses.
-#[tauri::command(async)]
-fn get_unused_assets(app: AppHandle) -> Result<usage::show::UnusedAssets, String> {
+/// Runs `query` over the store with what `usage::show` reads besides it. Every error is one fixed code: no store
+/// text crosses.
+fn usage_query<T>(
+    app: &AppHandle,
+    query: impl FnOnce(&rusqlite::Connection, &usage::show::ShowInput) -> rusqlite::Result<T>,
+) -> Result<T, String> {
     const FAILED: &str = "usage_query_failed";
     let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
     let home = scanner::get_home_dir();
     let machine = machine_wide(&crate::mcp::discover::discover_machine(&home).registrations);
-    let conn = usage::store::open_writer(&get_db_path(&app)).map_err(|_| FAILED.to_string())?;
+    let conn = usage::store::open_writer(&get_db_path(app)).map_err(|_| FAILED.to_string())?;
     let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
     let registrations = usage::show::server_registrations(&machine);
     let input = usage::show::ShowInput {
@@ -2978,7 +2980,19 @@ fn get_unused_assets(app: AppHandle) -> Result<usage::show::UnusedAssets, String
         home: &home,
         now_ms: now_ms(),
     };
-    usage::show::unused_assets(&conn, &input).map_err(|_| FAILED.to_string())
+    query(&conn, &input).map_err(|_| FAILED.to_string())
+}
+
+/// What the counted engines never called in 30 days (`usage::show::unused_assets`).
+#[tauri::command(async)]
+fn get_unused_assets(app: AppHandle) -> Result<usage::show::UnusedAssets, String> {
+    usage_query(&app, usage::show::unused_assets)
+}
+
+/// A repository card's own assets and the calls made in it (`usage::show::repo_usage`).
+#[tauri::command(async)]
+fn get_repo_usage(app: AppHandle, root: String) -> Result<Option<usage::show::RepoUsage>, String> {
+    usage_query(&app, |conn, input| usage::show::repo_usage(conn, input, &root))
 }
 
 /// Opens System Settings at Files and Folders. The webview sends no argument, so it cannot choose what is opened.
@@ -3278,6 +3292,7 @@ pub fn run() {
             open_privacy_settings,
             get_asset_usage,
             get_unused_assets,
+            get_repo_usage,
             editors::detect_editors,
             editors::known_editor_names,
             editors::open_in_editor,

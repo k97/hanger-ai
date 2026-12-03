@@ -46,6 +46,8 @@ import { issueSeverity, type ReviewIssue } from "../utils/reviewIssues";
 import Tooltip from "./Tooltip";
 import SwitchNotice from "./SwitchNotice";
 import { useProjectContexts } from "../hooks/useProjectContexts";
+import { useUsageQuery } from "../hooks/useUsage";
+import type { RepoUsage } from "../types/usage";
 import { busyKeyOf, useMcpSwitch } from "../hooks/useMcpSwitch";
 import type { ContextItem, EngineContext } from "../types/engineContext";
 import {
@@ -177,6 +179,9 @@ export default function RepoPane({
     scannedAt?.getTime()
   );
   const hereSwitch = useMcpSwitch({ onChanged: onRefresh });
+  // The card's "Its assets, called here", asked again after each scan: a switch or a Remove ends in one, and neither
+  // fires `usage-changed` or a focus. The hook hands out a reply only under the root it answered.
+  const calledHere = useUsageQuery<RepoUsage>("get_repo_usage", { root: repoPath }, scannedAt?.getTime());
   // The row whose Remove waits for an answer, as `busyKeyOf(engine, key)`.
   const [removing, setRemoving] = useState<string | null>(null);
   const removeConfirmRef = useRef<HTMLButtonElement>(null);
@@ -831,6 +836,7 @@ export default function RepoPane({
       linkLegend={{ counts: stripCounts, active: stateFilter, onFilter: (f) => onStateFilterChange?.(f) }}
       engineFigures={null}
       review={review}
+      calledHere={calledHere}
       scan={{ scannedAt: scannedAt ? scannedAt.getTime() : null, scanning: loading, onRescan: onRefresh }}
       notice={nestedFoot || undefined}
     />

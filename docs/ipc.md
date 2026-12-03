@@ -1551,3 +1551,22 @@ Of the assets that exist and had no call and no preload but are not listed, each
 - `uncounted`: `number` (an engine that loads it is one Hanger does not count for its kind)
 - `waiting`: `number` (an engine that loads it is not read now, or holds under 30 days of history)
 - `newer`: `number` (younger than 30 days)
+
+---
+
+## 80. get_repo_usage
+
+A repository card's "Its assets, called here" (`usage::show::repo_usage`): the repository's own skills, subagents and MCP servers and the calls made in it in the last 30 days. An asset is the repository's own when the deepest linked repository holding its file's folder is this one, whatever root or scope the store gives it (a skill's `SKILL.md`, a subagent's file, a server's config file, which must still exist); rules and global assets are never rows. A server is one row however many of the repository's files declare it, and its loaders are those files' hosts. A call counts when it matches by the same rules as entry 78 and its working folder is in this repository and in no linked repository inside it; a call with no working folder counts nowhere. A row needs at least one loader Hanger counts for its kind, and is shown when it has a call here, or when every such loader is read now and one of them holds history. The reply carries asset and engine names, counts and times; no path.
+
+- **Command Name:** `get_repo_usage`
+- **Arguments:**
+  - `root`: `string` (the linked repository's `roots.abs_path`)
+- **Response:** `RepoUsage | null` or `string` (`usage_query_failed`: the store could not be read). `null`: counting is stored off, no sweep has finished with counting on, or no row is shown.
+
+### RepoUsage Schema
+- `since_ms`: `number` (the earliest start among the shown rows' counted loaders and the engines of their calls: 30 days ago, or an engine's first held call or Clear when later)
+- `later`: `{ "name": string, "since_ms": number }[]` (engines whose own start is later than `since_ms`)
+- `nothing_held`: `string[]` (engines among those that are read now and hold no call and no Clear)
+- `rows`: `{ "name": string, "calls": number }[]` (at most four, most calls first, then by name)
+- `also`: `{ "engines": string[], "names": string[] } | null` (engines that load a shown row and that Hanger does not count for its kind, and those rows' names)
+- `nested`: `boolean` (another linked repository's path is inside this one's; its calls are counted there, not here)

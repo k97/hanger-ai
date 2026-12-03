@@ -138,6 +138,7 @@ import {
   SAMPLE_FINDING_LINES,
   SAMPLE_ENGINES,
   SAMPLE_ENGINE_STRIP,
+  SAMPLE_REPO_CALLED_HERE,
   SAMPLE_REPO_ENGINE_COUNTS,
   SAMPLE_OVERVIEW_ENGINES,
   SAMPLE_NOT_LOADED,
@@ -1580,12 +1581,13 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="OverviewCard · a repository" file="OverviewCard.tsx" note="a repository's figures: By engine lists the engines that reach it with their asset counts, none a button and no All engines row; the store section is headed by the folder's name; a notice, when given, is its own bordered section above the actions">
+          <Specimen name="OverviewCard · a repository" file="OverviewCard.tsx" note="a repository's figures: By engine lists the engines that reach it with their asset counts, none a button and no All engines row; then Its assets, called here: the repository's own skills, subagents and servers with the calls made in it, at most four, No calls receding, and the notes on later history, uncounted engines and the working folder; the store section is headed by the folder's name; a notice, when given, is its own bordered section above the actions">
             <div>
               <OverviewCard
                 {...overview}
                 onSelectEngine={undefined}
                 engineCounts={SAMPLE_REPO_ENGINE_COUNTS}
+                calledHere={SAMPLE_REPO_CALLED_HERE}
                 storeHead="hanger-ai"
                 notice={<p className="px-2.5 text-small text-ink-2">Linked from the global store.</p>}
               />

@@ -20,8 +20,9 @@ use tauri_app_lib::mcp::registry::ScopeTier;
 use tauri_app_lib::preferences::PreferencesStore;
 use tauri_app_lib::scanner::get_engine_key;
 use tauri_app_lib::usage::show::{
-    asset_usage, dated_ms, repo_of, server_registrations, unused_assets, AssetUsage, CallFigures, EngineLine, NotShown,
-    ServerRegistration, ShowInput, UnusedAssets, UnusedReady, UsageTarget,
+    asset_usage, dated_ms, repo_of, repo_usage, server_registrations, unused_assets, AlsoLoads, AssetUsage, CallFigures,
+    EngineLine, EngineSince, NotShown, RepoRow, RepoUsage, ServerRegistration, ShowInput, UnusedAssets, UnusedReady,
+    UsageTarget,
 };
 use tauri_app_lib::usage::store::{clear_history, commit_batch, SourceRow, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{RootReport, SourceState};
@@ -1036,4 +1037,255 @@ fn the_reply_is_flat_json_as_ipc_md_entry_79_says() {
         serde_json::json!({ "state": "short_history", "held_since_ms": null })
     );
     assert_eq!(serde_json::to_value(UnusedAssets::Pending).unwrap(), serde_json::json!({ "state": "pending" }));
+}
+
+// The repository card: this repository's own skills, subagents and servers, and the calls made in it.
+
+impl S {
+    /// A linked repository under the temp folder.
+    fn repo(&self, rel: &str) -> (PathBuf, i64) {
+        let path = self.base.join(rel);
+        let id = self.root("project", &path, None, rel);
+        (path, id)
+    }
+
+    /// A skill folder with its `SKILL.md` and its row, loaded by `engine_id`.
+    fn repo_skill(&self, root_id: i64, engine_id: Option<i64>, repo: &Path, name: &str) -> String {
+        self.skill_md(root_id, engine_id, &repo.join(".claude/skills").join(name), name)
+    }
+
+    /// A config file holding `name`, and its tool row (`{file}:{name}`), engine NULL as the project walk stores it.
+    fn repo_server(&self, root_id: i64, file: &Path, name: &str) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{}").unwrap();
+        self.asset(root_id, None, "tool", name, &format!("{}:{name}", file.display()));
+    }
+
+    fn card(&self, input: &ShowInput, root: &Path) -> Option<RepoUsage> {
+        repo_usage(&self.conn, input, &root.to_string_lossy()).unwrap()
+    }
+}
+
+/// A call made with `folder` as its working folder.
+fn here(kind: Kind, name: &str, tool: Option<&str>, ts_ms: i64, folder: &Path) -> Call {
+    call(kind, name, tool, ts_ms, Some(&folder.to_string_lossy()))
+}
+
+fn row(name: &str, calls: i64) -> RepoRow {
+    RepoRow { name: name.to_string(), calls }
+}
+
+#[test]
+fn calls_are_counted_in_the_folder_and_below_it_only() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/ledger-web");
+    s.repo_skill(root, Some(claude), &repo, "fmt");
+    let r = s.base.join("r");
+    let calls = [
+        here(Kind::Skill, "fmt", None, NOW - DAY, &repo),
+        here(Kind::Skill, "fmt", None, NOW - DAY, &repo.join("api")),
+        here(Kind::Skill, "fmt", None, NOW - DAY, &r.join("ledger-web-2")),
+        here(Kind::Skill, "fmt", None, NOW - DAY, &r),
+    ];
+    s.held(Engine::ClaudeCode, "a", &calls);
+
+    let card = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!(card.rows, [row("fmt", 2)]);
+}
+
+#[test]
+fn a_nested_linked_repository_keeps_its_own_calls() {
+    let mut s = store();
+    let claude = s.claude();
+    let (app, app_root) = s.repo("r/app");
+    let (site, site_root) = s.repo("r/app/site");
+    s.repo_skill(app_root, Some(claude), &app, "deploy");
+    s.repo_skill(site_root, Some(claude), &site, "deploy");
+    s.held(
+        Engine::ClaudeCode,
+        "a",
+        &[here(Kind::Skill, "deploy", None, NOW - DAY, &site.join("x")), here(Kind::Skill, "deploy", None, NOW - DAY, &app.join("lib"))],
+    );
+    let observed = readable();
+    let i = input(&s, &observed, &[], &[]);
+
+    let outer = s.card(&i, &app).expect("the outer section");
+    let inner = s.card(&i, &site).expect("the inner section");
+
+    assert_eq!((outer.rows, inner.rows), (vec![row("deploy", 1)], vec![row("deploy", 1)]));
+    assert_eq!((outer.nested, inner.nested), (true, false));
+}
+
+#[test]
+fn four_rows_most_called_first_with_the_quiet_ones_at_zero() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/many");
+    for name in ["a", "b", "c", "d", "e"] {
+        s.repo_skill(root, Some(claude), &repo, name);
+    }
+    let mut calls = Vec::new();
+    for (name, n) in [("a", 3), ("b", 5), ("d", 1)] {
+        calls.extend((0..n).map(|_| here(Kind::Skill, name, None, NOW - DAY, &repo)));
+    }
+    s.held(Engine::ClaudeCode, "a", &calls);
+
+    let card = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!(card.rows, [row("b", 5), row("a", 3), row("d", 1), row("c", 0)]);
+}
+
+#[test]
+fn global_assets_and_rules_are_not_rows() {
+    let mut s = store();
+    let (claude, global) = s.claude_root();
+    s.skill_md(global, Some(claude), &s.home.join(".claude/skills/everywhere"), "everywhere");
+    let (repo, root) = s.repo("r/web");
+    s.repo_skill(root, Some(claude), &repo, "own");
+    fs::write(repo.join("CLAUDE.md"), "Rules.\n").unwrap();
+    s.asset(root, Some(claude), "rule", "CLAUDE.md", &repo.join("CLAUDE.md").to_string_lossy());
+    s.held(
+        Engine::ClaudeCode,
+        "a",
+        &[here(Kind::Skill, "everywhere", None, NOW - DAY, &repo), here(Kind::Skill, "CLAUDE.md", None, NOW - DAY, &repo)],
+    );
+
+    let card = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!(card.rows, [row("own", 0)]);
+}
+
+#[test]
+fn a_tool_row_stored_as_global_belongs_to_the_repository_its_file_is_in() {
+    let mut s = store();
+    let (_, global) = s.claude_root();
+    let (outer, _) = s.repo("r/outer");
+    let (inner, _) = s.repo("r/outer/inner");
+    // An inner walk stored the outer `.mcp.json` row under another root, as global, with no engine.
+    s.repo_server(global, &outer.join(".mcp.json"), "srv");
+    s.held(Engine::ClaudeCode, "a", &[here(Kind::Mcp, "srv", Some("look"), NOW - DAY, &outer)]);
+    let observed = readable();
+    let i = input(&s, &observed, &[], &[]);
+
+    let card = s.card(&i, &outer).expect("the outer section");
+
+    assert_eq!(card.rows, [row("srv", 1)]);
+    assert_eq!(s.card(&i, &inner), None);
+}
+
+#[test]
+fn a_deleted_skill_is_not_a_row() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/web");
+    s.repo_skill(root, Some(claude), &repo, "kept");
+    let gone = s.repo_skill(root, Some(claude), &repo, "gone");
+    fs::remove_file(Path::new(&gone).join("SKILL.md")).unwrap();
+    s.held(Engine::ClaudeCode, "a", &[here(Kind::Skill, "gone", None, NOW - DAY, &repo)]);
+
+    let card = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!(card.rows, [row("kept", 0)]);
+}
+
+#[test]
+fn the_card_hides_no_held_call_and_dates_the_later_engine() {
+    let mut s = store();
+    let (repo, root) = s.repo("r/web");
+    s.repo_server(root, &repo.join(".mcp.json"), "shared");
+    s.repo_server(root, &repo.join(".codex/config.toml"), "shared");
+    s.history(Engine::ClaudeCode, 5, NOW);
+    s.history(Engine::Codex, 40, NOW);
+    s.held(Engine::Codex, "b", &[here(Kind::Mcp, "shared", Some("look"), NOW - 20 * DAY, &repo)]);
+
+    let RepoUsage { rows, since_ms, later, nothing_held, .. } =
+        s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!((rows[0].calls, since_ms), (1, NOW - 30 * DAY));
+    assert_eq!(later, [EngineSince { name: "Claude Code".into(), since_ms: NOW - 5 * DAY }]);
+    assert_eq!((rows.len(), nothing_held), (1, Vec::<String>::new()), "one row per server, nothing unheld");
+}
+
+#[test]
+fn a_server_declared_only_in_the_repository_is_a_row_with_its_call() {
+    let mut s = store();
+    let (repo, root) = s.repo("r/web");
+    s.repo_server(root, &repo.join(".mcp.json"), "repo-only");
+    s.held(Engine::ClaudeCode, "a", &[here(Kind::Mcp, "repo-only", Some("look"), NOW - DAY, &repo)]);
+
+    let RepoUsage { rows, also, .. } = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!((rows[0].name.as_str(), rows[0].calls), ("repo-only", 1));
+    assert_eq!(also.unwrap(), AlsoLoads { engines: vec!["VS Code".into()], names: vec!["repo-only".into()] });
+}
+
+#[test]
+fn a_blocked_folder_shows_no_quiet_row_and_an_engine_holding_nothing_is_named() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/web");
+    s.repo_skill(root, Some(claude), &repo, "quiet");
+    s.repo_server(root, &repo.join(".codex/config.toml"), "srv");
+    s.repo_server(root, &repo.join(".mcp.json"), "srv");
+    s.history(Engine::ClaudeCode, 40, NOW);
+
+    // Claude Code blocked: "No calls" would speak for a folder Hanger cannot read.
+    assert_eq!(s.card(&input(&s, &claude_blocked(), &[], &[]), &repo), None);
+
+    let card = s.card(&input(&s, &readable(), &[], &[]), &repo).expect("a section");
+    assert_eq!(card.rows, [row("quiet", 0), row("srv", 0)]);
+    assert_eq!((card.since_ms, card.nothing_held), (NOW - 30 * DAY, vec!["Codex".to_string()]));
+}
+
+#[test]
+fn counting_off_or_unread_or_nothing_to_show_draws_no_section() {
+    let set_up = |first_read: bool| {
+        let mut s = store_with(first_read);
+        let claude = s.claude();
+        let (repo, root) = s.repo("r/web");
+        s.repo_skill(root, Some(claude), &repo, "fmt");
+        s.held(Engine::ClaudeCode, "a", &[here(Kind::Skill, "fmt", None, NOW - DAY, &repo)]);
+        (s, repo)
+    };
+    let (s, repo) = set_up(true);
+    let observed = readable();
+    assert!(s.card(&input(&s, &observed, &[], &[]), &repo).is_some(), "the control: this set-up draws a section");
+    let (unread, repo_unread) = set_up(false);
+    assert_eq!(unread.card(&input(&unread, &observed, &[], &[]), &repo_unread), None);
+    let off = PreferencesStore::new(&s.db).unwrap();
+    off.set_preference(COUNTING_KEY, "false").unwrap();
+    assert_eq!(s.card(&input(&s, &observed, &[], &[]), &repo), None);
+    // A repository with nothing of its own.
+    let (empty, _) = s.repo("r/empty");
+    off.set_preference(COUNTING_KEY, "true").unwrap();
+    assert_eq!(s.card(&input(&s, &observed, &[], &[]), &empty), None);
+}
+
+#[test]
+fn the_repo_reply_is_flat_json_as_ipc_md_entry_80_says() {
+    let r = RepoUsage {
+        since_ms: 1,
+        later: vec![EngineSince { name: "Claude Code".into(), since_ms: 2 }],
+        nothing_held: vec!["Codex".into()],
+        rows: vec![row("fmt", 3)],
+        also: None,
+        nested: true,
+    };
+
+    assert_eq!(
+        serde_json::to_value(Some(r)).unwrap(),
+        serde_json::json!({
+            "since_ms": 1,
+            "later": [{ "name": "Claude Code", "since_ms": 2 }],
+            "nothing_held": ["Codex"],
+            "rows": [{ "name": "fmt", "calls": 3 }],
+            "also": null,
+            "nested": true,
+        })
+    );
+    let also = AlsoLoads { engines: vec!["VS Code".into()], names: vec!["fmt".into()] };
+    assert_eq!(serde_json::to_value(also).unwrap(), serde_json::json!({ "engines": ["VS Code"], "names": ["fmt"] }));
+    assert_eq!(serde_json::to_value(None::<RepoUsage>).unwrap(), serde_json::Value::Null);
 }

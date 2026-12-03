@@ -7,7 +7,8 @@
 // docs/plans/2026-11-27-repo-view-parity.md the card's engine rows, its Needs
 // review row and its nested-repository section.
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, act } from "@testing-library/react";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import RepoPane from "./RepoPane";
 import type { Inventory } from "../App";
 
@@ -204,5 +205,42 @@ describe("RepoPane hero band and pill", () => {
     expect(section.textContent).toContain("packages/site");
     fireEvent.click(screen.getByText("Promote…"));
     expect(onPromote).toHaveBeenCalledWith(["/Users/test/proj/packages/site"]);
+  });
+});
+
+// Task 7 of docs/plans/2026-12-03-usage-slice2-show.md. A switch or a Remove ends in a rescan, which hands the pane a
+// new `scannedAt`; neither focus nor `usage-changed` follows it.
+describe("RepoPane's Its assets, called here", () => {
+  it("asks again after a scan and not on an ordinary render, and never shows one repository's list under another", async () => {
+    const asked: string[] = [];
+    mockIPC(
+      (cmd, args) => {
+        if (cmd !== "get_repo_usage") return undefined;
+        const root = (args as { root: string }).root;
+        asked.push(root);
+        // The second repository never answers: what it shows meanwhile is the test.
+        if (root !== base.repoPath) return new Promise(() => {});
+        return { since_ms: 0, later: [], nothing_held: [], rows: [{ name: "proj-skill", calls: 2 }], also: null, nested: false };
+      },
+      { shouldMockEvents: true }
+    );
+    try {
+      const pane = (repoPath: string, scannedAt: Date) => <RepoPane {...base} {...docked()} repoPath={repoPath} scannedAt={scannedAt} />;
+      const first = new Date(1_000);
+      const { rerender } = render(pane(base.repoPath, first));
+      expect(await within(card()).findByText("proj-skill")).toBeTruthy();
+      expect(asked).toEqual([base.repoPath]);
+      await act(async () => rerender(pane(base.repoPath, first)));
+      expect(asked).toHaveLength(1);
+      await act(async () => rerender(pane(base.repoPath, new Date(2_000))));
+      expect(asked).toHaveLength(2);
+      await act(async () => rerender(pane("/Users/test/other", new Date(2_000))));
+      expect(asked).toEqual([base.repoPath, base.repoPath, "/Users/test/other"]);
+      expect(within(card()).queryByText("proj-skill")).toBeNull();
+      expect(within(card()).queryByText("Its assets, called here")).toBeNull();
+      cleanup();
+    } finally {
+      clearMocks();
+    }
   });
 });

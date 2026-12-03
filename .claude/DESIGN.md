@@ -2299,6 +2299,29 @@ size at normal weight.
   `pending` prints no figure anywhere: head, legend and Rescan stay. `notice`
   is its own `border-t border-line` section between the store and the
   actions.
+- **Its assets, called here** (Task 7 of
+  `docs/plans/2026-12-03-usage-slice2-show.md`, frame repo-A2 of
+  `docs/design-ref-prototypes/2026-12-03-usage-show.html`), given
+  `calledHere`: `get_repo_usage`'s reply (`docs/ipc.md` entry 80), which
+  RepoPane asks for its root through `useUsageQuery`, again after each scan
+  (`scannedAt`), since a switch or a Remove ends in one and fires no
+  `usage-changed`. A `null` reply, or none, draws no section. Drawn after By
+  engine and before the store section, `border-t border-line` like the rest
+  (the store section takes its border when either is drawn). The head is
+  "Its assets, called here" with `usageSince`'s "since {date}". Rows are By
+  engine's non-button rows with an empty mark cell, so the name stays in the
+  second of three cells: the asset's name and `usageCallsHere`'s "31 calls",
+  "1 call" or "No calls", the last in `text-ink-3`. At most four, ordered by
+  the backend. Under them, each in `captionClass` with `px-2.5 pt-1`: one
+  "Hanger holds {engine} calls only since {date}." per `later` engine, the
+  "Hanger holds no calls from {engines} yet." line for `nothing_held`,
+  `usageAlsoLoads` for `also` ("{engine} also loads {names}. Hanger does not
+  count those calls.", "some of these" past two names, and "load" for
+  several engines), then "Calls recorded with a working folder in this
+  repository, on this Mac.", and with `nested` "Calls in a repository linked
+  inside it are counted there." Every string is in `usageCopy.ts`. The
+  section inside the 280px card and long names are unverified in the running
+  app.
 - **The global store** · "{n} assets", with All engines picked (round 14
   q2): `LinkStateLegend` from `SummaryStrip.tsx`, whose toggles filter the
   list.

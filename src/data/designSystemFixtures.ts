@@ -7,7 +7,7 @@
  * is never mistaken for the store. Do not import from anywhere else.
  */
 import type { AssetItem } from "../utils/listRowCopy";
-import type { AssetUsage } from "../types/usage";
+import type { AssetUsage, RepoUsage } from "../types/usage";
 import type { EngineReachInfo, TileSwitch } from "../components/EngineReachTiles";
 import type { StateCounts } from "../utils/linkStateCounts";
 import type { ScanStatus } from "../hooks/useScanStatus";
@@ -295,6 +295,21 @@ export const SAMPLE_REPO_ENGINE_COUNTS: EngineCountRow[] = [
   { key: "claude_code", engineKey: "claude_code", engineName: "Claude Code", value: 96 },
   { key: "codex", engineKey: "codex", engineName: "Codex", value: 1 },
 ];
+
+/** A repository card's "Its assets, called here" (`get_repo_usage`): a figure, one call, no calls, a later engine and
+ *  an engine Hanger does not count. */
+export const SAMPLE_REPO_CALLED_HERE: RepoUsage = {
+  since_ms: Date.UTC(2026, 10, 4),
+  later: [{ name: "Codex", since_ms: Date.UTC(2026, 10, 20) }],
+  nothing_held: [],
+  rows: [
+    { name: "changelog-formatter", calls: 31 },
+    { name: "migration-notes", calls: 1 },
+    { name: "pr-checklist", calls: 0 },
+  ],
+  also: { engines: ["Gemini CLI"], names: ["migration-notes"] },
+  nested: false,
+};
 
 export const SAMPLE_ENGINE_STRIP: EngineStripFigures = {
   segments: [

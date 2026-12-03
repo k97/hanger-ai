@@ -111,3 +111,24 @@ export function unusedLine(engines: string[], { uncounted, waiting, newer }: Not
   const rest = parts.join("; ");
   return `Hanger counted no call to these from ${orNames(engines)} in 30 days.${rest && ` Not shown: ${rest}.`}`;
 }
+
+/* A repository card's "Its assets, called here" (docs/ipc.md entry 80). Drafts, awaiting sign-off. */
+export const USAGE_CALLED_HERE = "Its assets, called here";
+export const USAGE_CALLED_HERE_NOTE = "Calls recorded with a working folder in this repository, on this Mac.";
+export const USAGE_NESTED_NOTE = "Calls in a repository linked inside it are counted there.";
+
+/** A row's figure, the backend's count. */
+export function usageCallsHere(calls: number): string {
+  if (calls === 0) return "No calls";
+  if (calls === 1) return "1 call";
+  return `${calls} calls`;
+}
+
+export const usageHeldOnlySince = (engine: string, ms: number) => `Hanger holds ${engine} calls only since ${usageDay(ms)}.`;
+
+/** The table gives one engine's form; several take the plural verb, as the uncounted-loader line does. */
+export function usageAlsoLoads(engines: string[], names: string[]): string {
+  const which = names.length > 2 ? "some of these" : joinNames(names);
+  const who = engines.length === 1 ? `${engines[0]} also loads` : `${joinNames(engines)} also load`;
+  return `${who} ${which}. Hanger does not count those calls.`;
+}
