@@ -435,16 +435,30 @@ struct Tally {
     last: Option<(i64, Option<String>)>,
 }
 
+/// A call as "One matching rule" reads it: engine, kind, name and tool.
+type CallKey = (String, String, String, Option<String>);
+
 fn tally(conn: &Connection, matcher: &Matcher, since: i64) -> rusqlite::Result<Tally> {
     let mut stmt = conn.prepare("SELECT engine, kind, name, tool, ts, folder, session_ref FROM usage_event WHERE ts >= ?1")?;
     let mut rows = stmt.query(params![since])?;
     let mut t = Tally::default();
+    // The window repeats a few distinct calls many times: each is matched once.
+    let mut matched: HashMap<CallKey, bool> = HashMap::new();
     while let Some(r) = rows.next()? {
-        let (engine, kind, name, tool): (String, String, String, Option<String>) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
-        let Some(recorded) = ENGINES.into_iter().find(|e| e.id() == engine) else { continue };
-        if !matcher.matches(recorded, &kind, &name, tool.as_deref()) {
+        let key: CallKey = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+        let hit = match matched.get(&key) {
+            Some(&hit) => hit,
+            None => {
+                let (engine, kind, name, tool) = &key;
+                let hit = ENGINES.into_iter().find(|e| e.id() == engine).is_some_and(|e| matcher.matches(e, kind, name, tool.as_deref()));
+                matched.insert(key.clone(), hit);
+                hit
+            }
+        };
+        if !hit {
             continue;
         }
+        let (engine, kind, _, tool) = key;
         let ts: i64 = r.get(4)?;
         *t.per_engine.entry(engine).or_default() += 1;
         t.total += 1;
@@ -787,23 +801,28 @@ pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite:
     let repos = column(conn, "SELECT abs_path FROM roots WHERE kind = 'project'")?;
     let ours = |file: &Path| file.parent().is_some_and(|f| repo_of(&f.to_string_lossy(), &repos) == Some(root));
     let window = input.now_ms - WINDOW_MS;
-    // The window's calls whose working folder is in this repository and in no repository linked inside it.
-    let mut calls: Vec<(Engine, String, String, Option<String>)> = Vec::new();
-    let mut stmt = conn.prepare("SELECT engine, kind, name, tool, folder FROM usage_event WHERE ts >= ?1 AND folder IS NOT NULL")?;
+    // The window's distinct calls whose working folder is in this repository and in no repository linked inside it,
+    // each with how many times it was made: a call is matched once, not once per time.
+    let mut calls: Vec<(Engine, String, String, Option<String>, i64)> = Vec::new();
+    let mut stmt = conn.prepare(
+        "SELECT engine, kind, name, tool, folder, COUNT(*) FROM usage_event WHERE ts >= ?1 AND folder IS NOT NULL
+         GROUP BY engine, kind, name, tool, folder",
+    )?;
     let mut rows = stmt.query([window])?;
     while let Some(r) = rows.next()? {
         let (engine, folder): (String, String) = (r.get(0)?, r.get(4)?);
         let Some(engine) = ENGINES.into_iter().find(|e| e.id() == engine) else { continue };
         if repo_of(&folder, &repos) == Some(root) {
-            calls.push((engine, r.get(1)?, r.get(2)?, r.get(3)?));
+            calls.push((engine, r.get(1)?, r.get(2)?, r.get(3)?, r.get(5)?));
         }
     }
     let engines = engine_names(conn)?;
     let now = counted_now(input.observed);
     let held = held_since(conn)?;
 
-    let here_row = |of: Of, name: &str, loaders: &[Named], callers: Vec<Engine>| {
-        let mut row = HereRow { name: name.to_string(), calls: callers.len() as i64, engines: Vec::new(), uncounted: Vec::new() };
+    let here_row = |of: Of, name: &str, loaders: &[Named], callers: Vec<(Engine, i64)>| {
+        let calls = callers.iter().map(|&(_, n)| n).sum();
+        let mut row = HereRow { name: name.to_string(), calls, engines: Vec::new(), uncounted: Vec::new() };
         for (key, display) in loaders {
             match ENGINES.into_iter().find(|&e| key_of(e) == key).filter(|&e| counts(e, of)) {
                 Some(e) => row.engines.push(e),
@@ -811,7 +830,7 @@ pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite:
             }
         }
         let counted = row.engines.clone();
-        row.engines.extend(callers);
+        row.engines.extend(callers.into_iter().map(|(e, _)| e));
         // "No calls" only where every counted loader is read now and one holds history.
         let shown = row.calls > 0
             || (counted.iter().all(|e| now.contains(e)) && counted.iter().any(|e| held.contains_key(e.id())));
@@ -824,21 +843,22 @@ pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite:
     for group in assets.chunk_by(|a, b| a.abs_path == b.abs_path) {
         let Some(first) = group.iter().find(|r| r.parse_status == "ok") else { continue };
         let path = &first.abs_path;
-        let (of, file, matcher) = if first.category == "skill" {
-            (Of::Skill, Path::new(path).join("SKILL.md"), skill_matcher(&first.name, path, &links))
-        } else {
-            (Of::Subagent, PathBuf::from(path), subagent_matcher(&first.name, path))
-        };
+        let skill = first.category == "skill";
+        let file = if skill { Path::new(path).join("SKILL.md") } else { PathBuf::from(path) };
+        // Another repository's asset needs no matcher.
         if !ours(&file) || !file.is_file() {
             continue;
         }
-        let callers = calls.iter().filter(|(e, k, n, t)| matcher.matches(*e, k, n, t.as_deref())).map(|c| c.0).collect();
+        let (of, matcher) =
+            if skill { (Of::Skill, skill_matcher(&first.name, path, &links)) } else { (Of::Subagent, subagent_matcher(&first.name, path)) };
+        let callers =
+            calls.iter().filter(|(e, k, n, t, _)| matcher.matches(*e, k, n, t.as_deref())).map(|c| (c.0, c.4)).collect();
         shown.extend(here_row(of, &first.name, &loaders_of(input, path, group, &engines), callers));
     }
 
     // A server is one row however many of this repository's files declare it; its loaders are those files' hosts.
     let known = known_servers(conn, input.registrations)?;
-    let hits: Vec<Vec<usize>> = calls.iter().map(|(e, k, n, t)| server_hits(*e, k, n, t.as_deref(), &known)).collect();
+    let hits: Vec<Vec<usize>> = calls.iter().map(|(e, k, n, t, _)| server_hits(*e, k, n, t.as_deref(), &known)).collect();
     let tools = asset_rows(conn, "WHERE a.category = 'tool' AND a.parse_status = 'ok' ORDER BY a.name, a.id", [])?;
     for group in tools.chunk_by(|a, b| a.name == b.name) {
         let name = &group[0].name;
@@ -852,7 +872,7 @@ pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite:
             .collect();
         // No file of this repository declares it: no loader, so `here_row` shows nothing.
         let Some(at) = known.iter().position(|k| &k.name == name) else { continue };
-        let callers = calls.iter().zip(&hits).filter(|(_, h)| h.contains(&at)).map(|(c, _)| c.0).collect();
+        let callers = calls.iter().zip(&hits).filter(|(_, h)| h.contains(&at)).map(|(c, _)| (c.0, c.4)).collect();
         shown.extend(here_row(Of::Server, name, &loaders, callers));
     }
 
