@@ -25,7 +25,7 @@ import { registrationKey } from "../utils/mcpRegistration";
 import { groupProcesses, type ProcessMatch } from "../utils/mcpServerView";
 import { ancestorReachNote, cardSecondLine, mergeReach, sortServerRows, transportChipLabel, type McpServerRow } from "../utils/serverRows";
 import { sumGlobalAssets } from "../utils/globalAssetCount";
-import { captionClass, groupLabelClass } from "./typeRoles";
+import { captionClass, chipLabelClass, groupLabelClass } from "./typeRoles";
 import { useUsageQuery } from "../hooks/useUsage";
 import type { UnusedAssets } from "../types/usage";
 import {
@@ -1523,7 +1523,7 @@ export default function ProfilePane({
             loading={loading}
             trailing={
               unused && (
-                <span className="ml-auto shrink-0 inline-flex items-center gap-1 h-7 pl-3 pr-px rounded-pill bg-tint font-sans text-small text-ink-1 whitespace-nowrap">
+                <span className={`ml-auto shrink-0 inline-flex items-center gap-1 h-7 pl-3 pr-px rounded-pill bg-tint whitespace-nowrap ${chipLabelClass}`}>
                   {USAGE_UNUSED}
                   <button type="button" aria-label={USAGE_REMOVE_FILTER} className={miniIconBtnClass} onClick={() => showUnused(false)}>
                     <XMarkIcon size={12} aria-hidden="true" />

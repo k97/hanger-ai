@@ -214,7 +214,7 @@ rulings recorded in `src/__tests__/type-roles.test.ts:9`, 2026-08-27):
 | Size | Role | Ink | Utility | Source |
 |---|---|---|---|---|
 | 13 | body — labels, values, prose, list names, tabs | `--ink-1` for values and prose, `--ink-3` for labels, `--ink-2` for a row's prose under its mono name | `text-base-app` | `rowLabelClass`, `rowValueClass`, `sectionHeadClass`, `groupLabelClass`, `rowProseClass` (`typeRoles.ts:7,9-10,14,20`) |
-| 12 | secondary — captions, mono values, paths, chips, counts, foot and stamp lines | `--ink-1` for `rowMonoClass` values, `--ink-2` / `--ink-3` for captions and grey mono labels | `text-small` | `captionClass`, `rowMonoClass`, `monoLabelClass` (`typeRoles.ts`); the pane lists' group heads (`GroupHead.tsx`) |
+| 12 | secondary — captions, mono values, paths, chips, counts, foot and stamp lines | `--ink-1` for `rowMonoClass` values, `--ink-2` / `--ink-3` for captions and grey mono labels | `text-small` | `captionClass`, `rowMonoClass`, `monoLabelClass`, `chipLabelClass` (Global's "Unused in 30 days" filter chip, at `--ink-1`) (`typeRoles.ts`); the pane lists' group heads (`GroupHead.tsx`) |
 | 11 | filled badges and chips | `--ink-3` | `text-micro` | e.g. the inspector list's scope pill (`Flyout.tsx:868`) |
 | 16 | titles and top content headings | `--ink-1` | `text-lg-app` | the inspector's title `h2` (`Flyout.tsx:654`), a document's `#` and `##` (`MarkdownDoc.tsx:89`); `###` and deeper step down to `sectionHeadClass` (`:93`) |
 | 32 | display — the big stat numeral | `--ink-1` | `text-display` | `NeedsReviewPane.tsx` |
