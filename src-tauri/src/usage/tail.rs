@@ -71,6 +71,10 @@ impl SourceState {
             SourceState::BlockedByMacos => 3,
         }
     }
+
+    fn is_refusal(self) -> bool {
+        self.rank() >= SourceState::NotReadable.rank()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,11 +93,16 @@ impl RootReport {
         let worse = state.rank() > self.state.rank();
         if worse {
             self.state = state;
-            if state.rank() >= SourceState::NotReadable.rank() {
+            if state.is_refusal() {
                 self.blocked = Some(path.to_path_buf());
             }
         }
         worse
+    }
+
+    /// `note` for a path that failed. A refused one is named by what Finder can show.
+    fn note_failed(&mut self, state: SourceState, path: &Path) -> bool {
+        self.note(state, if state.is_refusal() { nearest_that_answers(path) } else { path })
     }
 }
 
@@ -147,7 +156,7 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
                 Ok(Commit::Refused) => return Ok(Commit::Refused),
                 Err(Failed::Store(e)) => return Err(e),
                 Err(Failed::File(e)) => {
-                    if report.note(state_for_error(Some(&e)), nearest_that_answers(&path)) {
+                    if report.note_failed(state_for_error(Some(&e)), &path) {
                         on_root(report.clone());
                     }
                 }
@@ -165,7 +174,7 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
-                report.note(walk_state(&e), nearest_that_answers(e.path().unwrap_or(&root.dir)));
+                report.note_failed(walk_state(&e), e.path().unwrap_or(&root.dir));
                 continue;
             }
         };
@@ -179,7 +188,7 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
         match entry.metadata() {
             Ok(meta) => files.push((entry.depth(), entry.into_path(), meta)),
             Err(e) => {
-                report.note(walk_state(&e), nearest_that_answers(entry.path()));
+                report.note_failed(walk_state(&e), entry.path());
             }
         }
     }
