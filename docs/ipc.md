@@ -1478,7 +1478,7 @@ What Settings → Permissions draws: whether session files, engine folders and r
 ### PermissionRow Schema
 - `id`: `"sessions" | "engines" | "repositories"`
 - `state`: `"reading" | "turned_off" | "blocked_by_macos" | "blocked" | "not_readable" | "allowed" | "not_checked_yet" | "nothing_to_read" | null` (`null`: not known)
-- `paths`: `string[]` (for `sessions`, at most one path per session folder that met a refusal: the folder or file that refused, or, when that cannot be looked up, the nearest folder above it that can, each listed once; for `repositories`, the repositories whose walk met a refusal; for `engines`, the scan's refusal lines, identical ones listed once: its warnings that report one, and for reads it was refused without warning, one line per distinct path named, which is the nearest path that can be looked up ([scanning.md](scanning.md), "The access record"))
+- `paths`: `string[]` (for `sessions`, at most one path per session folder that met a refusal: the folder or file that refused, or, when that cannot be looked up, the nearest folder above it that can, each listed once; for `repositories`, the linked repositories under `~/Documents`, `~/Desktop` or `~/Downloads`, as resolved paths, whose walk in the last completed scan met a refusal; for `engines`, the scan's refusal lines, identical ones listed once: its warnings that report one, and for reads it was refused without warning, one line per distinct path named, which is the nearest path that can be looked up ([scanning.md](scanning.md), "The access record"))
 - `reveal`: `string | null` (the first of them as an absolute path; `null` when there is none or the scan kept only its name)
 
 ---
