@@ -386,10 +386,13 @@ pub(crate) fn denial_warning(denial: Denial, path: &str) -> String {
     }
 }
 
-/// Keeps the refusal behind a read the scan would otherwise drop, for the access record alone.
+/// Keeps the refusal behind a read the scan would otherwise drop, for the access record alone. Nothing below a
+/// folder that refuses can be asked about, there or not, so what is named is the nearest of the path and the folders
+/// above it that answers an `lstat`.
 fn note_unread(unread: &mut Vec<String>, error: &std::io::Error, path: &Path) {
     if let Some(denial) = classify_denial(Some(error)) {
-        unread.push(denial_warning(denial, &path.to_string_lossy()));
+        let named = path.ancestors().find(|p| fs::symlink_metadata(p).is_ok()).unwrap_or(path);
+        unread.push(denial_warning(denial, &named.to_string_lossy()));
     }
 }
 
@@ -1311,8 +1314,6 @@ impl DirectoryScanner {
         let mut parse_warnings = Vec::new();
         parse_warnings.extend(engine_root_denials);
         let mut unread: Vec<String> = Vec::new();
-        // Engine roots that would not list.
-        let mut unlisted: Vec<PathBuf> = Vec::new();
 
         // One resolver for the whole scan: it loads the plugin-store
         // manifests once and memoizes the checked-out git walk per
@@ -1381,12 +1382,7 @@ impl DirectoryScanner {
                 }
 
                 let g_path_buf = Path::new(g_path);
-                let listing = fs::read_dir(g_path_buf).inspect_err(|e| note_unread(&mut unread, e, g_path_buf));
-                let listed = listing.is_ok();
-                if !listed {
-                    unlisted.push(g_path_buf.to_path_buf());
-                }
-                if let Ok(entries) = listing {
+                if let Ok(entries) = fs::read_dir(g_path_buf).inspect_err(|e| note_unread(&mut unread, e, g_path_buf)) {
                     for entry in entries.flatten() {
                         let path = entry.path();
                         let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -1500,9 +1496,8 @@ impl DirectoryScanner {
                 if skills_shared {
                     ensure_shared_root(&store_opt, &mut shared_agents_root_id);
                 }
-                // Under a folder that would not list, every path is refused, there or not; the folder is already kept.
                 let skills_dir = fs::metadata(&skills_path)
-                    .inspect_err(|e| if listed { note_unread(&mut unread, e, &skills_path) })
+                    .inspect_err(|e| note_unread(&mut unread, e, &skills_path))
                     .is_ok_and(|m| m.is_dir());
                 if skills_dir {
                     let walker = WalkBuilder::new(&skills_path)
@@ -1633,13 +1628,11 @@ impl DirectoryScanner {
                 // its plugins each carry an `agents/` folder of their own.
                 if agent.id == "antigravity" {
                     let plugins_dir = g_path_buf.join("plugins");
-                    let listing = fs::read_dir(&plugins_dir)
-                        .inspect_err(|e| if listed { note_unread(&mut unread, e, &plugins_dir) });
-                    if let Ok(entries) = listing {
+                    if let Ok(entries) = fs::read_dir(&plugins_dir).inspect_err(|e| note_unread(&mut unread, e, &plugins_dir)) {
                         for entry in entries.flatten() {
                             let path = entry.path();
                             let is_dir = fs::metadata(&path)
-                                .inspect_err(|e| if listed { note_unread(&mut unread, e, &path) })
+                                .inspect_err(|e| note_unread(&mut unread, e, &path))
                                 .is_ok_and(|m| m.is_dir());
                             if is_dir {
                                 let p = path.join("agents");
@@ -1657,7 +1650,7 @@ impl DirectoryScanner {
                         ensure_shared_root(&store_opt, &mut shared_agents_root_id);
                     }
                     let subagents_dir = fs::metadata(&subagents_path)
-                        .inspect_err(|e| if listed { note_unread(&mut unread, e, &subagents_path) })
+                        .inspect_err(|e| note_unread(&mut unread, e, &subagents_path))
                         .is_ok_and(|m| m.is_dir());
                     if subagents_dir {
                         let walker = WalkBuilder::new(&subagents_path)
@@ -1821,12 +1814,9 @@ impl DirectoryScanner {
             parse_warnings.extend(
                 machine.problems.iter().map(|p| format!("{}: {}", p.path, p.detail)),
             );
-            // A config behind a refusal is no problem to warn of; it goes to the access record. As above, nothing
-            // under an engine root that would not list is kept beside it.
+            // A config behind a refusal is no problem to warn of; it goes to the access record.
             for (path, error) in &machine.refused {
-                if !unlisted.iter().any(|root| path.starts_with(root)) {
-                    note_unread(&mut unread, error, path);
-                }
+                note_unread(&mut unread, error, path);
             }
 
             let home_dir = get_home_dir();

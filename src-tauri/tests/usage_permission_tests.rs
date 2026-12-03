@@ -656,19 +656,22 @@ fn an_antigravity_plugins_folder_linked_behind_a_refusal_is_reported() {
 #[test]
 fn an_antigravity_plugin_that_cannot_be_reached_is_reported() {
     let mut h = Home::new();
-    let plugin = h.dir(".gemini/config/plugins/one");
-    // Lists and cannot be entered: the plugin is named, and nothing can be asked of it.
-    h.chmod(&h.home.join(".gemini/config/plugins"), 0o444);
-    assert_engines_refused(&h, &plugin);
+    h.dir(".gemini/config/plugins/one");
+    // Lists and cannot be entered: nothing can be asked of a plugin under it, so the folder is named.
+    let plugins = h.home.join(".gemini/config/plugins");
+    h.chmod(&plugins, 0o444);
+    assert_engines_refused(&h, &plugins);
 }
 
-/// An MCP host with no engine folder of its own: the config file is all there is to ask for.
+/// An MCP host with no engine folder of its own: the config file is all there is to ask for, and the folder that
+/// refuses to answer is named.
 #[test]
 fn an_mcp_host_folder_that_refuses_is_reported() {
     let mut h = Home::new();
     let config = h.file("Library/Application Support/Claude/claude_desktop_config.json", "{}");
-    h.lock(config.parent().unwrap());
-    assert_engines_refused(&h, &config);
+    let folder = config.parent().unwrap();
+    h.lock(folder);
+    assert_engines_refused(&h, folder);
 }
 
 #[test]
@@ -683,8 +686,9 @@ fn a_folder_of_mcp_profiles_that_will_not_list_is_reported() {
 fn an_mcp_profile_that_refuses_is_reported() {
     let mut h = Home::new();
     let config = h.file("Library/Application Support/Code/User/profiles/one/mcp.json", "{}");
-    h.lock(config.parent().unwrap());
-    assert_engines_refused(&h, &config);
+    let profile = config.parent().unwrap();
+    h.lock(profile);
+    assert_engines_refused(&h, profile);
 }
 
 /// Three sources read `.claude.json`; it is named once.
@@ -711,4 +715,33 @@ fn what_is_not_there_is_never_refused() {
     h.scan(&[]);
     assert_eq!(h.record().unwrap().engine_denials, Vec::<String>::new());
     assert_eq!(found(row(&h.report(), RowId::Engines)), (Some(RowState::Reading), vec![], None));
+}
+
+/// Several configs are looked for under it, none of which need be there: the folder is what refused, it exists and
+/// Finder can show it.
+#[test]
+fn a_locked_folder_holding_several_configs_is_named_once() {
+    let mut h = Home::new();
+    let user = h.dir("Library/Application Support/Code/User");
+    h.lock(&user);
+    assert_engines_refused(&h, &user);
+}
+
+/// A folder that lists and cannot be entered refuses every path under it, there or not.
+fn assert_a_folder_that_cannot_be_entered_names_only_itself(folder: &str, file: &str) {
+    let mut h = Home::new();
+    h.file(&format!("{folder}/{file}"), "Rules.\n");
+    let folder = h.home.join(folder);
+    h.chmod(&folder, 0o444);
+    assert_engines_refused(&h, &folder);
+}
+
+#[test]
+fn an_engine_folder_that_cannot_be_entered_names_only_itself() {
+    assert_a_folder_that_cannot_be_entered_names_only_itself(".claude", "CLAUDE.md");
+}
+
+#[test]
+fn an_antigravity_root_that_cannot_be_entered_names_only_itself() {
+    assert_a_folder_that_cannot_be_entered_names_only_itself(".gemini/config", "GEMINI.md");
 }
