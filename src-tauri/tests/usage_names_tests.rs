@@ -31,6 +31,21 @@ fn plugin(name: &str) -> KnownServer {
     // "my  server" -> "my__server"; the recorder split its call as ("my", "server__look")
     assert_eq!(claude_mcp_servers("my", "server__look", &[srv("my"), srv("my  server")]), vec![0, 1]);
 }
+#[test] fn a_connector_also_answers_to_its_name_with_underscore_runs_collapsed() {
+    // Claude Code collapses and trims the underscores of a "claude.ai " name; the prefix is not stored.
+    assert_eq!(claude_mcp_servers("claude_ai_Foo_beta", "read", &[connector("Foo (beta)")]), vec![0]);
+    assert_eq!(claude_mcp_servers("claude_ai_Foo_beta", "read", &[srv("Foo (beta)")]), Vec::<usize>::new());
+}
+#[test] fn a_plugin_server_holding_a_double_underscore_matches() {
+    // "plugin_probe-plugin_my__server", split by the recorder at the first "__"
+    assert_eq!(claude_mcp_servers("plugin_probe-plugin_my", "server__look", &[plugin("my  server")]), vec![0]);
+    assert_eq!(claude_mcp_servers("plugin_probe-plugin_my", "server__look", &[srv("my  server")]), Vec::<usize>::new());
+}
+#[test] fn a_plugin_whose_own_name_holds_a_double_underscore_matches() {
+    // plugin "my__plugin", server "probe"
+    assert_eq!(claude_mcp_servers("plugin_my", "plugin_probe__x", &[plugin("probe")]), vec![0]);
+    assert_eq!(claude_mcp_servers("plugin_my", "plugin_probe__x", &[srv("probe")]), Vec::<usize>::new());
+}
 #[test] fn codex_matches_raw_or_normalised() {
     assert_eq!(codex_mcp_servers("my.docs", &[srv("my.docs")]), vec![0]);
     assert_eq!(codex_mcp_servers("my_docs", &[srv("my.docs")]), vec![0]);

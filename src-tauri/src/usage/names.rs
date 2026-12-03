@@ -29,10 +29,17 @@ pub fn claude_mcp_servers(call_server: &str, call_tool: &str, known: &[KnownServ
     matching(known, |k| {
         let ns = namespace(&k.name);
         call.starts_with(&format!("{ns}__"))
-            || (k.connector && call.starts_with(&format!("claude_ai_{ns}__")))
-            // shortcut: a plugin server whose namespace holds "__" is cut by the split and never matches here; match on `call` if one turns up.
-            || (k.plugin && call_server.starts_with("plugin_") && call_server.ends_with(&format!("_{ns}")))
+            || (k.connector && connector_ids(&ns).iter().any(|id| call.starts_with(&format!("{id}__"))))
+            // On the whole call: a "__" in the plugin's name or the server's moves the split.
+            || (k.plugin && call.starts_with("plugin_") && call.contains(&format!("_{ns}__")))
     })
+}
+
+/// Both spellings of a connector's id: Claude Code also collapses its runs of "_" and trims the end.
+fn connector_ids(ns: &str) -> [String; 2] {
+    let id = format!("claude_ai_{ns}");
+    let collapsed = id.split('_').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("_");
+    [id, collapsed]
 }
 
 pub fn codex_mcp_servers(call_server: &str, known: &[KnownServer]) -> Vec<usize> {
