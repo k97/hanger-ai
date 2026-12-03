@@ -33,8 +33,8 @@ needs the `onboarding_complete` preference to be `"true"`
 (`src-tauri/src/usage/store.rs` → `reading_allowed`), and writing that key
 wakes the counting thread. Counting is still on unless it is stored off.
 
-An install updating from an earlier version needs nothing: at launch the app
-skips onboarding only when that value is `"true"` (`src/App.tsx`,
+An install that finished onboarding on an earlier version needs nothing: at
+launch the app skips onboarding only when that value is `"true"` (`src/App.tsx`,
 `onboardingFinished`), and Import settings does not touch preferences.
 
 On a new install the first read of the whole history now starts as the first
