@@ -32,6 +32,7 @@
 - Gates, exactly: `npx vitest run` (repo root); `cargo test` (from `src-tauri/`); `bunx tsc --noEmit` (report exit code); `gitleaks detect --source .` and `gitleaks detect --source . --no-git -c .gitleaks.toml` (repo root). `export PATH="$HOME/.bun/bin:$PATH"` first.
 - Work only in a dedicated worktree: `git worktree add /Users/karthik/Work/Labs/hanger-ai/.worktrees/usage-count -b k97/usage-count`, with `node_modules` symlinked in. Every path and command below is relative to it. A peer's live `tauri dev` in the shared checkout would otherwise rebuild with this branch under the real `HOME`, and `cargo test` relaunches it. Never push. Every commit ends `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Run `/simplify` before a code commit. Commit in its own Bash call (the hook refuses `-n` or a heredoc beside it). Shared files (`App.tsx`, `lib.rs`, docs) are staged by hunk per `shared-checkout.md` if a peer holds edits.
 - Any commit that adds a test file or a command also runs `~/.bun/bin/bun run src/__tests__/readmeCounts.ts` and includes `README.md`.
+- `tail::roots` honours `CLAUDE_CONFIG_DIR` and `CODEX_HOME` through `engine_base`, so a fixture home alone does not keep a test off real sessions. Tests build `Root`s by hand from the fixture directory. A test that must call `tail::roots` clears both variables under one shared mutex first. `cargo test` is run with both unset.
 - Never read the owner's session files, or anything under `~/.claude/projects` or `~/.codex/sessions`. **Never run this branch's app under the real `HOME`**: dev and release share `com.rkarthik.hanger`, so the migration would make the installed app's MCP server answer `other_version`, and an answered notice would read real transcripts.
 
 ## Review Focus
@@ -46,7 +47,7 @@
 
 | Path | Holds |
 |---|---|
-| `src-tauri/src/usage/mod.rs` | `Engine`, `Kind`, `Call`, `BadLine`, `name_ok` |
+| `src-tauri/src/usage/mod.rs` | `Engine`, `Kind`, `Call`, `Parsed`, `BadLine`, `name_ok`, `typed_ok` |
 | `src-tauri/src/usage/claude.rs`, `codex.rs` | one line in, calls out (ported) |
 | `src-tauri/src/usage/store.rs` | preference keys, gate, batch commit, clear |
 | `src-tauri/src/usage/tail.rs` | roots, walk, offsets, line cap, `sweep` |
@@ -102,11 +103,13 @@ pub enum Kind { Skill, Typed, Mcp, Agent }   // id(): "skill" | "typed" | "mcp" 
 pub struct Call { pub call_id: String, pub ts_ms: i64, pub kind: Kind, pub name: String,
     pub tool: Option<String>, pub in_subagent: bool, pub folder: Option<String> }
 pub struct BadLine;                          // carries nothing: a serde error quotes the input
-pub fn name_ok(s: &str) -> bool;             // 1..=200 chars, no whitespace, no control
-pub fn claude::calls_in_line(line: &[u8], in_subagent_file: bool) -> Result<Vec<Call>, BadLine>;
+#[derive(Default)] pub struct Parsed { pub calls: Vec<Call>, pub rejected: u32 }  // rejected: a name that failed its check
+pub fn name_ok(s: &str) -> bool;             // 1..=200 chars, no control; spaces allowed ("Code Reviewer")
+pub fn typed_ok(s: &str) -> bool;            // name_ok and only A-Za-z0-9 . _ : -  (typed commands only)
+pub fn claude::calls_in_line(line: &[u8], in_subagent_file: bool) -> Result<Parsed, BadLine>;
 pub struct codex::Head { pub folder: Option<String>, pub in_subagent: bool }   // derive Default
 pub fn codex::head(first_line: &[u8]) -> Head;
-pub fn codex::calls_in_line(line: &[u8], head: &Head) -> Result<Vec<Call>, BadLine>;
+pub fn codex::calls_in_line(line: &[u8], head: &Head) -> Result<Parsed, BadLine>;
 ```
 Types derive `Debug, Clone, PartialEq, Eq` (`Engine`, `Kind` also `Copy`).
 
@@ -142,11 +145,16 @@ pub fn typed_line(content: &str) -> String {
   // "<command-name>/demo-skill</command-name>…" and
   // "<command-message>demo-skill</command-message>\n<command-name>/demo-skill</command-name>"
   //   -> one (Typed, "demo-skill"), call_id == format!("typed:{TS_MS}:demo-skill")
-  // "please run <command-name>/x</command-name>"          -> empty (must open the line)
-  // "<command-name>a pasted sentence</command-name>"      -> empty (name_ok)
+  // "please run <command-name>/x</command-name>"          -> no calls, rejected 0 (must open the line)
+  // "<command-name>a pasted sentence</command-name>"      -> no calls, rejected 1 (typed_ok)
+  // "<command-name>pasted;text</command-name>"            -> no calls, rejected 1 (typed_ok)
+}
+#[test] fn names_with_spaces_are_kept_outside_typed_commands() {
+  // Agent {"subagent_type":" Code Reviewer "} -> (Agent, "Code Reviewer"); Skill {"skill":"Demo Skill"} -> (Skill, "Demo Skill")
+  // a name holding "\n" -> no calls, rejected 1
 }
 #[test] fn bad_input_yields_nothing_and_never_panics() {
-  // b"{not json \"tool_use\"" -> Err(BadLine); a 300-char skill name of 'é' -> empty
+  // b"{not json \"tool_use\"" -> Err(BadLine); a 300-char skill name of 'é' -> no calls, rejected 1
   // a countable call whose timestamp is missing or unparsable -> Err(BadLine), so it is tallied as skipped
 }
 #[test] fn codex_counts_both_mcp_shapes_and_nothing_else() {
@@ -160,7 +168,7 @@ pub fn typed_line(content: &str) -> String {
 }
 ```
 - [ ] **Step 2:** `cd /Users/karthik/Work/Labs/hanger-ai/.worktrees/usage-count/src-tauri && cargo test --test usage_parse_tests` → fails: `could not find usage in tauri_app_lib`.
-- [ ] **Step 3: Implement.** Private serde structs declare only: `type`, `timestamp`, `cwd`, `isSidechain`, `message.content` (untagged string or blocks), block `type/id/name/text`, `input.{skill,name,subagent_type}` as `Option<Value>`. Codex: `payload.{type,call_id,invocation.{server,tool},item.{type,id,server,tool}}`, head `payload.{cwd,parent_thread_id,source.subagent}`. `call_id`, names and tools pass `name_ok`; `folder` is kept verbatim up to 4096 chars. A line that would yield a call but has no parsable time is `Err(BadLine)`. Never slice strings by byte index. Each ported file opens with:
+- [ ] **Step 3: Implement.** Private serde structs declare only: `type`, `timestamp`, `cwd`, `isSidechain`, `message.content` (untagged string or blocks), block `type/id/name/text`, `input.{skill,name,subagent_type}` as `Option<Value>`. Codex: `payload.{type,call_id,invocation.{server,tool},item.{type,id,server,tool}}`, head `payload.{cwd,parent_thread_id,source.subagent}`. Names and tools are trimmed; one that is empty after trimming is no call. `call_id`, names and tools pass `name_ok`, typed commands also `typed_ok`; each name that fails adds 1 to `Parsed::rejected`. `folder` is kept verbatim up to 4096 chars. A line that would yield a call but has no parsable time is `Err(BadLine)`. Never slice strings by byte index. Each ported file opens with:
 ```rust
 //! Ported from CodeBurn (MIT, Copyright (c) 2026 AgentSeal; THIRD-PARTY-NOTICES.md),
 //! commit c69d597355e250accf6f4f94bdee428c2c82198a: <source path and functions>.
@@ -262,11 +270,12 @@ pub struct RootReport { pub engine: Engine, pub dir: PathBuf, pub state: SourceS
 pub fn state_for_error(e: Option<&std::io::Error>) -> SourceState;
 pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> rusqlite::Result<store::Commit>;
 ```
-Rules: when `may_read` is false, return `Refused` before walking anything; check it again before opening each file. Walk each root with `walkdir` (links inside are not followed), files ending `.jsonl`, sorted (Claude copies named `*.superseded-*` do not match; `.zst` skipped). Load `sources()` once per sweep; a file with the same `(dev, inode)`, `size` and `mtime_ns` is not opened. Different `(dev, inode)` or length < offset → offset 0. Advance the offset only past a `\n`. A line over `MAX_LINE`: do not buffer it; consume to its newline, add 1 to `skipped`, continue (if no newline yet, leave the offset before it). Prefilter with one `regex::bytes::Regex`: Claude `"tool_use"|<command-name>`, Codex `McpToolCall|mcp_tool_call_end`. `BadLine` adds to `skipped`. Codex: read the first line for `codex::head` whenever a file is opened. Parse outside any transaction; commit every 1,000 calls or 16 MB consumed and at end of file; mid-file batches store `size = -1`, the final one the size and mtime stat'ed **before** reading. `Refused` ends the sweep. `path_hash` = blake3 of the path. `session_ref` = blake3 of engine + (Claude: project folder + second component without `.jsonl`, so `<session>/subagents/**` joins its session; a project-level `subagents/…` file uses its whole relative path; Codex: file stem). `in_subagent_file` = any component `subagents`. `on_root` fires after a root is listed and again if a file in it is later refused; worst state wins (`BlockedByMacos` > `NotReadable` > `Readable`). `shortcut:` a rewrite in place that grows is read as an append.
+Rules: when `may_read` is false, return `Refused` before walking anything; check it again before opening each file. Walk each root with `walkdir` (links inside are not followed), files ending `.jsonl`, sorted (Claude copies named `*.superseded-*` do not match; `.zst` skipped). Load `sources()` once per sweep; a file with the same `(dev, inode)`, `size` and `mtime_ns` is not opened. Different `(dev, inode)` or length < offset → offset 0. Advance the offset only past a `\n`. A line over `MAX_LINE`: do not buffer it; consume to its newline, add 1 to `skipped`, continue (if no newline yet, leave the offset before it). Prefilter with one `regex::bytes::Regex`: Claude `"tool_use"|<command-name>`, Codex `McpToolCall|mcp_tool_call_end`. `BadLine` adds 1 to `skipped` and `Parsed::rejected` adds its count. Codex: read the first line for `codex::head` whenever a file is opened. Parse outside any transaction; commit every 1,000 calls or 16 MB consumed and at end of file; mid-file batches store `size = -1`, the final one the size and mtime stat'ed **before** reading. `Refused` ends the sweep. `path_hash` = blake3 of the path. `session_ref` = blake3 of engine + (Claude: project folder + second component without `.jsonl`, so `<session>/subagents/**` joins its session; a project-level `subagents/…` file uses its whole relative path; Codex: file stem). `in_subagent_file` = any component `subagents`. `on_root` fires after a root is listed and again if a file in it is later refused; worst state wins (`BlockedByMacos` > `NotReadable` > `Readable`). `shortcut:` a rewrite in place that grows is read as an append.
 
 - [ ] **Step 1: Failing tests** (`usage_sweep_tests.rs`, temp dirs, notice answered in each unless stated):
 ```rust
 #[test] fn the_fixture_home_counts_each_call_once() {
+  // Roots built by hand from the fixture directory, never tail::roots
   // s1.jsonl: skill t1, mcp t2, agent t3, typed demo-skill, an "api-request-blob" repeating t1..t3
   // agent-a1.jsonl: mcp t4 and a copy of t2.  rollout: c1 in BOTH Codex shapes.
   // rows by (kind): skill 1, typed 1, mcp 3 (t2,t4,c1), agent 1; t4.in_subagent = 1; t2.in_subagent = 0
@@ -326,7 +335,7 @@ Writes go through the existing `set_preference`: in its `has_changed` block, `us
 ```rust
 #[test] fn a_shut_gate_walks_nothing_and_forgets_what_it_saw() { // prefill observed; notice unanswered: tick false, observed empty, 0 rows
 }
-#[test] fn an_open_gate_sweeps_and_records_each_root() { // fixture home: true; claude root Readable, absent archived_sessions Missing; SINCE_KEY set
+#[test] fn an_open_gate_sweeps_and_records_each_root() { // Roots built by hand over the fixture home: true; claude root Readable, absent archived_sessions Missing; SINCE_KEY set
 }
 #[test] fn a_woken_thread_picks_up_an_answer_and_an_append() { // spawn; answer notice + wake; poll <=10 s for rows; append a call; poll <=10 s
 }
@@ -359,17 +368,17 @@ fn open_privacy_settings() -> Result<(), String>;   // tauri_plugin_opener::open
 export type PermissionState = "reading" | "turned_off" | "blocked_by_macos" | "blocked" | "not_readable" | "allowed" | "not_checked_yet" | "nothing_to_read";
 export interface PermissionRow { id: "sessions" | "engines" | "repositories"; state: PermissionState | null; paths: string[]; reveal: string | null }
 ```
-Sources, no new probing: **engines** and **repositories** come from the last completed scan. At the end of `scan_targets`, unless cancelled, store `scan_access(&global.parse_warnings, &combined.project_scans)` as JSON (take the machine warnings before `global` is moved; with no linked repository they reach no `ProjectScan`, so the inventory cannot be used). `engine_denials` = machine lines containing `macOS blocked access to ` or `Permission denied: `. A repo is blocked when a warning **starts with** either (the contract `RepoPane.tsx` pins). Add no new warning to `parse_warnings`. **sessions** comes from the worker's `Observed`.
+Sources, no new probing: **engines** and **repositories** come from the last completed scan. At the end of `scan_targets`, unless cancelled, store `scan_access(&global.parse_warnings, &combined.project_scans)` as JSON (take the machine warnings before `global` is moved; with no linked repository they reach no `ProjectScan`, so the inventory cannot be used). A line is a **denial** when it contains `macOS blocked access to ` or `Permission denied: `, or **ends with** `(os error 1)` (macOS blocked) or `(os error 13)` (not readable): that second shape is an unreadable MCP config, written as `<path>: <io error>` (`mcp/discover.rs` `read_one`). `engine_denials` = machine lines that are denials. A repo is blocked when a warning **starts with** one of the two phrases (the contract `RepoPane.tsx` pins) or ends with one of the two codes. Add no new warning to `parse_warnings`. **sessions** comes from the worker's `Observed`.
 
 | Row | Rule, first match wins |
 |---|---|
 | sessions | counting off → TurnedOff; nothing observed → `null`; any BlockedByMacos; any NotReadable; any Readable → Reading; all Missing → NothingToRead |
-| engines | no record → `null`; any macOS line → Blocked; any other line → NotReadable; else Reading |
+| engines | no record → `null`; any macOS line (phrase or `(os error 1)`) → Blocked; any other denial → NotReadable; else Reading |
 | repositories | none linked under `home/{Documents,Desktop,Downloads}` → NothingToRead; any recorded blocked → Blocked; any not recorded → NotCheckedYet; else Allowed |
 
-`paths` lists the offending folders or denial lines; `reveal` is the first offending folder (for a line, the text after `access to ` or `denied: `).
+`paths` lists the offending folders or denial lines; `reveal` is the first offending folder or file (for a phrase line, the text after `access to ` or `denied: `; for a coded line, the text before the last `: `), with a leading `~/` expanded against `home`; a `<sanitised>/…` path (outside home) gives `reveal: null`.
 
-- [ ] **Step 1: Failing tests:** one per table row asserting the exact state, with denial lines produced by really running a scan over a `chmod 000` engine skills folder and repo under a temp home (`HANGER_TEST_HOME`, as existing scanner tests do) plus literal macOS lines in the two sentence forms `get_global_agents_with_denials` emits. Tests that set `HANGER_TEST_HOME` share one mutex. Include: `a_scan_with_no_linked_repo_still_records_engine_denials`; `a_cancelled_scan_records_nothing`; `an_unscanned_protected_repo_is_not_checked_yet_never_allowed`; `nothing_observed_claims_no_state`; `the_settings_link_is_files_and_folders_not_full_disk_access` (contains `Privacy_FilesAndFolders`, not `AllFiles`).
+- [ ] **Step 1: Failing tests:** one per table row asserting the exact state, with denial lines produced by really running a scan over a `chmod 000` engine skills folder and repo under a temp home (`HANGER_TEST_HOME`, as existing scanner tests do) plus literal macOS lines in the two sentence forms `get_global_agents_with_denials` emits. A real `chmod 000` MCP config file, once for an engine and once inside a linked repo under `Documents`, must give a non-`Reading`, non-`Allowed` row; a literal `~/x: Operation not permitted (os error 1)` line gives Blocked. Tests that set `HANGER_TEST_HOME` share one mutex. Include: `a_scan_with_no_linked_repo_still_records_engine_denials`; `a_cancelled_scan_records_nothing`; `an_unscanned_protected_repo_is_not_checked_yet_never_allowed`; `nothing_observed_claims_no_state`; `the_settings_link_is_files_and_folders_not_full_disk_access` (contains `Privacy_FilesAndFolders`, not `AllFiles`).
 - [ ] **Step 2:** `cargo test --test usage_permission_tests` → fails: no module `permissions`.
 - [ ] **Step 3: Implement**; register both commands; `docs/ipc.md` entries.
 - [ ] **Step 4:** run it, then all of `cargo test` (scanner and `ai_key_leak_tests` must stay green); `bunx tsc --noEmit`.
