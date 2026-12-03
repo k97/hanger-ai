@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { open as pickOpen } from "@tauri-apps/plugin-dialog";
 import App from "../../App";
 import DataSection from "./DataSection";
 
@@ -20,12 +21,14 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
 }));
 
 let clearFails: boolean;
+let rejectImport: (reason: string) => void;
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
     onmessage: (raw: unknown) => void = () => {};
   },
   invoke: vi.fn(async (cmd: string, args?: any) => {
     if (cmd === "clear_usage_history" && clearFails) throw "store_busy";
+    if (cmd === "import_preferences") return new Promise((_, reject) => (rejectImport = reject));
     if (cmd === "get_preference") {
       return { onboarding_complete: "true", selected_sidebar_item: "settings", settings_section: "data" }[args?.key as string] ?? null;
     }
@@ -166,5 +169,26 @@ describe("Settings › Data: clearing call history", () => {
     await press("Clear history");
     await press("Clear…");
     expect(screen.queryByText("Call history cleared.")).toBeNull();
+  });
+});
+
+describe("Settings › Data: an import in flight", () => {
+  it("cannot be sent twice, and its actions come back if it fails", async () => {
+    vi.mocked(pickOpen).mockResolvedValue("/tmp/backup.json");
+    const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    render(section());
+    await press("Import…");
+    await press("Confirm Import");
+    expect(button("Confirm Import").disabled).toBe(true);
+    expect(button("Cancel").disabled).toBe(true);
+    await press("Confirm Import");
+    expect(calls("import_preferences")).toHaveLength(1);
+
+    await act(async () => rejectImport("disk full"));
+    expect(screen.getByText("Import failed: disk full")).toBeTruthy();
+    expect(button("Confirm Import").disabled).toBe(false);
+    expect(button("Cancel").disabled).toBe(false);
+    await press("Confirm Import");
+    expect(calls("import_preferences")).toHaveLength(2);
   });
 });

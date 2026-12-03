@@ -12,9 +12,9 @@ import type { SettingsSectionProps } from "./types";
 const confirmBoxClass =
   "p-2.5 rounded-inner bg-plane border border-line text-small leading-caption flex flex-col gap-2 animate-fade-in";
 const confirmClass =
-  "h-[27px] px-3 rounded-pill bg-fill text-on-fill font-medium text-small cursor-pointer transition-transform duration-press ease-spring active:scale-[0.96]";
+  "h-[27px] px-3 rounded-pill bg-fill text-on-fill font-medium text-small cursor-pointer transition-transform duration-press ease-spring active:scale-[0.96] disabled:opacity-50 disabled:cursor-default";
 const cancelClass =
-  "h-[27px] px-3 rounded-pill border border-line-2 text-ink-2 hover:text-ink-1 hover:bg-plane-2 font-medium text-small cursor-pointer transition-colors duration-hover ease-spring";
+  "h-[27px] px-3 rounded-pill border border-line-2 text-ink-2 hover:text-ink-1 hover:bg-plane-2 font-medium text-small cursor-pointer transition-colors duration-hover ease-spring disabled:opacity-50 disabled:cursor-default";
 
 /** Export, import and the call counts. Their state lives here: leaving the section drops a pending
  *  confirm, as leaving the screen did when it was one page. */
@@ -25,6 +25,7 @@ export default function DataSection({ onImported, usageCounting, onUsageCounting
   // confirm state — never a blocking dialog.
   const [pendingImportPath, setPendingImportPath] = useState<string | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [importing, setImporting] = useState(false);
   const countId = useId();
 
   return (
@@ -81,16 +82,20 @@ export default function DataSection({ onImported, usageCounting, onUsageCounting
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={importing}
                     onClick={async () => {
                       setError(null);
+                      setImporting(true);
                       try {
                         await invoke("import_preferences", { sourcePath: pendingImportPath });
                         setPendingImportPath(null);
                         setNotice("Settings imported — rescanning.");
                         onImported();
                       } catch (err: any) {
-                        setPendingImportPath(null);
+                        // The confirm stays up, so the import can be tried again or dropped.
                         setError(`Import failed: ${err}`);
+                      } finally {
+                        setImporting(false);
                       }
                     }}
                     className={confirmClass}
@@ -99,6 +104,7 @@ export default function DataSection({ onImported, usageCounting, onUsageCounting
                   </button>
                   <button
                     type="button"
+                    disabled={importing}
                     onClick={() => setPendingImportPath(null)}
                     className={cancelClass}
                   >

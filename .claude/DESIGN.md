@@ -1284,7 +1284,8 @@ and Usage analytics in a group titled Privacy: all three on/off rows are `Switch
 named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2, and
 `resolveSettingsSection` maps a saved `privacy` to `general`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
-slot, never a blocking dialog; under them an untitled second group with the "Count calls from
+slot, never a blocking dialog, both its buttons disabled while the import runs and the
+confirm left up if it fails; under them an untitled second group with the "Count calls from
 session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`) and "Clear
 call history", whose Clear… opens the same kind of inline confirm before `clear_usage_history`,
 the result said in the section's notice or error box and never the backend's code. While
