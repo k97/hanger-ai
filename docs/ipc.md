@@ -1494,7 +1494,7 @@ Opens System Settings at Privacy & Security → Files and Folders. The address i
 
 ## 78. get_asset_usage
 
-One asset's Usage section (`usage::show::asset_usage`): how often the calls Hanger holds named it in the last 30 days, per engine that loads it or called it. The match is by name (`usage::names`), so two assets of one name count the same calls. The reply carries engine names, counts, times and a linked repository's label; no path. The counting thread emits `usage-changed` (no payload) after a sweep that changed the roots' states, the number of calls held, or `usage_first_read_done`, the preference it writes `"true"` after its first sweep with counting on.
+One asset's Usage section (`usage::show::asset_usage`): how often the calls Hanger holds named it in the last 30 days, per engine that loads it or called it. The match is by name (`usage::names`), so two assets of one name count the same calls. A skill also answers to the `name` its `SKILL.md` gives now, and a subagent to the `name` its file gives now and to the file's stem. A typed MCP prompt (`/mcp__<server>__<prompt>`) counts for its server, in `typed`, never in `tools_called`. The reply carries engine names, counts, times and a linked repository's label; no path. The counting thread emits `usage-changed` (no payload) after a sweep that changed the roots' states, the number of calls held, or `usage_first_read_done`, the preference it writes `"true"` after its first sweep with counting on.
 
 - **Command Name:** `get_asset_usage`
 - **Arguments:**
