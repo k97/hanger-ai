@@ -263,6 +263,8 @@ describe("The inspector's lines", () => {
     expect(classes(aside())).not.toContain("border-line");
     const sheet = sheetOf(aside());
     expect(classes(sheet)).toContain("-left-(--radius-plane)");
+    // It lies over <main>'s right edge, so it must not take that column's clicks or scrolling.
+    expect(classes(sheet)).toContain("pointer-events-none");
     for (const c of ["border-l", "rounded-tl-plane", "rounded-bl-plane"]) expect(classes(sheet), c).not.toContain(c);
     expect(classes(sheet)).toContain("right-0");
     expect(classes(sheet)).not.toContain("inset-x-0");

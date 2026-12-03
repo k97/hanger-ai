@@ -2255,6 +2255,7 @@ export default function App() {
      two read as one line with <main>'s edge branching off it. Only the
      inspector beside <main> asks for it, and only on the shell's ground
      (INSPECTOR_ON_SHELL): an opaque one would paint over <main>'s corner.
+     A joined sheet lies over <main>'s last 16px, so it takes no pointer.
 
      `bg-clip-padding`: the ground stops at the border's inner edge. --line is
      a translucent stroke, and a border paints over its own element's
@@ -2263,7 +2264,7 @@ export default function App() {
      the 2026-11-30 screenshot; the inspector's stroke, over the shell's
      ground, read 70). Clipped, every edge composites over --sidebar. */
   const sheetClass = (leads: boolean, trails: boolean, joins = false, ground = "bg-page") =>
-    `absolute ${joins ? "-left-(--radius-plane)" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} bg-clip-padding border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
+    `absolute ${joins ? "-left-(--radius-plane) pointer-events-none" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} bg-clip-padding border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
 
   // Where the Ask bar is not drawn: it hides itself there, and the switch notice stays at the foot instead of clearing it.
   const askHidden = selectedSidebarItem === "settings" || selectedSidebarItem === "design" || inspectorExpanded;

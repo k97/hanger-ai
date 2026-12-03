@@ -3447,7 +3447,9 @@ corners) and the one-pixel seam of 2026-08-29. The column still draws no
 border, so nothing but `<main>`'s right edge runs upright between the two,
 and nothing crosses the cap band. The reach back is tied to
 `INSPECTOR_ON_SHELL`: a transparent sheet lets `<main>`'s corner show
-through, an opaque one would cover it. Expanded, the sheet starts at the
+through, an opaque one would cover it. The joined sheet is
+`pointer-events-none`: without it, it took the clicks and scrolling over
+`<main>`'s last 16px (found by the `--dev` review the same day). Expanded, the sheet starts at the
 column's own edge and leads. The resize handle starts under the band too
 (`top-9`), as the source list's already does by sitting inside its card, so
 its hover and press paint never cross the cap. The guard's "The inspector's
