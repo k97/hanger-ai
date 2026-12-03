@@ -2429,8 +2429,8 @@ fn start_scan(
         // `run()` manages `McpLaunches` unconditionally, so `state` cannot
         // miss it here.
         finish_scan(&app_clone.state::<McpLaunches>(), &get_db_path(&app_clone), &combined_inventory);
-        // The counting thread holds its first sweep for a wake like this one, or a minute, so a launch's backfill does
-        // not compete with the startup scan. On a new install finishing onboarding wakes it as the first scan starts.
+        // The counting thread holds its first sweep for a wake like this one, or a minute, so the backfill does not
+        // compete with the startup scan.
         wake_usage(&app_clone);
 
         {
@@ -2835,8 +2835,7 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     store.set_preference(&key, &value).map_err(|e| e.to_string())?;
 
     if has_changed {
-        // Either one can open the gate on reading session files.
-        if key == usage::store::COUNTING_KEY || key == usage::store::ONBOARDING_KEY {
+        if key == usage::store::COUNTING_KEY {
             wake_usage(&app);
         }
 

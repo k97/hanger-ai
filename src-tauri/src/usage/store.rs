@@ -14,7 +14,7 @@ pub const COUNTING_KEY: &str = "usage_counting";
 /// When history was last cleared, in unix ms: no call older than this is written again.
 pub const CLEARED_KEY: &str = "usage_cleared_ms";
 /// "true" once onboarding is finished, written by the webview; anything else, unset included, is not finished.
-pub const ONBOARDING_KEY: &str = "onboarding_complete";
+const ONBOARDING_KEY: &str = "onboarding_complete";
 
 pub fn counting_from_stored(stored: Option<String>) -> bool {
     stored.is_none_or(|v| v == "true")
