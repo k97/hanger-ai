@@ -45,8 +45,7 @@ export const usageLastRepo = (repo: string) => `in ${repo}`;
 export const usageSkillSplit = (byModel: number, typed: number) =>
   `${byModel} by the model, ${typed} typed as a command`;
 
-/** `count` is the reply's tool count, left out when null; it can be under `called`. `get_asset_usage` sends 0, not
- *  null, for a cached probe that failed. */
+/** `count` is the reply's tool count, left out when null; it can be under `called`. */
 export function usageTools(called: number, count: number | null): string {
   const used = called === 1 ? "1 tool called" : `${called} tools called`;
   return count === null ? used : `${used} · ${count} listed`;

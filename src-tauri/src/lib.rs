@@ -2933,6 +2933,13 @@ async fn get_permission_report(app: AppHandle) -> Result<Vec<usage::permissions:
         .map_err(|_| "permission_report_failed".to_string())
 }
 
+/// The tool count the Usage section gets for one launch, from the probe cache. A failed probe gives none: its empty list
+/// is not one the server sent. (`mcp::switch::ops::measured` counts that probe as zero, which is a context measure.)
+fn listed_tool_count(db: &std::path::Path, launch_key: &str) -> Option<usize> {
+    let cached = preferences::get_probe_result(db, launch_key).ok().flatten()?;
+    cached.result.error.is_none().then_some(cached.result.tools.len())
+}
+
 /// One asset's Usage section (`usage::show::asset_usage`). Every error is one of two fixed codes: no store text crosses.
 #[tauri::command(async)]
 fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<usage::show::AssetUsage, String> {
@@ -2944,9 +2951,7 @@ fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<u
     let tool_count = match &target {
         usage::show::UsageTarget::Server { name } => {
             let mut rows = crate::mcp::servers::group_servers(&machine);
-            crate::mcp::servers::apply_tool_counts(&mut rows, &machine, |key| {
-                preferences::get_probe_result(&db, key).ok().flatten().map(|cached| cached.result.tools.len())
-            });
+            crate::mcp::servers::apply_tool_counts(&mut rows, &machine, |key| listed_tool_count(&db, key));
             rows.into_iter().find(|row| &row.name == name).and_then(|row| row.tool_count)
         }
         usage::show::UsageTarget::Asset { .. } => None,
@@ -3715,5 +3720,30 @@ mod cli_program_tests {
         let path = dir.path().to_str().unwrap();
         assert_eq!(cli_program("claude-code", path), Some(bin));
         assert_eq!(cli_program("not-an-engine", path), None);
+    }
+}
+
+#[cfg(test)]
+mod listed_tool_count_tests {
+    use super::{listed_tool_count, preferences};
+    use crate::mcp::probe::{ProbeResult, ProbedTool};
+
+    #[test]
+    fn a_failed_probe_gives_no_count_and_an_answered_one_gives_what_it_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("hanger.db");
+        let put = |key: &str, result: ProbeResult| {
+            preferences::put_probe_result(&db, key, &result, None, None, None).unwrap()
+        };
+        let tool = |name: &str| ProbedTool { name: name.to_string(), description: None };
+        // The body of the producer's private `ProbeResult::failed`: an error over the default, so an empty tool list.
+        put("failed", ProbeResult { error: Some("The server closed its output before answering".into()), ..Default::default() });
+        put("none", ProbeResult::default());
+        put("two", ProbeResult { tools: vec![tool("a"), tool("b")], ..Default::default() });
+
+        assert_eq!(listed_tool_count(&db, "failed"), None);
+        assert_eq!(listed_tool_count(&db, "none"), Some(0));
+        assert_eq!(listed_tool_count(&db, "two"), Some(2));
+        assert_eq!(listed_tool_count(&db, "never asked"), None);
     }
 }
