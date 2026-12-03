@@ -53,7 +53,7 @@ describe("the foot line during a read", () => {
     rerender(line(idle, first(38)));
     expect(foot()).toBe("Reading session files · 38%");
     rerender(line(idle, later(0)));
-    expect(foot()).toBe("Reading newer session files · 0%");
+    expect(foot()).toBe("Catching up on session files · 0%");
     // Not a live region: the figure moves too often to be read out.
     expect(document.querySelector("[aria-live], [role=status]")).toBeNull();
     for (const none of [first(null), later(null), null]) {

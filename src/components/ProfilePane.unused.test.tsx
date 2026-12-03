@@ -139,7 +139,7 @@ const pane = (over: Props = {}) => (
 
 const openView = () => fireEvent.click(screen.getAllByRole("button", { name: "View" })[0]);
 const choice = (label: string) => screen.getByText(label).closest("[role='menuitemradio']") as HTMLElement;
-const chipClose = () => screen.queryByRole("button", { name: "Show everything" });
+const chipClose = () => screen.queryByRole("button", { name: "Remove filter" });
 const turnOn = async () => {
   openView();
   await waitFor(() => expect(choice("Unused in 30 days").getAttribute("aria-disabled")).not.toBe("true"));
@@ -159,8 +159,8 @@ describe("ProfilePane, unused in 30 days", () => {
       [{ state: "short_history", held_since_ms: held }, `Needs 30 days of calls. Hanger's count goes back to ${usageDay(held)}.`],
       [{ state: "short_history", held_since_ms: null }, "Needs 30 days of calls."],
       [{ state: "off" }, "Counting is off."],
-      [{ state: "pending" }, "Waiting for the session files to be read"],
-      [{ state: "blocked" }, "Hanger can't read the session files."],
+      [{ state: "pending" }, "Waiting for the session files to be read."],
+      [{ state: "blocked" }, "Hanger can't read all the session files."],
     ];
     for (const [answer, reason] of cases) {
       reply = answer;
@@ -200,7 +200,7 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(screen.getByText("Unused in 30 days")).toBeTruthy();
     expect(
       screen.getByText(
-        "Hanger counted no call to these from Claude Code or Codex in 30 days. Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days."
+        "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days."
       )
     ).toBeTruthy();
     fireEvent.click(chipClose()!);
@@ -248,7 +248,7 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(hidden()).toEqual([null, null, null, null]);
     rerender(pane({ ...over, selectedCategory: "Rules" }));
     expect(screen.getByText("Hanger does not count rules.")).toBeTruthy();
-    expect(screen.queryByText(/Hanger counted no call to these/)).toBeNull();
+    expect(screen.queryByText(/Hanger counted no calls to these/)).toBeNull();
     expect(screen.queryByTestId("list-row")).toBeNull();
     expect(chipClose()).toBeTruthy();
   });
@@ -276,6 +276,9 @@ describe("ProfilePane, unused in 30 days", () => {
     // Every empty state, whatever its words, is this plane; the zero-figure cases below prove the selector finds it.
     const plane = () => document.querySelector(".border-dashed.rounded-plane");
     const none = { total: 0, byCategory: {} };
+    // No row is drawn under the line, so only what was left out is said.
+    const leftOut = "Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days.";
+    const sentence = () => screen.queryByText(/Hanger counted no calls/);
     const cases: [Props, string][] = [
       [{}, "total"],
       [{ selectedCategory: "Skills" }, "skills"],
@@ -288,7 +291,8 @@ describe("ProfilePane, unused in 30 days", () => {
       await turnOn();
       expect(screen.queryByText("Nothing to review.")).toBeNull();
       expect(plane()).toBeNull();
-      expect(screen.getByText(/^Hanger counted no call/)).toBeTruthy();
+      expect(screen.getByText(leftOut)).toBeTruthy();
+      expect(sentence()).toBeNull();
       cleanup();
       // Only the shown tab's figure at zero: the others still name something.
       reply = { ...unmatched, figures: { ...ready.figures, [figure]: 0 } };
@@ -296,6 +300,8 @@ describe("ProfilePane, unused in 30 days", () => {
       await turnOn();
       expect(screen.getByText("Nothing to review.")).toBeTruthy();
       expect(plane()).toBeTruthy();
+      expect(screen.getByText(leftOut)).toBeTruthy();
+      expect(sentence()).toBeNull();
       cleanup();
     }
     // Counts that read the store as empty must not speak over the reply either.
@@ -304,6 +310,15 @@ describe("ProfilePane, unused in 30 days", () => {
     await turnOn();
     rerender(pane({ assetCounts: none }));
     expect(plane()).toBeNull();
+  });
+
+  it("draws no line at all with no row under it and nothing left out", async () => {
+    reply = { ...ready, paths: [], server_names: [], registrations: [], figures: { total: 0, skills: 0, servers: 0, registrations: 0, subagents: 0 }, not_shown: { uncounted: 0, waiting: 0, newer: 0 } };
+    render(pane());
+    await turnOn();
+    expect(screen.getByText("Nothing to review.")).toBeTruthy();
+    expect(screen.queryByText(/Hanger counted no calls|Not shown/)).toBeNull();
+    expect(Array.from(document.querySelectorAll("p"), (p) => p.textContent)).not.toContain("");
   });
 
   it("is exclusive with a link-state filter, an engine and the review pill", async () => {
@@ -501,9 +516,9 @@ describe("ProfilePane, unused in 30 days", () => {
   });
 
   it("words the line for any mix of the three left-out parts, and for none", () => {
-    const lead = "Hanger counted no call to these from Claude Code in 30 days.";
+    const lead = "Hanger counted no calls to these from Claude Code in 30 days.";
     const a = "4 loaded where Hanger does not count these calls";
-    const c = "5 waiting on 30 days of calls or a readable session folder";
+    const c = "5 waiting on 30 days of calls or on session files Hanger can't read";
     const b = "6 newer than 30 days";
     const mixes: [number, number, number, string][] = [
       [0, 0, 0, ""],
@@ -516,7 +531,8 @@ describe("ProfilePane, unused in 30 days", () => {
       [4, 5, 6, ` Not shown: ${a}; ${c}; ${b}.`],
     ];
     for (const [uncounted, waiting, newer, rest] of mixes) {
-      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer })).toBe(lead + rest);
+      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer }, true)).toBe(lead + rest);
+      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer }, false)).toBe(rest.trim());
     }
   });
 });

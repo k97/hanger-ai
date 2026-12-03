@@ -62,6 +62,13 @@ function Summary({ usage, noun }: { usage: CountedUsage; noun: copy.UsageNoun })
   return <ListCardRow label={<Stack main={copy.usageNoCalls(silent)} sub={why} />} />;
 }
 
+/** A line with no figure: counted and never called yet, else counted and not read now, else not counted for the kind.
+ *  `line.unread` is set only beside a figure, so it cannot say the second. */
+function withoutFigure({ nothing_held, counts_kind }: EngineLine): string {
+  if (nothing_held) return copy.USAGE_NOTHING_HELD_YET;
+  return counts_kind ? copy.USAGE_NO_FIGURE_NOW : copy.USAGE_NOT_COUNTED;
+}
+
 function EngineRow({ line }: { line: EngineLine }) {
   return (
     <ListCardRow
@@ -70,7 +77,7 @@ function EngineRow({ line }: { line: EngineLine }) {
       label={<span className={`truncate min-w-0 ${rowValueClass}`}>{line.name}</span>}
       wide={
         line.calls === null ? (
-          <span className="text-ink-3">{line.nothing_held ? copy.USAGE_NOTHING_HELD_YET : copy.USAGE_NOT_COUNTED}</span>
+          <span className="text-ink-3">{withoutFigure(line)}</span>
         ) : (
           <span className="tabular">{copy.usageEngineFigure(line.calls, line.since_ms, line.unread)}</span>
         )

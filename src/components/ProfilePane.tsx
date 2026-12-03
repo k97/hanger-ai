@@ -30,8 +30,8 @@ import { useUsageQuery } from "../hooks/useUsage";
 import type { UnusedAssets } from "../types/usage";
 import {
   USAGE_NOTHING_TO_REVIEW,
+  USAGE_REMOVE_FILTER,
   USAGE_RULES_NOT_COUNTED,
-  USAGE_SHOW_EVERYTHING,
   USAGE_UNUSED,
   unusedDisabledReason,
   unusedLine,
@@ -1340,6 +1340,8 @@ export default function ProfilePane({
     Subagents: unused?.figures.subagents,
   };
   const unusedNamed = (unusedFigureByTab[selectedCategory ?? "All"] ?? 0) > 0;
+  // The line under the chip. Not on Rules, where "these" would read as the rules the filter never lists.
+  const unusedNote = unused && selectedCategory !== "Rules" ? unusedLine(unused.counted_engines, unused.not_shown, !unusedEmpty) : "";
 
   const sortedAgents: AssetItem[] = sortAssetItems(
     filteredAgents.map((agent) => {
@@ -1523,17 +1525,14 @@ export default function ProfilePane({
               unused && (
                 <span className="ml-auto shrink-0 inline-flex items-center gap-1 h-7 pl-3 pr-px rounded-pill bg-tint font-sans text-small text-ink-1 whitespace-nowrap">
                   {USAGE_UNUSED}
-                  <button type="button" aria-label={USAGE_SHOW_EVERYTHING} className={miniIconBtnClass} onClick={() => showUnused(false)}>
+                  <button type="button" aria-label={USAGE_REMOVE_FILTER} className={miniIconBtnClass} onClick={() => showUnused(false)}>
                     <XMarkIcon size={12} aria-hidden="true" />
                   </button>
                 </span>
               )
             }
           />
-          {/* Not on Rules, where "these" would read as the rules the filter never lists. */}
-          {unused && selectedCategory !== "Rules" && (
-            <p className={`${captionClass} px-2.5 pt-2`}>{unusedLine(unused.counted_engines, unused.not_shown)}</p>
-          )}
+          {unusedNote && <p className={`${captionClass} px-2.5 pt-2`}>{unusedNote}</p>}
         </div>
       </div>
       </div>

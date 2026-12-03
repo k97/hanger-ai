@@ -1042,9 +1042,11 @@ what the reply names (skills and subagents by stored path, MCP servers by
 name, or by registration key in that view); rules, both Switched off groups
 and config problem rows are not drawn; and each head's figure is the reply's.
 The tabs' counts stay the store's. A `bg-tint` pill, "Unused in 30 days" with
-a `miniIconBtnClass` close ("Show everything"), ends the tabs' row
+a `miniIconBtnClass` close ("Remove filter"), ends the tabs' row
 (`CategoryFilterCards`' `trailing`), and under it a `captionClass` line says
-which engines were counted and what is left out (`unusedLine`). With no row
+which engines were counted and what is left out (`unusedLine`); with no row
+drawn under it only "Not shown: …" stays, and with nothing left out either
+there is no line. With no row
 to draw the pane says "Nothing to review." only when the reply's figure for
 the shown tab is zero (All reads `total`, MCP servers `servers`); above zero,
 a named asset has no row and no empty state is drawn at all. Either way the
@@ -1923,21 +1925,23 @@ eyebrows.
 78), every string from `usageCopy.ts`. A `Usage` head in `sectionHeadClass`
 with `since {date}` in `captionClass` when the reply dates it, over one
 `ListCard`. With calls: Calls (under it the model and typed split, the
-subagent line, or the server's tools called), Sessions, and Last call
+subagent line, or the server's tools called, with "· {n} listed" where the
+reply has a tool count), Sessions, and Last call
 (`Today`, `Yesterday`, else day and short month; the repository under it).
 With none, one row, `No calls from {engines}`, naming the lines that read 0
 over the whole of those dates, takes their place. A loader Hanger does not
 count for the kind is explained under that row, or alone where there is no
 figure; beside calls only its line says `Not counted`. Then one row per
 engine: `BrandIcon` at 14, the name, and its figure (`tabular`; its own date
-when it starts later, `, not read now` when unread) or, in `--ink-3`,
-`Not counted` or `Nothing held yet`. A preloaded skill says so in a caption
+when it starts later, `, may be incomplete` when unread) or, in `--ink-3`,
+`No call data yet` (read and counted, never called), `No figure now` (counted
+for the kind, not read now) or `Not counted`. A preloaded skill says so in a caption
 under the card. Counting off, an unfinished first read and nothing held are
 one row each, with no figure. A long read (`useUsageProgress`, or `progress`
 given in its place, which the Design system page does) shows only while it has
 a percent. Unfinished first read: the row is `ReadingProgress` with `row`, over
 the caption `Figures appear when the first read finishes.` Later read: figures
-or the nothing-held row stay, with `Reading newer session files · {p}%` in a
+or the nothing-held row stay, with `Catching up on session files · {p}%` in a
 caption under the card, after the preload line. Counting off says nothing of a
 read. A `not_read_yet` reply beside a progress that says the first read has
 finished is older than that read's end and draws nothing until it is replaced. No reply, an error, or a reply with neither an
@@ -2337,10 +2341,10 @@ size at normal weight.
   the backend. Under them, each in `captionClass` with `px-2.5 pt-1`: one
   "Hanger holds {engine} calls only since {date}." per `later` engine, the
   "Hanger holds no calls from {engines} yet." line for `nothing_held`,
-  `usageNotReadNow`'s "Calls from {engines} are not read now." for `unread`,
+  `usageNotReadNow`'s "Calls from {engines} may be incomplete." for `unread`,
   `usageAlsoLoads` for `also` ("{engine} also loads {names}. Hanger does not
-  count those calls.", "some of these" past two names, and "load" for
-  several engines), then "Calls recorded with a working folder in this
+  count those calls.", "load" for several engines, and "some of these" past
+  two names, or past one with several engines), then "Calls recorded with a working folder in this
   repository, on this Mac.", and with `nested` "Calls in a repository linked
   inside it are counted there." Every string is in `usageCopy.ts`. The
   section inside the 280px card and long names are unverified in the running
@@ -3818,7 +3822,7 @@ text-small text-ink-3` with the scan status pushed right by `ml-auto`
 fact at a time: `ScanStatusIndicator` draws live progress while a scan runs
 (scanning, then resolving), with none running a long read of the session files
 while `useUsageProgress` has a percent (`Reading session files · {p}%`, later
-reads `Reading newer session files · {p}%`; same dot, not a live region; pinned
+reads `Catching up on session files · {p}%`; same dot, not a live region; pinned
 by `ScanStatusIndicator.progress.test.tsx`), and since 2026-08-29 falls back to the `ScanStamp` both panes now pass it —
 how old the figure in the hero above is, which is where that stamp moved
 from (`ScanStatusIndicator`). `NeedsReviewPane` passes no

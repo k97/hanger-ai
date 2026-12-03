@@ -12,7 +12,7 @@ import type { SkillBudget } from "../types/skillBudget";
 import type { EngineStatusReply } from "../types/engineStatus";
 import fixture from "../__tests__/fixtures/engineStatusReply.json";
 import type { RepoUsage } from "../types/usage";
-import { usageDay } from "../utils/usageCopy";
+import { usageAlsoLoads, usageDay } from "../utils/usageCopy";
 
 afterEach(cleanup);
 
@@ -518,24 +518,36 @@ describe("OverviewCard · Its assets, called here", () => {
     expect(within(section()).getByText("VS Code and Cursor also load some of these. Hanger does not count those calls.")).toBeTruthy();
   });
 
-  it("says which engines' calls are not read now, after the nothing-held line and before also-loads", () => {
+  it("names the rows also loaded only where one engine has two or fewer, or the row is the only one", () => {
+    const cases: [string[], string[], string][] = [
+      [["VS Code"], ["a", "b"], "VS Code also loads a and b."],
+      [["VS Code"], ["a", "b", "c"], "VS Code also loads some of these."],
+      [["VS Code", "Cursor"], ["a"], "VS Code and Cursor also load a."],
+      [["VS Code", "Cursor"], ["a", "b"], "VS Code and Cursor also load some of these."],
+    ];
+    for (const [engines, names, sentence] of cases) {
+      expect(usageAlsoLoads(engines, names)).toBe(`${sentence} Hanger does not count those calls.`);
+    }
+  });
+
+  it("says which engines' calls may be incomplete, after the nothing-held line and before also-loads", () => {
     const also = { engines: ["VS Code"], names: ["migration-notes"] };
     const notes = () => Array.from(section().querySelectorAll("p")).map((p) => p.textContent);
     render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ nothing_held: ["Codex"], unread: ["Claude Code"], also }) })} />);
     expect(notes()).toEqual([
       "Hanger holds no calls from Codex yet.",
-      "Calls from Claude Code are not read now.",
+      "Calls from Claude Code may be incomplete.",
       "VS Code also loads migration-notes. Hanger does not count those calls.",
       NOTE,
     ]);
     cleanup();
     render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ unread: ["Claude Code", "Codex"] }) })} />);
-    expect(notes()).toEqual(["Calls from Claude Code and Codex are not read now.", NOTE]);
+    expect(notes()).toEqual(["Calls from Claude Code and Codex may be incomplete.", NOTE]);
   });
 
   it("says nothing is unread when every engine is read now", () => {
     render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply() })} />);
-    expect(screen.queryByText(/are not read now/)).toBeNull();
+    expect(screen.queryByText(/may be incomplete/)).toBeNull();
   });
 
   it("draws nothing without the reply", () => {

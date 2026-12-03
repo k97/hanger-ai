@@ -132,9 +132,9 @@ describe("UsageSection", () => {
     expect(screen.getByText("Gemini CLI and Zed load this server, and Hanger does not count server calls in them.")).toBeTruthy();
   });
 
-  it("a blocked counted engine reads Not counted and gets no does-not-count sentence", () => {
+  it("a blocked counted engine reads No figure now and gets no does-not-count sentence", () => {
     render(<UsageSection usage={counted({ since_ms: null, calls: null, engines: [claude({ calls: null })] })} noun="skill" />);
-    expect(rows()).toEqual(["Claude CodeNot counted"]);
+    expect(rows()).toEqual(["Claude CodeNo figure now"]);
     expect(section()).not.toContain("does not count");
     expect(section()).not.toContain("No calls");
   });
@@ -145,9 +145,9 @@ describe("UsageSection", () => {
     expect(screen.queryByText("Calls")).toBeNull();
   });
 
-  it("says a held figure from an unread engine is not read now", () => {
+  it("says a held figure from an unread engine may be incomplete", () => {
     render(<UsageSection usage={counted({ engines: [claude({ calls: 3, unread: true })] })} noun="skill" />);
-    expect(rows()).toEqual(["Claude Code3, not read now"]);
+    expect(rows()).toEqual(["Claude Code3, may be incomplete"]);
   });
 
   it("gives a later engine its own date, and an engine with no history no zero", () => {
@@ -166,13 +166,13 @@ describe("UsageSection", () => {
         noun="server"
       />
     );
-    expect(rows()).toEqual(["Claude CodeNothing held yet", "Codex0"]);
+    expect(rows()).toEqual(["Claude CodeNo call data yet", "Codex0"]);
     expect(screen.getByText("No calls from Codex")).toBeTruthy();
   });
 
-  it("puts the date before not read now", () => {
+  it("puts the date before may be incomplete", () => {
     render(<UsageSection usage={counted({ engines: [claude({ calls: 3, since_ms: NOV_29, unread: true })] })} noun="skill" />);
-    expect(rows()).toEqual([`Claude Code3 since ${day(NOV_29)}, not read now`]);
+    expect(rows()).toEqual([`Claude Code3 since ${day(NOV_29)}, may be incomplete`]);
   });
 
   it("says a subagent preloads the skill", () => {
@@ -183,9 +183,9 @@ describe("UsageSection", () => {
     expect(screen.queryByText(sentence)).toBeNull();
   });
 
-  it("says a subagent's calls started it", () => {
+  it("says a subagent's calls are requests for it", () => {
     render(<UsageSection usage={counted({ calls: figures({ total: 27 }), engines: [claude({ calls: 27 })] })} noun="subagent" />);
-    expect(screen.getByText("Started as a subagent of this type")).toBeTruthy();
+    expect(screen.getByText("Requests for this subagent")).toBeTruthy();
   });
 
   it("prints no figure while off, unread or empty", () => {
@@ -195,7 +195,7 @@ describe("UsageSection", () => {
     expect(screen.queryByText("Calls")).toBeNull();
 
     rerender(<UsageSection usage={{ state: "not_read_yet" }} noun="skill" />);
-    expect(screen.getByText("Session files not read yet")).toBeTruthy();
+    expect(screen.getByText("Session files not all read yet")).toBeTruthy();
     expect(screen.queryByText("Calls")).toBeNull();
 
     rerender(<UsageSection usage={{ state: "no_calls_held", engines: ["Claude Code", "Codex"] }} noun="server" />);
@@ -209,14 +209,16 @@ describe("UsageSection", () => {
       <UsageSection usage={counted({ calls: figures(over), engines: [claude({ calls: 42 })] })} noun="server" />
     );
     const { rerender } = render(server({ tools_called: 6, tool_count: 18 }));
-    expect(screen.getByText("6 of its 18 tools called")).toBeTruthy();
+    expect(screen.getByText("6 tools called · 18 listed")).toBeTruthy();
+    rerender(server({ tools_called: 1, tool_count: 18 }));
+    expect(screen.getByText("1 tool called · 18 listed")).toBeTruthy();
     rerender(server({ tools_called: 6, tool_count: null }));
     expect(screen.getByText("6 tools called")).toBeTruthy();
     rerender(server({ tools_called: 1, tool_count: null }));
     expect(screen.getByText("1 tool called")).toBeTruthy();
-    // More names called than the server lists now: "6 of its 3" would be false.
+    // More names called than the server lists now: both figures still stand.
     rerender(server({ tools_called: 6, tool_count: 3 }));
-    expect(screen.getByText("6 tools called")).toBeTruthy();
+    expect(screen.getByText("6 tools called · 3 listed")).toBeTruthy();
   });
 
   const READ_NOTE = "Figures appear when the first read finishes.";
@@ -233,27 +235,27 @@ describe("UsageSection", () => {
     // No percent: a read under 1 s, stopped, or not running.
     for (const none of [first(null), null]) {
       rerender(<UsageSection usage={unread} noun="skill" progress={none} />);
-      expect(section()).toBe("UsageSession files not read yet");
+      expect(section()).toBe("UsageSession files not all read yet");
       expect(bar()).toBeNull();
     }
 
     rerender(<UsageSection usage={counted()} noun="skill" progress={later(60)} />);
     expect(screen.getByText("Calls")).toBeTruthy();
     expect(rows()).toEqual(["Claude Code42", "Gemini CLINot counted"]);
-    expect(screen.getByText("Reading newer session files · 60%")).toBeTruthy();
+    expect(screen.getByText("Catching up on session files · 60%")).toBeTruthy();
     expect(bar()).toBeNull();
     expect(section()).not.toContain(READ_NOTE);
 
     rerender(<UsageSection usage={counted({ preloaded: true })} noun="skill" progress={later(0)} />);
-    expect(screen.getByText("Reading newer session files · 0%")).toBeTruthy();
+    expect(screen.getByText("Catching up on session files · 0%")).toBeTruthy();
     expect(screen.getByText("A subagent preloads this skill, so it is not listed as unused.")).toBeTruthy();
 
     rerender(<UsageSection usage={{ state: "no_calls_held", engines: ["Codex"] }} noun="server" progress={later(60)} />);
     expect(screen.getByText("Hanger holds no calls from Codex yet.")).toBeTruthy();
-    expect(screen.getByText("Reading newer session files · 60%")).toBeTruthy();
+    expect(screen.getByText("Catching up on session files · 60%")).toBeTruthy();
 
     rerender(<UsageSection usage={counted()} noun="skill" progress={later(null)} />);
-    expect(section()).not.toContain("Reading");
+    expect(section()).not.toContain("Catching up");
   });
 
   it("says nothing of a read while counting is off, before a reply, or beside figures a first read has not finished", () => {

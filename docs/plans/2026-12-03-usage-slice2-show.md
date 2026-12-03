@@ -23,11 +23,11 @@
 - **Engine ids are spelled two ways.** `usage_event.engine` holds `Engine::id()` (`claude-code`, `codex`), and MCP host ids are hyphenated too. `engines.key`, `EngineReach.engine_key` and every `engine_key` field this slice adds hold the underscore form (`claude_code`, `codex`, `claude_ai`, `claude_desktop`). The one mapping from a recorded engine to its key is `scanner::get_engine_key(engine.id())`; a query binds `Engine::id()`, never a typed string. A registration's host id becomes a key through `mcp::registry::host_by_id(id)` and `McpHost::engine_key()`, because `get_engine_key` has no arm for `claude-desktop` or `claude-ai`.
 - **Test fixtures for `usage_event`** are written through `usage::store::commit_batch` (set the preference `onboarding_complete` to `"true"` first, as slice 1's tests do) or bind `Engine::id()`; the engine is never a typed literal. Engine rows in a fixture take their key from `get_engine_key`.
 - A doubtful match counts as used, and is counted: one matching rule serves the Usage section, the unused list and the repository card. A false "unused" is the expensive error, because slice 3 deletes.
-- An engine Hanger cannot read, or does not count, shows "Not counted", never 0. Calls already held from an engine Hanger cannot read now are still shown. A counted engine whose session folder is read, that has never recorded a call and has had no Clear, shows "Nothing held yet", never 0. A figure from an engine Hanger cannot read now says so on its line.
+- A line with no figure never shows 0. An engine Hanger does not count for the kind shows "Not counted". One it counts but cannot read now, with no calls held to show, shows "No figure now". A counted engine whose session folder is read, that has never recorded a call and has had no Clear, shows "No call data yet". Calls already held from an engine Hanger cannot read now are still shown, and that line says they may be incomplete.
 - No on-screen string may be false in any state. A blocked folder is never worded as an engine Hanger does not count.
 - Two assets with one name are counted by name on every row.
 - Unused means all of: no counted call in 30 days; every counted engine that loads the asset has held at least 30 days of history (provisional, see "Data rules"); the asset is older than 30 days by kind (skills and subagents: the file's creation date where macOS gives one, else `assets.first_seen`, provisional, see "Data rules"; servers: earliest `first_seen` of the name's global rows). Keep is slice 3.
-- Every on-screen string comes from "Strings" below, verbatim, through `src/utils/usageCopy.ts`. Two are signed off; the rest are drafts.
+- Every on-screen string comes from "Strings" below, verbatim, through `src/utils/usageCopy.ts`. All are signed off: two on 2026-12-03, the rest on 2026-12-04 (`docs/plans/2026-12-03-usage-slice2-decisions.md`, "Round 5").
 - No migration. The store stays at the version `src-tauri/tests/store_migration_tests.rs` pins (9). `.claude/rules/invariants.md` still says 8; report that, do not fix it here.
 - Tokens only; text roles from `typeRoles.ts`; a new component gets a Design system specimen; a change to a component's shape moves its `.claude/DESIGN.md` paragraph in the same commit.
 - A new command gets a `docs/ipc.md` entry (78 onward; renumber if slice 1 adds one) and a regenerated README `ipc` region; a commit that adds a test file regenerates the `tests` region (`~/.bun/bin/bun run src/__tests__/readmeCounts.ts`).
@@ -82,7 +82,7 @@ echo ok
 
 1. A skill called by its folder name, a per-skill link's name or a qualified name (`apps/web:deploy`, `plugin:name`), or preloaded through a subagent's `skills:` field: never listed unused. (Tasks 1, 2, 4)
 2. A fresh launch before the first sweep ends, with a skill used yesterday: the filter says nothing yet, it does not list the skill. (Task 4)
-3. A session folder macOS blocks: that engine's assets are not listed unused, and Details never prints 0 for it: "Not counted", or the calls already held. (Tasks 2, 4)
+3. A session folder macOS blocks: that engine's assets are not listed unused, and Details never prints 0 for it: "No figure now", or the calls already held. (Tasks 2, 4)
 4. A skill deleted from disk whose row stays in the store (reaping is off): not listed, and the row's figure matches the list. (Task 4)
 5. A server also registered in Claude Desktop, or in a host Hanger cannot place: not listed unused however Claude Code used it. (Task 4)
 
@@ -124,7 +124,7 @@ Signed off by the owner on 2026-12-03:
 | Engines panel row | `Review unused assets · {n}` |
 | Filter chip | `Unused in 30 days` |
 
-Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` is skill, subagent or server):
+Signed off by the owner on 2026-12-04, `docs/plans/2026-12-03-usage-slice2-decisions.md`, "Round 5" (`{engines}` joins display names with "or"; `{noun}` is skill, subagent or server):
 
 | Where | String |
 |---|---|
@@ -132,24 +132,24 @@ Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` i
 | Head caption | `since {date}` |
 | Figure labels | `Calls`, `Sessions`, `Last call` |
 | Under Calls, skills | `{m} by the model, {t} typed as a command` |
-| Under Calls, subagents | `Started as a subagent of this type` |
-| Under Calls, servers | `{c} of its {n} tools called`; without a tool count `{c} tools called` (`1 tool called`) |
+| Under Calls, subagents | `Requests for this subagent` |
+| Under Calls, servers | `{c} tools called · {n} listed` (`1 tool called · {n} listed`); without a tool count `{c} tools called` (`1 tool called`) |
 | Last call | `Today`, `Yesterday`, else `{d MMM}`; under it `in {repo}` |
-| Engine line | `{n}`; `{n} since {date}` when the engine's count starts later than the head caption; either one followed by `, not read now` when Hanger cannot read the engine now; `Nothing held yet` for a counted engine with no history; else `Not counted` |
+| Engine line | `{n}`; `{n} since {date}` when the engine's count starts later than the head caption; either one followed by `, may be incomplete` when Hanger cannot read the engine now; with no figure, `No call data yet` for a counted engine with no history, `No figure now` for a counted engine Hanger cannot read now, else `Not counted` |
 | No calls (in place of the three figures when the total is 0) | `No calls from {engines}`, naming the lines that read 0 and carry no date of their own |
 | Uncounted loader (only a loader not counted for the kind) | `{engine} loads this {noun}, and Hanger does not count {noun} calls in {engine}.`; several: `{a and b} load this {noun}, and Hanger does not count {noun} calls in them.` |
 | Preloaded skill | `A subagent preloads this skill, so it is not listed as unused.` |
 | Counting off | `Counting is off`, `Turn it on in Settings → Data.` |
 | Nothing held | `Hanger holds no calls from {engines} yet.` |
-| First read unfinished | `Session files not read yet` |
+| First read unfinished | `Session files not all read yet` |
 | View menu | `Show`, `Everything`, `Unused in 30 days` (the choice reuses the signed chip words; its use in the menu is not signed) |
-| Choice disabled | `Needs 30 days of calls. Hanger's count goes back to {date}.`; `Needs 30 days of calls.`; `Counting is off.`; `Waiting for the session files to be read`; `Hanger can't read the session files.` |
-| Chip's close button (accessible name) | `Show everything` |
-| Line under the chip | `Hanger counted no call to these from {engines} in 30 days.` then `Not shown: {a} loaded where Hanger does not count these calls; {c} waiting on 30 days of calls or a readable session folder; {b} newer than 30 days.` Drop a part that is zero; with all three zero, drop the sentence. |
+| Choice disabled | `Needs 30 days of calls. Hanger's count goes back to {date}.`; `Needs 30 days of calls.`; `Counting is off.`; `Waiting for the session files to be read.`; `Hanger can't read all the session files.` |
+| Chip's close button (accessible name) | `Remove filter` |
+| Line under the chip | `Hanger counted no calls to these from {engines} in 30 days.` then `Not shown: {a} loaded where Hanger does not count these calls; {c} waiting on 30 days of calls or on session files Hanger can't read; {b} newer than 30 days.` Drop a part that is zero; with all three zero, drop `Not shown`. With no row drawn under the line, leave the first sentence out; with neither, draw nothing. |
 | Filtered list empty | `Nothing to review.` |
 | Rules tab under the filter | `Hanger does not count rules.` |
-| Repository card | `Its assets, called here`; `since {date}`; `Hanger holds {engine} calls only since {date}.`; the "Nothing held" sentence above; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`, followed only when a linked repository sits inside this one by `Calls in a repository linked inside it are counted there.`; `Calls from {engines} are not read now.` (engines joined by "and"); `{engine} also loads {names}. Hanger does not count those calls.` (more than two names: `some of these`) |
-| Progress, foot line | `Reading session files · {p}%`; later reads `Reading newer session files · {p}%` (that one in Details too) |
+| Repository card | `Its assets, called here`; `since {date}`; `Hanger holds {engine} calls only since {date}.`; the "Nothing held" sentence above; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`, followed only when a linked repository sits inside this one by `Calls in a repository linked inside it are counted there.`; `Calls from {engines} may be incomplete.` (engines joined by "and"); `{engine} also loads {names}. Hanger does not count those calls.`, with `also load` for several engines (`some of these` in place of the names for more than two names, or for more than one name with several engines) |
+| Progress, foot line | `Reading session files · {p}%`; later reads `Catching up on session files · {p}%` (that one in Details too) |
 | Progress, Settings and Usage | `Reading session files`, `{p}%` |
 | Progress, Usage caption | `Figures appear when the first read finishes.` |
 
