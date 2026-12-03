@@ -401,6 +401,40 @@ fn test_import_rollback_on_failure() {
 }
 
 #[test]
+fn test_import_keeps_a_write_in_flight() {
+    use tauri_app_lib::preferences::PreferencesStore;
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("preferences.db");
+    let importer = PreferencesStore::new(&db_path).unwrap();
+
+    let import_json_path = temp_dir.path().join("import.json");
+    let data = serde_json::json!({
+        "version": 1,
+        "classifications": [{ "file_path": "path/imported", "category": "Skills" }],
+        "rules_target_memory": [],
+        "deploy_checksums": []
+    });
+    std::fs::write(&import_json_path, data.to_string()).unwrap();
+
+    // Another writer holds the write lock with a preference not yet committed.
+    let mut other = rusqlite::Connection::open(&db_path).unwrap();
+    let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    tx.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES ('usage_counting', 'false')", []).unwrap();
+
+    let import = std::thread::spawn(move || importer.import_store(&import_json_path));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let waited = !import.is_finished();
+    let committed = tx.commit();
+    let imported = import.join().unwrap();
+
+    let reopened = PreferencesStore::new(&db_path).unwrap();
+    assert_eq!(reopened.get_preference("usage_counting").unwrap().as_deref(), Some("false"), "commit: {committed:?}");
+    imported.unwrap();
+    assert_eq!(reopened.get_asset_classification("path/imported").unwrap().as_deref(), Some("Skills"));
+    assert!(waited, "import must wait for the other writer's lock");
+}
+
+#[test]
 fn test_remove_deployed_asset_safety() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("preferences.db");

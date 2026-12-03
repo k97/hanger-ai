@@ -1,6 +1,7 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The `PRAGMA user_version` a store reaches through `init_db`. Read by
 /// `store_read`, which refuses a store at any other version rather than
@@ -1172,38 +1173,25 @@ impl PreferencesStore {
             return Err(SanitisedError(format!("Unsupported schema version: {}", data.version)));
         }
 
-        let db_path = &self.db_path;
-        let backup_path = db_path.with_extension("db.bak");
-        let temp_path = db_path.with_extension("db.tmp");
-
-        if db_path.exists() {
-            fs::copy(db_path, &backup_path).map_err(|_| {
-                SanitisedError("Failed to create database backup".to_string())
-            })?;
-        }
-
-        if db_path.exists() {
-            fs::copy(db_path, &temp_path).map_err(|_| {
-                SanitisedError("Failed to create temporary database copy".to_string())
-            })?;
-        } else {
-            let _conn = Connection::open(&temp_path).map_err(|_| {
-                SanitisedError("Failed to create temporary database connection".to_string())
-            })?;
-        }
+        // Written on the live store, never a copy renamed over it: another writer's commit would be lost.
+        // Immediate, so the busy handler waits for that writer's lock.
+        let mut conn = self.connect()?;
+        conn.busy_timeout(Duration::from_secs(30)).map_err(|_| {
+            SanitisedError("Failed to configure the import connection".to_string())
+        })?;
 
         let apply_res = (|| -> Result<(), rusqlite::Error> {
-            let mut temp_conn = Connection::open(&temp_path)?;
-            
-            // Re-initialize tables in temp DB to be absolutely sure they exist
-            temp_conn.execute(
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+            // A store that did not exist yet has none of these.
+            tx.execute(
                 "CREATE TABLE IF NOT EXISTS asset_classifications (
                     file_path TEXT PRIMARY KEY,
                     category TEXT NOT NULL
                 )",
                 [],
             )?;
-            temp_conn.execute(
+            tx.execute(
                 "CREATE TABLE IF NOT EXISTS rules_target_memory (
                     project_path TEXT NOT NULL,
                     rule_path TEXT NOT NULL,
@@ -1212,7 +1200,7 @@ impl PreferencesStore {
                 )",
                 [],
             )?;
-            temp_conn.execute(
+            tx.execute(
                 "CREATE TABLE IF NOT EXISTS deploy_checksums (
                     source_path TEXT NOT NULL,
                     destination_path TEXT NOT NULL,
@@ -1221,8 +1209,6 @@ impl PreferencesStore {
                 )",
                 [],
             )?;
-
-            let tx = temp_conn.transaction()?;
 
             tx.execute("DELETE FROM asset_classifications", [])?;
             tx.execute("DELETE FROM rules_target_memory", [])?;
@@ -1250,41 +1236,7 @@ impl PreferencesStore {
             Ok(())
         })();
 
-        if apply_res.is_err() {
-            if temp_path.exists() {
-                let _ = fs::remove_file(&temp_path);
-            }
-            return Err(SanitisedError("Import transaction failed".to_string()));
-        }
-
-        let val_res = (|| -> Result<(), rusqlite::Error> {
-            let temp_conn = Connection::open(&temp_path)?;
-            temp_conn.pragma_query(None, "integrity_check", |_| Ok(()))?;
-            Ok(())
-        })();
-
-        if val_res.is_err() {
-            if temp_path.exists() {
-                let _ = fs::remove_file(&temp_path);
-            }
-            return Err(SanitisedError("Database integrity check failed".to_string()));
-        }
-
-        if fs::rename(&temp_path, db_path).is_err() {
-            if temp_path.exists() {
-                let _ = fs::remove_file(&temp_path);
-            }
-            if backup_path.exists() {
-                let _ = fs::copy(&backup_path, db_path);
-            }
-            return Err(SanitisedError("Failed to replace database file".to_string()));
-        }
-
-        if backup_path.exists() {
-            let _ = fs::remove_file(&backup_path);
-        }
-
-        Ok(())
+        apply_res.map_err(|_| SanitisedError("Import transaction failed".to_string()))
     }
 
     pub fn set_deploy_checksum(&self, source_path: &str, destination_path: &str, hash: &str) -> Result<(), SanitisedError> {

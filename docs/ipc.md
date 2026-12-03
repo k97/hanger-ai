@@ -146,7 +146,7 @@ Gets or sets general key-value settings in the local preferences store.
 
 ## 7. export_preferences / import_preferences
 
-Exports or imports the entire preferences database as a file.
+Exports asset classifications, rules target memory and deploy checksums as a JSON file, or imports such a file. An import replaces those three tables on the live store in one transaction and leaves the rest of the store as it is.
 
 - **Command Name:** `export_preferences` / `import_preferences`
 - **Arguments (export_preferences):**

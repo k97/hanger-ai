@@ -273,13 +273,10 @@ needed.
     `index_connection`, in the same commit.
 - **WAL (`PRAGMA journal_mode = WAL`).** Readers would stop blocking the
   writer and the writer would stop blocking readers. The risks:
-  - *`import_store` copies the file.* It backs up and stages an import with
-    `fs::copy` of `hanger.db`, then `fs::rename`s the staged copy over it
-    (`preferences.rs` → `import_store`). Under WAL, committed pages can sit
-    in `hanger.db-wal` until a checkpoint, so the backup and the import's
-    base can miss recent writes, and the rename lands beside a `-wal` and
-    `-shm` pair written for the old file. It needs a
-    `wal_checkpoint(TRUNCATE)` or SQLite's online backup API first.
+  - *`import_store` is not one of them.* It rewrites its three tables on the
+    live store in one `BEGIN IMMEDIATE` transaction (`preferences.rs` →
+    `import_store`), with no file copy or rename, so WAL asks for no
+    checkpoint or backup step there.
   - *The mode is persistent.* `journal_mode = WAL` is stored in the database
     file, so turning it on is a one-way change for every existing install,
     and it would be a `user_version` migration in `init_db`
