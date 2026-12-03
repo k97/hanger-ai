@@ -2,11 +2,7 @@
 //! the calls with the new offset. Backfill and follow are the same code path.
 //!
 //! Ported from CodeBurn (MIT, Copyright (c) 2026 AgentSeal; THIRD-PARTY-NOTICES.md),
-//! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (recursive session and subagent discovery: every
-//! `.jsonl` under a project folder, `<session>/subagents/**` included).
-//!
-//! Differs: files are read from a stored offset rather than whole, and a session's subagent files join it through
-//! `session_ref`, not through a parent id in the lines.
+//! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (recursive session and subagent discovery).
 //!
 //! Nothing here keeps a path: files are known by the blake3 of theirs, and sessions by a blake3 of their key.
 
@@ -257,6 +253,8 @@ impl Source<'_> {
         let file = File::open(self.path)?;
         let meta = file.metadata()?;
         let (dev, inode, size, mtime_ns) = (meta.dev(), meta.ino(), meta.size(), mtime_ns(&meta));
+        // shortcut: a file rewritten in place (same inode, not shorter than the offset) is read as an append, so
+        // changed bytes before the offset are never seen; compare a hash of those bytes if real files show it.
         let (mut offset, mut skipped) = match self.prior {
             Some(row) if (row.dev, row.inode) == (dev, inode) && row.offset <= size => (row.offset, row.skipped),
             _ => (0, 0),
