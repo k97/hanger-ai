@@ -435,8 +435,9 @@ function CalledHereSection({ headId, reply, divided }: { headId: string; reply: 
     <section aria-labelledby={headId} className={`${SECTION} ${divided ? "border-t border-line" : ""}`}>
       <SectionHead id={headId} name={USAGE_CALLED_HERE} caption={usageSince(reply.since_ms)} />
       <div role="group" aria-labelledby={headId}>
-        {reply.rows.map((row) => (
-          <div key={row.name} data-row-name={row.name} className={`${ROW} ${ENGINE_GRID}`}>
+        {/* A skill and a server can share a name: the row's place is its key. */}
+        {reply.rows.map((row, i) => (
+          <div key={i} data-row-name={row.name} className={`${ROW} ${ENGINE_GRID}`}>
             <span />
             <span data-cell="name" className="truncate text-ink-1">
               {row.name}
@@ -447,8 +448,8 @@ function CalledHereSection({ headId, reply, divided }: { headId: string; reply: 
           </div>
         ))}
       </div>
-      {notes.map((note) => (
-        <p key={note} className={`px-2.5 pt-1 ${captionClass}`}>
+      {notes.map((note, i) => (
+        <p key={i} className={`px-2.5 pt-1 ${captionClass}`}>
           {note}
         </p>
       ))}

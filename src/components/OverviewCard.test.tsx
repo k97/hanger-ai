@@ -460,6 +460,18 @@ describe("OverviewCard · Its assets, called here", () => {
   const NESTED = "Calls in a repository linked inside it are counted there.";
   const section = () => screen.getByText("Its assets, called here").closest("section")!;
 
+  it("draws two rows that share a name, a skill and a server, without a key clash", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<OverviewCard {...props({ engineCounts: BY_ENGINE, calledHere: reply({ rows: [{ name: "docs", calls: 4 }, { name: "docs", calls: 2 }] }) })} />);
+      const rows = Array.from(section().querySelectorAll<HTMLElement>("[data-row-name]"));
+      expect(rows.map((r) => r.querySelector("[data-cell=value]")!.textContent)).toEqual(["4 calls", "2 calls"]);
+      expect(error.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("draws the section with calls, 1 call and No calls, and the note", () => {
     render(<OverviewCard {...props({ engineCounts: BY_ENGINE, storeHead: "ledger-web", calledHere: reply() })} />);
     const s = section();
