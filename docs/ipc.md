@@ -146,7 +146,7 @@ Gets or sets general key-value settings in the local preferences store.
 
 ## 7. export_preferences / import_preferences
 
-Exports asset classifications, rules target memory and deploy checksums as a JSON file, or imports such a file. An import replaces those three tables on the live store in one transaction and leaves the rest of the store as it is.
+Exports asset classifications, rules target memory and deploy checksums as a JSON file, or imports such a file. An import replaces those three tables on the live store in one transaction and leaves the rest of the store as it is. The import runs off the main thread and waits up to 30 s for another writer's lock.
 
 - **Command Name:** `export_preferences` / `import_preferences`
 - **Arguments (export_preferences):**
@@ -1469,7 +1469,7 @@ Deletes every counted call (`usage::store::clear_history`) and records the time,
 
 ## 76. get_permission_report
 
-What Settings → Permissions draws: whether session files, engine folders and repositories in `~/Documents`, `~/Desktop` and `~/Downloads` could be read (`usage::permissions::report`). No folder is probed for the answer. The session files row is what the counting thread's last sweep saw. The other two rows come from the last completed scan, which stores what it could not read in the `scan_access` preference before `scan://complete` is sent; a cancelled scan stores nothing. A row whose source could not be read has no state.
+What Settings → Permissions draws: whether session files, engine folders and repositories in `~/Documents`, `~/Desktop` and `~/Downloads` could be read (`usage::permissions::report`). No folder is listed or read for the answer; the linked repository paths and those three folders are only resolved. The session files row is what the counting thread's last sweep saw. The other two rows come from the last completed scan, which stores what it could not read in the `scan_access` preference before `scan://complete` is sent; a cancelled scan stores nothing. A row whose source could not be read has no state.
 
 - **Command Name:** `get_permission_report`
 - **Arguments:** none
