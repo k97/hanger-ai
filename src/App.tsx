@@ -2210,10 +2210,9 @@ export default function App() {
      material with no ground of its own — so open or collapsed, the first
      white column is <main>, and it draws the left edge and the 16px corner;
      when <main> is `hidden` behind an expanded inspector, the inspector
-     does. The inspector beside <main> also leads (Karthik, 2026-12-02: "fix
-     A for the lines"): its top and bottom hairlines began flat just past
-     <main>'s curved corner, so the two sheets now read as matching cards on
-     the seam. Never none. (The source list used to
+     does. Beside <main> the inspector does not lead (Karthik, 2026-12-03:
+     no corner radius or border on its left; its top and bottom lines run on
+     to <main>'s corner radius). Never none. (The source list used to
      be handed the corner when open; its outline curved on the grey while
      the white began square — Karthik's frame, 2026-11-30.) */
   /* The screens with no source list: the link map, Recent changes and
@@ -2221,7 +2220,6 @@ export default function App() {
      docs/plans/2026-11-28-slice4-recent-profiles-plan.md). */
   const noSourceList = SHEET_SCREENS.has(selectedSidebarItem);
   const mainLeads = true;
-  const asideLeads = true;
   /* Which column ends the window — the lead, mirrored: the inspector
      whenever it renders (beside <main> or expanded over it), otherwise
      <main>. Never the source list; a content column always follows it. */
@@ -2252,15 +2250,11 @@ export default function App() {
      radius, and the sheet is inset from the window's right and bottom edge
      by the gutter (`gutterClass`).
 
-     `seam`: the sheet starts one pixel in instead of at the column's edge,
-     so that pixel column shows the column's own --sidebar — the band's
-     material continuing down from the cap, which is what divides <main>
-     from the inspector beside it. It is the same value as the band in
-     either theme by construction, and nothing distinct crosses the band:
-     a `border-l border-line` on the column ran the full height, through
-     the band, in a different colour (Karthik, 2026-08-29: match the
-     menubar, and no line apparent on it). Only the inspector beside <main>
-     asks for it; a leading or expanded column starts at its own edge.
+     `joins`: the sheet starts one corner radius left of its column, so its
+     top and bottom lines begin where <main>'s corners start to curve and the
+     two read as one line with <main>'s edge branching off it. Only the
+     inspector beside <main> asks for it, and only on the shell's ground
+     (INSPECTOR_ON_SHELL): an opaque one would paint over <main>'s corner.
 
      `bg-clip-padding`: the ground stops at the border's inner edge. --line is
      a translucent stroke, and a border paints over its own element's
@@ -2268,8 +2262,8 @@ export default function App() {
      band's 44 and the top edge and both corners read as missing (measured on
      the 2026-11-30 screenshot; the inspector's stroke, over the shell's
      ground, read 70). Clipped, every edge composites over --sidebar. */
-  const sheetClass = (leads: boolean, trails: boolean, seam = false, ground = "bg-page") =>
-    `absolute ${seam ? "left-px" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} bg-clip-padding border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
+  const sheetClass = (leads: boolean, trails: boolean, joins = false, ground = "bg-page") =>
+    `absolute ${joins ? "-left-(--radius-plane)" : "left-0"} right-0 top-9 bottom-0 -z-10 ${ground} bg-clip-padding border-t border-b border-line ${leads ? "border-l rounded-tl-plane rounded-bl-plane" : ""} ${trails ? "border-r rounded-tr-plane rounded-br-plane" : ""}`;
 
   // Where the Ask bar is not drawn: it hides itself there, and the switch notice stays at the foot instead of clearing it.
   const askHidden = selectedSidebarItem === "settings" || selectedSidebarItem === "design" || inspectorExpanded;
@@ -2842,15 +2836,15 @@ export default function App() {
           style={
             inspectorExpanded ? undefined : { width: refitInspectorWidth(inspectorWidth, room) }
           }
-          /* No border of its own: the divider beside <main> is the sheet's
-             seam (`sheetClass`), and expanded the column's left edge is the
-             source list's or the rail's, where nothing divides. */
+          /* No border of its own: beside <main> the only upright line is
+             <main>'s right edge, and expanded the column's left edge is the
+             sheet's (`sheetClass`). */
           className={`shrink-0 h-full min-h-0 bg-sidebar isolate relative ${INSPECTOR_ON_SHELL ? "inspector-on-shell" : ""} ${gutterClass(true)} ${askFull ? "hidden" : "flex flex-col"} ${inspectorExpanded ? "flex-1" : ""}`}
         >
           <div
             data-testid="inspector-sheet"
             aria-hidden="true"
-            className={sheetClass(asideLeads, /* the inspector always ends the window */ true, /* seam */ !inspectorExpanded, INSPECTOR_ON_SHELL ? "bg-transparent" : "bg-page")}
+            className={sheetClass(/* leads */ inspectorExpanded, /* the inspector always ends the window */ true, /* joins */ INSPECTOR_ON_SHELL && !inspectorExpanded, INSPECTOR_ON_SHELL ? "bg-transparent" : "bg-page")}
           />
           {/* Rendered in both states on purpose: expanded, the panel already
               starts at the main column's left edge, so the handle sits where

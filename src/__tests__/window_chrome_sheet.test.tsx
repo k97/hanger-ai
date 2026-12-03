@@ -144,12 +144,11 @@ describe("The content sheet", () => {
     expect(classes(aside())).not.toContain("bg-page");
     expect(classes(aside())).toContain("bg-sidebar");
     expect(classes(aside())).toContain("isolate");
-    // Beside <main>, the inspector's sheet starts one pixel in and, since
-    // Fix A (Karthik, 2026-12-02), rounds its leading corners like <main>'s;
-    // the column itself draws no border (see "The inspector's divider" below).
+    // Beside <main>, the inspector's sheet has no left edge or corner and
+    // reaches back under <main>'s corner (see "The inspector's lines" below).
     expect(classes(aside())).not.toContain("border-l");
-    expect(classes(sheetOf(aside()))).toContain("left-px");
-    expect(classes(sheetOf(aside()))).toContain("rounded-tl-plane");
+    expect(classes(sheetOf(aside()))).toContain("-left-(--radius-plane)");
+    expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");
 
     fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
     expect(classes(main())).toContain("hidden");
@@ -158,7 +157,7 @@ describe("The content sheet", () => {
     expect(classes(sheetOf(aside()))).toContain("rounded-tl-plane");
     expect(classes(sheetOf(aside()))).toContain("border-l");
     expect(classes(sheetOf(aside()))).toContain("left-0");
-    expect(classes(sheetOf(aside()))).not.toContain("left-px");
+    expect(classes(sheetOf(aside()))).not.toContain("-left-(--radius-plane)");
     expect(classes(aside())).not.toContain("border-l");
     // And the body paints no ground over it: a full-bleed bg-page on the
     // inspector's root squared the corner off from inside on 2026-08-28,
@@ -213,9 +212,8 @@ describe("The content sheet", () => {
     // white sheet ends at <main>'s right edge and closes it with the corner.
     expect(classes(sheetOf(main()))).toContain("rounded-tr-plane");
     expect(classes(sheetOf(main()))).toContain("border-r");
-    // Fix A (Karthik, 2026-12-02): beside <main> the inspector's left corner
-    // is rounded too, so the two sheets match across the seam.
-    expect(classes(sheetOf(aside()))).toContain("rounded-tl-plane");
+    // Beside <main> only the right side is rounded (Karthik, 2026-12-03).
+    expect(classes(sheetOf(aside()))).not.toContain("rounded-tl-plane");
 
     fireEvent.click(await screen.findByRole("button", { name: "Expand inspector" }));
     expect(classes(main())).toContain("hidden");
@@ -248,16 +246,14 @@ describe("The content sheet", () => {
   });
 });
 
-// The divider between <main> and the inspector is the band's own material,
-// not a --line rule (Karthik, 2026-08-29: "match it to the menubar colour
-// for both dark & light themes", and "I dont want that line to be apparent
-// on the menubar"). The column paints --sidebar once; beside <main> its
-// sheet starts one pixel in, so that pixel column shows the shell material
-// continuing down from the cap band — the same value in either theme by
-// construction, and nothing distinct where it crosses the band. A border on
-// the column ran the full height through the band in --line.
-describe("The inspector's divider", () => {
-  it("beside <main>, the column draws no border; its sheet leaves the first pixel to the shell material", async () => {
+// Between <main> and the inspector the only upright line is <main>'s own
+// right edge. The column draws no border (a --line border ran the full height
+// through the cap band: Karthik, 2026-08-29), and beside <main> its sheet has
+// no left edge: it starts one corner radius back, so its top and bottom lines
+// run on from where <main>'s corners begin to curve (Karthik, 2026-12-03).
+// Where the lines meet is a screenshot claim; happy-dom lays nothing out.
+describe("The inspector's lines", () => {
+  it("beside <main>, no left border or corner; the sheet reaches back by the corner radius", async () => {
     // The column renders on the review screen without waiting for a scan.
     mockPreferences.selected_sidebar_item = "review";
     render(<App />);
@@ -266,13 +262,14 @@ describe("The inspector's divider", () => {
     expect(classes(aside())).not.toContain("border-l");
     expect(classes(aside())).not.toContain("border-line");
     const sheet = sheetOf(aside());
-    expect(classes(sheet)).toContain("left-px");
+    expect(classes(sheet)).toContain("-left-(--radius-plane)");
+    for (const c of ["border-l", "rounded-tl-plane", "rounded-bl-plane"]) expect(classes(sheet), c).not.toContain(c);
     expect(classes(sheet)).toContain("right-0");
     expect(classes(sheet)).not.toContain("inset-x-0");
     expect(classes(sheet)).not.toContain("left-0");
-    // <main>'s sheet is unchanged: flush to its column, no gap on its side.
+    // <main>'s sheet is unchanged: flush to its column.
     expect(classes(sheetOf(main()))).toContain("left-0");
-    expect(classes(sheetOf(main()))).not.toContain("left-px");
+    expect(classes(sheetOf(main()))).not.toContain("-left-(--radius-plane)");
   });
 
   it("the resize handle starts under the band, so its hover paint never crosses it", async () => {

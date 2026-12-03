@@ -3414,43 +3414,38 @@ pins that no width transition exists to fight.
 
 The first column after the icon rail draws the sheet's left edge and its
 16px top-left corner (`border-l rounded-tl-plane`): `<main>` (`mainLeads`,
-`App.tsx`), whether the source list is open or collapsed. The inspector
-leads too (`asideLeads`, always true since 2026-12-02: Karthik, "fix A for the
-lines"). Beside `<main>` its top and bottom hairlines used to begin flat just
-past `<main>`'s curved right corner, which read as a gap; both sheets now
-round their facing corners and the one-pixel seam sits between the two
-outlines. Expanded over a hidden `<main>`, it is the only leading column. The
-sheet is the white `--page` surface and the source list is a card on the
-shell's material with no ground of its own (`SourceListShell`: `border-t
-border-l rounded-tl-plane`, no fill), so with it open the first white column
-is `<main>`. Until 2026-11-30 the corner was handed to the source list when
+`App.tsx`), whether the source list is open or collapsed, and the inspector
+only when it is expanded over a hidden `<main>`. The sheet is the white
+`--page` surface and the source list is a card on the shell's material with
+no ground of its own (`SourceListShell`: `border-t border-l
+rounded-tl-plane`, no fill), so with it open the first white column is
+`<main>`. Until 2026-11-30 the corner was handed to the source list when
 open: its outline curved on the grey while the white began square at
 `<main>`'s edge — Karthik circled it on a Global frame. The source list's own
 outline is unchanged. `src/__tests__/window_chrome_sheet.test.tsx` and
-`sheet_corners.test.tsx` pin the class contract (`<main>` and the inspector
-both lead beside each other, one trailing at the window, no pane or host layer
-painting a ground over them) and
-that no column tints twice; that the corner meets the source list is a
+`sheet_corners.test.tsx` pin the class contract (one leading column, one
+trailing at the window, no pane or host layer painting a ground over them)
+and that no column tints twice; that the corner meets the source list is a
 screenshot claim, `happy-dom` lays nothing out.
 
-**The divider is the band's material (2026-08-29).** What separates `<main>`
-from the inspector beside it is not a rule but a one-pixel gap: the
-inspector's sheet starts at `left-px` rather than `left-0` (the third flag
-of `sheetClass`, `App.tsx:1624-1625`, passed as `!inspectorExpanded` at
-`:2105`), so that pixel column shows the column's own `--sidebar` — the cap
-band continuing straight down, the same value as the band in either theme
-because it is the same token over the same backdrop, and nothing distinct
-where it crosses the band. Until that day the column carried
-`border-l border-line` the full height, so a `--line` rule ran up through
-the band in a colour of its own; Karthik: "match it to the menubar colour
-for both dark & light themes", and "I dont want that line to be apparent on
-the menubar". Expanded, or leading, the sheet starts at the column's edge —
-its left edge is then the source list's or the rail's, where nothing
-divides. The resize handle starts under the band too (`top-9`,
-`App.tsx:2115`), as the source list's already does by sitting inside its
-card, so its hover and press paint never cross the cap. The guard's
-"The inspector's divider" cases pin the classes; that the gap reads as one
-continuous material with the band is a screenshot claim.
+**The inspector's lines run into `<main>`'s corner (2026-12-03).** Beside
+`<main>` the inspector's sheet has no left border and no left corners. It
+starts one corner radius left of its column (`-left-(--radius-plane)`, the
+`joins` flag of `sheetClass`), so its top and bottom hairlines begin where
+`<main>`'s right corners start to curve: one line, with `<main>`'s edge
+branching off it. Karthik, circling the inspector's corners: "i dont wnat it
+circled on the left sides or have the left border. Rather what I want it o
+extend the line to the corner radius of the content panel". It replaces the
+2026-12-02 ruling ("fix A for the lines", both sheets rounding their facing
+corners) and the one-pixel seam of 2026-08-29. The column still draws no
+border, so nothing but `<main>`'s right edge runs upright between the two,
+and nothing crosses the cap band. The reach back is tied to
+`INSPECTOR_ON_SHELL`: a transparent sheet lets `<main>`'s corner show
+through, an opaque one would cover it. Expanded, the sheet starts at the
+column's own edge and leads. The resize handle starts under the band too
+(`top-9`), as the source list's already does by sitting inside its card, so
+its hover and press paint never cross the cap. The guard's "The inspector's
+lines" cases pin the classes; that the lines meet is a screenshot claim.
 
 **The right corner, the same way (2026-08-29).** Whichever column ends the
 window draws the sheet's right edge and its 16px top-right corner

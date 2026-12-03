@@ -58,14 +58,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Source list open, inspector open", () => {
-  // Karthik, 2026-12-02 ("fix A for the lines"): beside <main> the inspector's sheet leads too, so the two read as matching
-  // cards on the seam. Before this, the inspector's top and bottom hairlines began flat just past <main>'s curved corner.
-  it("<main>'s sheet and the inspector's sheet both carry the leading corner and the left edge, source list open", async () => {
+  // Karthik, 2026-12-03: no rounded left corners and no left border on the inspector beside <main>; its top and bottom
+  // lines run on to <main>'s corner radius. Replaces "fix A for the lines" (2026-12-02), under which both sheets led.
+  it("<main>'s sheet alone carries the leading corner and the left edge, source list open", async () => {
     render(<App />);
     await screen.findByRole("button", { name: /toggle sidebar/i });
     expect(document.querySelector("[data-testid='sidebar'], [data-testid='review-sidebar']")).not.toBeNull();
-    const both = [main().querySelector(":scope > [data-testid='content-sheet']"), aside().querySelector(":scope > [data-testid='inspector-sheet']")];
-    for (const c of ["rounded-tl-plane", "rounded-bl-plane", "border-l"]) expect(carrying(c), c).toEqual(both);
+    const only = [main().querySelector(":scope > [data-testid='content-sheet']")];
+    for (const c of ["rounded-tl-plane", "rounded-bl-plane", "border-l"]) expect(carrying(c), c).toEqual(only);
   });
 
   it("the inspector's sheet carries the trailing corner and the right edge at the window", async () => {
@@ -115,8 +115,7 @@ describe("The gutter", () => {
     for (const s of sheets()) {
       for (const c of ["border-b", "border-line"]) expect(classes(s), `a sheet is missing ${c}`).toContain(c);
     }
-    // Fix A (Karthik, 2026-12-02): the inspector beside <main> rounds its leading corners too.
-    expect(carrying("rounded-bl-plane")).toEqual([own(main()), own(aside())]);
+    expect(carrying("rounded-bl-plane")).toEqual([own(main())]);
     expect(carrying("rounded-br-plane")).toContain(own(aside()));
   });
 
