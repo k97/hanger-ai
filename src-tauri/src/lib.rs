@@ -2429,8 +2429,7 @@ fn start_scan(
         // `run()` manages `McpLaunches` unconditionally, so `state` cannot
         // miss it here.
         finish_scan(&app_clone.state::<McpLaunches>(), &get_db_path(&app_clone), &combined_inventory);
-        // The counting thread holds its first sweep for a wake like this one, or a minute, so the backfill does not
-        // compete with the startup scan.
+        // The counting thread's first sweep starts at a wake, like this one, or after a minute, whichever comes first.
         wake_usage(&app_clone);
 
         {
