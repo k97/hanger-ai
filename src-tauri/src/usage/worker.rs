@@ -342,15 +342,20 @@ mod tests {
     fn told_after_a_slow_sweep(db: PathBuf, panics: bool) -> Vec<UsageProgress> {
         let told = Arc::new(Mutex::new(Vec::new()));
         let heard = told.clone();
+        // The sweep runs on until the percent has been seen, however slowly this thread polls.
+        let (seen, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
         let handle = spawn_with(db.clone(), Vec::new(), move |_, _, _, on_bytes: &mut dyn FnMut(u64, u64)| {
             on_bytes(50, 100);
-            thread::sleep(Duration::from_millis(1600));
+            // Bounded, so a failed wait below cannot park the thread for good.
+            let _ = lock(&held).recv_timeout(Duration::from_secs(30));
             assert!(!panics, "a planted panic");
             true
         }, || {}, move |reply| heard.lock().unwrap().push(reply));
 
         handle.wake();
         wait_until("a screen that asks is told a percent", || usage_progress(Some(&handle), &db).is_ok_and(|r| r.percent == Some(50)));
+        seen.send(()).unwrap();
         wait_until("the end is told", || !told.lock().unwrap().is_empty());
         thread::sleep(Duration::from_millis(200));
         let told = told.lock().unwrap().clone();
