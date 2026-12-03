@@ -13,6 +13,8 @@ use super::{Call, Engine};
 pub const COUNTING_KEY: &str = "usage_counting";
 /// When history was last cleared, in unix ms: no call older than this is written again.
 pub const CLEARED_KEY: &str = "usage_cleared_ms";
+/// "true" once a sweep has finished with the gate open; unset until then.
+pub const FIRST_READ_KEY: &str = "usage_first_read_done";
 /// "true" once onboarding is finished, written by the webview; anything else, unset included, is not finished.
 const ONBOARDING_KEY: &str = "onboarding_complete";
 
@@ -20,7 +22,7 @@ pub fn counting_from_stored(stored: Option<String>) -> bool {
     stored.is_none_or(|v| v == "true")
 }
 
-fn pref(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+pub(crate) fn pref(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM preferences WHERE key = ?1", [key], |r| r.get(0)).optional()
 }
 
@@ -84,7 +86,7 @@ pub fn sources(conn: &Connection) -> rusqlite::Result<HashMap<(String, String), 
 }
 
 /// The Clear cutoff. A value that does not parse is an error: reading it as 0 would bring cleared calls back.
-fn cleared_ms(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn cleared_ms(conn: &Connection) -> rusqlite::Result<Option<i64>> {
     pref(conn, CLEARED_KEY)?
         .map(|v| v.parse().map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))))
         .transpose()

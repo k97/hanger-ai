@@ -5,6 +5,7 @@ pub mod claude;
 pub mod codex;
 pub mod names;
 pub mod permissions;
+pub mod show;
 pub mod store;
 pub mod tail;
 pub mod worker;

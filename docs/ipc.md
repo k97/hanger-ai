@@ -1489,3 +1489,39 @@ Opens System Settings at Privacy & Security → Files and Folders. The address i
 - **Command Name:** `open_privacy_settings`
 - **Arguments:** none
 - **Response:** `null` or `string` (`open_privacy_settings_failed`: the address could not be handed to macOS; success does not say which pane opened)
+
+---
+
+## 78. get_asset_usage
+
+One asset's Usage section (`usage::show::asset_usage`): how often the calls Hanger holds named it in the last 30 days, per engine that loads it or called it. The match is by name (`usage::names`), so two assets of one name count the same calls. The reply carries engine names, counts, times and a linked repository's label; no path. The counting thread emits `usage-changed` (no payload) after a sweep that changed the roots' states, the number of calls held, or `usage_first_read_done`, the preference it writes `"true"` after its first sweep with counting on.
+
+- **Command Name:** `get_asset_usage`
+- **Arguments:**
+  - `target`: `UsageTarget`
+- **Response:** `AssetUsage` or `string` (`usage_unknown_asset`: no asset at that path or no server of that name, or a rule, which has no usage; `usage_query_failed`: the store could not be read)
+
+### UsageTarget Schema
+- `{ "kind": "asset", "path": string }`: a skill, subagent or MCP server row's `abs_path`; a server row answers for its server's name
+- `{ "kind": "server", "name": string }`: an MCP server by name; its tool count comes from the probe cache
+
+### AssetUsage Schema
+- `{ "state": "off" }`: counting is stored off
+- `{ "state": "not_read_yet" }`: no sweep has finished with counting on
+- `{ "state": "no_calls_held", "engines": string[] }`: no engine has a figure, and these engines (display names) are read and counted and hold no call yet
+- `{ "state": "counted", "since_ms": number | null, "calls": CallFigures | null, "engines": EngineLine[], "preloaded": boolean }`: `since_ms` is the earliest start among engines with a figure; `calls` is `null` when no engine has one; `preloaded` is whether a subagent's `skills:` names this skill
+
+### CallFigures Schema
+- `total`, `by_model` (calls not typed as a command), `typed`, `sessions` (distinct sessions): `number`
+- `tools_called`: `number | null` (servers only: distinct tools called)
+- `tool_count`: `number | null` (servers only, from the probe cache)
+- `last`: `{ "ts_ms": number, "repo": string | null } | null` (`repo`: the label of the deepest linked repository that holds the call's working folder)
+
+### EngineLine Schema
+- `engine_key`: `string` (the `engines.key` form, `claude_code`)
+- `name`: `string`
+- `calls`: `number | null` (`null`: no figure: Hanger does not count this kind in this engine, cannot read it now and holds no matching call, or holds nothing from it)
+- `counts_kind`: `boolean`
+- `since_ms`: `number | null` (only when this engine's count starts later than the section's)
+- `nothing_held`: `boolean` (read and counted now, never recorded a call, no Clear)
+- `unread`: `boolean` (a figure from an engine Hanger cannot read now)

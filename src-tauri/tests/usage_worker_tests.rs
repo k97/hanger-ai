@@ -8,14 +8,15 @@ mod common;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
-use tauri_app_lib::usage::store::{usage_state, CLEARED_KEY, COUNTING_KEY};
+use tauri_app_lib::usage::store::{usage_state, CLEARED_KEY, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{Root, RootReport, SourceState};
 use tauri_app_lib::usage::worker::{self, tick, Observed};
 use tauri_app_lib::usage::Engine;
@@ -158,7 +159,7 @@ fn wait_for_calls(db: &Path, calls: i64, seconds: u64) {
 #[test]
 fn a_woken_thread_with_counting_unset_counts_and_follows_appends() {
     let s = setup();
-    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects));
+    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects), || {});
 
     handle.wake();
     wait_for_calls(&s.db, 1, 10);
@@ -202,4 +203,59 @@ fn the_screens_are_told_what_the_store_holds() {
     // A store that cannot be asked is an error, never "counting is off".
     Connection::open(&s.db).unwrap().execute_batch("DROP TABLE preferences").unwrap();
     assert!(usage_state(&s.db).is_err());
+}
+
+fn first_read(db: &Path) -> Option<String> {
+    let conn = Connection::open(db).unwrap();
+    conn.query_row("SELECT value FROM preferences WHERE key = ?1", [FIRST_READ_KEY], |r| r.get(0)).ok()
+}
+
+#[test]
+fn the_first_written_sweep_is_remembered_and_a_refused_one_is_not() {
+    let s = setup();
+    let roots = claude_root(&s.projects);
+    let observed = Mutex::new(Observed::default());
+    set(&s.db, COUNTING_KEY, "false");
+
+    assert!(!tick(&s.db, &roots, &observed));
+    assert_eq!(first_read(&s.db), None);
+
+    set(&s.db, COUNTING_KEY, "true");
+    assert!(tick(&s.db, &roots, &observed));
+    assert_eq!(first_read(&s.db).as_deref(), Some("true"));
+}
+
+fn wait_for_announcements(told: &AtomicUsize, n: usize, seconds: u64) {
+    let until = Instant::now() + Duration::from_secs(seconds);
+    while told.load(Ordering::SeqCst) < n {
+        assert!(Instant::now() < until, "{} announcements after {seconds} s, not {n}", told.load(Ordering::SeqCst));
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_change_is_announced_for_something_new_only() {
+    let s = setup();
+    let told = Arc::new(AtomicUsize::new(0));
+    let counter = told.clone();
+    let handle = worker::spawn(s.db.clone(), claude_root(&s.projects), move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+
+    handle.wake();
+    wait_for_announcements(&told, 1, 10);
+    let after_first = told.load(Ordering::SeqCst);
+
+    // The thread sweeps once more for its new watch, then this wake; both find nothing new. Two spacings and a settle.
+    handle.wake();
+    thread::sleep(Duration::from_secs(12));
+    let after_unchanged = told.load(Ordering::SeqCst);
+
+    append_call(&s.session, "t2");
+    handle.wake();
+    wait_for_announcements(&told, 2, 15);
+    wait_for_calls(&s.db, 2, 1);
+    let after_append = told.load(Ordering::SeqCst);
+
+    assert_eq!((after_first, after_unchanged, after_append), (1, 1, 2));
 }

@@ -2925,6 +2925,41 @@ async fn get_permission_report(app: AppHandle) -> Result<Vec<usage::permissions:
         .map_err(|_| "permission_report_failed".to_string())
 }
 
+/// One asset's Usage section (`usage::show::asset_usage`). Every error is one of two fixed codes: no store text crosses.
+#[tauri::command(async)]
+fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<usage::show::AssetUsage, String> {
+    const FAILED: &str = "usage_query_failed";
+    let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    let home = scanner::get_home_dir();
+    let machine = machine_wide(&crate::mcp::discover::discover_machine(&home).registrations);
+    let db = get_db_path(&app);
+    let tool_count = match &target {
+        usage::show::UsageTarget::Server { name } => {
+            let mut rows = crate::mcp::servers::group_servers(&machine);
+            crate::mcp::servers::apply_tool_counts(&mut rows, &machine, |key| {
+                preferences::get_probe_result(&db, key).ok().flatten().map(|cached| cached.result.tools.len())
+            });
+            rows.into_iter().find(|row| &row.name == name).and_then(|row| row.tool_count)
+        }
+        usage::show::UsageTarget::Asset { .. } => None,
+    };
+    let conn = usage::store::open_writer(&db).map_err(|_| FAILED.to_string())?;
+    let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
+    let registrations = usage::show::server_registrations(&machine);
+    let input = usage::show::ShowInput {
+        observed: &observed,
+        annotations: &reach,
+        registrations: &registrations,
+        home: &home,
+        now_ms: now_ms(),
+    };
+    match usage::show::asset_usage(&conn, &input, &target, tool_count) {
+        Ok(Some(usage)) => Ok(usage),
+        Ok(None) => Err("usage_unknown_asset".to_string()),
+        Err(_) => Err(FAILED.to_string()),
+    }
+}
+
 /// Opens System Settings at Files and Folders. The webview sends no argument, so it cannot choose what is opened.
 #[tauri::command]
 fn open_privacy_settings() -> Result<(), String> {
@@ -3116,7 +3151,10 @@ pub fn run() {
             }
 
             // Counts calls from session files in the background once onboarding is finished, until counting is turned off.
-            app.manage(usage::worker::spawn(get_db_path(handle), usage::tail::roots(&scanner::get_home_dir())));
+            let announcer = handle.clone();
+            app.manage(usage::worker::spawn(get_db_path(handle), usage::tail::roots(&scanner::get_home_dir()), move || {
+                let _ = announcer.emit("usage-changed", ());
+            }));
 
             let next = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
@@ -3217,6 +3255,7 @@ pub fn run() {
             clear_usage_history,
             get_permission_report,
             open_privacy_settings,
+            get_asset_usage,
             editors::detect_editors,
             editors::known_editor_names,
             editors::open_in_editor,

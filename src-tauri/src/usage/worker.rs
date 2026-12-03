@@ -41,9 +41,27 @@ pub fn tick(db: &Path, roots: &[Root], observed: &Mutex<Observed>) -> bool {
         seen.push(report);
     });
     // Asked again: Turn off can land behind the sweep's last check, and the sweep still answer `Written`.
-    let open = matches!(swept, Ok(Commit::Written)) && store::open_writer(db).is_ok_and(|conn| store::may_read(&conn));
+    let open = matches!(swept, Ok(Commit::Written))
+        && store::open_writer(db).is_ok_and(|conn| {
+            let open = store::may_read(&conn);
+            if open {
+                // OR IGNORE: written once. A write that fails is tried again by the next sweep, and does not shut it.
+                let _ = conn.execute("INSERT OR IGNORE INTO preferences (key, value) VALUES (?1, 'true')", [store::FIRST_READ_KEY]);
+            }
+            open
+        });
     *lock(observed) = Observed(if open { seen } else { Vec::new() });
     open
+}
+
+/// What a tick can change that a screen shows: the roots' states, how many calls are held, and the first read.
+/// A store that cannot be asked reads as `None`, which never panics the thread.
+fn snapshot(db: &Path, observed: &Mutex<Observed>) -> (Observed, Option<(i64, Option<String>)>) {
+    let stored = store::open_writer(db).ok().and_then(|conn| {
+        let calls = conn.query_row("SELECT count(*) FROM usage_event", [], |r| r.get(0)).ok()?;
+        Some((calls, store::pref(&conn, store::FIRST_READ_KEY).ok()?))
+    });
+    (lock(observed).clone(), stored)
 }
 
 enum Signal {
@@ -69,19 +87,25 @@ impl Handle {
     }
 }
 
-/// Starts the thread. Its first sweep waits for a wake or a minute.
-pub fn spawn(db: PathBuf, roots: Vec<Root>) -> Handle {
-    spawn_with(db, roots, tick)
+/// Starts the thread. Its first sweep waits for a wake or a minute. `on_changed` runs after a sweep that changed what
+/// a screen shows.
+pub fn spawn(db: PathBuf, roots: Vec<Root>, on_changed: impl Fn() + Send + 'static) -> Handle {
+    spawn_with(db, roots, tick, on_changed)
 }
 
 /// `spawn` with the sweep passed in, for the test that makes one panic.
-fn spawn_with(db: PathBuf, roots: Vec<Root>, sweep: impl Fn(&Path, &[Root], &Mutex<Observed>) -> bool + Send + 'static) -> Handle {
+fn spawn_with(
+    db: PathBuf,
+    roots: Vec<Root>,
+    sweep: impl Fn(&Path, &[Root], &Mutex<Observed>) -> bool + Send + 'static,
+    on_changed: impl Fn() + Send + 'static,
+) -> Handle {
     let (tx, rx) = mpsc::channel();
     let handle = Handle { tx: tx.clone(), observed: Arc::default() };
     let observed = handle.observed.clone();
     thread::Builder::new()
         .name(THREAD_NAME.to_owned())
-        .spawn(move || run(&db, &roots, &observed, &tx, &rx, sweep))
+        .spawn(move || run(&db, &roots, &observed, &tx, &rx, sweep, on_changed))
         .expect("the counting thread starts");
     handle
 }
@@ -97,6 +121,7 @@ fn run(
     tx: &Sender<Signal>,
     rx: &Receiver<Signal>,
     sweep: impl Fn(&Path, &[Root], &Mutex<Observed>) -> bool,
+    on_changed: impl Fn(),
 ) {
     let mut watch: Option<Watch> = None;
     let mut last: Option<Instant> = None;
@@ -109,6 +134,7 @@ fn run(
         }
         // The sweep below answers everything signalled so far.
         while rx.try_recv().is_ok() {}
+        let before = snapshot(db, observed);
         let open = panic::catch_unwind(AssertUnwindSafe(|| sweep(db, roots, observed))).unwrap_or_else(|_| {
             // What a panic leaves unfinished is unknown, as on a sweep error. The payload is not read: it could quote
             // a session line.
@@ -116,6 +142,9 @@ fn run(
             false
         });
         last = Some(Instant::now());
+        if snapshot(db, observed) != before {
+            on_changed();
+        }
         if !open {
             watch = None;
         } else if add_watches(&mut watch, roots, tx) {
@@ -171,7 +200,7 @@ mod tests {
                 panic!("a planted panic");
             }
             false
-        });
+        }, || {});
         let seen = RootReport { engine: Engine::ClaudeCode, dir: "/r".into(), state: SourceState::Readable, blocked: None };
         *lock(&handle.observed) = Observed(vec![seen]);
 
@@ -188,7 +217,7 @@ mod tests {
         let handle = spawn_with(PathBuf::new(), Vec::new(), move |_, _, _| {
             *seen.lock().unwrap() = Some(thread::current().name().map(str::to_owned));
             false
-        });
+        }, || {});
         handle.wake();
         wait_until("a sweep", || named.lock().unwrap().is_some());
         assert_eq!(named.lock().unwrap().take().unwrap().as_deref(), Some(THREAD_NAME));
