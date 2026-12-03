@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
 
 use super::{Call, Engine};
 
@@ -39,6 +40,22 @@ pub fn open_writer(db: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(db)?;
     conn.busy_timeout(Duration::from_secs(30))?;
     Ok(conn)
+}
+
+/// What the screens ask before they draw: whether counting is on, and whether the notice still waits for a button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UsageState {
+    pub counting: bool,
+    pub notice_due: bool,
+}
+
+/// An error is a store that could not be asked: it must not read as counting turned off.
+pub fn usage_state(db: &Path) -> rusqlite::Result<UsageState> {
+    let conn = open_writer(db)?;
+    Ok(UsageState {
+        counting: counting_from_stored(pref(&conn, COUNTING_KEY)?),
+        notice_due: pref(&conn, NOTICE_KEY)?.as_deref() != Some("true"),
+    })
 }
 
 /// How far one session file has been read.

@@ -2420,6 +2420,9 @@ fn start_scan(
         // `run()` manages `McpLaunches` unconditionally, so `state` cannot
         // miss it here.
         finish_scan(&app_clone.state::<McpLaunches>(), &get_db_path(&app_clone), &combined_inventory);
+        // The counting thread holds its first sweep for a wake like this one, or a minute, so the backfill does not
+        // compete with the startup scan.
+        wake_usage(&app_clone);
 
         {
             if let Some(state_scans) = app_clone.try_state::<ScanManager>() {
@@ -2823,6 +2826,10 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     store.set_preference(&key, &value).map_err(|e| e.to_string())?;
 
     if has_changed {
+        if key == usage::store::COUNTING_KEY || key == usage::store::NOTICE_KEY {
+            wake_usage(&app);
+        }
+
         if key == "onboarding_complete" && value == "true" {
             track_event(app.clone(), "onboarding_completed", serde_json::json!({}));
         }
@@ -2871,6 +2878,33 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     }
 
     Ok(())
+}
+
+/// Tells the counting thread to sweep now. Nothing is managed before `setup` has spawned it.
+fn wake_usage(app: &AppHandle) {
+    if let Some(worker) = app.try_state::<usage::worker::Handle>() {
+        worker.wake();
+    }
+}
+
+/// `(async)`: reads the store, which a writer can hold.
+#[tauri::command(async)]
+fn get_usage_state(app: AppHandle) -> Result<usage::store::UsageState, String> {
+    usage::store::usage_state(&get_db_path(&app)).map_err(|_| "usage_state_failed".to_string())
+}
+
+/// Clear waits for the store's write lock, so it runs off the async workers.
+#[tauri::command]
+async fn clear_usage_history(app: AppHandle) -> Result<(), String> {
+    let db = get_db_path(&app);
+    let cleared = tauri::async_runtime::spawn_blocking(move || {
+        usage::store::open_writer(&db).and_then(|mut conn| usage::store::clear_history(&mut conn, now_ms()))
+    })
+    .await;
+    match cleared {
+        Ok(Ok(())) => Ok(()),
+        _ => Err("usage_clear_failed".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -3055,6 +3089,9 @@ pub fn run() {
                 init_sentry_client(crash);
             }
 
+            // Counts calls from session files in the background, and reads none until the notice is answered.
+            app.manage(usage::worker::spawn(get_db_path(handle), usage::tail::roots(&scanner::get_home_dir())));
+
             let next = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
                 next(info);
@@ -3150,6 +3187,8 @@ pub fn run() {
             clear_rules_target_memory,
             get_preference,
             set_preference,
+            get_usage_state,
+            clear_usage_history,
             editors::detect_editors,
             editors::known_editor_names,
             editors::open_in_editor,
