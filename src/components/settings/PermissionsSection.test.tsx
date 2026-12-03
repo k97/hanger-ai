@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-/** Settings › Permissions over a mocked Tauri API: logic, not UI evidence. The two backend
- *  commands are built on another branch, so every reply here is the interface's, not a producer's. */
+/** Settings › Permissions over a mocked Tauri API: logic, not UI evidence. Every reply here is
+ *  written from the interface (`types/usage.ts`), not taken from a producer. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act, within } from "@testing-library/react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";

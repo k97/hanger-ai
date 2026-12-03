@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-/** Settings › Data's usage rows over a mocked Tauri API: logic, not UI evidence.
- *  `clear_usage_history` is built on another branch. */
+/** Settings › Data's usage rows over a mocked Tauri API: logic, not UI evidence. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
