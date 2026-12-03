@@ -87,3 +87,4 @@ Plannotator decision: `annotated`, 1 of 3 answered.
 | 2 | Strings signed off | Unanswered |
 | 3 | Start building | Unanswered |
 
+Then in chat, the same day: "string ok, go build". The strings are signed off and building started.

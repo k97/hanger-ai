@@ -15,7 +15,7 @@
 - **Claude Desktop is left out of slice 1**: not counted and not read (second sheet, 2026-12-03).
 - **The counts live in the main database.** Task 3 now says plainly what that does to the installed v0.10.0.
 - Calls made while counting was off are counted, and the Data row says so (Tasks 5, 9).
-- New switch and clear labels: "Count calls from session files", "Clear call history". **The other strings are not signed off yet.**
+- New switch and clear labels: "Count calls from session files", "Clear call history". The strings were signed off afterwards, in chat.
 - The review's ten smaller notes are folded in: a 5 s minimum between sweeps and a first sweep after the startup scan, the blocked path in each report, a stronger privacy test, one Codex fixture per history mode, a many-small-files budget, polling that stops, a simpler spike, owner checks for the first real run. `usage_counting_since_ms` is dropped: nothing reads it.
 
 ## Owner decisions
@@ -27,7 +27,7 @@
 | O1 | A scrambled session id | Yes: `session_ref` |
 | O2 | When reading may start | Only after **OK**. Turn off means nothing is read |
 | O3 | Claude Desktop's session folder | First "count it", then, with what turned up afterwards, **left out of slice 1**. The folder is not read |
-| O4 | Labels | Data switch name ruled. The strings table is **not signed off**: gates Tasks 7, 8 and 9 |
+| O4 | Labels | Signed off in chat, 2026-12-03 ("string ok, go build"), with the go-ahead to build |
 | O5 | Keychain row with no saved key | `No saved key found` |
 
 ## Global Constraints
@@ -68,7 +68,7 @@
 
 No `usage_daily` view, name index, MCP name matcher or count command: none has a reader in slice 1.
 
-## Strings: pending owner sign-off (run `/humanizer` before landing)
+## Strings: signed off by the owner, 2026-12-03 (use them verbatim)
 
 | Where | String |
 |---|---|
