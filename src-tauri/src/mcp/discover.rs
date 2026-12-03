@@ -92,6 +92,29 @@ pub struct DiscoveryResult {
     /// claude-code/Local, claude-ai/Global) and appears three times here.
     /// `coverage()` is where that gets folded down to distinct files.
     pub checked: Vec<CheckedFile>,
+    /// Paths that would not say whether a config is there, which is not the same as none. Not a problem and never on
+    /// screen as one: the scan takes the machine pass's into the record behind Settings → Permissions.
+    pub refused: Refused,
+}
+
+/// A path and the refusal it answered with.
+type Refused = Vec<(PathBuf, std::io::Error)>;
+
+fn keep_refusal(refused: &mut Refused, path: &Path, error: std::io::Error) {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        refused.push((path.to_path_buf(), error));
+    }
+}
+
+/// `Path::is_file`, the same stat, keeping a refusal.
+fn is_file(path: &Path, refused: &mut Refused) -> bool {
+    match fs::metadata(path) {
+        Ok(found) => found.is_file(),
+        Err(e) => {
+            keep_refusal(refused, path, e);
+            false
+        }
+    }
 }
 
 /// The backend's own tally of what one `DiscoveryResult` checked — the two
@@ -171,23 +194,27 @@ pub fn coverage(result: &DiscoveryResult, detected: &std::collections::HashSet<S
 ///
 /// Used for `.claude/plugins/marketplaces/*/.mcp.json`. A path with no `*`
 /// returns itself if it exists.
-fn resolve_paths(base: &Path, rel: &str) -> Vec<PathBuf> {
+fn resolve_paths(base: &Path, rel: &str, refused: &mut Refused) -> Vec<PathBuf> {
     if !rel.contains('*') {
         let p = base.join(rel);
-        return if p.is_file() { vec![p] } else { Vec::new() };
+        return if is_file(&p, refused) { vec![p] } else { Vec::new() };
     }
 
     let (prefix, suffix) = rel.split_once('*').expect("checked for '*' above");
     let prefix_dir = base.join(prefix.trim_end_matches('/'));
     let suffix = suffix.trim_start_matches('/');
 
-    let Ok(entries) = fs::read_dir(&prefix_dir) else {
-        return Vec::new();
+    let entries = match fs::read_dir(&prefix_dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            keep_refusal(refused, &prefix_dir, e);
+            return Vec::new();
+        }
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path().join(suffix))
-        .filter(|p| p.is_file())
+        .filter(|p| is_file(p, refused))
         .collect();
     // read_dir order is filesystem-dependent; sort so discovery is
     // deterministic and test assertions stay stable.
@@ -335,7 +362,7 @@ pub fn read_one_for_test(
 }
 
 fn read_source(base: &Path, source: &'static McpSource, out: &mut DiscoveryResult) {
-    for path in resolve_paths(base, source.path) {
+    for path in resolve_paths(base, source.path, &mut out.refused) {
         read_one(&path, source.dialect, source.host_id, source.tier, out);
     }
 }
@@ -434,7 +461,7 @@ fn rel_matches(base: &Path, rel: &str, path: &Path) -> bool {
     if !rel.contains('*') {
         return base.join(rel).as_path() == path;
     }
-    resolve_paths(base, rel).iter().any(|p| p.as_path() == path)
+    resolve_paths(base, rel, &mut Vec::new()).iter().any(|p| p.as_path() == path)
 }
 
 /// Like [`rel_matches`], but for a `HomeRelative` row, honouring a relocated
@@ -583,9 +610,9 @@ pub fn discover_machine_at(home: &Path, system: &Path) -> DiscoveryResult {
                 // rather than by changing resolve_paths, which globs
                 // correctly for every other caller.
                 let paths = if rest.is_empty() {
-                    if base.is_file() { vec![base.clone()] } else { Vec::new() }
+                    if is_file(&base, &mut out.refused) { vec![base.clone()] } else { Vec::new() }
                 } else {
-                    resolve_paths(&base, &rest)
+                    resolve_paths(&base, &rest, &mut out.refused)
                 };
                 for path in paths {
                     read_one(&path, source.dialect, source.host_id, source.tier, &mut out);

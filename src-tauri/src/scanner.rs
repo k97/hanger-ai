@@ -1170,7 +1170,7 @@ pub struct GlobalPass {
     checksums: Vec<(String, String, String)>,
     origin_resolver: crate::provenance::OriginResolver,
     parse_warnings: Vec<String>,
-    /// Engine folders and files the scan was refused without warning about it. For Settings → Permissions alone:
+    /// Folders and files the machine pass was refused without warning about it. For Settings → Permissions alone:
     /// neither this nor `unread_repos` is a warning or part of the inventory.
     unread: Vec<String>,
     /// Repositories in which a file the scan reads was refused.
@@ -1311,6 +1311,8 @@ impl DirectoryScanner {
         let mut parse_warnings = Vec::new();
         parse_warnings.extend(engine_root_denials);
         let mut unread: Vec<String> = Vec::new();
+        // Engine roots that would not list.
+        let mut unlisted: Vec<PathBuf> = Vec::new();
 
         // One resolver for the whole scan: it loads the plugin-store
         // manifests once and memoizes the checked-out git walk per
@@ -1381,6 +1383,9 @@ impl DirectoryScanner {
                 let g_path_buf = Path::new(g_path);
                 let listing = fs::read_dir(g_path_buf).inspect_err(|e| note_unread(&mut unread, e, g_path_buf));
                 let listed = listing.is_ok();
+                if !listed {
+                    unlisted.push(g_path_buf.to_path_buf());
+                }
                 if let Ok(entries) = listing {
                     for entry in entries.flatten() {
                         let path = entry.path();
@@ -1628,15 +1633,18 @@ impl DirectoryScanner {
                 // its plugins each carry an `agents/` folder of their own.
                 if agent.id == "antigravity" {
                     let plugins_dir = g_path_buf.join("plugins");
-                    if plugins_dir.exists() && plugins_dir.is_dir() {
-                        if let Ok(entries) = fs::read_dir(plugins_dir) {
-                            for entry in entries.flatten() {
-                                let path = entry.path();
-                                if path.is_dir() {
-                                    let p = path.join("agents");
-                                    if !agent_subagent_paths.contains(&p) {
-                                        agent_subagent_paths.push(p);
-                                    }
+                    let listing = fs::read_dir(&plugins_dir)
+                        .inspect_err(|e| if listed { note_unread(&mut unread, e, &plugins_dir) });
+                    if let Ok(entries) = listing {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            let is_dir = fs::metadata(&path)
+                                .inspect_err(|e| if listed { note_unread(&mut unread, e, &path) })
+                                .is_ok_and(|m| m.is_dir());
+                            if is_dir {
+                                let p = path.join("agents");
+                                if !agent_subagent_paths.contains(&p) {
+                                    agent_subagent_paths.push(p);
                                 }
                             }
                         }
@@ -1813,6 +1821,13 @@ impl DirectoryScanner {
             parse_warnings.extend(
                 machine.problems.iter().map(|p| format!("{}: {}", p.path, p.detail)),
             );
+            // A config behind a refusal is no problem to warn of; it goes to the access record. As above, nothing
+            // under an engine root that would not list is kept beside it.
+            for (path, error) in &machine.refused {
+                if !unlisted.iter().any(|root| path.starts_with(root)) {
+                    note_unread(&mut unread, error, path);
+                }
+            }
 
             let home_dir = get_home_dir();
             let mut host_root_ids: std::collections::HashMap<&'static str, i64> =

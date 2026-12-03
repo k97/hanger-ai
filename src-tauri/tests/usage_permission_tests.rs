@@ -581,6 +581,16 @@ fn a_refused_file_changes_no_warning_and_no_count() {
         let file = h.file(rel, body);
         h.lock(&file);
     }
+    // MCP hosts with no engine folder, and Antigravity's plugins, each behind a folder that will not list.
+    for (rel, folder) in [
+        ("Library/Application Support/Claude/claude_desktop_config.json", "Library/Application Support/Claude"),
+        ("Library/Application Support/Code/User/profiles/one/mcp.json", "Library/Application Support/Code/User/profiles"),
+        (".gemini/config/plugins/one/agents/helper.md", ".gemini/config/plugins"),
+    ] {
+        h.file(rel, r#"{"mcpServers":{"hidden":{"command":"hidden-server"}}}"#);
+        let folder = h.home.join(folder);
+        h.lock(&folder);
+    }
 
     let inventory = h.scan(&[&repo]);
     let mut warnings = inventory.project_scans[0].parse_warnings.clone();
@@ -611,4 +621,94 @@ fn a_refused_file_changes_no_warning_and_no_count() {
         ("tool", "project", 1),
     ];
     assert_eq!(counts, expected.map(|(kind, scope, n)| (kind.to_string(), scope.to_string(), n)));
+}
+
+/// Neither its plugins folder nor its MCP config is named beside it.
+#[test]
+fn an_antigravity_root_that_will_not_list_names_only_itself() {
+    let mut h = Home::new();
+    h.file(".gemini/config/plugins/one/agents/helper.md", SUBAGENT);
+    let root = h.home.join(".gemini/config");
+    h.lock(&root);
+    assert_engines_refused(&h, &root);
+}
+
+#[test]
+fn an_antigravity_plugins_folder_that_will_not_list_is_reported() {
+    let mut h = Home::new();
+    let plugins = h.dir(".gemini/config/plugins");
+    h.lock(&plugins);
+    assert_engines_refused(&h, &plugins);
+}
+
+#[test]
+fn an_antigravity_plugins_folder_linked_behind_a_refusal_is_reported() {
+    let mut h = Home::new();
+    h.dir(".gemini/config");
+    h.dir("vault/plugins");
+    let link = h.home.join(".gemini/config/plugins");
+    symlink(h.home.join("vault/plugins"), &link).unwrap();
+    let vault = h.home.join("vault");
+    h.lock(&vault);
+    assert_engines_refused(&h, &link);
+}
+
+#[test]
+fn an_antigravity_plugin_that_cannot_be_reached_is_reported() {
+    let mut h = Home::new();
+    let plugin = h.dir(".gemini/config/plugins/one");
+    // Lists and cannot be entered: the plugin is named, and nothing can be asked of it.
+    h.chmod(&h.home.join(".gemini/config/plugins"), 0o444);
+    assert_engines_refused(&h, &plugin);
+}
+
+/// An MCP host with no engine folder of its own: the config file is all there is to ask for.
+#[test]
+fn an_mcp_host_folder_that_refuses_is_reported() {
+    let mut h = Home::new();
+    let config = h.file("Library/Application Support/Claude/claude_desktop_config.json", "{}");
+    h.lock(config.parent().unwrap());
+    assert_engines_refused(&h, &config);
+}
+
+#[test]
+fn a_folder_of_mcp_profiles_that_will_not_list_is_reported() {
+    let mut h = Home::new();
+    let profiles = h.dir("Library/Application Support/Code/User/profiles");
+    h.lock(&profiles);
+    assert_engines_refused(&h, &profiles);
+}
+
+#[test]
+fn an_mcp_profile_that_refuses_is_reported() {
+    let mut h = Home::new();
+    let config = h.file("Library/Application Support/Code/User/profiles/one/mcp.json", "{}");
+    h.lock(config.parent().unwrap());
+    assert_engines_refused(&h, &config);
+}
+
+/// Three sources read `.claude.json`; it is named once.
+#[test]
+fn an_mcp_config_linked_behind_a_refusal_is_reported_once() {
+    let mut h = Home::new();
+    let target = h.file("vault/claude.json", "{}");
+    let link = h.home.join(".claude.json");
+    symlink(&target, &link).unwrap();
+    h.lock(target.parent().unwrap());
+    assert_engines_refused(&h, &link);
+}
+
+#[test]
+fn what_is_not_there_is_never_refused() {
+    let h = Home::new();
+    // Host folders holding no config, a file where a folder is looked for, and a folder where a file is.
+    h.dir("Library/Application Support/Claude");
+    h.dir("Library/Application Support/Code/User");
+    h.dir(".gemini/config");
+    h.file(".cursor", "");
+    h.dir(".codex/config.toml");
+    h.file(".claude/plugins/marketplaces", "");
+    h.scan(&[]);
+    assert_eq!(h.record().unwrap().engine_denials, Vec::<String>::new());
+    assert_eq!(found(row(&h.report(), RowId::Engines)), (Some(RowState::Reading), vec![], None));
 }
