@@ -47,3 +47,34 @@ His note that started it: "add a passive loading indicator a progress indicator 
 | "When does it appear?" | "A · Any read still running after 1 second" |
 
 Accepted with option A: with the source list and the inspector open at 1024 px, the foot line is mostly cut off; the Usage section covers that while the Details tab is open. The percent is a share of bytes, with no time estimate. Wording is draft. Drawings: `docs/design-ref-prototypes/2026-12-03-usage-progress.html`. Apple's progress indicator guidance and Nielsen Norman's were the sources for preferring a percent and for showing nothing under about a second: https://developer.apple.com/design/human-interface-guidelines/progress-indicators, https://www.nngroup.com/articles/progress-indicators/.
+
+## Round 5: wording and four open questions (2026-12-04)
+
+Asked through Plannotator, with the naming brief (`2026-12-03-usage-slice2-naming.md`) as the second file. The sheet opened with: "**Approve** takes every option marked \"recommended\", and every string in the last section as written." The answer returned was `approved`, with no annotations, about 14 seconds after the review opened.
+
+| Question | Taken (the recommended option) |
+| --- | --- |
+| 1. An engine with one unreadable session file | "{n}, may be incomplete" and "Calls from {engines} may be incomplete." Only the words change: that engine's assets stay off the unused list. |
+| 2. A counted engine that is unread with no calls held | "No figure now". "Not counted" stays for an engine Hanger does not count for that kind. This changes the plan's rule on "Not counted". |
+| 3. Other drafts | All taken; table below. |
+| 4. "Nothing held yet" | "No call data yet" |
+| 5. History counted per engine | Yes, per engine |
+| 6. Age of a skill or subagent | The file's creation date, or when Hanger first saw it if macOS gives none |
+| 7. An asset no engine loads | Left off the unused list |
+| 8. Fresh 30 days before slice 3 can delete (server switched back on or added again; skill moved or installed with old file times) | Yes, it waits 30 days again. Decided now, built before slice 3; not part of slice 2. |
+
+| Was | Is |
+| --- | --- |
+| "Hanger can't read the session files." | "Hanger can't read all the session files." |
+| "… waiting on 30 days of calls or a readable session folder" | "… waiting on 30 days of calls or on session files Hanger can't read" |
+| "Show everything" (the chip's close button) | "Remove filter" |
+| "Started as a subagent of this type" | "Requests for this subagent" |
+| "{c} of its {n} tools called" | "{c} tools called · {n} listed" ("1 tool called · {n} listed") |
+| "{engines} also load {names}." with more than one engine and two names | "{engines} also load some of these." (whenever there is more than one engine and more than one name) |
+| "Hanger counted no call to these from {engines} in 30 days." above an empty list | That sentence is left out; "Not shown: …" stays |
+| "Hanger counted no call to these from {engines} in 30 days." | "Hanger counted no calls to these from {engines} in 30 days." |
+| "Waiting for the session files to be read" | The same, with a full stop |
+| "Session files not read yet" | "Session files not all read yet" |
+| "Reading newer session files · {p}%" | "Catching up on session files · {p}%" |
+
+Every other string in the plan's "Strings" tables and in `src/utils/usageCopy.ts` is taken as written, including "Usage", "Calls", "Sessions", "Last call", "Show", "Everything" and "Its assets, called here". Strings are seen again on the screenshots.
