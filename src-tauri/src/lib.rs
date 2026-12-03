@@ -2976,7 +2976,8 @@ fn export_preferences(app: AppHandle, target_path: String) -> Result<(), String>
     Ok(())
 }
 
-#[tauri::command]
+/// `(async)`: the import waits up to 30 s for another writer's lock.
+#[tauri::command(async)]
 fn import_preferences(app: AppHandle, source_path: String) -> Result<(), String> {
     let store = get_store(&app)?;
     store
