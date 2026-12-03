@@ -398,7 +398,7 @@ mod tests {
     fn a_gate_that_shuts_mid_file_stops_the_read_with_nothing_marked_read() {
         let tmp = tempfile::tempdir().unwrap();
         let db = tmp.path().join("hanger.db");
-        crate::preferences::PreferencesStore::new(&db).unwrap();
+        crate::preferences::PreferencesStore::new(&db).unwrap().set_preference("onboarding_complete", "true").unwrap();
         let path = tmp.path().join("s.jsonl");
         let call = r#"{"type":"assistant","timestamp":"2026-11-01T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__demo__look","input":{}}]}}"#;
         let prose = format!("{}\n", "p".repeat(4095));

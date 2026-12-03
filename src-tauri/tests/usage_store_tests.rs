@@ -9,10 +9,11 @@ use tauri_app_lib::usage::store::{
 };
 use tauri_app_lib::usage::{Call, Engine, Kind};
 
+/// A store with onboarding finished and nothing else stored.
 fn fresh_store() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("hanger.db");
-    PreferencesStore::new(&db).unwrap();
+    PreferencesStore::new(&db).unwrap().set_preference("onboarding_complete", "true").unwrap();
     (dir, db)
 }
 
@@ -106,7 +107,7 @@ fn a_v8_store_migrates_without_losing_preferences() {
 
 #[test]
 fn nothing_is_written_with_counting_off() {
-    // Nothing stored is on: counting starts on first launch.
+    // Counting unset is on.
     let cases: [(Option<&str>, Commit); 3] =
         [(None, Commit::Written), (Some("true"), Commit::Written), (Some("false"), Commit::Refused)];
     for (counting, expected) in cases {

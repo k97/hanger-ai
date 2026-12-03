@@ -26,7 +26,7 @@ const MB: usize = 1024 * 1024;
 fn store(dir: &Path) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     let db = dir.join("hanger.db");
-    PreferencesStore::new(&db).unwrap();
+    PreferencesStore::new(&db).unwrap().set_preference("onboarding_complete", "true").unwrap();
     db
 }
 
@@ -177,6 +177,8 @@ fn generate_into_usage_perf_dir() {
 fn sweep_usage_perf_dir() {
     let Some(dir) = perf_dir() else { return };
     let db = store(&dir.join("store"));
+    let before = rows(&db);
     let took = timed_sweep(&db, &root(&dir.join("home")));
+    assert!(rows(&db) > before, "the sweep read no calls, so what it measured is no sweep; a used $USAGE_PERF_DIR/store does this");
     println!("swept {} MB: {} rows in {took:?}", dir_bytes(&dir.join("home")) / MB as u64, rows(&db));
 }
