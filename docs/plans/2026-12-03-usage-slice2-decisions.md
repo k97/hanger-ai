@@ -78,3 +78,14 @@ Asked through Plannotator, with the naming brief (`2026-12-03-usage-slice2-namin
 | "Reading newer session files · {p}%" | "Catching up on session files · {p}%" |
 
 Every other string in the plan's "Strings" tables and in `src/utils/usageCopy.ts` is taken as written, including "Usage", "Calls", "Sessions", "Last call", "Show", "Everything" and "Its assets, called here". Strings are seen again on the screenshots.
+
+## Round 6: confirmation and open items (2026-12-04)
+
+Karthik, in chat, after the round 5 answer: "ask /plannotator again if need anyythuing, sorry". A second sheet asked whether that answer stood and put the open items. It came back `approved` with no annotations, about three and a half minutes after it opened, which takes each recommended option.
+
+| Question | Taken |
+| --- | --- |
+| Did the round 5 Approve stand? | Yes, all eight answers |
+| When does the name probe run? | With the permission probe, after the slices are built. No slice merges before then. |
+| A skill that a subagent preloads | Kept off the unused list, as built |
+| A note on a server's panel about what its tools cost in context | A separate item for later, not in this slice |
