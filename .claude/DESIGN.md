@@ -3337,7 +3337,7 @@ before usage counting reads anything: an `info` `DisclosureBanner`, open and wit
 wrapping summary, whose body is one `quietLineClass` paragraph and two
 `miniBtnClass` buttons, **OK** and **Turn off**. `App.tsx` draws it inside
 `<main>`, between the cap and the scroll column (`relative shrink-0 px-[18px]
-pb-3`), on every screen while `get_usage_state` answers `notice_due`; never a
+pt-[18px] pb-3`, the sheet's 18px inset from its top rule), on every screen while `get_usage_state` answers `notice_due`; never a
 modal. It is not asked during onboarding, and it turns `invisible` under a
 full-screen Ask. Turn off writes `usage_counting` before
 `usage_notice_answered`; App shows each write as it lands, so a failed second write leaves the

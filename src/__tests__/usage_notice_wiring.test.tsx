@@ -71,6 +71,13 @@ describe("the usage notice in the shell", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  // A class contract only: happy-dom lays nothing out, so whether the 18 px reads right is a screenshot's to show.
+  it("opens at the sheet's 18 px inset from its top rule", async () => {
+    render(<App />);
+    const wrapper = (await screen.findByText(SUMMARY)).closest('[class*="px-[18px]"]')!;
+    expect(wrapper.className.split(/\s+/)).toContain("pt-[18px]");
+  });
+
   it("does not call get_usage_state during onboarding", async () => {
     mockPreferences.onboarding_complete = "false";
     render(<App />);

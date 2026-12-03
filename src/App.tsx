@@ -2599,7 +2599,7 @@ export default function App() {
 
           {usage?.notice_due && (
             // Hidden under a full-screen Ask, which paints no ground of its own.
-            <div className={`relative shrink-0 px-[18px] pb-3 ${askFull ? "invisible" : ""}`}>
+            <div className={`relative shrink-0 px-[18px] pt-[18px] pb-3 ${askFull ? "invisible" : ""}`}>
               <UsageNotice
                 busy={answeringNotice}
                 onKeep={() => void answerUsageNotice(false)}
