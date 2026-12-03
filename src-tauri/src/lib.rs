@@ -2940,72 +2940,73 @@ fn listed_tool_count(db: &std::path::Path, launch_key: &str) -> Option<usize> {
     Some(cached.result.tools.len()).filter(|&n| n > 0)
 }
 
+/// Runs `query` over the store at `db` with what `usage::show` reads besides it: the machine's registrations under
+/// `home` (handed to `query` too) and the annotations. Every error is one fixed code: no store text crosses. Public
+/// for the timed test of a command's whole path (`tests/usage_perf.rs`).
+pub fn usage_query_at<T>(
+    db: &Path,
+    home: &Path,
+    observed: &usage::worker::Observed,
+    now_ms: i64,
+    query: impl FnOnce(&rusqlite::Connection, &usage::show::ShowInput, &[mcp::discover::Registration]) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    const FAILED: &str = "usage_query_failed";
+    let machine = machine_wide(&mcp::discover::discover_machine(home).registrations);
+    let conn = usage::store::open_writer(db).map_err(|_| FAILED.to_string())?;
+    let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
+    let registrations = usage::show::server_registrations(&machine);
+    let input = usage::show::ShowInput { observed, annotations: &reach, registrations: &registrations, home, now_ms };
+    query(&conn, &input, &machine).map_err(|_| FAILED.to_string())
+}
+
+/// `get_asset_usage` on a store and home handed in. A server's tool count comes from the probe cache.
+pub fn asset_usage_at(
+    db: &Path,
+    home: &Path,
+    observed: &usage::worker::Observed,
+    now_ms: i64,
+    target: &usage::show::UsageTarget,
+) -> Result<usage::show::AssetUsage, String> {
+    usage_query_at(db, home, observed, now_ms, |conn, input, machine| {
+        let tool_count = match target {
+            usage::show::UsageTarget::Server { name } => {
+                let mut rows = mcp::servers::group_servers(machine);
+                mcp::servers::apply_tool_counts(&mut rows, machine, |key| listed_tool_count(db, key));
+                rows.into_iter().find(|row| &row.name == name).and_then(|row| row.tool_count)
+            }
+            usage::show::UsageTarget::Asset { .. } => None,
+        };
+        usage::show::asset_usage(conn, input, target, tool_count)
+    })?
+    .ok_or_else(|| "usage_unknown_asset".to_string())
+}
+
+/// `usage_query_at` with the app's store, the home folder, the counting thread's last sweep and the clock.
+fn usage_query<T>(
+    app: &AppHandle,
+    query: impl FnOnce(&rusqlite::Connection, &usage::show::ShowInput, &[mcp::discover::Registration]) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    usage_query_at(&get_db_path(app), &scanner::get_home_dir(), &observed, now_ms(), query)
+}
+
 /// One asset's Usage section (`usage::show::asset_usage`). Every error is one of two fixed codes: no store text crosses.
 #[tauri::command(async)]
 fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<usage::show::AssetUsage, String> {
-    const FAILED: &str = "usage_query_failed";
     let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
-    let home = scanner::get_home_dir();
-    let machine = machine_wide(&crate::mcp::discover::discover_machine(&home).registrations);
-    let db = get_db_path(&app);
-    let tool_count = match &target {
-        usage::show::UsageTarget::Server { name } => {
-            let mut rows = crate::mcp::servers::group_servers(&machine);
-            crate::mcp::servers::apply_tool_counts(&mut rows, &machine, |key| listed_tool_count(&db, key));
-            rows.into_iter().find(|row| &row.name == name).and_then(|row| row.tool_count)
-        }
-        usage::show::UsageTarget::Asset { .. } => None,
-    };
-    let conn = usage::store::open_writer(&db).map_err(|_| FAILED.to_string())?;
-    let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
-    let registrations = usage::show::server_registrations(&machine);
-    let input = usage::show::ShowInput {
-        observed: &observed,
-        annotations: &reach,
-        registrations: &registrations,
-        home: &home,
-        now_ms: now_ms(),
-    };
-    match usage::show::asset_usage(&conn, &input, &target, tool_count) {
-        Ok(Some(usage)) => Ok(usage),
-        Ok(None) => Err("usage_unknown_asset".to_string()),
-        Err(_) => Err(FAILED.to_string()),
-    }
-}
-
-/// Runs `query` over the store with what `usage::show` reads besides it. Every error is one fixed code: no store
-/// text crosses.
-fn usage_query<T>(
-    app: &AppHandle,
-    query: impl FnOnce(&rusqlite::Connection, &usage::show::ShowInput) -> rusqlite::Result<T>,
-) -> Result<T, String> {
-    const FAILED: &str = "usage_query_failed";
-    let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
-    let home = scanner::get_home_dir();
-    let machine = machine_wide(&crate::mcp::discover::discover_machine(&home).registrations);
-    let conn = usage::store::open_writer(&get_db_path(app)).map_err(|_| FAILED.to_string())?;
-    let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
-    let registrations = usage::show::server_registrations(&machine);
-    let input = usage::show::ShowInput {
-        observed: &observed,
-        annotations: &reach,
-        registrations: &registrations,
-        home: &home,
-        now_ms: now_ms(),
-    };
-    query(&conn, &input).map_err(|_| FAILED.to_string())
+    asset_usage_at(&get_db_path(&app), &scanner::get_home_dir(), &observed, now_ms(), &target)
 }
 
 /// What the counted engines never called in 30 days (`usage::show::unused_assets`).
 #[tauri::command(async)]
 fn get_unused_assets(app: AppHandle) -> Result<usage::show::UnusedAssets, String> {
-    usage_query(&app, usage::show::unused_assets)
+    usage_query(&app, |conn, input, _| usage::show::unused_assets(conn, input))
 }
 
 /// A repository card's own assets and the calls made in it (`usage::show::repo_usage`).
 #[tauri::command(async)]
 fn get_repo_usage(app: AppHandle, root: String) -> Result<Option<usage::show::RepoUsage>, String> {
-    usage_query(&app, |conn, input| usage::show::repo_usage(conn, input, &root))
+    usage_query(&app, |conn, input, _| usage::show::repo_usage(conn, input, &root))
 }
 
 /// Opens System Settings at Files and Folders. The webview sends no argument, so it cannot choose what is opened.
