@@ -21,10 +21,10 @@
 
 | Level | Place | What is new |
 |---|---|---|
-| System | Global list rows | Calls and last used; a "least used" sort |
-| System | Engines panel, nothing selected | Per engine: unused count and its share of the token cost |
-| One asset | Inspector, under Context | Usage card: calls (by a model, typed), sessions, last used, per engine |
-| Repository | Repository list and panel | Calls from sessions whose working folder is inside the repository |
+| System | Global list | A filter, "Unused in 30 days"; rows carry no figures (amended, slice 2) |
+| System | Engines panel | One row, "Review unused assets · N", that opens the filter (amended, slice 2) |
+| One asset | Inspector, Details tab | A Usage section, first: calls (by a model, typed), sessions, last call, per engine (amended, slice 2) |
+| Repository | Repository card | "Its assets, called here": up to four of its own assets, calls from sessions started inside it (amended, slice 2) |
 | Triage | Needs review | A new kind, "Unused": Switch off, Keep |
 | Control | Settings → **Permissions** (new section) | What Hanger reads, its state, and how to fix it |
 | Control | Settings → Data | Count usage on/off, Clear usage history |
@@ -72,7 +72,7 @@ A blocked source never shows as zero: its figures read "not counted", and one `D
 ## Slices
 
 1. **Count:** parser port, store, backfill, follow, permission states, the notice. No new screens beyond Permissions.
-2. **Show:** row figures, Usage card, Engines panel, repository view, sort.
+2. **Show:** Usage section in Details, unused filter and its Engines panel row, repository card list, read progress (amended, slice 2).
 3. **Prune:** Unused in Needs review, switch off, Keep, Remove to Trash for skills (new), remove for servers (exists).
 4. **Subagents:** switch and remove, engine by engine, only after that engine's own command confirms the change works.
 
@@ -102,3 +102,14 @@ Answers to `2026-12-03-usage-slice1-decisions.md`. Where they differ from the te
 - **Calls made while counting was off are counted** when it is turned back on. Cleared calls stay cleared.
 - **Reading starts only on OK** on the notice (tightens P1).
 
+## Amendments (2026-12-03, slice 2 decisions)
+
+Answers in `2026-12-03-usage-slice2-decisions.md`; the plan is `2026-12-03-usage-slice2-show.md`. Where they differ from the text above, these hold.
+
+- **Rows carry no usage.** It moves to the inspector's Details tab, as its own section first.
+- **The "least used" sort is replaced by a strict filter.** It lists only assets that every loading engine is counted for. It stays off until Hanger holds 30 days of calls.
+- **The Engines panel's per-engine unused count and token share are dropped.** It gets one row that opens the filter. Research found no request for usage per engine, and Claude Code now loads only server tool names until a tool is needed, so a token share would overstate servers.
+- **The repository card lists the repository's own assets** and their calls here. The repository list's rows carry nothing new.
+- **The 30 day grace is dated by kind.** Skills and subagents use the file's creation date where macOS gives one, otherwise when Hanger first saw them; servers use when Hanger first saw them.
+- **Two assets with one name are counted by name on every row.**
+- **A passive progress indicator** for any read still running after 1 second: foot line, Settings → Data and the Usage section, a percent, with a thin bar where there is room.
