@@ -8,7 +8,6 @@ export type { ThemePref } from "./settings/types";
 export interface SettingsPaneProps extends SettingsSectionProps {
   /** The chosen section's id; an unknown one shows the first section. */
   section: string;
-  onSection: (id: string) => void;
 }
 
 /** Settings, as a screen of its own (it was an overlay until 0.9.1): a section list on the
@@ -31,7 +30,7 @@ export default function SettingsPane({ section, onSection, ...sectionProps }: Se
         <div className="px-10 pt-5 pb-8 max-w-[640px]">
           {SETTINGS_SECTIONS.map(({ id, component: Section }) => (
             <TabsContent key={id} value={id}>
-              <Section {...sectionProps} />
+              <Section {...sectionProps} onSection={onSection} />
             </TabsContent>
           ))}
         </div>

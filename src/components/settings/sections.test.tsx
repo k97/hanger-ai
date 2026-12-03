@@ -9,9 +9,9 @@ import {
 } from "./sections";
 
 describe("the Settings section registry", () => {
-  it("lists General, AI keys, Data, About in that order (Privacy moved into General)", () => {
-    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(["general", "ai-keys", "data", "about"]);
-    expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual(["General", "AI keys", "Data", "About"]);
+  it("lists General, AI keys, Data, Permissions, About in that order (Privacy moved into General)", () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(["general", "ai-keys", "data", "permissions", "about"]);
+    expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual(["General", "AI keys", "Data", "Permissions", "About"]);
   });
 
   it("has unique ids and a label, icon and component on every entry", () => {

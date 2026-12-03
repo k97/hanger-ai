@@ -1447,7 +1447,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys section asks the live key and model commands when chosen, so leave General selected to stay off IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys and Permissions sections ask live commands when chosen, so leave General selected to stay off IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1464,6 +1464,8 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 consentUsage={false}
                 onConsentUsage={() => {}}
                 onImported={() => {}}
+                usageCounting={false}
+                onUsageCounting={() => {}}
                 section={settingsSection}
                 onSection={setSettingsSection}
               />

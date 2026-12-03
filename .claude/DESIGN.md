@@ -1276,7 +1276,7 @@ list is read while the screen is selected, whichever section shows. `SettingsPan
 shell: a vertical `Tabs` root holding the section list (`SettingsNav`) and, beside it, a
 column that scrolls on its own (`max-w-[640px]`) with one `TabsContent` per section.
 The sections are the `SETTINGS_SECTIONS` registry in `src/components/settings/sections.tsx`
-(`{ id, label, icon, component }`: General, AI keys, Data, About); a new section is
+(`{ id, label, icon, component }`: General, AI keys, Data, Permissions, About); a new section is
 one entry, and the nav, the panels and the crumb all read it. Each `component` takes
 `SettingsSectionProps` (`settings/types.ts`) and uses the props it needs: `GeneralSection`
 (Theme and Editor in one group, Update checks in a group titled Engines, and Crash reports
@@ -1285,7 +1285,8 @@ named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2,
 `resolveSettingsSection` maps a saved `privacy` to `general`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
 slot, never a blocking dialog), `AboutSection` (the version, drawn only once
-`getVersion()` resolves to a non-empty string) and `AiKeysSection`. Only the chosen
+`getVersion()` resolves to a non-empty string), `AiKeysSection` and `PermissionsSection`
+(below). `SettingsPane` hands every section its own `onSection` too. Only the chosen
 section is mounted, so a section's own state, a pending import, is dropped when the
 person moves to another one. The chosen section is `settingsSection` in `App`, restored
 from the `settings_section` preference with the others and written when the nav changes
@@ -1374,6 +1375,26 @@ leaves every key field usable. `AiKeysSection` is the registry entry (the live a
 system page's `AiKeysSection` specimen draws the View from `SAMPLE_AI_KEYS_API`. The coverage
 guard reads only `src/components/*.tsx`, so it cannot see this file; the specimen is by hand.
 Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
+
+**The Permissions section** (`PermissionsSection`,
+`src/components/settings/PermissionsSection.tsx`; strings signed 2026-12-03 in
+`docs/plans/2026-12-03-usage-slice1-count.md`, "Strings") says what Hanger reads and what is
+blocked. Two titled `SettingsGroup`s: "From your engines" (Session files, Engine folders) and
+"Only if you use them" (Repositories in protected folders, Keychain), the second carrying the
+footer "Hanger does not ask for Full Disk Access." Each `SettingsRow`'s control is the state in
+`captionClass` and at most one `miniBtnClass` action: Turned off has Turn on (`usage_counting`,
+written before App changes its own flag, so the refetch reads the stored value), either blocked
+state has System Settings (`open_privacy_settings`, no argument), Not readable has Reveal when
+the row names a path, and the rest have none. A row with a `null` state prints nothing. The
+three report rows are `get_permission_report`'s, asked on mount, when counting changes and on
+window focus, and every 2 s for at most 30 s while counting is on and a row's state is `null`.
+The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): "Key
+saved" when any provider's key is in the Keychain, else "No saved key found" with Open AI keys;
+a pending or failed reply prints nothing. When a row is blocked or not readable, one `warning`
+`DisclosureBanner`, closed, sits above the groups and lists those rows' paths, which go to no
+analytics. Pinned by `PermissionsSection.test.tsx`. The Design system page has no specimen of
+its own for it: it shows inside the `SettingsPane` specimen once chosen, and asks live commands
+there.
 
 **The Agent has no screen and no inspector tab.** Both went in 0.9.2 with the Ask
 bar (plan R13): the rail has no Agent entry, `selectedSidebarItem` has no `agent`
@@ -3887,8 +3908,8 @@ above). Nothing detects that either.
 `ProfilePane` lost its undeclared-processes banner and `RepoPane` its
 scan-warnings and nested-repos pair; those diagnostics are the review pill's
 popover lines and the overview card's own sections now (§5, Panes). Production
-callers today are `UsageNotice`, `ReadBackCard` and the editor notice in
-`App.tsx`. What follows for the rule is not settled here: whether the pill's
+callers today are `UsageNotice`, `PermissionsSection`, `ReadBackCard` and the editor
+notice in `App.tsx`. What follows for the rule is not settled here: whether the pill's
 popover is a second stated exception or an instance of the rule is
 `docs/findings.md`'s question and Karthik's answer.
 

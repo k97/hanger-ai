@@ -846,6 +846,15 @@ export default function App() {
       // The notice stays up, so the answer can be given again.
     }
   };
+  // Stored first, then shown: Settings asks for its report again when this changes.
+  const chooseUsageCounting = async (on: boolean) => {
+    try {
+      await invoke("set_preference", { key: "usage_counting", value: on ? "true" : "false" });
+      setUsage((u) => ({ notice_due: false, ...u, counting: on }));
+    } catch {
+      // The rows keep saying what the store holds.
+    }
+  };
 
   // Track the OS appearance for as long as the app runs, not just at startup, so
   // flipping macOS between light and dark repaints Auto without a relaunch.
@@ -2765,6 +2774,8 @@ export default function App() {
                 void invoke("set_preference", { key: "consent_usage", value: val ? "true" : "false" });
               }}
               onImported={triggerScan}
+              usageCounting={usage?.counting ?? false}
+              onUsageCounting={(on) => void chooseUsageCounting(on)}
               section={settingsSection}
               onSection={(id) => {
                 setSettingsSection(id);

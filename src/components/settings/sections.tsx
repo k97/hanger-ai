@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
-import { ArchiveBoxIcon, Cog6ToothIcon, InformationCircleIcon, KeyIcon } from "../icons";
-import type { SettingsSectionProps } from "./types";
+import { ArchiveBoxIcon, Cog6ToothIcon, InformationCircleIcon, KeyIcon, ShieldCheckIcon } from "../icons";
+import { AI_KEYS_SECTION, type SettingsSectionProps } from "./types";
 import GeneralSection from "./GeneralSection";
 import AiKeysSection from "./AiKeysSection";
 import DataSection from "./DataSection";
+import PermissionsSection from "./PermissionsSection";
 import AboutSection from "./AboutSection";
 
 export interface SettingsSectionEntry {
@@ -13,14 +14,14 @@ export interface SettingsSectionEntry {
   component: ComponentType<SettingsSectionProps>;
 }
 
-/** The section the Ask bar sends a person without a key to. */
-export const AI_KEYS_SECTION = "ai-keys";
+export { AI_KEYS_SECTION };
 
 // Adding a section is one entry here; the nav, the panels and the crumb all read this list.
 export const SETTINGS_SECTIONS: SettingsSectionEntry[] = [
   { id: "general", label: "General", icon: Cog6ToothIcon, component: GeneralSection },
   { id: AI_KEYS_SECTION, label: "AI keys", icon: KeyIcon, component: AiKeysSection },
   { id: "data", label: "Data", icon: ArchiveBoxIcon, component: DataSection },
+  { id: "permissions", label: "Permissions", icon: ShieldCheckIcon, component: PermissionsSection },
   { id: "about", label: "About", icon: InformationCircleIcon, component: AboutSection },
 ];
 
