@@ -22,6 +22,7 @@ mod kill_seam;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
+pub mod usage;
 pub mod vendor_cli;
 mod transactional;
 pub mod preferences;

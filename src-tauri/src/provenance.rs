@@ -231,7 +231,7 @@ fn strip_dir_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
 
 /// "2026-07-20T02:30:08.089Z" -> epoch ms. Date arithmetic without a chrono
 /// dependency: days from civil algorithm (Howard Hinnant's), UTC only.
-fn parse_iso_ms(s: &str) -> Option<i64> {
+pub(crate) fn parse_iso_ms(s: &str) -> Option<i64> {
     let (date, time) = s.split_once('T')?;
     let mut d = date.split('-');
     let (y, m, day): (i64, i64, i64) = (
@@ -248,7 +248,7 @@ fn parse_iso_ms(s: &str) -> Option<i64> {
             while padded.len() < 3 {
                 padded.push('0');
             }
-            (a, padded[..3].parse::<i64>().ok()?)
+            (a, padded.get(..3)?.parse::<i64>().ok()?)
         }
         None => (time, 0),
     };
