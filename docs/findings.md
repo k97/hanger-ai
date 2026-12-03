@@ -1024,3 +1024,55 @@ per-commit failure was derived from the two files at `f0b02108`, not rebuilt com
 The lesson for the next cycle: after changing a type that tests construct as a literal, grep every
 `tests/*.rs` for it without a `head` and compile the whole tree (`cargo test --no-run`) before
 the commit that changes it.
+
+## A server name with a non-BMP character is missed as a call (2026-12-04, open; matters before slice 3 deletes)
+
+`usage::names::namespace`, which `claude_mcp_servers` matches through, turns each character outside `[A-Za-z0-9_-]` in a server's name into one `_`,
+as Claude Code does for the `mcp__<server>__<tool>` form. A character outside the Basic Multilingual Plane (an emoji,
+say) is one `char` in Rust and two UTF-16 units in Claude Code, so Claude Code writes two `_` where Hanger expects one.
+Every call to such a server then fails to match, and the server can be listed as unused in 30 days (`unused_assets`)
+while it is in use. Rare, but it errs toward a false "unused", which is the direction that matters once slice 3 can
+delete from that list. Found by the review of usage slice 2, Task 1; not fixed on `k97/usage-show`.
+
+## A `skills:` preload is lost on `---` inside a frontmatter value or on bad YAML (2026-12-04, open; matters before slice 3 deletes)
+
+`usage::names::preloaded_skills` reads a subagent's frontmatter through `names::frontmatter`, which splits the file on the string `---`, not on a line, and keeps
+what lies between the first two. A value that holds `---` anywhere cuts the frontmatter short, and YAML that does not parse gives nothing. Either way the
+subagent's `skills:` list is lost, so a skill it preloads is not kept off the unused list; `frontmatter_name` reads
+through the same function, so the file's current `name` alias is lost too. Both err toward a false "unused". Found by the review of usage slice 2, Task 1;
+not fixed on `k97/usage-show`.
+
+## Usage slice 2: smaller items left open (2026-12-04, open)
+
+Each of these errs toward "used", or is cosmetic or a test-quality gap. Recorded from the slice's review ledger, which
+is not tracked. Symbols are on `k97/usage-show`.
+
+- **Matching.** An empty alias matches any call ending in `:`; no negative test covers the `:` boundary.
+  `CONNECTOR_KEY` is a typed literal. `tally` has no kind filter, and a call from an engine that does not count the
+  asset's kind would be added to `total` (no engine can produce one today). A settings-file `agent` key records no
+  Agent call. A server name with surrounding whitespace is counted in the unused figure but not drawn: rows group by
+  the trimmed name, `server_names` holds it untrimmed. A registration key is spelled differently through a symlinked
+  config (slice 3 must settle which spelling it writes). A skill with no link is canonicalised once per skill.
+- **Replies.** `AssetUsage` cannot tell a blocked session folder from a missing one. `NoCallsHeld` carries no
+  `preloaded` flag and no uncounted lines. `get_asset_usage` reads folders and files on an async worker before its
+  Off check, and every usage command runs machine discovery and annotations on each ask; the whole command path
+  measured under 120 ms over 200k calls (`usage_perf.rs`, `each_commands_whole_path_over_200k_calls`). The
+  repository card's dates and its "also loads" sentence range over the four shown rows only.
+- **Server tool counts.** A probe that finishes later leaves Details' tool count stale until the next ask, and Check
+  again does not re-ask. `listed_tool_count`'s test does not cover its call from `asset_usage_at`. Older and not
+  from this slice: the server list draws "0 tools" for an empty cached list, `mcp/probe.rs` follows no
+  `nextCursor` and drops nameless tools, so "{n} listed" can be low for a server that pages.
+- **Screens.** On returning to Details the previous reply shows briefly. A project registration removed by hand
+  stays a loader while reaping is off. The Agents tab (shown only from a saved preference) is not filtered by
+  "Unused in 30 days", and with no agents it draws "Nothing to review.". The repository card's rows carry hover and
+  pointer styling though they do nothing. The Usage head is an `h3` beside spans. The Settings first-read row pads
+  itself by hand, and its progress bar's accessible name repeats the visible label. The Modified row formats dates
+  in en-US.
+- **Tests.** The worker's announce test sleeps about 12 s. Four slice-2 assertions went red only inside a helper or
+  at compile time. No test pins: that the unused filter survives a rescan answering ready again; that the card's
+  row goes when a ready reply turns silent with the card open; that a sweep under 1 s sends no repeated end reply;
+  the progress growth cap; that the later-read line is absent with counting off. The date-format test repeats the
+  production formatter; `usageResult` is reset at the end of a test, not in `beforeEach`; the Design system
+  specimen lacks a subagent and the `not_read_yet` and `no_calls_held` states; `DataSection`'s test has a brittle
+  `below()` helper; `agent_run_tests.rs` has a `202e` assertion that cannot catch what it names (older).
+- **Code shape.** A failed snapshot reads `first_read_done` as false. `worker::run` takes nine arguments.
