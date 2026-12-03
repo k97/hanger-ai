@@ -48,6 +48,7 @@ import AssetActions from "./AssetActions";
 import ListCard, { ListCardRow } from "./ListCard";
 import ReachCard from "./ReachCard";
 import UsageSection from "./UsageSection";
+import { unusedDisabledReason } from "../utils/usageCopy";
 import ReviewPillActions from "./ReviewPillActions";
 import OriginValue from "./OriginValue";
 import ScanStamp from "./ScanStamp";
@@ -805,6 +806,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
   const [tab, setTab] = useState(SAMPLE_TABS[0].id);
   const [grouping, setGrouping] = useState<ServerGrouping>("server");
   const [sort, setSort] = useState<ServerSort>("attention");
+  const [unusedOnly, setUnusedOnly] = useState(false);
   // The overview popover's specimen: its own sample trigger and open state.
   const [overviewOpen, setOverviewOpen] = useState(false);
   // The Toggle specimen's pressed state.
@@ -1243,12 +1245,13 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             <UnderlineTabs tabs={SAMPLE_TABS} active={tab} onChange={setTab} ariaLabel="Sample tabs" />
           </Specimen>
 
-          <Specimen name="ViewControl" file="ViewControl.tsx" note="press it; grouping and sort are kept, so the check mark moves" unclipped>
+          <Specimen name="ViewControl" file="ViewControl.tsx" note="press it; grouping, sort and Show are kept, so the check mark moves. The second has no MCP rows beside it, and a Show choice that cannot be made yet" unclipped>
             <ViewControl
-              grouping={grouping}
-              sort={sort}
-              onGroupingChange={setGrouping}
-              onSortChange={setSort}
+              rows={{ grouping, sort, onGroupingChange: setGrouping, onSortChange: setSort }}
+              show={{ unusedOnly, disabledReason: null, onChange: setUnusedOnly }}
+            />
+            <ViewControl
+              show={{ unusedOnly: false, disabledReason: unusedDisabledReason({ state: "short_history", held_since_ms: null }), onChange: () => {} }}
             />
           </Specimen>
 

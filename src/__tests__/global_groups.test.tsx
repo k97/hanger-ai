@@ -296,13 +296,18 @@ describe("Not loaded and Switched off fold on shadcn's Collapsible", () => {
 
 describe("the menus are shadcn's DropdownMenu", () => {
   it("ViewControl's panel, items and divider come from ui/dropdown-menu, highlighting in --tint", async () => {
-    render(<ViewControl grouping="server" sort="attention" onGroupingChange={vi.fn()} onSortChange={vi.fn()} />);
+    render(
+      <ViewControl
+        rows={{ grouping: "server", sort: "attention", onGroupingChange: vi.fn(), onSortChange: vi.fn() }}
+        show={{ unusedOnly: false, disabledReason: null, onChange: vi.fn() }}
+      />
+    );
     fireEvent.click(screen.getByRole("button", { name: "View" }));
     await act(async () => {});
     const panel = screen.getByTestId("view-control-panel");
     expect(panel.getAttribute("data-slot")).toBe("dropdown-menu-content");
     const items = within(panel).getAllByRole("menuitemradio");
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(6);
     for (const item of items) {
       expect(item.getAttribute("data-slot")).toBe("dropdown-menu-radio-item");
       expect(item.className).toContain("data-highlighted:bg-tint");

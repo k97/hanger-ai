@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from "./ui/tabs";
 import { LoaderCircleIcon } from "./icons";
 import type { EngineKind } from "../types/engineKinds";
@@ -35,6 +35,8 @@ interface CategoryFilterCardsProps {
   selectedCategory: CategoryType | null;
   onSelectCategory: (category: CategoryType | null) => void;
   loading: boolean;
+  /** Drawn at the end of the tabs' row, outside the tablist: Global's unused filter chip. */
+  trailing?: ReactNode;
 }
 
 const CATEGORY_TAB: Record<EngineKind["category"], Exclude<CategoryType, "Agents">> = {
@@ -78,6 +80,7 @@ export default function CategoryFilterCards({
   selectedCategory,
   onSelectCategory,
   loading,
+  trailing,
 }: CategoryFilterCardsProps) {
   const chips: Array<{ id: CategoryType | null; label: string; count: number | undefined }> = kinds
     ? [
@@ -150,9 +153,9 @@ export default function CategoryFilterCards({
       value={selectedCategory ?? "all"}
       onValueChange={handleValueChange}
       render={<section />}
-      className="@container w-full min-w-0 font-sans select-none shrink-0"
+      className={`@container w-full min-w-0 font-sans select-none shrink-0${trailing ? " flex items-center gap-2" : ""}`}
     >
-      <TabsList ref={listRef} aria-label="Filter by category">
+      <TabsList ref={listRef} aria-label="Filter by category" className={trailing ? "min-w-0" : undefined}>
         <TabsIndicator />
         {visibleChips.map((chip) => {
           const selected = chip.id === selectedCategory;
@@ -173,6 +176,7 @@ export default function CategoryFilterCards({
           );
         })}
       </TabsList>
+      {trailing}
     </Tabs>
   );
 }

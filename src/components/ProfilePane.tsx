@@ -11,6 +11,7 @@ import {
   ZapOffIcon,
   PlugZapIcon,
   PlusIcon,
+  XMarkIcon,
 } from "./icons";
 import CategoryFilterCards, { CategoryType, TAB_LABELS } from "./CategoryFilterCards";
 import ListRow, { type ListRowKind } from "./ListRow";
@@ -24,7 +25,17 @@ import { registrationKey } from "../utils/mcpRegistration";
 import { groupProcesses, type ProcessMatch } from "../utils/mcpServerView";
 import { ancestorReachNote, cardSecondLine, mergeReach, sortServerRows, transportChipLabel, type McpServerRow } from "../utils/serverRows";
 import { sumGlobalAssets } from "../utils/globalAssetCount";
-import { groupLabelClass } from "./typeRoles";
+import { captionClass, groupLabelClass } from "./typeRoles";
+import { useUsageQuery } from "../hooks/useUsage";
+import type { UnusedAssets } from "../types/usage";
+import {
+  USAGE_NOTHING_TO_REVIEW,
+  USAGE_RULES_NOT_COUNTED,
+  USAGE_SHOW_EVERYTHING,
+  USAGE_UNUSED,
+  unusedDisabledReason,
+  unusedLine,
+} from "../utils/usageCopy";
 import type { StripReview } from "./SummaryStrip";
 import OverviewCard, { type EngineStripFigures } from "./OverviewCard";
 import { PresetMenu } from "./ProfileControl";
@@ -42,7 +53,7 @@ import type { KeptSkills } from "../types/skillSwitch";
 import { missTitle } from "./ReachCard";
 import ReviewPillActions from "./ReviewPillActions";
 import type { FindingLine } from "./FindingPopover";
-import { miniBtnClass, miniSetClass } from "./miniButton";
+import { miniBtnClass, miniIconBtnClass, miniSetClass } from "./miniButton";
 import { ScanStatusIndicator } from "./ScanStatusIndicator";
 import EmptyState from "./EmptyState";
 import { annotationStateCounts, linkStateCounts, matchesStateFilter, onePerServer, StateFilter } from "../utils/linkStateCounts";
@@ -531,6 +542,10 @@ export default function ProfilePane({
   // change so switching away from Tools and back never carries a stale
   // filter over from a different session's look at the list.
   const [mcpReviewOnly, setMcpReviewOnly] = useState(false);
+  // "Unused in 30 days": this pane's alone, gone when it is left, and no part of `StateFilter`. The third argument asks
+  // again once a scan lands: a switch or a Remove fires no `usage-changed`.
+  const [unusedOnly, setUnusedOnly] = useState(false);
+  const unusedReply = useUsageQuery<UnusedAssets>("get_unused_assets", {}, inventory);
   // One ResizeObserver, on the pane itself, which is always mounted (the
   // list is absent behind every empty state, and the card docks there too).
   // It decides the lane's padding and whether the overview card docks
@@ -750,25 +765,45 @@ export default function ProfilePane({
   // engine picked it holds that engine's kept servers only. `.length > 0`
   // is a boolean, never a figure.
   const keptRows = (keptOff?.servers ?? []).filter((server) => inEngineFilter([server.key]));
-  const keptShown = keptAny && !filterActive && keptRows.length > 0;
+  /* The unused filter is strict and alone: a link-state filter, a picked engine, the review pill's filter or a reply
+     that is no longer `ready` turns it off, rather than hiding it until they clear. Set during render, so no frame
+     draws both. */
+  const unusedReady = unusedReply?.state === "ready" ? unusedReply : null;
+  if (unusedOnly && (!unusedReady || stateFilter !== null || selectedEngine !== null || mcpReviewOnly)) setUnusedOnly(false);
+  const unused = unusedOnly ? unusedReady : null;
+  const showUnused = (on: boolean) => {
+    setUnusedOnly(on);
+    if (!on) return;
+    onStateFilterChange?.(null);
+    onSelectEngine?.(null);
+    setMcpReviewOnly(false);
+  };
+  // What the backend named, and nothing else; rules are never counted. Its paths are the store's spelling (`rowKey`).
+  const unusedPaths = new Set(unused?.paths);
+  const unusedServers = new Set(unused?.server_names);
+  const unusedRegistrations = new Set(unused?.registrations);
+  const unusedLists = (path: string) => unused === null || unusedPaths.has(rowKey(path));
+
+  const filteredSkills = scopedSkills.filter(
+    (s) => matchesStateFilter(s, stateFilter) && unusedLists(s.path)
+  );
+  const filteredTools = scopedTools.filter(
+    (t) => matchesStateFilter(t, stateFilter) && (unused === null || unusedRegistrations.has(registrationKey(t)))
+  );
+  const filteredRules = scopedRules.filter(
+    (r) => matchesStateFilter(r, stateFilter) && unused === null
+  );
+  const filteredSubagents = scopedSubagents.filter(
+    (sa) => matchesStateFilter(sa, stateFilter) && unusedLists(sa.path)
+  );
+  const shownProblemRows = unused ? [] : configProblemRows;
+  // The unused filter hides both "Switched off" groups too.
+  const keptShown = keptAny && !filterActive && unused === null && keptRows.length > 0;
   // The Skills "Switched off" group, on Skills and All. A link-state filter
   // hides it, as it hides the servers' group: a kept skill has no link state.
   // A kept skill is off for every engine, so a picked engine keeps every row
   // and drops only the figure.
-  const keptSkillsShown = keptSkillsAny && !filterActive;
-
-  const filteredSkills = scopedSkills.filter(
-    (s) => matchesStateFilter(s, stateFilter)
-  );
-  const filteredTools = scopedTools.filter(
-    (t) => matchesStateFilter(t, stateFilter)
-  );
-  const filteredRules = scopedRules.filter(
-    (r) => matchesStateFilter(r, stateFilter)
-  );
-  const filteredSubagents = scopedSubagents.filter(
-    (sa) => matchesStateFilter(sa, stateFilter)
-  );
+  const keptSkillsShown = keptSkillsAny && !filterActive && unused === null;
 
   // One row per server (the View control's default) — moved up from its
   // original point of use below (still true there; see that comment for
@@ -1055,7 +1090,7 @@ export default function ProfilePane({
         // servers when active — one gate, so the rows and the pill never
         // disagree on what "filtered" means.
         mcpServers!.filter(
-          (row) => !mcpReviewOnly || row.agreement === "Conflicting"
+          (row) => (!mcpReviewOnly || row.agreement === "Conflicting") && (unused === null || unusedServers.has(row.name))
         ),
         serverSort
       ).map((row) => {
@@ -1248,13 +1283,13 @@ export default function ProfilePane({
   // With an engine picked, a row counts as shown when it reaches that engine
   // or sits in "Not loaded by" (`notLoadedAny`). Booleans throughout.
   const skillsAny = sortedSkills.length > 0;
-  const toolsAny = engine ? sortedTools.length > 0 : filteredTools.length > 0;
+  const toolsAny = engine || unused ? sortedTools.length > 0 : filteredTools.length > 0;
   const rulesAny = sortedRules.length > 0;
   const subagentsAny = sortedSubagents.length > 0;
   const notLoadedAny = notLoadedRows.length > 0;
   const isCategoryEmpty =
     (selectedCategory === "Skills" && !skillsAny && !keptSkillsShown && !notLoadedAny) ||
-    (selectedCategory === "Tools" && !toolsAny && configProblemRows.length === 0 && !keptShown && !notLoadedAny) ||
+    (selectedCategory === "Tools" && !toolsAny && shownProblemRows.length === 0 && !keptShown && !notLoadedAny) ||
     (selectedCategory === "Rules" && !rulesAny && !notLoadedAny) ||
     (selectedCategory === "Agents" && agents.length === 0) ||
     (selectedCategory === "Subagents" && !subagentsAny && !notLoadedAny);
@@ -1281,7 +1316,7 @@ export default function ProfilePane({
     selectedCategory === null &&
     !skillsAny &&
     !toolsAny &&
-    configProblemRows.length === 0 &&
+    shownProblemRows.length === 0 &&
     !keptShown &&
     !keptSkillsShown &&
     !rulesAny &&
@@ -1293,6 +1328,9 @@ export default function ProfilePane({
   // "no assets match" reading below even when the filtered rows are
   // currently zero.
   const allPending = isAllEmpty && loading;
+
+  // The unused filter with no row to draw. Rules have a line of their own: they are never listed.
+  const unusedEmpty = unused !== null && selectedCategory !== "Rules" && (isCategoryEmpty || isAllEmpty);
 
   const sortedAgents: AssetItem[] = sortAssetItems(
     filteredAgents.map((agent) => {
@@ -1322,7 +1360,7 @@ export default function ProfilePane({
   // servers still has a Tools section worth rendering (A.3/A.4). So does one
   // whose only servers are switched off and kept: its header says the real
   // figure, and the "Switched off" group follows it.
-  const hasToolsContent = sortedTools.length > 0 || configProblemRows.length > 0 || keptShown;
+  const hasToolsContent = sortedTools.length > 0 || shownProblemRows.length > 0 || keptShown;
   const keptSkillsGroup =
     showSkills && keptSkillsShown && keptSkills ? (
       <KeptSkillsGroup
@@ -1335,11 +1373,12 @@ export default function ProfilePane({
 
   // Each group header's figure, read once so the header and its tick print
   // the same words: the backend's figure, none with an engine picked (the
-  // headers' long-standing rule). Nothing here counts anything new.
-  const skillsHeadFigure = engine ? null : assetCounts ? (assetCounts.byCategory.skill?.global ?? 0) : sortedSkills.length;
-  const toolsHeadFigure = engine ? null : assetCounts ? (assetCounts.byCategory.tool?.global ?? 0) : sortedTools.length;
+  // headers' long-standing rule). Under the unused filter it is that reply's
+  // figure, for the rows as drawn. Nothing here counts anything new.
+  const skillsHeadFigure = unused ? unused.figures.skills : engine ? null : assetCounts ? (assetCounts.byCategory.skill?.global ?? 0) : sortedSkills.length;
+  const toolsHeadFigure = unused ? unused.figures[useGroupedTools ? "servers" : "registrations"] : engine ? null : assetCounts ? (assetCounts.byCategory.tool?.global ?? 0) : sortedTools.length;
   const rulesHeadFigure = engine ? null : assetCounts ? (assetCounts.byCategory.rule?.global ?? 0) : sortedRules.length;
-  const subagentsHeadFigure = engine ? null : assetCounts ? (assetCounts.byCategory.subagent?.global ?? 0) : sortedSubagents.length;
+  const subagentsHeadFigure = unused ? unused.figures.subagents : engine ? null : assetCounts ? (assetCounts.byCategory.subagent?.global ?? 0) : sortedSubagents.length;
   // The groups the list draws, in the order it draws them, for GroupTicks.
   // Each condition is the one its group renders under below.
   const tickGroups: TickGroup[] = [];
@@ -1421,19 +1460,27 @@ export default function ProfilePane({
     );
   };
 
-  // The View control: grouping and sort for the MCP servers rows, so it
-  // shows only while they do. It sits at the end of the first group head on
-  // screen, Skills on All, as T3 puts a list's view options (Task 1).
-  const viewControl =
-    showTools && hasToolsContent ? (
-      <ViewControl
-        grouping={serverGrouping}
-        sort={serverSort}
-        onGroupingChange={handleServerGroupingChange}
-        onSortChange={handleServerSortChange}
-      />
-    ) : undefined;
-  const viewControlOnSkills = showSkills && sortedSkills.length > 0;
+  // The View control sits at the end of the first group head on screen, Skills
+  // on All, as T3 puts a list's view options (Task 1). "Show" is every kind's;
+  // grouping and sort are the MCP servers rows', so they show only while those
+  // do.
+  const viewControl = (
+    <ViewControl
+      rows={
+        showTools && hasToolsContent
+          ? {
+              grouping: serverGrouping,
+              sort: serverSort,
+              onGroupingChange: handleServerGroupingChange,
+              onSortChange: handleServerSortChange,
+            }
+          : undefined
+      }
+      show={{ unusedOnly: unused !== null, disabledReason: unusedDisabledReason(unusedReply), onChange: showUnused }}
+    />
+  );
+  // `tickGroups` is in drawing order. A folding group's head is a button, and takes no control.
+  const viewHead = tickGroups.find((g) => !g.id.startsWith("group-kept-"))?.id;
 
   return (
     <div ref={setPaneEl} className="relative flex-1 flex flex-col min-h-0 overflow-hidden font-sans">
@@ -1452,7 +1499,21 @@ export default function ProfilePane({
             kinds={engineKindsFor?.kinds}
             mcpZeroExempt={engine !== null}
             loading={loading}
+            trailing={
+              unused && (
+                <span className="ml-auto shrink-0 inline-flex items-center gap-1 h-7 pl-3 pr-px rounded-pill bg-tint font-sans text-small text-ink-1 whitespace-nowrap">
+                  {USAGE_UNUSED}
+                  <button type="button" aria-label={USAGE_SHOW_EVERYTHING} className={miniIconBtnClass} onClick={() => showUnused(false)}>
+                    <XMarkIcon size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )
+            }
           />
+          {/* Not on Rules, where "these" would read as the rules the filter never lists. */}
+          {unused && selectedCategory !== "Rules" && (
+            <p className={`${captionClass} px-2.5 pt-2`}>{unusedLine(unused.counted_engines, unused.not_shown)}</p>
+          )}
         </div>
       </div>
       </div>
@@ -1465,7 +1526,7 @@ export default function ProfilePane({
         onToggleHidden={onToggleOverviewHidden}
       />
 
-      {pendingState ? (
+      {pendingState || (unusedEmpty && (loading || !hasScanned)) ? (
         /* Pending: no claim either way. Live root-by-root progress already
            lives in the foot line's ScanStatusIndicator, so this plane only
            says what the store's silence means right now. "Once the scan
@@ -1529,6 +1590,10 @@ export default function ProfilePane({
             )
           }
         />
+      ) : unused && selectedCategory === "Rules" ? (
+        <EmptyState icon={<InboxIcon size={40} className="text-ink-3 mb-2" />} headline={USAGE_RULES_NOT_COUNTED} />
+      ) : unusedEmpty ? (
+        <EmptyState icon={<InboxIcon size={40} className="text-ink-3 mb-2" />} headline={USAGE_NOTHING_TO_REVIEW} />
       ) : isCategoryEmpty && selectedCategory ? (
         /* Category-specific empty state. Three reasons share it, told apart
            by the copy: a scan running right now is not yet an answer (this
@@ -1659,7 +1724,7 @@ export default function ProfilePane({
                   label="Skills"
                   figure={skillsHeadFigure}
                   className="mt-2.5 first:mt-0"
-                  trailing={viewControlOnSkills ? viewControl : undefined}
+                  trailing={viewHead === "group-skills" ? viewControl : undefined}
                 />
                 <div className="flex flex-col gap-px">
                   {sortedSkills.map((item, idx) =>
@@ -1718,7 +1783,7 @@ export default function ProfilePane({
                           Add server
                         </button>
                       )}
-                      {viewControlOnSkills ? undefined : viewControl}
+                      {viewHead === "group-tools" ? viewControl : undefined}
                     </>
                   }
                 />
@@ -1739,7 +1804,7 @@ export default function ProfilePane({
                       gate on `loading`: the same "never clear mid-rescan, only
                       replace on scan://complete" rule the server rows above
                       already follow. */}
-                  {configProblemRows.map((p, idx) => (
+                  {shownProblemRows.map((p, idx) => (
                     <McpConfigProblemRow key={`config-problem-${p.kind}-${p.path}-${p.line ?? idx}`} problem={p} />
                   ))}
                 </div>
@@ -1796,6 +1861,7 @@ export default function ProfilePane({
                   label="Rules"
                   figure={rulesHeadFigure}
                   className="mt-2.5 first:mt-0"
+                  trailing={viewHead === "group-rules" ? viewControl : undefined}
                 />
                 <div className="flex flex-col gap-px">
                   {sortedRules.map((item, idx) =>
@@ -1822,6 +1888,7 @@ export default function ProfilePane({
                   label="Subagents"
                   figure={subagentsHeadFigure}
                   className="mt-2.5 first:mt-0"
+                  trailing={viewHead === "group-subagents" ? viewControl : undefined}
                 />
                 <div className="flex flex-col gap-px">
                   {sortedSubagents.map((item, idx) =>

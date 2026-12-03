@@ -1018,12 +1018,37 @@ column headers, no header-click sorting. A group head is T3's shelf header,
 `h-8 px-2.5 text-small font-medium text-ink-3`: the label, a 1px rule
 (`ui/separator`, `flex-1`, `--line`), the backend's figure in `font-normal
 tabular` (none with an engine picked), and the View control at the end of
-the first head on screen while the MCP servers rows are drawn. Heads after
+the first head on screen (a repository: while the MCP servers rows are
+drawn). Heads after
 the first take `mt-2.5`. **No head is sticky** (Task 3, Review Focus 3): the
 MCP servers head (`data-testid="section-header-tools"`) was, and once the
 list scrolled past its rows it sat over the Subagent rows with a stale
 "MCP servers 33". T3's heads scroll with their rows, and so do these. The
 folding groups draw the same head as `CollapsibleGroup`.
+
+**Global's View control and its unused filter.** View sits on the first
+group head drawn, of any kind (`ProfilePane`'s `viewHead`; a folding head is
+a button and takes none). Its **Show** group (Everything, Unused in 30 days)
+is always there; **Rows** and **Sort** only while MCP rows are on screen.
+Unused can be chosen only when `get_unused_assets` (`docs/ipc.md` entry 79)
+answers `ready`; otherwise it is disabled with a `captionClass` reason under
+its label, and with none before the first reply or after a failed one
+(`usageCopy.ts` → `unusedDisabledReason`). The filter is the pane's own
+state, kept nowhere, and strict: turning it on clears the link-state filter,
+the picked engine and the review pill's filter, and choosing any of those,
+or a reply that is no longer `ready`, turns it off. While on, the list holds
+what the reply names (skills and subagents by stored path, MCP servers by
+name, or by registration key in that view); rules, both Switched off groups
+and config problem rows are not drawn; and each head's figure is the reply's.
+The tabs' counts stay the store's. A `bg-tint` pill, "Unused in 30 days" with
+a `miniIconBtnClass` close ("Show everything"), ends the tabs' row
+(`CategoryFilterCards`' `trailing`), and under it a `captionClass` line says
+which engines were counted and what is left out (`unusedLine`). With no row
+to draw the pane says "Nothing to review." (the pending plane while a scan
+runs or before the first one lands); the Rules tab says "Hanger does not
+count rules." and drops the line. The foot's "Showing N of M" keeps counting
+the rows drawn against the global store. Unverified in the running app: the
+pill in the tabs' row, the line's wrap and the two-line disabled choice.
 
 **`RepoPane`** (`RepoPane.tsx` → `RepoPaneProps`) — the same shape plus
 `repoPath`, `onRefresh`, `onLinkFromProfile`, `linkedRepos?`,
@@ -2569,7 +2594,10 @@ its own chips: it builds five category chips, filters out empty ones by
 the hide-at-zero rule stated in its own doc comment, with one exemption for
 a zero-count Tools chip, and draws them as `Tabs` (above). The root is
 rendered as the `<section>` that is its `@container` (`render={<section />}`),
-so the panes' class contracts still walk tablist → section → lane. Each
+so the panes' class contracts still walk tablist → section → lane. `trailing?`
+draws a node after the track, outside the tablist; with one the section is
+`flex items-center gap-2` and the track `min-w-0`, so the track gives way and
+scrolls. Only Global passes it, for the unused filter's pill (below). Each
 `TabsTrigger` tightens to `px-3 @[576px]:px-4`, and its count drops below
 512px (`hidden @[512px]:inline`, `text-ink-2` on the selected tab, else
 `text-ink-3`; a count still loading draws the 12px spinner). With the
@@ -2739,10 +2767,12 @@ callback for a plain item, though `DropdownMenuItem`s close the menu
 themselves. Base UI opens it on a click, moves a `--tint` highlight with
 ↑/↓, and closes it on Esc, a press outside or a picked item; the content
 renders only while open, as `OverviewPopover`'s does, so a closed menu
-leaves the page at once. `ViewControl` draws two `DropdownMenuGroup`s, each
+leaves the page at once. `ViewControl` draws up to three
+`DropdownMenuGroup`s (Rows and Sort when handed `rows`, then Show), each
 a `DropdownMenuLabel` (`menuLabelClass`) over a `DropdownMenuRadioGroup` of
-`DropdownMenuRadioItem`s (`menuItemClass`) that close on a pick, split by a
-`DropdownMenuSeparator`; the cap's items are `DropdownMenuItem`s
+`DropdownMenuRadioItem`s (`menuItemClass`) that close on a pick, split by
+`DropdownMenuSeparator`s; Show's second item grows (`h-auto min-h-7 py-1`) to
+hold the reason it is disabled; the cap's items are `DropdownMenuItem`s
 (`menuActionClass`) with one separator. The test ids, labels and item names
 are the ones the hand-built menu had.
 

@@ -1,0 +1,403 @@
+// @vitest-environment happy-dom
+import { useState } from "react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { render, screen, cleanup, within, fireEvent, waitFor, act } from "@testing-library/react";
+
+const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+
+import ProfilePane from "./ProfilePane";
+import type { Inventory } from "../App";
+import type { UnusedAssets } from "../types/usage";
+import type { StateFilter } from "../utils/linkStateCounts";
+import { usageDay, unusedLine } from "../utils/usageCopy";
+import { keptOffOf } from "../__tests__/keptOffFixtures";
+
+/**
+ * Global's strict "Unused in 30 days" filter (Task 5 of docs/plans/2026-12-03-usage-slice2-show.md). The list is what
+ * `get_unused_assets` names and nothing else; the head figures are its figures.
+ *
+ * happy-dom lays nothing out: the chip sitting in the tabs row, the line's wrap and the menu's two-line disabled
+ * choice are left to a screenshot.
+ */
+
+const home = "/home/user";
+const skill = (name: string) => ({
+  id: name,
+  name,
+  description: "",
+  version: "",
+  path: `${home}/.claude/skills/${name}`,
+  scope: { Global: { agent: "claude-code" } },
+});
+const tool = (name: string, file: string) => ({
+  id: `${home}/${file}:${name}`,
+  name,
+  command: "npx",
+  transport: "stdio",
+  config_path: `${home}/${file}`,
+  scope: { Global: { agent: "claude-code" } },
+  owning_agent: "claude-code",
+});
+const subagent = (name: string) => ({
+  id: name,
+  name,
+  description: "",
+  path: `${home}/.claude/agents/${name}.md`,
+  declared_tools: [],
+  scope: { Global: { agent: "claude-code" } },
+});
+
+const makeInventory = (): Inventory => ({
+  agents: [],
+  skills: [skill("old-linter"), skill("busy-skill")],
+  tools: [tool("ticket-board", ".claude.json"), tool("ticket-board", ".codex/config.toml"), tool("docs-search", ".claude.json")],
+  rules: [{ id: "r", name: "house-style", path: `${home}/.claude/rules/house-style.md`, content: "", scope: { Global: { agent: "claude-code" } } }],
+  subagents: [subagent("spec-reviewer"), subagent("busy-agent")],
+  project_scans: [],
+});
+const inventory = makeInventory();
+
+/** The walk spells a linked skill one way; the store, and so the reply, another. */
+const rowKeys = { [`${home}/.claude/skills/old-linter`]: `${home}/.agents/skills/old-linter` };
+
+const server = (name: string, registrations: string[], agreement: "Consistent" | "Conflicting" = "Consistent") => ({
+  name,
+  transport: "stdio",
+  registration_count: registrations.length,
+  distinct_spec_count: agreement === "Conflicting" ? 2 : 1,
+  file_count: registrations.length,
+  agreement,
+  aliased_with: [],
+  plugin: null,
+  registrations,
+  tool_count: null,
+});
+const mcpServers = [
+  server("ticket-board", [`${home}/.claude.json:ticket-board`, `${home}/.codex/config.toml:ticket-board`]),
+  server("docs-search", [`${home}/.claude.json:docs-search`], "Conflicting"),
+];
+
+// Figures no row count here could produce, so a head that counts rows reads differently.
+const ready: Extract<UnusedAssets, { state: "ready" }> = {
+  state: "ready",
+  since_ms: Date.UTC(2026, 10, 4),
+  counted_engines: ["Claude Code", "Codex"],
+  paths: [`${home}/.agents/skills/old-linter`, `${home}/.claude/agents/spec-reviewer.md`],
+  server_names: ["ticket-board"],
+  registrations: [`${home}/.codex/config.toml:ticket-board`],
+  figures: { total: 15, skills: 7, servers: 5, registrations: 9, subagents: 3 },
+  not_shown: { uncounted: 41, waiting: 0, newer: 2 },
+};
+
+const counts = {
+  total: 8,
+  byCategory: {
+    skill: { total: 2, global: 2, project: 0 },
+    tool: { total: 3, global: 3, project: 0 },
+    rule: { total: 1, global: 1, project: 0 },
+    subagent: { total: 2, global: 2, project: 0 },
+  },
+};
+
+let reply: UnusedAssets | Error;
+const asked = () => invoke.mock.calls.filter(([command]) => command === "get_unused_assets").length;
+
+beforeEach(() => {
+  reply = ready;
+  invoke.mockReset();
+  invoke.mockImplementation(async (command: string) => {
+    if (command !== "get_unused_assets") return undefined;
+    if (reply instanceof Error) throw reply;
+    return reply;
+  });
+});
+
+let capSlot: HTMLElement | null = null;
+afterEach(() => {
+  cleanup();
+  capSlot?.remove();
+  capSlot = null;
+});
+
+type Props = Partial<Parameters<typeof ProfilePane>[0]>;
+const scanned = new Date();
+const pane = (over: Props = {}) => (
+  <ProfilePane
+    inventory={inventory}
+    rowKeys={rowKeys}
+    assetCounts={counts}
+    mcpServers={mcpServers}
+    loading={false}
+    scannedAt={scanned}
+    onSelectAsset={vi.fn()}
+    onLinkAsset={vi.fn()}
+    {...over}
+  />
+);
+
+const openView = () => fireEvent.click(screen.getAllByRole("button", { name: "View" })[0]);
+const choice = (label: string) => screen.getByText(label).closest("[role='menuitemradio']") as HTMLElement;
+const chipClose = () => screen.queryByRole("button", { name: "Show everything" });
+const turnOn = async () => {
+  openView();
+  await waitFor(() => expect(choice("Unused in 30 days").getAttribute("aria-disabled")).not.toBe("true"));
+  fireEvent.click(choice("Unused in 30 days"));
+  expect(chipClose()).toBeTruthy();
+};
+const rows = (group: string) =>
+  Array.from(document.getElementById(group)?.parentElement?.querySelectorAll("[data-testid='list-row']") ?? []).map(
+    (row) => row.textContent ?? ""
+  );
+const head = (group: string) => within(document.getElementById(group)!).getByRole("heading").textContent;
+
+describe("ProfilePane, unused in 30 days", () => {
+  it("offers the filter disabled with the date until 30 days are held", async () => {
+    const held = Date.UTC(2026, 10, 20, 12);
+    const cases: [UnusedAssets, string][] = [
+      [{ state: "short_history", held_since_ms: held }, `Needs 30 days of calls. Hanger's count goes back to ${usageDay(held)}.`],
+      [{ state: "short_history", held_since_ms: null }, "Needs 30 days of calls."],
+      [{ state: "off" }, "Counting is off."],
+      [{ state: "pending" }, "Waiting for the session files to be read"],
+      [{ state: "blocked" }, "Hanger can't read the session files."],
+    ];
+    for (const [answer, reason] of cases) {
+      reply = answer;
+      render(pane());
+      openView();
+      await waitFor(() => expect(choice("Unused in 30 days").textContent).toBe(`Unused in 30 days${reason}`));
+      expect(choice("Unused in 30 days").getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(choice("Unused in 30 days"));
+      expect(chipClose()).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("gives no reason before the first reply or after a failed query", async () => {
+    for (const answer of [new Promise<never>(() => {}), Promise.reject(new Error("usage_query_failed"))]) {
+      answer.catch(() => {});
+      invoke.mockImplementation(() => answer);
+      render(pane());
+      await Promise.resolve();
+      openView();
+      expect(choice("Unused in 30 days").textContent).toBe("Unused in 30 days");
+      expect(choice("Unused in 30 days").getAttribute("aria-disabled")).toBe("true");
+      expect(choice("Everything").getAttribute("aria-checked")).toBe("true");
+      cleanup();
+    }
+  });
+
+  it("lists only what the backend named, with its figures in the heads", async () => {
+    render(pane());
+    expect(rows("group-skills")).toHaveLength(2);
+    await turnOn();
+    expect(rows("group-skills")).toEqual([expect.stringContaining("old-linter")]);
+    expect(rows("group-subagents")).toEqual([expect.stringContaining("spec-reviewer")]);
+    expect(head("group-skills")).toBe("Skills7");
+    expect(head("group-tools")).toBe("MCP servers5");
+    expect(head("group-subagents")).toBe("Subagents3");
+    expect(screen.getByText("Unused in 30 days")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Hanger counted no call to these from Claude Code or Codex in 30 days. Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days."
+      )
+    ).toBeTruthy();
+    fireEvent.click(chipClose()!);
+    expect(chipClose()).toBeNull();
+    expect(rows("group-skills")).toHaveLength(2);
+    expect(head("group-skills")).toBe("Skills2");
+  });
+
+  it("draws one server row per name, and one row per registration in that view", async () => {
+    const { rerender } = render(pane());
+    await turnOn();
+    expect(rows("group-tools")).toEqual([expect.stringContaining("ticket-board")]);
+    expect(head("group-tools")).toBe("MCP servers5");
+    rerender(pane({ serverGrouping: "registration" }));
+    // Both registrations carry the name; only the one the reply keys is drawn.
+    expect(rows("group-tools")).toEqual([expect.stringContaining("ticket-board")]);
+    expect(head("group-tools")).toBe("MCP servers9");
+  });
+
+  it("hides rules, switched-off groups and config problems, and says why on the Rules tab", async () => {
+    const over: Props = {
+      keptOff: keptOffOf([
+        { key: "stash:x", name: "parked", engine_id: "claude-code", engine_name: "Claude Code", transport: "stdio", at_ms: 0, also_declared: false },
+      ]),
+      keptSkills: {
+        count: 1,
+        skills: [{ key: "kept-skill:y", name: "shelved", at_ms: 0, links_count: 0, interrupted: false, back_in_store: false }],
+      },
+      mcpCoverage: {
+        checked_file_count: 1,
+        checked_engine_count: 1,
+        checked_files: [],
+        problems: [{ kind: "FormatUnread", path: `${home}/x`, detail: "", line: null, engine: "Zed" }],
+      },
+    };
+    const hidden = () => [
+      document.getElementById("group-rules"),
+      document.getElementById("group-kept-skills"),
+      document.getElementById("group-kept-tools"),
+      screen.queryByTestId("mcp-config-problem-row"),
+    ];
+    const { rerender } = render(pane(over));
+    for (const there of hidden()) expect(there).toBeTruthy();
+    await turnOn();
+    expect(hidden()).toEqual([null, null, null, null]);
+    rerender(pane({ ...over, selectedCategory: "Rules" }));
+    expect(screen.getByText("Hanger does not count rules.")).toBeTruthy();
+    expect(screen.queryByText(/Hanger counted no call to these/)).toBeNull();
+    expect(screen.queryByTestId("list-row")).toBeNull();
+    expect(chipClose()).toBeTruthy();
+  });
+
+  it("says there is nothing to review only once no scan is running", async () => {
+    reply = { ...ready, paths: [] };
+    const { rerender } = render(pane({ selectedCategory: "Subagents" }));
+    await turnOn();
+    expect(screen.getByText("Nothing to review.")).toBeTruthy();
+    rerender(pane({ selectedCategory: "Subagents", loading: true }));
+    expect(screen.queryByText("Nothing to review.")).toBeNull();
+    expect(screen.getByTestId("scan-pending")).toBeTruthy();
+    rerender(pane({ selectedCategory: "Subagents", scannedAt: null }));
+    expect(screen.queryByText("Nothing to review.")).toBeNull();
+    expect(screen.getByTestId("scan-pending")).toBeTruthy();
+    // The All tab, with nothing at all listed.
+    reply = { ...ready, paths: [], server_names: [], registrations: [] };
+    rerender(pane({ inventory: makeInventory() }));
+    await waitFor(() => expect(screen.getByText("Nothing to review.")).toBeTruthy());
+  });
+
+  it("is exclusive with a link-state filter, an engine and the review pill", async () => {
+    const onFilter = vi.fn();
+    const onEngine = vi.fn();
+    function Owner() {
+      const [filter, setFilter] = useState<StateFilter>("drifted");
+      const [engine, setEngine] = useState<string | null>(null);
+      return (
+        <>
+          <button onClick={() => setFilter("drifted")}>pick a filter</button>
+          <button onClick={() => setFilter(null)}>clear the filter</button>
+          <button onClick={() => setEngine("codex")}>pick an engine</button>
+          <button onClick={() => setEngine(null)}>clear the engine</button>
+          {pane({
+            // A row the filter in force leaves on screen, so its head carries View.
+            inventory: drifted,
+            stateFilter: filter,
+            onStateFilterChange: (next) => {
+              onFilter(next);
+              setFilter(next);
+            },
+            selectedEngine: engine,
+            onSelectEngine: (next) => {
+              onEngine(next);
+              setEngine(next);
+            },
+          })}
+        </>
+      );
+    }
+    const drifted = { ...inventory, skills: [{ ...skill("old-linter"), drifted: true }] } as Inventory;
+    render(<Owner />);
+    await turnOn();
+    expect(onFilter).toHaveBeenCalledWith(null);
+    expect(onEngine).toHaveBeenCalledWith(null);
+
+    fireEvent.click(screen.getByText("pick a filter"));
+    expect(chipClose()).toBeNull();
+    // Off, not merely hidden: clearing the filter does not bring it back.
+    fireEvent.click(screen.getByText("clear the filter"));
+    expect(chipClose()).toBeNull();
+
+    await turnOn();
+    fireEvent.click(screen.getByText("pick an engine"));
+    expect(chipClose()).toBeNull();
+    fireEvent.click(screen.getByText("clear the engine"));
+    expect(chipClose()).toBeNull();
+  });
+
+  it("is exclusive with the review pill's disagreeing-servers filter", async () => {
+    capSlot = document.body.appendChild(document.createElement("div"));
+    render(pane({ selectedCategory: "Tools", engines: [], overviewSlots: { cap: capSlot } }));
+    const review = () => {
+      if (!screen.queryByRole("dialog", { name: "Overview" })) fireEvent.click(screen.getByLabelText("Show overview ⌘E"));
+      const card = screen.getByRole("dialog", { name: "Overview" });
+      if (!screen.queryByText("Show disagreeing servers")) fireEvent.click(within(card).getByRole("button", { name: /^Needs review/ }));
+      return screen.getByText("Show disagreeing servers");
+    };
+    fireEvent.click(review());
+    expect(rows("group-tools")).toEqual([expect.stringContaining("docs-search")]);
+    await turnOn();
+    // Turning the filter on clears the review filter: the unused server, which agrees, is listed.
+    expect(rows("group-tools")).toEqual([expect.stringContaining("ticket-board")]);
+    expect(review().getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(review());
+    expect(chipClose()).toBeNull();
+    expect(rows("group-tools")).toEqual([expect.stringContaining("docs-search")]);
+  });
+
+  it("turns itself off when the reply stops being ready", async () => {
+    const { rerender } = render(pane());
+    await turnOn();
+    const before = asked();
+    rerender(pane({ loading: false }));
+    expect(asked()).toBe(before);
+    for (const answer of [{ state: "pending" } as const, new Error("usage_query_failed")]) {
+      reply = answer;
+      rerender(pane({ inventory: makeInventory() }));
+      await waitFor(() => expect(chipClose()).toBeNull());
+      expect(rows("group-skills")).toHaveLength(2);
+      reply = ready;
+      rerender(pane({ inventory: makeInventory() }));
+      // A ready reply landing again does not bring the filter back.
+      await act(async () => {});
+      expect(chipClose()).toBeNull();
+      openView();
+      await waitFor(() => expect(choice("Unused in 30 days").getAttribute("aria-disabled")).not.toBe("true"));
+      expect(chipClose()).toBeNull();
+      fireEvent.click(choice("Unused in 30 days"));
+      expect(chipClose()).toBeTruthy();
+    }
+  });
+
+  it("puts View on the first head of every tab, with Rows and Sort only beside MCP rows", () => {
+    for (const [category, group] of [["Skills", "group-skills"], ["Rules", "group-rules"], ["Subagents", "group-subagents"]] as const) {
+      render(pane({ selectedCategory: category }));
+      expect(within(document.getElementById(group)!).getByRole("button", { name: "View" })).toBeTruthy();
+      openView();
+      expect(screen.getByText("Show")).toBeTruthy();
+      expect(screen.queryByText("Rows")).toBeNull();
+      expect(screen.queryByText("Sort")).toBeNull();
+      cleanup();
+    }
+    render(pane({ selectedCategory: "Tools" }));
+    openView();
+    for (const label of ["Rows", "Sort", "Show"]) expect(screen.getByText(label)).toBeTruthy();
+    cleanup();
+    render(pane());
+    expect(screen.getAllByRole("button", { name: "View" })).toHaveLength(1);
+    expect(within(document.getElementById("group-skills")!).getByRole("button", { name: "View" })).toBeTruthy();
+  });
+
+  it("words the line for any mix of the three left-out parts, and for none", () => {
+    const lead = "Hanger counted no call to these from Claude Code in 30 days.";
+    const a = "4 loaded where Hanger does not count these calls";
+    const c = "5 waiting on 30 days of calls or a readable session folder";
+    const b = "6 newer than 30 days";
+    const mixes: [number, number, number, string][] = [
+      [0, 0, 0, ""],
+      [4, 0, 0, ` Not shown: ${a}.`],
+      [0, 5, 0, ` Not shown: ${c}.`],
+      [0, 0, 6, ` Not shown: ${b}.`],
+      [4, 5, 0, ` Not shown: ${a}; ${c}.`],
+      [4, 0, 6, ` Not shown: ${a}; ${b}.`],
+      [0, 5, 6, ` Not shown: ${c}; ${b}.`],
+      [4, 5, 6, ` Not shown: ${a}; ${c}; ${b}.`],
+    ];
+    for (const [uncounted, waiting, newer, rest] of mixes) {
+      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer })).toBe(lead + rest);
+    }
+  });
+});

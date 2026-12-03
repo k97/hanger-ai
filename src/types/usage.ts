@@ -55,3 +55,34 @@ export interface EngineLine {
   nothing_held: boolean;
   unread: boolean;
 }
+
+/** `usage::show::UnusedAssets` (docs/ipc.md entry 79). */
+export type UnusedAssets =
+  | { state: "off" }
+  | { state: "pending" }
+  | { state: "blocked" }
+  | { state: "short_history"; held_since_ms: number | null }
+  | {
+      state: "ready";
+      since_ms: number;
+      counted_engines: string[];
+      paths: string[];
+      server_names: string[];
+      registrations: string[];
+      figures: UnusedFigures;
+      not_shown: NotShown;
+    };
+
+export interface UnusedFigures {
+  total: number;
+  skills: number;
+  servers: number;
+  registrations: number;
+  subagents: number;
+}
+
+export interface NotShown {
+  uncounted: number;
+  waiting: number;
+  newer: number;
+}

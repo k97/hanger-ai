@@ -1,3 +1,4 @@
+import type { NotShown, UnusedAssets } from "../types/usage";
 import { joinNames } from "./prose";
 
 /** Usage counting's strings, signed off by the owner on 2026-12-03 (docs/plans/2026-12-03-usage-slice1-count.md, "Strings"). */
@@ -67,4 +68,44 @@ export function usageUncounted(engines: string[], noun: UsageNoun): string {
   return engines.length === 1
     ? `${first} loads this ${noun}, and Hanger does not count ${noun} calls in ${first}.`
     : `${joinNames(engines)} load this ${noun}, and Hanger does not count ${noun} calls in them.`;
+}
+
+/* The "Unused in 30 days" filter on Global. The chip's words are signed off; the rest are drafts. */
+export const USAGE_UNUSED = "Unused in 30 days";
+export const USAGE_SHOW = "Show";
+export const USAGE_EVERYTHING = "Everything";
+export const USAGE_SHOW_EVERYTHING = "Show everything";
+export const USAGE_NOTHING_TO_REVIEW = "Nothing to review.";
+export const USAGE_RULES_NOT_COUNTED = "Hanger does not count rules.";
+
+/** Why the choice is disabled; `null` when it is not. `""` is disabled with nothing to say: no reply yet, or a
+ *  failed one, and none of the reasons would be true of that. */
+export function unusedDisabledReason(reply: UnusedAssets | null): string | null {
+  switch (reply?.state) {
+    case "ready":
+      return null;
+    case "off":
+      return "Counting is off.";
+    case "pending":
+      return "Waiting for the session files to be read";
+    case "blocked":
+      return "Hanger can't read the session files.";
+    case "short_history":
+      return reply.held_since_ms === null
+        ? "Needs 30 days of calls."
+        : `Needs 30 days of calls. Hanger's count goes back to ${usageDay(reply.held_since_ms)}.`;
+    default:
+      return "";
+  }
+}
+
+/** The line under the chip. A part the backend counts as zero is dropped, and with all three so is the sentence. */
+export function unusedLine(engines: string[], { uncounted, waiting, newer }: NotShown): string {
+  const parts = [
+    uncounted !== 0 && `${uncounted} loaded where Hanger does not count these calls`,
+    waiting !== 0 && `${waiting} waiting on 30 days of calls or a readable session folder`,
+    newer !== 0 && `${newer} newer than 30 days`,
+  ].filter(Boolean);
+  const rest = parts.join("; ");
+  return `Hanger counted no call to these from ${orNames(engines)} in 30 days.${rest && ` Not shown: ${rest}.`}`;
 }
