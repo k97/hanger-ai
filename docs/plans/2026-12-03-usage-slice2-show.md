@@ -68,7 +68,7 @@ Signed off by the owner on 2026-12-03:
 | Where | String |
 |---|---|
 | Engines panel row | `Review unused assets · {n}` |
-| Filter chip, View menu choice | `Unused in 30 days` |
+| Filter chip | `Unused in 30 days` |
 
 Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` is skill, subagent or server):
 
@@ -87,8 +87,8 @@ Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` i
 | Counting off | `Counting is off`, `Turn it on in Settings → Data.` |
 | Nothing held | `Hanger holds no calls yet.` |
 | First read unfinished | `Session files not read yet` |
-| View menu | `Show`, `Everything` |
-| Choice disabled | `Needs 30 days of calls. The oldest Hanger holds is from {date}.`; `Needs 30 days of calls.`; `Counting is off.`; `Session files not read yet`; `Hanger can't read the session files.` |
+| View menu | `Show`, `Everything`, `Unused in 30 days` (the choice reuses the signed chip words; its use in the menu is not signed) |
+| Choice disabled | `Needs 30 days of calls. Hanger's count goes back to {date}.`; `Needs 30 days of calls.`; `Counting is off.`; `Session files not read yet`; `Hanger can't read the session files.` |
 | Chip's close button (accessible name) | `Show everything` |
 | Line under the chip | `Hanger counted no call to these from {engines} in 30 days.` then `Not shown: {a} that an engine Hanger does not count can also load, and {b} that are newer than 30 days.` With one part zero, drop that part; with 1, `1 that is newer than 30 days`; with both zero, drop the sentence. |
 | Filtered list empty | `Nothing to review. The line above says what is left out.`; with nothing left out `Nothing to review.` |
@@ -110,12 +110,14 @@ Out of scope unless the owner asks: `McpServerDetail`'s `CONTEXT_NOTE` may overs
 
 ### Task 0: Base and baselines (controller)
 
-- [ ] **Step 1:** Confirm slice 1's session has stopped committing, then `git merge k97/usage-count` in this worktree. Expected: merges; this branch's own commits are docs only.
+- [ ] **Step 1:** `git merge k97/usage-count` in this worktree (committed work only; slice 1 is being finished at the same time). Expected: merges; this branch's own commits are docs only. Repeat the merge before Task 2, before Task 10 and before Task 9. A conflict in `worker::spawn`, `worker::tick` or `lib.rs`'s `setup` is stopped and reported, not resolved by hand.
 - [ ] **Step 2:** Run the four pinned gates on that tree and record the results as the baseline.
 
 ---
 
 ### Task 1: Name matching and preloaded skills
+
+**Also read:** "Global Constraints" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Create: `src-tauri/src/usage/names.rs`
@@ -193,7 +195,7 @@ Dropped: Codex plugin-name forms, suffix matching for subagents, any fuzzy match
 
 ### Task 2: One asset's usage (query, command, change event)
 
-**Also read:** "Data rules".
+**Also read:** "Global Constraints", "Data rules" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Create: `src-tauri/src/usage/show.rs`
@@ -217,6 +219,7 @@ Dropped: Codex plugin-name forms, suffix matching for subagents, any fuzzy match
 
 Behaviour: apply "Data rules". State order: `Off` (counting stored off), `NotReadYet` (first-read key unset), `NoCallsHeld` (no `held_since`), `Counted`. Window: `ts >= now - 30 days`; `since_ms = max(now - 30 days, held_since)`. Figures count `Exact` matches only. `sessions` is distinct `session_ref`. `repo` is the label of the deepest `roots.kind = 'project'` path that holds the call's `folder` (`Path::starts_with`, no canonicalising: that can raise a macOS prompt), else null. `engines` lists the loaders, plus a counted engine with calls under the name; a loader not counted for the kind or not counted now has `calls: None`. `calls` is `None` when every line is `None`.
 
+- [ ] **Step 0:** The controller re-merges `k97/usage-count` (Task 0, Step 1). A conflict in `worker::spawn`, `worker::tick` or `setup` is stopped and reported.
 - [ ] **Step 1: Write the failing tests** (`usage_show_tests.rs`: a temp store from `PreferencesStore::new`, rows inserted by SQL, real temp folders for skills; `NOW` fixed)
 
 ```rust
@@ -265,7 +268,7 @@ Dropped: per-registration and per-model splits, subagent-session figures, cost, 
 
 ### Task 3: The Usage section in Details
 
-**Also read:** "Strings".
+**Also read:** "Global Constraints", "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Create: `src/hooks/useUsage.ts`, `src/components/UsageSection.tsx`, `src/components/UsageSection.test.tsx`
@@ -304,7 +307,7 @@ Dropped: a refresh button, a window picker, a Usage section for rules.
 
 ### Task 4: The unused list (backend)
 
-**Also read:** "Data rules" and "What 'unused' rests on".
+**Also read:** "Global Constraints", "Data rules" and "What 'unused' rests on" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src-tauri/src/usage/show.rs`, `src-tauri/src/lib.rs`, `docs/ipc.md`, `README.md`
@@ -364,7 +367,7 @@ Dropped: any ranking or sort, per-engine unused counts, token share, Keep (slice
 
 ### Task 5: The strict filter on Global
 
-**Also read:** "Strings".
+**Also read:** "Global Constraints", "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src/components/ViewControl.tsx`, `src/components/ProfilePane.tsx`, `src/types/usage.ts`, `src/utils/usageCopy.ts`, `.claude/DESIGN.md` (View control, foot and list paragraphs)
@@ -406,7 +409,7 @@ Dropped: persisting the filter, a repository filter, a loose mode, any figure on
 
 ### Task 6: The Engines panel row
 
-**Also read:** "Strings".
+**Also read:** "Global Constraints", "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src/components/OverviewCard.tsx`, `src/components/ProfilePane.tsx`, `src/components/OverviewCard.test.tsx`, `.claude/DESIGN.md` (overview card paragraphs)
@@ -438,7 +441,7 @@ Dropped: any per-engine figure, any row on a repository's card.
 
 ### Task 7: The repository card's list
 
-**Also read:** "Data rules" and "Strings".
+**Also read:** "Global Constraints", "Data rules" and "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src-tauri/src/usage/show.rs`, `src-tauri/src/lib.rs`, `src/types/usage.ts`, `src/utils/usageCopy.ts`, `src/components/OverviewCard.tsx`, `src/components/RepoPane.tsx`, `docs/ipc.md`, `.claude/DESIGN.md`, `README.md`
@@ -481,6 +484,8 @@ Dropped: global assets and a total line (frame repo-A), more than four rows, pen
 
 ### Task 8: Prove the names against a throwaway Claude Code run (owner step)
 
+**Also read:** "Global Constraints" in `docs/plans/2026-12-03-usage-slice2-show.md`.
+
 **Files:**
 - Create: `src-tauri/tests/usage_name_probe.rs`, `README.md` (tests region)
 
@@ -503,9 +508,12 @@ Dropped: a Codex probe, automating the owner's run.
 
 ### Task 9: Verify the screens
 
+**Also read:** "Global Constraints" in `docs/plans/2026-12-03-usage-slice2-show.md`.
+
 **Files:**
 - Modify: `docs/telemetry.md` only if its "What is kept" no longer reads true.
 
+- [ ] **Step 0:** The controller re-merges `k97/usage-count` (Task 0, Step 1). A conflict in `worker::spawn`, `worker::tick` or `setup` is stopped and reported.
 - [ ] **Step 1:** Per-kind counts: scan a throwaway HOME holding all four kinds with the Task 0 commit and with the tip (`select category, scope, count(*) from assets group by category, scope`). Expected: identical. (The rule asks for the real store; running this branch against the real HOME would read the owner's session files.)
 - [ ] **Step 2:** The four pinned gates on the final tree, and slice 1's speed tests plus `the_unused_list_over_200k_calls` in release.
 - [ ] **Step 3:** Captures from the dev app with `HOME` moved to a throwaway (`CARGO_HOME`, `RUSTUP_HOME` and bun exported first), synthetic session files dated over 30 days back, asset files back-dated with `touch -t` and checked with `stat -f %B`, `first_seen` moved in the throwaway store. Read the real store's mtime before and after: unchanged. Frames, each in light and dark, named for the theme: Details for a called skill, a quiet skill with an uncounted loader, a subagent, a server; the View menu enabled and disabled; the filtered list at All, MCP per registration and Rules; the card row docked and in the popover; the repository card; the first launch before the first read.
@@ -516,6 +524,8 @@ Dropped: a Codex probe, automating the owner's run.
 ---
 
 ### Task 10: Read progress (backend), held until the coordinator checks timing
+
+**Also read:** "Global Constraints" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 Do not start until the coordinator has compared slice 1's speed-test numbers with the 1 second threshold. The only evidence so far is an unverified synthetic figure (270 MB in 88 ms), so many first reads may finish before anything shows. The owner decided this indicator; it is not to be dropped without him.
 
@@ -534,6 +544,7 @@ Do not start until the coordinator has compared slice 1's speed-test numbers wit
 
 Behaviour: all roots are listed before any file is read, so every size is known. First read (key unset): total is every listed file's size, done starts at the bytes already read, so a quit halfway resumes near 50%. Later reads: total is the bytes pending when the sweep began, done starts at 0. Updated at each `GATE_BYTES` checkpoint and after each file; a file that refuses counts as done; files that appear or grow mid-sweep wait for the next. Cleared however the sweep ends: written, refused, error or panic. The reply holds no path, file name or file count. No time estimate. The onboarding gate the research asked for is already in slice 1 (`store::reading_allowed`). `docs/plans/2026-12-03-usage-slice2-decisions.md`, round 4.
 
+- [ ] **Step 0:** The controller re-merges `k97/usage-count` (Task 0, Step 1). A conflict in `worker::spawn`, `worker::tick` or `setup` is stopped and reported.
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
@@ -561,7 +572,7 @@ Dropped: a time estimate, file counts or names, pause or cancel.
 
 ### Task 11: Progress on screen (after Task 10)
 
-**Also read:** "Strings".
+**Also read:** "Global Constraints", "Strings" in `docs/plans/2026-12-03-usage-slice2-show.md`.
 
 **Files:**
 - Modify: `src/types/usage.ts`, `src/utils/usageCopy.ts`, `src/hooks/useUsage.ts`, `src/components/ScanStatusIndicator.tsx`, `GelMeter.tsx`, `settings/DataSection.tsx`, `settings/PermissionsSection.tsx`, `UsageSection.tsx`, `DesignSystemPane.tsx`, `.claude/DESIGN.md` (foot line, meter, Data, Usage)
