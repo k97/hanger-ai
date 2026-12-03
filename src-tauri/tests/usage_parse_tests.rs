@@ -82,6 +82,14 @@ fn each_block_of_one_message_counts() {
 }
 
 #[test]
+fn two_tool_blocks_in_one_content_array_are_two_calls() {
+    let block = |id: &str| json!({"type":"tool_use","id":id,"name":"Skill","input":{"skill":"demo-skill"}});
+    let line = json!({"type":"assistant","timestamp":fx::TS,"message":{"content":[block("t1"), block("t2")]}}).to_string();
+    let ids: Vec<String> = parsed(&line).calls.into_iter().map(|c| c.call_id).collect();
+    assert_eq!(ids, ["t1", "t2"]);
+}
+
+#[test]
 fn subagent_flag_comes_from_the_file_or_the_line() {
     let line = fx::tool_line("assistant", "t1", "Skill", json!({"skill": "demo-skill"}));
     assert!(only(claude::calls_in_line(line.as_bytes(), true).unwrap()).in_subagent);
@@ -190,20 +198,59 @@ fn codex_counts_both_mcp_shapes_and_nothing_else() {
     for other in [
         line("event_msg", json!({"type":"item_completed","item":{"type":"CommandExecution","id":"c2"}})),
         line("response_item", json!({"type":"function_call","name":"spawn_agent","call_id":"c3","arguments":"{}"})),
+        // The MCP end shape counts only as an event.
+        line("response_item", json!({"type":"mcp_tool_call_end","call_id":"c4","invocation":{"server":"srv","tool":"go"}})),
     ] {
         assert_eq!(read(&other), Parsed::default(), "{other}");
     }
 
     let meta = |payload: Value| codex::head(line("session_meta", payload).as_bytes());
     let spawned = meta(json!({"cwd":"/work/demo","parent_thread_id":"p"}));
-    assert_eq!(spawned, codex::Head { folder: Some("/work/demo".into()), in_subagent: true });
+    assert_eq!(spawned, codex::Head { folder: Some("/work/demo".into()), in_subagent: true, replay_until_ms: None });
     assert!(meta(json!({"source":{"subagent":{"thread_spawn":{}}}})).in_subagent);
     // `source` is a plain string in a session nobody spawned.
     let plain = meta(json!({"cwd":"/work/demo","source":"cli"}));
-    assert_eq!(plain, codex::Head { folder: Some("/work/demo".into()), in_subagent: false });
+    assert_eq!(plain, codex::Head { folder: Some("/work/demo".into()), in_subagent: false, replay_until_ms: None });
     assert_eq!(codex::head(legacy.as_bytes()), codex::Head::default());
     assert_eq!(codex::head(b"not json"), codex::Head::default());
 
     let inside = only(codex::calls_in_line(legacy.as_bytes(), &spawned).unwrap());
     assert_eq!((inside.in_subagent, inside.folder.as_deref()), (true, Some("/work/demo")));
+}
+
+#[test]
+fn a_forked_codex_rollout_skips_the_history_it_replays() {
+    let meta = |payload: Value| codex::head(json!({"timestamp":fx::TS,"type":"session_meta","payload":payload}).to_string().as_bytes());
+    let end = |at: &str, server: &str| {
+        json!({"timestamp":at,"type":"event_msg",
+               "payload":{"type":"mcp_tool_call_end","call_id":"c1","invocation":{"server":server,"tool":"go"}}})
+        .to_string()
+    };
+    let read = |head: &codex::Head, line: &str| codex::calls_in_line(line.as_bytes(), head).expect("a readable line");
+    // fx::TS is the fork's own time: 10:00:00.000.
+    let (before, inside, after) = ("2026-11-01T09:59:00.000Z", "2026-11-01T10:00:04.999Z", "2026-11-01T10:00:05.000Z");
+
+    let fork = meta(json!({"forked_from_id":"p"}));
+    for at in [before, fx::TS, inside] {
+        assert_eq!(read(&fork, &end(at, "srv")), Parsed::default(), "{at}");
+    }
+    // A replayed call is not read at all, so a name that would fail its check is not tallied either.
+    assert_eq!(read(&fork, &end(fx::TS, "bad\nname")), Parsed::default());
+    assert_eq!(only(read(&fork, &end(after, "srv"))).ts_ms, fx::TS_MS + 5_000);
+    // A time that cannot be read is still a bad line.
+    assert_eq!(codex::calls_in_line(end("yesterday", "srv").as_bytes(), &fork), Err(BadLine));
+
+    // A spawned sub-agent names its parent another way, and an empty id names nobody.
+    for payload in [
+        json!({"parent_thread_id":"p"}),
+        json!({"source":{"subagent":{"thread_spawn":{"parent_thread_id":"p"}}}}),
+        json!({"forked_from_id":""}),
+    ] {
+        assert_eq!(read(&meta(payload.clone()), &end(fx::TS, "srv")).calls.len(), 1, "{payload}");
+    }
+
+    // A fork whose first line gives no readable time has no bound.
+    let untimed = codex::head(br#"{"type":"session_meta","payload":{"cwd":"/work/demo","forked_from_id":"p"}}"#);
+    assert_eq!(untimed.folder.as_deref(), Some("/work/demo"));
+    assert_eq!(read(&untimed, &end(fx::TS, "srv")).calls.len(), 1);
 }

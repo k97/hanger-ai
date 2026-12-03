@@ -1,9 +1,11 @@
 //! Ported from CodeBurn (MIT, Copyright (c) 2026 AgentSeal; THIRD-PARTY-NOTICES.md),
 //! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (extractSkillNames, extractSubagentTypes,
-//! extractMcpTools and the 200-character name cap) and src/optimize.ts (the typed-command openers).
+//! extractMcpTools and the 200-character name cap) and src/optimize.ts (the two typed-command openers toSessionOpener
+//! tests for).
 //!
-//! Differs: CodeBurn de-duplicates by message id to count tokens. Here the store's (engine, call id) key covers copied
-//! lines, and skipping a message id already seen would lose the later blocks of a message written over several lines.
+//! Differs: a name over 200 characters is rejected, where CodeBurn truncates it. CodeBurn de-duplicates by message id
+//! to count tokens; here the store's (engine, call id) key covers copied lines, and skipping a message id already seen
+//! would lose the later blocks of a message written over several lines.
 //! Typed commands include built-ins such as `/clear`.
 
 use serde::Deserialize;
