@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Hanger counts which skills, MCP servers and subagents Claude Code, Claude Desktop (tasks that ran on this Mac) and Codex call, from their own session files, and shows in Settings what it reads and what is blocked.
+**Goal:** Hanger counts which skills, MCP servers and subagents Claude Code and Codex call, from their own session files, and shows in Settings what it reads and what is blocked.
 
 **Architecture:** A new `src-tauri/src/usage/` module parses session lines into names-only calls and a single background thread sweeps the session folders (woken by `notify`, and every 60 s), writing one SQLite row per call with per-file offsets. Nothing is read until the person presses **OK** on a one-time notice. Settings gains a Permissions section and two controls under Data; no figure is shown anywhere yet.
 
@@ -12,10 +12,10 @@
 
 ## What changed since your answers (2026-12-03)
 
-- **Claude Desktop is counted**, as you picked: one more place to walk, same line format. Nothing on this Mac to check it against, and newer Cowork tasks write no local files (Task 4, "Claude Desktop").
+- **Claude Desktop is left out of slice 1**: not counted and not read (second sheet, 2026-12-03).
 - **The counts live in the main database.** Task 3 now says plainly what that does to the installed v0.10.0.
 - Calls made while counting was off are counted, and the Data row says so (Tasks 5, 9).
-- New switch and clear labels: "Count calls from session files", "Clear call history". Notice and Data strings now name Claude Desktop. **The strings are not signed off yet.**
+- New switch and clear labels: "Count calls from session files", "Clear call history". **The other strings are not signed off yet.**
 - The review's ten smaller notes are folded in: a 5 s minimum between sweeps and a first sweep after the startup scan, the blocked path in each report, a stronger privacy test, one Codex fixture per history mode, a many-small-files budget, polling that stops, a simpler spike, owner checks for the first real run. `usage_counting_since_ms` is dropped: nothing reads it.
 
 ## Owner decisions
@@ -26,13 +26,13 @@
 | Off period | Count calls made while counting was off | Yes, and say so in Settings |
 | O1 | A scrambled session id | Yes: `session_ref` |
 | O2 | When reading may start | Only after **OK**. Turn off means nothing is read |
-| O3 | Claude Desktop's session folder | Count it. **Asked again** in `2026-12-03-usage-slice1-decisions-2.md`, with the facts under Task 4. The plan builds it; if reversed, the variant, its two roots, fixture and test come out. Nothing starts before that sheet is answered |
+| O3 | Claude Desktop's session folder | First "count it", then, with what turned up afterwards, **left out of slice 1**. The folder is not read |
 | O4 | Labels | Data switch name ruled. The strings table is **not signed off**: gates Tasks 7, 8 and 9 |
 | O5 | Keychain row with no saved key | `No saved key found` |
 
 ## Global Constraints
 
-- Counted: Claude Code skills (model), typed `/skill` (separate), MCP calls, subagents by type; Claude Desktop the same, **only for tasks that ran on this Mac** (not chats, not cloud tasks); Codex MCP only; every other engine "not counted". Because Claude Desktop is counted only in part, its missing calls never make anything "unused" (slice 3). Compressed Codex history (`.jsonl.zst`) is skipped: no `zstd` dependency.
+- Counted: Claude Code skills (model), typed `/skill` (separate), MCP calls, subagents by type; Codex MCP only; every other engine "not counted". Compressed Codex history (`.jsonl.zst`) is skipped: no `zstd` dependency.
 - Only `type:"assistant"` lines yield model calls, de-duplicated by call id across files; subagent files are walked recursively.
 - Kept: engine, call id, time, names, whether it ran in a subagent, the repository folder (plus O1). Never message text, arguments or output. Nothing from these tables goes to analytics or crash reports.
 - Counting is on by default; nothing is read before the notice is answered. Hanger does not ask for Full Disk Access. A blocked source never reads as zero or as "Reading".
@@ -78,8 +78,8 @@ No `usage_daily` view, name index, MCP name matcher or count command: none has a
 | States | `Reading`, `Turned off`, `Blocked by macOS`, `Blocked`, `Not readable`, `Allowed`, `Not checked yet`, `Nothing to read`, `Key saved`, `No saved key found` |
 | Actions | `Turn on`, `System Settings`, `Reveal`, `Open AI keys` |
 | Footer; banner | `Hanger does not ask for Full Disk Access.`; `Hanger could not read some of these.` |
-| Notice | `Hanger now counts calls to your skills, MCP servers and subagents.` Body: `It reads Claude Code, Claude Desktop and Codex session files and keeps names, ids, times, whether a subagent made the call and the folder the session ran in. All of it stays on your Mac. Reading starts when you press OK.` Buttons `OK`, `Turn off` |
-| Data switch | `Count calls from session files` / `Claude Code: skills, MCP servers and subagents. Claude Desktop: the same, but only for tasks that ran on this Mac, not chats or cloud tasks. Codex: MCP servers. Other engines are not counted. If you turn this back on, calls made while it was off are counted too, as long as the session files are still there.` |
+| Notice | `Hanger now counts calls to your skills, MCP servers and subagents.` Body: `It reads Claude Code and Codex session files and keeps names, ids, times, whether a subagent made the call and the folder the session ran in. All of it stays on your Mac. Reading starts when you press OK.` Buttons `OK`, `Turn off` |
+| Data switch | `Count calls from session files` / `Claude Code: skills, MCP servers and subagents. Codex: MCP servers. Other engines are not counted. If you turn this back on, calls made while it was off are counted too, as long as the session files are still there.` |
 | Data clear | `Clear call history` / `Removes what Hanger has counted. Your session files are not changed.` Button `Clear…`; confirm `Calls made before now will not be counted again.` `Clear history`, `Cancel`; results `Call history cleared.`, `Call history could not be cleared.` |
 
 The wireframe's notice said "only names, ids and times"; that is not true of what is stored, so it is rewritten. General keeps "Usage analytics" (anonymous app events); the Data switch is named for calls so the two do not read alike.
@@ -93,11 +93,11 @@ The wireframe's notice said "only names, ids and times"; that is not true of wha
 **Interfaces:** Produces a written finding: per folder, (a) does access need a macOS permission, (b) can the state be observed without a prompt.
 
 - [ ] **Step 1: Build the probe** in the scratchpad: a Swift program in a minimal `.app` with a never-used bundle id (`local.spike.perm1`), ad-hoc signed, launched with `open` (run from Terminal it would inherit Terminal's grants). For one folder given as an argument it runs one mode, `stat` or `list` (`opendir` + `readdir`), and writes only `folder, mode, errno` to a result file. It never opens a file and never records an entry name.
-- [ ] **Step 2: Human step (owner; an agent may build the probe but not run this).** On the owner's own account: the never-used bundle id is the clean subject, and the probe records no names. Folders: `~/.claude/projects`, `~/.codex/sessions`, `~/Library/Application Support/Claude/local-agent-mode-sessions`. For each run `stat`, watch the screen, then `list`, watch again; note any prompt and its wording. Tasks 2 to 5 do not wait for this.
+- [ ] **Step 2: Human step (owner; an agent may build the probe but not run this).** On the owner's own account: the never-used bundle id is the clean subject, and the probe records no names. Folders: `~/.claude/projects`, `~/.codex/sessions`. For each run `stat`, watch the screen, then `list`, watch again; note any prompt and its wording. Tasks 2 to 5 do not wait for this.
 - [ ] **Step 3: Control.** Same two modes on `~/Documents`. `list` must raise a prompt; if it does not, the probe proves nothing and the finding says so. Use a fresh bundle id (or `tccutil reset All local.spike.perm1`) between rounds.
 - [ ] **Step 4: Repeat with the signed release identity** only if Step 2 showed any prompt or EPERM (a Developer ID build; the owner's call).
 - [ ] **Step 5 (optional, owner runs it himself; prints two numbers and no content):** `rg -c --no-filename '"content":"<command-name>' ~/.claude/projects | paste -sd+ - | bc` and the same with `<command-message>`. Task 2 accepts both openers either way.
-- [ ] **Step 6: Write the finding** with a verdict per folder and the macOS version. Consequences, fixed now: no permission needed → proceed. Permission needed but observable only by trying (a prompt) → the row shows only what a sweep after the notice actually met, never a state read ahead. "Cannot be known" → same, and no `Allowed` claim anywhere. A prompt for `~/.claude`, `~/.codex` or the Claude Desktop folder → **stop and report**: Hanger would raise it for everyone who presses OK, so the notice copy and the Desktop count must be revisited.
+- [ ] **Step 6: Write the finding** with a verdict per folder and the macOS version. Consequences, fixed now: no permission needed → proceed. Permission needed but observable only by trying (a prompt) → the row shows only what a sweep after the notice actually met, never a state read ahead. "Cannot be known" → same, and no `Allowed` claim anywhere. A prompt for `~/.claude` or `~/.codex` → **stop and report**: Hanger would raise it for everyone who presses OK, so the notice copy must be revisited.
 - [ ] **Step 7: Commit.** `git add docs/spikes/2026-12-03-session-folder-permissions.md` then `git commit -m "docs(spikes): which session folders macOS guards" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" -- docs/spikes/2026-12-03-session-folder-permissions.md`
 
 ---
@@ -108,7 +108,7 @@ The wireframe's notice said "only names, ids and times"; that is not true of wha
 
 **Interfaces (Produces):**
 ```rust
-pub enum Engine { ClaudeCode, ClaudeDesktop, Codex }  // id(): "claude-code" | "claude-desktop" | "codex"  (the ids agents.rs uses)
+pub enum Engine { ClaudeCode, Codex }        // id(): "claude-code" | "codex"  (agents.rs ids)
 pub enum Kind { Skill, Typed, Mcp, Agent }   // id(): "skill" | "typed" | "mcp" | "agent"
 pub struct Call { pub call_id: String, pub ts_ms: i64, pub kind: Kind, pub name: String,
     pub tool: Option<String>, pub in_subagent: bool, pub folder: Option<String> }
@@ -268,14 +268,13 @@ Ok(Commit::Written)
 
 ### Task 4: Sweep: backfill and follow in one code path
 
-**Files:** Create: `src-tauri/src/usage/tail.rs`, `src-tauri/tests/usage_sweep_tests.rs`, `src-tauri/tests/usage_perf.rs`, `src-tauri/tests/fixtures/usage/home/{.claude/projects/-work-demo/s1.jsonl,.claude/projects/-work-demo/s1/subagents/agent-a1.jsonl,.codex/sessions/2026/11/01/rollout-legacy.jsonl,.codex/sessions/2026/11/01/rollout-paginated.jsonl,Library/Application Support/Claude/local-agent-mode-sessions/app/space/local_a/.claude/projects/-sandbox/s9.jsonl}`.
+**Files:** Create: `src-tauri/src/usage/tail.rs`, `src-tauri/tests/usage_sweep_tests.rs`, `src-tauri/tests/usage_perf.rs`, `src-tauri/tests/fixtures/usage/home/{.claude/projects/-work-demo/s1.jsonl,.claude/projects/-work-demo/s1/subagents/agent-a1.jsonl,.codex/sessions/2026/11/01/rollout-legacy.jsonl,.codex/sessions/2026/11/01/rollout-paginated.jsonl}`.
 
 **Interfaces:** Consumes Tasks 2 and 3, `scanner::classify_denial`. Produces:
 ```rust
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
 pub struct Root { pub engine: Engine, pub dir: PathBuf }
-pub fn roots(home: &Path) -> Vec<Root>;  // engine_base(home,".claude")/projects; engine_base(home,".codex")/{sessions,archived_sessions};
-                                         // home/Library/Application Support/{Claude,Claude-3p}/local-agent-mode-sessions (ClaudeDesktop)
+pub fn roots(home: &Path) -> Vec<Root>;  // engine_base(home,".claude")/projects; engine_base(home,".codex")/{sessions,archived_sessions}
 pub enum SourceState { Missing, Readable, BlockedByMacos, NotReadable }
 pub struct RootReport { pub engine: Engine, pub dir: PathBuf, pub state: SourceState, pub blocked: Option<PathBuf> }  // blocked: the first path that refused; all three types derive Debug, Clone, PartialEq
 pub fn state_for_error(e: Option<&std::io::Error>) -> SourceState;
@@ -283,12 +282,10 @@ pub fn sweep(db: &Path, roots: &[Root], on_root: &mut dyn FnMut(RootReport)) -> 
 ```
 Rules: when `may_read` is false, return `Refused` before walking anything; check it again before opening each file. Walk each root with `walkdir` (links inside are not followed), files ending `.jsonl`, sorted (Claude copies named `*.superseded-*` do not match; `.zst` skipped). Load `sources()` once per sweep; a file with the same `(dev, inode)`, `size` and `mtime_ns` is not opened. Different `(dev, inode)` or length < offset → offset 0. Advance the offset only past a `\n`. A line over `MAX_LINE`: do not buffer it; consume to its newline, add 1 to `skipped`, continue (if no newline yet, leave the offset before it). Prefilter with one `regex::bytes::Regex`: Claude `"tool_use"|<command-name>`, Codex `McpToolCall|mcp_tool_call_end`. `BadLine` adds 1 to `skipped` and `Parsed::rejected` adds its count. Codex: read the first line for `codex::head` whenever a file is opened. Parse outside any transaction; commit every 1,000 calls or 16 MB consumed and at end of file; mid-file batches store `size = -1`, the final one the size and mtime stat'ed **before** reading. `Refused` ends the sweep. `path_hash` = blake3 of the path. `session_ref` = blake3 of engine + (Claude: project folder + second component without `.jsonl`, so `<session>/subagents/**` joins its session; a project-level `subagents/…` file uses its whole relative path; Codex: file stem). `in_subagent_file` = any component `subagents`. `on_root` fires after a root is listed and again if a file in it is later refused; worst state wins (`BlockedByMacos` > `NotReadable` > `Readable`). `shortcut:` a rewrite in place that grows is read as an append.
 
-**Claude Desktop.** Under its two roots, walk only `<app>/<space>/local_*/.claude/projects/**` (a `filter_entry`: the third component starts `local_`, then `.claude`, then `projects`; no other folder is entered, so an error elsewhere never colours the row and the session's working files are never listed). Read the `.jsonl` files there and nothing else (`audit.jsonl`, `local_<id>.json`, `spaces.json`, `usage-ledger/*.ndjson`, which records tokens and no calls). Parse with `claude::calls_in_line`; prefilter and `in_subagent_file` as for Claude Code. Store `folder` as NULL: the session's `cwd` may be a sandbox path, and nothing reads it. `session_ref` = blake3 of engine + the path before `.claude` + the Claude rule applied after `projects`. What is known and not: the layout `<base>/<app>/<space>/local_<id>/.claude/projects/<slug>/…` comes from CodeBurn (`src/providers/claude.ts`, same commit). **Unverified:** no sample from a real producer; on the owner's Mac that folder held no `.jsonl` file on 2026-12-03 (names and counts only were read) and `Claude-3p` did not exist. Anthropic says new Cowork tasks on Pro, Max and Ultra run in the cloud from 2026-10-06, and tasks already started on the computer stay there (https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile); Team, Enterprise and third-party builds were not checked. Desktop's Code tab appears to write under `~/.claude/projects`, so it would count as Claude Code: **unconfirmed**. Hanger lists no skills or subagents for Claude Desktop (`agents.rs` marks both as lacking), only its MCP servers, so in slice 2 only its server calls can sit beside a listed asset. Add `src/providers/claude.ts` to the notice's file list.
-
 - [ ] **Step 1: Failing tests** (`usage_sweep_tests.rs`, temp dirs, notice answered in each unless stated):
 ```rust
 #[test] fn the_fixture_home_counts_each_call_once() {
-  // Claude Code and Codex roots only, built by hand from the fixture directory, never tail::roots
+  // Roots built by hand from the fixture directory, never tail::roots
   // s1.jsonl: skill t1, mcp t2, agent t3, typed demo-skill, an "api-request-blob" repeating t1..t3
   // agent-a1.jsonl: mcp t4 and a copy of t2.
   // legacy rollout: c1 as mcp_tool_call_end; paginated rollout: c2 as an McpToolCall item (openai/codex@f85a6e05
@@ -297,11 +294,6 @@ Rules: when `may_read` is false, return `Refused` before walking anything; check
   // t1 and t4 share session_ref; c1.folder is the session_meta cwd
 }
 #[test] fn a_second_sweep_adds_nothing() {}
-#[test] fn claude_desktop_reads_only_nested_projects_transcripts() {
-  // fixture s9.jsonl holds one Skill call -> 1 row, engine "claude-desktop", folder NULL
-  // staged beside it, each holding a tool_use: audit.jsonl, local_a/outputs/notes.jsonl, usage-ledger/x.jsonl -> not read
-  // chmod 000 local_a/outputs: the root still reports Readable; restore mode
-}
 #[test] fn a_partial_last_line_waits_for_its_newline() { // write half a line: 0 rows, offset at last '\n'; append rest: 1 row
 }
 #[test] fn truncation_and_a_new_inode_reread_from_zero_without_double_counting() {}
@@ -316,7 +308,7 @@ Rules: when `may_read` is false, return `Refused` before walking anything; check
   // "ZZCANARY" in: project dir and file names, sessionId, uuid, gitBranch, model, user prose, <command-message>, <command-args>,
   // a pasted "<command-name>ZZCANARY text</command-name>", text and thinking blocks, Skill args, subagent prompt,
   // MCP arguments, tool_result, toolUseResult, a malformed line, a wrong-typed field, an oversized line,
-  // Codex base_instructions, git, arguments, result; Claude Desktop's app, space and local_ folder names, cwd, audit.jsonl.
+  // Codex base_instructions, git, arguments, result.
   // The malformed, wrong-typed and oversized lines each carry a prefilter token, so they reach the parser or the cap.
   // Assert: the fixture yields rows, sum(skipped) >= 3, and the bytes of every file in the db's folder do not contain "ZZCANARY".
 }
@@ -468,7 +460,7 @@ Layout: `SettingsGroup title="From your engines"` (sessions, engines) and `title
 
 **Files:** Modify: `README.md`, `docs/telemetry.md`, `docs/scanning.md`.
 
-- [ ] **Step 1: Docs.** README (inside existing sections; the section set is fixed): that Hanger reads Claude Code, Claude Desktop and Codex session files after the notice, what it keeps, how to turn it off. `docs/telemetry.md`: a "Local usage counting (not telemetry)" section with the kept fields (including `session_ref`, hashed paths, the working folder), the preference keys, Clear's behaviour, that nothing is sent, and that other machines, cloud sessions, Claude Desktop chats, `.zst` history and every other engine are not counted. `docs/scanning.md`: the session roots and the `scan_access` record. `.claude/rules/invariants.md` still says "version 8": ask the owner before editing a rules file.
+- [ ] **Step 1: Docs.** README (inside existing sections; the section set is fixed): that Hanger reads Claude Code and Codex session files after the notice, what it keeps, how to turn it off. `docs/telemetry.md`: a "Local usage counting (not telemetry)" section with the kept fields (including `session_ref`, hashed paths, the working folder), the preference keys, Clear's behaviour, that nothing is sent, and that other machines, cloud sessions, `.zst` history and every other engine are not counted. `docs/scanning.md`: the session roots and the `scan_access` record. `.claude/rules/invariants.md` still says "version 8": ask the owner before editing a rules file.
 - [ ] **Step 2: Synthetic-home run (coordinator).** In a detached worktree: `export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"`, keep the absolute bun path, `cp -R src-tauri/tests/fixtures/usage/home /private/tmp/usage-home`, then `unset CLAUDE_CONFIG_DIR CODEX_HOME HANGER_TEST_HOME` and `HOME=/private/tmp/usage-home HANGER_DEV_NO_KEYCHAIN=1 bun run tauri dev`. Unset variables matter: either config variable would point the sweep at real sessions. Record the real store's mtime before and after; it must not change.
 - [ ] **Step 3: Per-kind asset counts** in that throwaway store, base commit build then branch build, using the `shared-asset-machinery.md` query: identical.
 - [ ] **Step 4: The four gates**, each in its own call with an explicit `cd`, output pasted with exit codes. Then an isolated-worktree `npx vitest run` of the tip.
@@ -477,7 +469,7 @@ Layout: `SettingsGroup title="From your engines"` (sessions, engines) and `title
 ## Spec coverage and gaps
 
 Covered: parser port (T2), store (T3), backfill and follow (T4, T5), permission states (T6, T8), notice (T7), Permissions (T8), Data controls (T9), README and telemetry docs (T10). Not covered or changed, for the owner:
-- Claude Desktop is a departure from the approved design, which ruled out every engine beyond Claude Code and Codex (owner's answer, 2026-12-03).
+- The spec names Claude Desktop's session folder under permissions; slice 1 neither reads nor probes it.
 - MCP server name matching (listed as ported) waits for slice 2, its first reader. Message-id de-duplication is replaced by call-id de-duplication (T2).
 - "One `DisclosureBanner` on the affected screen links here" and "figures read not counted": no screen has a figure until slice 2; slice 1 draws the banner on Permissions only.
 - States added: `Nothing to read`, and no state while nothing has been observed. The wireframe's per-folder repository rows are one row, as the spec's table has it.
@@ -487,4 +479,4 @@ Covered: parser port (T2), store (T3), backfill and follow (T4, T5), permission 
 
 ## Verification limits
 
-Tasks 2 to 6 change no UI; their evidence is test output, and their behaviour is seen in the app through the Task 7 to 9 captures. happy-dom proves logic only; every layout, banner and pane claim is a coordinator screenshot. Not provable here: the Claude Desktop layout (no real sample), real macOS TCC denial, cold-cache backfill on 8 GB, whether installed engine versions write the pinned shapes (fixtures are built from the research and pinned source, not recorded). A changed time format or unreadable line raises `skipped`; a renamed type or field yields nothing and raises nothing; the research's drift detector is not in the approved spec and is not built.
+Tasks 2 to 6 change no UI; their evidence is test output, and their behaviour is seen in the app through the Task 7 to 9 captures. happy-dom proves logic only; every layout, banner and pane claim is a coordinator screenshot. Not provable here: real macOS TCC denial, cold-cache backfill on 8 GB, whether installed engine versions write the pinned shapes (fixtures are built from the research and pinned source, not recorded). A changed time format or unreadable line raises `skipped`; a renamed type or field yields nothing and raises nothing; the research's drift detector is not in the approved spec and is not built.

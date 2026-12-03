@@ -76,3 +76,14 @@ It happens in its own worktree. Nothing is pushed, and merging into main stays y
 
 Recommended: Yes, start
 :::
+
+## Answers, 2026-12-03
+
+Plannotator decision: `annotated`, 1 of 3 answered.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Keep counting Claude Desktop | Leave it out of slice 1. The strings table above drops its words; the plan has the current text |
+| 2 | Strings signed off | Unanswered |
+| 3 | Start building | Unanswered |
+

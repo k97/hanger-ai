@@ -97,7 +97,7 @@ Plannotator decision on this page: `approved`, 0 annotations. Read as: the desig
 
 Answers to `2026-12-03-usage-slice1-decisions.md`. Where they differ from the text above, these hold.
 
-- **Claude Desktop joins the counted engines**, for tasks that ran on this Mac: skills, MCP calls and subagents. Not its chats, and not cloud tasks. This replaces "any engine beyond Claude Code and Codex" under Not in scope. Because it is counted only in part, its missing calls never make an asset "unused"; it stays among the engines the card names as not fully counted. Re-asked in the second decision sheet, with the facts that came to light after the first answer.
+- **Claude Desktop stays uncounted and its session folder is not read in slice 1.** It was first picked in, then taken out in the second sheet once these turned up: new Cowork tasks on Pro, Max and Ultra plans run in the cloud from 2026-10-06 and leave no local files ([help page](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile)); the folder on the owner's Mac held no session files; Hanger lists only MCP servers for Claude Desktop. The counted engines are the ones in the table above.
 - **The usage tables live in the main database** (migration 9), accepting that an installed older release refuses an upgraded store until it is updated.
 - **Calls made while counting was off are counted** when it is turned back on. Cleared calls stay cleared.
 - **Reading starts only on OK** on the notice (tightens P1).
