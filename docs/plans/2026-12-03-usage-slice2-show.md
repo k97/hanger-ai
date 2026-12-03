@@ -33,7 +33,7 @@
 - A new command gets a `docs/ipc.md` entry (78 onward; renumber if slice 1 adds one) and a regenerated README `ipc` region; a commit that adds a test file regenerates the `tests` region (`~/.bun/bin/bun run src/__tests__/readmeCounts.ts`).
 - Red first: each test is run and seen failing before the code exists. A forced edit to an existing test is named in the commit body with its cause.
 - Pinned gates, each in its own call: `npx vitest run` (repo root); `cargo test` (`src-tauri/`); `bunx tsc --noEmit` (repo root, report the exit code); `gitleaks detect --source .` and `gitleaks detect --source . --no-git -c .gitleaks.toml` (repo root). `export PATH="$HOME/.bun/bin:$PATH"` first.
-- **Before every `cargo test`**, in the same call: `unset CLAUDE_CONFIG_DIR CODEX_HOME HANGER_TEST_HOME`, then `[ -z "${CLAUDE_CONFIG_DIR+x}${CODEX_HOME+x}${HANGER_TEST_HOME+x}" ] || exit 1`, then the pinned `cargo test` as written above.
+- **Before every `cargo test`**, in the same call: `[ -z "${CLAUDE_CONFIG_DIR+x}${CODEX_HOME+x}${HANGER_TEST_HOME+x}" ] || { echo "still set, not running"; exit 1; }`, then the pinned `cargo test` as written above. If it stops, report it.
 - **Launching the app** (every launch in Tasks 9 and 11, both builds of Task 9 Step 1 included). Never run `bun run tauri dev` from the session's own environment. Save this as `launch.sh` in scratch space:
 
 ```sh
@@ -53,15 +53,23 @@ exec bun run tauri dev
 env -i HOME="$H" TMPDIR="$TMPDIR" PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HANGER_DEV_NO_KEYCHAIN=1 sh <scratch>/launch.sh "$HOME"
 ```
 
-  After the window is up, and again after any relaunch, check the app's own environment. Exactly one `tauri-app` process must be running and it must be the one just started; otherwise stop. Never print the whole environment.
+  After the window is up, and again after any relaunch, check the app's own environment. Use a new `$H` for each launch, so it picks this launch's app out from any other session's. Never print a whole environment. Save this as `check.sh` in scratch space and run `sh <scratch>/check.sh "$H"`:
 
 ```sh
-envs=$(ps eww -o command= -p "$(pgrep -f target/debug/tauri-app)" | tr ' ' '\n')
-printf '%s\n' "$envs" | grep -c -x "HOME=$H"    # must print 1
-printf '%s\n' "$envs" | grep -E '^(CLAUDE[A-Z0-9_]*|CODEX_HOME|COPILOT_HOME|HANGER_TEST_HOME)=' | cut -d= -f1    # must print nothing
+#!/bin/sh
+# $1 is this launch's throwaway home. Prints "ok" or why not.
+set -u
+mine=""; n=0
+for p in $(pgrep -f 'target/debug/tauri-app'); do
+  if ps eww -o command= -p "$p" | tr ' ' '\n' | grep -q -x "HOME=$1"; then mine=$p; n=$((n+1)); fi
+done
+[ "$n" -eq 1 ] || { echo "failed: $n apps run with this HOME, expected 1"; exit 1; }
+bad=$(ps eww -o command= -p "$mine" | tr ' ' '\n' | grep -E '^(CLAUDE[A-Z0-9_]*|CODEX_HOME|COPILOT_HOME|HANGER_TEST_HOME)=' | cut -d= -f1)
+[ -z "$bad" ] || { echo "failed, set in the app: $bad"; exit 1; }
+echo ok
 ```
 
-  If either check fails, quit that app at once and report.
+  Anything but `ok`: stop the launch you started (and only that one) at once, and report.
 - Commits end with the attribution line the session's instructions give. A commit hook refuses a Bash call that commits and holds `-n` or a heredoc: write the message to a file and run `git commit -F <file>` alone.
 
 ## Review Focus
@@ -130,7 +138,7 @@ Drafts, awaiting sign-off (`{engines}` joins display names with "or"; `{noun}` i
 | Line under the chip | `Hanger counted no call to these from {engines} in 30 days.` then `Not shown: {a} loaded where Hanger does not count these calls; {c} waiting on 30 days of calls or a readable session folder; {b} newer than 30 days.` Drop a part that is zero; with all three zero, drop the sentence. |
 | Filtered list empty | `Nothing to review.` |
 | Rules tab under the filter | `Hanger does not count rules.` |
-| Repository card | `Its assets, called here`; `since {date}`; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`; `{engine} also loads {names}. Hanger does not count those calls.` (more than two names: `some of these`) |
+| Repository card | `Its assets, called here`; `since {date}`; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`, followed only when a linked repository sits inside this one by `Calls in a repository linked inside it are counted there.`; `{engine} also loads {names}. Hanger does not count those calls.` (more than two names: `some of these`) |
 | Progress, foot line | `Reading session files · {p}%`; later reads `Reading newer session files · {p}%` (that one in Details too) |
 | Progress, Settings and Usage | `Reading session files`, `{p}%` |
 | Progress, Usage caption | `Figures appear when the first read finishes.` |
@@ -530,12 +538,12 @@ Dropped: any per-engine figure, any row on a repository's card.
 **Interfaces:**
 - Consumes: Task 2's `ShowInput`, `repo_of`, `link_names`; "Data rules"; `useUsageQuery`.
 - Produces:
-  - `pub struct RepoUsage { since_ms: i64, rows: Vec<RepoRow>, also: Option<AlsoLoads> }`, `pub struct RepoRow { name: String, calls: i64 }`, `pub struct AlsoLoads { engines: Vec<String>, names: Vec<String> }`
+  - `pub struct RepoUsage { since_ms: i64, rows: Vec<RepoRow>, also: Option<AlsoLoads>, nested: bool }` (`nested`: another linked repository's path is inside this one's), `pub struct RepoRow { name: String, calls: i64 }`, `pub struct AlsoLoads { engines: Vec<String>, names: Vec<String> }`
   - `pub fn repo_usage(conn: &Connection, input: &ShowInput, root: &str) -> rusqlite::Result<Option<RepoUsage>>`
   - Command `get_repo_usage(root: String) -> Result<Option<RepoUsage>, String>`, `(async)`.
   - `OverviewCardProps.calledHere?: RepoUsage`, filled by `RepoPane` through `useUsageQuery("get_repo_usage", { root }, scannedAt)`
 
-Behaviour (frame repo-A2): the rows are this repository's own skills, subagents and servers (not rules, not global assets) with at least one loader counted for the kind, where every such loader is counted now. A row's calls are the matches under "One matching rule", in the window, for which `repo_of(folder, repos)` is this repository, so a call in a nested linked repository belongs to the inner one only. `since_ms = max(now - 30 days, the latest held_since among those loaders that have one)`. At most four, most calls first, then name. `also` names the rows loaded by an engine Hanger does not count for that kind. `None` while counting is off, before the first read, with no such loader holding history, or with no eligible asset: the card then draws no section. Section between "By engine" and the link-state section. The note under the rows is the "Calls recorded with a working folder" line: Claude Code records a working folder on every line and Codex once per session, so the line says nothing about where a session started.
+Behaviour (frame repo-A2): the rows are this repository's own skills, subagents and servers (not rules, not global assets) with at least one loader counted for the kind, where every such loader is counted now. A row's calls are the matches under "One matching rule", in the window, for which `repo_of(folder, repos)` is this repository, so a call in a nested linked repository belongs to the inner one only. `since_ms = max(now - 30 days, the latest held_since among those loaders that have one)`. At most four, most calls first, then name. `also` names the rows loaded by an engine Hanger does not count for that kind. `None` while counting is off, before the first read, with no such loader holding history, or with no eligible asset: the card then draws no section. Section between "By engine" and the link-state section. The note under the rows is the "Calls recorded with a working folder" line: Claude Code records a working folder on every line and Codex once per session, so the line says nothing about where a session started. With `nested`, the second sentence follows it, because a call in the inner repository was also recorded inside this one and is not in these figures.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -543,6 +551,7 @@ Behaviour (frame repo-A2): the rows are this repository's own skills, subagents 
 #[test] fn calls_are_counted_in_the_folder_and_below_it_only() { // "/r/ledger-web", "/r/ledger-web/api" count; "/r/ledger-web-2" and "/r" do not
 }
 #[test] fn a_nested_linked_repository_keeps_its_own_calls() { // "/r/app" and "/r/app/site" linked; a call in "/r/app/site/x" is not the outer card's
+    assert_eq!((outer.nested, inner.nested), (true, false));
 }
 #[test] fn four_rows_most_called_first_with_the_quiet_ones_at_zero() { .. }
 #[test] fn global_assets_and_rules_are_not_rows() { .. }
@@ -550,6 +559,7 @@ Behaviour (frame repo-A2): the rows are this repository's own skills, subagents 
 
 ```tsx
 it("draws the section with calls, 1 call and No calls, and the note", ..)
+it("adds the linked-inside sentence only when nested", ..)
 it("draws nothing without the reply", ..)
 ```
 
