@@ -147,7 +147,8 @@ pub fn usage_progress(worker: Option<&Handle>, db: &Path) -> rusqlite::Result<Us
 }
 
 /// Starts the thread. Its first sweep waits for a wake or a minute. `on_changed` runs after a sweep that changed what
-/// a screen shows, and `on_progress` whenever the progress reply differs from the last one it was given.
+/// a screen shows, and `on_progress` whenever the progress reply differs from the last one it was given, and at a
+/// sweep's end even when that reply repeats the last, if the sweep could have answered a screen with a percent.
 pub fn spawn(
     db: PathBuf,
     roots: Vec<Root>,
