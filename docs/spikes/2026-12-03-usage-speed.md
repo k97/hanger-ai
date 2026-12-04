@@ -44,6 +44,21 @@ All runs exited 0.
 | Unchanged sweep, 1,600 files | 50 ms | 11 ms |
 | Peak memory, 301 MB sweep | 150 MB | 103 MB |
 
+## Slice 2: the generated-folder sweep
+
+Run by the owner on 2026-12-04 at `ef7831b6`, release build, one-minute load average 3.62. The same two commands as above, `USAGE_PERF_DIR` set to a temporary folder.
+
+```
+generated 301 MB, 3676 calls, near-cap line 33554361 bytes
+swept 301 MB: 3676 rows in 173.091791ms
+        0.19 real         0.13 user         0.04 sys
+           104071168  maximum resident set size
+            94405208  peak memory footprint
+exit: 0
+```
+
+Peak memory 104 MB against the 150 MB budget.
+
 ## What this does not show
 
 The files were written moments before they were read, so most of them were probably still in the disk cache. A first read of older files from disk was not measured.
