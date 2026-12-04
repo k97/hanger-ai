@@ -22,7 +22,7 @@ use tauri_app_lib::scanner::get_engine_key;
 use tauri_app_lib::usage::show::{
     asset_usage, dated_ms, repo_of, repo_usage, server_registrations, unused_assets, AlsoLoads, AssetUsage, CallFigures,
     EngineLine, EngineSince, NotShown, RepoRow, RepoUsage, ServerRegistration, ShowInput, UnusedAssets, UnusedReady,
-    UsageTarget,
+    UnusedTab, UnusedTabs, UsageTarget,
 };
 use tauri_app_lib::usage::store::{clear_history, commit_batch, SourceRow, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{RootReport, SourceState};
@@ -592,7 +592,7 @@ fn a_quiet_old_claude_only_skill_is_listed_and_a_called_one_is_not() {
 
     assert_eq!(r.paths, [quiet]);
     assert_eq!((r.figures.total, r.figures.skills, r.since_ms), (1, 1, now - 30 * DAY));
-    assert_eq!(r.counted_engines, ["Claude Code"]);
+    assert_eq!(r.tabs.total.engines, ["Claude Code"]);
 }
 
 #[test]
@@ -658,7 +658,7 @@ fn a_skill_a_subagent_preloads_is_not_listed() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
 
-    assert_eq!((r.paths, r.not_shown), (vec![quiet], none_hidden()));
+    assert_eq!((r.paths, r.tabs.total.not_shown), (vec![quiet], none_hidden()));
 }
 
 #[test]
@@ -703,8 +703,8 @@ fn a_blocked_claude_folder_lists_no_claude_asset_and_counts_it_as_waiting() {
     let r = ready(s.unused(&at(&s, &claude_blocked(), &[], &regs, now)));
 
     assert_eq!((r.paths.len(), r.server_names.clone()), (0, vec!["codex-srv".to_string()]));
-    assert_eq!((r.not_shown.uncounted, r.not_shown.waiting), (0, 1));
-    assert_eq!(r.counted_engines, ["Codex"]);
+    assert_eq!((r.tabs.total.not_shown.uncounted, r.tabs.total.not_shown.waiting), (0, 1));
+    assert_eq!(r.tabs.total.engines, ["Codex"]);
 }
 
 #[test]
@@ -721,7 +721,7 @@ fn an_engine_with_five_days_of_history_waits_while_another_has_forty() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
 
-    assert_eq!((r.paths.len(), r.server_names.clone(), r.not_shown.waiting), (0, vec!["codex-only".to_string()], 1));
+    assert_eq!((r.paths.len(), r.server_names.clone(), r.tabs.total.not_shown.waiting), (0, vec!["codex-only".to_string()], 1));
     assert_eq!((r.registrations, r.figures.registrations), (vec!["/h/.codex/config.toml:codex-only".to_string()], 1));
 }
 
@@ -739,7 +739,7 @@ fn an_asset_nothing_loads_is_neither_listed_nor_counted() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
 
-    assert_eq!((r.paths, r.not_shown), (vec![quiet], none_hidden()));
+    assert_eq!((r.paths, r.tabs.total.not_shown), (vec![quiet], none_hidden()));
 }
 
 #[test]
@@ -776,7 +776,7 @@ fn a_connector_call_keeps_its_server_out_of_every_bucket() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
 
-    assert_eq!((r.server_names.len(), r.not_shown.uncounted), (0, 1));
+    assert_eq!((r.server_names.len(), r.tabs.total.not_shown.uncounted), (0, 1));
 }
 
 #[test]
@@ -817,7 +817,7 @@ fn a_deleted_skills_row_is_neither_listed_nor_counted() {
 
     assert_eq!(r.figures.total, r.paths.len() as i64 + r.server_names.len() as i64);
     assert!(!r.paths.contains(&gone));
-    assert_eq!((r.paths, r.not_shown), (vec![quiet], none_hidden()));
+    assert_eq!((r.paths, r.tabs.total.not_shown), (vec![quiet], none_hidden()));
 }
 
 #[test]
@@ -841,7 +841,7 @@ fn a_server_claude_desktop_or_an_unknown_engine_also_holds_is_not_listed() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
 
-    assert_eq!((r.server_names, r.not_shown.uncounted), (vec!["plain".to_string()], 2));
+    assert_eq!((r.server_names, r.tabs.total.not_shown.uncounted), (vec!["plain".to_string()], 2));
     assert_eq!(r.registrations, ["/h/.claude.json:plain"]);
 }
 
@@ -890,7 +890,7 @@ fn an_asset_younger_than_30_days_counts_as_newer() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
 
-    assert_eq!((r.paths.len(), r.server_names, r.not_shown.newer), (0, vec!["old-srv".to_string()], 1));
+    assert_eq!((r.paths.len(), r.server_names, r.tabs.total.not_shown.newer), (0, vec!["old-srv".to_string()], 1));
 }
 
 #[test]
@@ -906,7 +906,90 @@ fn rules_are_nowhere_in_the_answer() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
 
-    assert_eq!((r.paths, r.not_shown, r.figures.total), (vec![quiet], none_hidden(), 1));
+    assert_eq!((r.paths, r.figures.total), (vec![quiet], 1));
+    for tab in [r.tabs.total, r.tabs.skills, r.tabs.servers, r.tabs.subagents] {
+        assert_eq!(tab.not_shown, none_hidden());
+    }
+}
+
+fn hidden(uncounted: i64, waiting: i64, newer: i64) -> NotShown {
+    NotShown { uncounted, waiting, newer }
+}
+
+#[test]
+fn each_tab_counts_only_its_own_kind_as_not_shown() {
+    // The real clock, so the files made here are newer than 30 days. Codex has 5 days of history, Claude Code 40.
+    let mut s = store();
+    let now = real_now();
+    let (claude, root) = s.claude_root();
+    let elsewhere = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/elsewhere"), "elsewhere");
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/fresh"), "fresh");
+    s.subagent(root, Some(claude), "young", "---\nname: young\n---\n");
+    s.server_row(root, "codex-srv");
+    let regs = server_registrations(&[registration(Engine::Codex.id(), "codex-srv", "/h/.codex/config.toml")]);
+    let annotations = [AssetAnnotation {
+        asset_path: elsewhere,
+        mechanism: "none".to_string(),
+        reach: vec![reach("gemini", "Gemini CLI", true)],
+        beyond: None,
+    }];
+    s.history(Engine::ClaudeCode, 40, now);
+    s.history(Engine::Codex, 5, now);
+
+    let tabs = ready(s.unused(&at(&s, &readable(), &annotations, &regs, now))).tabs;
+
+    assert_eq!(tabs.skills.not_shown, hidden(1, 0, 1), "skills");
+    assert_eq!(tabs.servers.not_shown, hidden(0, 1, 0), "servers");
+    assert_eq!(tabs.subagents.not_shown, hidden(0, 0, 1), "subagents");
+    assert_eq!(tabs.total.not_shown, hidden(1, 1, 2), "all three");
+}
+
+#[test]
+fn each_tab_names_only_the_ready_engines_that_count_its_kind() {
+    // All names the ready engines that count a kind with something listed: Codex counts servers only.
+    let both: &[&str] = &["Claude Code", "Codex"];
+    let claude_alone: &[&str] = &["Claude Code"];
+    for (listed, total) in [("nothing", &[][..]), ("skill", claude_alone), ("subagent", claude_alone), ("server", both)] {
+        let mut s = store();
+        let now = later();
+        let (claude, root) = s.claude_root();
+        let mut found = Vec::new();
+        match listed {
+            "skill" => drop(s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet")),
+            "subagent" => drop(s.subagent(root, Some(claude), "quiet", "---\nname: quiet\n---\n")),
+            "server" => {
+                s.server_row(root, "quiet-srv");
+                found.push(claude_only("quiet-srv"));
+            }
+            _ => {}
+        }
+        let regs = server_registrations(&found);
+        s.history(Engine::ClaudeCode, 40, now);
+        s.history(Engine::Codex, 40, now);
+
+        let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+        assert_eq!(r.figures.total, i64::from(listed != "nothing"), "{listed}");
+        assert_eq!(r.tabs.skills.engines, claude_alone, "{listed}: skills");
+        assert_eq!(r.tabs.subagents.engines, claude_alone, "{listed}: subagents");
+        assert_eq!(r.tabs.servers.engines, both, "{listed}: servers");
+        assert_eq!(r.tabs.total.engines, total, "{listed}: all");
+    }
+}
+
+#[test]
+fn with_only_codex_ready_the_skill_and_subagent_tabs_name_no_engine() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "codex-srv");
+    let regs = server_registrations(&[registration(Engine::Codex.id(), "codex-srv", "/h/.codex/config.toml")]);
+    s.history(Engine::Codex, 40, now);
+
+    let tabs = ready(s.unused(&at(&s, &claude_blocked(), &[], &regs, now))).tabs;
+
+    assert!(tabs.skills.engines.is_empty() && tabs.subagents.engines.is_empty(), "{tabs:?}");
+    assert_eq!((tabs.servers.engines, tabs.total.engines), (vec!["Codex".to_string()], vec!["Codex".to_string()]));
 }
 
 #[test]
@@ -1060,7 +1143,7 @@ fn a_global_skill_under_a_linked_repository_keeps_its_reach() {
     s.history(Engine::ClaudeCode, 40, now);
 
     let r = ready(s.unused(&at(&s, &readable(), &annotations, &[], now)));
-    assert_eq!((r.paths, r.not_shown.uncounted), (vec![quiet], 1));
+    assert_eq!((r.paths, r.tabs.total.not_shown.uncounted), (vec![quiet], 1));
 
     let c = counted(s.usage(&at(&s, &readable(), &annotations, &[], now), &asset(&shared), None));
     assert!(c.engines.iter().any(|l| l.engine_key == "gemini" && !l.counts_kind), "Details name Gemini as a loader");
@@ -1068,14 +1151,17 @@ fn a_global_skill_under_a_linked_repository_keeps_its_reach() {
 
 #[test]
 fn the_reply_is_flat_json_as_ipc_md_entry_79_says() {
-    let r = UnusedReady { since_ms: 1, counted_engines: vec!["Claude Code".to_string()], ..Default::default() };
+    let total = UnusedTab { engines: vec!["Claude Code".to_string()], ..Default::default() };
+    let r = UnusedReady { since_ms: 1, tabs: UnusedTabs { total, ..Default::default() }, ..Default::default() };
     let v = serde_json::to_value(UnusedAssets::Ready(r)).unwrap();
     let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
 
-    assert_eq!(keys(&v), ["counted_engines", "figures", "not_shown", "paths", "registrations", "server_names", "since_ms", "state"]);
-    assert_eq!((&v["state"], &v["since_ms"], &v["counted_engines"][0]), (&serde_json::json!("ready"), &serde_json::json!(1), &serde_json::json!("Claude Code")));
+    assert_eq!(keys(&v), ["figures", "paths", "registrations", "server_names", "since_ms", "state", "tabs"]);
+    assert_eq!((&v["state"], &v["since_ms"], &v["tabs"]["total"]["engines"][0]), (&serde_json::json!("ready"), &serde_json::json!(1), &serde_json::json!("Claude Code")));
     assert_eq!(keys(&v["figures"]), ["registrations", "servers", "skills", "subagents", "total"]);
-    assert_eq!(keys(&v["not_shown"]), ["newer", "uncounted", "waiting"]);
+    assert_eq!(keys(&v["tabs"]), ["servers", "skills", "subagents", "total"]);
+    assert_eq!(keys(&v["tabs"]["total"]), ["engines", "not_shown"]);
+    assert_eq!(keys(&v["tabs"]["total"]["not_shown"]), ["newer", "uncounted", "waiting"]);
     assert_eq!(
         serde_json::to_value(UnusedAssets::ShortHistory { held_since_ms: None }).unwrap(),
         serde_json::json!({ "state": "short_history", "held_since_ms": null })

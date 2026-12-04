@@ -1541,10 +1541,15 @@ The global skills, MCP servers and subagents that the engines Hanger counts did 
 - `{ "state": "pending" }`: the counting thread has not finished a sweep since launch, none has ever finished with counting on, or the last sweep failed or was refused while counting is stored on (onboarding not finished, a store error, a panic, or counting turned off during it and back on since), which empties what it saw
 - `{ "state": "blocked" }`: no engine is read now, and macOS or the file system refused a session folder
 - `{ "state": "short_history", "held_since_ms": number | null }`: no engine read now holds 30 days of history. `held_since_ms` is the earliest start of history among the engines read now; `null` when none has one, or when an engine not read now holds older calls
-- `{ "state": "ready", "since_ms": number, "counted_engines": string[], "paths": string[], "server_names": string[], "registrations": string[], "figures": UnusedFigures, "not_shown": NotShown }`: `since_ms` is 30 days before now; `counted_engines` are the display names of the engines read now that hold 30 days; `paths` are listed skills' and subagents' `abs_path`s, `server_names` listed servers' names and `registrations` their `{config_path}:{name}` keys
+- `{ "state": "ready", "since_ms": number, "paths": string[], "server_names": string[], "registrations": string[], "figures": UnusedFigures, "tabs": UnusedTabs }`: `since_ms` is 30 days before now; `paths` are listed skills' and subagents' `abs_path`s, `server_names` listed servers' names and `registrations` their `{config_path}:{name}` keys
 
 ### UnusedFigures Schema
 - `total` (`skills + servers + subagents`), `skills`, `servers`, `registrations`, `subagents`: `number`
+
+### UnusedTabs Schema
+What the line under the chip says, tab by tab: `total` (All), `skills`, `servers` (the MCP servers tab, one row per server or per registration) and `subagents`, each `{ "engines": string[], "not_shown": NotShown }`:
+- `engines`: display names of engines read now that hold 30 days and count the tab's kind. `skills` and `subagents` never name Codex, which counts servers only; `servers` names every such engine; `total` names those that count a kind with something listed, so it is empty with nothing listed
+- `not_shown`: over the tab's kind; `total` over all three
 
 ### NotShown Schema
 Of the assets that exist and had no call and no preload but are not listed, each in the first that applies (an asset nothing loads is in none):

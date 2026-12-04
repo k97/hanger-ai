@@ -27,7 +27,7 @@ import { ancestorReachNote, cardSecondLine, mergeReach, sortServerRows, transpor
 import { sumGlobalAssets } from "../utils/globalAssetCount";
 import { captionClass, chipLabelClass, groupLabelClass } from "./typeRoles";
 import { useUsageQuery } from "../hooks/useUsage";
-import type { UnusedAssets } from "../types/usage";
+import type { UnusedAssets, UnusedTabs } from "../types/usage";
 import {
   USAGE_NOTHING_TO_REVIEW,
   USAGE_REMOVE_FILTER,
@@ -1333,15 +1333,13 @@ export default function ProfilePane({
   const unusedEmpty = unused !== null && selectedCategory !== "Rules" && (isCategoryEmpty || isAllEmpty);
   // The reply can name something no row draws (row keys late or failed, a stored row the inventory lacks).
   // While its figure for this tab is above zero, any empty state would be false.
-  const unusedFigureByTab: Partial<Record<string, number>> = {
-    All: unused?.figures.total,
-    Skills: unused?.figures.skills,
-    Tools: unused?.figures.servers,
-    Subagents: unused?.figures.subagents,
-  };
-  const unusedNamed = (unusedFigureByTab[selectedCategory ?? "All"] ?? 0) > 0;
-  // The line under the chip. Not on Rules, where "these" would read as the rules the filter never lists.
-  const unusedNote = unused && selectedCategory !== "Rules" ? unusedLine(unused.counted_engines, unused.not_shown, !unusedEmpty) : "";
+  // The shown tab's key in the reply. Rules are never listed, and no other tab has a kind the reply speaks of.
+  const unusedKeyByTab: Partial<Record<string, keyof UnusedTabs>> = { All: "total", Skills: "skills", Tools: "servers", Subagents: "subagents" };
+  const unusedKey = unusedKeyByTab[selectedCategory ?? "All"];
+  const unusedNamed = unused !== null && unusedKey !== undefined && unused.figures[unusedKey] > 0;
+  // The line under the chip. None on Rules, where "these" would read as the rules the filter never lists.
+  const unusedTab = unused && unusedKey ? unused.tabs[unusedKey] : null;
+  const unusedNote = unusedTab ? unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty) : "";
 
   const sortedAgents: AssetItem[] = sortAssetItems(
     filteredAgents.map((agent) => {

@@ -584,12 +584,11 @@ pub enum UnusedAssets {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct UnusedReady {
     pub since_ms: i64,
-    pub counted_engines: Vec<String>,
     pub paths: Vec<String>,
     pub server_names: Vec<String>,
     pub registrations: Vec<String>,
     pub figures: UnusedFigures,
-    pub not_shown: NotShown,
+    pub tabs: UnusedTabs,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -599,6 +598,21 @@ pub struct UnusedFigures {
     pub servers: i64,
     pub registrations: i64,
     pub subagents: i64,
+}
+
+/// What the line under the chip says, tab by tab, keyed as `UnusedFigures` is; both MCP views read `servers`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct UnusedTabs {
+    pub total: UnusedTab,
+    pub skills: UnusedTab,
+    pub servers: UnusedTab,
+    pub subagents: UnusedTab,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct UnusedTab {
+    pub engines: Vec<String>,
+    pub not_shown: NotShown,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -661,12 +675,21 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
             Verdict::Listed
         }
     };
-    let mut r = UnusedReady { since_ms: since, counted_engines: ready.iter().map(|&e| display_name(e)).collect(), ..Default::default() };
-    let count_not_shown = |v: Verdict, r: &mut UnusedReady| match v {
-        Verdict::Listed | Verdict::Unloaded => {}
-        Verdict::Uncounted => r.not_shown.uncounted += 1,
-        Verdict::Waiting => r.not_shown.waiting += 1,
-        Verdict::Newer => r.not_shown.newer += 1,
+    let mut r = UnusedReady { since_ms: since, ..Default::default() };
+    let count_not_shown = |v: Verdict, of: Of, tabs: &mut UnusedTabs| {
+        let kind = match of {
+            Of::Skill => &mut tabs.skills,
+            Of::Server => &mut tabs.servers,
+            Of::Subagent => &mut tabs.subagents,
+        };
+        for tab in [&mut tabs.total, kind] {
+            match v {
+                Verdict::Listed | Verdict::Unloaded => {}
+                Verdict::Uncounted => tab.not_shown.uncounted += 1,
+                Verdict::Waiting => tab.not_shown.waiting += 1,
+                Verdict::Newer => tab.not_shown.newer += 1,
+            }
+        }
     };
 
     // Every distinct call in the window, read once: what "One matching rule" is applied to.
@@ -709,7 +732,7 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
                 r.figures.subagents += 1;
             }
         }
-        count_not_shown(v, &mut r);
+        count_not_shown(v, of, &mut r.tabs);
     }
 
     let known = known_servers(conn, input.registrations)?;
@@ -739,12 +762,25 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
             }
             r.server_names.push(name);
         }
-        count_not_shown(v, &mut r);
+        count_not_shown(v, Of::Server, &mut r.tabs);
     }
 
     r.figures.servers = r.server_names.len() as i64;
     r.figures.registrations = r.registrations.len() as i64;
     r.figures.total = r.figures.skills + r.figures.servers + r.figures.subagents;
+
+    // A kind's tab names the ready engines that count it; All, those that count a kind with something listed.
+    let counting = |kinds: &[Of]| -> Vec<String> {
+        ready.iter().filter(|&&e| kinds.iter().any(|&of| counts(e, of))).map(|&e| display_name(e)).collect()
+    };
+    let listed: Vec<Of> = [(Of::Skill, r.figures.skills), (Of::Server, r.figures.servers), (Of::Subagent, r.figures.subagents)]
+        .into_iter()
+        .filter_map(|(of, n)| (n > 0).then_some(of))
+        .collect();
+    r.tabs.total.engines = counting(&listed);
+    r.tabs.skills.engines = counting(&[Of::Skill]);
+    r.tabs.servers.engines = counting(&[Of::Server]);
+    r.tabs.subagents.engines = counting(&[Of::Subagent]);
     Ok(UnusedAssets::Ready(r))
 }
 

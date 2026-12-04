@@ -145,7 +145,7 @@ Signed off by the owner on 2026-12-04, `docs/plans/2026-12-03-usage-slice2-decis
 | View menu | `Show`, `Everything`, `Unused in 30 days` (the choice reuses the signed chip words; its use in the menu is not signed) |
 | Choice disabled | `Needs 30 days of calls. Hanger's count goes back to {date}.`; `Needs 30 days of calls.`; `Counting is off.`; `Waiting for the session files to be read.`; `Hanger can't read all the session files.` |
 | Chip's close button (accessible name) | `Remove filter` |
-| Line under the chip | `Hanger counted no calls to these from {engines} in 30 days.` then `Not shown: {a} loaded where Hanger does not count these calls; {c} waiting on 30 days of calls or on session files Hanger can't read; {b} newer than 30 days.` Drop a part that is zero; with all three zero, drop `Not shown`. With no row drawn under the line, leave the first sentence out; with neither, draw nothing. |
+| Line under the chip | `Hanger counted no calls to these from {engines} in 30 days.` then `Not shown: {a} loaded where Hanger does not count these calls; {c} waiting on 30 days of calls or on session files Hanger can't read; {b} newer than 30 days.` Drop a part that is zero; with all three zero, drop `Not shown`. With no row drawn under the line, leave the first sentence out; with neither, draw nothing. Both are the shown tab's: Skills and Subagents count their own kind and name only engines that count it; MCP servers (either row view) counts servers and names every engine read now that holds 30 days; All counts all three and names the engines that count a kind with something listed. |
 | Filtered list empty | `Nothing to review.` |
 | Rules tab under the filter | `Hanger does not count rules.` |
 | Repository card | `Its assets, called here`; `since {date}`; `Hanger holds {engine} calls only since {date}.`; the "Nothing held" sentence above; `{n} calls`, `1 call`, `No calls`; `Calls recorded with a working folder in this repository, on this Mac.`, followed only when a linked repository sits inside this one by `Calls in a repository linked inside it are counted there.`; `Calls from {engines} may be incomplete.` (engines joined by "and"); `{engine} also loads {names}. Hanger does not count those calls.`, with `also load` for several engines (`some of these` in place of the names for more than two names, or for more than one name with several engines) |
@@ -413,17 +413,18 @@ Dropped: a refresh button, a window picker, a Usage section for rules.
 - Consumes: Task 2's `ShowInput`, `counted_now`, `link_names`, `server_registrations`; Task 1's `names` (`preloaded_skills` included).
 - Produces:
   - `pub enum UnusedAssets` (serde `tag = "state"`, snake_case): `Off`, `Pending`, `Blocked`, `ShortHistory { held_since_ms: Option<i64> }`, `Ready(UnusedReady)`
-  - `pub struct UnusedReady { since_ms: i64, counted_engines: Vec<String>, paths: Vec<String>, server_names: Vec<String>, registrations: Vec<String>, figures: UnusedFigures, not_shown: NotShown }`
+  - `pub struct UnusedReady { since_ms: i64, paths: Vec<String>, server_names: Vec<String>, registrations: Vec<String>, figures: UnusedFigures, tabs: UnusedTabs }`
+  - `pub struct UnusedTabs { total: UnusedTab, skills: UnusedTab, servers: UnusedTab, subagents: UnusedTab }`; `pub struct UnusedTab { engines: Vec<String>, not_shown: NotShown }`
   - `pub struct UnusedFigures { total: i64, skills: i64, servers: i64, registrations: i64, subagents: i64 }` with `total = skills + servers + subagents`; `pub struct NotShown { uncounted: i64, waiting: i64, newer: i64 }`
   - `pub fn dated_ms(created: Option<SystemTime>, first_seen_ms: i64) -> i64`: the creation time in unix ms, else `first_seen_ms`
   - `pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<UnusedAssets>`
   - Command `get_unused_assets() -> Result<UnusedAssets, String>`, `(async)`, error `usage_query_failed`.
 
-Behaviour: apply "Data rules" (history is per engine) and the "Engine ids" constraint. Global-scope skills, tools (by server name) and subagents; never rules. `paths` are `assets.abs_path` of skills and subagents; `registrations` are the `{config_path}:{name}` keys (`RegistrationKey`) of the listed names. Gate order: `Off`; `Pending` (nothing observed this launch, or first-read key unset); `Blocked` (no engine counted now and a root refused; no engine counted now and none refused is `ShortHistory { None }`); `ShortHistory` (no engine counted now has held 30 days; `held_since_ms` is the earliest `held_since` among the engines counted now, `None` if none has one, and `None` too when an engine not counted now has an earlier one, so the menu never states a date Details contradicts); `Ready`. `since_ms` is `now - 30 days`; `counted_engines` are the display names of the engines counted now that have held 30 days.
+Behaviour: apply "Data rules" (history is per engine) and the "Engine ids" constraint. Global-scope skills, tools (by server name) and subagents; never rules. `paths` are `assets.abs_path` of skills and subagents; `registrations` are the `{config_path}:{name}` keys (`RegistrationKey`) of the listed names. Gate order: `Off`; `Pending` (nothing observed this launch, or first-read key unset); `Blocked` (no engine counted now and a root refused; no engine counted now and none refused is `ShortHistory { None }`); `ShortHistory` (no engine counted now has held 30 days; `held_since_ms` is the earliest `held_since` among the engines counted now, `None` if none has one, and `None` too when an engine not counted now has an earlier one, so the menu never states a date Details contradicts); `Ready`. `since_ms` is `now - 30 days`. A tab's `engines` are the display names of the engines counted now that have held 30 days and count the tab's kind; `tabs.total.engines`, those that count a kind with something listed.
 
 An asset is listed when all hold: it still exists (skill: `SKILL.md` in its folder; subagent: its file; server: a registration in `input.registrations`); no match under "One matching rule" among calls in the window (skill and typed kinds for skills, with `link_names` among the aliases; agent kind for subagents; mcp kind and typed MCP prompts for servers); for a skill, no subagent row's file preloads it; "Counted-only" holds; it is older than 30 days. Age is read at query time, nothing new is stored: skills use `dated_ms` of the creation date (`Metadata::created`) of `SKILL.md`, subagents that of their file, with `assets.first_seen` as the fallback; servers use the earliest `first_seen` of the name's global rows.
 
-Of the assets that exist and had no call and no preload but are not listed, each adds to the first that applies: `uncounted` (a loader not counted for the kind); nothing, if no engine loads it; `waiting` (a loader not counted now, or without 30 days of history); `newer` (younger than 30 days).
+Of the assets that exist and had no call and no preload but are not listed, each adds, in its kind's tab and in `total`, to the first that applies: `uncounted` (a loader not counted for the kind); nothing, if no engine loads it; `waiting` (a loader not counted now, or without 30 days of history); `newer` (younger than 30 days).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -439,10 +440,10 @@ Of the assets that exist and had no call and no preload but are not listed, each
     assert_eq!(unused(Observed::default()), UnusedAssets::Pending);
 }
 #[test] fn a_blocked_claude_folder_lists_no_claude_asset_and_counts_it_as_waiting() {     // Review Focus 3
-    assert_eq!((r.not_shown.uncounted, r.not_shown.waiting), (0, 1));
+    assert_eq!((r.tabs.total.not_shown.uncounted, r.tabs.total.not_shown.waiting), (0, 1));
 }
 #[test] fn an_engine_with_five_days_of_history_waits_while_another_has_forty() {
-    assert_eq!((r.paths.len(), r.server_names, r.not_shown.waiting), (0, vec!["codex-only".to_string()], 1));
+    assert_eq!((r.paths.len(), r.server_names, r.tabs.total.not_shown.waiting), (0, vec!["codex-only".to_string()], 1));
 }
 #[test] fn an_asset_nothing_loads_is_neither_listed_nor_counted() { .. }                  // decided, decisions round 5
 #[test] fn two_servers_sharing_a_prefix_are_both_used_by_one_call() { .. }
@@ -460,7 +461,7 @@ Of the assets that exist and had no call and no preload but are not listed, each
     assert_eq!(unused, UnusedAssets::ShortHistory { held_since_ms: None });
 }
 #[test] fn an_asset_younger_than_30_days_counts_as_newer() { // fresh temp file: birth time is now
-    assert_eq!(r.not_shown.newer, 1);
+    assert_eq!(r.tabs.total.not_shown.newer, 1);
 }
 #[test] fn rules_are_nowhere_in_the_answer() { .. }
 ```

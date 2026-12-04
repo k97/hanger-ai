@@ -72,12 +72,11 @@ export type UnusedAssets =
   | {
       state: "ready";
       since_ms: number;
-      counted_engines: string[];
       paths: string[];
       server_names: string[];
       registrations: string[];
       figures: UnusedFigures;
-      not_shown: NotShown;
+      tabs: UnusedTabs;
     };
 
 export interface UnusedFigures {
@@ -86,6 +85,19 @@ export interface UnusedFigures {
   servers: number;
   registrations: number;
   subagents: number;
+}
+
+/** The line under the chip, tab by tab, keyed as `UnusedFigures` is; both MCP views read `servers`. */
+export interface UnusedTabs {
+  total: UnusedTab;
+  skills: UnusedTab;
+  servers: UnusedTab;
+  subagents: UnusedTab;
+}
+
+export interface UnusedTab {
+  engines: string[];
+  not_shown: NotShown;
 }
 
 export interface NotShown {

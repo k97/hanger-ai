@@ -83,12 +83,28 @@ const mcpServers = [
 const ready: Extract<UnusedAssets, { state: "ready" }> = {
   state: "ready",
   since_ms: Date.UTC(2026, 10, 4),
-  counted_engines: ["Claude Code", "Codex"],
   paths: [`${home}/.agents/skills/old-linter`, `${home}/.claude/agents/spec-reviewer.md`],
   server_names: ["ticket-board"],
   registrations: [`${home}/.codex/config.toml:ticket-board`],
   figures: { total: 15, skills: 7, servers: 5, registrations: 9, subagents: 3 },
-  not_shown: { uncounted: 41, waiting: 0, newer: 2 },
+  // As the backend builds it: `total` is the three kinds' sum, and only `total` and `servers` can name Codex.
+  tabs: {
+    total: { engines: ["Claude Code", "Codex"], not_shown: { uncounted: 41, waiting: 0, newer: 2 } },
+    skills: { engines: ["Claude Code"], not_shown: { uncounted: 30, waiting: 0, newer: 0 } },
+    servers: { engines: ["Claude Code", "Codex"], not_shown: { uncounted: 11, waiting: 0, newer: 0 } },
+    subagents: { engines: ["Claude Code"], not_shown: { uncounted: 0, waiting: 0, newer: 2 } },
+  },
+};
+
+/** The backend's reply with nothing listed and nothing left out: no kind is listed, so All names no engine. */
+const nothing = { engines: ["Claude Code"], not_shown: { uncounted: 0, waiting: 0, newer: 0 } };
+const emptyReady: UnusedAssets = {
+  ...ready,
+  paths: [],
+  server_names: [],
+  registrations: [],
+  figures: { total: 0, skills: 0, servers: 0, registrations: 0, subagents: 0 },
+  tabs: { total: { ...nothing, engines: [] }, skills: nothing, servers: { ...nothing, engines: ["Claude Code", "Codex"] }, subagents: nothing },
 };
 
 const counts = {
@@ -220,6 +236,29 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(head("group-tools")).toBe("MCP servers9");
   });
 
+  it("words the line from the shown tab's entry, in both server views, and draws none on a tab with no kind", async () => {
+    const line = () => screen.queryByText(/Hanger counted no calls|Not shown/)?.textContent;
+    const claude = "Hanger counted no calls to these from Claude Code in 30 days.";
+    const servers =
+      "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 11 loaded where Hanger does not count these calls.";
+    const { rerender } = render(pane());
+    await turnOn();
+    const cases: [Props, string | undefined][] = [
+      [{ selectedCategory: "Skills" }, `${claude} Not shown: 30 loaded where Hanger does not count these calls.`],
+      [{ selectedCategory: "Subagents" }, `${claude} Not shown: 2 newer than 30 days.`],
+      [{ selectedCategory: "Tools" }, servers],
+      [{ selectedCategory: "Tools", serverGrouping: "registration" }, servers],
+      [{ selectedCategory: "Rules" }, undefined],
+      // Drawn only from a saved preference, and no kind the reply speaks of.
+      [{ selectedCategory: "Agents" }, undefined],
+    ];
+    for (const [props, expected] of cases) {
+      rerender(pane(props));
+      expect(chipClose()).toBeTruthy();
+      expect(line(), JSON.stringify(props)).toBe(expected);
+    }
+  });
+
   it("hides rules, switched-off groups and config problems, and says why on the Rules tab", async () => {
     const over: Props = {
       keptOff: keptOffOf([
@@ -276,16 +315,16 @@ describe("ProfilePane, unused in 30 days", () => {
     // Every empty state, whatever its words, is this plane; the zero-figure cases below prove the selector finds it.
     const plane = () => document.querySelector(".border-dashed.rounded-plane");
     const none = { total: 0, byCategory: {} };
-    // No row is drawn under the line, so only what was left out is said.
-    const leftOut = "Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days.";
     const sentence = () => screen.queryByText(/Hanger counted no calls/);
-    const cases: [Props, string][] = [
-      [{}, "total"],
-      [{ selectedCategory: "Skills" }, "skills"],
-      [{ selectedCategory: "Tools" }, "servers"],
-      [{ selectedCategory: "Subagents" }, "subagents"],
+    // No row is drawn under the line, so only what was left out of the shown tab is said.
+    const loaded = (n: number) => `Not shown: ${n} loaded where Hanger does not count these calls.`;
+    const cases: [Props, string, string][] = [
+      [{}, "total", "Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days."],
+      [{ selectedCategory: "Skills" }, "skills", loaded(30)],
+      [{ selectedCategory: "Tools" }, "servers", loaded(11)],
+      [{ selectedCategory: "Subagents" }, "subagents", "Not shown: 2 newer than 30 days."],
     ];
-    for (const [props, figure] of cases) {
+    for (const [props, figure, leftOut] of cases) {
       reply = unmatched;
       render(pane(props));
       await turnOn();
@@ -313,7 +352,7 @@ describe("ProfilePane, unused in 30 days", () => {
   });
 
   it("draws no line at all with no row under it and nothing left out", async () => {
-    reply = { ...ready, paths: [], server_names: [], registrations: [], figures: { total: 0, skills: 0, servers: 0, registrations: 0, subagents: 0 }, not_shown: { uncounted: 0, waiting: 0, newer: 0 } };
+    reply = emptyReady;
     render(pane());
     await turnOn();
     expect(screen.getByText("Nothing to review.")).toBeTruthy();
