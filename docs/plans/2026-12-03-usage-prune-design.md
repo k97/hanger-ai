@@ -31,7 +31,7 @@
 
 ## The unused rule
 
-Flagged only when all hold: no counted call in 30 days; Hanger holds at least 30 days of history; the asset was added more than 30 days ago; the person has not pressed **Keep**. The card always names the engines that were not counted. An engine Hanger cannot read shows "not counted", never 0; calls already held from it are still shown, and a counted engine whose folder is read, with no history and no Clear, shows that nothing is held (amended, slice 2).
+Flagged only when all hold: no counted call in 30 days; Hanger holds at least 30 days of history; the asset was added more than 30 days ago; the person has not pressed **Keep**. The card always names the engines that were not counted. An engine Hanger cannot read never shows 0: calls already held from it are shown with ", may be incomplete", a counted engine with none reads "No figure now", and an engine not counted for the kind reads "Not counted". A counted engine whose folder is read, with no history and no Clear, reads "No call data yet" (amended, slice 2).
 
 ## What is counted
 
@@ -65,7 +65,7 @@ Settings section, two groups, one row per thing Hanger reads, each with a state 
 | Repositories in protected folders (Documents, Desktop, Downloads) | Allowed · Blocked · Not checked yet | System Settings |
 | Keychain (Ask keys) | Key saved · No key | Open AI keys |
 
-A blocked source never shows as zero: its figures read "not counted", and one `DisclosureBanner` on the affected screen links here. Hanger does not ask for Full Disk Access.
+A blocked source never shows as zero: its figures read "No figure now", or the calls already held with ", may be incomplete" (amended, slice 2), and one `DisclosureBanner` on the affected screen links here. Hanger does not ask for Full Disk Access.
 
 **Not verified, and the first task of the plan:** whether any session folder needs a macOS permission at all (`~/.claude` and `~/.codex` should not; Claude Desktop's sessions sit under `~/Library/Application Support/Claude`), and whether a folder's permission state can be read without macOS prompting for it. A row only claims a state Hanger has actually observed.
 
