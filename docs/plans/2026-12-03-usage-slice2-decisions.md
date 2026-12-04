@@ -89,3 +89,15 @@ Karthik, in chat, after the round 5 answer: "ask /plannotator again if need anyy
 | When does the name probe run? | With the permission probe, after the slices are built. No slice merges before then. |
 | A skill that a subagent preloads | Kept off the unused list, as built |
 | A note on a server's panel about what its tools cost in context | A separate item for later, not in this slice |
+
+## Round 7: after the final checks (2026-12-04)
+
+A sheet asked about three things the final checks left open. It came back `approved` with no annotations, about a minute and a half after it opened, which takes each recommended option.
+
+| Question | Taken |
+| --- | --- |
+| Only some screenshots could be taken, the dev window being covered | Wait until Karthik says the screen can be used. No focus is taken, and the slice is not merged without them. |
+| One speed run was refused by a permission check | Karthik runs it. It counts as not passed until then. |
+| Leftover build folders and scratch worktrees | Nothing deleted |
+
+The same sheet gave notice of two fixes, made without an objection: the line under the "Unused in 30 days" chip counts and names engines for the shown tab (`476f769f`), and "Last call" stays on one line beside a long repository name (`9cd06c74`). The signed strings did not change.

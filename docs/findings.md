@@ -1076,14 +1076,20 @@ is not tracked. Symbols are on `k97/usage-show`.
   "Unused in 30 days", and with no agents it draws "Nothing to review.". The repository card's rows carry hover and
   pointer styling though they do nothing. The Usage head is an `h3` beside spans. The Settings first-read row pads
   itself by hand, and its progress bar's accessible name repeats the visible label. The Modified row formats dates
-  in en-US.
+  in en-US. A long figure on an engine row can cut the engine name, possibly to nothing, with no `title`; other
+  `ListCardRow` callers with long values were not audited. The View menu's group labels render uppercase
+  (`OverflowMenu.tsx`, older than this slice; the new "Show" label inherits it). In the one-row-per-registration
+  view "Not shown" counts servers by name while the group head counts registrations. On the synthetic fixture one
+  server read "Needs review" with two different flag figures; not investigated.
 - **Tests.** The worker's announce test sleeps about 12 s. Four slice-2 assertions went red only inside a helper or
   at compile time. No test pins: that the unused filter survives a rescan answering ready again; that the card's
   row goes when a ready reply turns silent with the card open; that a sweep under 1 s sends no repeated end reply;
   the progress growth cap; that the later-read line is absent with counting off. The date-format test repeats the
   production formatter; `usageResult` is reset at the end of a test, not in `beforeEach`; the Design system
   specimen lacks a subagent and the `not_read_yet` and `no_calls_held` states; `DataSection`'s test has a brittle
-  `below()` helper; `agent_run_tests.rs` has a `202e` assertion that cannot catch what it names (older).
+  `below()` helper; `agent_run_tests.rs` has a `202e` assertion that cannot catch what it names (older). No unused-list case lists two
+  kinds at once, so an All line built from one kind's engines would pass. Timing tests in `agent_run_tests` and
+  `agent_runner_tests` fail now and then under load (older than this slice).
 - **Docs.** The refetch sentence for usage replies in `.claude/DESIGN.md` is loosely worded, and a few of the slice's
   doc lines wrap unevenly.
 - **Code shape.** A failed snapshot reads `first_read_done` as false. `worker::run` takes nine arguments.

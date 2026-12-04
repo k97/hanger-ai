@@ -1933,8 +1933,7 @@ With none, one row, `No calls from {engines}`, naming the lines that read 0
 over the whole of those dates, takes their place. Last call puts
 its label and its value both in `ListCardRow`'s label slot (`LastCallRow`):
 the label is `shrink-0 whitespace-nowrap`, and `in {repo}` is one truncated
-line with its full text in a `title`. In the `wide` slot a long repository
-squeezed the label until it wrapped. A loader Hanger does not
+line with its full text in a `title`. A loader Hanger does not
 count for the kind is explained under that row, or alone where there is no
 figure; beside calls only its line says `Not counted`. Then one row per
 engine: `BrandIcon` at 14, the name, and its figure (`tabular`; its own date
