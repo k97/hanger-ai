@@ -99,6 +99,23 @@ describe("UsageSection", () => {
     expect(screen.getByText(day(older))).toBeTruthy();
   });
 
+  // A class contract only: happy-dom lays nothing out, so that the label stays on one line and the repository line
+  // ends in an ellipsis still waits on a real frame.
+  it("keeps Last call on one line and cuts a long repository line, its full text in a title", () => {
+    const repo = "a-repository-whose-name-is-far-wider-than-the-inspector";
+    render(<UsageSection usage={counted({ calls: figures({ last: { ts_ms: Date.now(), repo } }) })} noun="skill" />);
+    const label = screen.getByText("Last call");
+    const where = screen.getByText(`in ${repo}`);
+    expect(label.className).toContain("whitespace-nowrap");
+    expect(label.className).toContain("shrink-0");
+    expect(where.className).toContain("truncate");
+    expect(where.className).toContain("max-w-full");
+    expect(where.getAttribute("title")).toBe(`in ${repo}`);
+    // One flex box holds both. Split across ListCardRow's two slots, the label's box starts from nothing and the long
+    // line takes the whole row.
+    expect(label.parentElement?.contains(where)).toBe(true);
+  });
+
   it("omits the head caption when there is no date", () => {
     render(<UsageSection usage={counted({ since_ms: null, calls: null, engines: [claude({ calls: null })] })} noun="skill" />);
     expect(section()).not.toContain("since");

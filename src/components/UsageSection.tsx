@@ -9,12 +9,17 @@ import * as copy from "../utils/usageCopy";
 
 type CountedUsage = Extract<AssetUsage, { state: "counted" }>;
 
-/** A row's two lines: the value over what qualifies it. */
-function Stack({ main, sub, end = false }: { main?: ReactNode; sub?: ReactNode; end?: boolean }) {
+/** A row's two lines: the value over what qualifies it. `end` sets them against the right edge. The second line
+ *  wraps, unless `title` gives its full text: then it is one line, cut with an ellipsis. */
+function Stack({ main, sub, title, end = false }: { main?: ReactNode; sub?: ReactNode; title?: string; end?: boolean }) {
   return (
-    <span className={`flex flex-col gap-0.5 min-w-0 ${end ? "items-end tabular" : ""}`}>
+    <span className={`flex flex-col gap-0.5 min-w-0 ${end ? "ml-auto items-end tabular" : ""}`}>
       {main !== undefined && <span className={rowValueClass}>{main}</span>}
-      {sub && <span className={captionClass}>{sub}</span>}
+      {sub && (
+        <span title={title} className={title ? `max-w-full truncate ${captionClass}` : captionClass}>
+          {sub}
+        </span>
+      )}
     </span>
   );
 }
@@ -26,6 +31,22 @@ function underCalls(calls: CallFigures, noun: copy.UsageNoun): string | null {
   return calls.tools_called === null ? null : copy.usageTools(calls.tools_called, calls.tool_count);
 }
 
+/** Both halves go in the label slot. Split across the row's two slots, `ListCardRow`'s label box starts from nothing,
+ *  so a long repository line takes the whole row and "Last call" wraps. */
+function LastCallRow({ last }: { last: NonNullable<CallFigures["last"]> }) {
+  const repo = last.repo ? copy.usageLastRepo(last.repo) : undefined;
+  return (
+    <ListCardRow
+      label={
+        <>
+          <span className={`shrink-0 whitespace-nowrap ${rowValueClass}`}>{copy.USAGE_LAST_CALL}</span>
+          <Stack main={copy.usageLastDay(last.ts_ms)} sub={repo} title={repo} end />
+        </>
+      }
+    />
+  );
+}
+
 function FigureRows({ calls, noun }: { calls: CallFigures; noun: copy.UsageNoun }) {
   return (
     <>
@@ -34,18 +55,7 @@ function FigureRows({ calls, noun }: { calls: CallFigures; noun: copy.UsageNoun 
         wide={<Stack main={calls.total} end />}
       />
       <ListCardRow label={<Stack main={copy.USAGE_SESSIONS} />} wide={<Stack main={calls.sessions} end />} />
-      {calls.last && (
-        <ListCardRow
-          label={<Stack main={copy.USAGE_LAST_CALL} />}
-          wide={
-            <Stack
-              main={copy.usageLastDay(calls.last.ts_ms)}
-              sub={calls.last.repo && copy.usageLastRepo(calls.last.repo)}
-              end
-            />
-          }
-        />
-      )}
+      {calls.last && <LastCallRow last={calls.last} />}
     </>
   );
 }
