@@ -635,6 +635,19 @@ The docs do not give the exact strings the Skill tool, a plugin skill or an MCP 
 - [ ] **Step 4:** Compare the run's `system/init` event with the planted names, then `HANGER_PROBE_DIR=<dir> cargo test --test usage_name_probe -- --ignored`. Any miss: add the failing case to `usage_names_tests.rs`, fix `names.rs`, rerun.
 - [ ] **Step 5:** Record the observed strings in this plan and commit.
 
+**Run of 2026-12-04** (Claude Code 2.1.335, tree `86099554`). The owner signed the throwaway config in; the session ran steps 3 and 4. Passed: every planted call had a non-errored result, no tool was denied, and `usage_name_probe` passed (2 session files, 6 calls, 0 unreadable lines, 0 rejected calls).
+
+| Planted | Listed by `system/init` | Recorded name |
+| --- | --- | --- |
+| user skill, folder `probe-folder`, name `probe-name` | `probe-folder` | `probe-folder` |
+| skill under `web/`, folder `probe-nested` | not listed at start (allowed for it alone) | `probe-nested` |
+| plugin skill `probe-kit-skill` | `probe-plugin:probe-kit-skill` | `probe-plugin:probe-kit-skill` |
+| subagent, file `probe-agent-file.md`, name `probe-helper` | `probe-helper` | `probe-helper` |
+| MCP server `probe.docs server` | `probe.docs server`; tool `mcp__probe_docs_server__probe_ping` | `probe_docs_server`, tool `probe_ping` |
+| plugin MCP server `kitbox.tools` | `plugin:probe-plugin:kitbox.tools`; tool `mcp__plugin_probe-plugin_kitbox_tools__probe_ping` | `plugin_probe-plugin_kitbox_tools`, tool `probe_ping` |
+
+Not shown by this run: how an installed plugin (not `--plugin-dir`) is recorded, and which repository a call is counted in. The owner's own `Claude Code-credentials` item changed at 10:34:33Z, 6 seconds before the sign-in started and 2 seconds after another `claude` process started; its date did not move during the run or the sign-out, and the throwaway item was gone after sign-out.
+
 Not covered: Codex's and claude.ai connectors' naming. They stay unestablished.
 
 Dropped: a Codex probe, automating the owner's run.
