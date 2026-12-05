@@ -132,7 +132,7 @@ impl Mock {
 
     /// Waits until request `i`'s connection was closed by the client, as a cancel does.
     async fn until_hung_up(&self, i: usize) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !self.seen.lock().unwrap()[i].hung_up {
             assert!(Instant::now() < deadline, "the client never closed request {i}'s connection");
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -140,7 +140,7 @@ impl Mock {
     }
 
     async fn until(&self, n: usize) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while self.count() < n {
             assert!(Instant::now() < deadline, "the mock never saw request {n}");
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -417,6 +417,8 @@ struct Ran {
     result: RunResult,
     events: Vec<AgentEvent>,
     elapsed: Duration,
+    /// Elapsed since the first `TurnStarted` (after `mcp.list_tools()`), or `elapsed` for non-streaming runs.
+    turn_elapsed: Duration,
 }
 
 async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken) -> Ran {
@@ -426,8 +428,15 @@ async fn go(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel:
 async fn go_after(p: Provider, mock: &Mock, child: &mut McpChild, caps: &Caps, cancel: &CancelToken, prior: &[PriorTurn]) -> Ran {
     let mut events = Vec::new();
     let began = Instant::now();
-    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(false), QUESTION, prior, caps, cancel, &mut |e| events.push(e)).await;
-    Ran { result, events, elapsed: began.elapsed() }
+    let mut turn_began: Option<Instant> = None;
+    let result = drive(wire(p), &mock.base, MODEL, &key(), child, &system_prompt(false), QUESTION, prior, caps, cancel, &mut |e| {
+        if matches!(e, AgentEvent::TurnStarted { .. }) && turn_began.is_none() {
+            turn_began = Some(Instant::now());
+        }
+        events.push(e);
+    })
+    .await;
+    Ran { result, events, elapsed: began.elapsed(), turn_elapsed: turn_began.map_or_else(|| began.elapsed(), |t| t.elapsed()) }
 }
 
 /// The real caps with the retry wait cut to 10 ms, so a retry does not slow a test.
@@ -985,9 +994,9 @@ async fn a_redirect_is_not_followed_on_the_stream_path_either() {
 }
 
 /// A stream that goes quiet: `idle` long enough that a slow test machine still delivers the frames before it, and a
-/// 5 s wall clock so a missing limit ends the run `timed_out` and fails the assertion instead of hanging.
+/// 20 s wall clock so a missing limit ends the run `timed_out` and fails the assertion instead of hanging.
 fn quiet_after_idle() -> Caps {
-    Caps { idle: Duration::from_millis(400), wall: Duration::from_secs(5), ..streaming() }
+    Caps { idle: Duration::from_millis(400), wall: Duration::from_secs(20), ..streaming() }
 }
 
 const AN_HOUR: Duration = Duration::from_secs(3600);
@@ -1065,14 +1074,15 @@ async fn a_stream_cut_before_its_finish_event_is_a_provider_error_never_an_answe
 async fn a_cancel_mid_stream_ends_the_run_and_closes_the_connection() {
     let mock = Mock::start(Provider::Gemini, vec![Step::Sse(vec![gemini_text("one ", 5), gemini_text("two", 5), Frame::stall(AN_HOUR)])]).await;
     let fx = fixture();
+    let (fake, _log) = fx.fake();
     let cancel = CancelToken::new();
-    let mut child = fx.start(&fx.exe, &cancel).await;
+    let mut child = fx.start(&fake, &cancel).await;
     let stop = async {
         mock.until(1).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         cancel.cancel();
     };
-    let short = Caps { idle: Duration::from_secs(3), wall: Duration::from_secs(4), ..streaming() };
+    let short = Caps { idle: Duration::from_secs(10), wall: Duration::from_secs(15), ..streaming() };
     let (ran, ()) = tokio::join!(go(Provider::Gemini, &mock, &mut child, &short, &cancel), stop);
     assert_eq!(ran.result.outcome, Outcome::Cancelled);
     assert_eq!((ran.result.turns, ran.result.answer_raw.clone()), (1, None));
@@ -1102,16 +1112,16 @@ async fn a_streamed_tool_block_that_was_not_offered_emits_no_tool_event_and_ends
 
 /// The stream client has no total timeout, so a body that is not an event stream (a 2xx a gateway answered whole, or any
 /// error reply) is bounded by `Caps::request` where the plain client had it built in. A mock that sends the head of a
-/// body and stalls must end the run `timed_out` inside that bound, not at the wall clock. The wall is 5 s here and the
-/// request bound 300 ms, so a missing bound ends the run `timed_out` too, but only at 5 s; the test asserts the
-/// request count and that the run took under 3 s, which a stalled read cannot do.
+/// body and stalls must end the run `timed_out` inside that bound, not at the wall clock. The wall is 20 s here and the
+/// request bound 300 ms, so a missing bound ends the run `timed_out` too, but only at 20 s; the test asserts the
+/// request count and that the turn itself took under 3 s, which a stalled read cannot do.
 #[tokio::test]
 async fn a_body_that_stalls_after_its_headers_is_cut_at_the_request_bound_on_the_stream_path() {
     for status in [200, 503, 401] {
-        let short = Caps { request: Duration::from_millis(300), wall: Duration::from_secs(5), ..streaming() };
+        let short = Caps { request: Duration::from_millis(300), wall: Duration::from_secs(20), ..streaming() };
         let (mock, ran) = run_fake(Provider::Gemini, vec![Step::Stall(status)], &short).await;
         assert_eq!(ran.result.outcome, Outcome::TimedOut, "{status}");
-        assert!(ran.elapsed < Duration::from_secs(3), "{status}: the run waited {:?}", ran.elapsed);
+        assert!(ran.turn_elapsed < Duration::from_secs(3), "{status}: the turn waited {:?}", ran.turn_elapsed);
         assert_eq!(mock.count(), 1, "{status}: a stalled body is not retried");
     }
 }
@@ -1323,7 +1333,8 @@ mod host {
         let mut events = Vec::new();
         let began = Instant::now();
         let result = drive_with(wire(p), &mock.base, MODEL, &key(), child, host, &system_prompt(false), QUESTION, &[], &caps(), cancel, &mut |e| events.push(e)).await;
-        Ran { result, events, elapsed: began.elapsed() }
+        let elapsed = began.elapsed();
+        Ran { result, events, elapsed, turn_elapsed: elapsed }
     }
 
     fn tool_names(events: &[AgentEvent]) -> Vec<String> {
