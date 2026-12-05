@@ -43,12 +43,12 @@
 //!
 //! And a Redo killed after its switch finished and before its record write (`undo::redo_install_with`): the folder is back, the
 //! entry is removed, and the record still says undone, naming that entry. No entry is left to read, so this one starts from the
-//! records: an undone record whose entry is gone, whose place in the store holds a folder with the record's own fingerprint, and
-//! no other install of that name that is live, is installed again. A Redo of a folder the person had edited is not found this
-//! way (the record holds the install's fingerprint, not the edit's), so that one stays undone: an Undo and a Redo it cannot see.
-//! The arm also cannot tell that Redo from the person removing the backups entry by hand and putting the same bytes back: both leave
-//! the entry gone and the folder as installed, so it marks the record installed in both. The folder is byte for byte the install
-//! (the fingerprint covers every path, mode and content hash), so the claim is true of the bytes; nothing is deleted or moved.
+//! records: an undone record whose entry is gone, whose place in the store holds a folder matching `moved_fingerprint` (falling
+//! back to `fingerprint` on records written before `moved_fingerprint` existed), and no other install of that name that is live,
+//! is installed again. This recovers Redo of a folder the person had edited before Undo as well.
+//! The arm still cannot tell that Redo from the person removing the backups entry by hand and putting the same bytes back: both leave
+//! the entry gone and the folder matching the expected fingerprint, so it marks the record installed in both. The folder is byte for
+//! byte what Undo moved aside (the fingerprint covers every path, mode and content hash), so the claim is true of the bytes; nothing is deleted or moved.
 
 use std::fs;
 use std::path::{Path, PathBuf};

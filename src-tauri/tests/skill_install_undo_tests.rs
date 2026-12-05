@@ -742,6 +742,7 @@ async fn a_redo_of_an_edited_skill_whose_record_write_fails_still_recovers_at_st
     let after = records::load(&records_dir(&w), &done.record_id).unwrap();
     assert!(!after.undone);
     assert_eq!(after.moved_aside, None);
+    assert_eq!(after.moved_fingerprint, None);
 }
 
 #[tokio::test]
