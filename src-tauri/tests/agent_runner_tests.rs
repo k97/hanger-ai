@@ -1333,7 +1333,8 @@ mod host {
         let mut events = Vec::new();
         let began = Instant::now();
         let result = drive_with(wire(p), &mock.base, MODEL, &key(), child, host, &system_prompt(false), QUESTION, &[], &caps(), cancel, &mut |e| events.push(e)).await;
-        Ran { result, events, elapsed: began.elapsed() }
+        let elapsed = began.elapsed();
+        Ran { result, events, elapsed, turn_elapsed: elapsed }
     }
 
     fn tool_names(events: &[AgentEvent]) -> Vec<String> {
