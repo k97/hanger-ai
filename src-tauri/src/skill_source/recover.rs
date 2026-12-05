@@ -258,8 +258,10 @@ fn backups(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered) {
                 }
             }
             (Stage::Moving, true, false) => {
-                if finish_move(&b, &entry).is_ok() && mark_undone(&dir, &entry) {
-                    did.finished += 1;
+                if let Ok(done) = finish_move(&b, &entry) {
+                    if mark_undone(&dir, &done) {
+                        did.finished += 1;
+                    }
                 }
             }
             (Stage::Restoring, true, false) => {
@@ -312,13 +314,13 @@ fn redone_unrecorded(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered)
 }
 
 /// The skill is in the entry: record its fingerprint, say it is kept, and forget the store's rows for the place it left.
-fn finish_move(b: &SkillPlaces, entry: &SkillReceipt) -> Result<(), ()> {
+fn finish_move(b: &SkillPlaces, entry: &SkillReceipt) -> Result<SkillReceipt, ()> {
     let kept = b.keep.join(&entry.id).join(&entry.name);
     let fingerprint = fingerprint(&kept).map_err(|_| ())?;
     let done = SkillReceipt { fingerprint: Some(fingerprint), stage: Stage::Kept, ..entry.clone() };
     keep::update(&b.keep, &done).map_err(|_| ())?;
     forget(b, Path::new(&entry.original));
-    Ok(())
+    Ok(done)
 }
 
 /// Mark the one install record of this entry's skill that is not undone as undone, with this entry. Only when there is exactly one

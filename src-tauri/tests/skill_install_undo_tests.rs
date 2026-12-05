@@ -746,6 +746,28 @@ async fn a_redo_of_an_edited_skill_whose_record_write_fails_still_recovers_at_st
 }
 
 #[tokio::test]
+async fn an_edited_skill_undo_killed_after_move_records_moved_fingerprint_and_recovers_later_redo() {
+    let (w, _id, done) = installed().await;
+    fs::write(store_dir(&w).join("SKILL.md"), "---\nname: pdf-tools\n---\nedited before killed undo\n").unwrap();
+    let edited_fp = fingerprint(&store_dir(&w)).unwrap();
+    killed_at(&w, &done.record_id, "after_move");
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 1);
+    let undone = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert_eq!(undone.moved_fingerprint.as_deref(), Some(edited_fp.as_str()));
+
+    let receipt = receipt_of(&w, &done);
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = redo(&receipt, &w.places.skills, &w.places.data_dir).await;
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(failed.unwrap_err(), UndoError::NotRecorded);
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 1);
+    let after = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(!after.undone);
+    assert_eq!(after.moved_aside, None);
+    assert_eq!(after.moved_fingerprint, None);
+}
+
+#[tokio::test]
 async fn a_recent_changes_row_is_redoable_exactly_between_an_undo_and_its_redo() {
     let (w, _id, done) = installed().await;
     let row = |w: &World| {
