@@ -163,6 +163,7 @@ pub fn install_with(places: &SkillPlaces, data_dir: &Path, request: &Request<'_>
         update_of: None,
         undone: false,
         moved_aside: None,
+        moved_fingerprint: None,
     };
     let records_dir = records::records_dir(data_dir);
     records::write(&records_dir, &record).map_err(|_| cleaned(InstallError::WriteFailed))?;

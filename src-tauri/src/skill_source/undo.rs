@@ -38,7 +38,7 @@ pub enum UndoError {
     WriteFailed,
     /// The move finished and the record could not be marked. Redo: the skill is back at its place; Undo: it is out of the store.
     /// Not "nothing changed". The next start marks the record (`recover::redone_unrecorded` for a Redo, `recover::backups` for an
-    /// Undo), the Redo's when the folder is the one that was installed.
+    /// Undo), the Redo's when the folder matches `moved_fingerprint` (falling back to `fingerprint` when absent).
     NotRecorded,
 }
 
@@ -159,6 +159,7 @@ pub fn undo_install_with(places: &SkillPlaces, data_dir: &Path, projects: &[Path
     let backup = shown_path(&places.home, &backups.keep.join(&switched.id).join(&record.name));
     record.undone = true;
     record.moved_aside = Some(switched.id);
+    record.moved_fingerprint = moved;
     // A failure here leaves the skill aside and the record saying installed; the start-up pass completes it.
     records::write(&dir, &record).map_err(|_| UndoError::NotRecorded)?;
     Ok(Undone { already_gone: false, changed_since_install, links_removed: switched.links, backup: Some(backup), update: false })
@@ -185,8 +186,9 @@ pub fn redo_install_with(places: &SkillPlaces, data_dir: &Path, record_id: &str,
     let switched = switch_on_with(&backups_places(places, data_dir), &entry, seams)?;
     record.undone = false;
     record.moved_aside = None;
+    record.moved_fingerprint = None;
     // A failure here leaves the skill back and the record saying undone: the error says so (`NotRecorded`), and the start-up pass
-    // marks the record when the folder is the one installed.
+    // marks the record when the folder matches `moved_fingerprint` (or `fingerprint` on older records).
     records::write(&dir, &record).map_err(|_| UndoError::NotRecorded)?;
     let not_restored = switched.links_not_restored.len();
     Ok(Redone { links_restored: switched.links.saturating_sub(not_restored), links_not_restored: not_restored })

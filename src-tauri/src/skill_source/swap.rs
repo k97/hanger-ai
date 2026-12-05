@@ -364,6 +364,7 @@ pub fn update_with(places: &SkillPlaces, data_dir: &Path, old_id: &str, request:
         update_of: Some(old.id.clone()),
         undone: false,
         moved_aside: None,
+        moved_fingerprint: None,
     };
     let dir = journal_dir(data_dir, &record.id);
     let journal = Journal {

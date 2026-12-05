@@ -43,12 +43,12 @@
 //!
 //! And a Redo killed after its switch finished and before its record write (`undo::redo_install_with`): the folder is back, the
 //! entry is removed, and the record still says undone, naming that entry. No entry is left to read, so this one starts from the
-//! records: an undone record whose entry is gone, whose place in the store holds a folder with the record's own fingerprint, and
-//! no other install of that name that is live, is installed again. A Redo of a folder the person had edited is not found this
-//! way (the record holds the install's fingerprint, not the edit's), so that one stays undone: an Undo and a Redo it cannot see.
-//! The arm also cannot tell that Redo from the person removing the backups entry by hand and putting the same bytes back: both leave
-//! the entry gone and the folder as installed, so it marks the record installed in both. The folder is byte for byte the install
-//! (the fingerprint covers every path, mode and content hash), so the claim is true of the bytes; nothing is deleted or moved.
+//! records: an undone record whose entry is gone, whose place in the store holds a folder matching `moved_fingerprint` (falling
+//! back to `fingerprint` on records written before `moved_fingerprint` existed), and no other install of that name that is live,
+//! is installed again. This recovers Redo of a folder the person had edited before Undo as well.
+//! The arm still cannot tell that Redo from the person removing the backups entry by hand and putting the same bytes back: both leave
+//! the entry gone and the folder matching the expected fingerprint, so it marks the record installed in both. The folder is byte for
+//! byte what Undo moved aside (the fingerprint covers every path, mode and content hash), so the claim is true of the bytes; nothing is deleted or moved.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -258,8 +258,10 @@ fn backups(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered) {
                 }
             }
             (Stage::Moving, true, false) => {
-                if finish_move(&b, &entry).is_ok() && mark_undone(&dir, &entry) {
-                    did.finished += 1;
+                if let Ok(done) = finish_move(&b, &entry) {
+                    if mark_undone(&dir, &done) {
+                        did.finished += 1;
+                    }
                 }
             }
             (Stage::Restoring, true, false) => {
@@ -293,11 +295,16 @@ fn redone_unrecorded(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered)
         // An entry with no receipt is not an entry: a kill inside `keep::remove_entry` leaves its folder empty.
         let entry_gone = keep::load(&keep_root, &entry).is_none();
         let another_live = revived.contains(&record.name) || current.iter().any(|r| r.name == record.name);
+        if !entry_gone || another_live {
+            continue;
+        }
         let folder = places.store.join(&record.name);
-        let is_ours = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() == Some(record.fingerprint.as_str());
-        if entry_gone && !another_live && is_ours {
+        let expected = record.moved_fingerprint.as_deref().unwrap_or(record.fingerprint.as_str());
+        let is_ours = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() == Some(expected);
+        if is_ours {
             record.undone = false;
             record.moved_aside = None;
+            record.moved_fingerprint = None;
             if records::write(&dir, &record).is_ok() {
                 revived.push(record.name.clone());
                 did.finished += 1;
@@ -307,13 +314,13 @@ fn redone_unrecorded(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered)
 }
 
 /// The skill is in the entry: record its fingerprint, say it is kept, and forget the store's rows for the place it left.
-fn finish_move(b: &SkillPlaces, entry: &SkillReceipt) -> Result<(), ()> {
+fn finish_move(b: &SkillPlaces, entry: &SkillReceipt) -> Result<SkillReceipt, ()> {
     let kept = b.keep.join(&entry.id).join(&entry.name);
     let fingerprint = fingerprint(&kept).map_err(|_| ())?;
     let done = SkillReceipt { fingerprint: Some(fingerprint), stage: Stage::Kept, ..entry.clone() };
     keep::update(&b.keep, &done).map_err(|_| ())?;
     forget(b, Path::new(&entry.original));
-    Ok(())
+    Ok(done)
 }
 
 /// Mark the one install record of this entry's skill that is not undone as undone, with this entry. Only when there is exactly one
@@ -323,6 +330,7 @@ fn mark_undone(dir: &Path, entry: &SkillReceipt) -> bool {
     let (Some(mut record), None) = (live.next(), live.next()) else { return false };
     record.undone = true;
     record.moved_aside = Some(entry.id.clone());
+    record.moved_fingerprint = entry.fingerprint.clone();
     records::write(dir, &record).is_ok()
 }
 
@@ -331,6 +339,7 @@ fn mark_installed(dir: &Path, entry_id: &str) -> bool {
     let Some(mut record) = records::list(dir).into_iter().find(|r: &InstallRecord| r.moved_aside.as_deref() == Some(entry_id)) else { return false };
     record.undone = false;
     record.moved_aside = None;
+    record.moved_fingerprint = None;
     records::write(dir, &record).is_ok()
 }
 

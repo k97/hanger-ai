@@ -214,6 +214,10 @@ impl Runs {
         locked(&self.0).is_some()
     }
 
+    pub fn live_run_id(&self) -> Option<String> {
+        locked(&self.0).as_ref().map(|(id, _)| id.clone())
+    }
+
     /// SIGKILL to the live run's process group, for an app exit: tao ends the
     /// process with `std::process::exit`, which runs no destructor, so the
     /// group's own drop never fires. `true` when a signal was sent.
@@ -395,6 +399,49 @@ pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 fn save_record(dir: &Path, record: &RunRecord) -> std::io::Result<()> {
     write_private(&dir.join("record.json"), &serde_json::to_vec(record)?)
+}
+
+/// What `sweep_interrupted` changed at startup, so tests can assert it without logging.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SweptRuns {
+    pub marked: usize,
+    pub files_removed: usize,
+}
+
+/// Best-effort startup sweep of orphaned run folders (T46): removes leftover `scope.json` / legacy
+/// `mcp-config.json` and marks any non-live run record with `outcome: None` as `failed:interrupted`.
+pub fn sweep_interrupted(runs_dir: &Path, runs: &Runs) -> SweptRuns {
+    let mut did = SweptRuns::default();
+    let live_id = runs.live_run_id();
+    let Ok(entries) = fs::read_dir(runs_dir) else { return did };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        if live_id.as_deref() == dir.file_name().and_then(|n| n.to_str()) {
+            continue;
+        }
+        for name in ["scope.json", "mcp-config.json"] {
+            let file = dir.join(name);
+            if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() || m.file_type().is_symlink()) && fs::remove_file(&file).is_ok() {
+                did.files_removed += 1;
+            }
+        }
+        let rec_path = dir.join("record.json");
+        if !fs::symlink_metadata(&rec_path).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&rec_path) else { continue };
+        let Ok(mut record) = serde_json::from_slice::<RunRecord>(&bytes) else { continue };
+        if record.outcome.is_none() {
+            record.outcome = Some(Outcome::Failed { code: "interrupted".into(), detail: None });
+            if save_record(&dir, &record).is_ok() {
+                did.marked += 1;
+            }
+        }
+    }
+    did
 }
 
 /// Every check a start makes, in order, then the run's folder, scope and
