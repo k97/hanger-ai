@@ -796,6 +796,81 @@ async fn a_cleanup_that_cannot_remove_a_file_changes_nothing_about_the_outcome()
     assert!(dir.join("record.json").exists());
 }
 
+#[tokio::test]
+async fn startup_sweep_cleans_orphaned_run_files_and_marks_interrupted_without_touching_live_run() {
+    let b = bench(Opts::default()).await;
+    let runs = Runs::default();
+    let live = prepare(&b.cfg, &runs, Subject::Machine, "live question", None).await.ok().unwrap();
+    let live_id = live.run_id().to_string();
+    let live_dir = run_dir(&b, &live_id);
+
+    // An orphaned run left by a quit or crash mid-run: scope.json, legacy mcp-config.json, and outcome: None.
+    let orphan_id = uuid::Uuid::new_v4().to_string();
+    let orphan_dir = run_dir(&b, &orphan_id);
+    fs::create_dir_all(&orphan_dir).unwrap();
+    fs::write(orphan_dir.join("scope.json"), b"{\"machine\":true}").unwrap();
+    fs::write(orphan_dir.join("mcp-config.json"), b"{}").unwrap();
+    let orphan_rec = RunRecord {
+        run_id: orphan_id.clone(),
+        engine_id: "gemini".into(),
+        engine_version: Some("m".into()),
+        subject: Subject::Machine,
+        question_sha256: "00".into(),
+        started_ms: 100,
+        ended_ms: None,
+        outcome: None,
+        tools_called: vec![],
+        proposal_ids: vec![],
+        turns: None,
+        tokens: None,
+        key_source: KeySource::Keychain,
+        thread_id: None,
+        title: Some("orphaned".into()),
+    };
+    fs::write(orphan_dir.join("record.json"), serde_json::to_vec(&orphan_rec).unwrap()).unwrap();
+
+    // A finished run keeps its outcome, even if a stray scope.json was left behind.
+    let done_id = uuid::Uuid::new_v4().to_string();
+    let done_dir = run_dir(&b, &done_id);
+    fs::create_dir_all(&done_dir).unwrap();
+    fs::write(done_dir.join("scope.json"), b"{}").unwrap();
+    let done_rec = RunRecord {
+        run_id: done_id.clone(),
+        ended_ms: Some(200),
+        outcome: Some(Outcome::Answered),
+        ..orphan_rec.clone()
+    };
+    fs::write(done_dir.join("record.json"), serde_json::to_vec(&done_rec).unwrap()).unwrap();
+
+    // A symlinked folder inside agent_runs is never entered.
+    let outside = b.log.join("outside-run");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("scope.json"), b"{}").unwrap();
+    std::os::unix::fs::symlink(&outside, b.cfg.places.agent_runs.join("linked-run")).unwrap();
+
+    let swept = tauri_app_lib::agent::run::sweep_interrupted(&b.cfg.places.agent_runs, &runs);
+
+    assert_eq!(swept.marked, 1);
+    assert_eq!(swept.files_removed, 3);
+    assert!(!orphan_dir.join("scope.json").exists());
+    assert!(!orphan_dir.join("mcp-config.json").exists());
+    assert!(!done_dir.join("scope.json").exists());
+    assert!(outside.join("scope.json").exists(), "symlinked run directory must not be entered");
+
+    let orphan_after: RunRecord = serde_json::from_str(&read(orphan_dir.join("record.json"))).unwrap();
+    assert_eq!(orphan_after.outcome, Some(Outcome::Failed { code: "interrupted".into(), detail: None }));
+    assert_eq!(orphan_after.ended_ms, None);
+    assert_eq!(fs::metadata(orphan_dir.join("record.json")).unwrap().permissions().mode() & 0o777, 0o600);
+
+    let done_after: RunRecord = serde_json::from_str(&read(done_dir.join("record.json"))).unwrap();
+    assert_eq!(done_after.outcome, Some(Outcome::Answered));
+
+    assert!(live_dir.join("scope.json").exists(), "live run scope.json must remain");
+    let live_after: RunRecord = serde_json::from_str(&read(live_dir.join("record.json"))).unwrap();
+    assert_eq!(live_after.outcome, None);
+    drop(live);
+}
+
 // ---- how a run ends ----------------------------------------------------------------------------
 
 /// Gone or a zombie: with the runtime frozen nothing reaps the killed child.

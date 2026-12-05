@@ -6136,17 +6136,22 @@ mod entry_writes {
 
     #[tokio::test]
     async fn a_project_remove_works_on_an_untracked_file() {
-        let (m, project) = repo_machine();
-        trust(&m, "codex");
-        let file = m.repo().join(".codex/config.toml");
-        m.put(&file, "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
-        let key = key_in_project(&m, &project, "codex").await;
+        for (engine, rel, body) in [
+            ("codex", ".codex/config.toml", "[mcp_servers.weather]\ncommand = \"weather-bin\"\n"),
+            ("gemini", ".gemini/settings.json", "{\"mcpServers\":{\"weather\":{\"command\":\"weather-bin\"}}}\n"),
+        ] {
+            let (m, project) = repo_machine();
+            trust(&m, engine);
+            let file = m.repo().join(rel);
+            m.put(&file, body);
+            let key = key_in_project(&m, &project, engine).await;
 
-        let reply = remove_in(&m, &project, "codex", &key).await.unwrap();
+            let reply = remove_in(&m, &project, engine, &key).await.unwrap();
 
-        assert!(!read(&file).contains("weather"));
-        undo_in(&m, &project, "codex", &receipt_of(&reply)).await.unwrap();
-        assert!(read(&file).contains("weather"));
+            assert!(!read(&file).contains("weather"), "{engine}: {}", read(&file));
+            undo_in(&m, &project, engine, &receipt_of(&reply)).await.unwrap();
+            assert!(read(&file).contains("weather"), "{engine}: {}", read(&file));
+        }
     }
 
     /// The git check is on the file the row names, not on the two engines whose
@@ -6194,16 +6199,21 @@ mod entry_writes {
 
     #[tokio::test]
     async fn a_project_remove_by_key_refuses_a_tracked_file() {
-        let (m, project) = repo_machine();
-        trust(&m, "codex");
-        let file = track(&m, ".codex/config.toml", "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
-        let key = key_in_project(&m, &project, "codex").await;
-        let before = fs::read(&file).unwrap();
+        for (engine, rel, body) in [
+            ("codex", ".codex/config.toml", "[mcp_servers.weather]\ncommand = \"weather-bin\"\n"),
+            ("gemini", ".gemini/settings.json", "{\"mcpServers\":{\"weather\":{\"command\":\"weather-bin\"}}}\n"),
+        ] {
+            let (m, project) = repo_machine();
+            trust(&m, engine);
+            let file = track(&m, rel, body);
+            let key = key_in_project(&m, &project, engine).await;
+            let before = fs::read(&file).unwrap();
 
-        let refused = failure(remove_in(&m, &project, "codex", &key).await);
+            let refused = failure(remove_in(&m, &project, engine, &key).await);
 
-        assert_eq!(refused, SwitchFailure::ReadOnly);
-        assert_eq!(fs::read(&file).unwrap(), before);
+            assert_eq!(refused, SwitchFailure::ReadOnly, "{engine}");
+            assert_eq!(fs::read(&file).unwrap(), before, "{engine}");
+        }
     }
 
     #[tokio::test]
@@ -6238,14 +6248,19 @@ mod entry_writes {
 
     #[tokio::test]
     async fn a_project_remove_is_refused_where_the_engine_does_not_trust_the_repo() {
-        let (m, project) = repo_machine();
-        let file = m.repo().join(".codex/config.toml");
-        m.put(&file, "[mcp_servers.weather]\ncommand = \"weather-bin\"\n");
-        let key = key_in_project(&m, &project, "codex").await;
-        let before = fs::read(&file).unwrap();
+        for (engine, rel, body) in [
+            ("codex", ".codex/config.toml", "[mcp_servers.weather]\ncommand = \"weather-bin\"\n"),
+            ("gemini", ".gemini/settings.json", "{\"mcpServers\":{\"weather\":{\"command\":\"weather-bin\"}}}\n"),
+        ] {
+            let (m, project) = repo_machine();
+            let file = m.repo().join(rel);
+            m.put(&file, body);
+            let key = key_in_project(&m, &project, engine).await;
+            let before = fs::read(&file).unwrap();
 
-        assert_eq!(failure(remove_in(&m, &project, "codex", &key).await), SwitchFailure::NeedsTrust);
-        assert_eq!(fs::read(&file).unwrap(), before, "bytes unchanged");
+            assert_eq!(failure(remove_in(&m, &project, engine, &key).await), SwitchFailure::NeedsTrust, "{engine}");
+            assert_eq!(fs::read(&file).unwrap(), before, "{engine}: bytes unchanged");
+        }
     }
 
     #[tokio::test]

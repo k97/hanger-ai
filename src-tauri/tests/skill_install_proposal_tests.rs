@@ -183,6 +183,7 @@ async fn an_existing_name_is_already_there_for_an_agent() {
                     update_of: None,
                     undone: false,
                     moved_aside: None,
+                    moved_fingerprint: None,
                 };
                 let dir = records::records_dir(&w.places.data_dir);
                 fs::create_dir_all(&dir).unwrap();

@@ -39,7 +39,12 @@ fn child_swap_then_abort() {
         "update" => {
             let files: Vec<PinnedFile> = serde_json::from_str(&std::env::var("HANGER_CHILD_FILES").unwrap()).unwrap();
             let staged = Staged { staging: std::env::var("HANGER_CHILD_STAGING").unwrap(), commit: std::env::var("HANGER_CHILD_COMMIT").unwrap(), tree_sha: std::env::var("HANGER_CHILD_TREE").unwrap(), files };
-            let _ = update(&places.skills, &places.data_dir, &record, &staged.request(), now());
+            let name = std::env::var("HANGER_CHILD_NAME").unwrap_or_else(|_| NAME.to_string());
+            let folder = std::env::var("HANGER_CHILD_FOLDER").unwrap_or_else(|_| FOLDER.to_string());
+            let mut req = staged.request();
+            req.name = &name;
+            req.folder = &folder;
+            let _ = update(&places.skills, &places.data_dir, &record, &req, now());
         }
         "undo" => {
             let _ = undo_install(&places.skills, &places.data_dir, &[], &record);
@@ -485,4 +490,50 @@ fn a_folder_edited_while_hanger_was_down_is_left_alone_and_marked_failed() {
     let r = s.recover();
     assert_eq!((r.swaps_failed, r.swaps_rolled_back), (1, 0));
     assert_eq!(tree_of(&s.fx.store_dir()), edited, "their edit is untouched");
+}
+
+#[test]
+fn two_killed_swaps_at_once_both_recover_without_interfering() {
+    let fx = Fx::new();
+    let (_, a_v1) = fx.install_v1();
+    let a_old = tree_of(&fx.store_dir());
+    let a_v2 = fx.stage_v2();
+
+    // A second skill in the same store and data directory.
+    let b_name = "notes-tools";
+    let b_folder = "skills/notes-tools";
+    let b_v1 = fx.stage(COMMIT_1, &[("SKILL.md", b"---\nname: notes-tools\ndescription: v1\n---\n", "100644")]);
+    let mut req_b1 = b_v1.request();
+    req_b1.name = b_name;
+    req_b1.folder = b_folder;
+    let b_done = tauri_app_lib::skill_source::install::install(&fx.places.skills, &fx.data, &req_b1, now()).unwrap();
+    let b_store = fx.places.skills.store.join(b_name);
+    let b_v2 = fx.stage(COMMIT_2, &[("SKILL.md", b"---\nname: notes-tools\ndescription: v2\n---\n", "100644")]);
+
+    let status_a = run_child(&fx, "update", &a_v1.record_id, Some(&a_v2), "after_old_aside");
+    assert_eq!(status_a.signal(), Some(6));
+
+    let mut child_b = Command::new(std::env::current_exe().unwrap());
+    child_b
+        .args(["--exact", "child_swap_then_abort", "--nocapture", "--test-threads=1"])
+        .env("HANGER_TEST_KILL_AT", "after_rename_2")
+        .env("HANGER_CHILD_KIND", "update")
+        .env("HANGER_CHILD_HOME", &fx.home)
+        .env("HANGER_CHILD_DATA", &fx.data)
+        .env("HANGER_CHILD_RECORD", &b_done.record_id)
+        .env("HANGER_CHILD_NAME", b_name)
+        .env("HANGER_CHILD_FOLDER", b_folder)
+        .env("HANGER_CHILD_STAGING", &b_v2.staging)
+        .env("HANGER_CHILD_COMMIT", &b_v2.commit)
+        .env("HANGER_CHILD_TREE", &b_v2.tree_sha)
+        .env("HANGER_CHILD_FILES", serde_json::to_string(&b_v2.files).unwrap());
+    assert_eq!(child_b.status().unwrap().signal(), Some(6));
+
+    let recovered = at_start(&fx.places.skills, &fx.data, now());
+    assert_eq!((recovered.swaps_rolled_back, recovered.swaps_completed, recovered.swaps_failed), (1, 1, 0));
+    assert_eq!(tree_of(&fx.store_dir()), a_old, "skill A rolled back to v1");
+    assert!(fs::read_to_string(b_store.join("SKILL.md")).unwrap().contains("v2"), "skill B rolled forward to v2");
+    let current = records::current_records(&fx.records());
+    assert_eq!(current.iter().find(|r| r.name == NAME).unwrap().commit, COMMIT_1);
+    assert_eq!(current.iter().find(|r| r.name == b_name).unwrap().commit, COMMIT_2);
 }

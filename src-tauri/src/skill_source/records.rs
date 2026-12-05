@@ -60,6 +60,9 @@ pub struct InstallRecord {
     /// After an Undo: the id of the backups entry the folder was moved into, which is the one Redo puts back.
     #[serde(default)]
     pub moved_aside: Option<String>,
+    /// Fingerprint of the folder actually moved aside at Undo (may differ from `fingerprint` if edited before Undo).
+    #[serde(default)]
+    pub moved_fingerprint: Option<String>,
 }
 
 /// What the webview learns of a record: which skill, from where, at which commit.
