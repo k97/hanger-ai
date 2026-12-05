@@ -1321,8 +1321,7 @@ Antigravity CLI and the hosts without an `ENTRY_WRITES` row have no repository
 Remove. Live: `mcp_entry_live` `live_codex_project` and `live_gemini_project`
 passed in a throwaway home (add, list, remove, Undo, tracked refusal), not
 through the UI. Still owed: the screenshot of the menu and confirm line in a
-row, and a unit test of Gemini CLI's project remove (only Codex has one in
-`mcp_switch_tests.rs`).
+row. (Unit tests for Gemini CLI's project remove — untracked remove/undo, tracked refusal, and untrusted refusal — added in `846526ff` in `mcp_switch_tests.rs`.)
 
 ## T39 — Approval-card wording for P3's three new proposals
 
@@ -1483,7 +1482,7 @@ those files to go once a run ends.
 every run folder except a live run's, and marks the orphaned record as
 interrupted, pinned by a test.
 
-**Not started 2026-11-30:** the whole sweep lives in `src-tauri/src/agent/`, which the `feat/agent-providers` track is rewriting. Left to that track or to a follow-up once it merges.
+**Done 2026-12-05 (`500fa739`):** `agent::run::sweep_interrupted` runs in app setup (`lib.rs`), removes leftover `scope.json` (and legacy `mcp-config.json`) from non-live run folders without following symlinks, skips any live run id, and marks orphaned `record.json` files (`outcome: None`) as `Outcome::Failed { code: "interrupted", detail: None }` (`ended_ms` stays `None`). Pinned red-first by `startup_sweep_cleans_orphaned_run_files_and_marks_interrupted_without_touching_live_run` in `agent_run_tests.rs`.
 
 ## T47 — Gemini CLI's list_changed and applies behaviour is unmeasured
 
@@ -1704,7 +1703,10 @@ tables for S2.2 or S2.4, or is a nit from the S2c review; none is S2.6 or S2.7 w
 - `recover::redone_unrecorded` fingerprints the folder at the store path of an undone record before it checks `entry_gone && !another_live` (only when a folder sits there, which after an Undo is rare). Moving the fingerprint behind the two checks is a one-line short-circuit.
 - The band's own Undo says "Took {name} out of the global store." and nothing of where the folder went or that Redo exists: `undo_mcp_proposal` returns the proposal, not the Undo's facts.
 
-**Done when:** each is fixed with its own red test or recorded as accepted in writing.
+**Done 2026-12-05 (partial):** items already closed in `main` or fixed in `8cc36e2d`:
+- `fetch::stage` calls `pin::revalidate` (`stage_refuses_a_pinned_it_did_not_build_before_any_request`), `path_ok` refuses lowercase `skills/x/skill.md` as `unsupported_entry` (`a_lowercase_skill_md_is_an_unsupported_entry_and_only_a_top_level_one_is_a_root_skill`), `component_ok` refuses a leading `-` (`a_path_component_that_starts_with_a_dash_is_refused`), and `undo_install` / `vendor_cli::undo` return `not_recorded` when the folder moved before the record write failed (`an_undo_whose_record_write_fails_after_the_move_says_not_recorded_and_the_skill_is_out`).
+- `8cc36e2d` records `moved_fingerprint` on `InstallRecord` at Undo, clears it at Redo, uses it in `recover::redone_unrecorded` (`a_redo_of_an_edited_skill_whose_record_write_fails_still_recovers_at_start`), and short-circuits `entry_gone && !another_live` before fingerprinting the store folder.
+Still open: `pin`/`stage` cancel token vs `Duration`, live deleted-folder blocking (`already_there`), `propose_undo` when `receipt_id: None`, and the band's own Undo message (`undo_mcp_proposal`).
 
 
 ## T53 — Skill update: what S2b left queued
@@ -1716,9 +1718,9 @@ Found 2026-12-02 building S2b (`docs/plans/2026-12-01-agent-skill-search-and-ins
 - Backups are never swept (D14): each Update keeps its old folder, each Undo of one its new folder.
 - The band's own Undo of an Update says "Took the update to {name} back." with no path (its reply carries none); Recent changes says where.
 - An Undo of an Update whose store folder was removed by hand is marked undone with nothing moved (`already_gone`, and where the old version is); the band says so by the code `already_gone` and not by a Proposal status, so that proposal stays `applied` while its record is undone (S2b re-check, finding 1).
-- `read_dir` order decides which of two stale swap folders `recover::swaps` reads first; each is decided on its own, so the order does not matter, but a test of two killed swaps at once does not exist.
+- `read_dir` order decides which of two stale swap folders `recover::swaps` reads first; each is decided on its own, so the order does not matter — pinned in `7527b71b` (`two_killed_swaps_at_once_both_recover_without_interfering` in `skill_swap_recovery_tests.rs`).
 
-**Done when:** each is fixed with its own red test or recorded as accepted in writing.
+**Done when:** the remaining items (`swaps_failed` surfacing, Update Undo Redo / path copy / Proposal status rulings, backup retention) are fixed or accepted in writing.
 
 ## T58 — An Ask answer's stored text can hold a literal backslash-n
 
