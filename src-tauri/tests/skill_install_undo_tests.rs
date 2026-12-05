@@ -728,6 +728,23 @@ async fn a_redo_whose_record_write_fails_says_not_recorded_and_the_skill_is_back
 }
 
 #[tokio::test]
+async fn a_redo_of_an_edited_skill_whose_record_write_fails_still_recovers_at_start() {
+    let (w, _id, done) = installed().await;
+    let receipt = receipt_of(&w, &done);
+    fs::write(store_dir(&w).join("SKILL.md"), "---\nname: pdf-tools\n---\nuser edit before undo\n").unwrap();
+    undo(&receipt, &ctx(&w)).await.unwrap();
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = redo(&receipt, &w.places.skills, &w.places.data_dir).await;
+    fs::set_permissions(records_dir(&w), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(failed.unwrap_err(), UndoError::NotRecorded);
+    assert!(records::load(&records_dir(&w), &done.record_id).unwrap().undone);
+    assert_eq!(at_start(&w.places.skills, &w.places.data_dir, now()).finished, 1);
+    let after = records::load(&records_dir(&w), &done.record_id).unwrap();
+    assert!(!after.undone);
+    assert_eq!(after.moved_aside, None);
+}
+
+#[tokio::test]
 async fn a_recent_changes_row_is_redoable_exactly_between_an_undo_and_its_redo() {
     let (w, _id, done) = installed().await;
     let row = |w: &World| {

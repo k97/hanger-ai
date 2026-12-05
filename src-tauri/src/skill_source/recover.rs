@@ -293,11 +293,16 @@ fn redone_unrecorded(places: &SkillPlaces, data_dir: &Path, did: &mut Recovered)
         // An entry with no receipt is not an entry: a kill inside `keep::remove_entry` leaves its folder empty.
         let entry_gone = keep::load(&keep_root, &entry).is_none();
         let another_live = revived.contains(&record.name) || current.iter().any(|r| r.name == record.name);
+        if !entry_gone || another_live {
+            continue;
+        }
         let folder = places.store.join(&record.name);
-        let is_ours = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() == Some(record.fingerprint.as_str());
-        if entry_gone && !another_live && is_ours {
+        let expected = record.moved_fingerprint.as_deref().unwrap_or(record.fingerprint.as_str());
+        let is_ours = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) && fingerprint(&folder).ok().as_deref() == Some(expected);
+        if is_ours {
             record.undone = false;
             record.moved_aside = None;
+            record.moved_fingerprint = None;
             if records::write(&dir, &record).is_ok() {
                 revived.push(record.name.clone());
                 did.finished += 1;
@@ -323,6 +328,7 @@ fn mark_undone(dir: &Path, entry: &SkillReceipt) -> bool {
     let (Some(mut record), None) = (live.next(), live.next()) else { return false };
     record.undone = true;
     record.moved_aside = Some(entry.id.clone());
+    record.moved_fingerprint = entry.fingerprint.clone();
     records::write(dir, &record).is_ok()
 }
 
@@ -331,6 +337,7 @@ fn mark_installed(dir: &Path, entry_id: &str) -> bool {
     let Some(mut record) = records::list(dir).into_iter().find(|r: &InstallRecord| r.moved_aside.as_deref() == Some(entry_id)) else { return false };
     record.undone = false;
     record.moved_aside = None;
+    record.moved_fingerprint = None;
     records::write(dir, &record).is_ok()
 }
 
