@@ -4251,8 +4251,8 @@ its own specimen. Panes, modals, the map canvas and the inspector *panels*
 (`AssetDetail`, `McpServerDetail`, `ReviewInspector`) are not on the page —
 they need real inventory or graph data; `AskBar`, the wired bar, is exempt for the same
 reason (it calls IPC through `useAgentRun`) and its view, `AskBarView`, is the specimen; the inspector *cap* is, because it
-takes a category, a place string and callbacks and nothing else. `IconRail`
-itself is not rendered as a specimen: it would put a second navigation
-landmark, with duplicate control names, on the page. `MarkdownDoc` predates the page, takes only props, and is still owed a
-specimen; the coverage test's allowlist says so rather than hiding it. The
-allowlist in that test is the full, reasoned list.
+takes a category, a place string and callbacks and nothing else. `IconRail` itself is not rendered as a specimen: it would put a second navigation
+landmark, with duplicate control names, on the page. `LinkMapPane`,
+`LinkMapPlacecard` and `DiffChooser` take only props and remain off the page
+for lack of graph or deploy fixtures. The allowlist in
+`src/__tests__/design-system-coverage.test.ts` is the full, reasoned list.

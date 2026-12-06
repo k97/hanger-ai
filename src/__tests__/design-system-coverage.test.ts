@@ -32,8 +32,8 @@ interface Exemption {
 }
 
 // Kept in the order the reasons group, not alphabetically, so a reader sees
-// the categories: the page itself, the one landmark rule, the surfaces that
-// need live data, and the two that predate the page and are still owed.
+// the categories: the page itself, the one landmark rule, and the surfaces
+// that need live inventory, graph, or deploy state.
 const ALLOWLIST: Exemption[] = [
   { component: "DesignSystemPane", reason: "the page itself" },
   { component: "DesignSystemSidebar", reason: "the page's own table of contents" },
