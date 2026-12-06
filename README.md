@@ -75,6 +75,13 @@ but neither applies it: approving is a command only the webview calls. What
 that server answers and files is in
 [docs/mcp-server.md](docs/mcp-server.md).
 
+Hanger also counts calls from Claude Code and Codex session files, once
+onboarding is finished and until you turn it off. In its local database it keeps
+names, ids, times, whether a subagent made the call and the folder the session
+ran in, and no message text, arguments or output. No screen shows the counts yet.
+Settings → Data turns counting off and clears the history. What is read, kept and
+left out: [docs/telemetry.md](docs/telemetry.md).
+
 The model this encodes — ownership is exclusive, reach is not — is
 [docs/harness.md](docs/harness.md). The walk itself, including what it refuses
 to open, is [docs/scanning.md](docs/scanning.md).
@@ -119,7 +126,7 @@ graph TD
 
 <!-- hanger:ipc:start -->
 
-The webview reaches the Rust core through 98 Tauri commands and three events.
+The webview reaches the Rust core through 106 Tauri commands, and hears from it through events.
 
 <!-- hanger:ipc:end -->
 
@@ -173,7 +180,7 @@ gitleaks detect --source .      # and --no-git -c .gitleaks.toml
 
 <!-- hanger:tests:start -->
 
-324 frontend test files under `src/`, and 121 Rust integration test files under `src-tauri/tests/`.
+329 frontend test files under `src/`, and 131 Rust integration test files under `src-tauri/tests/`.
 
 <!-- hanger:tests:end -->
 

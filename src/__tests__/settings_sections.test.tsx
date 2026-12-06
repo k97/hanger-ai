@@ -139,6 +139,8 @@ function Pane(over: Partial<React.ComponentProps<typeof SettingsPane>> = {}) {
       consentUsage={false}
       onConsentUsage={vi.fn()}
       onImported={vi.fn()}
+      usageCounting
+      onUsageCounting={vi.fn()}
       section={section}
       onSection={setSection}
       {...over}

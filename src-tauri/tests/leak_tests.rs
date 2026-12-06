@@ -278,3 +278,47 @@ fn ga4_non_success_status_is_reported_and_success_is_silent() {
     assert!(tauri_app_lib::dispatch_status_line(400).is_some());
     assert!(tauri_app_lib::dispatch_status_line(500).is_some());
 }
+
+#[test]
+fn a_panic_on_the_counting_thread_is_reported_without_what_it_said() {
+    use sentry::protocol::{Event, Exception, Frame, Stacktrace};
+    use std::sync::atomic::Ordering;
+    use tauri_app_lib::{before_send_sanitised, usage::worker::THREAD_NAME, CRASH_CONSENT_ENABLED};
+
+    // Words no sanitiser could know to be private: only dropping the message keeps them back.
+    const SAID: &str = "unexpected word swordfish in the line";
+
+    let lock = TEST_LOCK.lock().unwrap();
+    // The hook runs on the thread that panicked, so each report is judged on a thread of the name in question.
+    let judged_on = |name: &str| {
+        let report = || {
+            let mut event = Event::new();
+            event.message = Some(SAID.to_string());
+            event.exception.values.push(Exception {
+                ty: "panic".to_string(),
+                value: Some(SAID.to_string()),
+                stacktrace: Some(Stacktrace {
+                    frames: vec![Frame { function: Some("usage::tail::sweep".to_string()), ..Default::default() }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            before_send_sanitised(event).unwrap()
+        };
+        std::thread::Builder::new().name(name.to_string()).spawn(report).unwrap().join().unwrap()
+    };
+    let consented = CRASH_CONSENT_ENABLED.swap(true, Ordering::SeqCst);
+    let counting = judged_on(THREAD_NAME);
+    let elsewhere = judged_on("some-other-thread");
+    CRASH_CONSENT_ENABLED.store(consented, Ordering::SeqCst);
+    // Let go before asserting, so a failure here does not poison the lock for the other tests.
+    drop(lock);
+
+    assert!(!format!("{counting:?}").contains("swordfish"), "{counting:?}");
+    let kept = &counting.exception.values[0];
+    assert_eq!(kept.ty, "panic");
+    assert_eq!(kept.stacktrace.as_ref().unwrap().frames[0].function.as_deref(), Some("usage::tail::sweep"));
+
+    assert_eq!(elsewhere.message.as_deref(), Some(SAID));
+    assert_eq!(elsewhere.exception.values[0].value.as_deref(), Some(SAID));
+}

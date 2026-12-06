@@ -22,6 +22,7 @@ mod kill_seam;
 pub mod skill_switch;
 pub mod telemetry;
 pub mod updates;
+pub mod usage;
 pub mod vendor_cli;
 mod transactional;
 pub mod preferences;
@@ -82,6 +83,15 @@ fn sanitise_stacktrace(stacktrace: &mut sentry::protocol::Stacktrace) {
 pub fn before_send_sanitised(mut event: sentry::protocol::Event<'static>) -> Option<sentry::protocol::Event<'static>> {
     if !CRASH_CONSENT_ENABLED.load(Ordering::SeqCst) {
         return None;
+    }
+
+    // A panic on the counting thread can quote the session line it was reading, which no sanitiser can recognise.
+    // This hook runs on the thread that panicked: the type and the stack go, what it said does not.
+    if std::thread::current().name() == Some(usage::worker::THREAD_NAME) {
+        event.message = None;
+        for exception in event.exception.values.iter_mut() {
+            exception.value = None;
+        }
     }
 
     if let Some(ref mut msg) = event.message {
@@ -2419,6 +2429,8 @@ fn start_scan(
         // `run()` manages `McpLaunches` unconditionally, so `state` cannot
         // miss it here.
         finish_scan(&app_clone.state::<McpLaunches>(), &get_db_path(&app_clone), &combined_inventory);
+        // The counting thread's first sweep starts at a wake, like this one, or after a minute, whichever comes first.
+        wake_usage(&app_clone);
 
         {
             if let Some(state_scans) = app_clone.try_state::<ScanManager>() {
@@ -2822,6 +2834,10 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     store.set_preference(&key, &value).map_err(|e| e.to_string())?;
 
     if has_changed {
+        if key == usage::store::COUNTING_KEY {
+            wake_usage(&app);
+        }
+
         if key == "onboarding_complete" && value == "true" {
             track_event(app.clone(), "onboarding_completed", serde_json::json!({}));
         }
@@ -2872,6 +2888,134 @@ async fn set_preference(app: AppHandle, key: String, value: String) -> Result<()
     Ok(())
 }
 
+/// Tells the counting thread to sweep now. Nothing is managed before `setup` has spawned it.
+fn wake_usage(app: &AppHandle) {
+    if let Some(worker) = app.try_state::<usage::worker::Handle>() {
+        worker.wake();
+    }
+}
+
+/// `(async)`: reads the store, which a writer can hold.
+#[tauri::command(async)]
+fn get_usage_state(app: AppHandle) -> Result<usage::store::UsageState, String> {
+    usage::store::usage_state(&get_db_path(&app)).map_err(|_| "usage_state_failed".to_string())
+}
+
+/// How far a read of session files has got (`usage::worker::UsageProgress`). `(async)`: reads the store, which a
+/// writer can hold.
+#[tauri::command(async)]
+fn get_usage_progress(app: AppHandle) -> Result<usage::worker::UsageProgress, String> {
+    let worker = app.try_state::<usage::worker::Handle>();
+    usage::worker::usage_progress(worker.as_deref(), &get_db_path(&app)).map_err(|_| "usage_progress_failed".to_string())
+}
+
+/// Clear waits for the store's write lock, so it runs off the async workers.
+#[tauri::command]
+async fn clear_usage_history(app: AppHandle) -> Result<(), String> {
+    let db = get_db_path(&app);
+    let cleared = tauri::async_runtime::spawn_blocking(move || {
+        usage::store::open_writer(&db).and_then(|mut conn| usage::store::clear_history(&mut conn, now_ms()))
+    })
+    .await;
+    match cleared {
+        Ok(Ok(())) => Ok(()),
+        _ => Err("usage_clear_failed".to_string()),
+    }
+}
+
+/// Resolving a linked repository's path can wait on a macOS prompt, so this runs off the async workers.
+#[tauri::command]
+async fn get_permission_report(app: AppHandle) -> Result<Vec<usage::permissions::PermissionRow>, String> {
+    let seen = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    let db = get_db_path(&app);
+    tauri::async_runtime::spawn_blocking(move || usage::permissions::report(&db, &seen, &scanner::get_home_dir()))
+        .await
+        .map_err(|_| "permission_report_failed".to_string())
+}
+
+/// The tool count the Usage section gets for one launch, from the probe cache. An empty list gives none: a failed probe
+/// and a `tools/list` that brought no list are both stored empty, so a zero cannot be told from no answer.
+fn listed_tool_count(db: &std::path::Path, launch_key: &str) -> Option<usize> {
+    let cached = preferences::get_probe_result(db, launch_key).ok().flatten()?;
+    Some(cached.result.tools.len()).filter(|&n| n > 0)
+}
+
+/// Runs `query` over the store at `db` with what `usage::show` reads besides it: the machine's registrations under
+/// `home` (handed to `query` too) and the annotations. Every error is one fixed code: no store text crosses. Public
+/// for the timed test of a command's whole path (`tests/usage_perf.rs`).
+pub fn usage_query_at<T>(
+    db: &Path,
+    home: &Path,
+    observed: &usage::worker::Observed,
+    now_ms: i64,
+    query: impl FnOnce(&rusqlite::Connection, &usage::show::ShowInput, &[mcp::discover::Registration]) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    const FAILED: &str = "usage_query_failed";
+    let machine = machine_wide(&mcp::discover::discover_machine(home).registrations);
+    let conn = usage::store::open_writer(db).map_err(|_| FAILED.to_string())?;
+    let reach = annotations::asset_annotations_on(&conn).map_err(|_| FAILED.to_string())?;
+    let registrations = usage::show::server_registrations(&machine);
+    let input = usage::show::ShowInput { observed, annotations: &reach, registrations: &registrations, home, now_ms };
+    query(&conn, &input, &machine).map_err(|_| FAILED.to_string())
+}
+
+/// `get_asset_usage` on a store and home handed in. A server's tool count comes from the probe cache.
+pub fn asset_usage_at(
+    db: &Path,
+    home: &Path,
+    observed: &usage::worker::Observed,
+    now_ms: i64,
+    target: &usage::show::UsageTarget,
+) -> Result<usage::show::AssetUsage, String> {
+    usage_query_at(db, home, observed, now_ms, |conn, input, machine| {
+        let tool_count = match target {
+            usage::show::UsageTarget::Server { name } => {
+                let mut rows = mcp::servers::group_servers(machine);
+                mcp::servers::apply_tool_counts(&mut rows, machine, |key| listed_tool_count(db, key));
+                rows.into_iter().find(|row| &row.name == name).and_then(|row| row.tool_count)
+            }
+            usage::show::UsageTarget::Asset { .. } => None,
+        };
+        usage::show::asset_usage(conn, input, target, tool_count)
+    })?
+    .ok_or_else(|| "usage_unknown_asset".to_string())
+}
+
+/// `usage_query_at` with the app's store, the home folder, the counting thread's last sweep and the clock.
+fn usage_query<T>(
+    app: &AppHandle,
+    query: impl FnOnce(&rusqlite::Connection, &usage::show::ShowInput, &[mcp::discover::Registration]) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    usage_query_at(&get_db_path(app), &scanner::get_home_dir(), &observed, now_ms(), query)
+}
+
+/// One asset's Usage section (`usage::show::asset_usage`). Every error is one of two fixed codes: no store text crosses.
+#[tauri::command(async)]
+fn get_asset_usage(app: AppHandle, target: usage::show::UsageTarget) -> Result<usage::show::AssetUsage, String> {
+    let observed = app.try_state::<usage::worker::Handle>().map(|worker| worker.observed()).unwrap_or_default();
+    asset_usage_at(&get_db_path(&app), &scanner::get_home_dir(), &observed, now_ms(), &target)
+}
+
+/// What the counted engines never called in 30 days (`usage::show::unused_assets`).
+#[tauri::command(async)]
+fn get_unused_assets(app: AppHandle) -> Result<usage::show::UnusedAssets, String> {
+    usage_query(&app, |conn, input, _| usage::show::unused_assets(conn, input))
+}
+
+/// A repository card's own assets and the calls made in it (`usage::show::repo_usage`).
+#[tauri::command(async)]
+fn get_repo_usage(app: AppHandle, root: String) -> Result<Option<usage::show::RepoUsage>, String> {
+    usage_query(&app, |conn, input, _| usage::show::repo_usage(conn, input, &root))
+}
+
+/// Opens System Settings at Files and Folders. The webview sends no argument, so it cannot choose what is opened.
+#[tauri::command]
+fn open_privacy_settings() -> Result<(), String> {
+    tauri_plugin_opener::open_url(usage::permissions::PRIVACY_SETTINGS_URL, None::<&str>)
+        .map_err(|_| "open_privacy_settings_failed".to_string())
+}
+
 #[tauri::command]
 fn get_inventory(app: AppHandle) -> Result<Inventory, String> {
     run_scan(app)
@@ -2915,7 +3059,8 @@ fn export_preferences(app: AppHandle, target_path: String) -> Result<(), String>
     Ok(())
 }
 
-#[tauri::command]
+/// `(async)`: the import waits up to 30 s for another writer's lock.
+#[tauri::command(async)]
 fn import_preferences(app: AppHandle, source_path: String) -> Result<(), String> {
     let store = get_store(&app)?;
     store
@@ -3056,6 +3201,19 @@ pub fn run() {
                 init_sentry_client(crash);
             }
 
+            // Counts calls from session files in the background once onboarding is finished, until counting is turned off.
+            let (announcer, reporter) = (handle.clone(), handle.clone());
+            app.manage(usage::worker::spawn(
+                get_db_path(handle),
+                usage::tail::roots(&scanner::get_home_dir()),
+                move || {
+                    let _ = announcer.emit("usage-changed", ());
+                },
+                move |progress| {
+                    let _ = reporter.emit("usage-progress", progress);
+                },
+            ));
+
             let next = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
                 next(info);
@@ -3151,6 +3309,14 @@ pub fn run() {
             clear_rules_target_memory,
             get_preference,
             set_preference,
+            get_usage_state,
+            get_usage_progress,
+            clear_usage_history,
+            get_permission_report,
+            open_privacy_settings,
+            get_asset_usage,
+            get_unused_assets,
+            get_repo_usage,
             editors::detect_editors,
             editors::known_editor_names,
             editors::open_in_editor,
@@ -3557,5 +3723,31 @@ mod cli_program_tests {
         let path = dir.path().to_str().unwrap();
         assert_eq!(cli_program("claude-code", path), Some(bin));
         assert_eq!(cli_program("not-an-engine", path), None);
+    }
+}
+
+#[cfg(test)]
+mod listed_tool_count_tests {
+    use super::{listed_tool_count, preferences};
+    use crate::mcp::probe::{ProbeResult, ProbedTool};
+
+    #[test]
+    fn an_empty_list_gives_no_count_and_a_listed_one_gives_its_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("hanger.db");
+        let put = |key: &str, result: ProbeResult| {
+            preferences::put_probe_result(&db, key, &result, None, None, None).unwrap()
+        };
+        let tool = |name: &str| ProbedTool { name: name.to_string(), description: None };
+        // "failed" is the body of the private `ProbeResult::failed`. "no list" is what the producer stores when `tools/list`
+        // is answered with no `result.tools`: no error, no tools.
+        put("failed", ProbeResult { error: Some("The server closed its output before answering".into()), ..Default::default() });
+        put("no list", ProbeResult::default());
+        put("two", ProbeResult { tools: vec![tool("a"), tool("b")], ..Default::default() });
+
+        assert_eq!(listed_tool_count(&db, "failed"), None);
+        assert_eq!(listed_tool_count(&db, "no list"), None);
+        assert_eq!(listed_tool_count(&db, "two"), Some(2));
+        assert_eq!(listed_tool_count(&db, "never asked"), None);
     }
 }

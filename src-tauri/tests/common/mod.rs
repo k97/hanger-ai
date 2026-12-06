@@ -8,6 +8,8 @@
 
 #![allow(dead_code)]
 
+pub mod usage;
+
 use std::time::Duration;
 
 use serde_json::{json, Value};

@@ -146,7 +146,7 @@ Gets or sets general key-value settings in the local preferences store.
 
 ## 7. export_preferences / import_preferences
 
-Exports or imports the entire preferences database as a file.
+Exports asset classifications, rules target memory and deploy checksums as a JSON file, or imports such a file. An import replaces those three tables on the live store in one transaction and leaves the rest of the store as it is. The import runs off the main thread and waits up to 30 s for another writer's lock.
 
 - **Command Name:** `export_preferences` / `import_preferences`
 - **Arguments (export_preferences):**
@@ -1440,3 +1440,153 @@ It is the person's command and never the Agent's: no row of `HOST_TOOLS` files a
   "name": "pdf-tools"
 }
 ```
+
+---
+
+## 74. get_usage_state
+
+Whether Hanger counts calls from session files (`usage::store::usage_state`). The setting is written with `set_preference` (entry 6): `usage_counting` (`"true"` or `"false"`; unset is on). A write that changes it wakes the counting thread (`usage::worker`). Nothing is read from a session file with counting off, or until `onboarding_complete` is `"true"`.
+
+- **Command Name:** `get_usage_state`
+- **Arguments:** none
+- **Response:** `UsageState` or `string` (`usage_state_failed`: the store could not be read, which says nothing about whether counting is on)
+
+### UsageState Schema
+- `counting`: `boolean`, the switch alone: it is `true` before onboarding is finished, when nothing is read yet
+
+---
+
+## 75. clear_usage_history
+
+Deletes every counted call (`usage::store::clear_history`) and records the time, so a call stamped before it is not written again. How far each session file has been read is kept, and no session file is changed.
+
+- **Command Name:** `clear_usage_history`
+- **Arguments:** none
+- **Response:** `null` or `string` (`usage_clear_failed`)
+
+---
+
+## 76. get_permission_report
+
+What Settings → Permissions draws: whether session files, engine folders and repositories in `~/Documents`, `~/Desktop` and `~/Downloads` could be read (`usage::permissions::report`). No folder is listed or read for the answer; the linked repository paths and those three folders are only resolved. The session files row is what the counting thread's last sweep saw. The other two rows come from the last completed scan, which stores what it could not read in the `scan_access` preference; `start_scan` stores it before it sends `scan://complete`, and the scans inside `get_inventory` and `get_mcp_processes` store it without an event. A cancelled scan stores nothing. A row whose source could not be read has no state.
+
+- **Command Name:** `get_permission_report`
+- **Arguments:** none
+- **Response:** `PermissionRow[]` (sessions, engines, repositories, in that order) or `string` (`permission_report_failed`)
+
+### PermissionRow Schema
+- `id`: `"sessions" | "engines" | "repositories"`
+- `state`: `"reading" | "turned_off" | "blocked_by_macos" | "blocked" | "not_readable" | "allowed" | "not_checked_yet" | "nothing_to_read" | null` (`null`: not known)
+- `paths`: `string[]` (for `sessions`, at most one path per session folder that met a refusal: the folder or file that refused, or, when that cannot be looked up, the nearest folder above it that can, each listed once; for `repositories`, the linked repositories under `~/Documents`, `~/Desktop` or `~/Downloads`, as resolved paths, whose walk in the last completed scan met a refusal; for `engines`, the scan's refusal lines, identical ones listed once: its warnings that report one, and for reads it was refused without warning, one line per distinct path named, which is the nearest path that can be looked up ([scanning.md](scanning.md), "The access record"))
+- `reveal`: `string | null` (the first of them as an absolute path; `null` when there is none or the scan kept only its name)
+
+---
+
+## 77. open_privacy_settings
+
+Opens System Settings at Privacy & Security → Files and Folders. The address is a constant in Rust (`usage::permissions::PRIVACY_SETTINGS_URL`); the webview sends nothing.
+
+- **Command Name:** `open_privacy_settings`
+- **Arguments:** none
+- **Response:** `null` or `string` (`open_privacy_settings_failed`: the address could not be handed to macOS; success does not say which pane opened)
+
+---
+
+## 78. get_asset_usage
+
+One asset's Usage section (`usage::show::asset_usage`): how often the calls Hanger holds named it in the last 30 days, per engine that loads it or called it. The match is by name (`usage::names`), so two assets of one name count the same calls. A skill also answers to the `name` its `SKILL.md` gives now, and a subagent to the `name` its file gives now and to the file's stem. A typed MCP prompt (`/mcp__<server>__<prompt>`) counts for its server, in `typed`, never in `tools_called`. The reply carries engine names, counts, times and a linked repository's label; no path. The counting thread emits `usage-changed` (no payload) after a sweep that changed the roots' states, the number of calls held, or `usage_first_read_done`, the preference it writes `"true"` after its first sweep with counting on.
+
+- **Command Name:** `get_asset_usage`
+- **Arguments:**
+  - `target`: `UsageTarget`
+- **Response:** `AssetUsage` or `string` (`usage_unknown_asset`: no asset at that path or no server of that name, or a rule, which has no usage; `usage_query_failed`: the store could not be read)
+
+### UsageTarget Schema
+- `{ "kind": "asset", "path": string }`: a skill, subagent or MCP server row's `abs_path`; a server row answers for its server's name
+- `{ "kind": "server", "name": string }`: an MCP server by name; its tool count comes from the probe cache
+
+### AssetUsage Schema
+- `{ "state": "off" }`: counting is stored off
+- `{ "state": "not_read_yet" }`: no sweep has finished with counting on
+- `{ "state": "no_calls_held", "engines": string[] }`: no engine has a figure, and these engines (display names) are read and counted and hold no call yet
+- `{ "state": "counted", "since_ms": number | null, "calls": CallFigures | null, "engines": EngineLine[], "preloaded": boolean }`: `since_ms` is the earliest start among engines with a figure; `calls` is `null` when no engine has one; `preloaded` is whether a subagent's `skills:` names this skill
+
+### CallFigures Schema
+- `total`, `by_model` (calls not typed as a command), `typed`, `sessions` (distinct sessions): `number`
+- `tools_called`: `number | null` (servers only: distinct tools called)
+- `tool_count`: `number | null` (a `server` target only, from the probe cache; never 0: an empty cached list, a failed probe's included, gives `null`. An `asset` target gets `null`, a server row's included)
+- `last`: `{ "ts_ms": number, "repo": string | null } | null` (`repo`: the label of the deepest linked repository that holds the call's working folder)
+
+### EngineLine Schema
+- `engine_key`: `string` (the `engines.key` form, `claude_code`)
+- `name`: `string`
+- `calls`: `number | null` (`null`: no figure: Hanger does not count this kind in this engine, cannot read it now and holds no matching call, or holds nothing from it. Before a launch's first sweep ends, and after a sweep that failed, no engine counts as read now)
+- `counts_kind`: `boolean`
+- `since_ms`: `number | null` (only when this engine's count starts later than the section's)
+- `nothing_held`: `boolean` (read and counted now, never recorded a call, no Clear)
+- `unread`: `boolean` (a figure from an engine Hanger cannot read now, which includes every engine before a launch's first sweep ends and after a sweep that failed)
+
+---
+
+## 79. get_unused_assets
+
+The global skills, MCP servers and subagents that the engines Hanger counts did not call in the last 30 days (`usage::show::unused_assets`). Calls are matched by the same rules as entry 78. An asset is listed only when it still exists (a skill's `SKILL.md`, a subagent's file, a server's registration in a config file read now), no subagent's `skills:` names it (skills), every engine that loads it is counted for its kind, read now and holds 30 days of history, and it is older than 30 days (a skill's or subagent's file creation date where macOS gives one, else when Hanger first saw it; a server's earliest first sighting). Rules are never in the answer. Unlike entry 78, the reply carries paths: each listed skill's and subagent's `abs_path`, and each listed server's `{config_path}:{name}` registration keys.
+
+- **Command Name:** `get_unused_assets`
+- **Arguments:** none
+- **Response:** `UnusedAssets` or `string` (`usage_query_failed`: the store could not be read)
+
+### UnusedAssets Schema
+- `{ "state": "off" }`: counting is stored off
+- `{ "state": "pending" }`: the counting thread has not finished a sweep since launch, none has ever finished with counting on, or the last sweep failed or was refused while counting is stored on (onboarding not finished, a store error, a panic, or counting turned off during it and back on since), which empties what it saw
+- `{ "state": "blocked" }`: no engine is read now, and macOS or the file system refused a session folder
+- `{ "state": "short_history", "held_since_ms": number | null }`: no engine read now holds 30 days of history. `held_since_ms` is the earliest start of history among the engines read now; `null` when none has one, or when an engine not read now holds older calls
+- `{ "state": "ready", "since_ms": number, "paths": string[], "server_names": string[], "registrations": string[], "figures": UnusedFigures, "tabs": UnusedTabs }`: `since_ms` is 30 days before now; `paths` are listed skills' and subagents' `abs_path`s, `server_names` listed servers' names and `registrations` their `{config_path}:{name}` keys
+
+### UnusedFigures Schema
+- `total` (`skills + servers + subagents`), `skills`, `servers`, `registrations`, `subagents`: `number`
+
+### UnusedTabs Schema
+What the line under the chip says, tab by tab: `total` (All), `skills`, `servers` (the MCP servers tab, one row per server or per registration) and `subagents`, each `{ "engines": string[], "not_shown": NotShown }`:
+- `engines`: display names of engines read now that hold 30 days and count the tab's kind. `skills` and `subagents` never name Codex, which counts servers only; `servers` names every such engine; `total` names those that count a kind with something listed, so it is empty with nothing listed
+- `not_shown`: over the tab's kind; `total` over all three
+
+### NotShown Schema
+Of the assets that exist and had no call and no preload but are not listed, each in the first that applies (an asset nothing loads is in none):
+- `uncounted`: `number` (an engine that loads it is one Hanger does not count for its kind)
+- `waiting`: `number` (an engine that loads it is not read now, or holds under 30 days of history)
+- `newer`: `number` (younger than 30 days)
+
+---
+
+## 80. get_repo_usage
+
+A repository card's "Its assets, called here" (`usage::show::repo_usage`): the repository's own skills, subagents and MCP servers and the calls made in it in the last 30 days. An asset is the repository's own when the deepest linked repository holding its file's folder is this one, whatever root or scope the store gives it (a skill's `SKILL.md`, a subagent's file, a server's config file, which must still exist); rules and global assets are never rows. A server is one row however many of the repository's files declare it, and its loaders are those files' hosts. A call counts when it matches by the same rules as entry 78 and its working folder is in this repository and in no linked repository inside it; a call with no working folder counts nowhere. A row needs at least one loader Hanger counts for its kind, and is shown when it has a call here, or when every such loader is read now and one of them holds history. The reply carries asset and engine names, counts and times; no path.
+
+- **Command Name:** `get_repo_usage`
+- **Arguments:**
+  - `root`: `string` (the linked repository's `roots.abs_path`)
+- **Response:** `RepoUsage | null` or `string` (`usage_query_failed`: the store could not be read). `null`: counting is stored off, no sweep has finished with counting on, or no row is shown.
+
+### RepoUsage Schema
+- `since_ms`: `number` (the earliest start among the shown rows' counted loaders and the engines of their calls: 30 days ago, or an engine's first held call or Clear when later)
+- `later`: `{ "name": string, "since_ms": number }[]` (engines whose own start is later than `since_ms`)
+- `nothing_held`: `string[]` (engines among those that are read now and hold no call and no Clear)
+- `unread`: `string[]` (engines among the shown rows' counted loaders and the engines of their calls that Hanger does not read now: the last sweep found no readable session folder for it, or met a blocked or unreadable one; every such engine before a launch's first sweep ends, and after a sweep that failed, since nothing is observed then)
+- `rows`: `{ "name": string, "calls": number }[]` (at most four, most calls first, then by name)
+- `also`: `{ "engines": string[], "names": string[] } | null` (engines that load a shown row and that Hanger does not count for its kind, and those rows' names)
+- `nested`: `boolean` (another linked repository's path is inside this one's; its calls are counted there, not here)
+
+---
+
+## 81. get_usage_progress
+
+How far the counting thread's sweep has got through the session files, as a share of bytes (`usage::worker::usage_progress`). A sweep lists every session folder before it reads any file. On a first read (no sweep has finished with counting on yet), the total is every listed session file's whole size, and the count starts from what earlier sweeps stored as read, so a read stopped halfway resumes near 50. On a later read, the total is the bytes added since, and the count starts from 0. A file that cannot be read counts as read; bytes written after the listing are not counted in the figure. The figure moves after every megabyte read within a file and after each file. The counting thread emits `usage-progress` with a `UsageProgress` whenever the reply differs from the last one it sent: once a sweep is past its first second and as it moves on, and when the sweep ends, however it ended (`percent` back to `null`), which it also sends when it equals the last one if the sweep was past its first second with a total above zero. The reply names no file and holds no file count and no time estimate.
+
+- **Command Name:** `get_usage_progress`
+- **Arguments:** none
+- **Response:** `UsageProgress` or `string` (`usage_progress_failed`: the store could not be read)
+
+### UsageProgress Schema
+- `first_read_done`: `boolean` (while a sweep runs, whether a sweep had finished with counting on before this one began; between sweeps, whether one has: the `usage_first_read_done` preference)
+- `percent`: `number | null` (0 to 99, never 100 while a sweep runs; `null` between sweeps, in a sweep's first second, and when the sweep's total is zero. A first read whose bytes were all read by earlier sweeps answers 99 once past its first second)

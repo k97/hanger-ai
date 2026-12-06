@@ -260,12 +260,16 @@ needed.
     `scanner_tests::test_pass_2_cancellation_preserves_pass_1_rows` pins
     that rows written before a cancellation persist. Each batch must commit
     before every early return, or the cancelled scan's work vanishes.
-  - *Other writers wait 5 s.* Everything outside `search.rs` writes through
-    `PreferencesStore::connect` with rusqlite's default 5 s busy timeout:
-    preference writes, link and unlink, deploy checksums, the probe cache
-    (`put_probe_result`). A transaction held for a whole pass makes them wait
-    out that pass, and a pass on the real store has not been measured. That
-    is why the batches must be short, bounded by row count, not by pass.
+  - *Most other writers wait 5 s.* Preference writes, link and unlink,
+    deploy checksums and the probe cache (`put_probe_result`) write through
+    `PreferencesStore::connect` with rusqlite's default 5 s busy timeout. The
+    writers that set 30 s are `search.rs` → `index_connection`, the usage
+    writer (`usage/store.rs` → `open_writer`, for counting sweeps and Clear),
+    `preferences.rs` → `import_store` and the skill switch
+    (`skill_switch/ops.rs` → `open_store`). A transaction held for a whole
+    pass makes any of these writers wait it out, or fail at its timeout, and a
+    pass on the real store has not been measured. That is why the batches
+    must be short, bounded by row count, not by pass.
   - *The invariant's wording.* `.claude/rules/invariants.md`'s `asset_search`
     paragraph says what holds the write lock, and today that is the scan's
     many single-statement commits. Long-held locks would change that
@@ -273,13 +277,10 @@ needed.
     `index_connection`, in the same commit.
 - **WAL (`PRAGMA journal_mode = WAL`).** Readers would stop blocking the
   writer and the writer would stop blocking readers. The risks:
-  - *`import_store` copies the file.* It backs up and stages an import with
-    `fs::copy` of `hanger.db`, then `fs::rename`s the staged copy over it
-    (`preferences.rs` → `import_store`). Under WAL, committed pages can sit
-    in `hanger.db-wal` until a checkpoint, so the backup and the import's
-    base can miss recent writes, and the rename lands beside a `-wal` and
-    `-shm` pair written for the old file. It needs a
-    `wal_checkpoint(TRUNCATE)` or SQLite's online backup API first.
+  - *`import_store` is not one of them.* It rewrites its three tables on the
+    live store in one `BEGIN IMMEDIATE` transaction (`preferences.rs` →
+    `import_store`), with no file copy or rename, so WAL asks for no
+    checkpoint or backup step there.
   - *The mode is persistent.* `journal_mode = WAL` is stored in the database
     file, so turning it on is a one-way change for every existing install,
     and it would be a `user_version` migration in `init_db`

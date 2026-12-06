@@ -214,7 +214,7 @@ rulings recorded in `src/__tests__/type-roles.test.ts:9`, 2026-08-27):
 | Size | Role | Ink | Utility | Source |
 |---|---|---|---|---|
 | 13 | body — labels, values, prose, list names, tabs | `--ink-1` for values and prose, `--ink-3` for labels, `--ink-2` for a row's prose under its mono name | `text-base-app` | `rowLabelClass`, `rowValueClass`, `sectionHeadClass`, `groupLabelClass`, `rowProseClass` (`typeRoles.ts:7,9-10,14,20`) |
-| 12 | secondary — captions, mono values, paths, chips, counts, foot and stamp lines | `--ink-1` for `rowMonoClass` values, `--ink-2` / `--ink-3` for captions and grey mono labels | `text-small` | `captionClass`, `rowMonoClass`, `monoLabelClass` (`typeRoles.ts`); the pane lists' group heads (`GroupHead.tsx`) |
+| 12 | secondary — captions, mono values, paths, chips, counts, foot and stamp lines | `--ink-1` for `rowMonoClass` values, `--ink-2` / `--ink-3` for captions and grey mono labels | `text-small` | `captionClass`, `rowMonoClass`, `monoLabelClass`, `chipLabelClass` (Global's "Unused in 30 days" filter chip, at `--ink-1`) (`typeRoles.ts`); the pane lists' group heads (`GroupHead.tsx`) |
 | 11 | filled badges and chips | `--ink-3` | `text-micro` | e.g. the inspector list's scope pill (`Flyout.tsx:868`) |
 | 16 | titles and top content headings | `--ink-1` | `text-lg-app` | the inspector's title `h2` (`Flyout.tsx:654`), a document's `#` and `##` (`MarkdownDoc.tsx:89`); `###` and deeper step down to `sectionHeadClass` (`:93`) |
 | 32 | display — the big stat numeral | `--ink-1` | `text-display` | `NeedsReviewPane.tsx` |
@@ -1018,12 +1018,44 @@ column headers, no header-click sorting. A group head is T3's shelf header,
 `h-8 px-2.5 text-small font-medium text-ink-3`: the label, a 1px rule
 (`ui/separator`, `flex-1`, `--line`), the backend's figure in `font-normal
 tabular` (none with an engine picked), and the View control at the end of
-the first head on screen while the MCP servers rows are drawn. Heads after
+the first head on screen on Global; a repository draws no View control.
+Heads after
 the first take `mt-2.5`. **No head is sticky** (Task 3, Review Focus 3): the
 MCP servers head (`data-testid="section-header-tools"`) was, and once the
 list scrolled past its rows it sat over the Subagent rows with a stale
 "MCP servers 33". T3's heads scroll with their rows, and so do these. The
 folding groups draw the same head as `CollapsibleGroup`.
+
+**Global's View control and its unused filter.** View sits on the first
+group head drawn, of any kind (`ProfilePane`'s `viewHead`; a folding head is
+a button and takes none). Its **Show** group (Everything, Unused in 30 days)
+is always there; **Rows** and **Sort** only while MCP rows are on screen.
+Unused can be chosen only when `get_unused_assets` (`docs/ipc.md` entry 79)
+answers `ready`; otherwise it is disabled with a `captionClass` reason under
+its label, and with none before the first reply or after a failed one
+(`usageCopy.ts` → `unusedDisabledReason`). The filter is the pane's own
+state, kept nowhere (the overview card's "Review unused assets" row turns it
+on too, on the All tab), and strict: turning it on clears the link-state
+filter, the picked engine and the review pill's filter, and choosing any of
+those, or a reply that is no longer `ready`, turns it off. While on, the list holds
+what the reply names (skills and subagents by stored path, MCP servers by
+name, or by registration key in that view); rules, both Switched off groups
+and config problem rows are not drawn; and each head's figure is the reply's.
+The tabs' counts stay the store's. A `bg-tint` pill, "Unused in 30 days" with
+a `miniIconBtnClass` close ("Remove filter"), ends the tabs' row
+(`CategoryFilterCards`' `trailing`), and under it a `captionClass` line says
+which engines were counted and what is left out (`unusedLine`), both from the
+reply's entry for the shown tab (`tabs`; Rules and Agents have none and draw
+no line); with no row drawn under it only "Not shown: …" stays, and with
+nothing left out either there is no line. With no row
+to draw the pane says "Nothing to review." only when the reply's figure for
+the shown tab is zero (All reads `total`, MCP servers `servers`); above zero,
+a named asset has no row and no empty state is drawn at all. Either way the
+pending plane stands while a scan runs or before the first one lands. The
+Rules tab says "Hanger does not count rules." and drops the line. The foot's
+"Showing N of M" keeps counting the rows drawn against the global store.
+Unverified in the running app: the pill in the tabs' row, the line's wrap and
+the two-line disabled choice.
 
 **`RepoPane`** (`RepoPane.tsx` → `RepoPaneProps`) — the same shape plus
 `repoPath`, `onRefresh`, `onLinkFromProfile`, `linkedRepos?`,
@@ -1276,7 +1308,7 @@ list is read while the screen is selected, whichever section shows. `SettingsPan
 shell: a vertical `Tabs` root holding the section list (`SettingsNav`) and, beside it, a
 column that scrolls on its own (`max-w-[640px]`) with one `TabsContent` per section.
 The sections are the `SETTINGS_SECTIONS` registry in `src/components/settings/sections.tsx`
-(`{ id, label, icon, component }`: General, AI keys, Data, About); a new section is
+(`{ id, label, icon, component }`: General, AI keys, Data, Permissions, About); a new section is
 one entry, and the nav, the panels and the crumb all read it. Each `component` takes
 `SettingsSectionProps` (`settings/types.ts`) and uses the props it needs: `GeneralSection`
 (Theme and Editor in one group, Update checks in a group titled Engines, and Crash reports
@@ -1284,8 +1316,20 @@ and Usage analytics in a group titled Privacy: all three on/off rows are `Switch
 named through its row's `htmlFor`; Privacy was a section of its own until 0.9.2, and
 `resolveSettingsSection` maps a saved `privacy` to `general`), `DataSection`
 (export and import, with the pending-import inline confirm in the Import row's `below`
-slot, never a blocking dialog), `AboutSection` (the version, drawn only once
-`getVersion()` resolves to a non-empty string) and `AiKeysSection`. Only the chosen
+slot, never a blocking dialog, both its buttons disabled while the import runs and the
+confirm left up if it fails; under them an untitled second group with the "Count calls from
+session files" `Switch` (`usageCounting`, its description in `utils/usageCopy.ts`, and in the same
+row's `below` slot one `captionClass` line, from the same file, saying what counting keeps and that
+none of it is sent, and under that line, only while `useUsageProgress` has a percent and `usageCounting`
+is not `false`, `ReadingProgress` (below): `Reading session files`, the percent and the bar, the same for
+a first read and a later one) and "Clear call history", whose Clear… opens the same kind of inline confirm
+before `clear_usage_history`,
+the result said in the section's notice or error box and never the backend's code. While
+`usageCounting` is `null`, unread or failed, that switch is disabled, carries no `aria-checked`
+and rests its bead mid-track (`--sw-p` 0.5), so it never reads as off; pinned by
+`settings/DataSection.test.tsx`), `AboutSection` (the version, drawn only once
+`getVersion()` resolves to a non-empty string), `AiKeysSection` and `PermissionsSection`
+(below). `SettingsPane` hands every section its own `onSection` too. Only the chosen
 section is mounted, so a section's own state, a pending import, is dropped when the
 person moves to another one. The chosen section is `settingsSection` in `App`, restored
 from the `settings_section` preference with the others and written when the nav changes
@@ -1338,7 +1382,8 @@ travels `--sw-travel` (16px), both set on the track. **The press is on pointer-d
 the track; the bead's fill drops to `--switch-thumb-lens`, clear glass with a `--switch-lens-blur` backdrop blur
 (the only moment the bead blurs). The bead is white glass in both themes, not the old `on-fill` and `ink-3`
 thumbs: state is position and glow only. Disabled (Base UI's `disabled`, `data-disabled`) goes `grayscale`
-and `opacity-50`, in both themes; it is not the pending state, which no `Switch` has. Reduced transparency
+and `opacity-50`, in both themes; it is not the pending state of a write
+in flight, which no `Switch` has (a setting not yet known is disabled too: `DataSection`, above). Reduced transparency
 drops the blurs and fills the track with `--plane-2` (the pressed bead keeps its rest fill); reduced motion is
 the global rule at the foot of `index.css`, which sets every transition to none. The cost: every track is a
 compositor layer with a backdrop blur that re-renders as the sheet scrolls under it, and the MCP lists hold
@@ -1374,6 +1419,37 @@ leaves every key field usable. `AiKeysSection` is the registry entry (the live a
 system page's `AiKeysSection` specimen draws the View from `SAMPLE_AI_KEYS_API`. The coverage
 guard reads only `src/components/*.tsx`, so it cannot see this file; the specimen is by hand.
 Pinned by `AiKeysSection.test.tsx` and `aiKeysClient.test.ts`.
+
+**The Permissions section** (`PermissionsSection`,
+`src/components/settings/PermissionsSection.tsx`; strings signed 2026-12-03 in
+`docs/plans/2026-12-03-usage-slice1-count.md`, "Strings") says what Hanger reads and what is
+blocked. Two titled `SettingsGroup`s: "From your engines" (Session files, Engine folders) and
+"Only if you use them" (Repositories in protected folders, Keychain), the second carrying the
+footer "Hanger does not ask for Full Disk Access." Each `SettingsRow`'s control is the state as a
+pill and at most one `miniBtnClass` action. The pill (`pillClass`, a local constant) is 22px tall,
+`rounded-pill`, `text-micro font-medium` (the 11px badge size; `typeRoles.ts` has no badge role),
+with a 12px icon before the word; its tone follows "Pill colours" in
+`docs/plans/2026-12-03-usage-slice1-decisions-3.md`: Allowed (the label for both `reading` and
+`allowed`) and Key saved are `bg-success-tint text-success-text-on-tint` with `CheckIcon`; Not
+readable, Blocked and Blocked by macOS are `bg-warning-tint text-warning-text-on-tint` with
+`ExclamationTriangleIcon`; Not checked yet is `bg-plane-2 text-ink-2` with `ClockIcon`; Turned off,
+Nothing to read and No saved key found are `bg-plane-2 text-ink-2` with `MinusCircleIcon`. The
+classes are pinned by `PermissionsSection.test.tsx`; how the pill looks is a screenshot's to show.
+Actions: Turned off has Turn on (`usage_counting`,
+written before App changes its own flag, so the refetch reads the stored value), either blocked
+state has System Settings (`open_privacy_settings`, no argument), Not readable has Reveal when
+the row names a path, and the rest have none. A row with a `null` state draws no pill. The
+three report rows are `get_permission_report`'s, asked on mount, when counting changes, when
+a scan finishes (`scannedAt`) and on window focus; while counting is on and a row's state is `null`, also every 2 s for at most 30 s
+after any of those but focus. It is also asked once when a read's percent goes back to `null`
+(`useUsageProgress`): a first read can outlast the 30 s and leave the Session files row blank.
+The Keychain row asks `get_ai_key_status` once a mount (each call starts a login shell): a "Key
+saved" pill when any provider's key is in the Keychain, else a "No saved key found" pill with
+Open AI keys; a pending or failed reply draws no pill. When a row is blocked or not readable, one `warning`
+`DisclosureBanner`, closed, sits above the groups and lists those rows' paths (no list when
+they name none), which go to no analytics. Pinned by `PermissionsSection.test.tsx`. The Design system page has no specimen of
+its own for it: it shows inside the `SettingsPane` specimen once chosen, and asks live commands
+there.
 
 **The Agent has no screen and no inspector tab.** Both went in 0.9.2 with the Ask
 bar (plan R13): the rail has no Agent entry, `selectedSidebarItem` has no `agent`
@@ -1703,6 +1779,10 @@ once, on open; a server's is paid on every request, hence the different
 eyebrows.
 
 **`AssetDetail` (`AssetDetail.tsx`), Details tab.**
+- **Usage** is first, for a skill and a subagent only (`UsageSection`, below).
+  A rule and an agent folder get none. The target is the annotation's stored
+  path where there is one (`annotation.asset_path`), else the row's own: the
+  backend matches the stored spelling.
 - **Identity** is conditional throughout: **every row except Path appears only
   when the fact it reports exists**, so the card never pads itself with a
   constant (Karthik's audit and rulings, 2026-08-28).
@@ -1788,6 +1868,7 @@ eyebrows.
   Context-per-request ledger above, not in the rows.
 
 **`McpServerDetail` (`McpServerDetail.tsx`), Details tab.**
+- **Usage** is first (`UsageSection`, below), asked for by the server's name.
 - **Identity & capabilities** is a `ListCard` of up to six rows: Server and
   Protocol only when the handshake returned them, Transport always,
   Tools/Resources/Prompts each `offered` or `not offered` from the server's
@@ -1839,6 +1920,43 @@ eyebrows.
   Pinned by `McpServerDetail.test.tsx`, `FlyoutMcpSwitch.test.tsx` and `FlyoutEntryActions.test.tsx`. Below the rows, a
   warning sentence per kind of disagreement — endpoints, launches — and the
   aligned launch diff for the latter (`:1073-1118`).
+
+**`UsageSection`** (`UsageSection.tsx`, props `usage: AssetUsage | null`,
+`noun`, `progress?`) — what `get_asset_usage` answered for one asset (docs/ipc.md entry
+78), every string from `usageCopy.ts`. A `Usage` head in `sectionHeadClass`
+with `since {date}` in `captionClass` when the reply dates it, over one
+`ListCard`. With calls: Calls (under it the model and typed split, the
+subagent line, or the server's tools called, with "· {n} listed" where the
+reply has a tool count), Sessions, and Last call
+(`Today`, `Yesterday`, else day and short month; the repository under it).
+With none, one row, `No calls from {engines}`, naming the lines that read 0
+over the whole of those dates, takes their place. Last call puts
+its label and its value both in `ListCardRow`'s label slot (`LastCallRow`):
+the label is `shrink-0 whitespace-nowrap`, and `in {repo}` is one truncated
+line with its full text in a `title`. A loader Hanger does not
+count for the kind is explained under that row, or alone where there is no
+figure; beside calls only its line says `Not counted`. Then one row per
+engine: `BrandIcon` at 14, the name, and its figure (`tabular`; its own date
+when it starts later, `, may be incomplete` when unread) or, in `--ink-3`,
+`No call data yet` (read and counted, never called), `No figure now` (counted
+for the kind, not read now) or `Not counted`. A preloaded skill says so in a caption
+under the card. Counting off, an unfinished first read and nothing held are
+one row each, with no figure. A long read (`useUsageProgress`, or `progress`
+given in its place, which the Design system page does) shows only while it has
+a percent. Unfinished first read: the row is `ReadingProgress` with `row`, over
+the caption `Figures appear when the first read finishes.` Later read: figures
+or the nothing-held row stay, with `Catching up on session files · {p}%` in a
+caption under the card, after the preload line. Counting off says nothing of a
+read. A `not_read_yet` reply beside a progress that says the first read has
+finished is older than that read's end and draws nothing until it is replaced. No reply, an error, or a reply with neither an
+engine nor a figure draws nothing. The query is `useUsageQuery`
+(`useUsage.ts`): `AssetDetail` and `McpServerDetail` ask only while Details
+is up, again on window focus and `usage-changed`, and never show one asset's
+reply under another. A skill or subagent is also asked again for each new
+`inventory` (every scan), a server when its registration keys change, since a
+switch or a Remove is followed by neither. Pinned by `UsageSection.test.tsx`,
+`asset_detail.test.tsx` and `McpServerDetail.test.tsx`. Geometry and wrap at
+the inspector's width are unverified in the running app.
 
 **The Add server column** (`AddServerPane.tsx` over `AddServerScreen.tsx`; App's
 `addPane`) — the paste design of `docs/plans/2026-12-01-add-server-redesign.md`
@@ -2087,7 +2205,8 @@ gradients, not cast — `--overlay-shadow` belongs to the map's overlays and
 `--capsule-shadow` (§3) to the segmented track's capsule; neither elevation
 belongs to a bar.
 
-Two props since 2026-11-26, for the overview card. `tone?: "gel" | "line"`:
+Two props since 2026-11-26, for the overview card, and a third, `progress`, for
+a long read of the session files. `tone?: "gel" | "line"`:
 `gel` is the default above; `line` is T3 Code's usage meter
 (`ThreadDetailsUsage.tsx`), drawn for the card's kind rows by Task 2 of
 `docs/plans/2026-11-26-global-list.md`: a 3px `rounded-pill` track in
@@ -2101,7 +2220,18 @@ engine rows; those lost their bars in Task 2, matched to `approved-HI.png`.
 (`width`, capped at 100%) instead of sharing it by `flex`. That is a width
 ratio, not a count. An empty `segments` list draws the bare track, with no
 tick, which is how a figure Hanger has not measured reads (round 14 q1 chose
-that over a dashed track). Pinned by `GelMeter.test.tsx`.
+that over a dashed track).
+`progress?: boolean`, the line tone only: the track is a `progressbar` in place
+of an `img`, with `aria-valuemin` 0, `aria-valuemax` 100 and `aria-valuenow`
+the first segment's value, 0 for none, so its caller passes a percent with
+`max={100}`. Pinned by `GelMeter.test.tsx`.
+
+**`ReadingProgress`** (`ReadingProgress.tsx`, props `percent`, `row?`) — a long
+read of the session files: `Reading session files` and `{p}%` (`tabular`) over
+a line-tone progress `GelMeter`, whose accessible name is the same words. The
+label is `captionClass` under a setting (`DataSection`) and `rowValueClass`
+with `row`, as the Usage section's card draws it. Neither is a live region. Its
+look is unverified in the running app.
 
 **`OverviewCard`** (`OverviewCard.tsx`) — Global's overview
 (`docs/plans/2026-11-26-overview-card.md`, Task 3, after layout F of
@@ -2110,7 +2240,8 @@ anatomy since Task 2 of `docs/plans/2026-11-26-global-list.md`, after
 `ThreadDetailsCard.tsx`, `ThreadDetailsSection.tsx` and
 `threadDetailsPanelStyles.ts`): `engines`, `selectedEngineId`,
 `onSelectEngine`, `storeTotal`, `linkLegend`, `engineFigures`, `review` and
-`scan`, and `presetMenu`, which Global alone passes: `PresetMenu`, drawn
+`scan`; `unused`, which Global alone passes (the Actions bullet below); and
+`presetMenu`, which Global alone passes: `PresetMenu`, drawn
 right-aligned in a footer (`flex justify-end px-2.5 pt-2`) under the picked
 engine's kinds, never on a repository's card (`engineCounts` mode), per the
 card-layout round's item 6 and Gate L2 of
@@ -2198,14 +2329,43 @@ size at normal weight.
   `pending` prints no figure anywhere: head, legend and Rescan stay. `notice`
   is its own `border-t border-line` section between the store and the
   actions.
+- **Its assets, called here** (Task 7 of
+  `docs/plans/2026-12-03-usage-slice2-show.md`, frame repo-A2 of
+  `docs/design-ref-prototypes/2026-12-03-usage-show.html`), given
+  `calledHere`: `get_repo_usage`'s reply (`docs/ipc.md` entry 80), which
+  RepoPane asks for its root through `useUsageQuery`, again after each scan
+  (`scannedAt`), since a switch or a Remove ends in one and fires no
+  `usage-changed`. A `null` reply, or none, draws no section. Drawn after By
+  engine and before the store section, `border-t border-line` like the rest
+  (the store section takes its border when either is drawn). The head is
+  "Its assets, called here" with `usageSince`'s "since {date}". Rows are By
+  engine's non-button rows with an empty mark cell, so the name stays in the
+  second of three cells: the asset's name and `usageCallsHere`'s "31 calls",
+  "1 call" or "No calls", the last in `text-ink-3`. At most four, ordered by
+  the backend. Under them, each in `captionClass` with `px-2.5 pt-1`: one
+  "Hanger holds {engine} calls only since {date}." per `later` engine, the
+  "Hanger holds no calls from {engines} yet." line for `nothing_held`,
+  `usageNotReadNow`'s "Calls from {engines} may be incomplete." for `unread`,
+  `usageAlsoLoads` for `also` ("{engine} also loads {names}. Hanger does not
+  count those calls.", "load" for several engines, and "some of these" past
+  two names, or past one with several engines), then "Calls recorded with a working folder in this
+  repository, on this Mac.", and with `nested` "Calls in a repository linked
+  inside it are counted there." Every string is in `usageCopy.ts`. The
+  section inside the 280px card and long names are unverified in the running
+  app.
 - **The global store** · "{n} assets", with All engines picked (round 14
   q2): `LinkStateLegend` from `SummaryStrip.tsx`, whose toggles filter the
   list.
 - **Actions**: "Needs review" with its count, drawn only when `review` has
   lines. It opens the same `FindingPopover` the strip's pill opens, from
-  the same `StripReview`, clamped to the card. Then Rescan, or "Scanning"
-  and disabled while a scan runs, with `useScanStampText`'s age at the
-  right. Both are 32px `rounded-control` rows that press to 0.97.
+  the same `StripReview`, clamped to the card. Then, given `unused`, "Review
+  unused assets · {n}" behind the View control's sliders mark, one string
+  (`usageCopy.ts` → `usageReviewUnused`) whose `n` is `get_unused_assets`'
+  `figures.total`: ProfilePane passes it only for a `ready` reply with a total
+  above zero, and a press selects the All tab and turns Global's unused filter
+  on, leaving the popover open. Then Rescan, or "Scanning" and disabled while
+  a scan runs, with `useScanStampText`'s age at the right. All are 32px `rounded-control` rows that press to 0.97. The unused
+  row in the docked card and in the popover is unverified in the running app.
 
 Nothing in it opens or closes with an animation. No figure is counted:
 `rankEngines` sorts, and a bar is a ratio. Names truncate and values never
@@ -2498,7 +2658,10 @@ its own chips: it builds five category chips, filters out empty ones by
 the hide-at-zero rule stated in its own doc comment, with one exemption for
 a zero-count Tools chip, and draws them as `Tabs` (above). The root is
 rendered as the `<section>` that is its `@container` (`render={<section />}`),
-so the panes' class contracts still walk tablist → section → lane. Each
+so the panes' class contracts still walk tablist → section → lane. `trailing?`
+draws a node after the track, outside the tablist; with one the section is
+`flex items-center gap-2` and the track `min-w-0`, so the track gives way and
+scrolls. Only Global passes it, for the unused filter's pill (below). Each
 `TabsTrigger` tightens to `px-3 @[576px]:px-4`, and its count drops below
 512px (`hidden @[512px]:inline`, `text-ink-2` on the selected tab, else
 `text-ink-3`; a count still loading draws the 12px spinner). With the
@@ -2644,7 +2807,7 @@ from a pane's review pill.
 **`ScanStamp`** (`ScanStamp.tsx`) — how old the figure beside it is;
 stays an age during a scan rather than restating that one is running
 (`:28-38`). Two callers: the foot line's scan slot, where it fills in while
-nothing is running (`ScanStatusIndicator.tsx:30-33`), and the map cap,
+nothing is running (`ScanStatusIndicator`), and the map cap,
 beside Rescan, since the map view's toolbar slot holds Rescan in place of an
 inspector toggle (`App.tsx:1517`). It left the summary strip's headline on
 2026-08-29 (Karthik's ruling). The wording and the 30s tick that keeps the
@@ -2668,10 +2831,12 @@ callback for a plain item, though `DropdownMenuItem`s close the menu
 themselves. Base UI opens it on a click, moves a `--tint` highlight with
 ↑/↓, and closes it on Esc, a press outside or a picked item; the content
 renders only while open, as `OverviewPopover`'s does, so a closed menu
-leaves the page at once. `ViewControl` draws two `DropdownMenuGroup`s, each
+leaves the page at once. `ViewControl` draws up to three
+`DropdownMenuGroup`s (Rows and Sort when handed `rows`, then Show), each
 a `DropdownMenuLabel` (`menuLabelClass`) over a `DropdownMenuRadioGroup` of
-`DropdownMenuRadioItem`s (`menuItemClass`) that close on a pick, split by a
-`DropdownMenuSeparator`; the cap's items are `DropdownMenuItem`s
+`DropdownMenuRadioItem`s (`menuItemClass`) that close on a pick, split by
+`DropdownMenuSeparator`s; Show's second item grows (`h-auto min-h-7 py-1`) to
+hold the reason it is disabled; the cap's items are `DropdownMenuItem`s
 (`menuActionClass`) with one separator. The test ids, labels and item names
 are the ones the hand-built menu had.
 
@@ -3661,11 +3826,14 @@ Then the
 foot, `h-[30px] shrink-0 px-[18px] flex items-center gap-4 font-flex
 text-small text-ink-3` with the scan status pushed right by `ml-auto`
 (`ProfilePane` and `RepoPane`'s last child). That right-hand slot holds one
-fact at a time: `ScanStatusIndicator` draws live progress while a scan runs,
-and since 2026-08-29 falls back to the `ScanStamp` both panes now pass it —
+fact at a time: `ScanStatusIndicator` draws live progress while a scan runs
+(scanning, then resolving), with none running a long read of the session files
+while `useUsageProgress` has a percent (`Reading session files · {p}%`, later
+reads `Catching up on session files · {p}%`; same dot, not a live region; pinned
+by `ScanStatusIndicator.progress.test.tsx`), and since 2026-08-29 falls back to the `ScanStamp` both panes now pass it —
 how old the figure in the hero above is, which is where that stamp moved
-from (`ScanStatusIndicator.tsx:7-12`, `:27-33`). `NeedsReviewPane` passes no
-`scannedAt` and its slot stays empty while idle, the shape it already had:
+from (`ScanStatusIndicator`). `NeedsReviewPane` passes no
+`scannedAt` and its slot stays empty while idle and no read shows, the shape it already had:
 `undefined` is "this caller keeps no stamp", distinct from `null`, "nothing
 has been scanned yet", which has its own wording to print.
 
@@ -3874,15 +4042,13 @@ link map has no banner strip and puts the same notices behind an alert
 control in the canvas, docked in `LinkMapPlacecard` (see `LinkMapPane`
 above). Nothing detects that either.
 
-**And since 2026-08-28 the rule has no production caller to govern.**
+**On 2026-08-28 the pane diagnostics left the banner.**
 `ProfilePane` lost its undeclared-processes banner and `RepoPane` its
 scan-warnings and nested-repos pair; those diagnostics are the review pill's
-popover lines and the overview card's own sections now (§5, Panes). The only
-`<DisclosureBanner>` left anywhere in `src/components/` is the design-system
-page's own specimen (`DesignSystemPane.tsx:859-871`), which renders in dev
-builds only. That is the fact recorded here; what follows from it is not
-settled here. Whether the pill's popover is a second stated exception, an
-instance of the rule, or grounds for retiring a rule nothing renders is
+popover lines and the overview card's own sections now (§5, Panes). Production
+callers today are `PermissionsSection`, `ReadBackCard` and the editor
+notice in `App.tsx`. What follows for the rule is not settled here: whether the pill's
+popover is a second stated exception or an instance of the rule is
 `docs/findings.md`'s question and Karthik's answer.
 
 **There is no panel-height rule to point at.** `McpServerDetail` carries a
@@ -4010,7 +4176,7 @@ component on the page is the real one, imported and rendered with sample
 props from `src/data/designSystemFixtures.ts`: `GelMeter`, `MechanismGlyph`,
 `EngineReachTiles`, `EngineLabel`/`BrandIcon`, `CategoryFilterCards`,
 `DisclosureBanner`, `Tooltip`, `ui/hover-card`, `LinkStateLegend`,
-`ScanStatusIndicator`, `HangerMark`, `EmptyState`; and, since 2026-08-28,
+`ScanStatusIndicator`, `ReadingProgress`, `HangerMark`, `EmptyState`; and, since 2026-08-28,
 the twelve that had landed after the page without a specimen —
 `SegmentedTrack` (its specimen became `ui/tabs`'s on 2026-11-26), `UnderlineTabs`, `ViewControl`, `OverflowMenu`,
 `InfoPopover`, `FindingChip` under Controls, with the mini button tier
@@ -4040,7 +4206,7 @@ engine, a proposal and an unknown asset; and `ui/conversation` shown a second ti
 bar's mode (`follow={false}`), with a list tall enough to overflow. The history menu opens
 on a click, so its empty state is a thread with no earlier chats and a note to click the
 clock; the scroll-to-bottom pill is measured, so it draws only in the app. Composites holds
-49 specimens, counted from the page. Nothing on it is a picture, so nothing on it can drift from the
+58 specimens, counted from the page. Nothing on it is a picture, so nothing on it can drift from the
 app; after a pull, one page shows every component in the current theme.
 
 **Every component is on the page, or says why not — enforced.** From

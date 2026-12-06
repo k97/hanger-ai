@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Usage slice 2</title>
+<!--
+  SUPERSEDED IN PART: the "Not called since" strings and the Sort choices Name and Kind drawn here are not what
+  gets built. docs/plans/2026-12-03-usage-slice2-show.md ("Strings", Task 5) wins. Answers:
+  docs/plans/2026-12-03-usage-slice2-decisions.md.
+ 
+  Round 2: usage in the inspector's Details tab, the filter replacing "Least used", the Engines panel and the
+  repository card. Frames: details-A, details-A-none, details-A-pending, details-B, details-agent, details-server,
+  filter-menu, filter-on, engines-none, engines-B, repo-A, repo-A2. Round 1's helpers are kept; its frames are not.
+  Slice 2 ("Show") placements for Hanger's usage counting. Design reference only: nothing here is built.
+  Every asset, repository and figure is invented. Token values are copied from src/styles/tokens.css
+  (:root and .dark) on k97/usage-count as read 2026-12-03; geometry from listLane.ts, overviewLayout.ts,
+  inspectorLayout.ts, ListRow.tsx, ListCard.tsx, OverviewCard.tsx, App.tsx (rail 56, source list 216).
+  Open one frame: wireframe.html?frame=<id>&theme=light|dark. With no frame, every frame is drawn in turn.
+-->
+<style>
+:root {
+  --page:#ffffff; --sidebar:rgba(252,252,252,0.65); --sidebar-sel:#e6e6e6; --sidebar-sel-ink:#1f1f1f; --sidebar-ink:#3e4144;
+  --card-shell:rgba(255,255,255,0.7); --ink-2-shell:#404040; --ink-3-shell:#444444; --state-warning-shell:#5c3c00;
+  --plane:#f7f7f7; --plane-2:#efefef; --tint:#e8e8e8; --tint-plane:#e0e0e0;
+  --line:rgba(0,0,0,0.09); --line-2:rgba(0,0,0,0.20);
+  --ink-1:#000000; --ink-2:#4d4d4d; --ink-3:#636363; --fill:#1f1f1f; --on-fill:#ffffff;
+  --state-success:#0f7a52; --state-warning:#8a5a00; --state-danger:#b3261e;
+  --gel-gloss:linear-gradient(180deg, rgba(255,255,255,.70) 0%, rgba(255,255,255,.22) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.06) 100%);
+  --gel-aqua:linear-gradient(180deg, #6fe3e0 0%, #00c3bf 55%, #00a19e 100%);
+  --bar-track:rgba(0,0,0,0.05);
+  --overlay-shadow:0 0 3px rgba(0,0,0,0.05), 0 11px 34px rgba(0,0,0,0.16);
+  --font-sans:-apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono:ui-monospace, "SF Mono", Menlo, monospace;
+  --fs-micro:11px; --fs-small:12px; --fs-base:13px;
+  --lh-body:20px; --lh-caption:16px;
+  --radius-plane:16px; --radius-inner:12px; --radius-soft:10px; --radius-control:8px;
+  /* Not a token: the desktop behind the window's vibrancy. rgb(178) is the light ground
+     inspector_text_contrast.test.ts calls measured; dark uses a dark desktop. */
+  --desk:#b2b2b2;
+}
+.dark {
+  --page:#141414; --sidebar:rgba(42,42,42,0.92); --sidebar-sel:#4a4a4a; --sidebar-sel-ink:#ececec; --sidebar-ink:#cfd1d3;
+  --card-shell:rgba(20,20,20,0.6); --ink-2-shell:#b8b8b8; --ink-3-shell:#a0a0a0; --state-warning-shell:#d9a441;
+  --plane:#1c1c1c; --plane-2:#232323; --tint:#2c2c2c; --tint-plane:#303030;
+  --line:rgba(255,255,255,0.12); --line-2:rgba(255,255,255,0.22);
+  --ink-1:#ffffff; --ink-2:#b0b0b0; --ink-3:#8c8c8c; --fill:#ececec; --on-fill:#000000;
+  --state-success:#4ec08c; --state-warning:#d9a441; --state-danger:#e8635b;
+  --gel-gloss:linear-gradient(180deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.10) 45%, rgba(255,255,255,0) 52%, rgba(0,0,0,.20) 100%);
+  --gel-aqua:linear-gradient(180deg, #3ee6e2 0%, #12b3af 55%, #0b8a87 100%);
+  --bar-track:rgba(255,255,255,0.07);
+  --overlay-shadow:0 0 3px rgba(0,0,0,0.4), 0 11px 34px rgba(0,0,0,0.55);
+  --desk:#3a3a3c;
+}
+* { box-sizing:border-box; }
+html, body { margin:0; background:var(--desk); font-family:var(--font-sans); -webkit-font-smoothing:antialiased; }
+.frame { width:1024px; height:700px; position:relative; overflow:hidden; background:var(--desk); }
+.shell { position:absolute; top:0; bottom:0; background:var(--sidebar); }
+.cap { height:36px; display:flex; align-items:center; gap:8px; padding:0 14px; font-size:13px; color:var(--ink-1); }
+.lights { display:flex; gap:8px; padding-left:14px; height:36px; align-items:center; }
+.lights i { width:12px; height:12px; border-radius:50%; background:var(--line-2); display:block; }
+.railbtn { width:32px; height:32px; border-radius:var(--radius-soft); display:grid; place-items:center; color:var(--sidebar-ink); }
+.railbtn.sel { background:var(--sidebar-sel); color:var(--sidebar-sel-ink); }
+.src { font-size:13px; color:var(--sidebar-ink); padding:4px 10px; }
+.src .item { height:28px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:var(--radius-control); }
+.src .item.sel { background:var(--sidebar-sel); color:var(--sidebar-sel-ink); }
+.src .label { color:var(--ink-3); padding:14px 8px 4px; }
+.main { position:absolute; top:0; bottom:0; background:var(--sidebar); }
+.sheet { position:absolute; top:36px; left:0; right:0; bottom:0; background:var(--page); border-top-left-radius:var(--radius-plane); overflow:hidden; border-left:1px solid var(--line); border-top:1px solid var(--line); }
+.sheet.ends { border-top-right-radius:var(--radius-plane); }
+.tabsrow { display:flex; gap:4px; padding:12px 18px 6px; }
+.chip { height:27px; min-width:27px; padding:0 10px; border-radius:9999px; display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--ink-2); }
+.chip.sel { background:var(--tint); color:var(--ink-1); }
+.chip b { font-weight:400; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.lane { margin:0 auto; max-width:736px; }
+.ghead { display:flex; align-items:center; gap:8px; height:32px; padding:0 10px; font-size:12px; font-weight:500; color:var(--ink-3); }
+.ghead .fig { font-weight:400; font-variant-numeric:tabular-nums; }
+.row { display:flex; align-items:flex-start; gap:10px; padding:7px 10px; border-radius:6px; }
+.row.sel { background:var(--tint); }
+.row .ic { height:22px; display:flex; align-items:center; color:var(--ink-3); flex-shrink:0; }
+.row .body { flex:1; min-width:0; }
+.l1 { display:flex; align-items:center; gap:8px; height:22px; min-width:0; }
+.l1 .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:500; color:var(--ink-1); }
+.l1 .trail { display:flex; align-items:center; gap:8px; flex-shrink:0; white-space:nowrap; }
+.l2 { display:flex; align-items:center; gap:6px; margin-top:1px; min-width:0; font-size:12px; line-height:16px; color:var(--ink-3); }
+.row.sel .l2, .row.sel .use { color:var(--ink-2); }
+.l2 .detail { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.l2 .fig { margin-left:auto; flex-shrink:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.use { font-size:12px; color:var(--ink-3); font-variant-numeric:tabular-nums; white-space:nowrap; flex-shrink:0; }
+.warn { color:var(--state-warning); font-weight:500; }
+.danger { color:var(--state-danger); font-weight:500; }
+.tchip { max-width:160px; overflow:hidden; text-overflow:ellipsis; font-size:11px; font-family:var(--font-mono); background:var(--plane); border:1px solid var(--line); padding:1px 8px; border-radius:9999px; color:var(--ink-2); }
+.tiles { display:flex; gap:4px; }
+.tile { width:16px; height:16px; border-radius:6px; display:grid; place-items:center; font-size:8px; font-weight:700; color:var(--ink-1); background:var(--plane-2); }
+.mark { width:14px; height:14px; border-radius:4px; display:grid; place-items:center; line-height:1; font-size:8px; font-weight:700; color:var(--ink-1); background:var(--tint-plane); flex-shrink:0; }
+/* Inspector */
+.insp { position:absolute; top:0; bottom:0; right:0; background:var(--sidebar); }
+.insp .ink2 { color:var(--ink-2-shell); } .insp .ink3 { color:var(--ink-3-shell); }
+.utabs { display:flex; gap:24px; padding:0 18px; border-bottom:1px solid var(--line); font-size:13px; }
+.utabs span { padding:8px 0; color:var(--ink-3-shell); position:relative; }
+.utabs span.on { color:var(--ink-1); }
+.utabs span.on::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--ink-1); }
+.sec { margin:14px 12px; }
+.shead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; font-size:13px; font-weight:500; color:var(--ink-1); }
+.shead .cap2 { font-size:12px; font-weight:400; color:var(--ink-3-shell); }
+.card { border:1px solid var(--line); border-radius:var(--radius-inner); background:var(--card-shell); overflow:hidden; }
+.card > * + * { border-top:1px solid var(--line); }
+.crow { display:flex; align-items:center; gap:10px; padding:9px 12px; min-height:36px; font-size:13px; line-height:20px; color:var(--ink-3-shell); }
+.crow .lab { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.crow .v { font-size:13px; color:var(--ink-1); }
+.crow .cap3 { font-size:12px; line-height:16px; color:var(--ink-3-shell); }
+.crow .val { margin-left:auto; text-align:right; display:flex; flex-direction:column; gap:2px; align-items:flex-end; font-variant-numeric:tabular-nums; }
+.crow .nc { color:var(--ink-3-shell); }
+.crow.sub { padding-left:12px; min-height:32px; padding-top:6px; padding-bottom:6px; }
+/* Overview card */
+.ov { position:absolute; width:280px; border-radius:var(--radius-plane); border:1px solid var(--line); background:color-mix(in srgb, var(--page) 86%, transparent); backdrop-filter:blur(16px); font-size:13px; }
+.ov.pop { box-shadow:var(--overlay-shadow); }
+.ovsec { padding:8px 8px 10px; }
+.ovsec + .ovsec { border-top:1px solid var(--line); }
+.ovhead { display:flex; align-items:center; gap:8px; min-height:32px; padding:0 10px; font-size:11px; font-weight:500; color:var(--ink-3); }
+.ovhead .c { margin-left:auto; font-weight:400; }
+.ovrow { display:grid; grid-template-columns:14px minmax(0,1fr) auto; align-items:center; gap:10px; height:32px; padding:0 10px; border-radius:var(--radius-control); color:var(--ink-1); }
+.ovrow.sel { background:var(--tint); } .ovrow.sel .n { font-weight:500; }
+.ovrow .n { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ovrow .vv { text-align:right; font-size:12px; color:var(--ink-2); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ovrow .vv.q { color:var(--ink-3); }
+.ovrow.two { height:auto; padding-top:6px; padding-bottom:6px; align-items:start; }
+.ovrow .sub { grid-column:2 / 4; font-size:12px; line-height:16px; color:var(--ink-3); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meter { grid-column:2 / 4; height:6px; border-radius:9999px; background:var(--bar-track); position:relative; overflow:hidden; margin-top:4px; }
+.meter i { position:absolute; top:0; bottom:0; left:0; border-radius:9999px; background:var(--gel-gloss), var(--gel-aqua); }
+.legend { padding:6px 10px 0; display:flex; flex-direction:column; gap:6px; }
+.gel { height:8px; border-radius:9999px; background:var(--bar-track); position:relative; overflow:hidden; }
+.gel i { position:absolute; top:0; bottom:0; left:0; width:78%; background:var(--gel-gloss), var(--gel-aqua); }
+.leg { display:flex; gap:12px; font-size:12px; color:var(--ink-3); }
+.act { display:flex; align-items:center; gap:10px; height:32px; padding:0 10px; border-radius:var(--radius-control); color:var(--ink-1); }
+.act .r { margin-left:auto; font-size:12px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+/* Menu */
+.menu { position:absolute; width:224px; padding:6px; border-radius:var(--radius-inner); border:1px solid var(--line); background:var(--page); box-shadow:var(--overlay-shadow); font-size:13px; z-index:5; }
+.menu .ml { font-size:11px; font-weight:500; color:var(--ink-3); padding:6px 8px 4px; }
+.menu .mi { height:28px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:var(--radius-control); color:var(--ink-1); }
+.menu .mi .ck { width:14px; color:var(--ink-1); }
+.menu .mi.hov { background:var(--plane-2); }
+.menu hr { border:0; border-top:1px solid var(--line); margin:6px 0; }
+.iconbtn { width:22px; height:22px; border-radius:9999px; display:grid; place-items:center; color:var(--ink-3); }
+.iconbtn.on { background:var(--plane-2); color:var(--ink-1); }
+.foot { font-size:12px; line-height:16px; color:var(--ink-3-shell); margin:8px 2px 0; }
+.banner { margin:0 0 10px; border:1px solid var(--warning-border, var(--line)); border-radius:var(--radius-inner); padding:8px 12px; font-size:12px; color:var(--state-warning); }
+#index { color:#888; font:12px/1.5 var(--font-sans); padding:12px; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script>
+const ICON = {
+  skill:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="11" rx="3"/><path d="M5.5 8h5M8 5.5v5"/></svg>',
+  server:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="4" rx="1.5"/><rect x="2.5" y="9" width="11" height="4" rx="1.5"/></svg>',
+  subagent:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="2.5"/><path d="M3.5 13c.8-2.2 2.5-3.3 4.5-3.3s3.7 1.1 4.5 3.3"/></svg>',
+  view:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.6" fill="var(--page)"/><circle cx="10" cy="11.5" r="1.6" fill="var(--page)"/></svg>',
+  card:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M9 2.5v11"/></svg>',
+  check:'<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
+  warn:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5l6 11H2z"/><path d="M8 7v3"/></svg>',
+  rescan:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg>',
+  home:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg>',
+  repo:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z"/></svg>',
+};
+const ENG = { cc:['C','Claude Code'], cx:['X','Codex'], gm:['G','Gemini CLI'], cu:['U','Cursor'] };
+const tiles = (ks) => `<span class="tiles">${ks.map(k => `<span class="tile">${ENG[k][0]}</span>`).join('')}</span>`;
+const mark = (k) => `<span class="mark">${ENG[k][0]}</span>`;
+
+/* ── Rows. Each asset: its existing line-2 figure (listRowFigure) and its usage. ── */
+const ROWS = {
+  skills: [
+    { kind:'skill', name:'changelog-formatter', detail:'Format a changelog into dated sections.', fig:'Global only', reach:['cc','gm'], use:{ calls:'42 calls', when:'today' } },
+    { kind:'skill', name:'release-notes', detail:'Draft release notes from merged pull requests.', fig:'Drifted in ledger-web', tone:'warn', reach:['cc'], use:{ calls:'3 calls', when:'5 d ago' } },
+    { kind:'skill', name:'meeting-summary', detail:'Summarise a meeting into decisions and actions.', fig:'In 2 projects', reach:['cc','gm'], use:{ none:true } },
+    { kind:'skill', name:'old-linter', detail:'Lint markdown against the house style.', fig:'Target missing', tone:'danger', reach:['cc'], use:{ none:true } },
+    { kind:'skill', name:'slide-outline', detail:'Turn notes into a ten-slide outline.', fig:'Gemini CLI only', reach:['gm'], use:{ nc:true } },
+  ],
+  servers: [
+    { kind:'server', name:'docs-search', chip:'stdio', detail:'On in Claude Code and Codex', fig:'18 tools', reach:['cc','cx'], use:{ calls:'112 calls', when:'2 h ago' } },
+    { kind:'server', name:'schema-diff', chip:'stdio', detail:'On in Gemini CLI', fig:'4 tools', reach:['gm'], use:{ nc:true } },
+    { kind:'server', name:'ticket-board', chip:'https://mcp.example.test', detail:'On in Claude Code', fig:'9 tools', reach:['cc'], use:{ none:true } },
+  ],
+  subagents: [
+    { kind:'subagent', name:'test-runner', detail:'Runs the suite and reports failures.', fig:'Global only', reach:['cc'], use:{ calls:'27 calls', when:'yesterday' } },
+  ],
+};
+const useText = (u) => u.nc ? 'Not counted' : u.none ? 'No calls in 30 days' : `${u.calls} · ${u.when}`;
+const NEUTRAL = (r) => !r.tone;
+
+function row(r, v, sel, opts = {}) {
+  const u = r.use;
+  const ut = opts.pending ? null : useText(u);
+  let detail = r.detail, fig = r.fig, figCls = r.tone || '', l1use = '';
+  if (opts.repo) { detail = opts.repo.detail; fig = opts.repo.fig; figCls = ''; }
+  if (ut) {
+    if (v === 'A') { if (!r.tone) { fig = ut; figCls = ''; } else { fig = r.fig; } }
+    if (v === 'B') { fig = `${fig} · ${ut}`; }
+    if (v === 'C') { detail = `<span class="use">${ut}</span><span style="opacity:.6">·</span><span class="detail">${detail}</span>`; }
+    if (v === 'D') { l1use = `<span class="use">${ut}</span>`; }
+  }
+  const detailHtml = (v === 'C' && ut) ? detail : `<span class="detail">${detail}</span>`;
+  const figHtml = (v === 'B' && ut && r.tone && !opts.repo)
+    ? `<span class="fig"><span class="${r.tone}">${r.fig}</span> · ${ut}</span>`
+    : `<span class="fig ${figCls}">${fig}</span>`;
+  return `<div class="row${sel ? ' sel' : ''}"><span class="ic">${ICON[r.kind]}</span><div class="body">
+    <div class="l1"><span class="name">${r.name}</span><span class="trail">${l1use}${r.chip ? `<span class="tchip">${r.chip}</span>` : ''}${opts.repo ? '' : tiles(r.reach)}</span></div>
+    <div class="l2">${detailHtml}${figHtml}</div></div></div>`;
+}
+const ghead = (label, fig, extra = '') => `<div class="ghead"><span>${label}</span><span class="fig">${fig}</span><span style="margin-left:auto"></span>${extra}</div>`;
+
+/* ── Window chrome ── */
+function rail(sel = 'global') {
+  const b = (on) => `<div class="railbtn${on ? ' sel' : ''}">${ICON.home}</div>`;
+  return `<div class="lights"><i></i><i></i><i></i></div>
+    <div style="width:56px;display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:4px">
+      ${b(sel === 'global')}<div class="railbtn">${ICON.server}</div><div class="railbtn">${ICON.warn}</div><div class="railbtn">${ICON.rescan}</div></div>`;
+}
+function sourceList(sel) {
+  const it = (n, on, ic) => `<div class="item${on ? ' sel' : ''}">${ic}${n}</div>`;
+  return `<div class="src">${it('Global', sel === 'global', ICON.home)}<div class="label">Repositories</div>
+    ${it('ledger-web', sel === 'ledger-web', ICON.repo)}${it('orchard-api', false, ICON.repo)}${it('field-notes', false, ICON.repo)}</div>`;
+}
+/* layout: { srcOpen, inspector } -> column lefts and widths at 1024. */
+function cols(srcOpen, inspector) {
+  const left = 56 + (srcOpen ? 216 : 0);
+  const insp = inspector ? 384 : 0;
+  return { left, mainW: 1024 - left - insp, insp };
+}
+function frame(inner) { return `<div class="frame">${inner}</div>`; }
+function shellCols(c, srcSel) {
+  return `<div class="shell" style="left:0;width:${c.left}px">${rail()}${c.left > 56 ? `<div style="position:absolute;left:56px;top:36px;width:216px">${sourceList(srcSel)}</div>` : ''}</div>`;
+}
+
+/* The Global list. `layoutW` is main's laid-out width (MAIN_MIN_WIDTH 520 when the inspector squeezes it),
+   `visW` what is on screen; lane padding 48 when the lane area (layoutW - 36) is at least 640, else 12. */
+function globalMain(c, v, { sel = -1, pending = false, menu = false, sorted = false, docked = null, title = 'Global', repo = null } = {}) {
+  const layoutW = Math.max(c.mainW, 520);
+  const dockW = docked ? 324 : 0;
+  const laneArea = layoutW - (docked ? 324 : 36);
+  const pad = laneArea >= 640 ? 48 : 12;
+  const laneBoxR = docked ? 306 : 0;
+  let skills = ROWS.skills, servers = ROWS.servers;
+  if (sorted) skills = [ROWS.skills[3], ROWS.skills[2], ROWS.skills[1], ROWS.skills[0], ROWS.skills[4]];
+  const viewBtn = `<span class="iconbtn${menu ? ' on' : ''}">${ICON.view}</span>`;
+  let list;
+  if (repo) {
+    list = repo.rows.map(([r, o]) => row(r, v, false, { pending, repo: o })).join('');
+    list = ghead('Skills', '3') + list.split('<!--split-->').join('');
+  } else {
+    list = ghead('Skills', '48', viewBtn) + skills.map((r, i) => row(r, v, i === sel, { pending })).join('')
+      + ghead('MCP servers', '14', sorted ? viewBtn : '') + servers.map(r => row(r, v, false, { pending })).join('')
+      + ghead('Subagents', '9') + ROWS.subagents.map(r => row(r, v, false, { pending })).join('');
+  }
+  const chips = repo
+    ? `<span class="chip sel">All <b>7</b></span><span class="chip">Skills <b>3</b></span><span class="chip">MCP servers <b>2</b></span><span class="chip">Rules <b>2</b></span>`
+    : `<span class="chip sel">All <b>312</b></span><span class="chip">Skills <b>48</b></span><span class="chip">MCP servers <b>14</b></span><span class="chip">Rules <b>6</b></span><span class="chip">Subagents <b>9</b></span>`;
+  return `<div class="main" style="left:${c.left}px;width:${c.mainW}px">
+    <div class="cap" style="padding-left:18px"><span style="font-weight:500">${title}</span><span style="margin-left:auto" class="iconbtn${docked ? ' on' : ''}">${ICON.card}</span></div>
+    <div class="sheet${c.insp ? '' : ' ends'}"><div style="width:${layoutW}px;position:relative;height:100%">
+      <div style="margin-right:${laneBoxR}px"><div class="lane" style="padding:0 ${pad}px">
+        <div class="tabsrow" style="padding-left:0;padding-right:0">${chips}</div>
+        ${list}
+      </div></div>
+      ${docked || ''}
+      ${menu ? menu : ''}
+    </div></div></div>`;
+}
+
+/* ── The inspector: a skill's Content tab with Context, then the Usage card. ── */
+function usageCard(kind, state = 'counted') {
+  const engineRow = (k, v, nc) => `<div class="crow sub">${mark(k)}<span class="lab"><span class="v" style="font-size:13px">${ENG[k][1]}</span></span><span class="val"><span class="${nc ? 'nc' : 'v'}">${v}</span></span></div>`;
+  if (state === 'pending') {
+    return `<div class="sec"><div class="shead"><span>Usage</span><span class="cap2">Last 30 days</span></div>
+      <div class="card"><div class="crow"><span class="lab"><span class="cap3">Hanger is still reading session files.</span></span></div></div></div>`;
+  }
+  if (kind === 'server') {
+    return `<div class="sec"><div class="shead"><span>Usage</span><span class="cap2">Last 30 days</span></div>
+      <div class="card">
+        <div class="crow"><span class="lab"><span class="v">Calls</span><span class="cap3">From 6 of 18 tools</span></span><span class="val"><span class="v">112</span></span></div>
+        <div class="crow"><span class="lab"><span class="v">Sessions</span></span><span class="val"><span class="v">9</span></span></div>
+        <div class="crow"><span class="lab"><span class="v">Last called</span></span><span class="val"><span class="v">2 h ago</span><span class="cap3">in ledger-web</span></span></div>
+        ${engineRow('cc', '104')}${engineRow('cx', '8')}${engineRow('gm', 'Not counted', true)}
+      </div></div>`;
+  }
+  return `<div class="sec"><div class="shead"><span>Usage</span><span class="cap2">Last 30 days</span></div>
+    <div class="card">
+      <div class="crow"><span class="lab"><span class="v">Calls</span><span class="cap3">30 by a model, 12 typed</span></span><span class="val"><span class="v">42</span></span></div>
+      <div class="crow"><span class="lab"><span class="v">Sessions</span></span><span class="val"><span class="v">17</span></span></div>
+      <div class="crow"><span class="lab"><span class="v">Last used</span></span><span class="val"><span class="v">Today</span><span class="cap3">in ledger-web</span></span></div>
+      ${engineRow('cc', '42')}${engineRow('cx', 'Not counted', true)}
+    </div>
+    <p class="foot">Codex skills are not counted. Oldest call Hanger holds: 4 Nov.</p></div>`;
+}
+function inspectorSkill(c, state) {
+  return `<div class="insp" style="width:${c.insp}px">
+    <div class="cap"><span style="font-weight:500">changelog-formatter</span><span class="ink3" style="font-size:12px">On</span></div>
+    <div class="utabs"><span class="on">Content</span><span>Details</span></div>
+    <div class="sec"><div class="shead"><span>Context</span><span class="iconbtn" style="width:16px;height:16px">i</span></div>
+      <div class="card">
+        <div class="crow"><span class="lab"><span class="v">Always on</span><span class="cap3">Name and description, in every engine’s startup list</span></span><span class="val"><span class="v">≈ 39 tokens</span><span class="cap3">156 B</span></span></div>
+        <div class="crow"><span class="lab"><span class="v">When it opens</span><span class="cap3">SKILL.md in full, frontmatter included</span></span><span class="val"><span class="v">≈ 1,240 tokens</span><span class="cap3">4.9 KB</span></span></div>
+      </div></div>
+    ${usageCard('skill', state)}
+  </div>`;
+}
+function inspectorServer(c) {
+  const tool = (n, d, f, q) => `<div class="crow"><span class="lab"><span class="v" style="font-family:var(--font-mono);font-size:12px">${n}</span><span class="cap3">${d}</span></span><span class="val"><span class="${q ? 'nc' : 'v'}" style="font-size:12px">${f}</span></span></div>`;
+  return `<div class="insp" style="width:${c.insp}px">
+    <div class="cap"><span style="font-weight:500">docs-search</span><span class="ink3" style="font-size:12px">On in 2 engines</span></div>
+    <div class="sec"><div class="shead"><span>Context per request</span></div>
+      <div class="card"><div class="crow"><span class="lab"><span class="v">Tool list</span><span class="cap3">Sent with every request</span></span><span class="val"><span class="v">≈ 2,180 tokens</span></span></div></div></div>
+    ${usageCard('server')}
+    <div class="sec"><div class="shead"><span>Tools</span><span class="cap2">Calls, last 30 days</span></div>
+      <div class="card">${tool('search_docs', 'Search the docs index', '80 calls')}${tool('fetch_page', 'Fetch one page as markdown', '32 calls')}${tool('list_sections', 'List a page’s sections', 'No calls', true)}</div></div>
+  </div>`;
+}
+
+/* ── The overview card (Engines panel, nothing selected). ── */
+const ENGINES = [ ['cc','≈ 14.0k', { n:'11 skills, 2 servers', t:'≈ 3.1k', pct:22 }], ['cx','≈ 2.7k', { n:'2 servers', t:'≈ 0.9k', pct:33, note:'skills not counted' }], ['gm','≈ 1.2k', null], ['cu','Not measured', null] ];
+function overview(v, { pop = false, x = 0, y = 0 } = {}) {
+  let rows = `<div class="ovrow sel"><span></span><span class="n">All engines</span><span class="vv">312 assets</span></div>`;
+  let extra = '';
+  for (const [k, val, un] of ENGINES) {
+    const q = val === 'Not measured' ? ' q' : '';
+    if (v === 'A') {
+      const sub = un ? `${un.n} not called · ${un.t}` : 'Not counted';
+      rows += `<div class="ovrow two">${mark(k)}<span class="n">${ENG[k][1]}</span><span class="vv${q}">${val}</span><span class="sub">${sub}</span></div>`;
+    } else if (v === 'C') {
+      rows += `<div class="ovrow two">${mark(k)}<span class="n">${ENG[k][1]}</span><span class="vv${q}">${val}</span>${un ? `<span class="meter"><i style="width:${un.pct}%"></i></span><span class="sub">${un.t} of it not called in 30 days</span>` : `<span class="sub">Not counted</span>`}</div>`;
+    } else {
+      rows += `<div class="ovrow">${mark(k)}<span class="n">${ENG[k][1]}</span><span class="vv${q}">${val}</span></div>`;
+    }
+  }
+  if (v === 'B') {
+    extra = `<section class="ovsec"><div class="ovhead"><span>Not called in 30 days</span><span class="c">tokens every session</span></div>
+      ${ENGINES.map(([k, , un]) => `<div class="ovrow">${mark(k)}<span class="n">${un ? un.n : ENG[k][1]}</span><span class="vv${un ? '' : ' q'}">${un ? un.t : 'Not counted'}</span></div>`).join('')}
+      </section>`;
+    extra = extra.replace(/<span class="n">(\d[^<]*)<\/span>/g, (m, n) => `<span class="n">${n}</span>`);
+  }
+  // In B the uncounted rows name their engine; counted rows lead with the engine too.
+  if (v === 'B') {
+    extra = `<section class="ovsec"><div class="ovhead"><span>Not called in 30 days</span><span class="c">their tokens</span></div>
+      ${ENGINES.map(([k, , un]) => `<div class="ovrow two">${mark(k)}<span class="n">${ENG[k][1]}</span><span class="vv${un ? '' : ' q'}">${un ? un.t : 'Not counted'}</span>${un ? `<span class="sub">${un.n}${un.note ? ' · ' + un.note : ''}</span>` : ''}</div>`).join('')}
+      </section>`;
+  }
+  return `<div class="ov${pop ? ' pop' : ''}" style="left:${x}px;top:${y}px">
+    <section class="ovsec"><div class="ovhead"><span>Engines</span><span class="c">tokens every session</span></div>${rows}</section>
+    ${extra}
+    ${`<section class="ovsec"><div class="ovhead"><span>The global store</span><span class="c">312 assets</span></div><div class="legend"><div class="gel"><i></i></div><div class="leg"><span>Linked 244</span><span>Drifted 3</span><span>Local 65</span></div></div></section>`}
+    <section class="ovsec" style="padding:8px"><div class="act">${ICON.warn}<span>Needs review</span><span class="r">4</span></div><div class="act">${ICON.rescan}<span>Rescan</span><span class="r">2 min ago</span></div></section>
+  </div>`;
+}
+
+/* ── The repository card (the same card, engineCounts mode). ── */
+function repoCard(v, { x = 0, y = 0 } = {}) {
+  const by = (k, assets, calls) => `<div class="ovrow${v === 'C' ? ' two' : ''}">${mark(k)}<span class="n">${ENG[k][1]}</span><span class="vv">${assets}</span>${v === 'C' ? `<span class="sub">${calls}</span>` : ''}</div>`;
+  let mid = '';
+  if (v === 'A') {
+    const top = (n, f) => `<div class="ovrow"><span></span><span class="n">${n}</span><span class="vv">${f}</span></div>`;
+    mid = `<section class="ovsec"><div class="ovhead"><span>Called here</span><span class="c">last 30 days</span></div>
+      ${top('changelog-formatter', '31 calls')}${top('docs-search', '24 calls')}${top('test-runner', '9 calls')}
+      <div class="ovrow"><span></span><span class="n" style="color:var(--ink-3)">All calls here</span><span class="vv">212 in 31 sessions</span></div></section>`;
+  }
+  const storeCap = v === 'B' ? '' : '';
+  return `<div class="ov" style="left:${x}px;top:${y}px">
+    <section class="ovsec"><div class="ovhead"><span>By engine</span>${v === 'C' ? '<span class="c">calls here, 30 days</span>' : ''}</div>
+      ${by('cc', '5 assets', '198 calls')}${by('cx', '3 assets', '14 calls · servers only')}${by('gm', '2 assets', 'Not counted')}</section>
+    ${mid}
+    <section class="ovsec"><div class="ovhead"><span>ledger-web</span><span class="c">7 assets</span></div>
+      <div class="legend"><div class="gel"><i></i></div><div class="leg"><span>Linked 5</span><span>Local 2</span></div>
+      ${v === 'B' ? `<div style="font-size:12px;line-height:16px;color:var(--ink-2);margin-top:4px">212 calls in 31 sessions here in the last 30 days. Most called: changelog-formatter.</div>` : ''}</div></section>
+    <section class="ovsec" style="padding:8px"><div class="act">${ICON.rescan}<span>Rescan</span><span class="r">2 min ago</span></div></section>
+  </div>`;
+}
+const REPO_ROWS = [
+  [{ kind:'skill', name:'changelog-formatter', reach:[], use:{ calls:'31 calls here', when:'today' } }, { detail:'Claude Code', fig:'Symlinked' }],
+  [{ kind:'skill', name:'migration-notes', reach:[], use:{ calls:'4 calls here', when:'yesterday' } }, { detail:'Any agent', fig:'Local only' }],
+  [{ kind:'skill', name:'pr-checklist', reach:[], use:{ none:true } }, { detail:'Claude Code', fig:'Tracked copy' }],
+];
+
+/* ══ Round 2. Rows carry no usage (the user's answer to Q1), so every list is drawn with v='none'. ══ */
+const SINCE = 'since 4 Nov';
+const crow = (lab, cap, val, valCap, nc) => `<div class="crow"><span class="lab"><span class="v">${lab}</span>${cap ? `<span class="cap3">${cap}</span>` : ''}</span>${val !== undefined ? `<span class="val"><span class="${nc ? 'nc' : 'v'}">${val}</span>${valCap ? `<span class="cap3">${valCap}</span>` : ''}</span>` : ''}</div>`;
+const engLine = (k, v, nc) => `<div class="crow sub">${mark(k)}<span class="lab"><span class="v">${ENG[k][1]}</span></span><span class="val"><span class="${nc ? 'nc' : 'v'}">${v}</span></span></div>`;
+const sec = (head, right, body, foot = '') => `<div class="sec"><div class="shead"><span>${head}</span>${right ? `<span class="cap2">${right}</span>` : ''}</div><div class="card">${body}</div>${foot}</div>`;
+
+/* The draft section. "Usage" is a working label: it still needs a naming brief (ui-copy.md). */
+function usageSec(kind, state) {
+  if (state === 'pending') return sec('Usage', '', crow('Reading session files…', 'Figures appear when the first read finishes.'));
+  if (state === 'none') return sec('Usage', SINCE,
+    crow('No calls from Claude Code', 'Gemini CLI also loads this skill, and Hanger does not count Gemini CLI.') + engLine('cc', 'No calls') + engLine('gm', 'Not counted', true));
+  if (kind === 'subagent') return sec('Usage', SINCE,
+    crow('Calls', 'Started as a subagent of this type', '27') + crow('Sessions', '', '11') + crow('Last call', '', 'Yesterday', 'in ledger-web') + engLine('cc', '27'));  // engine lines list only the engines Reach says load it
+  if (kind === 'server') return sec('Usage', SINCE,
+    crow('Calls', '6 of its 18 tools called', '112') + crow('Sessions', '', '9') + crow('Last call', '', '2 h ago', 'in orchard-api') + engLine('cc', '104') + engLine('cx', '8'));
+  return sec('Usage', SINCE,
+    crow('Calls', '30 by the model, 12 typed as a command', '42') + crow('Sessions', '', '17') + crow('Last call', '', 'Today', 'in ledger-web') + engLine('cc', '42') + engLine('gm', 'Not counted', true));
+}
+const pathRow = (p) => `<div class="crow"><span class="lab"><span class="v" style="color:var(--ink-3-shell)">Path</span></span><span class="val"><span class="v" style="font-family:var(--font-mono);font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block">${p}</span></span></div>`;
+const idRow = (l, v) => `<div class="crow"><span class="lab"><span class="v" style="color:var(--ink-3-shell)">${l}</span></span><span class="val"><span class="v">${v}</span></span></div>`;
+function identity(kind, name = 'changelog-formatter') {
+  if (kind === 'subagent') return sec('Identity', '', idRow('Engine', 'Claude Code') + idRow('Modified', 'Nov 21, 2026') + pathRow('~/.claude/agents/test-runner.md'));
+  return sec('Identity', '', idRow('Origin', 'Installed from a registry') + idRow('Version', '1.4.0') + idRow('Modified', 'Nov 28, 2026') + pathRow(`~/.agents/skills/${name}/SKILL.md`));
+}
+/* Reach: rows are routes; plates per engine; a footer answers for the picked plate (ReachCard.tsx). */
+function reach(kind, { usage = false, pick = 'cc' } = {}) {
+  const plate = (k, on, dim) => `<span class="mark" style="width:22px;height:22px;border-radius:6px;${on ? 'background:var(--tint)' : dim ? 'background:none;border:1px solid var(--line);opacity:.4' : 'background:var(--plane)'}">${ENG[k][0]}</span>`;
+  const route = (t, ps) => `<div class="crow"><span class="lab"><span class="v" style="color:var(--ink-3-shell)">${t}</span></span><span style="display:flex;gap:6px">${ps}</span></div>`;
+  const rows = kind === 'subagent'
+    ? route('Read directly', plate('cc', pick === 'cc')) + route('Another engine’s format', plate('cx', pick === 'cx', true) + plate('gm', false, true))
+    // A store skill: agents.rs gives Claude Code and Gemini CLI reads_agents_dir = true, Codex false.
+    : route('Read directly', plate('cc', pick === 'cc') + plate('gm', pick === 'gm')) + route('Not linked', plate('cx', pick === 'cx', true));
+  const answer = { cc: 'in place', gm: 'in place', cx: 'not linked' }[pick];
+  let foot = `<div class="crow" style="min-height:32px;padding-top:6px;padding-bottom:6px">${mark(pick)}<span class="lab"><span class="v">${ENG[pick][1]}</span></span><span class="val"><span class="v" style="font-family:var(--font-mono);font-size:12px">${answer}</span></span></div>`;
+  if (usage) {
+    const u = pick === 'cc' ? (kind === 'subagent' ? ['27 calls', 'last yesterday'] : ['42 calls', 'last today, 12 typed']) : ['Not counted', ''];
+    foot += `<div class="crow" style="min-height:32px;padding-top:6px;padding-bottom:6px"><span style="width:14px"></span><span class="lab"><span class="v" style="color:var(--ink-3-shell)">Calls ${SINCE}</span></span><span class="val"><span class="${u[1] ? 'v' : 'nc'}">${u[0]}</span>${u[1] ? `<span class="cap3">${u[1]}</span>` : ''}</span></div>`;
+  }
+  return sec('Reach', kind === 'subagent' ? '' : '→ ~/.agents/skills', rows + foot);
+}
+function inspDetails(c, kind, v, state) {
+  const name = kind === 'subagent' ? 'test-runner' : state === 'none' ? 'meeting-summary' : 'changelog-formatter';
+  const body = v === 'B'
+    ? identity(kind, name) + reach(kind, { usage: true })
+    : usageSec(kind, state) + identity(kind, name) + reach(kind);
+  return `<div class="insp" style="width:${c.insp}px">
+    <div class="cap"><span style="font-weight:500">${name}</span><span class="ink3" style="font-size:12px">On</span></div>
+    <div class="utabs"><span>Content</span><span class="on">Details</span></div>
+    ${body}</div>`;
+}
+function inspServerDetails(c) {
+  const reg = (k, tier) => `<div class="crow">${mark(k)}<span class="lab"><span class="v">${ENG[k][1]}</span><span class="cap3">${tier}</span></span><span class="val"><span class="v" style="color:var(--ink-3-shell)">On</span></span></div>`;
+  return `<div class="insp" style="width:${c.insp}px">
+    <div class="cap"><span style="font-weight:500">docs-search</span><span class="ink3" style="font-size:12px">On in 2 engines</span></div>
+    <div class="utabs"><span>Tools <b style="font-weight:400;color:var(--ink-3-shell)">18</b></span><span class="on">Details</span></div>
+    ${usageSec('server')}
+    ${sec('Identity & capabilities', 'verified 2 h ago', idRow('Transport', 'stdio') + idRow('Capabilities', 'Tools'))}
+    ${sec('Registered in', '2 registrations', reg('cc', 'User · ~/.claude.json') + reg('cx', 'User · ~/.codex/config.toml'))}
+  </div>`;
+}
+
+/* The filter that replaces "Least used": the rows are the answer, so no row carries a figure. */
+function filterMain(c) {
+  const layoutW = c.mainW, pad = 48;
+  const r = (x) => row(x, 'none', false);
+  const t = (kind, name, detail, fig, tone, reachK, chip) => ({ kind, name, detail, fig, tone, reach: reachK, chip, use: {} });
+  const list = ghead('Skills', '4') + [t('skill','old-linter','Lint markdown against the house style.','Target missing','danger',['cc']), t('skill','pr-checklist','Walk a pull request through the review list.','In 1 project','',['cc']), t('skill','diagram-tidy','Straighten a mermaid diagram’s layout.','Global only','',['cc'])].map(r).join('')
+    + ghead('MCP servers', '1') + [t('server','ticket-board','On in Claude Code','9 tools','',['cc'],'https://mcp.example.test')].map(r).join('')
+    + ghead('Subagents', '1') + [t('subagent','spec-reviewer','Reads a spec and lists open questions.','Global only','',['cc'])].map(r).join('');
+  return `<div class="main" style="left:${c.left}px;width:${c.mainW}px">
+    <div class="cap" style="padding-left:18px"><span style="font-weight:500">Global</span><span style="margin-left:auto" class="iconbtn">${ICON.card}</span></div>
+    <div class="sheet ends"><div style="width:${layoutW}px;position:relative;height:100%"><div class="lane" style="padding:0 ${pad}px">
+      <div class="tabsrow" style="padding-left:0;padding-right:0"><span class="chip sel">All <b>6</b></span><span class="chip">Skills <b>4</b></span><span class="chip">MCP servers <b>1</b></span><span class="chip">Subagents <b>1</b></span>
+        <span style="margin-left:auto" class="chip sel">Not called ${SINCE} <span style="color:var(--ink-3)">✕</span></span></div>
+      <p style="margin:4px 10px 8px;font-size:12px;line-height:16px;color:var(--ink-3)">No call from Claude Code or Codex in 30 days. Not shown: 41 that an engine Hanger does not count can also load, and 2 that are newer than 30 days.</p>
+      ${list}
+    </div></div></div></div>`;
+}
+/* The View menu entry that turns it on (ViewControl, now offered beside every kind). */
+function filterMenu(c) {
+  return `<div class="menu" style="left:${c.mainW - 48 - 224 + 6}px;top:118px">
+    <div class="ml">Sort</div><div class="mi"><span class="ck">${ICON.check}</span>Name</div><div class="mi"><span class="ck"></span>Kind</div>
+    <hr><div class="ml">Show</div><div class="mi"><span class="ck">${ICON.check}</span>Everything</div><div class="mi hov"><span class="ck"></span>Not called ${SINCE}</div></div>`;
+}
+
+/* Engines panel, option B: one action row, no per-engine figure, opening the filter. */
+function overviewR2(v, { x = 0, y = 0 } = {}) {
+  const html = overview('none', { x, y });
+  if (v !== 'B') return html;
+  return html.replace(`<div class="act">${ICON.warn}<span>Needs review</span><span class="r">4</span></div>`,
+    `<div class="act">${ICON.warn}<span>Needs review</span><span class="r">4</span></div><div class="act">${ICON.view}<span>Not called ${SINCE}</span><span class="r">6</span></div>`);
+}
+
+/* Repository card. A: Q3 as chosen (anything called here, most first). A2: only this repository's own assets. */
+function repoCardR2(v, { x = 0, y = 0 } = {}) {
+  const by = (k, a) => `<div class="ovrow">${mark(k)}<span class="n">${ENG[k][1]}</span><span class="vv">${a}</span></div>`;
+  const top = (n, f, q) => `<div class="ovrow"><span>${q || ''}</span><span class="n">${n}</span><span class="vv${f === 'No calls' || f === 'Not counted' ? ' q' : ''}">${f}</span></div>`;
+  const mid = v === 'A'
+    ? `<section class="ovsec"><div class="ovhead"><span>Called here</span><span class="c">${SINCE}</span></div>
+        ${top('changelog-formatter', '31 calls')}${top('docs-search', '24 calls')}${top('test-runner', '9 calls')}${top('migration-notes', '4 calls')}
+        <div style="padding:4px 10px 0;font-size:12px;line-height:16px;color:var(--ink-3)">In sessions started in this folder on this Mac. 212 calls in 31 sessions.</div></section>`
+    : `<section class="ovsec"><div class="ovhead"><span>Its assets, called here</span><span class="c">${SINCE}</span></div>
+        ${top('changelog-formatter', '31 calls')}${top('migration-notes', '4 calls')}${top('pr-checklist', 'No calls')}
+        <div style="padding:4px 10px 0;font-size:12px;line-height:16px;color:var(--ink-3)">In sessions started in this folder on this Mac. Gemini CLI also loads migration-notes, and Hanger does not count Gemini CLI.</div></section>`;
+  return `<div class="ov" style="left:${x}px;top:${y}px">
+    <section class="ovsec"><div class="ovhead"><span>By engine</span></div>${by('cc', '5 assets')}${by('cx', '3 assets')}${by('gm', '2 assets')}</section>
+    ${mid}
+    <section class="ovsec"><div class="ovhead"><span>ledger-web</span><span class="c">7 assets</span></div>
+      <div class="legend"><div class="gel"><i></i></div><div class="leg"><span>Linked 5</span><span>Local 2</span></div></div></section>
+    <section class="ovsec" style="padding:8px"><div class="act">${ICON.rescan}<span>Rescan</span><span class="r">2 min ago</span></div></section>
+  </div>`;
+}
+const REPO_ROWS2 = [
+  [{ kind:'skill', name:'changelog-formatter', reach:[], use:{} }, { detail:'Claude Code', fig:'Symlinked' }],
+  [{ kind:'skill', name:'migration-notes', reach:[], use:{} }, { detail:'Any agent', fig:'Local only' }],
+  [{ kind:'skill', name:'pr-checklist', reach:[], use:{} }, { detail:'Claude Code', fig:'Tracked copy' }],
+];
+
+/* ── Frames. ── */
+const F = {};
+const insp = () => cols(true, true);
+const listSel = (c, sel) => globalMain(c, 'none', { sel });
+F['details-A'] = () => { const c = insp(); return frame(shellCols(c, 'global') + listSel(c, 0) + inspDetails(c, 'skill', 'A')); };
+F['details-A-none'] = () => { const c = insp(); return frame(shellCols(c, 'global') + listSel(c, 2) + inspDetails(c, 'skill', 'A', 'none')); };
+F['details-A-pending'] = () => { const c = insp(); return frame(shellCols(c, 'global') + listSel(c, 0) + inspDetails(c, 'skill', 'A', 'pending')); };
+F['details-B'] = () => { const c = insp(); return frame(shellCols(c, 'global') + listSel(c, 0) + inspDetails(c, 'skill', 'B')); };
+F['details-agent'] = () => { const c = insp(); return frame(shellCols(c, 'global') + listSel(c, -1) + inspDetails(c, 'subagent', 'A')); };
+F['details-server'] = () => { const c = insp(); return frame(shellCols(c, 'global') + listSel(c, -1) + inspServerDetails(c)); };
+F['filter-menu'] = () => { const c = cols(true, false); return frame(shellCols(c, 'global') + globalMain(c, 'none', { menu: filterMenu(c) })); };
+F['filter-on'] = () => { const c = cols(true, false); return frame(shellCols(c, 'global') + filterMain(c)); };
+for (const v of ['none', 'B']) {
+  F[`engines-${v}`] = () => { const c = cols(false, false); const card = overviewR2(v, { x:c.mainW - 12 - 280, y:12 }); return frame(shellCols(c, 'global') + globalMain(c, 'none', { docked: card })); };
+}
+for (const v of ['A', 'A2']) {
+  F[`repo-${v}`] = () => { const c = cols(false, false); const card = repoCardR2(v, { x:c.mainW - 12 - 280, y:12 }); return frame(shellCols(c, 'ledger-web') + globalMain(c, 'none', { docked: card, title:'ledger-web', repo:{ rows: REPO_ROWS2 } })); };
+}
+
+const q = new URLSearchParams(location.search);
+if (q.get('theme') === 'dark') document.documentElement.classList.add('dark');
+const one = q.get('frame');
+const out = document.getElementById('out');
+if (one && F[one]) out.innerHTML = F[one]();
+else out.innerHTML = `<p id="index">Frames: ${Object.keys(F).join(', ')}. Open one with ?frame=&lt;id&gt;&amp;theme=light|dark.</p>` + Object.keys(F).map(k => `<p id="index">${k}</p>` + F[k]()).join('');
+</script>
+</body>
+</html>

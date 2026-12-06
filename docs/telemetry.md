@@ -262,3 +262,77 @@ To ensure compliance, revoking usage consent follows a strict transactional sequ
 > ```bash
 > GA4_MEASUREMENT_ID=xxx GA4_API_SECRET=yyy SENTRY_DSN=zzz cargo build
 > ```
+
+---
+
+## Local usage counting (not telemetry)
+
+Hanger reads Claude Code and Codex session files and records which skills, MCP tools and subagents were called (`src-tauri/src/usage/`). The records go into Hanger's own database, `hanger.db`, and nothing sends them anywhere. In this version nothing reads the rows back: no screen shows them, no command returns them, and no analytics event or crash report carries them. Counting does not follow the usage-analytics consent above. It has its own switch.
+
+### When it reads
+
+- Nothing is read from a session file until onboarding is finished (`onboarding_complete` is `"true"`), or while counting is off. Counting is on unless it is stored off, so a new install is first read after onboarding is finished, when the first scan finishes or within a minute, whichever comes first. An install updating from a version without counting is read on the new version with no further step if it had finished onboarding.
+- The switch is Settings → Data → "Count calls from session files"; the line under it says what is kept. Once it is off no further batch of calls is written, and what was already counted stays. Turning it on again also counts the calls made while it was off, as long as the session files are still there.
+- A background thread reads what is still on disk, then follows new bytes. It sweeps when the app's background scan finishes, when `usage_counting` below changes, when a file under a session folder changes, and after a minute with none of these, with at least 5 seconds between sweeps.
+- Which folders are read, and how: [scanning.md](scanning.md), "Session Files and the Access Record".
+
+### What is counted
+
+| Engine | Counted |
+|---|---|
+| Claude Code | Skills the model called, typed slash commands (a kind of their own, built-ins such as `/clear` included), MCP tool calls, subagent calls by type. Calls made inside subagents are included and marked. |
+| Codex | MCP tool calls. |
+
+A call id is stored once per engine, so a line copied into a second file does not count twice.
+
+### What is kept
+
+One row per call, in the `usage_event` table:
+
+| Column | Holds |
+|---|---|
+| `engine` | `claude-code` or `codex` |
+| `call_id` | The engine's id for the call. A typed command has none, so its id is made from its time and name. |
+| `ts` | The time of the line, in unix milliseconds |
+| `kind` | `skill`, `typed`, `mcp` or `agent` |
+| `name` | The skill, typed command, MCP server or subagent type |
+| `tool` | The MCP tool name, for an MCP call |
+| `in_subagent` | Whether a subagent made the call |
+| `folder` | The folder the session ran in, as the file gives it, in plain text. A path over 4096 characters is dropped. |
+| `session_ref` | A blake3 hash standing for the session, made from the engine id and the session's key: the project folder name and session id for Claude Code, the rollout file name for Codex. A Claude Code file that fits no session folder is keyed by its path under the root. |
+
+One row per session file, in `usage_source`, says how far it has been read: the engine, a blake3 hash of the file's full path (`path_hash`; the path itself is not stored), its device and inode numbers, the offset reached, its size and modification time, and `skipped`, a tally of lines that could not be read, lines over 32 MB and calls whose id or name failed its check. The two hashes are unsalted, so someone holding the database who guesses a path or a session can confirm the guess.
+
+Message text, call arguments and call output are not stored. From a call's input, only a skill's name or a subagent's type is taken. From a typed command, only its name, and only when it is made of letters, digits, `.`, `_`, `:` and `-`. A name over 200 characters, or one with a control character, is rejected. `src-tauri/tests/usage_sweep_tests.rs` → `a_marker_in_any_other_field_never_reaches_the_store` plants a marker in the other fields and looks for it in the store. Names are stored as the session file spells them, so a private skill or server name is in the database.
+
+Rows stay until history is cleared. Deleting a session file does not remove what was counted from it. Export settings does not include these tables, and Import settings leaves them and the keys below as they are: it rewrites only its own three tables, in place on the live store.
+
+### Preference keys
+
+| Key | Value |
+|---|---|
+| `usage_counting` | `"true"` or `"false"`. Unset is on. |
+| `usage_cleared_ms` | When history was last cleared, in unix milliseconds. Unset until then. |
+| `scan_access` | What the last completed scan could not read, for Settings → Permissions ([scanning.md](scanning.md)) |
+
+### Clear call history
+
+Settings → Data → "Clear call history" deletes every counted call and stores the time in `usage_cleared_ms` (it keeps the earlier value if that one is later). The delete runs with SQLite's `secure_delete` on, which overwrites what it deletes with zeroes in the database file. A call stamped before that time is not written again. The `usage_source` rows are kept, so how far each file was read is not lost and nothing already read is read again. Session files are not changed. If the stored time cannot be parsed, no calls are written until history is cleared again, which replaces it.
+
+### Forked Codex sessions
+
+A forked Codex rollout begins with its parent's history, written again. When the rollout's first line names `forked_from_id`, calls stamped earlier than 5 seconds after that line's time are not counted. This has two costs. A real MCP call made in a fork's first 5 seconds is missed. A replay that runs longer than that is read past the bound: a repeated call whose id is still stored is not counted twice, but calls you had cleared could come back.
+
+### Not counted
+
+- Calls made on other machines, and cloud sessions that write no session file on this Mac.
+- Compressed Codex history (`.jsonl.zst`).
+- Claude Desktop. Its session folder is not read.
+- Every engine other than Claude Code and Codex.
+- Codex skills and subagents.
+
+If an engine renames a line type or field that Hanger looks for, those calls go uncounted and nothing reports it.
+
+### Crash reports
+
+With crash reporting on, a panic on the counting thread (`usage-count`) is reported with its type and stack but without its message, which could quote a session line (`before_send_sanitised`; `src-tauri/tests/leak_tests.rs` → `a_panic_on_the_counting_thread_is_reported_without_what_it_said`). The message is still printed to the app's standard error.

@@ -153,3 +153,36 @@ To support interactive section-by-section diff merging, Rule files are parsed an
 - **Preamble Handling:** Any content preceding the first heading in the file is compiled into a `Preamble` block (with `heading: null` and `heading_level: 0`).
 - **Heading-Free Rules (e.g. `.cursorrules`):** Files containing only plain text or no headings are parsed in their entirety as a single `Preamble` section.
 - **Merge Compilation:** The frontend compiles choices for each aligned section (Source vs. Target vs. Excluded) and sends the concatenated payload back to be written transactionally.
+
+---
+
+## 11. Session Files and the Access Record
+
+### Session roots
+
+Usage counting (`src-tauri/src/usage/tail.rs`) is a walk of its own, apart from the asset scan above. It reads:
+
+| Engine | Folders |
+|---|---|
+| Claude Code | `~/.claude/projects` |
+| Codex | `~/.codex/sessions` and `~/.codex/archived_sessions` |
+
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move these, as they move the rest of each engine's folder (`agents.rs` → `engine_base`). Hanger sees them only in its own process environment.
+
+- Every file ending in `.jsonl` at any depth under a root is read. `.jsonl.zst` and `.jsonl.superseded-*` files do not end that way. The walk follows no link below a root.
+- A file is read from where the last sweep stopped. One whose device, inode, size and modification time are unchanged is not opened. One that was replaced, or is shorter than the offset reached, is read from the start. A file rewritten in place without getting shorter is treated as appended to.
+- A last line with no newline yet waits for a later sweep. A line over 32 MB is passed over and tallied.
+- Only lines that look like they hold a call are parsed, plus the first line of each Codex file, which carries the session's folder.
+
+What is taken from a line and stored: [telemetry.md](telemetry.md), "Local usage counting (not telemetry)".
+
+### The access record (`scan_access`)
+
+Every scan that runs to the end stores what it could not read in the `scan_access` preference. The app's background scan (`start_scan`) stores it before it sends `scan://complete`. `get_inventory`, and `get_mcp_processes` when it has to scan, store it too and send no event. Settings → Permissions draws its engine folder and repository rows from it. A cancelled or failed scan stores nothing, and if the write fails the previous record stays.
+
+The value is JSON:
+
+- `engine_denials`: lines for the permission refusals the machine-wide pass met, both those the scan warns about and reads it was refused without a warning. A line for the latter names the refused path or, when that path cannot itself be looked up because a folder above it refuses, the nearest folder above it that can (`scanner.rs` → `note_unread`: an `lstat` of the path and its ancestors, made only after a refusal). Identical lines are listed once. A path that is simply absent is not a refusal.
+- `repos`: each scanned repository's path, with `true` if a permission refusal was met in it.
+
+Both can hold full paths, and stay in the local database. The record adds nothing to the inventory or to the scan's warnings. The session files row on the same screen does not come from it: it is what the counting thread's last sweep saw, held in memory.

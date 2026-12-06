@@ -98,3 +98,24 @@ describe("GelMeter's motion", () => {
     expect(segmentsOf("zero")).toHaveLength(1);
   });
 });
+
+describe("GelMeter's progress", () => {
+  it("a line meter marked progress is a progressbar with the value", () => {
+    const meter = (value: number) => <GelMeter tone="line" progress max={100} label="read" segments={[{ key: "read", value }]} />;
+    const { rerender } = render(meter(38));
+    const bar = screen.getByRole("progressbar", { name: "read" });
+    expect(["aria-valuenow", "aria-valuemin", "aria-valuemax"].map((a) => bar.getAttribute(a))).toEqual(["38", "0", "100"]);
+    expect((bar.querySelector("[data-meter-fill]") as HTMLElement).style.width).toBe("38%");
+    expect(screen.queryByRole("img")).toBeNull();
+    // A later read starts at 0: the value is 0, over the bare track.
+    rerender(meter(0));
+    expect(bar.getAttribute("aria-valuenow")).toBe("0");
+    expect(bar.querySelector("[data-meter-fill]")).toBeNull();
+  });
+
+  it("a line meter not marked progress stays an image with no value", () => {
+    render(<GelMeter tone="line" max={100} label="plain" segments={[{ key: "a", value: 38 }]} />);
+    expect(screen.getByRole("img", { name: "plain" }).hasAttribute("aria-valuenow")).toBe(false);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+});

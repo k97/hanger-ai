@@ -127,6 +127,7 @@ import { openInEditor } from "./openInEditor";
 import type { EngineStatusReply } from "./types/engineStatus";
 import EditorPicker, { type DetectedEditor } from "./components/EditorPicker";
 import DisclosureBanner from "./components/DisclosureBanner";
+import type { UsageState } from "./types/usage";
 import { captionClass } from "./components/typeRoles";
 import { Switch } from "./components/ui/switch";
 import { onCapMouseDown, onCapMouseUp } from "./windowDrag";
@@ -827,6 +828,22 @@ export default function App() {
     if (!sidebarRestored || onboardingComplete !== true) return;
     invoke("track_screen_view", { screen: screenNameFor(selectedSidebarItem) }).catch(() => {});
   }, [sidebarRestored, onboardingComplete, selectedSidebarItem]);
+
+  // Whether usage counting is on, for Settings. Asked once onboarding is done; a null or failed reply leaves it unknown.
+  const [usage, setUsage] = useState<UsageState | null>(null);
+  useEffect(() => {
+    if (onboardingComplete !== true) return;
+    invoke<UsageState | null>("get_usage_state").then(setUsage).catch(() => {});
+  }, [onboardingComplete]);
+  // Stored first, then shown: Settings asks for its report again when this changes.
+  const chooseUsageCounting = async (on: boolean) => {
+    try {
+      await invoke("set_preference", { key: "usage_counting", value: on ? "true" : "false" });
+      setUsage({ counting: on });
+    } catch {
+      // The rows keep saying what the store holds.
+    }
+  };
 
   // Track the OS appearance for as long as the app runs, not just at startup, so
   // flipping macOS between light and dark repaints Auto without a relaunch.
@@ -2734,6 +2751,9 @@ export default function App() {
                 void invoke("set_preference", { key: "consent_usage", value: val ? "true" : "false" });
               }}
               onImported={triggerScan}
+              usageCounting={usage?.counting ?? null}
+              onUsageCounting={(on) => void chooseUsageCounting(on)}
+              scannedAt={lastScanAt}
               section={settingsSection}
               onSection={(id) => {
                 setSettingsSection(id);

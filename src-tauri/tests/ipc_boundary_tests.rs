@@ -591,6 +591,15 @@ fn known_project_fails_with_a_code_and_nothing_else() {
     }
 }
 
+/// The import waits up to 30 s for another writer, and a plain command waits on the main thread.
+/// A text guard like the one above; it panics when the function is not found.
+#[test]
+fn import_preferences_runs_off_the_main_thread() {
+    let lib = include_str!("../src/lib.rs");
+    let start = lib.find("fn import_preferences(").expect("import_preferences not found in lib.rs");
+    assert!(lib[..start].trim_end().ends_with("#[tauri::command(async)]"), "import_preferences is not `(async)`");
+}
+
 /// A text guard over `src/lib.rs`, not a call of the commands (a
 /// `#[tauri::command]` cannot be called without an app). For each of the seven (the name keeps "six":
 /// `check_new_server` joined the six)

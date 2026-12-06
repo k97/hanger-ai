@@ -7,6 +7,7 @@
  * is never mistaken for the store. Do not import from anywhere else.
  */
 import type { AssetItem } from "../utils/listRowCopy";
+import type { AssetUsage, RepoUsage, UsageProgress } from "../types/usage";
 import type { EngineReachInfo, TileSwitch } from "../components/EngineReachTiles";
 import type { StateCounts } from "../utils/linkStateCounts";
 import type { ScanStatus } from "../hooks/useScanStatus";
@@ -140,6 +141,9 @@ export const SAMPLE_SCAN_STATUS: ScanStatus = {
   queued: 2,
 };
 
+/** A first read of the session files under way, as the foot line and a Usage section hear it. */
+export const SAMPLE_USAGE_PROGRESS: UsageProgress = { first_read_done: false, percent: 38 };
+
 /** Category chip counts — a mixed set so the empty-chip rule (zero hides) shows. */
 export const SAMPLE_CATEGORY_COUNTS = {
   allCount: 142,
@@ -211,6 +215,55 @@ export const SAMPLE_ENGINES: EngineListEntry[] = [
   { engine_id: "claude-desktop", engine_name: "Claude Desktop" },
 ];
 
+const SAMPLE_LINE = { counts_kind: true, since_ms: null, nothing_held: false, unread: false };
+
+/** The Usage section's replies: a skill with calls and an uncounted loader, one with none, a server's, and counting
+ *  off. The figures are the backend's to give; these are literals. */
+export const SAMPLE_USAGE: { noun: "skill" | "server"; usage: AssetUsage; progress?: UsageProgress }[] = [
+  {
+    noun: "skill",
+    usage: {
+      state: "counted",
+      since_ms: Date.now() - 30 * 86_400_000,
+      calls: { total: 42, by_model: 30, typed: 12, sessions: 17, tools_called: null, tool_count: null, last: { ts_ms: Date.now(), repo: "sample-repo" } },
+      engines: [
+        { ...SAMPLE_LINE, engine_key: "claude_code", name: "Claude Code", calls: 42 },
+        { ...SAMPLE_LINE, engine_key: "gemini", name: "Gemini CLI", calls: null, counts_kind: false },
+      ],
+      preloaded: false,
+    },
+    progress: { first_read_done: true, percent: 60 },
+  },
+  {
+    noun: "skill",
+    usage: {
+      state: "counted",
+      since_ms: Date.now() - 30 * 86_400_000,
+      calls: { total: 0, by_model: 0, typed: 0, sessions: 0, tools_called: null, tool_count: null, last: null },
+      engines: [
+        { ...SAMPLE_LINE, engine_key: "claude_code", name: "Claude Code", calls: 0 },
+        { ...SAMPLE_LINE, engine_key: "gemini", name: "Gemini CLI", calls: null, counts_kind: false },
+      ],
+      preloaded: true,
+    },
+  },
+  {
+    noun: "server",
+    usage: {
+      state: "counted",
+      since_ms: Date.now() - 30 * 86_400_000,
+      calls: { total: 112, by_model: 112, typed: 0, sessions: 9, tools_called: 6, tool_count: 18, last: { ts_ms: Date.now() - 86_400_000, repo: null } },
+      engines: [
+        { ...SAMPLE_LINE, engine_key: "claude_code", name: "Claude Code", calls: 104, since_ms: Date.now() - 5 * 86_400_000 },
+        { ...SAMPLE_LINE, engine_key: "codex", name: "Codex", calls: 8, unread: true },
+      ],
+      preloaded: false,
+    },
+  },
+  { noun: "skill", usage: { state: "off" } },
+  { noun: "skill", usage: { state: "not_read_yet" }, progress: SAMPLE_USAGE_PROGRESS },
+];
+
 /** One engine's context, part-way measured: six servers on, five of them
  *  measured, one off. The figures are the backend's to give; these are
  *  literals for the strip's engine mode. */
@@ -247,6 +300,22 @@ export const SAMPLE_REPO_ENGINE_COUNTS: EngineCountRow[] = [
   { key: "claude_code", engineKey: "claude_code", engineName: "Claude Code", value: 96 },
   { key: "codex", engineKey: "codex", engineName: "Codex", value: 1 },
 ];
+
+/** A repository card's "Its assets, called here" (`get_repo_usage`): a figure, one call, no calls, a later engine and
+ *  an engine Hanger does not count. */
+export const SAMPLE_REPO_CALLED_HERE: RepoUsage = {
+  since_ms: Date.UTC(2026, 10, 4),
+  later: [{ name: "Codex", since_ms: Date.UTC(2026, 10, 20) }],
+  nothing_held: [],
+  unread: [],
+  rows: [
+    { name: "changelog-formatter", calls: 31 },
+    { name: "migration-notes", calls: 1 },
+    { name: "pr-checklist", calls: 0 },
+  ],
+  also: { engines: ["Gemini CLI"], names: ["migration-notes"] },
+  nested: false,
+};
 
 export const SAMPLE_ENGINE_STRIP: EngineStripFigures = {
   segments: [

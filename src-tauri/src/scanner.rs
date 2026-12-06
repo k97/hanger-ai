@@ -386,6 +386,20 @@ pub(crate) fn denial_warning(denial: Denial, path: &str) -> String {
     }
 }
 
+/// What a refused path is named by. Nothing below a folder that refuses can be asked about, there or not, so this is
+/// the nearest of the path and the folders above it that answers an `lstat`. Asked only after a refusal.
+pub(crate) fn nearest_that_answers(path: &Path) -> &Path {
+    path.ancestors().find(|p| fs::symlink_metadata(p).is_ok()).unwrap_or(path)
+}
+
+/// Keeps the refusal behind a read the scan would otherwise drop, for the access record alone.
+fn note_unread(unread: &mut Vec<String>, error: &std::io::Error, path: &Path) {
+    if let Some(denial) = classify_denial(Some(error)) {
+        let named = nearest_that_answers(path);
+        unread.push(denial_warning(denial, &named.to_string_lossy()));
+    }
+}
+
 /// The raw errno-bearing `io::Error` behind a directory-walk failure, if any.
 ///
 /// `ignore::Error::io_error()` returns the original `io::Error` only for
@@ -1121,6 +1135,25 @@ where
     let mut scan_paths = std::collections::HashSet::new();
     combined.project_scans.retain(|p| scan_paths.insert(p.path.clone()));
 
+    // What this scan could not read, for Settings → Permissions. A cancelled scan stopped part way and records
+    // nothing. The machine's warnings are taken from the machine pass: with no linked repository no `ProjectScan`
+    // carries them.
+    if !scanner.cancellation_token.load(Ordering::SeqCst) {
+        if let Some(store) = &global.store_opt {
+            let mut access = crate::usage::permissions::scan_access(&global.parse_warnings, &combined.project_scans);
+            for line in &global.unread {
+                if !access.engine_denials.contains(line) {
+                    access.engine_denials.push(line.clone());
+                }
+            }
+            access.repos.extend(global.unread_repos.iter().map(|repo| (repo.clone(), true)));
+            if let Ok(json) = serde_json::to_string(&access) {
+                // A write that fails leaves the previous scan's record, as the scan's other writes leave their rows.
+                let _ = store.set_preference(crate::usage::permissions::SCAN_ACCESS_KEY, &json);
+            }
+        }
+    }
+
     Ok(combined)
 }
 
@@ -1144,6 +1177,11 @@ pub struct GlobalPass {
     checksums: Vec<(String, String, String)>,
     origin_resolver: crate::provenance::OriginResolver,
     parse_warnings: Vec<String>,
+    /// Folders and files the machine pass was refused without warning about it. For Settings → Permissions alone:
+    /// neither this nor `unread_repos` is a warning or part of the inventory.
+    unread: Vec<String>,
+    /// Repositories in which a file the scan reads was refused.
+    unread_repos: std::collections::BTreeSet<String>,
     store_opt: Option<ScanStore>,
 }
 
@@ -1162,6 +1200,10 @@ impl ScanStore {
     fn open(db_path: &Path) -> Option<Self> {
         let conn = Prefs::new(db_path).ok()?.connect_for_scan().ok()?;
         Some(ScanStore { conn })
+    }
+
+    fn set_preference(&self, key: &str, value: &str) -> Result<(), crate::preferences::SanitisedError> {
+        Prefs::set_preference_on(&self.conn, key, value)
     }
 
     fn get_all_deploy_checksums(&self) -> Result<Vec<(String, String, String)>, crate::preferences::SanitisedError> {
@@ -1275,6 +1317,7 @@ impl DirectoryScanner {
         let (detected_agents, engine_root_denials) = get_global_agents_with_denials();
         let mut parse_warnings = Vec::new();
         parse_warnings.extend(engine_root_denials);
+        let mut unread: Vec<String> = Vec::new();
 
         // One resolver for the whole scan: it loads the plugin-store
         // manifests once and memoizes the checked-out git walk per
@@ -1343,7 +1386,7 @@ impl DirectoryScanner {
                 }
 
                 let g_path_buf = Path::new(g_path);
-                if let Ok(entries) = fs::read_dir(g_path_buf) {
+                if let Ok(entries) = fs::read_dir(g_path_buf).inspect_err(|e| note_unread(&mut unread, e, g_path_buf)) {
                     for entry in entries.flatten() {
                         let path = entry.path();
                         let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -1396,7 +1439,9 @@ impl DirectoryScanner {
 
                         // 2. Global Rules
                         if RULE_FILENAMES.contains(&filename) {
-                            if let Ok(content) = fs::read_to_string(&path) {
+                            if let Ok(content) =
+                                fs::read_to_string(&path).inspect_err(|e| note_unread(&mut unread, e, &path))
+                            {
                                 let (drifted, is_sym, warning, source_path) = check_asset_drift(&path, &checksums);
                                 if let Some(w) = warning {
                                     parse_warnings.push(w);
@@ -1455,7 +1500,10 @@ impl DirectoryScanner {
                 if skills_shared {
                     ensure_shared_root(&store_opt, &mut shared_agents_root_id);
                 }
-                if skills_path.exists() && skills_path.is_dir() {
+                let skills_dir = fs::metadata(&skills_path)
+                    .inspect_err(|e| note_unread(&mut unread, e, &skills_path))
+                    .is_ok_and(|m| m.is_dir());
+                if skills_dir {
                     let walker = WalkBuilder::new(&skills_path)
                         .hidden(false)
                         .git_ignore(true)
@@ -1496,7 +1544,7 @@ impl DirectoryScanner {
                         let path = entry.path();
                         let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                         if filename == "SKILL.md" {
-                            if let Ok(content) = fs::read_to_string(path) {
+                            if let Ok(content) = fs::read_to_string(path).inspect_err(|e| note_unread(&mut unread, e, path)) {
                                 let parent_dir = path.parent().unwrap_or(&skills_path);
                                 let parent_dir_str = parent_dir.to_string_lossy().to_string();
                                 let parent_dir_canon = canonicalize_asset_path(parent_dir, &mut parse_warnings);
@@ -1584,15 +1632,16 @@ impl DirectoryScanner {
                 // its plugins each carry an `agents/` folder of their own.
                 if agent.id == "antigravity" {
                     let plugins_dir = g_path_buf.join("plugins");
-                    if plugins_dir.exists() && plugins_dir.is_dir() {
-                        if let Ok(entries) = fs::read_dir(plugins_dir) {
-                            for entry in entries.flatten() {
-                                let path = entry.path();
-                                if path.is_dir() {
-                                    let p = path.join("agents");
-                                    if !agent_subagent_paths.contains(&p) {
-                                        agent_subagent_paths.push(p);
-                                    }
+                    if let Ok(entries) = fs::read_dir(&plugins_dir).inspect_err(|e| note_unread(&mut unread, e, &plugins_dir)) {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            let is_dir = fs::metadata(&path)
+                                .inspect_err(|e| note_unread(&mut unread, e, &path))
+                                .is_ok_and(|m| m.is_dir());
+                            if is_dir {
+                                let p = path.join("agents");
+                                if !agent_subagent_paths.contains(&p) {
+                                    agent_subagent_paths.push(p);
                                 }
                             }
                         }
@@ -1604,7 +1653,10 @@ impl DirectoryScanner {
                     if subagents_shared {
                         ensure_shared_root(&store_opt, &mut shared_agents_root_id);
                     }
-                    if subagents_path.exists() && subagents_path.is_dir() {
+                    let subagents_dir = fs::metadata(&subagents_path)
+                        .inspect_err(|e| note_unread(&mut unread, e, &subagents_path))
+                        .is_ok_and(|m| m.is_dir());
+                    if subagents_dir {
                         let walker = WalkBuilder::new(&subagents_path)
                             .hidden(false)
                             .git_ignore(true)
@@ -1640,7 +1692,9 @@ impl DirectoryScanner {
                             let path = entry.path();
                             let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                             if filename.ends_with(".md") {
-                                if let Ok(content) = fs::read_to_string(path) {
+                                if let Ok(content) =
+                                    fs::read_to_string(path).inspect_err(|e| note_unread(&mut unread, e, path))
+                                {
                                     let path_str = path.to_string_lossy().to_string();
                                     let path_canon = canonicalize_asset_path(path, &mut parse_warnings);
                                     // Shared ~/.agents subagents: canonical identity, empty
@@ -1764,6 +1818,10 @@ impl DirectoryScanner {
             parse_warnings.extend(
                 machine.problems.iter().map(|p| format!("{}: {}", p.path, p.detail)),
             );
+            // A config behind a refusal is no problem to warn of; it goes to the access record.
+            for (path, error) in &machine.refused {
+                note_unread(&mut unread, error, path);
+            }
 
             let home_dir = get_home_dir();
             let mut host_root_ids: std::collections::HashMap<&'static str, i64> =
@@ -1878,6 +1936,8 @@ impl DirectoryScanner {
             checksums,
             origin_resolver,
             parse_warnings,
+            unread,
+            unread_repos: Default::default(),
             store_opt,
         }
     }
@@ -1937,6 +1997,8 @@ impl DirectoryScanner {
 
         let mut found_rules = Vec::new();
         let mut found_tools = Vec::new();
+        // Whether a file read below was refused.
+        let mut refused = false;
 
         let mut project_has_skips = false;
 
@@ -2098,7 +2160,7 @@ impl DirectoryScanner {
                 if has_parent_skill(path, root) {
                     continue;
                 }
-                if let Ok(content) = fs::read_to_string(path) {
+                if let Ok(content) = fs::read_to_string(path).inspect_err(|e| refused |= classify_denial(Some(e)).is_some()) {
                     let parent_dir = path.parent().unwrap_or(root);
                     let parent_dir_str = parent_dir.to_string_lossy().to_string();
 
@@ -2228,7 +2290,7 @@ impl DirectoryScanner {
             };
 
             if let Some(agent_id) = is_subagent {
-                if let Ok(content) = fs::read_to_string(path) {
+                if let Ok(content) = fs::read_to_string(path).inspect_err(|e| refused |= classify_denial(Some(e)).is_some()) {
                     let subagent_engine_id =
                         get_engine_key(agent_id).and_then(|k| engine_db_ids.get(k).copied());
                     match parse_subagent_frontmatter(&content) {
@@ -2491,7 +2553,7 @@ impl DirectoryScanner {
             }
 
             for p_str in chain.iter() {
-                if let Ok(content) = fs::read_to_string(p_str) {
+                if let Ok(content) = fs::read_to_string(p_str).inspect_err(|e| refused |= classify_denial(Some(e)).is_some()) {
                     let name = Path::new(p_str)
                         .file_name()
                         .and_then(|n| n.to_str())
@@ -2560,6 +2622,10 @@ impl DirectoryScanner {
                 }
             }
             resolve_pass_2_links(store, &self.cancellation_token, now);
+        }
+
+        if refused {
+            global.unread_repos.insert(project_path_abs.clone());
         }
 
         inventory.project_scans.push(ProjectScan {

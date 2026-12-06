@@ -85,7 +85,7 @@ export function renderBlock(name: BlockName): string {
       "",
       `**MCP hosts (${c.hosts}).** ${joined(c.hostNames)}.`,
     ],
-    ipc: [`The webview reaches the Rust core through ${c.commands} Tauri commands and three events.`],
+    ipc: [`The webview reaches the Rust core through ${c.commands} Tauri commands, and hears from it through events.`],
     tests: [
       `${c.frontendTests} frontend test files under \`src/\`, and ${c.rustTests} Rust integration test files under \`src-tauri/tests/\`.`,
     ],

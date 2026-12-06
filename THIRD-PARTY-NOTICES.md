@@ -274,3 +274,42 @@ The full terms of the Apache License, Version 2.0:
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+## CodeBurn
+
+How Hanger recognises skill, MCP and subagent calls in session lines is ported
+from [CodeBurn](https://github.com/getagentseal/codeburn) by AgentSeal, at
+commit `c69d597355e250accf6f4f94bdee428c2c82198a`: the Claude Code recognisers
+(`src-tauri/src/usage/claude.rs`, from `src/parser.ts` and `src/optimize.ts`)
+and the Codex one (`src-tauri/src/usage/codex.rs`, from
+`src/providers/codex.ts` and `src/codex-fork-replay.ts`), and the walk that finds session and subagent files
+(`src-tauri/src/usage/tail.rs`, from `collectJsonlFiles` in `src/parser.ts`; Hanger's walk reads every `.jsonl`
+at any depth and follows no link below a session folder's root). Each of those files names the CodeBurn source it
+follows. They are written in Rust for Hanger; no CodeBurn code is bundled or
+run. CodeBurn's zstd reader (`scanZstdFrames`) is not ported.
+
+CodeBurn is distributed under the MIT License:
+
+```
+MIT License
+
+Copyright (c) 2026 AgentSeal
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

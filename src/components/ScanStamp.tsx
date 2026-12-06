@@ -29,7 +29,7 @@ export function useScanStampText(scannedAt: Date | null): string {
  * How old the figure beside it is. Stays an age during a scan — whatever
  * control sits next to it already says a scan is running, and saying it
  * twice reads as two pieces of news. Two callers: the foot line's scan slot,
- * where it fills in while no scan is running (`ScanStatusIndicator.tsx`),
+ * where it fills in while no scan or read shows (`ScanStatusIndicator.tsx`),
  * and the content header's toolbar slot while the link map is selected
  * (`App.tsx:1517`) — the map has no inspector column, so that slot holds
  * Rescan and this stamp beside it. It left the summary strip's headline on

@@ -27,3 +27,7 @@ export const rowProseClass = "font-sans text-base-app text-ink-2 leading-body";
  *  `tabular` (a path is not a figure). Distinct from `rowMonoClass`,
  *  which is for values the user reads as numbers. */
 export const monoLabelClass = "font-mono text-small text-ink-3";
+/** The words on a filter chip that names what the list shows (Global's
+ *  "Unused in 30 days"): the secondary size, at ink-1, because it is the
+ *  list's state, not a label that recedes. */
+export const chipLabelClass = "font-sans text-small text-ink-1";

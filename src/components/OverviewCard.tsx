@@ -4,7 +4,7 @@ import BrandIcon from "./BrandIcon";
 import FindingPopover from "./FindingPopover";
 import { LinkStateLegend, type StripReview } from "./SummaryStrip";
 import { useScanStampText } from "./ScanStamp";
-import { ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
+import { AdjustmentsHorizontalIcon, ChevronDownIcon, ChevronRightIcon, ExclamationTriangleIcon, RotateCcwIcon, Square2StackIcon } from "./icons";
 import { captionClass, monoLabelClass, quietLineClass } from "./typeRoles";
 import { miniBtnClass } from "./miniButton";
 import type { EngineContext } from "../types/engineContext";
@@ -47,6 +47,19 @@ import {
   SKILLS_OVER_CAP_NOTE,
   storeAssetsLabel,
 } from "../utils/overviewCopy";
+import type { RepoUsage } from "../types/usage";
+import {
+  USAGE_CALLED_HERE,
+  USAGE_CALLED_HERE_NOTE,
+  USAGE_NESTED_NOTE,
+  usageAlsoLoads,
+  usageCallsHere,
+  usageHeldOnlySince,
+  usageNothingHeld,
+  usageNotReadNow,
+  usageReviewUnused,
+  usageSince,
+} from "../utils/usageCopy";
 
 /** One kind's share of an engine's budget: a button that opens that kind's
  *  tab. Every string arrives formatted from the caller (`switchCopy`). A
@@ -127,6 +140,12 @@ export interface OverviewCardProps {
   /** `get_skill_budgets`; one engine has an entry today. */
   skillBudgets?: SkillBudget[];
   review: StripReview | null;
+  /** The row that opens "Unused in 30 days". Global passes it only with a ready reply that names something; a
+   *  repository's card never does. */
+  unused?: { total: number; onOpen(): void };
+  /** A repository's own assets and the calls made in it (`get_repo_usage`, docs/ipc.md entry 80), drawn after By
+   *  engine. Absent, or a `null` reply, draws no section. */
+  calledHere?: RepoUsage | null;
   /** `scannedAt` in epoch ms, `null` before the first scan. */
   scan: { scannedAt: number | null; scanning: boolean; onRescan: () => void };
   /** `get_engine_status`' engines; `null` before the first answer, which
@@ -198,12 +217,12 @@ function KindBar({ label, value }: { label: string; value: number | null }) {
 /**
  * The overview card (docs/plans/2026-11-26-overview-card.md, Task 3): every
  * engine ranked by its tokens every session, then the chosen engine by kind
- * or, with All engines, the store's link state, then Needs review and
- * Rescan. Purely presentational — it calls nothing. Global's one summary
- * since Task 7: ProfilePane docks it at the list's top right when there is
- * room, or draws it into `OverviewPopover` from the window bar. It draws its
- * own frame, T3's: 280px, the plane radius, frosted (the page token at 86%
- * over a backdrop blur) with a --line border. The popover adds the overlay
+ * or, with All engines, the store's link state, then Needs review, the
+ * unused row and Rescan. Purely presentational — it calls nothing. Global's
+ * one summary since Task 7: ProfilePane docks it at the list's top right
+ * when there is room, or draws it into `OverviewPopover` from the window
+ * bar. It draws its own frame, T3's: 280px, the plane radius, frosted (the
+ * page token at 86% over a backdrop blur) with a --line border. The popover adds the overlay
  * elevation; docked, it has none.
  */
 export default function OverviewCard({
@@ -221,6 +240,8 @@ export default function OverviewCard({
   engineFigures,
   skillBudgets,
   review,
+  unused,
+  calledHere,
   scan,
   statuses = null,
   checksOn = true,
@@ -233,6 +254,7 @@ export default function OverviewCard({
   const [reviewOpen, setReviewOpen] = useState(false);
   const enginesHeadId = useId();
   const secondHeadId = useId();
+  const calledHereHeadId = useId();
   const measureCaptionId = useId();
   const stampText = useScanStampText(scan.scannedAt === null ? null : new Date(scan.scannedAt));
 
@@ -320,6 +342,8 @@ export default function OverviewCard({
         </section>
       )}
 
+      {calledHere && <CalledHereSection headId={calledHereHeadId} reply={calledHere} divided={hasEngines} />}
+
       {showEngine ? (
         <EngineSection
           headId={secondHeadId}
@@ -337,7 +361,7 @@ export default function OverviewCard({
           onOpenSettings={onOpenSettings}
         />
       ) : (
-        <section aria-labelledby={secondHeadId} className={`${SECTION} ${hasEngines ? "border-t border-line" : ""}`}>
+        <section aria-labelledby={secondHeadId} className={`${SECTION} ${hasEngines || calledHere ? "border-t border-line" : ""}`}>
           <SectionHead id={secondHeadId} name={storeHead} caption={pending ? undefined : (storeCaption ?? storeAssetsLabel(storeTotal))} />
           <div className="px-2.5 pt-1.5">
             <LinkStateLegend counts={linkLegend.counts} active={linkLegend.active} onFilter={linkLegend.onFilter} />
@@ -348,8 +372,9 @@ export default function OverviewCard({
       {notice && <div className="px-2 py-2 border-t border-line">{notice}</div>}
 
       {/* Actions. Needs review opens the same FindingPopover the strip's
-          pill does, from the same `review`; Rescan carries the scan's age
-          where the strip kept it in a tooltip. */}
+          pill does, from the same `review`; the unused row is Global's way into
+          its filter; Rescan carries the scan's age where the strip kept it in
+          a tooltip. */}
       <div className="px-2 py-2 border-t border-line">
         {review && review.count > 0 && (
           <span ref={reviewRef} className="relative block">
@@ -378,6 +403,12 @@ export default function OverviewCard({
             />
           </span>
         )}
+        {unused && (
+          <button type="button" onClick={unused.onOpen} className={ACTION_ROW}>
+            <AdjustmentsHorizontalIcon size={14} aria-hidden="true" className="text-ink-2 shrink-0" />
+            <span className="tabular">{usageReviewUnused(unused.total)}</span>
+          </button>
+        )}
         <button type="button" onClick={scan.onRescan} disabled={scan.scanning} className={ACTION_ROW}>
           <RotateCcwIcon size={14} active={scan.scanning} className="text-ink-2 shrink-0" />
           <span>{scan.scanning ? "Scanning" : "Rescan"}</span>
@@ -385,6 +416,44 @@ export default function OverviewCard({
         </button>
       </div>
     </div>
+  );
+}
+
+/** A repository's own skills, subagents and servers with the calls made in it (frame repo-A2 of
+ *  docs/design-ref-prototypes/2026-12-03-usage-show.html): By engine's row with an empty mark cell, the backend's
+ *  figure, and the notes that say what the figures cannot. */
+function CalledHereSection({ headId, reply, divided }: { headId: string; reply: RepoUsage; divided: boolean }) {
+  const notes = [
+    ...reply.later.map((e) => usageHeldOnlySince(e.name, e.since_ms)),
+    ...(reply.nothing_held.length > 0 ? [usageNothingHeld(reply.nothing_held)] : []),
+    ...(reply.unread.length > 0 ? [usageNotReadNow(reply.unread)] : []),
+    ...(reply.also ? [usageAlsoLoads(reply.also.engines, reply.also.names)] : []),
+    USAGE_CALLED_HERE_NOTE,
+    ...(reply.nested ? [USAGE_NESTED_NOTE] : []),
+  ];
+  return (
+    <section aria-labelledby={headId} className={`${SECTION} ${divided ? "border-t border-line" : ""}`}>
+      <SectionHead id={headId} name={USAGE_CALLED_HERE} caption={usageSince(reply.since_ms)} />
+      <div role="group" aria-labelledby={headId}>
+        {/* A skill and a server can share a name: the row's place is its key. */}
+        {reply.rows.map((row, i) => (
+          <div key={i} data-row-name={row.name} className={`${ROW} ${ENGINE_GRID}`}>
+            <span />
+            <span data-cell="name" className="truncate text-ink-1">
+              {row.name}
+            </span>
+            <span data-cell="value" className={`${VALUE} ${row.calls === 0 ? "text-ink-3" : "text-ink-2"}`}>
+              {usageCallsHere(row.calls)}
+            </span>
+          </div>
+        ))}
+      </div>
+      {notes.map((note, i) => (
+        <p key={i} className={`px-2.5 pt-1 ${captionClass}`}>
+          {note}
+        </p>
+      ))}
+    </section>
   );
 }
 

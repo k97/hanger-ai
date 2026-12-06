@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { MessageScroller } from "@shadcn/react/message-scroller";
 import GelMeter from "./GelMeter";
+import ReadingProgress from "./ReadingProgress";
 import MechanismGlyph, { type MechanismWord } from "./MechanismGlyph";
 import EngineReachTiles from "./EngineReachTiles";
 import EngineLabel from "./EngineLabel";
@@ -47,6 +48,8 @@ import InspectorCap from "./InspectorCap";
 import AssetActions from "./AssetActions";
 import ListCard, { ListCardRow } from "./ListCard";
 import ReachCard from "./ReachCard";
+import UsageSection from "./UsageSection";
+import { unusedDisabledReason } from "../utils/usageCopy";
 import ReviewPillActions from "./ReviewPillActions";
 import OriginValue from "./OriginValue";
 import ScanStamp from "./ScanStamp";
@@ -136,12 +139,15 @@ import {
   SAMPLE_FINDING_LINES,
   SAMPLE_ENGINES,
   SAMPLE_ENGINE_STRIP,
+  SAMPLE_REPO_CALLED_HERE,
   SAMPLE_REPO_ENGINE_COUNTS,
   SAMPLE_OVERVIEW_ENGINES,
   SAMPLE_NOT_LOADED,
   SAMPLE_ORIGIN,
   SAMPLE_ORIGIN_BLOCKED,
   SAMPLE_REACH,
+  SAMPLE_USAGE,
+  SAMPLE_USAGE_PROGRESS,
   sampleTileSwitch,
   SAMPLE_REVIEW,
   SAMPLE_REVIEW_ISSUE,
@@ -803,6 +809,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
   const [tab, setTab] = useState(SAMPLE_TABS[0].id);
   const [grouping, setGrouping] = useState<ServerGrouping>("server");
   const [sort, setSort] = useState<ServerSort>("attention");
+  const [unusedOnly, setUnusedOnly] = useState(false);
   // The overview popover's specimen: its own sample trigger and open state.
   const [overviewOpen, setOverviewOpen] = useState(false);
   // The Toggle specimen's pressed state.
@@ -1241,12 +1248,13 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             <UnderlineTabs tabs={SAMPLE_TABS} active={tab} onChange={setTab} ariaLabel="Sample tabs" />
           </Specimen>
 
-          <Specimen name="ViewControl" file="ViewControl.tsx" note="press it; grouping and sort are kept, so the check mark moves" unclipped>
+          <Specimen name="ViewControl" file="ViewControl.tsx" note="press it; grouping, sort and Show are kept, so the check mark moves. The second has no MCP rows beside it, and a Show choice that cannot be made yet" unclipped>
             <ViewControl
-              grouping={grouping}
-              sort={sort}
-              onGroupingChange={setGrouping}
-              onSortChange={setSort}
+              rows={{ grouping, sort, onGroupingChange: setGrouping, onSortChange: setSort }}
+              show={{ unusedOnly, disabledReason: null, onChange: setUnusedOnly }}
+            />
+            <ViewControl
+              show={{ unusedOnly: false, disabledReason: unusedDisabledReason({ state: "short_history", held_since_ms: null }), onChange: () => {} }}
             />
           </Specimen>
 
@@ -1446,7 +1454,7 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen
             name="SettingsPane"
             file="SettingsPane.tsx"
-            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys section asks the live key and model commands when chosen, so leave General selected to stay off IPC"
+            note="the Settings screen: the section list and the chosen section, fed fixture props from SETTINGS_SECTIONS; export and import call the native file dialogs only on a click, and the AI keys and Permissions sections ask live commands when chosen, so leave General selected to stay off IPC"
           >
             <div className="h-[420px] overflow-hidden flex flex-col">
               <SettingsPane
@@ -1463,6 +1471,8 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
                 consentUsage={false}
                 onConsentUsage={() => {}}
                 onImported={() => {}}
+                usageCounting={false}
+                onUsageCounting={() => {}}
                 section={settingsSection}
                 onSection={setSettingsSection}
               />
@@ -1569,16 +1579,17 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
 
           <Specimen name="OverviewCard · All engines" file="OverviewCard.tsx" note="no engine picked: the second section is the global store with its total and the link-state meter and legend, whose toggles filter the list (round 14 q2)">
             <div>
-              <OverviewCard {...overview} />
+              <OverviewCard {...overview} unused={{ total: 6, onOpen: () => {} }} />
             </div>
           </Specimen>
 
-          <Specimen name="OverviewCard · a repository" file="OverviewCard.tsx" note="a repository's figures: By engine lists the engines that reach it with their asset counts, none a button and no All engines row; the store section is headed by the folder's name; a notice, when given, is its own bordered section above the actions">
+          <Specimen name="OverviewCard · a repository" file="OverviewCard.tsx" note="a repository's figures: By engine lists the engines that reach it with their asset counts, none a button and no All engines row; then Its assets, called here: the repository's own skills, subagents and servers with the calls made in it, at most four, No calls receding, and the notes on later history, uncounted engines and the working folder; the store section is headed by the folder's name; a notice, when given, is its own bordered section above the actions">
             <div>
               <OverviewCard
                 {...overview}
                 onSelectEngine={undefined}
                 engineCounts={SAMPLE_REPO_ENGINE_COUNTS}
+                calledHere={SAMPLE_REPO_CALLED_HERE}
                 storeHead="hanger-ai"
                 notice={<p className="px-2.5 text-small text-ink-2">Linked from the global store.</p>}
               />
@@ -1777,8 +1788,18 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
             </div>
           </Specimen>
 
-          <Specimen name="ScanStatusIndicator" file="ScanStatusIndicator.tsx" note="the foot line's live progress">
-            <ScanStatusIndicator status={SAMPLE_SCAN_STATUS} />
+          <Specimen name="ScanStatusIndicator" file="ScanStatusIndicator.tsx" note="the foot line's live progress: a scan, and with none running a long read of the session files">
+            <div className="flex items-center gap-6 flex-wrap">
+              <ScanStatusIndicator status={SAMPLE_SCAN_STATUS} progress={null} />
+              <ScanStatusIndicator status={{ phase: "idle", activeRootLabel: null, queued: 0 }} progress={SAMPLE_USAGE_PROGRESS} />
+            </div>
+          </Specimen>
+
+          <Specimen name="ReadingProgress" file="ReadingProgress.tsx" note="a long read of the session files, a percent over the line-tone progress meter: under a setting in Settings → Data, and as the Usage section's row">
+            <div className="max-w-[384px] flex flex-col gap-4">
+              <ReadingProgress percent={SAMPLE_USAGE_PROGRESS.percent!} />
+              <ReadingProgress percent={SAMPLE_USAGE_PROGRESS.percent!} row />
+            </div>
           </Specimen>
 
           <Specimen name="HangerMark" file="HangerMark.tsx" note="--brand, currentColor, three sizes" sample={false}>
@@ -1863,6 +1884,14 @@ export default function DesignSystemPane({ section }: DesignSystemPaneProps) {
           <Specimen name="ReachCard" file="ReachCard.tsx" note="the inspector's Reach section; press a plate, or arrow across them">
             <div className="max-w-[384px]">
               <ReachCard reach={SAMPLE_REACH} />
+            </div>
+          </Specimen>
+
+          <Specimen name="UsageSection" file="UsageSection.tsx" note="the first section of an inspector's Details tab: a skill's calls beside a loader Hanger does not count, under a later read, a skill with none that a subagent preloads, a server with an engine it cannot read now, counting off, and a first read under way">
+            <div className="max-w-[384px]">
+              {SAMPLE_USAGE.map((s, i) => (
+                <UsageSection key={i} usage={s.usage} noun={s.noun} progress={s.progress ?? null} />
+              ))}
             </div>
           </Specimen>
 

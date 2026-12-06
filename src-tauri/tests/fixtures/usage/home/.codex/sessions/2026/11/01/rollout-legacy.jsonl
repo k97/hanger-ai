@@ -1,0 +1,2 @@
+{"timestamp":"2026-11-01T10:00:00.000Z","type":"session_meta","payload":{"id":"x1","cwd":"/work/codex-demo","source":"cli"}}
+{"timestamp":"2026-11-01T10:00:10.000Z","type":"event_msg","payload":{"type":"mcp_tool_call_end","call_id":"c1","invocation":{"server":"demo","tool":"search","arguments":{"q":"x"}}}}
