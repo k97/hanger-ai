@@ -38,6 +38,7 @@ import {
   usageUncountedLoaders,
 } from "../utils/usageCopy";
 import type { StripReview } from "./SummaryStrip";
+import DisclosureBanner from "./DisclosureBanner";
 import OverviewCard, { type EngineStripFigures } from "./OverviewCard";
 import { PresetMenu } from "./ProfileControl";
 import type { EngineStatusReply } from "../types/engineStatus";
@@ -1342,9 +1343,11 @@ export default function ProfilePane({
   // The line under the chip. None on Rules, where "these" would read as the rules the filter never lists.
   const unusedTab = unused && unusedKey ? unused.tabs[unusedKey] : null;
   // The uncounted engines follow only with a row drawn: "these" has nothing to point at otherwise.
-  const unusedNote = unusedTab
+  const unusedLines = unusedTab ? unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty) : null;
+  // What folds under the counted sentence: what was left out, then the notes.
+  const unusedMore = unusedLines
     ? [
-        unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty),
+        unusedLines.leftOut,
         // By kind, All included: an engine counted for one kind and not another would otherwise read as both seen and unseen.
         ...(unusedEmpty || !unused
           ? []
@@ -1548,7 +1551,19 @@ export default function ProfilePane({
               )
             }
           />
-          {unusedNote && <p className={`${captionClass} px-2.5 pt-2`}>{unusedNote}</p>}
+          {unusedLines?.counted && unusedMore ? (
+            <div data-testid="unused-note" className="px-2.5 pt-2">
+              <DisclosureBanner variant="info" summary={unusedLines.counted} wrap>
+                <p>{unusedMore}</p>
+              </DisclosureBanner>
+            </div>
+          ) : (
+            (unusedLines?.counted || unusedMore) && (
+              <p data-testid="unused-note" className={`${captionClass} px-2.5 pt-2`}>
+                {unusedLines?.counted || unusedMore}
+              </p>
+            )
+          )}
         </div>
       </div>
       </div>

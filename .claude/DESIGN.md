@@ -1043,15 +1043,18 @@ name, or by registration key in that view); rules, both Switched off groups
 and config problem rows are not drawn; and each head's figure is the reply's.
 The tabs' counts stay the store's. A `bg-tint` pill, "Unused in 30 days" with
 a `miniIconBtnClass` close ("Remove filter"), ends the tabs' row
-(`CategoryFilterCards`' `trailing`), and under it a `captionClass` line says
-which engines were counted and what is left out (`unusedLine`), followed,
-when a kind's `also` names engines that load listed rows and that Hanger
-does not count for that kind, by a note per kind naming them and the kind
-(`usageUncountedLoaders`; All takes one from each of skills, MCP servers and
-subagents, since Codex is counted for servers and not skills), all from the
-reply's entries (`tabs`; Rules and Agents have none and draw no line);
-with no row drawn under it only "Not shown: …" stays, without the note,
-and with nothing left out either there is no line. With no row
+(`CategoryFilterCards`' `trailing`). Under it an `info` `DisclosureBanner`,
+closed at first, takes the sentence naming which engines were counted as its
+summary (`unusedLine` → `counted`) and folds the rest: what is left out
+(`leftOut`), then, when a kind's `also` names engines that load listed rows
+and that Hanger does not count for that kind, a note per kind naming them
+and the kind (`usageUncountedLoaders`; All takes one from each of skills,
+MCP servers and subagents, since Codex is counted for servers and not
+skills), all from the reply's entries (`tabs`; Rules and Agents have none
+and draw no line). With nothing to fold the sentence is a plain
+`captionClass` line; with no row drawn under it only "Not shown: …" stays,
+as that plain line and without the notes, and with nothing left out either
+there is no line. With no row
 to draw the pane says "Nothing to review." only when the reply's figure for
 the shown tab is zero (All reads `total`, MCP servers `servers`); above zero,
 a named asset has no row and no empty state is drawn at all. Either way the

@@ -167,6 +167,15 @@ const rows = (group: string) =>
     (row) => row.textContent ?? ""
   );
 const head = (group: string) => within(document.getElementById(group)!).getByRole("heading").textContent;
+// The whole line under the chip: a plain line as it is, a folded one opened first and read as summary then body.
+const note = () => {
+  const el = screen.queryByTestId("unused-note");
+  if (!el) return undefined;
+  const toggle = el.querySelector("button");
+  if (!toggle) return el.textContent;
+  if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+  return `${toggle.textContent} ${toggle.nextElementSibling?.textContent}`;
+};
 
 describe("ProfilePane, unused in 30 days", () => {
   it("offers the filter disabled with the date until 30 days are held", async () => {
@@ -214,11 +223,9 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(head("group-tools")).toBe("MCP servers5");
     expect(head("group-subagents")).toBe("Subagents3");
     expect(screen.getByText("Unused in 30 days")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days."
-      )
-    ).toBeTruthy();
+    expect(note()).toBe(
+      "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days."
+    );
     fireEvent.click(chipClose()!);
     expect(chipClose()).toBeNull();
     expect(rows("group-skills")).toHaveLength(2);
@@ -237,7 +244,6 @@ describe("ProfilePane, unused in 30 days", () => {
   });
 
   it("words the line from the shown tab's entry, in both server views, and draws none on a tab with no kind", async () => {
-    const line = () => screen.queryByText(/Hanger counted no calls|Not shown/)?.textContent;
     const claude = "Hanger counted no calls to these from Claude Code in 30 days.";
     const servers =
       "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 11 loaded where Hanger does not count these calls.";
@@ -255,7 +261,7 @@ describe("ProfilePane, unused in 30 days", () => {
     for (const [props, expected] of cases) {
       rerender(pane(props));
       expect(chipClose()).toBeTruthy();
-      expect(line(), JSON.stringify(props)).toBe(expected);
+      expect(note(), JSON.stringify(props)).toBe(expected);
     }
   });
 
@@ -357,9 +363,8 @@ describe("ProfilePane, unused in 30 days", () => {
     render(pane());
     await turnOn();
     const { engines, not_shown } = ready.tabs.total;
-    expect(
-      screen.getByText(`${unusedLine(engines, not_shown, true)} ${usageUncountedLoaders(["Gemini CLI"], "Skills")}`)
-    ).toBeTruthy();
+    const { counted, leftOut } = unusedLine(engines, not_shown, true);
+    expect(note()).toBe(`${counted} ${leftOut} ${usageUncountedLoaders(["Gemini CLI"], "Skills")}`);
   });
 
   it("names the kind on All, so an engine counted for one kind is not called unseen", async () => {
@@ -368,15 +373,15 @@ describe("ProfilePane, unused in 30 days", () => {
     reply = { ...ready, tabs: { ...ready.tabs, skills: { ...ready.tabs.skills, also: codex } } };
     render(pane());
     await turnOn();
-    expect(screen.getByText(/Codex also loads some of these skills\. Hanger doesn't count skill calls there\./)).toBeTruthy();
-    expect(screen.queryByText(/can't see calls there/)).toBeNull();
+    expect(note()).toContain("Codex also loads some of these skills. Hanger doesn't count skill calls there.");
+    expect(note()).not.toContain("can't see calls there");
   });
 
   it("draws a kind's note on All and on that kind's tab only", async () => {
     // OpenCode counts skills and subagents, not MCP servers.
     const opencode = { engines: ["OpenCode"], names: ["github"] };
     reply = { ...ready, tabs: { ...ready.tabs, servers: { ...ready.tabs.servers, also: opencode } } };
-    const note = usageUncountedLoaders(["OpenCode"], "Tools");
+    const kindNote = usageUncountedLoaders(["OpenCode"], "Tools");
     for (const [over, drawn] of [
       [{}, true],
       [{ selectedCategory: "Tools" as const }, true],
@@ -384,9 +389,29 @@ describe("ProfilePane, unused in 30 days", () => {
     ] as const) {
       render(pane(over));
       await turnOn();
-      expect(screen.queryByText(new RegExp(note.replace(/\./g, "\\."))) !== null).toBe(drawn);
+      expect(note()?.includes(kindNote)).toBe(drawn);
       cleanup();
     }
+  });
+
+  it("folds what was left out under the counted sentence, closed at first", async () => {
+    render(pane());
+    await turnOn();
+    const toggle = within(screen.getByTestId("unused-note")).getByRole("button");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toBe("Hanger counted no calls to these from Claude Code or Codex in 30 days.");
+    expect(screen.queryByText(/Not shown/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText(/^Not shown: 41 loaded where Hanger does not count these calls; 2 newer than 30 days\.$/)).toBeTruthy();
+  });
+
+  it("draws the counted sentence as a plain line with nothing to fold under it", async () => {
+    reply = { ...ready, tabs: { ...ready.tabs, total: { ...ready.tabs.total, not_shown: { uncounted: 0, waiting: 0, newer: 0 } } } };
+    render(pane());
+    await turnOn();
+    const line = screen.getByTestId("unused-note");
+    expect(line.querySelector("button")).toBeNull();
+    expect(line.textContent).toBe("Hanger counted no calls to these from Claude Code or Codex in 30 days.");
   });
 
   it("leaves the uncounted engines out with no row under the line", async () => {
@@ -630,8 +655,8 @@ describe("ProfilePane, unused in 30 days", () => {
       [4, 5, 6, ` Not shown: ${a}; ${c}; ${b}.`],
     ];
     for (const [uncounted, waiting, newer, rest] of mixes) {
-      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer }, true)).toBe(lead + rest);
-      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer }, false)).toBe(rest.trim());
+      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer }, true)).toEqual({ counted: lead, leftOut: rest.trim() });
+      expect(unusedLine(["Claude Code"], { uncounted, waiting, newer }, false)).toEqual({ counted: "", leftOut: rest.trim() });
     }
   });
 });

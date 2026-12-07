@@ -105,17 +105,22 @@ export function unusedDisabledReason(reply: UnusedAssets | null): string | null 
   }
 }
 
-/** The line under the chip. With no row drawn under it, its first sentence is left out. A part the backend counts as
- *  zero is dropped, and with all three so is "Not shown". `""`: nothing to draw. */
-export function unusedLine(engines: string[], { uncounted, waiting, newer }: NotShown, rowsDrawn: boolean): string {
+/** The line under the chip, as its two sentences. `counted` is `""` with no row drawn under it. A part the backend
+ *  counts as zero is dropped, and with all three `leftOut` is `""`. */
+export function unusedLine(
+  engines: string[],
+  { uncounted, waiting, newer }: NotShown,
+  rowsDrawn: boolean
+): { counted: string; leftOut: string } {
   const parts = [
     uncounted !== 0 && `${uncounted} loaded where Hanger does not count these calls`,
     waiting !== 0 && `${waiting} waiting on 30 days of calls or on session files Hanger can't read`,
     newer !== 0 && `${newer} newer than 30 days`,
   ].filter(Boolean);
-  const counted = rowsDrawn && `Hanger counted no calls to these from ${orNames(engines)} in 30 days.`;
-  const left = parts.length > 0 && `Not shown: ${parts.join("; ")}.`;
-  return [counted, left].filter(Boolean).join(" ");
+  return {
+    counted: rowsDrawn ? `Hanger counted no calls to these from ${orNames(engines)} in 30 days.` : "",
+    leftOut: parts.length > 0 ? `Not shown: ${parts.join("; ")}.` : "",
+  };
 }
 
 /** The note after the line, one per kind whose listed rows have loaders Hanger does not count for that kind. Signed off
