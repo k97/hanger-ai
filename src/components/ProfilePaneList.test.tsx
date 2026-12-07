@@ -136,7 +136,7 @@ describe("Global's list", () => {
       .map((r) => within(r).getByTestId("list-row-chip"));
     expect(chips.map((c) => [c.textContent, c.getAttribute("title")])).toEqual([
       ["skills", "~/.agents/skills/xlsx"],
-      ["skills/synced/73ef…", "~/.agents/skills/synced/73ef0845-7f14/xlsx"],
+      ["skills/synced/73ef…7f14", "~/.agents/skills/synced/73ef0845-7f14/xlsx"],
     ]);
   });
 

@@ -211,7 +211,7 @@ describe("namedBySourceFile", () => {
 
 describe("sameNameFolders", () => {
   // Task 3 of docs/plans/2026-12-07-skills-hidden-folders.md: Karthik picked option B on 2026-12-07,
-  // the folder below the one the copies share, a long folder name cut to its first four characters.
+  // the folder below the one the copies share, a folder name over 12 characters cut in the middle to its first and last four.
   const synced = "/Users/k/.agents/skills/synced/73ef0845-7f14-4b2a-9ea2-67baacb53cf1_5ea1b978";
   const twins = [
     { name: "writing-great-skills", path: "/Users/k/.agents/skills/writing-great-skills" },
@@ -222,7 +222,7 @@ describe("sameNameFolders", () => {
   it("labels each copy of a shared name by the folders below the ones they share", () => {
     const labels = sameNameFolders(twins);
     expect(labels.get("/Users/k/.agents/skills/writing-great-skills")).toBe("skills");
-    expect(labels.get(`${synced}/writing-great-skills`)).toBe("skills/synced/73ef…");
+    expect(labels.get(`${synced}/writing-great-skills`)).toBe("skills/synced/73ef…b978");
   });
 
   it("gives a name nobody else carries no label", () => {
@@ -242,8 +242,18 @@ describe("sameNameFolders", () => {
     expect([labels.get("/S/skills/x"), labels.get("/S/skills/x copy"), labels.get("/S/skills/synced/0123456789abcdef/x")]).toEqual([
       "x",
       "x copy",
-      "synced/0123…/x",
+      "synced/0123…cdef/x",
     ]);
+  });
+
+  it("keeps the end of a long name, so a copy beside it still reads apart (--dev re-check, finding A)", () => {
+    const labels = sameNameFolders([
+      { name: "writing-great-skills", path: "/S/skills/writing-great-skills" },
+      { name: "writing-great-skills", path: "/S/skills/writing-great-skills copy" },
+      { name: "writing-great-skills", path: "/S/skills/synced/73ef0845-aaaa/writing-great-skills" },
+      { name: "writing-great-skills", path: "/S/skills/synced/73ef0845-bbbb/writing-great-skills" },
+    ]);
+    expect([...labels.values()]).toEqual(["writ…ills", "writ…copy", "synced/73ef…aaaa/writ…ills", "synced/73ef…bbbb/writ…ills"]);
   });
 
   it("labels sibling folders by their own names", () => {

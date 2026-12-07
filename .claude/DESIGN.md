@@ -927,9 +927,12 @@ the right, `shrink-0 whitespace-nowrap`, a server's transport chip
 (`max-w-40 truncate`, mono `text-micro`) and `EngineReachTiles`. In Global's
 Skills group, a skill whose name another global skill shares takes the chip
 too: its folder below the folders the copies share (`skills`,
-`skills/synced/73ef…`), or, for copies in one folder, the copy's own folder
-(`x`, `x copy`; `listRowCopy.ts` → `sameNameFolders`), with
-`chipTitle`, the `~`-folded path, as its `title` (Task 3 of
+`skills/synced/73ef…be05`), a name over 12 characters cut to its first and
+last four; when two copies share a folder, every copy's label runs to its own
+folder (`x`, `x copy`, `synced/0123…cdef/x`; `listRowCopy.ts` →
+`sameNameFolders`), with
+`chipTitle`, the `~`-folded path, as its `title`; a folder chip is
+`max-w-60`, since its end is what differs (Task 3 of
 `docs/plans/2026-12-07-skills-hidden-folders.md`, option B, 2026-12-07). Line 2,
 `mt-px`: the detail, `text-small text-ink-3 truncate`, and the figure,
 `ml-auto shrink-0 whitespace-nowrap tabular text-small`, in `ink-3` or its

@@ -52,6 +52,14 @@ describe("ListRow", () => {
     expect(screen.getByTestId("list-row-chip").hasAttribute("title")).toBe(false);
   });
 
+  it("lets a folder chip widen to 240px before it cuts, where a transport chip stops at 160px (class contract; the dev app measures it)", () => {
+    renderRow({ chip: "skills/synced/73ef…be05", chipTitle: "~/.agents/skills/synced/73ef0845/x" });
+    expect(screen.getByTestId("list-row-chip").className).toContain("max-w-60");
+    cleanup();
+    renderRow();
+    expect(screen.getByTestId("list-row-chip").className).toContain("max-w-40");
+  });
+
   it("shows name, chip, marks, detail and figure, in that order", () => {
     const { row } = renderRow();
     const order = ["list-row-name", "list-row-chip", "engine-reach-tiles", "list-row-detail", "list-row-figure"].map(

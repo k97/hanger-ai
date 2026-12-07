@@ -21,11 +21,12 @@ const ICON_FOR = {
 } as const;
 
 /** A server's transport, or the folder of a skill whose name another global
- *  skill shares, beside its engine marks. Capped at 160px and cut
- *  with an ellipsis, so a long URL's domain gives way before the name does
- *  (the card row's F4 rule, 2026-11-25, kept). */
-const chipClass =
-  "max-w-40 truncate text-micro font-mono bg-plane border border-line px-2 py-px rounded-pill text-ink-2";
+ *  skill shares, beside its engine marks. A transport is capped at 160px and
+ *  cut with an ellipsis, so a long URL's domain gives way before the name does
+ *  (the card row's F4 rule, 2026-11-25, kept). A folder is what tells two rows
+ *  apart and is cut at its end, so it widens to 240px first: three of this
+ *  machine's ran 159 to 179px (2026-12-07). */
+const chipClass = "truncate text-micro font-mono bg-plane border border-line px-2 py-px rounded-pill text-ink-2";
 
 const toneClass = {
   danger: "text-state-danger font-medium",
@@ -37,7 +38,8 @@ export interface ListRowProps {
   name: string;
   /** A server's transport, or the folder that tells a same-name skill apart. */
   chip?: string;
-  /** The chip's hover text: a same-name skill's whole folder. */
+  /** The chip's hover text: a same-name skill's whole folder. Given, the
+   *  chip is a folder and widens to 240px before it cuts. */
   chipTitle?: string;
   /** Line 2, left: a description or a status sentence. Absent draws nothing. */
   detail?: string;
@@ -154,7 +156,7 @@ export default function ListRow({
           </span>
           <span data-testid="list-row-trail" className="flex items-center gap-2 shrink-0 whitespace-nowrap">
             {chip && (
-              <span data-testid="list-row-chip" title={chipTitle} className={chipClass}>
+              <span data-testid="list-row-chip" title={chipTitle} className={`${chipTitle ? "max-w-60" : "max-w-40"} ${chipClass}`}>
                 {chip}
               </span>
             )}
