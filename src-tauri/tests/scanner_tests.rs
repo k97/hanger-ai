@@ -3258,3 +3258,65 @@ fn scan_targets_opens_a_bounded_number_of_connections() {
     assert!(cold <= 3, "a cold scan of {} targets opened {} connections", targets.len(), cold);
     assert!(warm <= 3, "a warm rescan of {} targets opened {} connections", targets.len(), warm);
 }
+
+// docs/plans/2026-12-07-skills-hidden-folders.md: below a global skills
+// folder, a `.`-named directory is not walked, except `.system` directly
+// under it (Codex's rule).
+#[test]
+fn hidden_below_skills_root_keeps_only_a_top_level_system() {
+    use tauri_app_lib::scanner::hidden_below_skills_root as hidden;
+    let root = Path::new("/h/.agents/skills");
+    assert!(!hidden(root, Path::new("/h/.agents/skills/.system/x")), ".system/x is kept");
+    assert!(hidden(root, Path::new("/h/.agents/skills/.system/.y/x")), ".system/.y/x is dropped");
+    assert!(hidden(root, Path::new("/h/.agents/skills/x/.system/y")), "x/.system/y is dropped");
+    assert!(hidden(root, Path::new("/h/.agents/skills/.trash/x")), ".trash/x is dropped");
+    assert!(!hidden(root, Path::new("/h/.agents/skills/a")), "the root's own dot-folder is not read");
+}
+
+/// A fake home in this machine's shape: a real `~/.claude` whose `skills` is a
+/// symlink to `~/.agents/skills`, holding one plain skill, one under `.system`,
+/// one under a synced bucket's `.staging`, and one under `.trash`. Returns the
+/// temp dir, the scanner, an empty project to scan (the project walk enters
+/// dot-folders, so the home is not scanned as one), and the canonical skills
+/// folder, the form the store holds.
+fn hidden_skills_home() -> (tempfile::TempDir, DirectoryScanner, std::path::PathBuf, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let skills = home.join(".agents/skills");
+    for (dir, name) in [
+        ("a", "a"),
+        (".system/b", "b"),
+        ("synced/x/.staging/1/.replaced-1", "c"),
+        (".trash/9/d", "d"),
+    ] {
+        fs::create_dir_all(skills.join(dir)).unwrap();
+        fs::write(skills.join(dir).join("SKILL.md"), format!("---\nname: {name}\ndescription: t\n---\n")).unwrap();
+    }
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    std::os::unix::fs::symlink(&skills, home.join(".claude/skills")).unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    std::env::set_var("HANGER_TEST_HOME", home.to_str().unwrap());
+    let scanner = DirectoryScanner {
+        db_path: tmp.path().join("hidden.db"),
+        cancellation_token: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let canon = fs::canonicalize(&skills).unwrap();
+    (tmp, scanner, project, canon)
+}
+
+#[test]
+fn the_global_skills_walk_skips_hidden_folders_but_system() {
+    let _guard = ENV_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let (_tmp, scanner, project, _) = hidden_skills_home();
+    let inventory = scanner.scan(&project).unwrap();
+    let mut names: Vec<&str> = inventory
+        .skills
+        .iter()
+        .filter(|s| matches!(s.scope, Some(Scope::Global { .. })))
+        .map(|s| s.name.as_str())
+        .collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names, ["a", "b"], "global skills: a plain folder and .system only");
+}

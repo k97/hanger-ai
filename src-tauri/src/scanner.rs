@@ -500,6 +500,20 @@ fn canonicalize_asset_path(path: &Path, parse_warnings: &mut Vec<String>) -> Str
     }
 }
 
+/// Whether `path` sits under a `.`-named directory below the global skills
+/// folder `root`, other than `.system` directly under it: Codex's rule
+/// (openai/codex `66f3af35d5`, `loader/discovery.rs`; bundled skills live in
+/// `skills/.system`), applied to every engine's global skills folder
+/// (docs/plans/2026-12-07-skills-hidden-folders.md). `root`'s own components
+/// are not read, so `~/.agents/skills` itself is not hidden.
+pub fn hidden_below_skills_root(root: &Path, path: &Path) -> bool {
+    let Ok(below) = path.strip_prefix(root) else { return false };
+    below.components().enumerate().any(|(i, c)| {
+        let name = c.as_os_str().to_string_lossy();
+        name.starts_with('.') && !(i == 0 && name == ".system")
+    })
+}
+
 pub fn get_global_agents() -> Vec<Agent> {
     get_global_agents_with_denials().0
 }
@@ -1504,9 +1518,13 @@ impl DirectoryScanner {
                     .inspect_err(|e| note_unread(&mut unread, e, &skills_path))
                     .is_ok_and(|m| m.is_dir());
                 if skills_dir {
+                    // .hidden(false) stays: the crate's own hidden check runs
+                    // before filter_entry and would drop `.system` too.
+                    let walk_root = skills_path.clone();
                     let walker = WalkBuilder::new(&skills_path)
                         .hidden(false)
                         .git_ignore(true)
+                        .filter_entry(move |e| !hidden_below_skills_root(&walk_root, e.path()))
                         .build();
                     for entry in walker {
                         let entry = match entry {
