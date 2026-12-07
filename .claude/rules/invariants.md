@@ -22,7 +22,9 @@ is forbidden — enforced by `src/__tests__/no-frontend-counting.test.ts`, which
 fails on any match not on an explicit allowlist, and also fails when an
 allowlist entry stops matching. A boolean derived from an array
 (`names.length > 0`) is not a count and passes; a `const fooCount = x.length`
-is and does not.
+is and does not. The guard fails every `.reduce(`, whatever it computes: a
+common-prefix fold went red on 2026-12-07 and was rewritten as a loop
+(`listRowCopy.ts` → `belowShared`) rather than allowlisted.
 
 **Link state is derived at read time, not stored.** The `links` table has a
 `mechanism` column (`src-tauri/src/preferences.rs:256`) but no `state` column;

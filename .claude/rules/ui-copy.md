@@ -8,6 +8,12 @@
   this on 2026-08-16 after a pending line shipped as first drafted.
 - **His suggested wording is direction, not the string.** Take the intent,
   write the line properly in the app's voice, show him the result.
+- **A label that tells rows apart is proven on rows that tie, at drawn
+  width.** The same-name folder chip (2026-12-07) passed on this machine's 21
+  pairs and took two `--dev` rounds: copies in one parent got the same label,
+  a first-four-characters cut tied `writ…`/`writ…`, and the 160px chip cut at
+  the end, where the labels differ. Test same parent, shared prefix and long
+  names, and measure `scrollWidth` against `clientWidth` in the dev app.
 - **Copy must be literally true of the code.** "Results appear as roots
   finish" shipped and was false — inventory lands only on `scan://complete`.
   Read what the code does before describing it. A claim of absence ("X is

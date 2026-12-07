@@ -3,6 +3,13 @@
 `verification.md` accepts only screenshots from a running build. How to take one
 that tells the truth from the `tauri dev` app:
 
+- **A dev window that never came frontmost can capture blank.** On
+  2026-12-07 `screencapture -l` of the dev window (launched without focus,
+  `dev_icon::launch_focus`) returned an empty dark frame with only the
+  traffic lights. The bridge's `webview_screenshot` with a `filePath`
+  returned the real render without touching focus; use it, and read the DOM
+  in the same bridge session. After an HMR edit, a DOM read can still see the
+  old render: read twice before concluding a fix did nothing.
 - **Bring the window frontmost before capturing a state change.** An occluded
   WKWebView suspends CSS transitions and smooth-scroll; `screencapture -o -x
   -l<windowid>` still returns a frame, frozen at the transition's start value

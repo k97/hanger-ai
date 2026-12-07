@@ -133,6 +133,13 @@ time, and they commit to the same branch. `ListAgents` shows the others.
   it rather than picking the one that lets you continue.
 - Say so before touching a file a peer is mid-edit on (`SendMessage`).
 
+- **A brief that lets a subagent build must name where its build output
+  goes.** On 2026-12-07 a `--dev` reviewer set `CARGO_TARGET_DIR` inside the
+  checkout (`src-tauri/target-review-unused/`): 1,330 untracked files, not
+  gitignored, that `gitleaks --no-git` would walk; its own `rm -rf` was
+  denied. Put `CARGO_TARGET_DIR` (and any scratch) under the scratchpad in
+  the brief, and check `git status --untracked-files=all` when it returns.
+
 - **Concurrent subagents share one git index, and that inverts the rule
   above.** Two agents working in the same worktree on *disjoint* files must
   commit with explicit paths — a bare `git commit` commits the whole index,
