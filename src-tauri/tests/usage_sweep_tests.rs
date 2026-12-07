@@ -751,6 +751,172 @@ fn the_usage_module_sends_nothing_anywhere() {
     }
 }
 
+const ZST_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/usage");
+
+/// A fixture's bytes: `codex-rollout{,-part1,-part2}.jsonl{,.zst}`, each `.zst` made by the `zstd` CLI from the
+/// `.jsonl` beside it.
+fn zst_fixture(name: &str) -> Vec<u8> {
+    fs::read(Path::new(ZST_FIXTURES).join(name)).unwrap()
+}
+
+fn codex_sessions(home: &Path) -> Vec<Root> {
+    vec![Root { engine: Engine::Codex, dir: home.join(".codex/sessions") }]
+}
+
+/// Writes `bytes` as `name` in a dated Codex session folder.
+fn rollout(home: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let dir = home.join(".codex/sessions/2026/11/02");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn inode(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).unwrap().ino()
+}
+
+#[test]
+fn a_compressed_codex_rollout_is_read() {
+    let plain = setup();
+    rollout(&plain.home, "rollout-z.jsonl", &zst_fixture("codex-rollout.jsonl"));
+    sweep(&plain.db, &codex_sessions(&plain.home));
+    let s = setup();
+    let archive = rollout(&s.home, "rollout-z.jsonl.zst", &zst_fixture("codex-rollout.jsonl.zst"));
+
+    let (commit, reports) = sweep(&s.db, &codex_sessions(&s.home));
+
+    assert_eq!(commit, Commit::Written);
+    assert_eq!(rows(&s.db), rows(&plain.db));
+    assert_eq!(ids(&s.db), ["z-a1", "z-b1", "z-b2"]);
+    assert!(rows(&s.db).iter().all(|r| r.folder.as_deref() == Some("/work/zst-demo")));
+    let stored = source_rows(&s.db);
+    assert_eq!(stored.len(), 1);
+    assert_eq!((stored[0].offset, stored[0].size, stored[0].skipped), (size(&archive), size(&archive) as i64, 0));
+    assert_eq!(last_reports(&reports).into_iter().map(|r| r.state).collect::<Vec<_>>(), [SourceState::Readable]);
+}
+
+#[test]
+fn the_plain_rollout_wins_over_its_compressed_twin() {
+    let s = setup();
+    let plain = rollout(&s.home, "rollout-t.jsonl", &zst_fixture("codex-rollout-part1.jsonl"));
+    rollout(&s.home, "rollout-t.jsonl.zst", &zst_fixture("codex-rollout.jsonl.zst"));
+
+    sweep(&s.db, &codex_sessions(&s.home));
+
+    let stored = source_rows(&s.db);
+    assert_eq!(stored.iter().map(|r| r.inode).collect::<Vec<_>>(), [inode(&plain)]);
+    assert_eq!(ids(&s.db), ["z-a1"]);
+}
+
+#[test]
+fn a_rollout_keeps_its_session_ref_when_compressed() {
+    let s = setup();
+    // Codex appends to the plain file and then compresses it, so the archive carries a call the plain file lacked.
+    let plain = rollout(&s.home, "rollout-k.jsonl", &zst_fixture("codex-rollout-part1.jsonl"));
+    sweep(&s.db, &codex_sessions(&s.home));
+    assert_eq!(ids(&s.db), ["z-a1"]);
+    fs::remove_file(&plain).unwrap();
+    rollout(&s.home, "rollout-k.jsonl.zst", &zst_fixture("codex-rollout.jsonl.zst"));
+
+    sweep(&s.db, &codex_sessions(&s.home));
+
+    let rows = rows(&s.db);
+    assert_eq!(ids(&s.db), ["z-a1", "z-b1", "z-b2"]);
+    assert!(rows.iter().all(|r| r.session_ref == rows[0].session_ref), "{rows:?}");
+}
+
+#[test]
+fn an_unchanged_codex_archive_is_not_read_again() {
+    let s = setup();
+    let archive = rollout(&s.home, "rollout-u.jsonl.zst", &zst_fixture("codex-rollout.jsonl.zst"));
+    sweep(&s.db, &codex_sessions(&s.home));
+    let (events, files) = (rows(&s.db), source_rows(&s.db));
+    assert_eq!((events.len(), files.len()), (3, 1));
+    assert_eq!(files[0].size, size(&archive) as i64);
+    PreferencesStore::new(&s.db).unwrap().set_preference(FIRST_READ_KEY, "true").unwrap();
+    // An unchanged archive is not opened, so taking away read access changes nothing.
+    let _restore = Restore(archive.clone(), 0o644);
+    fs::set_permissions(&archive, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let told = sweep_told(&s.db, &codex_sessions(&s.home));
+
+    assert_eq!(told, [(0, 0)]);
+    assert_eq!((rows(&s.db), source_rows(&s.db)), (events, files));
+}
+
+#[test]
+fn a_corrupt_codex_archive_is_skipped_and_codex_stays_readable() {
+    let s = setup();
+    let whole = zst_fixture("codex-rollout.jsonl.zst");
+    let garbage = rollout(&s.home, "rollout-bad.jsonl.zst", &b"\x8b\x1f not a zstd frame \x00\xff".repeat(64));
+    let truncated = rollout(&s.home, "rollout-cut.jsonl.zst", &whole[..whole.len() - 12]);
+    rollout(&s.home, "rollout-x.jsonl", &zst_fixture("codex-rollout-part1.jsonl"));
+
+    let (commit, reports) = sweep(&s.db, &codex_sessions(&s.home));
+
+    assert_eq!(commit, Commit::Written);
+    assert!(reports.iter().all(|r| r.state == SourceState::Readable && r.blocked.is_none()), "{reports:?}");
+    assert_eq!(ids(&s.db), ["z-a1"], "the plain rollout beside them is read");
+    let stored = sources(&Connection::open(&s.db).unwrap()).unwrap();
+    for bad in [&garbage, &truncated] {
+        let hash = blake3::hash(bad.as_os_str().as_bytes()).to_hex().to_string();
+        let row = stored.get(&("codex".to_string(), hash)).unwrap_or_else(|| panic!("no row for {}", bad.display()));
+        assert_eq!((row.skipped, row.offset, row.size), (1, size(bad), size(bad) as i64), "{}", bad.display());
+    }
+
+    // Its stat is stored, so it is not opened again until it changes: taking away read access changes nothing.
+    let files = source_rows(&s.db);
+    let _restore = Restore(garbage.clone(), 0o644);
+    fs::set_permissions(&garbage, fs::Permissions::from_mode(0o000)).unwrap();
+    let (_, reports) = sweep(&s.db, &codex_sessions(&s.home));
+    assert!(reports.iter().all(|r| r.state == SourceState::Readable), "{reports:?}");
+    assert_eq!(source_rows(&s.db), files);
+}
+
+#[test]
+fn a_zst_outside_a_codex_root_is_not_listed() {
+    let s = setup();
+    fs::write(session_file(&s.home, "s.jsonl.zst"), zst_fixture("codex-rollout.jsonl.zst")).unwrap();
+
+    sweep(&s.db, &claude_root(&s.home));
+
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+#[test]
+fn a_multi_frame_codex_archive_is_read_whole() {
+    let s = setup();
+    let frames = [zst_fixture("codex-rollout-part1.jsonl.zst"), zst_fixture("codex-rollout-part2.jsonl.zst")].concat();
+    rollout(&s.home, "rollout-m.jsonl.zst", &frames);
+
+    sweep(&s.db, &codex_sessions(&s.home));
+
+    assert_eq!(ids(&s.db), ["z-a1", "z-b1", "z-b2"]);
+    assert!(rows(&s.db).iter().all(|r| r.folder.as_deref() == Some("/work/zst-demo")));
+}
+
+#[test]
+fn an_archive_rewritten_in_place_is_read_again_from_its_start() {
+    let s = setup();
+    let archive = rollout(&s.home, "rollout-g.jsonl.zst", &zst_fixture("codex-rollout-part1.jsonl.zst"));
+    sweep(&s.db, &codex_sessions(&s.home));
+    assert_eq!(ids(&s.db), ["z-a1"]);
+    let before = inode(&archive);
+    // Same inode and longer, as an append would be, but one frame: the old offset now falls inside it.
+    fs::write(&archive, zst_fixture("codex-rollout.jsonl.zst")).unwrap();
+    assert_eq!(inode(&archive), before);
+    PreferencesStore::new(&s.db).unwrap().set_preference(FIRST_READ_KEY, "true").unwrap();
+
+    let told = sweep_told(&s.db, &codex_sessions(&s.home));
+
+    assert_eq!(told.first(), Some(&(0, size(&archive))), "the whole archive is pending");
+    assert_eq!(ids(&s.db), ["z-a1", "z-b1", "z-b2"]);
+    assert!(rows(&s.db).iter().all(|r| r.folder.as_deref() == Some("/work/zst-demo")));
+    assert_eq!(source_rows(&s.db).iter().map(|r| (r.offset, r.skipped)).collect::<Vec<_>>(), [(size(&archive), 0)]);
+}
+
 // OpenCode: its database under `.local/share/opencode`, with the real columns of `session_v2` and `session_part`.
 
 const T: i64 = 1_793_527_200_000;

@@ -2,14 +2,19 @@
 //! the calls with the new offset. Backfill and follow are the same code path.
 //!
 //! Ported from CodeBurn (MIT, Copyright (c) 2026 AgentSeal; THIRD-PARTY-NOTICES.md),
-//! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (recursive session and subagent discovery).
+//! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (recursive session and subagent discovery),
+//! src/fs-utils.ts:28-37 (a `.zst` read through a decoder) and src/providers/codex.ts:683-686 (the plain twin wins).
 //! Differs: its `collectJsonlFiles` takes a project folder's own `.jsonl` files and those under `subagents/` (the
 //! project's and each session folder's), symlinked files and session folders included. This walk takes every `.jsonl`
-//! at any depth under a root and follows no link below the root.
+//! at any depth under a root, and under a Codex root every `.jsonl.zst` without a plain twin in its folder, and
+//! follows no link below the root. CodeBurn matches twins by name across the live and archived folders; here that
+//! pair is read twice and the `(engine, call_id)` key keeps each call once.
 //!
 //! Nothing here stores a path: the store knows a file by the blake3 of its path and a session by a blake3 of its key.
 //! A root's report does hand paths to the caller.
 
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -19,6 +24,8 @@ use std::path::{Path, PathBuf};
 
 use regex::bytes::Regex;
 use rusqlite::Connection;
+use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 use walkdir::WalkDir;
 
 use super::store::{self, Commit, SourceRow};
@@ -167,7 +174,14 @@ pub fn sweep_with_progress(
             let prior = known.get(&(root.engine.id().to_string(), path_hash.clone()));
             let size = meta.size();
             let skip = prior.is_some_and(|row| unchanged(row, &meta));
-            let read = if skip { size } else { prior.filter(|row| resumes(row, &meta)).map_or(0, |row| row.offset) };
+            // A changed `.zst` is read again from its start.
+            let read = if skip {
+                size
+            } else if is_zst(&path) {
+                0
+            } else {
+                prior.filter(|row| resumes(row, &meta)).map_or(0, |row| row.offset)
+            };
             if first_read {
                 (done, total) = (done + read, total + size);
             } else {
@@ -241,8 +255,10 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
         if entry.depth() == 0 {
             report.note(SourceState::Readable, entry.path());
         }
-        // `*.jsonl.superseded-*` and `.jsonl.zst` do not end in `.jsonl`.
-        if !entry.file_type().is_file() || !entry.file_name().as_bytes().ends_with(b".jsonl") {
+        // `*.jsonl.superseded-*` does not end in `.jsonl`; a `.jsonl.zst` is Codex's compressed rollout.
+        let name = entry.file_name().as_bytes();
+        let zst = root.engine == Engine::Codex && name.ends_with(b".jsonl.zst");
+        if !entry.file_type().is_file() || !(name.ends_with(b".jsonl") || zst) {
             continue;
         }
         match entry.metadata() {
@@ -252,6 +268,9 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
             }
         }
     }
+    // While Codex compresses a rollout both forms exist; the plain one wins, because it may still be growing.
+    let plain: HashSet<PathBuf> = files.iter().filter(|f| !is_zst(&f.1)).map(|f| f.1.clone()).collect();
+    files.retain(|(_, path, _)| !is_zst(path) || !plain.contains(&path.with_extension("")));
     // Shallower first, so a session's own copy of a call is claimed before its subagents' copies.
     files.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     (files.into_iter().map(|(_, path, meta)| (path, meta)).collect(), report)
@@ -259,6 +278,11 @@ fn list(root: &Root) -> (Vec<(PathBuf, Metadata)>, RootReport) {
 
 fn walk_state(e: &walkdir::Error) -> SourceState {
     e.io_error().map_or(SourceState::NotReadable, |e| state_for_error(Some(e)))
+}
+
+/// A compressed Codex rollout: `list` takes one only under a Codex root.
+fn is_zst(path: &Path) -> bool {
+    path.as_os_str().as_bytes().ends_with(b".jsonl.zst")
 }
 
 fn mtime_ns(meta: &Metadata) -> i64 {
@@ -351,17 +375,21 @@ impl Source<'_> {
             return Ok(Commit::Written);
         }
         let (dev, inode, size, mtime_ns) = (meta.dev(), meta.ino(), meta.size(), mtime_ns(&meta));
+        // A `.zst` is read whole every time its stat changes: a decoder cannot start mid-archive. `Some` says so, and
+        // holds whether it failed to decode.
+        let decode_failed = Cell::new(false);
+        let zst = is_zst(self.path).then_some(&decode_failed);
         // shortcut: a file rewritten in place (same inode, not shorter than the offset) is read as an append, so
         // changed bytes before the offset are never seen; compare a hash of those bytes if real files show it.
         let (mut offset, mut skipped) = match self.prior {
-            Some(row) if resumes(row, &meta) => (row.offset, row.skipped),
+            Some(row) if zst.is_none() && resumes(row, &meta) => (row.offset, row.skipped),
             _ => (0, 0),
         };
         let start = offset;
         let rel = self.path.strip_prefix(&self.root.dir).unwrap_or(self.path);
         let session_ref = session_ref(self.root.engine, rel);
         let in_subagent_file = rel.components().any(|c| c.as_os_str() == "subagents");
-        let mut reader = BufReader::with_capacity(1 << 20, file);
+        let mut reader = open_at(&file, 0, size, zst)?;
         // Read on every open, a resumed one too: it carries the fork's replay bound.
         let head = match self.root.engine {
             Engine::Codex => match next_line(&mut reader, line)? {
@@ -371,9 +399,8 @@ impl Source<'_> {
             Engine::ClaudeCode => codex::Head::default(),
             Engine::OpenCode => unreachable!("read by opencode::read_db"),
         };
-        reader.seek(SeekFrom::Start(offset))?;
-        // Only what the stat saw, so the size stored at the end is the size read.
-        let mut src = reader.take(size - offset);
+        // A stream cannot seek back, so an archive is decoded again from its start and its first line is scanned too.
+        let mut src = open_at(&file, offset, size, zst)?;
         let mut calls: Vec<Call> = Vec::new();
         let mut unsaved = 0;
         let mut unasked = 0;
@@ -410,7 +437,9 @@ impl Source<'_> {
                 unasked = 0;
             }
             if calls.len() >= BATCH_CALLS || unsaved >= BATCH_BYTES {
-                // Mid-file: size -1 never matches a stat, so the next sweep opens the file again.
+                // Mid-file: size -1 never matches a stat, so the next sweep opens the file again. An archive's starts
+                // from 0, as a read of it always does.
+                let offset = if zst.is_some() { 0 } else { offset };
                 let row = SourceRow { dev, inode, offset, size: -1, mtime_ns, skipped };
                 if self.commit(conn, &calls, &row, &session_ref)? == Commit::Refused {
                     return Ok(Commit::Refused);
@@ -418,6 +447,12 @@ impl Source<'_> {
                 calls.clear();
                 unsaved = 0;
             }
+        }
+        if zst.is_some() {
+            // Read to its end, or to where it failed to decode: one skipped line, and not tried again until it
+            // changes. It is not a file error, so one bad archive does not mark Codex unreadable.
+            offset = size;
+            skipped += u64::from(decode_failed.get());
         }
         let row = SourceRow { dev, inode, offset, size: size as i64, mtime_ns, skipped };
         Ok(self.commit(conn, &calls, &row, &session_ref)?)
@@ -428,8 +463,66 @@ impl Source<'_> {
     }
 }
 
+/// The file's lines from `offset`, only as far as the stat saw so the size stored at the end is the size read. For
+/// an archive (`zst` is `Some`) the lines are its decoded ones, from its start.
+fn open_at<'a>(file: &'a File, offset: u64, size: u64, zst: Option<&'a Cell<bool>>) -> io::Result<Box<dyn BufRead + 'a>> {
+    let mut file = file;
+    file.seek(SeekFrom::Start(offset))?;
+    let raw = file.take(size - offset);
+    Ok(match zst {
+        Some(failed) => Box::new(BufReader::with_capacity(1 << 20, Frames { src: BufReader::new(raw), dec: FrameDecoder::new(), failed })),
+        None => Box::new(BufReader::with_capacity(1 << 20, raw)),
+    })
+}
+
+/// Every frame of a zstd archive in turn, skippable ones passed over: ruzstd's `StreamingDecoder` stops after the
+/// first, and Codex may append a frame. A decode or read error ends the stream and sets `failed`.
+struct Frames<'a, R> {
+    src: BufReader<R>,
+    dec: FrameDecoder,
+    failed: &'a Cell<bool>,
+}
+
+impl<R: Read> Read for Frames<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.failed.get() {
+            return Ok(0);
+        }
+        self.decode(buf).or_else(|_| {
+            self.failed.set(true);
+            Ok(0)
+        })
+    }
+}
+
+impl<R: Read> Frames<'_, R> {
+    fn decode(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let n = self.dec.read(buf)?;
+            if n > 0 || buf.is_empty() {
+                return Ok(n);
+            }
+            if !self.dec.is_finished() {
+                self.dec.decode_blocks(&mut self.src, BlockDecodingStrategy::UptoBlocks(1)).map_err(io::Error::other)?;
+            } else if self.src.fill_buf()?.is_empty() {
+                return Ok(0);
+            } else {
+                match self.dec.reset(&mut self.src) {
+                    Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame { length, .. })) => {
+                        let length = u64::from(length);
+                        if io::copy(&mut (&mut self.src).take(length), &mut io::sink())? < length {
+                            return Err(io::ErrorKind::UnexpectedEof.into());
+                        }
+                    }
+                    started => started.map_err(io::Error::other)?,
+                }
+            }
+        }
+    }
+}
+
 /// Claude Code: `<project>/<session>.jsonl` and `<project>/<session>/subagents/**` are one session; a project-level
-/// `subagents/…` file is its own. Codex: one rollout file per session.
+/// `subagents/…` file is its own. Codex: one rollout file per session, the same session once it is compressed.
 fn session_ref(engine: Engine, rel: &Path) -> String {
     let parts: Vec<&OsStr> = rel.iter().collect();
     let key: Vec<u8> = match (engine, parts.as_slice()) {
@@ -437,7 +530,11 @@ fn session_ref(engine: Engine, rel: &Path) -> String {
             let session = session.as_bytes();
             [project.as_bytes(), b"/", session.strip_suffix(b".jsonl").unwrap_or(session)].concat()
         }
-        (Engine::Codex, _) => rel.file_stem().unwrap_or_default().as_bytes().to_vec(),
+        (Engine::Codex, _) => {
+            let name = rel.file_name().unwrap_or_default().as_bytes();
+            let name = name.strip_suffix(b".zst").unwrap_or(name);
+            Path::new(OsStr::from_bytes(name)).file_stem().unwrap_or_default().as_bytes().to_vec()
+        }
         _ => rel.as_os_str().as_bytes().to_vec(),
     };
     let mut hasher = blake3::Hasher::new();

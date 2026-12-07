@@ -98,6 +98,8 @@ export interface UnusedTabs {
 export interface UnusedTab {
   engines: string[];
   not_shown: NotShown;
+  /** The listed rows' loaders Hanger does not count for their kind, and those rows' names; `null` when none. */
+  also: { engines: string[]; names: string[] } | null;
 }
 
 export interface NotShown {

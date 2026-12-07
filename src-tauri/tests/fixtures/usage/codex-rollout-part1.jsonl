@@ -1,0 +1,3 @@
+{"timestamp":"2026-11-02T09:00:00.000Z","type":"session_meta","payload":{"id":"z1","cwd":"/work/zst-demo","source":"cli"}}
+{"timestamp":"2026-11-02T09:00:05.000Z","type":"event_msg","payload":{"type":"user_message","message":"look something up"}}
+{"timestamp":"2026-11-02T09:00:10.000Z","type":"event_msg","payload":{"type":"mcp_tool_call_end","call_id":"z-a1","invocation":{"server":"demo","tool":"search","arguments":{"q":"x"}}}}
