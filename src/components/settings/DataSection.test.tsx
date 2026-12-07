@@ -102,7 +102,7 @@ describe("Settings › Data: the count switch", () => {
     expect(countSwitch().getAttribute("aria-checked")).toBe("true");
     expect(
       screen.getByText(
-        "Claude Code: skills, MCP servers and subagents. Codex: MCP servers. Other engines are not counted. If you turn this back on, calls made while it was off are counted too, as long as the session files are still there.",
+        "Claude Code: skills, MCP servers and subagents. Codex: MCP servers. OpenCode: skills and subagents. Other engines are not counted. If you turn this back on, calls made while it was off are counted too, as long as the engine still keeps them.",
       ),
     ).toBeTruthy();
     fireEvent.click(countSwitch());
