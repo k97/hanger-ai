@@ -283,8 +283,10 @@ commit `c69d597355e250accf6f4f94bdee428c2c82198a`: the Claude Code recognisers
 (`src-tauri/src/usage/claude.rs`, from `src/parser.ts` and `src/optimize.ts`)
 and the Codex one (`src-tauri/src/usage/codex.rs`, from
 `src/providers/codex.ts` and `src/codex-fork-replay.ts`), and the walk that finds session and subagent files
-(`src-tauri/src/usage/tail.rs`, from `collectJsonlFiles` in `src/parser.ts`; Hanger's walk reads every `.jsonl`
-at any depth and follows no link below a session folder's root). Each of those files names the CodeBurn source it
+(`src-tauri/src/usage/tail.rs`, from `collectJsonlFiles` in `src/parser.ts`, `createTextReadStream` in
+`src/fs-utils.ts:28-37` and the plain-twin rule in `src/providers/codex.ts:683-686`; Hanger's walk reads every
+`.jsonl` at any depth, and under a Codex root every `.jsonl.zst` with no plain twin beside it, and follows no link
+below a session folder's root). Each of those files names the CodeBurn source it
 follows. They are written in Rust for Hanger; no CodeBurn code is bundled or
 run. CodeBurn's zstd reader (`scanZstdFrames`) is not ported.
 
