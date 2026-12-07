@@ -1049,8 +1049,8 @@ when a kind's `also` names engines that load listed rows and that Hanger
 does not count for that kind, by a note per kind naming them and the kind
 (`usageUncountedLoaders`; All takes one from each of skills, MCP servers and
 subagents, since Codex is counted for servers and not skills), all from the
-reply's entries (`tabs`; Rules and Agents have none and draw no line); with no row drawn under it only "Not shown: …" stays, without the
-note, and with nothing left out either there is no line. With no row
+reply's entries (`tabs`; Rules and Agents have none and draw no line);
+with no row drawn under it only "Not shown: …" stays, without the note, and with nothing left out either there is no line. With no row
 to draw the pane says "Nothing to review." only when the reply's figure for
 the shown tab is zero (All reads `total`, MCP servers `servers`); above zero,
 a named asset has no row and no empty state is drawn at all. Either way the

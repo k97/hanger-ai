@@ -50,8 +50,9 @@ Nothing else is evidence.
   `an_unknown_field_does_not_cross` could not fail until strengthened.
   **Record each plant in the body of the commit it proves** — the mutation,
   the test that went red, the revert. A plants table copied later from
-  reports not in the tree was flagged by both `--dev` reviews of the
-  2026-12-07 usage branch as a description of a red, not evidence of one.
+  reports not in the tree was flagged by the 2026-12-07 usage branch's
+  `--dev` re-review as a description of a red, not evidence of one; the
+  first review had found no record of the plants at all.
 - A description of a test rather than its output; a summary asserting a
   criterion is met without the artefact; a sign-off, checkmark, or completion
   marker you produced yourself.

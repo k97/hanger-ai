@@ -1550,7 +1550,7 @@ The global skills, MCP servers and subagents that the engines Hanger counts did 
 What the line under the chip says, tab by tab: `total` (All), `skills`, `servers` (the MCP servers tab, one row per server or per registration) and `subagents`, each `{ "engines": string[], "not_shown": NotShown, "also": { "engines": string[], "names": string[] } | null }`:
 - `engines`: display names of engines read now that hold 30 days and count the tab's kind. `skills` and `subagents` never name Codex, which counts servers only; `servers` names every such engine; `total` names those that count a kind with something listed, so it is empty with nothing listed
 - `not_shown`: over the tab's kind; `total` over all three
-- `also`: the shape entry 80's `also` has, `null` when no listed row of the tab's kind has a loader Hanger does not count for it. `engines` are those loaders' display names, first seen first, without repeats; `names` are the listed rows that have one (a skill's or subagent's `name`, a server's name). `total` gathers both over all three kinds
+- `also`: the shape entry 80's `also` has, `null` when no listed row of the tab's kind has a loader Hanger does not count for it. `engines` are those loaders' display names, first seen first, without repeats; `names` are the listed rows that have one (a skill's or subagent's `name`, a server's name). `total` gathers both over all three kinds. The pane reads the three kinds' entries instead, one note per kind, and `total.also` stays in the reply unread
 
 ### NotShown Schema
 Of the assets that exist and had no call and no preload but are not listed, each in the first that applies (an asset nothing loads is in none):
