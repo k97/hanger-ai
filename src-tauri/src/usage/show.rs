@@ -613,6 +613,8 @@ pub struct UnusedTabs {
 pub struct UnusedTab {
     pub engines: Vec<String>,
     pub not_shown: NotShown,
+    /// The listed rows' loaders Hanger does not count for their kind, and those rows' names. `None`: no such loader.
+    pub also: Option<AlsoLoads>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -629,7 +631,8 @@ pub fn dated_ms(created: Option<SystemTime>, first_seen_ms: i64) -> i64 {
 
 /// Why an asset that exists, had no call and no preload, is or is not on the list. The first that applies wins.
 enum Verdict {
-    Listed,
+    /// With the display names of its loaders that do not count its kind.
+    Listed(Vec<String>),
     Uncounted,
     Unloaded,
     Waiting,
@@ -661,22 +664,31 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
         return Ok(UnusedAssets::ShortHistory { held_since_ms: earliest.filter(|_| !older_elsewhere) });
     }
 
+    // Listed when every loader that counts the kind is ready and silent (the 2026-12-07 ruling); the others are named.
     let verdict = |of: Of, loaders: &[Named], dated: i64| {
-        let engines: Vec<Option<Engine>> = loaders.iter().map(|(key, _)| ENGINES.into_iter().find(|&e| key_of(e) == key)).collect();
-        if engines.iter().any(|e| !e.is_some_and(|e| counts(e, of))) {
-            Verdict::Uncounted
-        } else if engines.is_empty() {
+        let mut counting: Vec<Engine> = Vec::new();
+        let mut uncounted: Vec<String> = Vec::new();
+        for (key, name) in loaders {
+            match ENGINES.into_iter().find(|&e| key_of(e) == key).filter(|&e| counts(e, of)) {
+                Some(e) => counting.push(e),
+                None if !uncounted.contains(name) => uncounted.push(name.clone()),
+                None => {}
+            }
+        }
+        if loaders.is_empty() {
             Verdict::Unloaded
-        } else if engines.iter().flatten().any(|e| !ready.contains(e)) {
+        } else if counting.is_empty() {
+            Verdict::Uncounted
+        } else if counting.iter().any(|e| !ready.contains(e)) {
             Verdict::Waiting
         } else if dated > since {
             Verdict::Newer
         } else {
-            Verdict::Listed
+            Verdict::Listed(uncounted)
         }
     };
     let mut r = UnusedReady { since_ms: since, ..Default::default() };
-    let count_not_shown = |v: Verdict, of: Of, tabs: &mut UnusedTabs| {
+    let count_not_shown = |v: &Verdict, of: Of, name: &str, tabs: &mut UnusedTabs| {
         let kind = match of {
             Of::Skill => &mut tabs.skills,
             Of::Server => &mut tabs.servers,
@@ -684,7 +696,16 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
         };
         for tab in [&mut tabs.total, kind] {
             match v {
-                Verdict::Listed | Verdict::Unloaded => {}
+                Verdict::Listed(uncounted) if !uncounted.is_empty() => {
+                    let also = tab.also.get_or_insert_with(|| AlsoLoads { engines: Vec::new(), names: Vec::new() });
+                    also.names.push(name.to_string());
+                    for engine in uncounted {
+                        if !also.engines.contains(engine) {
+                            also.engines.push(engine.clone());
+                        }
+                    }
+                }
+                Verdict::Listed(_) | Verdict::Unloaded => {}
                 Verdict::Uncounted => tab.not_shown.uncounted += 1,
                 Verdict::Waiting => tab.not_shown.waiting += 1,
                 Verdict::Newer => tab.not_shown.newer += 1,
@@ -724,7 +745,7 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
         }
         let first_seen = group.iter().map(|r| r.first_seen).min().unwrap_or(first.first_seen);
         let v = verdict(of, &loaders_of(input, path, group, &engines), dated_ms(meta.created().ok(), first_seen));
-        if matches!(v, Verdict::Listed) {
+        if matches!(v, Verdict::Listed(_)) {
             r.paths.push(path.clone());
             if of == Of::Skill {
                 r.figures.skills += 1;
@@ -732,7 +753,7 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
                 r.figures.subagents += 1;
             }
         }
-        count_not_shown(v, of, &mut r.tabs);
+        count_not_shown(&v, of, &first.name, &mut r.tabs);
     }
 
     let known = known_servers(conn, input.registrations)?;
@@ -753,7 +774,8 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
             continue;
         }
         let v = verdict(Of::Server, &server_loaders(conn, input, &name, &engines)?, first_seen);
-        if matches!(v, Verdict::Listed) {
+        count_not_shown(&v, Of::Server, &name, &mut r.tabs);
+        if matches!(v, Verdict::Listed(_)) {
             for reg in input.registrations.iter().filter(|reg| reg.name == name) {
                 let key = RegistrationKey::new(&reg.config_path, &reg.name).as_str().to_string();
                 if !r.registrations.contains(&key) {
@@ -762,7 +784,6 @@ pub fn unused_assets(conn: &Connection, input: &ShowInput) -> rusqlite::Result<U
             }
             r.server_names.push(name);
         }
-        count_not_shown(v, Of::Server, &mut r.tabs);
     }
 
     r.figures.servers = r.server_names.len() as i64;

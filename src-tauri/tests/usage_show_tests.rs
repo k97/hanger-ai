@@ -821,7 +821,7 @@ fn a_deleted_skills_row_is_neither_listed_nor_counted() {
 }
 
 #[test]
-fn a_server_claude_desktop_or_an_unknown_engine_also_holds_is_not_listed() {
+fn a_server_claude_desktop_or_an_unknown_engine_also_holds_is_listed() {
     let mut s = store();
     let now = later();
     let (_, root) = s.claude_root();
@@ -841,8 +841,17 @@ fn a_server_claude_desktop_or_an_unknown_engine_also_holds_is_not_listed() {
 
     let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
 
-    assert_eq!((r.server_names, r.tabs.total.not_shown.uncounted), (vec!["plain".to_string()], 2));
-    assert_eq!(r.registrations, ["/h/.claude.json:plain"]);
+    assert_eq!((r.server_names, r.tabs.total.not_shown.uncounted), (vec!["desk".to_string(), "odd".to_string(), "plain".to_string()], 0));
+    assert_eq!(
+        r.registrations,
+        [
+            "/h/.claude.json:desk",
+            "/h/Library/Application Support/Claude/claude_desktop_config.json:desk",
+            "/h/.claude.json:odd",
+            "/h/.mystery.json:odd",
+            "/h/.claude.json:plain",
+        ]
+    );
 }
 
 #[test]
@@ -925,6 +934,10 @@ fn each_tab_counts_only_its_own_kind_as_not_shown() {
     let elsewhere = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/elsewhere"), "elsewhere");
     s.skill_md(root, Some(claude), &s.home.join(".claude/skills/fresh"), "fresh");
     s.subagent(root, Some(claude), "young", "---\nname: young\n---\n");
+    // Only Gemini CLI loads it, so it is `uncounted`; `elsewhere` has Claude Code too, so it is listed or `newer`.
+    let loose = s.base.join("loose");
+    let nobody = s.root("engine_global", &loose, None, "loose");
+    let gem = s.skill_md(nobody, None, &loose.join("gem"), "gem");
     s.server_row(root, "codex-srv");
     let regs = server_registrations(&[registration(Engine::Codex.id(), "codex-srv", "/h/.codex/config.toml")]);
     let annotations = [AssetAnnotation {
@@ -932,16 +945,16 @@ fn each_tab_counts_only_its_own_kind_as_not_shown() {
         mechanism: "none".to_string(),
         reach: vec![reach("gemini", "Gemini CLI", true)],
         beyond: None,
-    }];
+    }, gemini_reaches(&gem)];
     s.history(Engine::ClaudeCode, 40, now);
     s.history(Engine::Codex, 5, now);
 
     let tabs = ready(s.unused(&at(&s, &readable(), &annotations, &regs, now))).tabs;
 
-    assert_eq!(tabs.skills.not_shown, hidden(1, 0, 1), "skills");
+    assert_eq!(tabs.skills.not_shown, hidden(1, 0, 2), "skills");
     assert_eq!(tabs.servers.not_shown, hidden(0, 1, 0), "servers");
     assert_eq!(tabs.subagents.not_shown, hidden(0, 0, 1), "subagents");
-    assert_eq!(tabs.total.not_shown, hidden(1, 1, 2), "all three");
+    assert_eq!(tabs.total.not_shown, hidden(1, 1, 3), "all three");
 }
 
 #[test]
@@ -1125,7 +1138,7 @@ fn a_typed_mcp_prompt_counts_for_its_server_but_is_no_tool() {
 }
 
 #[test]
-fn a_global_skill_under_a_linked_repository_keeps_its_reach() {
+fn a_global_skill_under_a_linked_repository_keeps_its_reach_and_is_listed() {
     // A project walk re-parents a global row to the repository that holds its real path; Reach still names Gemini.
     let mut s = store();
     let now = later();
@@ -1143,7 +1156,7 @@ fn a_global_skill_under_a_linked_repository_keeps_its_reach() {
     s.history(Engine::ClaudeCode, 40, now);
 
     let r = ready(s.unused(&at(&s, &readable(), &annotations, &[], now)));
-    assert_eq!((r.paths, r.tabs.total.not_shown.uncounted), (vec![quiet], 1));
+    assert_eq!((r.paths, r.tabs.total.not_shown.uncounted), (vec![quiet, shared.clone()], 0));
 
     let c = counted(s.usage(&at(&s, &readable(), &annotations, &[], now), &asset(&shared), None));
     assert!(c.engines.iter().any(|l| l.engine_key == "gemini" && !l.counts_kind), "Details name Gemini as a loader");
@@ -1160,13 +1173,81 @@ fn the_reply_is_flat_json_as_ipc_md_entry_79_says() {
     assert_eq!((&v["state"], &v["since_ms"], &v["tabs"]["total"]["engines"][0]), (&serde_json::json!("ready"), &serde_json::json!(1), &serde_json::json!("Claude Code")));
     assert_eq!(keys(&v["figures"]), ["registrations", "servers", "skills", "subagents", "total"]);
     assert_eq!(keys(&v["tabs"]), ["servers", "skills", "subagents", "total"]);
-    assert_eq!(keys(&v["tabs"]["total"]), ["engines", "not_shown"]);
+    assert_eq!(keys(&v["tabs"]["total"]), ["also", "engines", "not_shown"]);
     assert_eq!(keys(&v["tabs"]["total"]["not_shown"]), ["newer", "uncounted", "waiting"]);
     assert_eq!(
         serde_json::to_value(UnusedAssets::ShortHistory { held_since_ms: None }).unwrap(),
         serde_json::json!({ "state": "short_history", "held_since_ms": null })
     );
     assert_eq!(serde_json::to_value(UnusedAssets::Pending).unwrap(), serde_json::json!({ "state": "pending" }));
+}
+
+// The 2026-12-07 ruling: listed when every engine that can count the kind is ready and silent; the others are named.
+
+fn gemini_reaches(path: &str) -> AssetAnnotation {
+    AssetAnnotation { asset_path: path.to_string(), mechanism: "none".to_string(), reach: vec![reach("gemini", "Gemini CLI", true)], beyond: None }
+}
+
+#[test]
+fn a_skill_claude_code_and_gemini_load_is_listed_and_names_gemini() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let shared = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/shared"), "shared");
+    let annotations = [gemini_reaches(&shared)];
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &annotations, &[], now)));
+
+    let also = Some(AlsoLoads { engines: vec!["Gemini CLI".to_string()], names: vec!["shared".to_string()] });
+    assert_eq!(r.paths, [shared]);
+    assert_eq!((&r.tabs.skills.also, &r.tabs.total.also), (&also, &also));
+}
+
+#[test]
+fn an_asset_only_uncounted_engines_load_is_uncounted_not_listed() {
+    let mut s = store();
+    let now = later();
+    let loose = s.base.join("loose");
+    let nobody = s.root("engine_global", &loose, None, "loose");
+    let gem = s.skill_md(nobody, None, &loose.join("gem"), "gem");
+    let annotations = [gemini_reaches(&gem)];
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &annotations, &[], now)));
+
+    assert!(r.paths.is_empty(), "{:?}", r.paths);
+    assert_eq!((r.tabs.skills.not_shown, r.tabs.skills.also), (hidden(1, 0, 0), None));
+}
+
+#[test]
+fn a_listed_kind_waits_while_any_counting_loader_is_not_ready() {
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "both-srv");
+    let regs = both_hosts("both-srv");
+    s.history(Engine::ClaudeCode, 40, now);
+    s.history(Engine::Codex, 5, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &regs, now)));
+
+    assert!(r.server_names.is_empty(), "{:?}", r.server_names);
+    assert_eq!(r.tabs.servers.not_shown, hidden(0, 1, 0));
+}
+
+#[test]
+fn a_tab_with_no_uncounted_loader_has_no_also() {
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &readable(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet]);
+    assert_eq!((r.tabs.skills.also, r.tabs.total.also), (None, None));
 }
 
 // The repository card: this repository's own skills, subagents and servers, and the calls made in it.

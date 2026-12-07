@@ -1530,7 +1530,7 @@ One asset's Usage section (`usage::show::asset_usage`): how often the calls Hang
 
 ## 79. get_unused_assets
 
-The global skills, MCP servers and subagents that the engines Hanger counts did not call in the last 30 days (`usage::show::unused_assets`). Calls are matched by the same rules as entry 78. An asset is listed only when it still exists (a skill's `SKILL.md`, a subagent's file, a server's registration in a config file read now), no subagent's `skills:` names it (skills), every engine that loads it is counted for its kind, read now and holds 30 days of history, and it is older than 30 days (a skill's or subagent's file creation date where macOS gives one, else when Hanger first saw it; a server's earliest first sighting). Rules are never in the answer. Unlike entry 78, the reply carries paths: each listed skill's and subagent's `abs_path`, and each listed server's `{config_path}:{name}` registration keys.
+The global skills, MCP servers and subagents that the engines Hanger counts did not call in the last 30 days (`usage::show::unused_assets`). Calls are matched by the same rules as entry 78. An asset is listed only when it still exists (a skill's `SKILL.md`, a subagent's file, a server's registration in a config file read now), no subagent's `skills:` names it (skills), at least one engine that loads it is counted for its kind, every such engine is read now and holds 30 days of history, and it is older than 30 days (a skill's or subagent's file creation date where macOS gives one, else when Hanger first saw it; a server's earliest first sighting). Rules are never in the answer. Unlike entry 78, the reply carries paths: each listed skill's and subagent's `abs_path`, and each listed server's `{config_path}:{name}` registration keys.
 
 - **Command Name:** `get_unused_assets`
 - **Arguments:** none
@@ -1547,14 +1547,15 @@ The global skills, MCP servers and subagents that the engines Hanger counts did 
 - `total` (`skills + servers + subagents`), `skills`, `servers`, `registrations`, `subagents`: `number`
 
 ### UnusedTabs Schema
-What the line under the chip says, tab by tab: `total` (All), `skills`, `servers` (the MCP servers tab, one row per server or per registration) and `subagents`, each `{ "engines": string[], "not_shown": NotShown }`:
+What the line under the chip says, tab by tab: `total` (All), `skills`, `servers` (the MCP servers tab, one row per server or per registration) and `subagents`, each `{ "engines": string[], "not_shown": NotShown, "also": { "engines": string[], "names": string[] } | null }`:
 - `engines`: display names of engines read now that hold 30 days and count the tab's kind. `skills` and `subagents` never name Codex, which counts servers only; `servers` names every such engine; `total` names those that count a kind with something listed, so it is empty with nothing listed
 - `not_shown`: over the tab's kind; `total` over all three
+- `also`: the shape entry 80's `also` has, `null` when no listed row of the tab's kind has a loader Hanger does not count for it. `engines` are those loaders' display names, first seen first, without repeats; `names` are the listed rows that have one (a skill's or subagent's `name`, a server's name). `total` gathers both over all three kinds
 
 ### NotShown Schema
 Of the assets that exist and had no call and no preload but are not listed, each in the first that applies (an asset nothing loads is in none):
-- `uncounted`: `number` (an engine that loads it is one Hanger does not count for its kind)
-- `waiting`: `number` (an engine that loads it is not read now, or holds under 30 days of history)
+- `uncounted`: `number` (no engine that loads it is one Hanger counts for its kind)
+- `waiting`: `number` (an engine that loads it and is counted for its kind is not read now, or holds under 30 days of history)
 - `newer`: `number` (younger than 30 days)
 
 ---
