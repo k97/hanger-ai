@@ -325,3 +325,88 @@ If ruled in, write it as Tasks 3 and 4 were written: a pure parser that keeps on
 - [ ] **Step 3: Timing** (review F7). Add an `#[ignore]` test to `usage_perf.rs`, `sweep_the_real_opencode_db`, that sweeps a copy of `~/.local/share/opencode/opencode.db` (path from `$USAGE_PERF_OPENCODE`, returning at once when unset). Make the copy with `sqlite3 <db> "VACUUM INTO '<copy>'"`, never `cp`, which drops the `-wal` (review 2, N10). Report the first sweep and a no-change second sweep, in release, with the machine's load. Budget: a no-change sweep under 250 ms. Over that, add the rowid cursor named in Task 4's shortcut before merging.
 - [ ] **Step 3b: Wake rate** (review 2, N7). With OpenCode running one session for five minutes, count OpenCode-triggered sweeps from the dev app's log. Report sweeps per minute × the no-change sweep time. If that is over 5 % of a core, watch the OpenCode root non-recursively before merging.
 - [ ] **Step 4: Gates.** Run all four pinned gates on the final tree, each in its own call from the directory `CLAUDE.md` names, then `stage-gate --dev`.
+
+---
+
+## Results (2026-12-07, controller)
+
+Recorded here because the `--dev` review (`docs/reviews/2026-12-07-dev-k97-usage-unused-opencode.md`, finding 1) found the Task 9 evidence only in the session. Every figure below was read on 2026-12-07 from this Mac.
+
+### Task 9 Step 1 — before the first commit (store at 14:49 AEDT)
+
+`select category, scope, count(*) from assets group by category, scope` and `select engine, kind, count(*) from usage_event group by 1,2` on `~/Library/Application Support/com.rkarthik.hanger/hanger.db`:
+
+```
+rule|global|3        rule|project|19      skill|global|604     skill|project|218
+subagent|global|302  subagent|project|4   tool|global|81       tool|project|2
+
+claude-code|agent|1196  claude-code|mcp|12285  claude-code|skill|774  claude-code|typed|154  codex|mcp|6
+```
+
+### Task 9 Step 2 — after the dev app (built from `38f55fd4`) finished one sweep (15:50 AEDT)
+
+```
+rule|global|3        rule|project|19      skill|global|604     skill|project|218
+subagent|global|302  subagent|project|4   tool|global|81       tool|project|2
+
+claude-code|agent|1199  claude-code|mcp|12285  claude-code|skill|774  claude-code|typed|154
+codex|mcp|65  opencode|agent|127  opencode|skill|117
+```
+
+- Every asset category and scope is identical to Step 1 (`shared-asset-machinery.md`).
+- `opencode|skill` 117 and `opencode|agent` 127 are the counts both plan reviews read from `opencode.db` directly.
+- Codex `mcp` 6 → 65: the 59 MCP lines inside the `.jsonl.zst` archives, which review 2 also counted. `select count(*), sum(skipped) from usage_source where engine='codex'` gave `38|0`: every real archive decoded, none skipped. Real archives are single-frame and multi-block (review `--dev`, finding 5), so this is the multi-block proof the synthetic fixtures do not give.
+- Claude Code `agent` moved 1196 → 1199 from live sessions between the two reads.
+- The installed release app (`/Applications/Hanger AI.app`, started 12:54) was running throughout and writes the same store; it reads Claude Code and Codex `.jsonl` only.
+
+### Task 9 Step 2 — the screen
+
+Driven through `tauri-plugin-mcp-bridge` (`webview_execute_js` click on "Review unused assets · 146", then `webview_screenshot`); the window title was "Hanger", the theme `auto` (dark), and `selected_sidebar_item` read `profile` before and after. Capture: `docs/evidence/2026-12-07-usage-unused/01-global-unused-all-dark.png` (local-only, `documentation.md`). The DOM read at the same moment:
+
+- headings `Skills 138`, `MCP servers 8`; footer "Showing 146 of 949". Before this branch the filter listed one MCP server and no skill.
+- the line under the chip, verbatim: "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 23 loaded where Hanger does not count these calls; 266 waiting on 30 days of calls or on session files Hanger can't read; 368 newer than 30 days. Codex and other engines also load some of these. Hanger can't see calls there."
+
+Open for Karthik: on the All tab Codex appears in both sentences — counted (servers) and "can't see calls there" (skills). Each is true of its own kind; together they read as a contradiction. Also seen and not traced: `writing-great-skills` is drawn as two rows. Only Karthik closes this step (`verification.md`, Human-gated steps).
+
+### Task 9 Step 3 — timing
+
+`cargo test --release --test usage_perf sweep_the_real_opencode_db -- --ignored --nocapture --test-threads=1` on a `VACUUM INTO` copy, load 3.79 rising to 26.43:
+
+```
+opencode.db, 185 MB: 244 rows; first sweep 405.551541ms, unchanged sweep 6.732417ms
+```
+
+Under the 250 ms budget; the rowid cursor is not needed. This times the OpenCode root alone, not a whole wake (review `--dev`, finding 2).
+
+### Task 9 Step 3b — wake rate
+
+Not measured with OpenCode writing: that needs live OpenCode sessions on the owner's model quota. Instead the watch was narrowed, the plan's other branch: OpenCode's root is watched non-recursively (`37d73ad7`), and a change to a `-shm` file alone wakes nothing (`9b52c268`; a read-only open rewrites `-shm`, measured with `python3 sqlite3` on a scratch WAL database: its mtime moved on a second read). With OpenCode idle (its `-wal` mtime unchanged), the dev app used 1.76 s of CPU over 180 s (`ps -o time` 0:14.32 → 0:16.08), including the bridge-driven captures above.
+
+### Planted mutations recorded by the implementers (review `--dev`, finding 4)
+
+From the Task 3–5 reports, each run in a detached worktree and reverted by inverse edit:
+
+| Commit | Plant | Test that went red |
+|---|---|---|
+| `566f3ef0` | any tool name counts as a skill | `other_opencode_tools_and_text_parts_are_no_call` |
+| `566f3ef0` | type check dropped | `other_opencode_tools_and_text_parts_are_no_call` (text part) |
+| `566f3ef0` | subagent named from `input.prompt` | `an_opencode_part_keeps_no_content_metadata_or_prompt` |
+| `02953c29` | `LOOKBACK_MS = 0` | `a_part_committed_late_with_an_older_stamp_is_read` |
+| `02953c29` | a missing `session_part` read as Readable | `an_opencode_db_without_session_part_reports_missing` |
+| `02953c29` | OpenCode counts servers | `opencode_counts_skills_and_subagents_not_servers` |
+| `02953c29` | call time from `time_updated` | `clear_keeps_old_opencode_calls_out` |
+| `fd0d5c30` | OpenCode counts nothing | `an_opencode_subagent_waits_while_opencode_holds_no_calls`, `details_add_an_opencode_line_for_an_opencode_call` |
+| `734f05a2` | plain twin no longer wins | `the_plain_rollout_wins_over_its_compressed_twin` |
+| `734f05a2` | `.zst` taken under any root | `a_zst_outside_a_codex_root_is_not_listed` |
+| `734f05a2` | decoder stops after the first frame | `a_multi_frame_codex_archive_is_read_whole` |
+| `734f05a2` | `session_ref` keeps `.zst` | `a_rollout_keeps_its_session_ref_when_compressed` |
+| `734f05a2` | a decode error is a file error | `a_corrupt_codex_archive_is_skipped_and_codex_stays_readable` |
+| `734f05a2` | an archive never counts as unchanged | `an_unchanged_codex_archive_is_not_read_again` |
+
+The rest of the Task 3–5 tests went red on behaviour against stubs before the implementation, per those reports. The `--dev` reviewer repeated the `LOOKBACK_MS` and first-frame plants independently.
+
+### Where the build departed from this plan
+
+- Task 5: ruzstd's `StreamingDecoder` reads one frame only (`ruzstd-0.9.1/src/decoding/streaming_decoder.rs:21-28`), so `tail.rs` loops `FrameDecoder` itself.
+- `worker.rs` changed twice though Task 4 said it would not (`9b52c268`, `37d73ad7`), and the OpenCode query skips malformed JSON (`829b34c8`, `--dev` finding 3).
+- Reading OpenCode's WAL database creates `opencode.db-wal`/`-shm` beside it when OpenCode has not; the database's contents are never changed. Accepted as SQLite's behaviour and said in `docs/telemetry.md`, rather than "never write it".
