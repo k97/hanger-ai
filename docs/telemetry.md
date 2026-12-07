@@ -267,12 +267,12 @@ To ensure compliance, revoking usage consent follows a strict transactional sequ
 
 ## Local usage counting (not telemetry)
 
-Hanger reads Claude Code and Codex session files and records which skills, MCP tools and subagents were called (`src-tauri/src/usage/`). The records go into Hanger's own database, `hanger.db`, and nothing sends them anywhere. In this version nothing reads the rows back: no screen shows them, no command returns them, and no analytics event or crash report carries them. Counting does not follow the usage-analytics consent above. It has its own switch.
+Hanger reads Claude Code's and Codex's session files and OpenCode's database, and records which skills, MCP tools and subagents were called (`src-tauri/src/usage/`). The records go into Hanger's own database, `hanger.db`, and nothing sends them anywhere. An asset's Details and Global's "Unused in 30 days" filter read them back on this Mac; no analytics event or crash report carries them. Counting does not follow the usage-analytics consent above. It has its own switch.
 
 ### When it reads
 
 - Nothing is read from a session file until onboarding is finished (`onboarding_complete` is `"true"`), or while counting is off. Counting is on unless it is stored off, so a new install is first read after onboarding is finished, when the first scan finishes or within a minute, whichever comes first. An install updating from a version without counting is read on the new version with no further step if it had finished onboarding.
-- The switch is Settings → Data → "Count calls from session files"; the line under it says what is kept. Once it is off no further batch of calls is written, and what was already counted stays. Turning it on again also counts the calls made while it was off, as long as the session files are still there.
+- The switch is Settings → Data → "Count calls from session files"; the line under it says what is kept. Once it is off no further batch of calls is written, and what was already counted stays. Turning it on again also counts the calls made while it was off, as long as the engine still keeps them.
 - A background thread reads what is still on disk, then follows new bytes. It sweeps when the app's background scan finishes, when `usage_counting` below changes, when a file under a session folder changes, and after a minute with none of these, with at least 5 seconds between sweeps.
 - Which folders are read, and how: [scanning.md](scanning.md), "Session Files and the Access Record".
 
@@ -323,12 +323,19 @@ Settings → Data → "Clear call history" deletes every counted call and stores
 
 A forked Codex rollout begins with its parent's history, written again. When the rollout's first line names `forked_from_id`, calls stamped earlier than 5 seconds after that line's time are not counted. This has two costs. A real MCP call made in a fork's first 5 seconds is missed. A replay that runs longer than that is read past the bound: a repeated call whose id is still stored is not counted twice, but calls you had cleared could come back.
 
+### OpenCode's database
+
+OpenCode keeps its sessions in one SQLite file, `~/.local/share/opencode/opencode.db`. Hanger opens it read-only and takes, from each skill or subagent tool part, the part's id, its creation time, the skill or agent name, the session id (stored only as a hash), the session's folder and whether the session is a subagent's. Never the prompt, the output, the part's content or metadata, or the tool's other arguments. Every status counts, an errored call included.
+
+Hanger never changes the database. Opening it does what any SQLite reader of a WAL database does: it creates the `opencode.db-wal` and `opencode.db-shm` files beside it if OpenCode has not, and rewrites `-shm` on each read. Hanger's watcher ignores a change to `-shm` alone, so its own read does not start another sweep.
+
+Not covered: `OPENCODE_DATA_DIR`, `XDG_DATA_HOME`, and any other `opencode*.db` file.
+
 ### Not counted
 
 - Calls made on other machines, and cloud sessions that write no session file on this Mac.
-- Compressed Codex history (`.jsonl.zst`).
 - Claude Desktop. Its session folder is not read.
-- Every engine other than Claude Code and Codex.
+- Every engine other than Claude Code, Codex and OpenCode, and OpenCode's MCP calls.
 - Codex skills and subagents.
 
 If an engine renames a line type or field that Hanger looks for, those calls go uncounted and nothing reports it.

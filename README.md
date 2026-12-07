@@ -75,10 +75,11 @@ but neither applies it: approving is a command only the webview calls. What
 that server answers and files is in
 [docs/mcp-server.md](docs/mcp-server.md).
 
-Hanger also counts calls from Claude Code and Codex session files, once
-onboarding is finished and until you turn it off. In its local database it keeps
-names, ids, times, whether a subagent made the call and the folder the session
-ran in, and no message text, arguments or output. No screen shows the counts yet.
+Hanger also counts calls from Claude Code's and Codex's session files and from
+OpenCode's database, once onboarding is finished and until you turn it off. In
+its local database it keeps names, ids, times, whether a subagent made the call
+and the folder the session ran in, and no message text, arguments or output. An
+asset's Details and Global's "Unused in 30 days" filter show the counts.
 Settings → Data turns counting off and clears the history. What is read, kept and
 left out: [docs/telemetry.md](docs/telemetry.md).
 

@@ -166,10 +166,13 @@ Usage counting (`src-tauri/src/usage/tail.rs`) is a walk of its own, apart from 
 |---|---|
 | Claude Code | `~/.claude/projects` |
 | Codex | `~/.codex/sessions` and `~/.codex/archived_sessions` |
+| OpenCode | `~/.local/share/opencode/opencode.db`, read-only ([telemetry.md](telemetry.md), "OpenCode's database") |
 
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move these, as they move the rest of each engine's folder (`agents.rs` → `engine_base`). Hanger sees them only in its own process environment.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move these, as they move the rest of each engine's folder (`agents.rs` → `engine_base`). Hanger sees them only in its own process environment. Nothing moves OpenCode's: `OPENCODE_DATA_DIR` and `XDG_DATA_HOME` are not read, for its database or its config (`mcp/registry.rs`).
 
-- Every file ending in `.jsonl` at any depth under a root is read. `.jsonl.zst` and `.jsonl.superseded-*` files do not end that way. The walk follows no link below a root.
+- Every file ending in `.jsonl` at any depth under a root is read, and under a Codex root every `.jsonl.zst` with no plain `.jsonl` twin in its folder. `.jsonl.superseded-*` files are not read. The walk follows no link below a root.
+- A `.jsonl.zst` is decoded whole, every frame, each time its size or time changes. One that fails to decode is passed over and tallied, and Codex stays readable.
+- OpenCode's database is read after the files: the skill and subagent tool parts updated since a minute before the last read.
 - A file is read from where the last sweep stopped. One whose device, inode, size and modification time are unchanged is not opened. One that was replaced, or is shorter than the offset reached, is read from the start. A file rewritten in place without getting shorter is treated as appended to.
 - A last line with no newline yet waits for a later sweep. A line over 32 MB is passed over and tallied.
 - Only lines that look like they hold a call are parsed, plus the first line of each Codex file, which carries the session's folder.

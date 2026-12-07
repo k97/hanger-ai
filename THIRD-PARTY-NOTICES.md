@@ -286,7 +286,9 @@ and the Codex one (`src-tauri/src/usage/codex.rs`, from
 (`src-tauri/src/usage/tail.rs`, from `collectJsonlFiles` in `src/parser.ts`, `createTextReadStream` in
 `src/fs-utils.ts:28-37` and the plain-twin rule in `src/providers/codex.ts:683-686`; Hanger's walk reads every
 `.jsonl` at any depth, and under a Codex root every `.jsonl.zst` with no plain twin beside it, and follows no link
-below a session folder's root). Each of those files names the CodeBurn source it
+below a session folder's root), and the OpenCode recogniser (`src-tauri/src/usage/opencode.rs`, from
+`buildAssistantCall` in `src/providers/session-message.ts:121-130`, and the database it reads, from
+`src/providers/opencode.ts`). Each of those files names the CodeBurn source it
 follows. They are written in Rust for Hanger; no CodeBurn code is bundled or
 run. CodeBurn's zstd reader (`scanZstdFrames`) is not ported.
 
