@@ -354,19 +354,21 @@ codex|mcp|65  opencode|agent|127  opencode|skill|117
 ```
 
 - Every asset category and scope is identical to Step 1 (`shared-asset-machinery.md`).
-- `opencode|skill` 117 and `opencode|agent` 127 are the counts both plan reviews read from `opencode.db` directly.
+- `opencode|skill` 117 is the count both plan reviews read from `opencode.db` directly; `opencode|agent` 127 is review 2's.
 - Codex `mcp` 6 → 65: the 59 MCP lines inside the `.jsonl.zst` archives, which review 2 also counted. `select count(*), sum(skipped) from usage_source where engine='codex'` gave `38|0`: every real archive decoded, none skipped. Real archives are single-frame and multi-block (review `--dev`, finding 5), so this is the multi-block proof the synthetic fixtures do not give.
 - Claude Code `agent` moved 1196 → 1199 from live sessions between the two reads.
 - The installed release app (`/Applications/Hanger AI.app`, started 12:54) was running throughout and writes the same store; it reads Claude Code and Codex `.jsonl` only.
 
 ### Task 9 Step 2 — the screen
 
-Driven through `tauri-plugin-mcp-bridge` (`webview_execute_js` click on "Review unused assets · 146", then `webview_screenshot`); the window title was "Hanger", the theme `auto` (dark), and `selected_sidebar_item` read `profile` before and after. Capture: `docs/evidence/2026-12-07-usage-unused/01-global-unused-all-dark.png` (local-only, `documentation.md`). The DOM read at the same moment:
+Driven through `tauri-plugin-mcp-bridge` (`webview_execute_js` click on "Review unused assets · 146", then `webview_screenshot`). The bridge exists only in a debug build, which is what makes this the dev app; `document.title` read "Hanger", the page's own title, which does not tell dev from release. The theme `auto` (dark), and `selected_sidebar_item` read `profile` before and after. Capture: `docs/evidence/2026-12-07-usage-unused/01-global-unused-all-dark.png` (local-only, `documentation.md`). The DOM read at the same moment:
 
-- headings `Skills 138`, `MCP servers 8`; footer "Showing 146 of 949". Before this branch the filter listed one MCP server and no skill.
+- headings `Skills 138` and `MCP servers 8` (the second is below the fold, so a DOM read only); footer "Showing 146 of 949". Before this branch the filter listed one MCP server and no skill.
 - the line under the chip, verbatim: "Hanger counted no calls to these from Claude Code or Codex in 30 days. Not shown: 23 loaded where Hanger does not count these calls; 266 waiting on 30 days of calls or on session files Hanger can't read; 368 newer than 30 days. Codex and other engines also load some of these. Hanger can't see calls there."
 
 Open for Karthik: on the All tab Codex appears in both sentences — counted (servers) and "can't see calls there" (skills). Each is true of its own kind; together they read as a contradiction. Also seen and not traced: `writing-great-skills` is drawn as two rows. Only Karthik closes this step (`verification.md`, Human-gated steps).
+
+Step 2 ran at `38f55fd4`, before `829b34c8` and `37d73ad7`. Neither changes a count here: that sweep succeeded, so every row it read was valid JSON and the `CASE` guard drops none, and the watch mode decides only when a sweep runs.
 
 ### Task 9 Step 3 — timing
 
@@ -380,11 +382,11 @@ Under the 250 ms budget; the rowid cursor is not needed. This times the OpenCode
 
 ### Task 9 Step 3b — wake rate
 
-Not measured with OpenCode writing: that needs live OpenCode sessions on the owner's model quota. Instead the watch was narrowed, the plan's other branch: OpenCode's root is watched non-recursively (`37d73ad7`), and a change to a `-shm` file alone wakes nothing (`9b52c268`; a read-only open rewrites `-shm`, measured with `python3 sqlite3` on a scratch WAL database: its mtime moved on a second read). With OpenCode idle (its `-wal` mtime unchanged), the dev app used 1.76 s of CPU over 180 s (`ps -o time` 0:14.32 → 0:16.08), including the bridge-driven captures above.
+Not measured with OpenCode writing: that needs live OpenCode sessions on the owner's model quota. Instead the watch was narrowed, the plan's other branch: OpenCode's root is watched non-recursively (`37d73ad7`), and a change to a `-shm` file alone wakes nothing (`9b52c268`; a read-only open rewrites `-shm`, measured with `python3 sqlite3` on a scratch WAL database: its mtime moved on a second read). With OpenCode idle (its `-wal` mtime unchanged), the dev app used 1.76 s of CPU over 180 s (`ps -o time` 0:14.32 → 0:16.08), including the bridge-driven captures above. That sample is of the `38f55fd4` build, with the recursive watch and the `-shm` filter, before `37d73ad7`. With OpenCode active, each `-wal` write still wakes a whole sweep, capped by `SPACING` (5 s); the cost per wake on this machine is not measured.
 
 ### Planted mutations recorded by the implementers (review `--dev`, finding 4)
 
-From the Task 3–5 reports, each run in a detached worktree and reverted by inverse edit:
+Copied from the Task 3–5 implementers' reports to the controller, which are not in the tree; no commit body records them, so this table is their description, not their output (`verification.md`). `fd0d5c30` is the merge commit the last row's plants ran on. Each was run in a detached worktree and reverted by inverse edit:
 
 | Commit | Plant | Test that went red |
 |---|---|---|
@@ -404,6 +406,10 @@ From the Task 3–5 reports, each run in a detached worktree and reverted by inv
 | `734f05a2` | an archive never counts as unchanged | `an_unchanged_codex_archive_is_not_read_again` |
 
 The rest of the Task 3–5 tests went red on behaviour against stubs before the implementation, per those reports. The `--dev` reviewer repeated the `LOOKBACK_MS` and first-frame plants independently.
+
+### Task 9 Step 4 — gates on `8edc847a`
+
+Each in its own call, from the directories `CLAUDE.md` names: `cargo test` 2757 passed, 0 failed, 62 ignored, exit 0; `bunx tsc --noEmit` exit 0; both gitleaks commands "no leaks found", exit 0. `npx vitest run` ran three times while a full `cargo test` and other sessions held the load at 17–26: run 1 failed 1 of 3859 (`Test Files 1 failed | 328 passed`, the failing test not captured), runs 2 and 3 passed 3859 of 3859, exit 0. Run 1 is a red under load that was not identified (`verification.md`), recorded, not explained. The `--dev` re-review's own detached-worktree run at `8edc847a` also passed 3859 of 3859.
 
 ### Where the build departed from this plan
 
