@@ -15,7 +15,7 @@ import {
 } from "./icons";
 import CategoryFilterCards, { CategoryType, TAB_LABELS } from "./CategoryFilterCards";
 import ListRow, { type ListRowKind } from "./ListRow";
-import { listRowDetail, listRowFigure, namedBySourceFile, type AssetAnnotationView, type AssetItem } from "../utils/listRowCopy";
+import { listRowDetail, listRowFigure, namedBySourceFile, sameNameFolders, type AssetAnnotationView, type AssetItem } from "../utils/listRowCopy";
 import ViewControl, { ServerGrouping, ServerSort } from "./ViewControl";
 import { Inventory, CategoryCounts } from "../App";
 import { filterProfileAssets } from "../utils/filterPredicate";
@@ -59,7 +59,7 @@ import { miniBtnClass, miniIconBtnClass, miniSetClass } from "./miniButton";
 import { ScanStatusIndicator } from "./ScanStatusIndicator";
 import EmptyState from "./EmptyState";
 import { annotationStateCounts, linkStateCounts, matchesStateFilter, onePerServer, StateFilter } from "../utils/linkStateCounts";
-import { categoryNoun, joinNames, joinNamesTruncated } from "../utils/prose";
+import { abbreviateHome, categoryNoun, joinNames, joinNamesTruncated } from "../utils/prose";
 import type { EngineContext, EngineListEntry, KeptOff } from "../types/engineContext";
 import type { EngineKinds } from "../types/engineKinds";
 import type { SkillBudget } from "../types/skillBudget";
@@ -628,6 +628,8 @@ export default function ProfilePane({
 
   const rawSkills = inventory?.skills.filter((s) => s.scope?.Global) || [];
   const globalSkills = rawSkills.filter((s, idx) => rawSkills.findIndex((other) => other.path === s.path) === idx);
+
+  const sameNameFolder = sameNameFolders(globalSkills);
 
   const globalTools = dedupeRegistrations(
     inventory?.tools.filter((t) => t.scope?.Global) || []
@@ -1484,12 +1486,14 @@ export default function ProfilePane({
     switchFor?: (r: EngineReachInfo) => TileSwitch | null
   ) => {
     const figure = listRowFigure(item, annotation);
+    const folder = kind === "skill" ? sameNameFolder.get(item.path) : undefined;
     return (
       <ListRow
         key={key}
         kind={kind}
         name={item.name}
-        chip={item.transport ? transportChipLabel(item.transport) : undefined}
+        chip={folder ?? (item.transport ? transportChipLabel(item.transport) : undefined)}
+        chipTitle={folder ? abbreviateHome(item.path) : undefined}
         detail={listRowDetail(item)}
         figure={figure?.text}
         figureTone={figure?.tone}

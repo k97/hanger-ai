@@ -104,6 +104,16 @@ rows need to differ. **Not built until Karthik picks a rendered option**
 root on the row's second line (`synced/73ef…`), middle-truncated; or the
 `~`-folded path in a tooltip only.
 
+**Picked 2026-12-07.** Three were rendered in the dev app
+(`docs/evidence/2026-12-07-same-name-labels/`, local-only): A, the whole
+`~` path as the line-1 chip, which cut off the part that differs; B, the
+folder below the shared ones as the chip (`skills`, `skills/synced/73ef…`);
+C, the same folder in front of the description. Karthik: "go with B, add
+the tooltip". Built as `listRowCopy.ts` → `sameNameFolders` and
+`ListRow`'s `chipTitle`, the `~`-folded path as the chip's `title`. Global's
+Skills group only: the Not loaded, kept-skill and repository rows draw no
+chip (`known-debt.md`).
+
 ## Exit criteria
 
 1. Tasks 1 and 2 tests went red, then green; each production change has a

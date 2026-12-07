@@ -44,6 +44,14 @@ function renderRow(over: Partial<Parameters<typeof ListRow>[0]> = {}) {
 }
 
 describe("ListRow", () => {
+  it("puts the chip's title on hover, and none when not given", () => {
+    renderRow({ chipTitle: "~/.agents/skills/synced/73ef0845/writing-great-skills" });
+    expect(screen.getByTestId("list-row-chip").getAttribute("title")).toBe("~/.agents/skills/synced/73ef0845/writing-great-skills");
+    cleanup();
+    renderRow();
+    expect(screen.getByTestId("list-row-chip").hasAttribute("title")).toBe(false);
+  });
+
   it("shows name, chip, marks, detail and figure, in that order", () => {
     const { row } = renderRow();
     const order = ["list-row-name", "list-row-chip", "engine-reach-tiles", "list-row-detail", "list-row-figure"].map(

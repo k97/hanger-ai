@@ -127,6 +127,24 @@ describe("Global's list", () => {
     expect(within(rowNamed("cua")).getByTestId("list-row-chip").textContent).toBe("stdio");
   });
 
+  it("tells two skills of one name apart by folder, with the whole path on hover (Task 3, 2026-12-07)", () => {
+    const twin = { ...inventory.skills[0], id: "s2", path: "/home/user/.agents/skills/synced/73ef0845-7f14/xlsx" };
+    renderPane({ inventory: { ...inventory, skills: [...inventory.skills, twin] } });
+    const chips = screen
+      .getAllByTestId("list-row")
+      .filter((r) => within(r).queryByTestId("list-row-name")?.textContent === "xlsx")
+      .map((r) => within(r).getByTestId("list-row-chip"));
+    expect(chips.map((c) => [c.textContent, c.getAttribute("title")])).toEqual([
+      ["skills", "~/.agents/skills/xlsx"],
+      ["skills/synced/73ef…", "~/.agents/skills/synced/73ef0845-7f14/xlsx"],
+    ]);
+  });
+
+  it("gives a skill whose name is its own no chip", () => {
+    renderPane();
+    expect(within(rowNamed("xlsx")).queryByTestId("list-row-chip")).toBeNull();
+  });
+
   it("selects a row with Enter (Review Focus 4)", () => {
     const { onSelectAsset } = renderPane();
     fireEvent.keyDown(rowNamed("xlsx"), { key: "Enter" });

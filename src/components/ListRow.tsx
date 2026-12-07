@@ -20,7 +20,8 @@ const ICON_FOR = {
   problem: ExclamationCircleIcon,
 } as const;
 
-/** A server's transport, beside its engine marks. Capped at 160px and cut
+/** A server's transport, or the folder of a skill whose name another global
+ *  skill shares, beside its engine marks. Capped at 160px and cut
  *  with an ellipsis, so a long URL's domain gives way before the name does
  *  (the card row's F4 rule, 2026-11-25, kept). */
 const chipClass =
@@ -34,8 +35,10 @@ const toneClass = {
 export interface ListRowProps {
   kind: ListRowKind;
   name: string;
-  /** Servers only: the transport chip. */
+  /** A server's transport, or the folder that tells a same-name skill apart. */
   chip?: string;
+  /** The chip's hover text: a same-name skill's whole folder. */
+  chipTitle?: string;
   /** Line 2, left: a description or a status sentence. Absent draws nothing. */
   detail?: string;
   /** Line 2, right: where else the asset is, or a server's figure. */
@@ -82,6 +85,7 @@ export default function ListRow({
   kind,
   name,
   chip,
+  chipTitle,
   detail,
   figure,
   figureTone,
@@ -150,7 +154,7 @@ export default function ListRow({
           </span>
           <span data-testid="list-row-trail" className="flex items-center gap-2 shrink-0 whitespace-nowrap">
             {chip && (
-              <span data-testid="list-row-chip" className={chipClass}>
+              <span data-testid="list-row-chip" title={chipTitle} className={chipClass}>
                 {chip}
               </span>
             )}

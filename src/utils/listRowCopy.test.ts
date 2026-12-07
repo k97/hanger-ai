@@ -6,6 +6,7 @@ import {
   repoRowDetail,
   repoRowFigure,
   namedBySourceFile,
+  sameNameFolders,
   type AssetAnnotationView,
   type AssetItem,
 } from "./listRowCopy";
@@ -205,5 +206,39 @@ describe("namedBySourceFile", () => {
   it("leaves a path outside the home folder as it is", () => {
     const rows = namedBySourceFile([reg("/etc/a.json"), reg("/etc/b.json")]);
     expect(rows.map(listRowDetail)).toEqual(["Declared in /etc/a.json", "Declared in /etc/b.json"]);
+  });
+});
+
+describe("sameNameFolders", () => {
+  // Task 3 of docs/plans/2026-12-07-skills-hidden-folders.md: Karthik picked option B on 2026-12-07,
+  // the folder below the one the copies share, a long folder name cut to its first four characters.
+  const synced = "/Users/k/.agents/skills/synced/73ef0845-7f14-4b2a-9ea2-67baacb53cf1_5ea1b978";
+  const twins = [
+    { name: "writing-great-skills", path: "/Users/k/.agents/skills/writing-great-skills" },
+    { name: "writing-great-skills", path: `${synced}/writing-great-skills` },
+    { name: "xlsx", path: "/Users/k/.agents/skills/xlsx" },
+  ];
+
+  it("labels each copy of a shared name by the folders below the ones they share", () => {
+    const labels = sameNameFolders(twins);
+    expect(labels.get("/Users/k/.agents/skills/writing-great-skills")).toBe("skills");
+    expect(labels.get(`${synced}/writing-great-skills`)).toBe("skills/synced/73ef…");
+  });
+
+  it("gives a name nobody else carries no label", () => {
+    expect(sameNameFolders(twins).has("/Users/k/.agents/skills/xlsx")).toBe(false);
+  });
+
+  it("labels the same whichever copy comes first", () => {
+    expect([...sameNameFolders([...twins].reverse())].sort()).toEqual([...sameNameFolders(twins)].sort());
+  });
+
+  it("labels sibling folders by their own names", () => {
+    const labels = sameNameFolders([
+      { name: "x", path: "/Users/k/.claude/skills/x" },
+      { name: "x", path: "/Users/k/.codex/skills/x" },
+    ]);
+    expect(labels.get("/Users/k/.claude/skills/x")).toBe(".claude/skills");
+    expect(labels.get("/Users/k/.codex/skills/x")).toBe(".codex/skills");
   });
 });

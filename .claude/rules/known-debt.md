@@ -129,15 +129,16 @@ deliberately left unfixed.
   replaces with the default when the stored one is no longer listed. Karthik's
   eyes still owe the screen geometry in `docs/plans/2026-11-30-agent-providers-screenshots.md`.
 - `PromptInput`, `ConversationEmptyState` and `Conversation`'s default follow mode are drawn only by the Design system page since the Agent screen went (`9434c0c3`). They stay because `design-system-coverage` requires a specimen for each; delete them together with their specimens, tests and `DESIGN.md` paragraphs.
-- Two skill folders with one name draw two identical rows in Global (the
+- Two skill folders with one name drew two identical rows in Global (the
   list removes duplicates by path, `ProfilePane.tsx` → `globalSkills`, since
-  `325ed19b`), and nothing on the row says which folder each is. Traced
-  2026-12-07 from "Unused in 30 days" showing `writing-great-skills` twice:
-  one copy in `~/.agents/skills/`, one in `~/.agents/skills/synced/<id>/`,
-  a bucket another app syncs. Over twenty global skill names are stored
-  twice on that machine. Predates 0.11.0; open until Task 3 of
-  `docs/plans/2026-12-07-skills-hidden-folders.md`, which waits on Karthik's
-  pick of a rendered option. The same walk also took the bucket's
+  `325ed19b`). Traced 2026-12-07 from "Unused in 30 days" showing
+  `writing-great-skills` twice: one copy in `~/.agents/skills/`, one in
+  `~/.agents/skills/synced/<id>/`, a bucket another app syncs. Fixed for
+  Global's Skills group by Task 3 of
+  `docs/plans/2026-12-07-skills-hidden-folders.md`: each copy carries its
+  folder as the row's chip (`listRowCopy.ts` → `sameNameFolders`), the whole
+  path on hover. Still open: the Not loaded, kept-skill and repository rows
+  draw no such chip, so two copies there still look alike. The same walk also took the bucket's
   `.staging/.replaced-*` leftovers (7 rows) and `~/.agents/skills/.trash`
   (4) as skills. That half is fixed by Tasks 1–2: the global skills walk
   skips hidden folders except a top-level `.system`, and each scan deletes

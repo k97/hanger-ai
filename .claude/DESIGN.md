@@ -909,7 +909,7 @@ Design system's four-group specimen. Pinned by `GroupTicks.test.tsx`,
 `RepoPaneList.test.tsx`, `global_groups.test.tsx` and
 `design_system_pane.test.tsx`.
 
-**`ListRow`** (`ListRow.tsx`) — `kind`, `name`, `chip?`, `detail?`,
+**`ListRow`** (`ListRow.tsx`) — `kind`, `name`, `chip?`, `chipTitle?`, `detail?`,
 `figure?`, `figureTone?`, `action?`, `reach`, `switchFor?`, `leadEngine?`,
 `muted?`, `selected?`, `onSelect?`, `testId?`. Every row of Global's list: skills, MCP
 servers, rules and subagents (Task 1 of
@@ -924,7 +924,12 @@ group's own test id on its rows (`not-loaded-row`,
 (`KIND_ICON`, shared with `InspectorCap`), then line 1 at `h-[22px]`: the
 name, `text-base-app font-medium` (13px, round 18 q3), `truncate`; and on
 the right, `shrink-0 whitespace-nowrap`, a server's transport chip
-(`max-w-40 truncate`, mono `text-micro`) and `EngineReachTiles`. Line 2,
+(`max-w-40 truncate`, mono `text-micro`) and `EngineReachTiles`. In Global's
+Skills group, a skill whose name another global skill shares takes the chip
+too: its folder below the folders the copies share (`skills`,
+`skills/synced/73ef…`; `listRowCopy.ts` → `sameNameFolders`), with
+`chipTitle`, the `~`-folded path, as its `title` (Task 3 of
+`docs/plans/2026-12-07-skills-hidden-folders.md`, option B, 2026-12-07). Line 2,
 `mt-px`: the detail, `text-small text-ink-3 truncate`, and the figure,
 `ml-auto shrink-0 whitespace-nowrap tabular text-small`, in `ink-3` or its
 tone (`state-danger` / `state-warning`, medium), then `action`

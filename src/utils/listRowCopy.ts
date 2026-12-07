@@ -107,6 +107,34 @@ export function namedBySourceFile(rows: AssetItem[]): AssetItem[] {
   });
 }
 
+/** Global skills that share a name, told apart by folder (Task 3 of
+ *  docs/plans/2026-12-07-skills-hidden-folders.md, Karthik's pick B on
+ *  2026-12-07). Each copy's path maps to the folders below the ones the copies
+ *  share, a name over 12 characters cut to its first four ("73ef…"). When one
+ *  copy's folder holds the others, the label starts one folder higher, so it is
+ *  never empty. A name only one skill carries has no entry. */
+export function sameNameFolders(skills: { name: string; path: string }[]): Map<string, string> {
+  const byName = new Map<string, string[]>();
+  for (const s of skills) byName.set(s.name, [...(byName.get(s.name) ?? []), s.path]);
+  const labels = new Map<string, string>();
+  for (const paths of byName.values()) {
+    if (paths.length < 2) continue;
+    const dirs = paths.map((p) => p.slice(0, p.lastIndexOf("/") + 1));
+    let shared = dirs[0];
+    for (const d of dirs.slice(1)) {
+      let i = 0;
+      while (i < shared.length && shared[i] === d[i]) i++;
+      shared = shared.slice(0, shared.lastIndexOf("/", i - 1) + 1);
+    }
+    if (dirs.includes(shared)) shared = shared.slice(0, shared.lastIndexOf("/", shared.length - 2) + 1);
+    paths.forEach((p, i) => {
+      const below = dirs[i].slice(shared.length, -1).split("/");
+      labels.set(p, below.map((seg) => (seg.length > 12 ? `${seg.slice(0, 4)}…` : seg)).join("/"));
+    });
+  }
+  return labels;
+}
+
 /**
  * A Global row's line 2, right side.
  *
