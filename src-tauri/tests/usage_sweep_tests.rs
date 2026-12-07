@@ -1,8 +1,8 @@
 //! The sweep over session folders: offsets, the line cap, the read gate, what a blocked folder reports, and that
 //! nothing but names, ids, times, a subagent flag and a folder reaches the store.
 //!
-//! Every root is built by hand over a temp directory. Nothing here calls `tail::roots`, so `CLAUDE_CONFIG_DIR` and
-//! `CODEX_HOME` cannot point a test at a real session folder.
+//! Every root is built by hand over a temp directory. Only `the_usage_roots_include_opencode` calls `tail::roots`, and it
+//! sweeps nothing, so `CLAUDE_CONFIG_DIR` and `CODEX_HOME` cannot point a test at a real session folder.
 
 use std::fs;
 use std::io::Write;
@@ -14,10 +14,11 @@ use std::time::Duration;
 use rusqlite::Connection;
 use serde_json::json;
 use tauri_app_lib::preferences::PreferencesStore;
-use tauri_app_lib::usage::store::{sources, Commit, SourceRow, COUNTING_KEY, FIRST_READ_KEY};
+use tauri_app_lib::usage::store::{self, sources, Commit, SourceRow, CLEARED_KEY, COUNTING_KEY, FIRST_READ_KEY};
 use tauri_app_lib::usage::tail::{self, Root, RootReport, SourceState, MAX_LINE};
 use tauri_app_lib::usage::worker::Observed;
-use tauri_app_lib::usage::{permissions, Engine};
+use tauri_app_lib::usage::show::{asset_usage, AssetUsage, ShowInput, UsageTarget};
+use tauri_app_lib::usage::{opencode, permissions, Engine};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/usage/home");
 
@@ -748,4 +749,284 @@ fn the_usage_module_sends_nothing_anywhere() {
     for expected in ["claude.rs", "codex.rs", "mod.rs", "store.rs", "tail.rs"] {
         assert!(files.iter().any(|f| f == expected), "{expected} not read: {files:?}");
     }
+}
+
+// OpenCode: its database under `.local/share/opencode`, with the real columns of `session_v2` and `session_part`.
+
+const T: i64 = 1_793_527_200_000;
+
+fn opencode_root(home: &Path) -> Root {
+    Root { engine: Engine::OpenCode, dir: home.join(".local/share/opencode") }
+}
+
+fn opencode_path(home: &Path) -> PathBuf {
+    home.join(".local/share/opencode/opencode.db")
+}
+
+/// OpenCode's database with its two tables, in WAL mode as the real one is unless `wal` is false. The connection is
+/// left open, as OpenCode's is.
+fn opencode_db_with(home: &Path, wal: bool) -> Connection {
+    let path = opencode_path(home);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = Connection::open(&path).unwrap();
+    if wal {
+        let mode: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "wal");
+    }
+    db.execute_batch(
+        "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL, parent_id TEXT);
+         CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+             type TEXT NOT NULL, call_id TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL,
+             data TEXT NOT NULL, PRIMARY KEY (message_id, ordinal));",
+    )
+    .unwrap();
+    db
+}
+
+fn opencode_db(home: &Path) -> Connection {
+    opencode_db_with(home, true)
+}
+
+fn oc_session(db: &Connection, id: &str, directory: &str, parent: Option<&str>) {
+    db.execute("INSERT INTO session_v2 (id, directory, parent_id) VALUES (?1, ?2, ?3)", rusqlite::params![id, directory, parent])
+        .unwrap();
+}
+
+/// A `skill` part named by `input.id`, or a `subagent` part named by `input.agent`.
+#[allow(clippy::too_many_arguments)]
+fn oc_part(db: &Connection, session: &str, id: &str, tool: &str, name: &str, status: &str, created: i64, updated: i64) {
+    let input = if tool == "skill" { json!({"id": name}) } else { json!({"agent": name, "prompt": "do it"}) };
+    let data = json!({"type":"tool","id":id,"name":tool,"state":{"status":status,"input":input,"content":"","metadata":{}}});
+    db.execute(
+        "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data)
+         VALUES (?1, ?2, 0, 'tool', ?3, ?4, ?5, ?6)",
+        rusqlite::params![format!("msg_{id}"), session, id, created, updated, data.to_string()],
+    )
+    .unwrap();
+}
+
+fn event_engines(db: &Path) -> Vec<String> {
+    let conn = Connection::open(db).unwrap();
+    let mut stmt = conn.prepare("SELECT engine FROM usage_event ORDER BY call_id").unwrap();
+    let engines = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    engines
+}
+
+fn opencode_report(reports: &[RootReport]) -> RootReport {
+    last_reports(reports).into_iter().find(|r| r.engine == Engine::OpenCode).expect("an OpenCode report")
+}
+
+#[test]
+fn an_opencode_skill_call_is_stored_with_its_folder() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_1", "skill", "grilling", "completed", T, T);
+
+    let (commit, reports) = sweep(&s.db, &[opencode_root(&s.home)]);
+
+    assert_eq!((commit, opencode_report(&reports).state), (Commit::Written, SourceState::Readable));
+    assert_eq!(event_engines(&s.db), ["opencode"]);
+    let r = row(&rows(&s.db), "toolu_1").clone();
+    assert_eq!((r.kind.as_str(), r.name.as_str(), r.in_subagent, r.folder.as_deref()), ("skill", "grilling", false, Some("/w")));
+}
+
+#[test]
+fn a_part_updated_after_a_sweep_is_one_call() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_1", "skill", "grilling", "running", T, T);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    let done = json!({"type":"tool","id":"toolu_1","name":"skill","state":{"status":"completed","input":{"id":"grilling"}}});
+    oc.execute("UPDATE session_part SET time_updated = ?1, data = ?2", rusqlite::params![T + 5_000, done.to_string()]).unwrap();
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    assert_eq!(ids(&s.db), ["toolu_1"]);
+    assert_eq!(source_rows(&s.db)[0].offset, (T + 5_000) as u64, "the cursor is the last time_updated read");
+}
+
+#[test]
+fn a_part_written_in_the_same_millisecond_after_a_sweep_is_read() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_a", "skill", "grilling", "completed", T, T);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+    oc_part(&oc, "ses_1", "toolu_b", "skill", "grilling", "completed", T, T);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    assert_eq!(ids(&s.db), ["toolu_a", "toolu_b"]);
+}
+
+#[test]
+fn a_part_committed_late_with_an_older_stamp_is_read() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_a", "skill", "grilling", "completed", T, T);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+    assert_eq!(ids(&s.db), ["toolu_a"]);
+    // Stamped before A and committed after the sweep that read A, as a second OpenCode process can.
+    oc_part(&oc, "ses_1", "toolu_b", "skill", "grilling", "completed", T - 30_000, T - 30_000);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    assert_eq!(ids(&s.db), ["toolu_a", "toolu_b"]);
+    assert_eq!(source_rows(&s.db)[0].offset, T as u64, "the cursor never moves back");
+}
+
+#[test]
+fn two_sessions_in_one_sweep_keep_two_session_refs() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    for (session, part) in [("ses_1", "toolu_1"), ("ses_2", "toolu_2")] {
+        oc_session(&oc, session, "/w", None);
+        oc_part(&oc, session, part, "skill", "grilling", "completed", T, T);
+    }
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    let refs: Vec<String> = rows(&s.db).into_iter().map(|r| r.session_ref).collect();
+    assert_eq!(refs.len(), 2);
+    assert_ne!(refs[0], refs[1]);
+
+    // Details: a skill no engine loads, with both calls; its sessions figure counts the two.
+    let skill = s.home.join("skills/grilling");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), "---\nname: grilling\n---\n").unwrap();
+    let conn = Connection::open(&s.db).unwrap();
+    conn.execute(
+        "INSERT INTO roots (kind, abs_path, label, added_at) VALUES ('engine_global', ?1, 'skills', 0)",
+        [s.home.join("skills").to_string_lossy()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO assets (root_id, category, scope, name, abs_path, parse_status, first_seen, last_seen)
+         VALUES (?1, 'skill', 'global', 'grilling', ?2, 'ok', 0, 0)",
+        rusqlite::params![conn.last_insert_rowid(), skill.to_string_lossy()],
+    )
+    .unwrap();
+    PreferencesStore::new(&s.db).unwrap().set_preference(FIRST_READ_KEY, "true").unwrap();
+    let read = RootReport { engine: Engine::OpenCode, dir: opencode_root(&s.home).dir, state: SourceState::Readable, blocked: None };
+    let observed = Observed(vec![read]);
+    let input = ShowInput { observed: &observed, annotations: &[], registrations: &[], home: &s.home, now_ms: T + 86_400_000 };
+    let target = UsageTarget::Asset { path: skill.to_string_lossy().into_owned() };
+    match asset_usage(&conn, &input, &target, None).unwrap() {
+        Some(AssetUsage::Counted { calls: Some(f), .. }) => assert_eq!((f.total, f.sessions), (2, 2)),
+        other => panic!("not counted: {other:?}"),
+    }
+}
+
+#[test]
+fn the_usage_roots_include_opencode() {
+    let home = Path::new("/nonexistent-home");
+    let expected = Root { engine: Engine::OpenCode, dir: home.join(".local/share/opencode") };
+    assert!(tail::roots(home).contains(&expected), "{:?}", tail::roots(home));
+}
+
+#[test]
+fn a_locked_opencode_db_stays_readable_and_commits_nothing() {
+    // A rollback journal, so an exclusive lock shuts readers out as a busy writer can.
+    let s = setup();
+    let oc = opencode_db_with(&s.home, false);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_a", "skill", "grilling", "completed", T, T);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+    let before = source_rows(&s.db);
+    assert_eq!(ids(&s.db), ["toolu_a"]);
+
+    oc_part(&oc, "ses_1", "toolu_b", "skill", "grilling", "completed", T + 1, T + 1);
+    let lock = Connection::open(opencode_path(&s.home)).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let (commit, reports) = sweep(&s.db, &[opencode_root(&s.home)]);
+    lock.execute_batch("ROLLBACK").unwrap();
+
+    assert_eq!((commit, opencode_report(&reports).state), (Commit::Written, SourceState::Readable));
+    assert_eq!((ids(&s.db), source_rows(&s.db)), (vec!["toolu_a".to_string()], before));
+}
+
+#[test]
+fn a_child_session_part_is_in_a_subagent() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_parent", "/w", None);
+    oc_session(&oc, "ses_child", "/w", Some("ses_parent"));
+    oc_part(&oc, "ses_parent", "toolu_p", "subagent", "general", "completed", T, T);
+    oc_part(&oc, "ses_child", "toolu_c", "skill", "grilling", "completed", T, T);
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    let rows = rows(&s.db);
+    let (parent, child) = (row(&rows, "toolu_p"), row(&rows, "toolu_c"));
+    assert_eq!((parent.kind.as_str(), parent.name.as_str(), parent.in_subagent), ("agent", "general", false));
+    assert!(child.in_subagent);
+}
+
+#[test]
+fn an_opencode_db_without_session_part_reports_missing() {
+    let s = setup();
+    let path = opencode_path(&s.home);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch("CREATE TABLE part (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);").unwrap();
+
+    let (commit, reports) = sweep(&s.db, &[opencode_root(&s.home)]);
+
+    let missing = RootReport { engine: Engine::OpenCode, dir: opencode_root(&s.home).dir, state: SourceState::Missing, blocked: None };
+    assert_eq!((commit, opencode_report(&reports)), (Commit::Written, missing));
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
+}
+
+#[test]
+fn an_unreadable_opencode_db_reports_not_readable_and_commits_nothing() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_1", "skill", "grilling", "completed", T, T);
+    drop(oc);
+    let path = opencode_path(&s.home);
+    let _restore = Restore(path.clone(), 0o644);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(session_file(&s.home, "s.jsonl"), format!("{}\n", call_line("t1", "2026-11-01T10:00:00.000Z"))).unwrap();
+    let mut both = vec![opencode_root(&s.home)];
+    both.extend(claude_root(&s.home));
+
+    let (commit, reports) = sweep(&s.db, &both);
+
+    let oc = opencode_report(&reports);
+    assert_eq!((commit, oc.state, oc.blocked), (Commit::Written, SourceState::NotReadable, Some(path)));
+    assert_eq!(event_engines(&s.db), ["claude-code"], "Claude Code is still read");
+}
+
+#[test]
+fn clear_keeps_old_opencode_calls_out() {
+    let s = setup();
+    PreferencesStore::new(&s.db).unwrap().set_preference(CLEARED_KEY, &(T + 1_000).to_string()).unwrap();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    // Made before the Clear, its part updated after it: the call's time is when it was made.
+    oc_part(&oc, "ses_1", "toolu_1", "skill", "grilling", "completed", T, T + 2_000);
+
+    sweep(&s.db, &[opencode_root(&s.home)]);
+
+    assert_eq!(count(&s.db, "usage_event"), 0);
+    assert_eq!(source_rows(&s.db)[0].offset, (T + 2_000) as u64, "the part was read");
+}
+
+#[test]
+fn turn_off_stops_an_opencode_read() {
+    // Asked of `read_db` itself: a sweep refuses before it lists any root.
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc_part(&oc, "ses_1", "toolu_1", "skill", "grilling", "completed", T, T);
+    PreferencesStore::new(&s.db).unwrap().set_preference(COUNTING_KEY, "false").unwrap();
+    let root = opencode_root(&s.home);
+    let mut report = opencode::list_db(&root);
+    assert_eq!(report.state, SourceState::Readable);
+
+    let mut conn = store::open_writer(&s.db).unwrap();
+    let read = opencode::read_db(&mut conn, &root, &mut report, store::reading_allowed).unwrap();
+
+    assert_eq!(read, Commit::Refused);
+    assert_eq!((count(&s.db, "usage_event"), count(&s.db, "usage_source")), (0, 0));
 }

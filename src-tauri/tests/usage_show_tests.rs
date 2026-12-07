@@ -1469,3 +1469,87 @@ fn the_repo_reply_is_flat_json_as_ipc_md_entry_80_says() {
     assert_eq!(serde_json::to_value(also).unwrap(), serde_json::json!({ "engines": ["VS Code"], "names": ["fmt"] }));
     assert_eq!(serde_json::to_value(None::<RepoUsage>).unwrap(), serde_json::Value::Null);
 }
+
+// OpenCode, counted for skills and subagents from its database.
+
+fn with_opencode() -> Observed {
+    let mut observed = readable();
+    observed.0.push(report(Engine::OpenCode, SourceState::Readable));
+    observed
+}
+
+#[test]
+fn an_opencode_skill_call_keeps_a_skill_off_the_list() {
+    // Name matching ignores the engine. OpenCode is no loader of the skill: `agents.rs` does not make it one.
+    let mut s = store();
+    let now = later();
+    let (claude, root) = s.claude_root();
+    let quiet = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/quiet"), "quiet");
+    s.skill_md(root, Some(claude), &s.home.join(".claude/skills/grilling"), "grilling");
+    s.history(Engine::ClaudeCode, 40, now);
+    s.held(Engine::OpenCode, "oc", &[skill_call("grilling", now - DAY)]);
+
+    let r = ready(s.unused(&at(&s, &with_opencode(), &[], &[], now)));
+
+    assert_eq!(r.paths, [quiet]);
+}
+
+#[test]
+fn details_add_an_opencode_line_for_an_opencode_call() {
+    let mut s = store();
+    let (claude, root) = s.claude_root();
+    let path = s.skill_md(root, Some(claude), &s.home.join(".claude/skills/grilling"), "grilling");
+    s.held(Engine::OpenCode, "oc", &[skill_call("grilling", NOW - DAY)]);
+
+    let c = counted(s.usage(&input(&s, &with_opencode(), &[], &[]), &asset(&path), None));
+
+    let line = c.line("opencode");
+    assert_eq!((line.name.as_str(), line.calls, line.counts_kind), ("OpenCode", Some(1), true));
+}
+
+#[test]
+fn opencode_counts_skills_and_subagents_not_servers() {
+    // OpenCode is read now and holds 40 days, so only its not counting servers keeps the server off the list.
+    let mut s = store();
+    let now = later();
+    let (_, root) = s.claude_root();
+    s.server_row(root, "oc-srv");
+    let regs = server_registrations(&[registration(Engine::OpenCode.id(), "oc-srv", "/h/.config/opencode/opencode.json")]);
+    s.history(Engine::ClaudeCode, 40, now);
+    s.history(Engine::OpenCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &with_opencode(), &[], &regs, now)));
+
+    assert_eq!((r.server_names.len(), r.tabs.servers.not_shown.clone()), (0, hidden(1, 0, 0)));
+}
+
+#[test]
+fn an_opencode_subagent_waits_while_opencode_holds_no_calls() {
+    // Decided: accepted in docs/plans/2026-12-07-usage-unused-loosen-opencode.md, Task 4 (review 2, N4).
+    let mut s = store();
+    let now = later();
+    s.claude_root();
+    let opencode = s.engine_row(get_engine_key(Engine::OpenCode.id()).unwrap(), "OpenCode");
+    let oc_root = s.root("engine_global", &s.home.join(".config/opencode"), Some(opencode), "OpenCode");
+    s.subagent(oc_root, Some(opencode), "reviewer", "---\nname: reviewer\n---\n");
+    s.history(Engine::ClaudeCode, 40, now);
+
+    let r = ready(s.unused(&at(&s, &with_opencode(), &[], &[], now)));
+
+    assert_eq!((r.paths.len(), r.tabs.subagents.not_shown.clone()), (0, hidden(0, 1, 0)));
+}
+
+#[test]
+fn the_repository_card_carries_an_opencode_line() {
+    let mut s = store();
+    let claude = s.claude();
+    let (repo, root) = s.repo("r/oc-web");
+    s.repo_skill(root, Some(claude), &repo, "fmt");
+    s.history(Engine::ClaudeCode, 40, NOW);
+    s.held(Engine::OpenCode, "oc", &[here(Kind::Skill, "fmt", None, NOW - 2 * DAY, &repo)]);
+
+    let card = s.card(&input(&s, &with_opencode(), &[], &[]), &repo).expect("a section");
+
+    assert_eq!(card.rows, [row("fmt", 1)]);
+    assert_eq!(card.later, [EngineSince { name: "OpenCode".to_string(), since_ms: NOW - 2 * DAY }]);
+}

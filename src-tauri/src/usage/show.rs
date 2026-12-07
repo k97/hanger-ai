@@ -20,8 +20,8 @@ use crate::mcp::registry::{host_by_id, SourceLocation, SOURCES};
 use crate::scanner::get_engine_key;
 
 const WINDOW_MS: i64 = 30 * 86_400_000;
-/// The engines Hanger reads session files of.
-const ENGINES: [Engine; 2] = [Engine::ClaudeCode, Engine::Codex];
+/// The engines Hanger counts calls of: Claude Code's and Codex's session files, and OpenCode's database.
+const ENGINES: [Engine; 3] = [Engine::ClaudeCode, Engine::Codex, Engine::OpenCode];
 /// The key of the host whose servers are Claude.ai connectors (`McpHost::engine_key` of `claude-ai`).
 const CONNECTOR_KEY: &str = "claude_ai";
 const PLUGIN_DIR: &str = "plugins/marketplaces/";
@@ -167,9 +167,13 @@ enum Of {
     Server,
 }
 
-/// Skills, typed commands and subagents are counted in Claude Code only; servers in both.
+/// Claude Code counts every kind, typed commands included; Codex counts servers; OpenCode skills and subagents.
 fn counts(engine: Engine, of: Of) -> bool {
-    engine == Engine::ClaudeCode || of == Of::Server
+    match engine {
+        Engine::ClaudeCode => true,
+        Engine::Codex => of == Of::Server,
+        Engine::OpenCode => of != Of::Server,
+    }
 }
 
 /// What a call must say to stand for the asset: "One matching rule".
@@ -206,6 +210,7 @@ fn server_hits(engine: Engine, kind: &str, name: &str, tool: Option<&str>, known
     match engine {
         Engine::ClaudeCode => names::claude_mcp_servers(server, tool, known),
         Engine::Codex => names::codex_mcp_servers(server, known),
+        Engine::OpenCode => Vec::new(),
     }
 }
 

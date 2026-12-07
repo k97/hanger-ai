@@ -1,5 +1,6 @@
-//! Which skills, MCP tools and subagents a session called, read from an engine's session files one line at a time.
-//! Only ids, names, a time and the session's folder leave a line: never message text, arguments or output.
+//! Which skills, MCP tools and subagents a session called, read from Claude Code's and Codex's session files one line at
+//! a time and from OpenCode's database one part at a time.
+//! Only ids, names, a time and the session's folder leave a line or a part: never message text, arguments or output.
 
 pub mod claude;
 pub mod codex;
@@ -17,6 +18,7 @@ use crate::provenance::parse_iso_ms;
 pub enum Engine {
     ClaudeCode,
     Codex,
+    OpenCode,
 }
 
 impl Engine {
@@ -25,6 +27,7 @@ impl Engine {
         match self {
             Engine::ClaudeCode => "claude-code",
             Engine::Codex => "codex",
+            Engine::OpenCode => "opencode",
         }
     }
 }

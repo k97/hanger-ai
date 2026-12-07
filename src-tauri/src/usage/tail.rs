@@ -22,7 +22,7 @@ use rusqlite::Connection;
 use walkdir::WalkDir;
 
 use super::store::{self, Commit, SourceRow};
-use super::{claude, codex, BadLine, Call, Engine, Parsed};
+use super::{claude, codex, opencode, BadLine, Call, Engine, Parsed};
 use crate::agents::engine_base;
 use crate::scanner::{classify_denial, nearest_that_answers, Denial};
 
@@ -43,13 +43,14 @@ pub struct Root {
 }
 
 /// Claude Code's projects folder and Codex's live and archived sessions, wherever `CLAUDE_CONFIG_DIR` and
-/// `CODEX_HOME` put them.
+/// `CODEX_HOME` put them, and the folder of OpenCode's database.
 pub fn roots(home: &Path) -> Vec<Root> {
     let codex = engine_base(home, ".codex");
     vec![
         Root { engine: Engine::ClaudeCode, dir: engine_base(home, ".claude").join("projects") },
         Root { engine: Engine::Codex, dir: codex.join("sessions") },
         Root { engine: Engine::Codex, dir: codex.join("archived_sessions") },
+        Root { engine: Engine::OpenCode, dir: home.join(".local/share/opencode") },
     ]
 }
 
@@ -147,9 +148,16 @@ pub fn sweep_with_progress(
     let mut line = Vec::new();
     let (mut done, mut total) = (0, 0);
     let mut listed = Vec::with_capacity(roots.len());
+    let mut databases = Vec::new();
     for root in roots {
         if !store::reading_allowed(&conn)? {
             return Ok(Commit::Refused);
+        }
+        if root.engine == Engine::OpenCode {
+            let report = opencode::list_db(root);
+            on_root(report.clone());
+            databases.push((root, report));
+            continue;
         }
         let (files, report) = list(root);
         on_root(report.clone());
@@ -176,6 +184,7 @@ pub fn sweep_with_progress(
         let prefilter = match root.engine {
             Engine::ClaudeCode => &claude_lines,
             Engine::Codex => &codex_lines,
+            Engine::OpenCode => unreachable!("read by opencode::read_db"),
         };
         for (path, path_hash, prior, pending) in files {
             if !store::reading_allowed(&conn)? {
@@ -196,6 +205,22 @@ pub fn sweep_with_progress(
             // Read, refused or grown since the listing: what the listing saw is done.
             done = start + pending;
             on_bytes(done, total);
+        }
+    }
+    // After every file root: a database read adds nothing to the bytes told.
+    for (root, mut report) in databases {
+        if report.state != SourceState::Readable {
+            continue;
+        }
+        if !store::reading_allowed(&conn)? {
+            return Ok(Commit::Refused);
+        }
+        let listed = report.clone();
+        if opencode::read_db(&mut conn, root, &mut report, store::reading_allowed)? == Commit::Refused {
+            return Ok(Commit::Refused);
+        }
+        if report != listed {
+            on_root(report);
         }
     }
     Ok(Commit::Written)
@@ -344,6 +369,7 @@ impl Source<'_> {
                 _ => codex::Head::default(),
             },
             Engine::ClaudeCode => codex::Head::default(),
+            Engine::OpenCode => unreachable!("read by opencode::read_db"),
         };
         reader.seek(SeekFrom::Start(offset))?;
         // Only what the stat saw, so the size stored at the end is the size read.
@@ -360,6 +386,7 @@ impl Source<'_> {
                     let parsed = match self.root.engine {
                         Engine::ClaudeCode => claude::calls_in_line(line, in_subagent_file),
                         Engine::Codex => codex::calls_in_line(line, &head),
+                        Engine::OpenCode => unreachable!("read by opencode::read_db"),
                     };
                     match parsed {
                         Ok(Parsed { calls: found, rejected }) => {
