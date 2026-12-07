@@ -351,30 +351,46 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(plane()).toBeNull();
   });
 
-  it("adds the uncounted engines after the line when the tab's reply names them", async () => {
+  it("adds the uncounted engines after the line, by kind, when the reply names them", async () => {
     const gemini = { engines: ["Gemini CLI"], names: ["brand-voice"] };
-    reply = { ...ready, tabs: { ...ready.tabs, total: { ...ready.tabs.total, also: gemini } } };
+    reply = { ...ready, tabs: { ...ready.tabs, skills: { ...ready.tabs.skills, also: gemini } } };
     render(pane());
     await turnOn();
     const { engines, not_shown } = ready.tabs.total;
-    expect(screen.getByText(`${unusedLine(engines, not_shown, true)} ${usageUncountedLoaders(["Gemini CLI"])}`)).toBeTruthy();
+    expect(
+      screen.getByText(`${unusedLine(engines, not_shown, true)} ${usageUncountedLoaders(["Gemini CLI"], "Skills")}`)
+    ).toBeTruthy();
+  });
+
+  it("names the kind on All, so an engine counted for one kind is not called unseen", async () => {
+    // Codex is counted for MCP servers and loads skills Hanger does not count there.
+    const codex = { engines: ["Codex"], names: ["brand-voice"] };
+    reply = { ...ready, tabs: { ...ready.tabs, skills: { ...ready.tabs.skills, also: codex } } };
+    render(pane());
+    await turnOn();
+    expect(screen.getByText(/Codex also loads some of these skills\. Hanger doesn't count skill calls there\./)).toBeTruthy();
+    expect(screen.queryByText(/can't see calls there/)).toBeNull();
   });
 
   it("leaves the uncounted engines out with no row under the line", async () => {
     // "These" would have nothing to point at, as the line's own first sentence is dropped then.
     const gemini = { engines: ["Gemini CLI"], names: ["brand-voice"] };
-    reply = { ...emptyReady, tabs: { ...emptyReady.tabs, total: { ...emptyReady.tabs.total, also: gemini } } };
+    reply = { ...emptyReady, tabs: { ...emptyReady.tabs, skills: { ...emptyReady.tabs.skills, also: gemini } } };
     render(pane());
     await turnOn();
     expect(screen.getByText("Nothing to review.")).toBeTruthy();
-    expect(screen.queryByText(/Hanger can't see calls there/)).toBeNull();
+    expect(screen.queryByText(/also loads? some of these/)).toBeNull();
   });
 
   it("words the uncounted engines' note for one, two and more", () => {
-    expect(usageUncountedLoaders(["Gemini CLI"])).toBe("Gemini CLI also loads some of these. Hanger can't see calls there.");
-    expect(usageUncountedLoaders(["Gemini CLI", "Zed"])).toBe("Gemini CLI and Zed also load some of these. Hanger can't see calls there.");
-    expect(usageUncountedLoaders(["Gemini CLI", "Zed", "Amp"])).toBe(
-      "Gemini CLI and other engines also load some of these. Hanger can't see calls there."
+    expect(usageUncountedLoaders(["Gemini CLI"], "Skills")).toBe(
+      "Gemini CLI also loads some of these skills. Hanger doesn't count skill calls there."
+    );
+    expect(usageUncountedLoaders(["Gemini CLI", "Zed"], "Tools")).toBe(
+      "Gemini CLI and Zed also load some of these MCP servers. Hanger doesn't count MCP server calls there."
+    );
+    expect(usageUncountedLoaders(["Gemini CLI", "Zed", "Amp"], "Subagents")).toBe(
+      "Gemini CLI and other engines also load some of these subagents. Hanger doesn't count subagent calls there."
     );
   });
 

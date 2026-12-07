@@ -1,5 +1,6 @@
 import type { NotShown, UnusedAssets } from "../types/usage";
-import { joinNames } from "./prose";
+import { categoryNoun, joinNames } from "./prose";
+import type { CategoryType } from "../components/CategoryFilterCards";
 
 /** Usage counting's strings, signed off by the owner on 2026-12-03 (docs/plans/2026-12-03-usage-slice1-count.md, "Strings");
  *  the switch's description again on 2026-12-07 (docs/plans/2026-12-07-usage-unused-loosen-opencode.md, Global Constraints). */
@@ -117,16 +118,17 @@ export function unusedLine(engines: string[], { uncounted, waiting, newer }: Not
   return [counted, left].filter(Boolean).join(" ");
 }
 
-/** The note after the line, when the tab's listed rows have loaders Hanger does not count. Signed off 2026-12-07. The
- *  list's length picks a wording; no figure is drawn. */
-export function usageUncountedLoaders(engines: string[]): string {
+/** The note after the line, one per kind whose listed rows have loaders Hanger does not count for that kind. Signed off
+ *  2026-12-07; the kind named since, so an engine counted for one kind (Codex, servers) is not called unseen for another.
+ *  The list's length picks a wording; no figure is drawn. */
+export function usageUncountedLoaders(engines: string[], kind: CategoryType): string {
   const who =
     engines.length === 1
       ? `${engines[0]} also loads`
       : engines.length === 2
         ? `${engines[0]} and ${engines[1]} also load`
         : `${engines[0]} and other engines also load`;
-  return `${who} some of these. Hanger can't see calls there.`;
+  return `${who} some of these ${categoryNoun(kind)}. Hanger doesn't count ${categoryNoun(kind, "one")} calls there.`;
 }
 
 /* A repository card's "Its assets, called here" (docs/ipc.md entry 80). Signed off 2026-12-04 (the decisions file,

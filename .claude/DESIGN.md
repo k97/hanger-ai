@@ -1045,10 +1045,11 @@ The tabs' counts stay the store's. A `bg-tint` pill, "Unused in 30 days" with
 a `miniIconBtnClass` close ("Remove filter"), ends the tabs' row
 (`CategoryFilterCards`' `trailing`), and under it a `captionClass` line says
 which engines were counted and what is left out (`unusedLine`), followed,
-when the tab's `also` names engines that load listed rows and that Hanger
-does not count, by a note naming them (`usageUncountedLoaders`), all from the
-reply's entry for the shown tab (`tabs`; Rules and Agents have none and draw
-no line); with no row drawn under it only "Not shown: …" stays, without the
+when a kind's `also` names engines that load listed rows and that Hanger
+does not count for that kind, by a note per kind naming them and the kind
+(`usageUncountedLoaders`; All takes one from each of skills, MCP servers and
+subagents, since Codex is counted for servers and not skills), all from the
+reply's entries (`tabs`; Rules and Agents have none and draw no line); with no row drawn under it only "Not shown: …" stays, without the
 note, and with nothing left out either there is no line. With no row
 to draw the pane says "Nothing to review." only when the reply's figure for
 the shown tab is zero (All reads `total`, MCP servers `servers`); above zero,

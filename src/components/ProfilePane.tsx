@@ -1336,6 +1336,7 @@ export default function ProfilePane({
   // While its figure for this tab is above zero, any empty state would be false.
   // The shown tab's key in the reply. Rules are never listed, and no other tab has a kind the reply speaks of.
   const unusedKeyByTab: Partial<Record<string, keyof UnusedTabs>> = { All: "total", Skills: "skills", Tools: "servers", Subagents: "subagents" };
+  const unusedKindTabs: [Exclude<keyof UnusedTabs, "total">, CategoryType][] = [["skills", "Skills"], ["servers", "Tools"], ["subagents", "Subagents"]];
   const unusedKey = unusedKeyByTab[selectedCategory ?? "All"];
   const unusedNamed = unused !== null && unusedKey !== undefined && unused.figures[unusedKey] > 0;
   // The line under the chip. None on Rules, where "these" would read as the rules the filter never lists.
@@ -1344,7 +1345,15 @@ export default function ProfilePane({
   const unusedNote = unusedTab
     ? [
         unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty),
-        !unusedEmpty && unusedTab.also && usageUncountedLoaders(unusedTab.also.engines),
+        // By kind, All included: Codex is counted for servers and not skills, so one note for every kind contradicts the line.
+        ...(unusedEmpty || !unused
+          ? []
+          : unusedKindTabs
+              .filter(([key]) => unusedKey === "total" || unusedKey === key)
+              .map(([key, kind]) => {
+                const also = unused.tabs[key].also;
+                return also && usageUncountedLoaders(also.engines, kind);
+              })),
       ]
         .filter(Boolean)
         .join(" ")
