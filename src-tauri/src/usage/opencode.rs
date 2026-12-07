@@ -74,9 +74,11 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 // shortcut: no index on time_updated, so each sweep scans session_part (16,558 rows here, 2026-12-07); add a rowid
 // cursor if Task 9's timing is over budget.
+// `json_extract` raises on malformed JSON and would fail the whole read; the CASE passes such a row over, in order.
 const CALL_PARTS: &str = "SELECT p.session_id, p.data, p.time_created, p.time_updated, s.directory, s.parent_id IS NOT NULL
      FROM session_part p LEFT JOIN session_v2 s ON s.id = p.session_id
-     WHERE p.type = 'tool' AND p.time_updated >= ?1 AND json_extract(p.data, '$.name') IN ('skill', 'subagent')
+     WHERE p.type = 'tool' AND p.time_updated >= ?1
+       AND CASE WHEN json_valid(p.data) THEN json_extract(p.data, '$.name') END IN ('skill', 'subagent')
      ORDER BY p.time_updated";
 
 /// Read-only, and never checkpointed: OpenCode owns the file.

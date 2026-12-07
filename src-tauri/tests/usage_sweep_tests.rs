@@ -997,6 +997,29 @@ fn an_opencode_skill_call_is_stored_with_its_folder() {
     assert_eq!((r.kind.as_str(), r.name.as_str(), r.in_subagent, r.folder.as_deref()), ("skill", "grilling", false, Some("/w")));
 }
 
+// A row's content is never a refusal: one truncated `data` must not fail the query (`json_extract` raises on it),
+// show OpenCode as refused, or hold the cursor (--dev review 2026-12-07, finding 3).
+#[test]
+fn a_truncated_opencode_part_is_passed_over_and_the_rest_are_read() {
+    let s = setup();
+    let oc = opencode_db(&s.home);
+    oc_session(&oc, "ses_1", "/w", None);
+    oc.execute(
+        "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data)
+         VALUES ('msg_bad', 'ses_1', 0, 'tool', 'bad', ?1, ?1, '{\"type\":\"tool\",\"id\":\"bad\",\"name\":\"sk')",
+        [T],
+    )
+    .unwrap();
+    oc_part(&oc, "ses_1", "toolu_1", "skill", "grilling", "completed", T + 1, T + 1);
+
+    let (commit, reports) = sweep(&s.db, &[opencode_root(&s.home)]);
+
+    let report = opencode_report(&reports);
+    assert_eq!((commit, report.state, report.blocked), (Commit::Written, SourceState::Readable, None));
+    assert_eq!(event_engines(&s.db), ["opencode"]);
+    assert!(rows(&s.db).iter().any(|r| r.call_id == "toolu_1"));
+}
+
 #[test]
 fn a_part_updated_after_a_sweep_is_one_call() {
     let s = setup();
