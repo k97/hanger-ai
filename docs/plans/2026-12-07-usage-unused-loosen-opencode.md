@@ -368,7 +368,7 @@ Driven through `tauri-plugin-mcp-bridge` (`webview_execute_js` click on "Review 
 
 Open for Karthik: on the All tab Codex appears in both sentences — counted (servers) and "can't see calls there" (skills). Each is true of its own kind; together they read as a contradiction. Reworded on Karthik's word (2026-12-07): the note now names the kind, one per kind, so the All tab reads "Codex also loads some of these skills. Hanger doesn't count skill calls there." (`ProfilePane.unused.test.tsx` → "names the kind on All, so an engine counted for one kind is not called unseen"). Also seen and not traced: `writing-great-skills` is drawn as two rows. Only Karthik closes this step (`verification.md`, Human-gated steps).
 
-**Closed by Karthik, 2026-12-07, in writing:** "step 2 closed, note reads fine." He looked at the dev app built from `56f47cb0` (`origin/main`). The `writing-great-skills` duplicate is still untraced and is not covered by this close. His follow-up: move the line and notes into a collapsible banner, which is a separate change.
+**Closed by Karthik, 2026-12-07, in writing:** "step 2 closed, note reads fine." The dev app he was pointed at ran from this branch at `56f47cb0` (`origin/main` then); which frame he read is not recorded. The `writing-great-skills` duplicate is still untraced and is not covered by this close. His follow-up: move the line and notes into a collapsible banner, which is a separate change.
 
 Step 2 ran at `38f55fd4`, before `829b34c8` and `37d73ad7`. Neither changes a count here: that sweep succeeded, so every row it read was valid JSON and the `CASE` guard drops none, and the watch mode decides only when a sweep runs.
 

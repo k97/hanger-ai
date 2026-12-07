@@ -1342,13 +1342,14 @@ export default function ProfilePane({
   const unusedNamed = unused !== null && unusedKey !== undefined && unused.figures[unusedKey] > 0;
   // The line under the chip. None on Rules, where "these" would read as the rules the filter never lists.
   const unusedTab = unused && unusedKey ? unused.tabs[unusedKey] : null;
-  // The uncounted engines follow only with a row drawn: "these" has nothing to point at otherwise.
+  // The counted sentence only with a row drawn: "these" has nothing to point at otherwise.
   const unusedLines = unusedTab ? unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty) : null;
   // What folds under the counted sentence: what was left out, then the notes.
   const unusedMore = unusedLines
     ? [
         unusedLines.leftOut,
         // By kind, All included: an engine counted for one kind and not another would otherwise read as both seen and unseen.
+        // Only with a row drawn, for the same reason as the counted sentence.
         ...(unusedEmpty || !unused
           ? []
           : unusedKindTabs
@@ -1361,6 +1362,7 @@ export default function ProfilePane({
         .filter(Boolean)
         .join(" ")
     : "";
+  const unusedPlain = unusedLines?.counted || unusedMore;
 
   const sortedAgents: AssetItem[] = sortAssetItems(
     filteredAgents.map((agent) => {
@@ -1558,9 +1560,9 @@ export default function ProfilePane({
               </DisclosureBanner>
             </div>
           ) : (
-            (unusedLines?.counted || unusedMore) && (
+            unusedPlain && (
               <p data-testid="unused-note" className={`${captionClass} px-2.5 pt-2`}>
-                {unusedLines?.counted || unusedMore}
+                {unusedPlain}
               </p>
             )
           )}
