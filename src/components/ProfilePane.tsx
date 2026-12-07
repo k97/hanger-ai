@@ -35,6 +35,7 @@ import {
   USAGE_UNUSED,
   unusedDisabledReason,
   unusedLine,
+  usageUncountedLoaders,
 } from "../utils/usageCopy";
 import type { StripReview } from "./SummaryStrip";
 import OverviewCard, { type EngineStripFigures } from "./OverviewCard";
@@ -1339,7 +1340,15 @@ export default function ProfilePane({
   const unusedNamed = unused !== null && unusedKey !== undefined && unused.figures[unusedKey] > 0;
   // The line under the chip. None on Rules, where "these" would read as the rules the filter never lists.
   const unusedTab = unused && unusedKey ? unused.tabs[unusedKey] : null;
-  const unusedNote = unusedTab ? unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty) : "";
+  // The uncounted engines follow only with a row drawn: "these" has nothing to point at otherwise.
+  const unusedNote = unusedTab
+    ? [
+        unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty),
+        !unusedEmpty && unusedTab.also && usageUncountedLoaders(unusedTab.also.engines),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : "";
 
   const sortedAgents: AssetItem[] = sortAssetItems(
     filteredAgents.map((agent) => {

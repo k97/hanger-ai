@@ -116,6 +116,18 @@ export function unusedLine(engines: string[], { uncounted, waiting, newer }: Not
   return [counted, left].filter(Boolean).join(" ");
 }
 
+/** The note after the line, when the tab's listed rows have loaders Hanger does not count. Signed off 2026-12-07. The
+ *  list's length picks a wording; no figure is drawn. */
+export function usageUncountedLoaders(engines: string[]): string {
+  const who =
+    engines.length === 1
+      ? `${engines[0]} also loads`
+      : engines.length === 2
+        ? `${engines[0]} and ${engines[1]} also load`
+        : `${engines[0]} and other engines also load`;
+  return `${who} some of these. Hanger can't see calls there.`;
+}
+
 /* A repository card's "Its assets, called here" (docs/ipc.md entry 80). Signed off 2026-12-04 (the decisions file,
  * "Round 5"). */
 export const USAGE_CALLED_HERE = "Its assets, called here";

@@ -11,7 +11,7 @@ import ProfilePane from "./ProfilePane";
 import type { Inventory } from "../App";
 import type { UnusedAssets } from "../types/usage";
 import type { StateFilter } from "../utils/linkStateCounts";
-import { usageDay, unusedLine } from "../utils/usageCopy";
+import { usageDay, unusedLine, usageUncountedLoaders } from "../utils/usageCopy";
 import { keptOffOf } from "../__tests__/keptOffFixtures";
 
 /**
@@ -89,16 +89,16 @@ const ready: Extract<UnusedAssets, { state: "ready" }> = {
   figures: { total: 15, skills: 7, servers: 5, registrations: 9, subagents: 3 },
   // As the backend builds it: `total` is the three kinds' sum, and only `total` and `servers` can name Codex.
   tabs: {
-    total: { engines: ["Claude Code", "Codex"], not_shown: { uncounted: 41, waiting: 0, newer: 2 } },
-    skills: { engines: ["Claude Code"], not_shown: { uncounted: 30, waiting: 0, newer: 0 } },
-    servers: { engines: ["Claude Code", "Codex"], not_shown: { uncounted: 11, waiting: 0, newer: 0 } },
-    subagents: { engines: ["Claude Code"], not_shown: { uncounted: 0, waiting: 0, newer: 2 } },
+    total: { engines: ["Claude Code", "Codex"], not_shown: { uncounted: 41, waiting: 0, newer: 2 }, also: null },
+    skills: { engines: ["Claude Code"], not_shown: { uncounted: 30, waiting: 0, newer: 0 }, also: null },
+    servers: { engines: ["Claude Code", "Codex"], not_shown: { uncounted: 11, waiting: 0, newer: 0 }, also: null },
+    subagents: { engines: ["Claude Code"], not_shown: { uncounted: 0, waiting: 0, newer: 2 }, also: null },
   },
 };
 
 /** The backend's reply with nothing listed and nothing left out: no kind is listed, so All names no engine. */
-const nothing = { engines: ["Claude Code"], not_shown: { uncounted: 0, waiting: 0, newer: 0 } };
-const emptyReady: UnusedAssets = {
+const nothing = { engines: ["Claude Code"], not_shown: { uncounted: 0, waiting: 0, newer: 0 }, also: null };
+const emptyReady: Extract<UnusedAssets, { state: "ready" }> = {
   ...ready,
   paths: [],
   server_names: [],
@@ -349,6 +349,33 @@ describe("ProfilePane, unused in 30 days", () => {
     await turnOn();
     rerender(pane({ assetCounts: none }));
     expect(plane()).toBeNull();
+  });
+
+  it("adds the uncounted engines after the line when the tab's reply names them", async () => {
+    const gemini = { engines: ["Gemini CLI"], names: ["brand-voice"] };
+    reply = { ...ready, tabs: { ...ready.tabs, total: { ...ready.tabs.total, also: gemini } } };
+    render(pane());
+    await turnOn();
+    const { engines, not_shown } = ready.tabs.total;
+    expect(screen.getByText(`${unusedLine(engines, not_shown, true)} ${usageUncountedLoaders(["Gemini CLI"])}`)).toBeTruthy();
+  });
+
+  it("leaves the uncounted engines out with no row under the line", async () => {
+    // "These" would have nothing to point at, as the line's own first sentence is dropped then.
+    const gemini = { engines: ["Gemini CLI"], names: ["brand-voice"] };
+    reply = { ...emptyReady, tabs: { ...emptyReady.tabs, total: { ...emptyReady.tabs.total, also: gemini } } };
+    render(pane());
+    await turnOn();
+    expect(screen.getByText("Nothing to review.")).toBeTruthy();
+    expect(screen.queryByText(/Hanger can't see calls there/)).toBeNull();
+  });
+
+  it("words the uncounted engines' note for one, two and more", () => {
+    expect(usageUncountedLoaders(["Gemini CLI"])).toBe("Gemini CLI also loads some of these. Hanger can't see calls there.");
+    expect(usageUncountedLoaders(["Gemini CLI", "Zed"])).toBe("Gemini CLI and Zed also load some of these. Hanger can't see calls there.");
+    expect(usageUncountedLoaders(["Gemini CLI", "Zed", "Amp"])).toBe(
+      "Gemini CLI and other engines also load some of these. Hanger can't see calls there."
+    );
   });
 
   it("draws no line at all with no row under it and nothing left out", async () => {
