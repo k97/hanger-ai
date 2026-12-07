@@ -252,6 +252,12 @@ fn wakes(event: &notify::Event) -> bool {
     event.paths.is_empty() || event.paths.iter().any(|p| !p.to_string_lossy().ends_with("-shm"))
 }
 
+/// Session files sit at any depth under a root, so those are watched whole. OpenCode's root holds its database at the
+/// top and busy folders with no calls below (`log/`, `snapshot/`, `worktree/` …), so only its top level is watched.
+fn watch_mode(root: &Root) -> RecursiveMode {
+    if root.engine == super::Engine::OpenCode { RecursiveMode::NonRecursive } else { RecursiveMode::Recursive }
+}
+
 /// Watches every root that exists and is not watched yet; true when one was added. A root that cannot be watched is
 /// tried again after the next sweep.
 fn add_watches(watch: &mut Option<Watch>, roots: &[Root], tx: &Sender<Signal>) -> bool {
@@ -267,7 +273,7 @@ fn add_watches(watch: &mut Option<Watch>, roots: &[Root], tx: &Sender<Signal>) -
     let Some((watcher, held)) = watch else { return false };
     let before = held.len();
     for root in roots {
-        if !held.contains(&root.dir) && root.dir.is_dir() && watcher.watch(&root.dir, RecursiveMode::Recursive).is_ok() {
+        if !held.contains(&root.dir) && root.dir.is_dir() && watcher.watch(&root.dir, watch_mode(root)).is_ok() {
             held.push(root.dir.clone());
         }
     }
@@ -296,6 +302,16 @@ mod tests {
 
     // Every read of a WAL database rewrites its `-shm`, Hanger's own read-only one included (measured 2026-12-07), so
     // a wake on it would sweep again every 5 s for as long as OpenCode's folder is watched.
+    // OpenCode's database files sit at the root; `log/`, `snapshot/`, `worktree/` and its other folders change with
+    // every session and hold no calls (--dev review 2026-12-07, finding 2).
+    #[test]
+    fn opencodes_folder_is_watched_at_its_top_level_only() {
+        let root = |engine, dir: &str| Root { engine, dir: PathBuf::from(dir) };
+        assert_eq!(watch_mode(&root(Engine::OpenCode, "/h/.local/share/opencode")), RecursiveMode::NonRecursive);
+        assert_eq!(watch_mode(&root(Engine::ClaudeCode, "/h/.claude/projects")), RecursiveMode::Recursive);
+        assert_eq!(watch_mode(&root(Engine::Codex, "/h/.codex/sessions")), RecursiveMode::Recursive);
+    }
+
     #[test]
     fn a_change_to_a_shm_file_alone_wakes_no_sweep() {
         assert!(!wakes(&event(&["/h/.local/share/opencode/opencode.db-shm"])));
