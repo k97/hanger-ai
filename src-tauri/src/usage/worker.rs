@@ -246,13 +246,21 @@ fn run(
     }
 }
 
+/// False for an event that names only `-shm` files. Every read of a WAL database rewrites its `-shm`, Hanger's own
+/// read of OpenCode's included, and it holds no calls: OpenCode's writes also touch `-wal`, which still wakes.
+fn wakes(event: &notify::Event) -> bool {
+    event.paths.is_empty() || event.paths.iter().any(|p| !p.to_string_lossy().ends_with("-shm"))
+}
+
 /// Watches every root that exists and is not watched yet; true when one was added. A root that cannot be watched is
 /// tried again after the next sweep.
 fn add_watches(watch: &mut Option<Watch>, roots: &[Root], tx: &Sender<Signal>) -> bool {
     if watch.is_none() {
         let tx = tx.clone();
-        let watcher = notify::recommended_watcher(move |_: notify::Result<notify::Event>| {
-            let _ = tx.send(Signal::Changed);
+        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            if event.as_ref().map_or(true, wakes) {
+                let _ = tx.send(Signal::Changed);
+            }
         });
         *watch = watcher.ok().map(|watcher| (watcher, Vec::new()));
     }
@@ -280,6 +288,21 @@ mod tests {
             assert!(Instant::now() < until, "not within 10 s: {what}");
             thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    fn event(paths: &[&str]) -> notify::Event {
+        paths.iter().fold(notify::Event::new(notify::EventKind::Any), |e, p| e.add_path(PathBuf::from(p)))
+    }
+
+    // Every read of a WAL database rewrites its `-shm`, Hanger's own read-only one included (measured 2026-12-07), so
+    // a wake on it would sweep again every 5 s for as long as OpenCode's folder is watched.
+    #[test]
+    fn a_change_to_a_shm_file_alone_wakes_no_sweep() {
+        assert!(!wakes(&event(&["/h/.local/share/opencode/opencode.db-shm"])));
+        assert!(wakes(&event(&["/h/.local/share/opencode/opencode.db-shm", "/h/.local/share/opencode/opencode.db-wal"])));
+        assert!(wakes(&event(&["/h/.local/share/opencode/opencode.db-wal"])));
+        assert!(wakes(&event(&["/h/.claude/projects/p/s.jsonl"])));
+        assert!(wakes(&event(&[])), "an event naming no path may be a rescan, and still wakes");
     }
 
     // Here and not in tests/: no input is known to make a sweep panic, so one that does is passed in.
