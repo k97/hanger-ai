@@ -48,6 +48,10 @@ Nothing else is evidence.
   the recovery is a planted mutation per test in a detached worktree,
   reverted by inverse edit; slice 5's pass (2026-11-28) found
   `an_unknown_field_does_not_cross` could not fail until strengthened.
+  **Record each plant in the body of the commit it proves** — the mutation,
+  the test that went red, the revert. A plants table copied later from
+  reports not in the tree was flagged by both `--dev` reviews of the
+  2026-12-07 usage branch as a description of a red, not evidence of one.
 - A description of a test rather than its output; a summary asserting a
   criterion is met without the artefact; a sign-off, checkmark, or completion
   marker you produced yourself.

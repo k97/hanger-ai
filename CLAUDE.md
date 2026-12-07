@@ -49,6 +49,8 @@ first.
   dev app that tells the truth.
 - [Releasing](.claude/rules/releasing.md) — tag triggers, the four version
   files, the updater's semver and key checks, never `--tags`.
+- [Engine session readers](.claude/rules/engine-session-readers.md) — a WAL
+  read writes `-shm`, one bad JSON row fails the query, zstd has many frames.
 - [Shared asset machinery](.claude/rules/shared-asset-machinery.md) — the
   four kinds share directories, dedup sets, roots and counting; check the
   other three before changing one, and prove it with per-kind counts.

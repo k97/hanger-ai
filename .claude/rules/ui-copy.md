@@ -25,6 +25,12 @@
   count for pairs Hanger has no directory for (`cfe78194`). Before writing
   one, grep the field, the ruling's commit, the status or the table the
   sentence ranges over.
+- **Two sentences each true of its own kind can contradict each other.** The
+  Unused line named Codex as counted (MCP servers) and its note named Codex as
+  unseen (skills); both true, read together a contradiction (`6bb25568`). When
+  an engine is counted for one kind and not another, the sentence names the kind.
+- `no-hardcoded-engine-copy.test.ts` reads comments under `src/components/`
+  too: say "an engine counted for one kind", not "Codex" (`20bd2d36`).
 - **Empty is a finding; pending is not.** No pane asserts an absence before
   `scannedAt` is set. `.claude/DESIGN.md` → Panes has the states and the
   final strings.
