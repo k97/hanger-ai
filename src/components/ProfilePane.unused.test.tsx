@@ -372,6 +372,23 @@ describe("ProfilePane, unused in 30 days", () => {
     expect(screen.queryByText(/can't see calls there/)).toBeNull();
   });
 
+  it("draws a kind's note on All and on that kind's tab only", async () => {
+    // OpenCode counts skills and subagents, not MCP servers.
+    const opencode = { engines: ["OpenCode"], names: ["github"] };
+    reply = { ...ready, tabs: { ...ready.tabs, servers: { ...ready.tabs.servers, also: opencode } } };
+    const note = usageUncountedLoaders(["OpenCode"], "Tools");
+    for (const [over, drawn] of [
+      [{}, true],
+      [{ selectedCategory: "Tools" as const }, true],
+      [{ selectedCategory: "Skills" as const }, false],
+    ] as const) {
+      render(pane(over));
+      await turnOn();
+      expect(screen.queryByText(new RegExp(note.replace(/\./g, "\\."))) !== null).toBe(drawn);
+      cleanup();
+    }
+  });
+
   it("leaves the uncounted engines out with no row under the line", async () => {
     // "These" would have nothing to point at, as the line's own first sentence is dropped then.
     const gemini = { engines: ["Gemini CLI"], names: ["brand-voice"] };
