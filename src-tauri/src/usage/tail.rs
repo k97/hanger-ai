@@ -1,5 +1,6 @@
 //! The sweep: walks each engine's session folders, reads each file from where the last sweep stopped, and commits
-//! the calls with the new offset. Backfill and follow are the same code path.
+//! the calls with the new offset; then reads OpenCode's database (`opencode::read_db`). Backfill and follow are the
+//! same code path.
 //!
 //! Ported from CodeBurn (MIT, Copyright (c) 2026 AgentSeal; THIRD-PARTY-NOTICES.md),
 //! commit c69d597355e250accf6f4f94bdee428c2c82198a: src/parser.ts (recursive session and subagent discovery),
