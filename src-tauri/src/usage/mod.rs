@@ -4,6 +4,7 @@
 pub mod claude;
 pub mod codex;
 pub mod names;
+pub mod opencode;
 pub mod permissions;
 pub mod show;
 pub mod store;
@@ -93,6 +94,16 @@ fn collect<'a>(
     in_subagent: bool,
     folder: Option<&str>,
 ) -> Result<Parsed, BadLine> {
+    collect_at(found, timestamp.and_then(parse_iso_ms), in_subagent, folder)
+}
+
+/// `collect` for a caller that has the time in unix ms already.
+fn collect_at<'a>(
+    found: impl IntoIterator<Item = Found<'a>>,
+    ts_ms: Option<i64>,
+    in_subagent: bool,
+    folder: Option<&str>,
+) -> Result<Parsed, BadLine> {
     let mut parsed = Parsed::default();
     for f in found {
         let (name, tool) = (f.name.trim(), f.tool.map(str::trim));
@@ -105,7 +116,7 @@ fn collect<'a>(
             parsed.rejected += 1;
             continue;
         }
-        let ts_ms = timestamp.and_then(parse_iso_ms).ok_or(BadLine)?;
+        let ts_ms = ts_ms.ok_or(BadLine)?;
         parsed.calls.push(Call {
             // Not the line's uuid: a copy of the line can carry a new one.
             call_id: if typed { format!("typed:{ts_ms}:{name}") } else { f.call_id.to_string() },

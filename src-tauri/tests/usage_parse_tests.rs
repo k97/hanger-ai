@@ -2,7 +2,7 @@ mod common;
 use common::usage as fx;
 
 use serde_json::{json, Value};
-use tauri_app_lib::usage::{claude, codex, BadLine, Call, Engine, Kind, Parsed};
+use tauri_app_lib::usage::{claude, codex, opencode, BadLine, Call, Engine, Kind, Parsed};
 
 fn parsed(line: &str) -> Parsed {
     claude::calls_in_line(line.as_bytes(), false).expect("a readable line")
@@ -266,4 +266,72 @@ fn a_forked_codex_rollout_skips_the_history_it_replays() {
     let untimed = codex::head(br#"{"type":"session_meta","payload":{"cwd":"/work/demo","forked_from_id":"p"}}"#);
     assert_eq!(untimed.folder.as_deref(), Some("/work/demo"));
     assert_eq!(read(&untimed, &end(fx::TS, "srv")).calls.len(), 1);
+}
+
+// OpenCode: one `session_part.data` JSON. Fixtures copy the real shape, whose `state` keys are status, input, content
+// and metadata.
+
+const OC_SKILL: &str = r#"{"type":"tool","id":"toolu_1","name":"skill","state":{"status":"completed","input":{"id":"grilling"},"content":"SECRET","metadata":{"note":"SECRET"}}}"#;
+const OC_SUBAGENT: &str = r#"{"type":"tool","id":"toolu_2","name":"subagent","state":{"status":"completed","input":{"agent":"general","prompt":"SECRET"}}}"#;
+
+fn part(data: &str) -> Parsed {
+    opencode::calls_in_part(data.as_bytes(), fx::TS_MS, false, Some("/work/oc")).expect("a readable part")
+}
+
+#[test]
+fn an_opencode_skill_part_is_one_skill_call() {
+    assert_eq!(
+        only(part(OC_SKILL)),
+        Call {
+            call_id: "toolu_1".into(),
+            ts_ms: fx::TS_MS,
+            kind: Kind::Skill,
+            name: "grilling".into(),
+            tool: None,
+            in_subagent: false,
+            folder: Some("/work/oc".into()),
+        }
+    );
+}
+
+#[test]
+fn an_opencode_subagent_part_is_an_agent_call_by_its_agent() {
+    let call = only(part(OC_SUBAGENT));
+    assert_eq!((named(&call), call.call_id.as_str()), ((Kind::Agent, "general", None), "toolu_2"));
+}
+
+#[test]
+fn an_errored_opencode_skill_part_still_counts() {
+    let errored = OC_SKILL.replace(r#""status":"completed""#, r#""status":"error""#);
+    assert_eq!(named(&only(part(&errored))), (Kind::Skill, "grilling", None));
+}
+
+#[test]
+fn an_opencode_part_keeps_no_content_metadata_or_prompt() {
+    for data in [OC_SKILL, OC_SUBAGENT] {
+        let parsed = part(data);
+        assert_eq!(parsed.calls.len(), 1, "{data}");
+        assert!(!format!("{parsed:?}").contains("SECRET"), "{parsed:?}");
+    }
+}
+
+#[test]
+fn other_opencode_tools_and_text_parts_are_no_call() {
+    let read = r#"{"type":"tool","id":"toolu_3","name":"read","state":{"status":"completed","input":{"id":"grilling","agent":"general"}}}"#;
+    let text = r#"{"type":"text","id":"prt_1","name":"skill","state":{"input":{"id":"grilling"}},"text":"hello"}"#;
+    for data in [read, text] {
+        assert_eq!(part(data), Parsed::default(), "{data}");
+    }
+}
+
+#[test]
+fn an_opencode_name_over_200_chars_is_rejected() {
+    let long = OC_SKILL.replace("grilling", &"g".repeat(201));
+    let parsed = part(&long);
+    assert_eq!((parsed.calls.len(), parsed.rejected), (0, 1));
+}
+
+#[test]
+fn bad_opencode_json_is_a_bad_line() {
+    assert_eq!(opencode::calls_in_part(b"{\"type\":\"tool\",", fx::TS_MS, false, None), Err(BadLine));
 }
