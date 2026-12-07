@@ -129,3 +129,11 @@ deliberately left unfixed.
   replaces with the default when the stored one is no longer listed. Karthik's
   eyes still owe the screen geometry in `docs/plans/2026-11-30-agent-providers-screenshots.md`.
 - `PromptInput`, `ConversationEmptyState` and `Conversation`'s default follow mode are drawn only by the Design system page since the Agent screen went (`9434c0c3`). They stay because `design-system-coverage` requires a specimen for each; delete them together with their specimens, tests and `DESIGN.md` paragraphs.
+- Two skill folders with one name draw two identical rows in Global (the
+  list removes duplicates by path, `ProfilePane.tsx` → `globalSkills`, since
+  `325ed19b`), and nothing on the row says which folder each is. Traced
+  2026-12-07 from "Unused in 30 days" showing `writing-great-skills` twice:
+  one copy in `~/.agents/skills/`, one in `~/.agents/skills/synced/<id>/`,
+  a bucket another app syncs. Over twenty global skill names are stored
+  twice on that machine. The same bucket's `.staging/.replaced-*` leftovers
+  are scanned as skills too (7 rows). Both predate 0.11.0; not fixed.
