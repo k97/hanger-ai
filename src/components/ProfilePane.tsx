@@ -1345,7 +1345,7 @@ export default function ProfilePane({
   const unusedNote = unusedTab
     ? [
         unusedLine(unusedTab.engines, unusedTab.not_shown, !unusedEmpty),
-        // By kind, All included: Codex is counted for servers and not skills, so one note for every kind contradicts the line.
+        // By kind, All included: an engine counted for one kind and not another would otherwise read as both seen and unseen.
         ...(unusedEmpty || !unused
           ? []
           : unusedKindTabs
