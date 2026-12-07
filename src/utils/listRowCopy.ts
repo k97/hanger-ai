@@ -112,27 +112,38 @@ export function namedBySourceFile(rows: AssetItem[]): AssetItem[] {
  *  2026-12-07). Each copy's path maps to the folders below the ones the copies
  *  share, a name over 12 characters cut to its first four ("73ef…"). When one
  *  copy's folder holds the others, the label starts one folder higher, so it is
- *  never empty. A name only one skill carries has no entry. */
+ *  never empty. Copies that share a parent differ only by their own folder, so
+ *  then the label runs to it ("x", "x copy"). A name only one skill carries has
+ *  no entry. */
 export function sameNameFolders(skills: { name: string; path: string }[]): Map<string, string> {
   const byName = new Map<string, string[]>();
   for (const s of skills) byName.set(s.name, [...(byName.get(s.name) ?? []), s.path]);
   const labels = new Map<string, string>();
   for (const paths of byName.values()) {
     if (paths.length < 2) continue;
-    const dirs = paths.map((p) => p.slice(0, p.lastIndexOf("/") + 1));
-    let shared = dirs[0];
-    for (const d of dirs.slice(1)) {
-      let i = 0;
-      while (i < shared.length && shared[i] === d[i]) i++;
-      shared = shared.slice(0, shared.lastIndexOf("/", i - 1) + 1);
-    }
-    if (dirs.includes(shared)) shared = shared.slice(0, shared.lastIndexOf("/", shared.length - 2) + 1);
-    paths.forEach((p, i) => {
-      const below = dirs[i].slice(shared.length, -1).split("/");
-      labels.set(p, below.map((seg) => (seg.length > 12 ? `${seg.slice(0, 4)}…` : seg)).join("/"));
-    });
+    const byParent = belowShared(paths.map((p) => p.slice(0, p.lastIndexOf("/") + 1)));
+    const shown = new Set(byParent).size < paths.length ? belowShared(paths.map((p) => `${p}/`)) : byParent;
+    paths.forEach((p, i) => labels.set(p, shown[i]));
   }
   return labels;
+}
+
+/** Each folder (ending in "/") below the folders they all share, never empty. */
+function belowShared(dirs: string[]): string[] {
+  let shared = dirs[0];
+  for (const d of dirs.slice(1)) {
+    let i = 0;
+    while (i < shared.length && shared[i] === d[i]) i++;
+    shared = shared.slice(0, shared.lastIndexOf("/", i - 1) + 1);
+  }
+  if (dirs.includes(shared)) shared = shared.slice(0, shared.lastIndexOf("/", shared.length - 2) + 1);
+  return dirs.map((d) =>
+    d
+      .slice(shared.length, -1)
+      .split("/")
+      .map((seg) => (seg.length > 12 ? `${seg.slice(0, 4)}…` : seg))
+      .join("/")
+  );
 }
 
 /**

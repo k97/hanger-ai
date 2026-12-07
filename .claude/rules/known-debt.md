@@ -138,7 +138,9 @@ deliberately left unfixed.
   `docs/plans/2026-12-07-skills-hidden-folders.md`: each copy carries its
   folder as the row's chip (`listRowCopy.ts` → `sameNameFolders`), the whole
   path on hover. Still open: the Not loaded, kept-skill and repository rows
-  draw no such chip, so two copies there still look alike. The same walk also took the bucket's
+  draw no such chip, so two copies there still look alike; and two folders
+  whose long names start with the same four characters share a chip
+  (`73ef…`), told apart only by the hover path. The same walk also took the bucket's
   `.staging/.replaced-*` leftovers (7 rows) and `~/.agents/skills/.trash`
   (4) as skills. That half is fixed by Tasks 1–2: the global skills walk
   skips hidden folders except a top-level `.system`, and each scan deletes

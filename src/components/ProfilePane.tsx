@@ -1486,7 +1486,7 @@ export default function ProfilePane({
     switchFor?: (r: EngineReachInfo) => TileSwitch | null
   ) => {
     const figure = listRowFigure(item, annotation);
-    const folder = kind === "skill" ? sameNameFolder.get(item.path) : undefined;
+    const folder = sameNameFolder.get(item.path);
     return (
       <ListRow
         key={key}

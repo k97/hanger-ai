@@ -233,6 +233,19 @@ describe("sameNameFolders", () => {
     expect([...sameNameFolders([...twins].reverse())].sort()).toEqual([...sameNameFolders(twins)].sort());
   });
 
+  it("labels copies that share a parent by their own folder names (--dev review 6, finding 1)", () => {
+    const labels = sameNameFolders([
+      { name: "x", path: "/S/skills/x" },
+      { name: "x", path: "/S/skills/x copy" },
+      { name: "x", path: "/S/skills/synced/0123456789abcdef/x" },
+    ]);
+    expect([labels.get("/S/skills/x"), labels.get("/S/skills/x copy"), labels.get("/S/skills/synced/0123456789abcdef/x")]).toEqual([
+      "x",
+      "x copy",
+      "synced/0123…/x",
+    ]);
+  });
+
   it("labels sibling folders by their own names", () => {
     const labels = sameNameFolders([
       { name: "x", path: "/Users/k/.claude/skills/x" },

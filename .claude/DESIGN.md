@@ -927,7 +927,8 @@ the right, `shrink-0 whitespace-nowrap`, a server's transport chip
 (`max-w-40 truncate`, mono `text-micro`) and `EngineReachTiles`. In Global's
 Skills group, a skill whose name another global skill shares takes the chip
 too: its folder below the folders the copies share (`skills`,
-`skills/synced/73ef…`; `listRowCopy.ts` → `sameNameFolders`), with
+`skills/synced/73ef…`), or, for copies in one folder, the copy's own folder
+(`x`, `x copy`; `listRowCopy.ts` → `sameNameFolders`), with
 `chipTitle`, the `~`-folded path, as its `title` (Task 3 of
 `docs/plans/2026-12-07-skills-hidden-folders.md`, option B, 2026-12-07). Line 2,
 `mt-px`: the detail, `text-small text-ink-3 truncate`, and the figure,
