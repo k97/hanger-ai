@@ -194,6 +194,33 @@ fn sweep_usage_perf_dir() {
     println!("swept {} MB: {} rows in {took:?}", dir_bytes(&dir.join("home")) / MB as u64, rows(&db));
 }
 
+/// A copy of a real OpenCode database, made with `sqlite3 <db> "VACUUM INTO '<copy>'"` (a plain copy drops the
+/// `-wal`), named by `$USAGE_PERF_OPENCODE`. Returns at once when it is unset. Budget: an unchanged sweep under 250 ms
+/// (docs/plans/2026-12-07-usage-unused-loosen-opencode.md, Task 9).
+#[test]
+#[ignore]
+fn sweep_the_real_opencode_db() {
+    let Some(copy) = std::env::var_os("USAGE_PERF_OPENCODE").map(PathBuf::from) else {
+        println!("USAGE_PERF_OPENCODE is unset: nothing swept, and no budget checked");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("home/.local/share/opencode");
+    fs::create_dir_all(&dir).unwrap();
+    fs::copy(&copy, dir.join("opencode.db")).unwrap();
+    let db = store(&tmp.path().join("store"));
+    let roots = vec![Root { engine: Engine::OpenCode, dir }];
+
+    let first = timed_sweep(&db, &roots);
+    let read = rows(&db);
+    let unchanged = timed_sweep(&db, &roots);
+
+    println!("opencode.db, {} MB: {read} rows; first sweep {first:?}, unchanged sweep {unchanged:?}", fs::metadata(&copy).unwrap().len() / MB as u64);
+    assert!(read > 0, "the sweep read no calls, so what it measured is no sweep");
+    assert_eq!(rows(&db), read, "an unchanged sweep added rows");
+    assert!(unchanged < Duration::from_millis(250), "an unchanged sweep of OpenCode's database took {unchanged:?}");
+}
+
 const DAY: i64 = 86_400_000;
 
 fn registration(engine: Engine, name: &str) -> Registration {
