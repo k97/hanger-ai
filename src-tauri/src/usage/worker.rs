@@ -300,8 +300,6 @@ mod tests {
         paths.iter().fold(notify::Event::new(notify::EventKind::Any), |e, p| e.add_path(PathBuf::from(p)))
     }
 
-    // Every read of a WAL database rewrites its `-shm`, Hanger's own read-only one included (measured 2026-12-07), so
-    // a wake on it would sweep again every 5 s for as long as OpenCode's folder is watched.
     // OpenCode's database files sit at the root; `log/`, `snapshot/`, `worktree/` and its other folders change with
     // every session and hold no calls (--dev review 2026-12-07, finding 2).
     #[test]
@@ -312,6 +310,8 @@ mod tests {
         assert_eq!(watch_mode(&root(Engine::Codex, "/h/.codex/sessions")), RecursiveMode::Recursive);
     }
 
+    // Every read of a WAL database rewrites its `-shm`, Hanger's own read-only one included (measured 2026-12-07), so
+    // a wake on it would sweep again every 5 s for as long as OpenCode's folder is watched.
     #[test]
     fn a_change_to_a_shm_file_alone_wakes_no_sweep() {
         assert!(!wakes(&event(&["/h/.local/share/opencode/opencode.db-shm"])));
