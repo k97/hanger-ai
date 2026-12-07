@@ -135,5 +135,12 @@ deliberately left unfixed.
   2026-12-07 from "Unused in 30 days" showing `writing-great-skills` twice:
   one copy in `~/.agents/skills/`, one in `~/.agents/skills/synced/<id>/`,
   a bucket another app syncs. Over twenty global skill names are stored
-  twice on that machine. The same bucket's `.staging/.replaced-*` leftovers
-  are scanned as skills too (7 rows). Both predate 0.11.0; not fixed.
+  twice on that machine. Predates 0.11.0; open until Task 3 of
+  `docs/plans/2026-12-07-skills-hidden-folders.md`, which waits on Karthik's
+  pick of a rendered option. The same walk also took the bucket's
+  `.staging/.replaced-*` leftovers (7 rows) and `~/.agents/skills/.trash`
+  (4) as skills. That half is fixed by Tasks 1–2: the global skills walk
+  skips hidden folders except a top-level `.system`, and each scan deletes
+  the rows an older walk wrote there. The installed release app shares the
+  store and writes them back on its next scan until a release carries the
+  fix.

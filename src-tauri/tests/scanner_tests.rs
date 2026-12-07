@@ -3320,3 +3320,38 @@ fn the_global_skills_walk_skips_hidden_folders_but_system() {
     names.dedup();
     assert_eq!(names, ["a", "b"], "global skills: a plain folder and .system only");
 }
+
+// Reaping is off, so rows the walk stops finding would keep counting. The
+// rule removes them by path, with their links (no cascade, foreign keys on).
+#[test]
+fn a_scan_forgets_stored_skill_rows_under_hidden_folders() {
+    let _guard = ENV_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let (_tmp, scanner, project, canon) = hidden_skills_home();
+    let store = tauri_app_lib::preferences::PreferencesStore::new(&scanner.db_path).unwrap();
+    let root = store.upsert_root("engine_global", canon.parent().unwrap().to_str().unwrap(), None, ".agents", 1).unwrap();
+    let staged = canon.join("synced/x/.staging/1/.replaced-1");
+    let staged_id = store
+        .upsert_asset(root, None, "skill", "global", "c", staged.to_str().unwrap(), None, None, "ok", None, 1, 1)
+        .unwrap();
+    let link_id = store
+        .upsert_link(staged_id, root, "/elsewhere/c", "symlink", "h", None, 1, None)
+        .unwrap();
+    // Stale and not on disk, like plugin-creator: only the sweep can touch it.
+    let system = canon.join(".system/x");
+    store
+        .upsert_asset(root, None, "skill", "global", "x", system.to_str().unwrap(), None, None, "ok", None, 1, 1)
+        .unwrap();
+
+    scanner.scan(&project).unwrap();
+
+    let conn = rusqlite::Connection::open(&scanner.db_path).unwrap();
+    let rows = |path: &Path| -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM assets WHERE abs_path = ?1", [path.to_str().unwrap()], |r| r.get(0))
+            .unwrap()
+    };
+    let links: i64 = conn.query_row("SELECT COUNT(*) FROM links WHERE id = ?1", [link_id], |r| r.get(0)).unwrap();
+    assert_eq!(rows(&staged), 0, "the .staging row is gone");
+    assert_eq!(links, 0, "and its link with it");
+    assert_eq!(rows(&system), 1, "the .system row stays");
+    assert_eq!(rows(&canon.join("a")), 1, "the plain skill is stored");
+}

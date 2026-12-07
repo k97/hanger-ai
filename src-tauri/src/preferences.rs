@@ -1942,6 +1942,40 @@ pub fn forget_moved_folder(conn: &Connection, folder: &str) -> Result<usize, San
     Ok(removed)
 }
 
+/// Deletes the global skill rows at or under the canonical skills folder
+/// `skills_root` whose path below it `scanner::hidden_below_skills_root`
+/// excludes, links first, in one BEGIN IMMEDIATE transaction, the shape of
+/// `forget_moved_folder`. Not reaping: a row goes because the rule excludes
+/// its path, never because a walk missed it. Returns the asset rows removed.
+pub fn forget_hidden_skills(conn: &Connection, skills_root: &Path) -> Result<usize, SanitisedError> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| SanitisedError("Failed to start the transaction".to_string()))?;
+    let ids: Vec<i64> = {
+        let mut stmt = tx
+            .prepare(&format!(
+                "SELECT id, abs_path FROM assets WHERE category = 'skill' AND scope = 'global' AND {AT_OR_UNDER}"
+            ))
+            .map_err(|_| SanitisedError("Failed to read skill rows".to_string()))?;
+        let rows = stmt
+            .query_map(params![skills_root.to_string_lossy()], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
+            .map_err(|_| SanitisedError("Failed to read skill rows".to_string()))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| SanitisedError("Failed to read skill rows".to_string()))?
+            .into_iter()
+            .filter(|(_, p)| crate::scanner::hidden_below_skills_root(skills_root, Path::new(p)))
+            .map(|(id, _)| id)
+            .collect()
+    };
+    for id in &ids {
+        tx.execute("DELETE FROM links WHERE asset_id = ?1", params![id])
+            .map_err(|_| SanitisedError("Failed to delete link rows".to_string()))?;
+        tx.execute("DELETE FROM assets WHERE id = ?1", params![id])
+            .map_err(|_| SanitisedError("Failed to delete asset rows".to_string()))?;
+    }
+    tx.commit().map_err(|_| SanitisedError("Failed to commit the transaction".to_string()))?;
+    Ok(ids.len())
+}
+
 /// Any copy or tracked_copy link, or deploy_checksums row, sourced at or under `folder`.
 pub fn has_tracked_copies(conn: &Connection, folder: &str) -> Result<bool, SanitisedError> {
     let checksums_at_or_under = AT_OR_UNDER.replace("abs_path", "source_path");

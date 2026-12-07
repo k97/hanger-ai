@@ -1254,6 +1254,10 @@ impl ScanStore {
         )
     }
 
+    fn forget_hidden_skills(&self, skills_root: &Path) -> Result<usize, crate::preferences::SanitisedError> {
+        crate::preferences::forget_hidden_skills(&self.conn, skills_root)
+    }
+
     fn reap_stale_assets(&self, root_id: i64, now: i64) -> Result<usize, crate::preferences::SanitisedError> {
         Prefs::reap_stale_assets_on(&self.conn, root_id, now)
     }
@@ -1633,6 +1637,13 @@ impl DirectoryScanner {
                                     }
                                 }
                             }
+                        }
+                    }
+                    // Rows an older walk wrote under the paths it now skips:
+                    // reaping is off, so they would otherwise keep counting.
+                    if let (Some(store), Ok(canon)) = (&store_opt, fs::canonicalize(&skills_path)) {
+                        if let Err(e) = store.forget_hidden_skills(&canon) {
+                            log::warn!("{} hidden skill rows not removed: {}", agent.name, e);
                         }
                     }
                 }
